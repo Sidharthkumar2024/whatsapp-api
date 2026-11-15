@@ -1,9 +1,22 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
+import { showPlatformLink } from "../../src/lib/platformNavigation";
+
+const billingTools = [
+  { href: "/invoices", label: "Invoice records & template" },
+  { href: "/plan-pricing", label: "Pricing defaults" },
+  { href: "/payments", label: "Payment gateways" },
+  { href: "/products", label: "Product add-ons" },
+  { href: "/wallets", label: "Wallet transactions" },
+  { href: "/recharge-requests", label: "Recharge requests" },
+  { href: "/rates", label: "Platform wallet rates" },
+  { href: "/currency-rates", label: "Currency rates" },
+] as const;
 
 interface Plan {
   id: string;
@@ -17,6 +30,7 @@ interface Plan {
   agentLimit: number;
   aiCreditsPerMonth: number;
   campaignLimit: number;
+  connectedNumberLimit?: number | null;
   chatbotEnabled: boolean;
   adsIntegrationEnabled: boolean;
   creativeStudioEnabled: boolean;
@@ -34,6 +48,7 @@ interface PlanDraft {
   agentLimit: string;
   aiCreditsPerMonth: string;
   campaignLimit: string;
+  connectedNumberLimit: string;
   chatbotEnabled: boolean;
   adsIntegrationEnabled: boolean;
   creativeStudioEnabled: boolean;
@@ -135,6 +150,7 @@ function planToDraft(plan: Plan): PlanDraft {
     agentLimit: String(plan.agentLimit),
     aiCreditsPerMonth: String(plan.aiCreditsPerMonth),
     campaignLimit: String(plan.campaignLimit),
+    connectedNumberLimit: plan.connectedNumberLimit == null ? "" : String(plan.connectedNumberLimit),
     chatbotEnabled: plan.chatbotEnabled,
     adsIntegrationEnabled: plan.adsIntegrationEnabled,
     creativeStudioEnabled: plan.creativeStudioEnabled,
@@ -236,6 +252,7 @@ export default function BillingPage() {
         agentLimit: parsePositiveInt(planDraft.agentLimit, 1),
         aiCreditsPerMonth: parsePositiveInt(planDraft.aiCreditsPerMonth, 0),
         campaignLimit: parsePositiveInt(planDraft.campaignLimit, 1),
+        connectedNumberLimit: planDraft.connectedNumberLimit === "" ? null : Number(planDraft.connectedNumberLimit),
         chatbotEnabled: planDraft.chatbotEnabled,
         adsIntegrationEnabled: planDraft.adsIntegrationEnabled,
         creativeStudioEnabled: planDraft.creativeStudioEnabled,
@@ -320,14 +337,31 @@ export default function BillingPage() {
     return <div className="p-10 text-sm text-slate-500">Loading...</div>;
   }
 
+  const visibleBillingTools = billingTools.filter(({ href }) => showPlatformLink(user.platformRole, href));
+
   return (
     <DashboardShell user={user} signOut={signOut}>
       <header className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">Billing</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Plans & billing</h1>
         <p className="mt-1 text-sm text-slate-500">
-          Plans, public pricing, subscriptions, and platform MRR controls.
+          Manage software plans and subscriptions. Businesses with direct billing pay Meta for WhatsApp messages.
         </p>
       </header>
+
+      {visibleBillingTools.length > 0 && <details className="mb-6 rounded-xl border border-slate-200 bg-white p-4">
+        <summary className="cursor-pointer text-sm font-semibold text-slate-900">
+          Billing tools
+        </summary>
+        <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-3">
+          {visibleBillingTools.map(({ href, label }) => (
+            <li key={href}>
+              <Link className="text-sm font-medium text-emerald-800 underline-offset-4 hover:underline" href={href}>
+                {label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </details>}
 
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -690,6 +724,11 @@ export default function BillingPage() {
                   onChange={(value) =>
                     setPlanDraft({ ...planDraft, campaignLimit: value })
                   }
+                />
+                <NumberField
+                  label="Connected WhatsApp numbers (blank for uncapped)"
+                  value={planDraft.connectedNumberLimit}
+                  onChange={(value) => setPlanDraft({ ...planDraft, connectedNumberLimit: value })}
                 />
               </div>
               <div className="mt-4 grid gap-2 text-sm">

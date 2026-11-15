@@ -6,15 +6,18 @@
 // is now guarded. Gateway checkout/webhook capture is separate (needs creds).
 // =====================================================================
 
-export type OrderStatusValue = "PLACED" | "CONFIRMED" | "PAID" | "SHIPPED" | "CANCELLED";
+export type OrderStatusValue = "PLACED" | "CONFIRMED" | "PAID" | "PACKED" | "SHIPPED" | "DELIVERED" | "CANCELLED";
 
-/** Allowed forward transitions from each status. CANCELLED stays reachable from
- *  pre-fulfilment states and from PAID (refund/void); SHIPPED is terminal. */
+/** Allowed forward transitions from each status. CANCELLED stays reachable
+ *  until the order ships. A confirmed order can be packed before payment (cash
+ *  on delivery). DELIVERED is terminal (ADR-074). */
 export const ORDER_TRANSITIONS: Record<OrderStatusValue, OrderStatusValue[]> = {
   PLACED: ["CONFIRMED", "PAID", "CANCELLED"],
-  CONFIRMED: ["PAID", "CANCELLED"],
-  PAID: ["SHIPPED", "CANCELLED"],
-  SHIPPED: [],
+  CONFIRMED: ["PAID", "PACKED", "CANCELLED"],
+  PAID: ["PACKED", "SHIPPED", "CANCELLED"],
+  PACKED: ["SHIPPED", "CANCELLED"],
+  SHIPPED: ["DELIVERED"],
+  DELIVERED: [],
   CANCELLED: [],
 };
 

@@ -1,25 +1,19 @@
 "use client";
 
-// Integrations Hub — connect the 12 catalog connectors (apps/api/src/services/
-// integrations.service.ts CONNECTOR_CATALOG) to this tenant. The backend has
-// been fully built for a while (integrations.routes.ts CRUD + per-connector
-// sync/webhook handling); this page was the missing piece.
-//
-// Real, wired-up behavior per connector (matches the actual backend, not
-// aspirational copy):
-//   - Shopify / WooCommerce: connecting reveals a webhook URL to paste into
-//     the store; inbound order/checkout events land automatically.
-//   - Google Sheets: config.csvUrl + a "Sync now" button imports contacts.
-//   - HubSpot / Zoho CRM: a "Sync now" button pushes all contacts to the CRM.
-//   - Everything else (Google Calendar, Zapier, Make, n8n, PayPal, PayU,
-//     Custom Webhook): connect/store credentials only — no sync action is
-//     shown because no worker consumes them yet.
+// Tenant-scoped connector control plane: OAuth/manual connection, explicit
+// import/export capabilities, signed inbound webhook setup and sync evidence.
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import Image from "next/image";
+import * as Dialog from "@radix-ui/react-dialog";
+import { ArrowUpRight, Link2, Webhook } from "lucide-react";
+import { Permissions, RolePermissions, type CommerceStarter, type CommerceStarterProvider, type Permission } from "@nexaflow/shared";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
 import { resolveApiBase } from "../../../src/lib/apiBase";
+import { CommerceStarterPack } from "./CommerceStarterPack";
 
 const apiBase = resolveApiBase();
 
@@ -29,6 +23,8 @@ interface Connector {
   category: string;
   authType: "apikey" | "oauth" | "webhook";
   description: string;
+  supportedDirections: Array<"IMPORT" | "EXPORT">;
+  codeComplete: boolean;
 }
 
 interface Integration {
@@ -41,8 +37,24 @@ interface Integration {
   status: "CONNECTED" | "DISABLED" | "ERROR";
   lastSyncedAt: string | null;
   error: string | null;
+  authMethod: string;
+  syncMode: string;
+  tokenExpiresAt: string | null;
+  lastAuthenticatedAt: string | null;
+  nextSyncAt: string | null;
+  consecutiveFailures: number;
   createdAt: string;
   updatedAt: string;
+}
+
+interface SyncRun {
+  id: string;
+  direction: "IMPORT" | "EXPORT";
+  status: "RUNNING" | "SUCCEEDED" | "PARTIAL" | "FAILED";
+  summary: Record<string, unknown> | null;
+  error: string | null;
+  startedAt: string;
+  completedAt: string | null;
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -55,6 +67,45 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 const CATEGORY_ORDER = ["ecommerce", "crm", "productivity", "automation", "payments", "custom"];
+const STARTER_PROVIDERS: Partial<Record<string, CommerceStarterProvider>> = {
+  SHOPIFY: "shopify",
+  WOOCOMMERCE: "woocommerce",
+  SHIPROCKET: "shiprocket",
+};
+const COMMERCE_EVENTS: Partial<Record<string, { heading: string; labels: string[] }>> = {
+  SHOPIFY: { heading: "Chatbot triggers", labels: ["Order created", "Order paid", "Order fulfilled", "Payment failed"] },
+  WOOCOMMERCE: { heading: "Chatbot triggers", labels: ["Order created", "Order completed"] },
+  SHIPROCKET: { heading: "Incoming tracking", labels: ["Shipment status", "Courier", "AWB", "Estimated delivery"] },
+};
+const STORE_SETUP_STEPS: Partial<Record<string, string[]>> = {
+  SHOPIFY: [
+    "Connect your store using its myshopify.com domain and approve access in Shopify.",
+    "Copy the signed webhook URL from the connected store below. In Shopify, register it for order creation, payment, fulfillment, or order transactions, depending on the trigger.",
+    "Open Automation, choose a chatbot, and set the matching Shopify trigger.",
+  ],
+  WOOCOMMERCE: [
+    "Connect your store with the same signing secret you will use in WooCommerce.",
+    "Copy the signed webhook URL from the connection below. In WooCommerce, add an active order.created or order.updated webhook using that URL and secret.",
+    "Open Automation, choose a chatbot, and select WooCommerce order created or completed.",
+  ],
+};
+const CONNECTOR_BRANDS: Record<string, { src: string; width: number; height: number }> = {
+  SHOPIFY: { src: "/integrations/shopify.svg", width: 24, height: 27 },
+  WOOCOMMERCE: { src: "/integrations/woocommerce.png", width: 68, height: 18 },
+  SHIPROCKET: { src: "/integrations/shiprocket.png", width: 27, height: 27 },
+  HUBSPOT: { src: "/integrations/hubspot.svg", width: 24, height: 24 },
+  ZOHO_CRM: { src: "/integrations/zoho.svg", width: 55, height: 24 },
+  GOOGLE_SHEETS: { src: "/integrations/google-sheets.svg", width: 24, height: 24 },
+  GOOGLE_CALENDAR: { src: "/integrations/google-calendar.svg", width: 24, height: 24 },
+  ZAPIER: { src: "/integrations/zapier.svg", width: 24, height: 24 },
+  MAKE: { src: "/integrations/make.svg", width: 24, height: 24 },
+  N8N: { src: "/integrations/n8n.svg", width: 24, height: 24 },
+  RAZORPAY: { src: "/integrations/razorpay.svg", width: 24, height: 24 },
+};
+const COMMERCE_SETUP: Record<string, { detail: string; href: string; label: string }> = {
+  SHOPIFY: { detail: "Abandoned checkout reminders recheck the checkout in Shopify before sending.", href: "/auto-reminders?recipe=abandoned-cart", label: "Set up checkout reminders" },
+  SHIPROCKET: { detail: "Register the inbound webhook in Shiprocket to receive shipment tracking updates.", href: "https://apidocs.shiprocket.in/", label: "Shiprocket webhook setup" },
+};
 
 // A connector-specific non-secret config field the connect form collects,
 // keyed to match exactly what the backend service reads (see
@@ -65,9 +116,9 @@ const CONFIG_FIELD: Record<
   { key: string; label: string; placeholder: string; required: boolean } | undefined
 > = {
   GOOGLE_SHEETS: {
-    key: "csvUrl",
-    label: "Published CSV URL",
-    placeholder: "https://docs.google.com/spreadsheets/d/…/pub?output=csv",
+    key: "spreadsheetId",
+    label: "Spreadsheet ID",
+    placeholder: "1AbC… from the Google Sheets URL",
     required: true,
   },
   GOOGLE_CALENDAR: {
@@ -78,9 +129,9 @@ const CONFIG_FIELD: Record<
   },
   SHOPIFY: {
     key: "shopDomain",
-    label: "Shop domain (reference only)",
+    label: "Shopify store domain",
     placeholder: "mystore.myshopify.com",
-    required: false,
+    required: true,
   },
   WOOCOMMERCE: {
     key: "shopDomain",
@@ -88,11 +139,11 @@ const CONFIG_FIELD: Record<
     placeholder: "mystore.com",
     required: false,
   },
-  ZAPIER: {
-    key: "webhookUrl",
-    label: "Zapier catch hook URL",
-    placeholder: "https://hooks.zapier.com/hooks/catch/…",
-    required: true,
+  SHIPROCKET: {
+    key: "channelName",
+    label: "Shiprocket channel name (optional)",
+    placeholder: "Primary Shiprocket account",
+    required: false,
   },
   MAKE: {
     key: "webhookUrl",
@@ -113,9 +164,9 @@ const CONFIG_FIELD: Record<
     required: true,
   },
   ZOHO_CRM: {
-    key: "apiDomain",
-    label: "Zoho API domain (optional — defaults to zohoapis.com)",
-    placeholder: "https://www.zohoapis.com",
+    key: "accountsUrl",
+    label: "Zoho accounts region (optional)",
+    placeholder: "https://accounts.zoho.in",
     required: false,
   },
 };
@@ -124,14 +175,22 @@ const CONFIG_FIELD: Record<
 const INBOUND_WEBHOOK_PATH: Record<string, string> = {
   SHOPIFY: "shopify",
   WOOCOMMERCE: "woocommerce",
+  SHIPROCKET: "tracking",
 };
 
-// Providers with a real "Sync now" action wired server-side.
-const SYNC_ENABLED = new Set(["GOOGLE_SHEETS", "HUBSPOT", "ZOHO_CRM"]);
+const SECRET_REQUIRED = new Set(["SHIPROCKET", "WOOCOMMERCE"]);
+
+const OAUTH_PROVIDERS = new Set([
+  "GOOGLE_SHEETS",
+  "GOOGLE_CALENDAR",
+  "HUBSPOT",
+  "ZOHO_CRM",
+  "SHOPIFY",
+]);
 
 function StatusPill({ status }: { status: Integration["status"] }) {
   const map: Record<Integration["status"], { label: string; cls: string }> = {
-    CONNECTED: { label: "Connected", cls: "bg-emerald-100 text-emerald-700" },
+    CONNECTED: { label: "Active", cls: "bg-emerald-100 text-emerald-700" },
     DISABLED: { label: "Disabled", cls: "bg-slate-100 text-slate-600" },
     ERROR: { label: "Error", cls: "bg-rose-100 text-rose-700" },
   };
@@ -144,13 +203,16 @@ function StatusPill({ status }: { status: Integration["status"] }) {
 }
 
 export default function IntegrationsPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const { user, access, features, products, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "SUPER_ADMIN"] });
   const [connectors, setConnectors] = useState<Connector[] | null>(null);
   const [integrations, setIntegrations] = useState<Integration[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [connectingProvider, setConnectingProvider] = useState<string | null>(null);
+  const connectTrigger = useRef<HTMLButtonElement>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [oauthReadiness, setOauthReadiness] = useState<Record<string, boolean>>({});
+  const [runsByIntegration, setRunsByIntegration] = useState<Record<string, SyncRun[]>>({});
 
   // Connect-form state
   const [label, setLabel] = useState("");
@@ -160,19 +222,26 @@ export default function IntegrationsPage() {
 
   async function refresh() {
     try {
-      const [catalog, list] = await Promise.all([
+      const [catalog, list, readiness] = await Promise.all([
         api.get<Connector[]>("/api/v1/integrations/catalog"),
         api.get<Integration[]>("/api/v1/integrations"),
+        api.get<Record<string, boolean>>("/api/v1/integrations/oauth/readiness"),
       ]);
       setConnectors(catalog);
       setIntegrations(list);
+      setOauthReadiness(readiness);
     } catch (e) {
       setError(e instanceof ApiClientError ? e.message : "Unable to load integrations.");
     }
   }
 
   useEffect(() => {
-    if (user) void refresh();
+    if (user) {
+      void refresh();
+      const outcome = new URLSearchParams(window.location.search).get("oauth");
+      if (outcome === "success") setNotice("Connection authorized. Open the connector to see its available actions and any remaining setup.");
+      if (outcome === "error") setError("OAuth connection failed or was cancelled.");
+    }
   }, [user]);
 
   const grouped = useMemo(() => {
@@ -211,9 +280,36 @@ export default function IntegrationsPage() {
       setError(`${field.label} is required.`);
       return;
     }
+    if (SECRET_REQUIRED.has(connectingProvider) && !secretValue.trim()) {
+      setError(connectingProvider === "WOOCOMMERCE"
+        ? "Enter the signing secret that you configure on the WooCommerce webhook."
+        : "Shiprocket requires the same security token you configure as its x-api-key.");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
+      const config = field && configValue.trim() ? { [field.key]: configValue.trim() } : undefined;
+      if (OAUTH_PROVIDERS.has(connectingProvider)) {
+        if (!oauthReadiness[connectingProvider]) {
+          setError(`${connector?.name ?? connectingProvider} OAuth is not configured by the platform operator.`);
+          return;
+        }
+        const result = await api.post<{ authorizationUrl: string }>(
+          "/api/v1/integrations/oauth/start",
+          {
+            provider: connectingProvider,
+            label: label.trim() || undefined,
+            config,
+            syncMode: connector?.supportedDirections.length === 2 ? "BIDIRECTIONAL" : "IMPORT",
+          },
+          ["SHOPIFY", "GOOGLE_SHEETS", "GOOGLE_CALENDAR"].includes(connectingProvider)
+            ? { credentials: "include" }
+            : undefined,
+        );
+        window.location.assign(result.authorizationUrl);
+        return;
+      }
       let secretId: string | null = null;
       if (secretValue.trim()) {
         const secret = await api.post<{ id: string }>("/api/v1/secret-vault", {
@@ -223,7 +319,6 @@ export default function IntegrationsPage() {
         });
         secretId = secret.id;
       }
-      const config = field ? { [field.key]: configValue.trim() } : undefined;
       const created = await api.post<Integration>("/api/v1/integrations", {
         provider: connectingProvider,
         label: label.trim() || undefined,
@@ -234,7 +329,7 @@ export default function IntegrationsPage() {
       const path = INBOUND_WEBHOOK_PATH[connectingProvider];
       setNotice(
         path
-          ? `Connected. Paste this webhook URL into your ${connector?.name} admin: ${apiBase}/webhooks/integrations/${path}/${created.id}`
+          ? `Connection saved. Paste the signed webhook URL below into your ${connector?.name} admin and send a test delivery.`
           : `Connected "${created.label}".`,
       );
       await refresh();
@@ -242,6 +337,21 @@ export default function IntegrationsPage() {
       setError(e instanceof ApiClientError ? e.message : "Unable to connect.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function setConnectionActive(integration: Integration) {
+    setBusyId(integration.id);
+    setError(null);
+    try {
+      await api.patch(`/api/v1/integrations/${integration.id}`, {
+        status: integration.status === "CONNECTED" ? "DISABLED" : "CONNECTED",
+      });
+      await refresh();
+    } catch (error) {
+      setError(error instanceof ApiClientError ? error.message : "Unable to change integration status.");
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -261,13 +371,17 @@ export default function IntegrationsPage() {
     }
   }
 
-  async function syncNow(id: string) {
+  async function syncNow(id: string, direction: "IMPORT" | "EXPORT") {
+    const integration = integrations?.find((item) => item.id === id);
+    if (direction === "EXPORT" && integration?.provider === "GOOGLE_SHEETS" &&
+        !window.confirm("Export contacts to the connected spreadsheet? Existing cells in the configured range can be overwritten.")) return;
     setBusyId(id);
     setError(null);
     setNotice(null);
     try {
-      const result = await api.post<Record<string, unknown>>(`/api/v1/integrations/${id}/sync`, {});
-      setNotice(`Sync complete: ${JSON.stringify(result)}`);
+      const result = await api.post<{ status: string; summary: Record<string, unknown> }>(`/api/v1/integrations/${id}/sync`, { direction });
+      setNotice(`${direction === "IMPORT" ? "Import" : "Export"} ${result.status.toLowerCase()}: ${JSON.stringify(result.summary)}`);
+      await loadHistory(id);
       await refresh();
     } catch (e) {
       setError(e instanceof ApiClientError ? e.message : "Sync failed.");
@@ -276,29 +390,53 @@ export default function IntegrationsPage() {
     }
   }
 
+  async function loadHistory(id: string) {
+    try {
+      const runs = await api.get<SyncRun[]>(`/api/v1/integrations/${id}/sync-runs?take=5`);
+      setRunsByIntegration((current) => ({ ...current, [id]: runs }));
+    } catch (e) {
+      setError(e instanceof ApiClientError ? e.message : "Unable to load sync history.");
+    }
+  }
+
   if (loading || !user) return null;
 
   const connectingConnector = connectors?.find((c) => c.provider === connectingProvider);
   const connectingField = connectingProvider ? CONFIG_FIELD[connectingProvider] : undefined;
+  const usesOAuth = connectingProvider !== null && OAUTH_PROVIDERS.has(connectingProvider);
+  const can = (permission: Permission) => RolePermissions[user.role].includes(permission) && (!access || access.permissions.includes(permission));
+  const starterKinds: CommerceStarter["kind"][] = [];
+  if (user.tenantId && features?.integrations !== false && can(Permissions.INTEGRATION_MANAGE)) {
+    if (can(Permissions.TEMPLATE_SUBMIT)) starterKinds.push("template");
+    if (can(Permissions.FLOW_PUBLISH) && features?.flows !== false && products?.chatbot_builder !== false) starterKinds.push("chatbot");
+    if (can(Permissions.TEAM_MANAGE)) starterKinds.push("form");
+  }
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <div className="mb-6">
-        <p className="text-sm font-medium text-indigo-600">Operations</p>
-        <h1 className="text-2xl font-semibold text-slate-950">Integrations</h1>
-        <p className="mt-1 max-w-2xl text-sm text-slate-500">
-          Connect e-commerce stores, CRMs, spreadsheets, calendars, payment
-          providers, and automation tools. Each connection is scoped to your
-          workspace and its credential is stored encrypted in the Secret Vault.
-        </p>
-      </div>
+      <header className="nx-surface mb-6 flex items-start gap-3 p-4 sm:p-6">
+        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-800">
+          <Link2 size={20} aria-hidden="true" />
+        </span>
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">Integrations</h1>
+          <p className="mt-1 max-w-2xl text-sm text-[var(--nx-muted)]">
+            Connect your store, spreadsheets, calendars and automation tools. Manage each connection and its sync history here.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link href="/incoming-webhooks" className="nx-workspace-button min-h-11">Incoming webhooks <ArrowUpRight size={14} aria-hidden="true" /></Link>
+            <Link href="/razorpay-payment-links" className="nx-workspace-button min-h-11">Razorpay payment links <ArrowUpRight size={14} aria-hidden="true" /></Link>
+            <Link href="/sheet-rows" className="nx-workspace-button min-h-11">Google Sheets row messages <ArrowUpRight size={14} aria-hidden="true" /></Link>
+          </div>
+        </div>
+      </header>
 
       {notice && (
         <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">
           {notice}
         </div>
       )}
-      {error && (
+      {error && !connectingProvider && (
         <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
           {error}
         </div>
@@ -320,22 +458,88 @@ export default function IntegrationsPage() {
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {items.map((connector) => {
                   const connected = integrationsFor(connector.provider);
+                  const brand = CONNECTOR_BRANDS[connector.provider];
+                  const commerceSetup = COMMERCE_SETUP[connector.provider];
+                  const commerceEvents = COMMERCE_EVENTS[connector.provider];
+                  const setupSteps = STORE_SETUP_STEPS[connector.provider];
+                  const starterProvider = STARTER_PROVIDERS[connector.provider];
                   return (
                     <section
                       key={connector.provider}
-                      className="flex flex-col rounded-lg border border-slate-200 bg-white p-5"
+                      className="nx-surface flex min-w-0 flex-col p-4 sm:p-5"
                     >
                       <div className="flex items-start justify-between gap-3">
-                        <h3 className="text-base font-semibold text-slate-900">{connector.name}</h3>
+                        <div className="min-w-0">
+                          {brand ? <span className="mb-2 inline-flex h-10 items-center rounded-lg border border-[var(--nx-border)] bg-white px-2"><Image {...brand} alt="" unoptimized /></span> : connector.provider === "CUSTOM_WEBHOOK" && <span className="mb-2 inline-grid size-10 place-items-center rounded-lg bg-[var(--nx-control-selected)] text-[var(--nx-text)]"><Webhook size={20} aria-hidden="true" /></span>}
+                          <h3 className="break-words text-base font-semibold text-[var(--nx-text)]">{connector.name}</h3>
+                        </div>
                         {connected.length > 0 ? (
                           <StatusPill status={connected[0].status} />
                         ) : (
                           <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-500">
-                            Not connected
+                            Inactive
                           </span>
                         )}
                       </div>
-                      <p className="mt-2 flex-1 text-sm text-slate-600">{connector.description}</p>
+                      <p className="mt-2 text-sm text-[var(--nx-muted)]">
+                        {connector.provider === "SHOPIFY"
+                          ? "Use signed order events to start a chatbot flow for a consenting customer."
+                          : connector.description}
+                      </p>
+                      {commerceEvents && (
+                        <div className="mt-3 space-y-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-xs">
+                          <p className="font-semibold text-[var(--nx-text)]">{commerceEvents.heading}</p>
+                          <ul className="flex flex-wrap gap-1.5">
+                            {commerceEvents.labels.map((trigger) => (
+                              <li key={trigger} className="rounded-full bg-[var(--nx-control-selected)] px-2 py-1 text-[var(--nx-text)]">{trigger}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {setupSteps && (
+                        <div className="mt-3 space-y-2">
+                          <details className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm">
+                            <summary className="cursor-pointer rounded text-sm font-semibold text-[var(--nx-text)]">Setup instructions</summary>
+                            <ol className="mt-2 list-decimal space-y-2 ps-5 text-xs leading-5 text-[var(--nx-muted)]">
+                              {setupSteps.map((step) => <li key={step}>{step}</li>)}
+                            </ol>
+                          </details>
+                        </div>
+                      )}
+                      {commerceSetup && <div className="mt-3 text-xs text-[var(--nx-muted)]">
+                        <p>{commerceSetup.detail}</p>
+                        <Link href={commerceSetup.href} className="nx-workspace-button nx-workspace-button-primary mt-2 min-h-11 gap-2">{commerceSetup.label} <ArrowUpRight aria-hidden="true" size={13} /></Link>
+                      </div>}
+                      {commerceEvents && (
+                        <div className="mt-3 flex flex-wrap items-start gap-2 rounded-xl border border-[var(--nx-border)] p-3">
+                          {starterProvider && starterKinds.length > 0 && (
+                            <CommerceStarterPack provider={starterProvider} providerName={connector.name} kinds={starterKinds} />
+                          )}
+                          <details className="min-w-0">
+                            <summary className="nx-workspace-button min-h-11 cursor-pointer">Set up automation</summary>
+                            <div className="mt-3 flex flex-wrap gap-2">
+                              <Link href="/chatbot" className="nx-workspace-button min-h-11">Chatbot library</Link>
+                              <Link href="/dashboard/templates" className="nx-workspace-button min-h-11">WhatsApp templates</Link>
+                              <Link href="/whatsapp-forms" className="nx-workspace-button min-h-11">WhatsApp forms</Link>
+                              <Link href="/settings/auto-replies" className="nx-workspace-button min-h-11">Welcome &amp; away replies</Link>
+                              <Link href="/settings/automation" className="nx-workspace-button min-h-11">Inbox rules</Link>
+                              <Link href={connector.provider === "SHOPIFY" ? "/auto-reminders?recipe=abandoned-cart" : "/auto-reminders"} className="nx-workspace-button min-h-11">Auto reminders</Link>
+                            </div>
+                          </details>
+                        </div>
+                      )}
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {connector.supportedDirections.map((direction) => (
+                          <span key={direction} className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                            {direction.toLowerCase()}
+                          </span>
+                        ))}
+                        {!connector.codeComplete && (
+                          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+                            credential setup only
+                          </span>
+                        )}
+                      </div>
 
                       {connected.length > 0 && (
                         <ul className="mt-3 space-y-2">
@@ -353,19 +557,52 @@ export default function IntegrationsPage() {
                               {integration.error && (
                                 <p className="mt-1 text-rose-600">{integration.error}</p>
                               )}
-                              {integration.lastSyncedAt && (
+                              {integration.lastSyncedAt && !commerceSetup && !setupSteps && (
                                 <p className="mt-1 text-slate-400">
                                   Last synced {new Date(integration.lastSyncedAt).toLocaleString()}
                                 </p>
                               )}
-                              <div className="mt-2 flex gap-2">
-                                {SYNC_ENABLED.has(connector.provider) && (
+                              {INBOUND_WEBHOOK_PATH[connector.provider] && (
+                                <div className="mt-2 rounded-md border border-slate-200 bg-white p-2">
+                                  <p className="font-medium text-slate-600">Signed inbound webhook</p>
+                                  <code className="mt-1 block break-all font-mono text-[10px] text-slate-500">
+                                    {apiBase}/webhooks/integrations/{INBOUND_WEBHOOK_PATH[connector.provider]}/{integration.id}
+                                  </code>
                                   <button
-                                    onClick={() => void syncNow(integration.id)}
+                                    type="button"
+                                    onClick={() => void navigator.clipboard.writeText(`${apiBase}/webhooks/integrations/${INBOUND_WEBHOOK_PATH[connector.provider]}/${integration.id}`)}
+                                    className="mt-1 font-semibold text-indigo-600 hover:underline"
+                                  >
+                                    Copy URL
+                                  </button>
+                                </div>
+                              )}
+                              <p className="mt-1 text-slate-400">
+                                {integration.authMethod.toLowerCase()} · {integration.syncMode.toLowerCase()}
+                                {integration.consecutiveFailures > 0 ? ` · ${integration.consecutiveFailures} failure(s)` : ""}
+                              </p>
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                {!commerceSetup && !setupSteps && connector.supportedDirections.map((direction) => (
+                                  <button
+                                    key={direction}
+                                    onClick={() => void syncNow(integration.id, direction)}
                                     disabled={busyId === integration.id}
                                     className="rounded-md border border-slate-300 px-2 py-1 font-medium text-slate-600 hover:bg-white disabled:opacity-50"
                                   >
-                                    {busyId === integration.id ? "Syncing…" : "Sync now"}
+                                    {busyId === integration.id ? "Working…" : direction === "IMPORT" ? "Import" : "Export"}
+                                  </button>
+                                ))}
+                                <button
+                                  onClick={() => void loadHistory(integration.id)}
+                                  className="rounded-md border border-slate-300 px-2 py-1 font-medium text-slate-600 hover:bg-white"
+                                >
+                                  History
+                                </button>
+                                {commerceEvents && integration.status !== "ERROR" && (
+                                  <button type="button" onClick={() => void setConnectionActive(integration)}
+                                    disabled={busyId === integration.id}
+                                    className={`nx-workspace-button min-h-10 ${integration.status === "CONNECTED" ? "nx-action-danger" : "nx-action-positive"}`}>
+                                    {integration.status === "CONNECTED" ? "Disable" : "Activate"}
                                   </button>
                                 )}
                                 <button
@@ -376,18 +613,38 @@ export default function IntegrationsPage() {
                                   Disconnect
                                 </button>
                               </div>
+                              {runsByIntegration[integration.id]?.length > 0 && (
+                                <ul className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-[11px] text-slate-500">
+                                  {runsByIntegration[integration.id].map((run) => (
+                                    <li key={run.id} className="flex items-center justify-between gap-2">
+                                      <span>{run.direction.toLowerCase()} · {new Date(run.startedAt).toLocaleString()}</span>
+                                      <span className={run.status === "SUCCEEDED" ? "font-semibold text-emerald-700" : run.status === "FAILED" ? "font-semibold text-rose-700" : "font-semibold text-amber-700"}>
+                                        {run.status.toLowerCase()}
+                                      </span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
                             </li>
                           ))}
                         </ul>
                       )}
 
-                      <div className="mt-4">
-                        <button
-                          onClick={() => openConnectForm(connector.provider)}
-                          className="inline-flex items-center rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700"
+                      <div className="mt-auto pt-4">
+                        {connector.provider === "ZAPIER" ? (
+                          <Link href="/integrations/zapier" className="inline-flex rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700">
+                            Set up Zapier
+                          </Link>
+                        ) : <button
+                          onClick={(event) => {
+                            connectTrigger.current = event.currentTarget;
+                            openConnectForm(connector.provider);
+                          }}
+                          disabled={!connector.codeComplete && connected.length === 0}
+                          className="nx-workspace-button nx-workspace-button-primary min-h-9"
                         >
-                          {connected.length > 0 ? "Add another connection" : "Connect"}
-                        </button>
+                          {!connector.codeComplete ? "Adapter unavailable" : connected.length > 0 ? "Add another connection" : "Connect"}
+                        </button>}
                       </div>
                     </section>
                   );
@@ -399,20 +656,23 @@ export default function IntegrationsPage() {
       )}
 
       {connectingProvider && connectingConnector && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4"
-          onClick={() => setConnectingProvider(null)}
-        >
-          <div
-            className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
+        <Dialog.Root open onOpenChange={(open) => { if (!open && !submitting) setConnectingProvider(null); }}>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/40" />
+          <Dialog.Content
+            className="nx-surface fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto p-5 shadow-xl sm:p-6"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              connectTrigger.current?.focus();
+            }}
           >
-            <h3 className="text-base font-semibold text-slate-900">
+            <Dialog.Title className="text-base font-semibold text-[var(--nx-text)]">
               Connect {connectingConnector.name}
-            </h3>
-            <p className="mt-1 text-sm text-slate-500">{connectingConnector.description}</p>
+            </Dialog.Title>
+            <Dialog.Description className="mt-1 text-sm text-[var(--nx-muted)]">
+              {usesOAuth ? `Continue to ${connectingConnector.name} to authorize this connection.` : connectingConnector.description}
+            </Dialog.Description>
             <form onSubmit={submitConnect} className="mt-4 space-y-3">
-              <label className="block">
+              {!OAUTH_PROVIDERS.has(connectingProvider) && <label className="block">
                 <span className="mb-1 block text-xs font-medium text-slate-600">
                   Label (optional)
                 </span>
@@ -422,7 +682,7 @@ export default function IntegrationsPage() {
                   placeholder={connectingConnector.name}
                   className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-400 focus:outline-none focus:ring-1 focus:ring-indigo-200"
                 />
-              </label>
+              </label>}
               {connectingField && (
                 <label className="block">
                   <span className="mb-1 block text-xs font-medium text-slate-600">
@@ -438,37 +698,44 @@ export default function IntegrationsPage() {
                   />
                 </label>
               )}
-              <label className="block">
+              {!usesOAuth && <label className="block">
                 <span className="mb-1 block text-xs font-medium text-slate-600">
-                  API key / access token / webhook secret (optional)
+                  API key / access token / webhook secret
+                  {SECRET_REQUIRED.has(connectingProvider) ? " *" : " (optional)"}
                 </span>
                 <input
                   type="password"
                   value={secretValue}
                   onChange={(e) => setSecretValue(e.target.value)}
                   placeholder="Stored encrypted in the Secret Vault"
+                  required={SECRET_REQUIRED.has(connectingProvider)}
                   className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-400 focus:outline-none focus:ring-1 focus:ring-indigo-200"
                 />
-              </label>
+              </label>}
+              {usesOAuth && !oauthReadiness[connectingProvider] && (
+                <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">OAuth is awaiting platform setup. Contact Support to enable this connector.</p>
+              )}
+              {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs text-rose-800">{error}</p>}
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={() => setConnectingProvider(null)}
-                  className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                  className="nx-workspace-button min-h-9"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
-                  className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
+                  disabled={submitting || (OAUTH_PROVIDERS.has(connectingProvider) && !oauthReadiness[connectingProvider])}
+                  className="nx-workspace-button nx-workspace-button-primary min-h-9"
                 >
-                  {submitting ? "Connecting…" : "Connect"}
+                  {submitting ? "Connecting…" : OAUTH_PROVIDERS.has(connectingProvider) ? `Continue with ${connectingConnector.name}` : "Connect"}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+          </Dialog.Content>
+        </Dialog.Root>
       )}
     </DashboardShell>
   );

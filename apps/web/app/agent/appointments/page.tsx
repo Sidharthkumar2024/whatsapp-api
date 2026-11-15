@@ -268,8 +268,7 @@ export default function AgentAppointmentsPage() {
             <div>
               <h2 className="font-semibold text-slate-950">Routing status</h2>
               <p className="text-xs text-slate-500">
-                Live presence refreshes automatically while this workspace is
-                open.
+                Live presence refreshes automatically while this page is open.
               </p>
             </div>
             <span

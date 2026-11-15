@@ -98,4 +98,30 @@ describe("renderOtpEmail", () => {
     const r = renderOtpEmail({ subject: "s", body: "<b>{{code}}</b>" }, { code: "42" });
     expect(r.html).toBe("<b>42</b>");
   });
+
+  it("upgrades the legacy default in place and keeps the actual OTP and expiry", () => {
+    const r = renderOtpEmail(
+      {
+        subject: "Your NexaFlow verification code",
+        body: "Your verification code is {{code}}. It expires in {{minutes}} minutes. If you did not request this, ignore this email.",
+      },
+      { code: "012345", minutes: 5 },
+    );
+    expect(r.subject).toBe("Your Nexa Flow verification code");
+    expect(r.subject).not.toContain("012345");
+    expect(r.text).toContain("012345");
+    expect(r.html).toContain("012345");
+    expect(r.text).toContain("5 minutes");
+    expect(r.html).toContain("5 minutes");
+    expect(r.html).toContain("Nexa Flow by Nexadly");
+  });
+
+  it("escapes placeholder values inside custom HTML without replacing its structure", () => {
+    const r = renderOtpEmail(
+      { subject: "Welcome to {{appName}}", body: "<b>{{appName}}</b> code: {{code}}" },
+      { code: "42", appName: "A & B <Salon>" },
+    );
+    expect(r.subject).toBe("Welcome to A & B <Salon>");
+    expect(r.html).toBe("<b>A &amp; B &lt;Salon&gt;</b> code: 42");
+  });
 });

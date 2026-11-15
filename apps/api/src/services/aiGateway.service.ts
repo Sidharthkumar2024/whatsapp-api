@@ -6,6 +6,7 @@ import {
   type ProviderChainEntry,
 } from "./aiProviderHub.service";
 import { type SecretContext, resolveSecretValue } from "./secretVault.service";
+import { logKeyEvent, scrubDetail } from "./aiProviderKeyLog.service";
 
 // =====================================================================
 // AI Gateway (Complete Planning PDF §2.10 / Phase 4). Turns an
@@ -24,6 +25,10 @@ const DEFAULT_BASE_URL: Record<AiProviderKey, string | null> = {
   GROK: "https://api.x.ai/v1",
   REPLICATE: "https://api.replicate.com", // image/QR generation only — not a chat provider
   CUSTOM: null, // must supply baseUrl
+  GROQ: "https://api.groq.com/openai/v1",
+  MISTRAL: "https://api.mistral.ai/v1",
+  OPENROUTER: "https://openrouter.ai/api/v1",
+  AZURE_OPENAI: null, // must supply the resource endpoint, e.g. https://<name>.openai.azure.com
 };
 
 const DEFAULT_MODEL: Record<AiProviderKey, string | null> = {
@@ -34,14 +39,84 @@ const DEFAULT_MODEL: Record<AiProviderKey, string | null> = {
   GROK: "grok-2-latest",
   REPLICATE: null, // the Replicate model path/version comes from the config
   CUSTOM: null,
+  GROQ: "llama-3.1-8b-instant",
+  MISTRAL: "mistral-small-latest",
+  OPENROUTER: "openai/gpt-4o-mini",
+  AZURE_OPENAI: null, // the deployment name is the model
 };
+
+/** Azure OpenAI REST API version used for chat completions. */
+export const AZURE_API_VERSION = "2024-06-01";
 
 const OPENAI_COMPATIBLE: ReadonlySet<AiProviderKey> = new Set([
   AiProviderKey.OPENAI,
   AiProviderKey.DEEPSEEK,
   AiProviderKey.GROK,
   AiProviderKey.CUSTOM,
+  AiProviderKey.GROQ,
+  AiProviderKey.MISTRAL,
+  AiProviderKey.OPENROUTER,
 ]);
+
+export async function listProviderModels(
+  ctx: SecretContext,
+  provider: AiProviderKey,
+  key?: string,
+  configId?: string,
+): Promise<string[]> {
+  const base = DEFAULT_BASE_URL[provider];
+  if (!base || provider === AiProviderKey.REPLICATE) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Enter the model or deployment name for this provider.");
+  }
+  if (!key && configId) {
+    const config = await getProvider(ctx, configId);
+    if (config.provider === provider) key = (await resolveSecretValue(ctx, config.secretId)) ?? undefined;
+  }
+  if (!key) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Enter an API key to load models.");
+
+  const gemini = provider === AiProviderKey.GEMINI;
+  const anthropic = provider === AiProviderKey.ANTHROPIC;
+  const headers = new Headers();
+  if (gemini) headers.set("x-goog-api-key", key);
+  else if (anthropic) {
+    headers.set("x-api-key", key);
+    headers.set("anthropic-version", "2023-06-01");
+  } else headers.set("Authorization", `Bearer ${key}`);
+
+  const models = new Set<string>();
+  const signal = AbortSignal.timeout(8000);
+  let cursor: string | undefined;
+  try {
+    do {
+      const url = new URL(`${base}${anthropic ? "/v1" : ""}/models`);
+      if (cursor) url.searchParams.set(gemini ? "pageToken" : "after_id", cursor);
+      const response = await fetch(url, { headers, signal, redirect: "error" });
+      if (!response.ok) throw new Error("Provider rejected model discovery.");
+      const data = await response.json() as {
+        data?: { id: string }[];
+        models?: { name: string; supportedGenerationMethods?: string[] }[];
+        nextPageToken?: string;
+        has_more?: boolean;
+        last_id?: string;
+      };
+      for (const model of gemini ? (data.models ?? [])
+        .filter(item => item.supportedGenerationMethods?.includes("generateContent"))
+        .map(item => item.name.replace(/^models\//, "")) : (data.data ?? []).map(item => item.id)) {
+        if (typeof model === "string" && model.length > 0 && model.length <= 120) models.add(model);
+      }
+      const next = gemini ? data.nextPageToken : anthropic && data.has_more ? data.last_id : undefined;
+      cursor = next === cursor ? undefined : next;
+    } while (cursor);
+  } catch {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Could not load models. Check your API key and try again.");
+  }
+  return [...models].sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+}
+
+export interface ChatTurn {
+  role: "user" | "assistant";
+  content: string;
+}
 
 export interface ProviderRequestInput {
   provider: AiProviderKey;
@@ -50,6 +125,11 @@ export interface ProviderRequestInput {
   model?: string | null;
   baseUrl?: string | null;
   maxTokens?: number;
+  /** Optional system instructions and earlier turns (ADR-078). When
+   *  messages is given it replaces prompt as the conversation. */
+  system?: string;
+  messages?: ChatTurn[];
+  temperature?: number;
 }
 
 export interface ProviderHttpRequest {
@@ -84,6 +164,10 @@ export function buildProviderRequest(input: ProviderRequestInput): ProviderHttpR
   const model = resolveModel(input.provider, input.model);
   const base = resolveBaseUrl(input.provider, input.baseUrl);
   const maxTokens = input.maxTokens ?? 64;
+  const turns: ChatTurn[] = input.messages?.length ? input.messages : [{ role: "user", content: input.prompt }];
+  const system = input.system?.trim() || undefined;
+  const temperature = input.temperature === undefined ? {} : { temperature: input.temperature };
+  const openAiMessages = [...(system ? [{ role: "system", content: system }] : []), ...turns.map((t) => ({ role: t.role, content: t.content }))];
 
   if (input.provider === AiProviderKey.ANTHROPIC) {
     return {
@@ -98,7 +182,9 @@ export function buildProviderRequest(input: ProviderRequestInput): ProviderHttpR
       body: {
         model,
         max_tokens: maxTokens,
-        messages: [{ role: "user", content: input.prompt }],
+        ...(system ? { system } : {}),
+        ...temperature,
+        messages: turns.map((t) => ({ role: t.role, content: t.content })),
       },
     };
   }
@@ -110,9 +196,21 @@ export function buildProviderRequest(input: ProviderRequestInput): ProviderHttpR
       url: `${base}/models/${model}:generateContent?key=${encodeURIComponent(input.apiKey)}`,
       headers: { "content-type": "application/json" },
       body: {
-        contents: [{ parts: [{ text: input.prompt }] }],
-        generationConfig: { maxOutputTokens: maxTokens },
+        ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+        contents: turns.map((t) => ({ role: t.role === "assistant" ? "model" : "user", parts: [{ text: t.content }] })),
+        generationConfig: { maxOutputTokens: maxTokens, ...temperature },
       },
+    };
+  }
+
+  if (input.provider === AiProviderKey.AZURE_OPENAI) {
+    // Azure: the deployment name goes in the path; the key in "api-key".
+    return {
+      provider: input.provider,
+      model,
+      url: `${base}/openai/deployments/${encodeURIComponent(model)}/chat/completions?api-version=${AZURE_API_VERSION}`,
+      headers: { "api-key": input.apiKey, "content-type": "application/json" },
+      body: { max_tokens: maxTokens, ...temperature, messages: openAiMessages },
     };
   }
 
@@ -128,7 +226,8 @@ export function buildProviderRequest(input: ProviderRequestInput): ProviderHttpR
       body: {
         model,
         max_tokens: maxTokens,
-        messages: [{ role: "user", content: input.prompt }],
+        ...temperature,
+        messages: openAiMessages,
       },
     };
   }
@@ -168,11 +267,22 @@ export interface ProviderTestResult {
 export async function testProviderConnection(
   ctx: SecretContext,
   configId: string,
+  userId?: string,
 ): Promise<ProviderTestResult> {
   const cfg = await getProvider(ctx, configId); // throws 404 if not owned
-  const provider = cfg.provider;
-
   const apiKey = await resolveSecretValue(ctx, cfg.secretId);
+  const result = await runProviderTest(cfg, apiKey);
+  // The key activity log never stores the key (ADR-078).
+  await logKeyEvent({ ctx, config: cfg, action: "test", ok: result.ok, model: result.model, detail: result.ok ? null : result.message, apiKey, userId });
+  if (!result.ok && apiKey) result.message = scrubDetail(result.message, apiKey) ?? result.message;
+  return result;
+}
+
+async function runProviderTest(
+  cfg: { provider: AiProviderKey; baseUrl: string | null; defaultModel: string | null },
+  apiKey: string | null,
+): Promise<ProviderTestResult> {
+  const provider = cfg.provider;
   if (!apiKey) {
     return {
       ok: false,
@@ -206,6 +316,7 @@ export async function testProviderConnection(
       method: "POST",
       headers: req.headers,
       body: JSON.stringify(req.body),
+      signal: AbortSignal.timeout(20_000),
     });
     if (!res.ok) {
       const detail = (await res.text()).slice(0, 300);
@@ -326,6 +437,13 @@ export interface ChatInput {
   prompt: string;
   system?: string;
   kind?: AiProviderKind;
+  /** Earlier turns; replaces prompt as the conversation when given. */
+  messages?: ChatTurn[];
+  maxTokens?: number;
+  temperature?: number;
+  /** For the key activity log, e.g. "hub_chat" or "ai_agent:<id>". */
+  feature?: string;
+  userId?: string;
 }
 
 /**
@@ -337,34 +455,46 @@ export async function chatViaHub(
   input: ChatInput,
 ): Promise<ChatResult> {
   const chain = await resolveProviderChain(ctx, input.kind ?? AiProviderKind.TEXT);
-  const prompt = input.system ? `${input.system}\n\n${input.prompt}` : input.prompt;
+  const feature = input.feature ?? "hub_chat";
 
   return runChatViaChain(chain, {
     getKey: (entry) => resolveSecretValue(ctx, entry.secretId),
     send: async (entry, key) => {
-      const req = buildProviderRequest({
-        provider: entry.provider,
-        apiKey: key,
-        baseUrl: entry.baseUrl,
-        model: entry.defaultModel,
-        prompt,
-        maxTokens: 1024,
-      });
-      const res = await fetch(req.url, {
-        method: "POST",
-        headers: req.headers,
-        body: JSON.stringify(req.body),
-      });
-      if (!res.ok) {
-        throw new Error(`status ${res.status}`);
+      const config = { id: entry.id, provider: entry.provider, label: entry.label ?? entry.provider };
+      try {
+        const req = buildProviderRequest({
+          provider: entry.provider,
+          apiKey: key,
+          baseUrl: entry.baseUrl,
+          model: entry.defaultModel,
+          prompt: input.prompt,
+          system: input.system,
+          messages: input.messages,
+          temperature: input.temperature,
+          maxTokens: input.maxTokens ?? 1024,
+        });
+        const res = await fetch(req.url, {
+          method: "POST",
+          headers: req.headers,
+          body: JSON.stringify(req.body),
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (!res.ok) {
+          throw new Error(`status ${res.status}`);
+        }
+        const json = await res.json();
+        const result = {
+          provider: entry.provider,
+          model: req.model,
+          text: parseProviderResponse(entry.provider, json),
+          ...parseUsage(entry.provider, json),
+        };
+        await logKeyEvent({ ctx, config, action: "call", ok: true, model: result.model, feature, inputTokens: result.inputTokens, outputTokens: result.outputTokens, userId: input.userId });
+        return result;
+      } catch (e) {
+        await logKeyEvent({ ctx, config, action: "call", ok: false, model: entry.defaultModel, feature, detail: e instanceof Error ? e.message : "provider call failed", apiKey: key, userId: input.userId });
+        throw e;
       }
-      const json = await res.json();
-      return {
-        provider: entry.provider,
-        model: req.model,
-        text: parseProviderResponse(entry.provider, json),
-        ...parseUsage(entry.provider, json),
-      };
     },
   });
 }

@@ -98,6 +98,17 @@ export async function createRazorpayOrder(
   return JSON.parse(text) as RazorpayOrderResponse;
 }
 
+export async function getRazorpayOrder(id: string): Promise<RazorpayOrderResponse> {
+  if (!isRazorpayConfigured()) throw new Error("Razorpay is not configured.");
+  const auth = Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString("base64");
+  const response = await fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(id)}`, {
+    headers: { Authorization: `Basic ${auth}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`Razorpay order lookup failed (${response.status}).`);
+  return response.json() as Promise<RazorpayOrderResponse>;
+}
+
 /**
  * Charge a customer's saved payment token off-session (auto-recharge).
  *
@@ -121,6 +132,7 @@ export async function chargeWithSavedToken(params: {
   contact: string; // required by create/recurring
   receipt: string;
   notes?: Record<string, string>;
+  beforeCharge: (orderId: string) => Promise<void>;
 }): Promise<{
   success: boolean;
   paymentId?: string;
@@ -167,6 +179,11 @@ export async function chargeWithSavedToken(params: {
       };
     }
 
+    if (typeof orderData.id !== "string" || !/^order_[A-Za-z0-9]+$/.test(orderData.id)) {
+      return { success: false, error: "Razorpay did not return a valid order ID." };
+    }
+    await params.beforeCharge(orderData.id);
+
     // Step 2 — charge the saved token against the order.
     const payRes = await fetch(
       "https://api.razorpay.com/v1/payments/create/recurring",
@@ -210,6 +227,19 @@ export async function chargeWithSavedToken(params: {
   }
 }
 
+export async function listRazorpayOrderPayments(orderId: string): Promise<RazorpayPayment[]> {
+  if (!isRazorpayConfigured()) throw new Error("Razorpay is not configured.");
+  const auth = Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString("base64");
+  const response = await fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(orderId)}/payments`, {
+    headers: { Authorization: `Basic ${auth}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`Razorpay payment lookup failed (${response.status}).`);
+  const data = await response.json();
+  if (!Array.isArray(data.items)) throw new Error("Razorpay payment lookup returned an invalid response.");
+  return data.items as RazorpayPayment[];
+}
+
 // ----------------------------------------------------------------------------
 // Payment Links (Phase 2c — payments in chat). These run against the
 // TENANT's own Razorpay account (creds from the Secret Vault), never the
@@ -221,8 +251,16 @@ export interface RazorpayPaymentLink {
   short_url: string;
   status: string; // created | partially_paid | paid | cancelled | expired
   amount: number;
+  amount_paid?: number;
   currency: string;
   reference_id?: string;
+  notes?: Record<string, unknown> | null;
+  payments?: Array<{
+    amount: number;
+    payment_id: string;
+    plink_id: string;
+    status: string;
+  }> | null;
 }
 
 export async function createRazorpayPaymentLink(params: {
@@ -232,6 +270,7 @@ export async function createRazorpayPaymentLink(params: {
   currency: string;
   description: string;
   referenceId: string; // our Order id — echoed back for reconciliation
+  conversationId: string;
   customerName?: string;
   customerContact?: string;
 }): Promise<RazorpayPaymentLink> {
@@ -249,6 +288,7 @@ export async function createRazorpayPaymentLink(params: {
       currency: params.currency,
       description: params.description.slice(0, 2048),
       reference_id: params.referenceId,
+      notes: { nexaflow_conversation_id: params.conversationId },
       customer: {
         name: params.customerName,
         contact: params.customerContact,
@@ -280,7 +320,8 @@ export async function getRazorpayPaymentLink(params: {
   );
   const res = await fetch(
     `https://api.razorpay.com/v1/payment_links/${encodeURIComponent(params.paymentLinkId)}`,
-    { headers: { Authorization: `Basic ${auth}` } },
+    // Bounded: also called from Razorpay's webhook, which times out at ~5 s.
+    { headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(4_000) },
   );
   const text = await res.text();
   if (!res.ok) {

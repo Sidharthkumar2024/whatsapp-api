@@ -19,19 +19,19 @@ const CF_BASE = "https://api.cloudflare.com/client/v4";
 
 export function isCloudflareConfigured(): boolean {
   return Boolean(
-    process.env.CLOUDFLARE_API_TOKEN && process.env.CLOUDFLARE_ZONE_ID,
+    process.env.CLOUDFLARE_API_TOKEN?.trim() && process.env.CLOUDFLARE_ZONE_ID?.trim(),
   );
 }
 
 function headers(): Record<string, string> {
   return {
-    Authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,
+    Authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN?.trim()}`,
     "Content-Type": "application/json",
   };
 }
 
 function zone(): string {
-  return process.env.CLOUDFLARE_ZONE_ID as string;
+  return encodeURIComponent(process.env.CLOUDFLARE_ZONE_ID?.trim() ?? "");
 }
 
 export type CloudflareSslStatus =
@@ -46,12 +46,14 @@ export type CloudflareSslStatus =
 export interface CustomHostname {
   id: string;
   hostname: string;
+  hostnameStatus: string;
   sslStatus: CloudflareSslStatus;
 }
 
 interface CfHostnameRow {
   id?: string;
   hostname?: string;
+  status?: string;
   ssl?: { status?: string };
 }
 
@@ -59,6 +61,7 @@ function toCustomHostname(row: CfHostnameRow): CustomHostname {
   return {
     id: row.id ?? "",
     hostname: row.hostname ?? "",
+    hostnameStatus: row.status ?? "pending",
     sslStatus: row.ssl?.status ?? "initializing",
   };
 }
@@ -69,7 +72,7 @@ export async function getCustomHostname(
 ): Promise<CustomHostname | null> {
   const res = await fetch(
     `${CF_BASE}/zones/${zone()}/custom_hostnames?hostname=${encodeURIComponent(hostname)}`,
-    { headers: headers() },
+    { headers: headers(), redirect: "error", signal: AbortSignal.timeout(5_000) },
   );
   const body = (await res.json()) as {
     success?: boolean;
@@ -92,6 +95,8 @@ export async function createCustomHostname(
   const res = await fetch(`${CF_BASE}/zones/${zone()}/custom_hostnames`, {
     method: "POST",
     headers: headers(),
+    redirect: "error",
+    signal: AbortSignal.timeout(5_000),
     body: JSON.stringify({
       hostname,
       ssl: {
@@ -120,11 +125,14 @@ export async function createCustomHostname(
       `Cloudflare create custom_hostname failed (${res.status}): ${body.errors?.[0]?.message ?? "unknown"}`,
     );
   }
-  return toCustomHostname(body.result ?? {});
+  if (body.result?.hostname !== hostname || !body.result.id) {
+    throw new Error("Cloudflare did not confirm the requested custom hostname.");
+  }
+  return toCustomHostname(body.result);
 }
 
 /**
- * Ensure the hostname is registered and return its SSL status.
+ * Ensure the hostname is registered and return hostname and SSL statuses.
  * One call from the domain checker = get-or-create + status read.
  */
 export async function ensureCustomHostname(

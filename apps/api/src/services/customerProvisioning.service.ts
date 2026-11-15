@@ -379,6 +379,7 @@ export async function sendInviteEmail(args: {
   customerWorkspaceName: string;
   loginUrl: string;
   tenantId: string;
+  hasStarterPack: boolean;
 }): Promise<void> {
   try {
     const { sendEmail } = await import("./email.service");
@@ -388,10 +389,11 @@ export async function sendInviteEmail(args: {
       tenantId: args.tenantId,
       text:
         `Hi ${args.toName},\n\n` +
-        `Your workspace "${args.customerWorkspaceName}" is ready.\n\n` +
+        `Your account "${args.customerWorkspaceName}" is ready.\n\n` +
         `Sign in: ${args.loginUrl}\n\n` +
-        "We've pre-loaded a welcome message template, a draft first campaign, " +
-        "and a starter chatbot flow so you can get going fast.\n\n" +
+        (args.hasStarterPack
+          ? "Your account includes a welcome message template, a draft campaign, and a starter chatbot flow.\n\n"
+          : "") +
         "Reply to this email with any questions.\n",
     });
   } catch (err) {

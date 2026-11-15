@@ -1,5 +1,18 @@
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { createNotification } from "./notification.service";
+
+// Fire-and-forget: tell an assignee they got a task. Never throws into the
+// caller — a notification failure must never break task create/update.
+function notifyAssignee(tenantId: string, assigneeId: string, title: string): void {
+  void createNotification({
+    tenantId,
+    userId: assigneeId,
+    type: "TASK_ASSIGNED",
+    title: `New task: ${title}`,
+    linkUrl: "/agent/tasks",
+  }).catch(() => undefined);
+}
 
 // =====================================================================
 // Agent Tasks — internal to-dos assigned to support agents. assigneeId is a
@@ -138,7 +151,7 @@ async function assertAssignableMember(
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
       400,
-      "Assignee must be an active member of this workspace.",
+      "Assignee must be an active member of this account.",
     );
   }
 }
@@ -169,6 +182,10 @@ export async function createTask(tenantId: string, input: CreateTaskInput): Prom
       createdById: input.createdById || null,
     },
   });
+  // Notify the assignee — unless they assigned it to themselves.
+  if (row.assigneeId && row.assigneeId !== input.createdById) {
+    notifyAssignee(tenantId, row.assigneeId, row.title);
+  }
   return toPublic(row, await resolveNames(tenantId, [row]));
 }
 
@@ -186,7 +203,7 @@ export async function updateTask(
   id: string,
   input: UpdateTaskInput,
 ): Promise<TaskPublic> {
-  await findScoped(tenantId, id);
+  const existing = await findScoped(tenantId, id);
   if (input.assigneeId !== undefined) {
     await assertAssignableMember(tenantId, input.assigneeId);
   }
@@ -202,6 +219,14 @@ export async function updateTask(
     data.completedAt = completedAtFor(status, new Date());
   }
   const row = await prisma.agentTask.update({ where: { id }, data });
+  // Notify only on a real reassignment to a new, non-null assignee.
+  if (
+    input.assigneeId !== undefined &&
+    row.assigneeId &&
+    row.assigneeId !== existing.assigneeId
+  ) {
+    notifyAssignee(tenantId, row.assigneeId, row.title);
+  }
   return toPublic(row, await resolveNames(tenantId, [row]));
 }
 
@@ -211,14 +236,15 @@ export async function setStatus(
   status: string,
   viewerId?: string,
 ): Promise<TaskPublic> {
-  const existing = await findScoped(tenantId, id);
-  if (viewerId && existing.assigneeId !== viewerId) {
-    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Task not found.");
-  }
   const norm = normalizeStatus(status);
   const row = await prisma.agentTask.update({
-    where: { id },
+    where: { id, tenantId, ...(viewerId ? { assigneeId: viewerId } : {}) },
     data: { status: norm, completedAt: completedAtFor(norm, new Date()) },
+  }).catch((error: unknown) => {
+    if (error && typeof error === "object" && "code" in error && error.code === "P2025") {
+      throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Task not found.");
+    }
+    throw error;
   });
   return toPublic(row, await resolveNames(tenantId, [row]));
 }

@@ -6,9 +6,11 @@
 // existing secret. Backed by GET/PUT /api/v1/admin/storage-config.
 
 import { FormEvent, useEffect, useState } from "react";
+import { Cloud, Database, HardDrive, Image as ImageIcon } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { canEditPlatformOperations } from "../../src/lib/platformNavigation";
 
 interface SafeConfig {
   bucket: string;
@@ -23,8 +25,128 @@ interface SafeConfig {
   usable: boolean;
 }
 
+const chatMediaPath = "/api/v1/admin/storage-config/chat-media";
+const providerOptions = {
+  LOCAL: { label: "Local storage", description: "Store uploads on the app server.", Icon: HardDrive },
+  S3: { label: "Amazon S3", description: "Use the Amazon S3 bucket configured below.", Icon: Database },
+  R2: { label: "Cloudflare R2", description: "Use the R2 bucket configured below.", Icon: Cloud },
+  CLOUDINARY: { label: "Cloudinary", description: "Store images, audio, video and documents in Cloudinary.", Icon: ImageIcon },
+};
+
+type ChatProvider = keyof typeof providerOptions;
+interface ChatMediaConfig {
+  provider: ChatProvider;
+  cloudName: string;
+  cloudinaryApiKey: string;
+  hasCloudinarySecret: boolean;
+}
+
+function ChatMediaSettings({ canEdit }: { canEdit: boolean }) {
+  const [config, setConfig] = useState<ChatMediaConfig | null>(null);
+  const [provider, setProvider] = useState<ChatProvider>("LOCAL");
+  const [cloudName, setCloudName] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [apiSecret, setApiSecret] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  function apply(saved: ChatMediaConfig) {
+    setConfig(saved);
+    setProvider(saved.provider);
+    setCloudName(saved.cloudName);
+    setApiKey(saved.cloudinaryApiKey);
+    setApiSecret("");
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void api.get<ChatMediaConfig>(chatMediaPath, { signal: controller.signal })
+      .then((saved) => { if (!controller.signal.aborted) apply(saved); })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) setError(cause instanceof ApiClientError ? cause.message : "Could not load the WhatsApp media provider.");
+      });
+    return () => controller.abort();
+  }, [attempt]);
+
+  const cloudinary = provider === "CLOUDINARY";
+  const credentialsChanged = config && (config.cloudName !== cloudName.trim() || config.cloudinaryApiKey !== apiKey.trim());
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!config || !canEdit || saving) return;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const saved = await api.put<ChatMediaConfig>(chatMediaPath, {
+        provider,
+        ...(cloudinary && { cloudName: cloudName.trim(), cloudinaryApiKey: apiKey.trim() }),
+        ...(cloudinary && apiSecret.trim() && { cloudinaryApiSecret: apiSecret.trim() }),
+      });
+      apply(saved);
+      setNotice(`${providerOptions[saved.provider].label} saved for new uploads.${saved.provider === "LOCAL" ? "" : " The connection is verified on the first upload."}`);
+    } catch (cause) {
+      setError(cause instanceof ApiClientError ? cause.message : "Could not save the WhatsApp media provider.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="whatsapp-storage-heading" className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 id="whatsapp-storage-heading" className="text-base font-semibold text-slate-950">WhatsApp upload storage</h2>
+          <p className="mt-1 max-w-2xl text-sm text-slate-600">Choose where new media uploaded from Inbox, chatbots and campaigns is stored. Incoming WhatsApp attachments use local storage.</p>
+        </div>
+        {config && <p className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">Selected provider · {providerOptions[config.provider].label}</p>}
+      </div>
+      {error && <div role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-red-50 p-3 text-sm text-red-800">
+        {error}
+        {!config && <button type="button" onClick={() => { setError(""); setAttempt((value) => value + 1); }} className="nx-workspace-button">Retry</button>}
+      </div>}
+      {notice && <p role="status" className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      {!config && !error && <p role="status" className="mt-4 text-sm text-slate-600">Loading provider settings…</p>}
+      {config && <form onSubmit={save} className="mt-4 space-y-4">
+        <fieldset disabled={saving || !canEdit} className="min-w-0">
+          <legend className="sr-only">WhatsApp storage provider</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {(Object.entries(providerOptions) as [ChatProvider, (typeof providerOptions)[ChatProvider]][]).map(([value, option]) => (
+              <label key={value} className={`flex min-h-20 items-start gap-3 rounded-xl border p-3 text-sm ${provider === value ? "border-emerald-600 bg-emerald-50" : "border-slate-200"}`}>
+                <input type="radio" name="chatMediaProvider" value={value} checked={provider === value} onChange={() => { setProvider(value); setError(""); setNotice(""); }} className="mt-0.5 size-5 shrink-0 accent-emerald-700" />
+                <span className="min-w-0">
+                  <span className="flex items-center gap-2 font-semibold text-slate-900"><option.Icon size={16} aria-hidden="true" className="shrink-0 text-emerald-700" />{option.label}</span>
+                  <span className="mt-0.5 block text-xs leading-5 text-slate-600">{option.description}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        {(provider === "S3" || provider === "R2") && <p className="text-sm text-slate-600">
+          Save and enable the matching <a href="#storage-bucket" className="font-medium text-emerald-700 underline underline-offset-2">bucket settings</a> before saving this provider.
+        </p>}
+        {cloudinary && <fieldset disabled={saving || !canEdit} className="grid min-w-0 gap-3 sm:grid-cols-3">
+          <legend className="mb-2 text-sm font-semibold text-slate-900">Cloudinary credentials</legend>
+          <label className="grid min-w-0 gap-1 text-sm font-medium text-slate-700">Cloud name
+            <input required maxLength={100} pattern="[a-zA-Z0-9_\-]+" autoComplete="off" value={cloudName} onChange={(event) => setCloudName(event.target.value)} className="nx-workspace-field min-h-10 w-full" />
+          </label>
+          <label className="grid min-w-0 gap-1 text-sm font-medium text-slate-700">API key
+            <input required maxLength={200} autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} className="nx-workspace-field min-h-10 w-full" />
+          </label>
+          <label className="grid min-w-0 gap-1 text-sm font-medium text-slate-700">API secret
+            <input type="password" autoComplete="new-password" required={!config.hasCloudinarySecret || Boolean(credentialsChanged)} maxLength={500} value={apiSecret} onChange={(event) => setApiSecret(event.target.value)} placeholder={config.hasCloudinarySecret && !credentialsChanged ? "Leave blank to keep saved secret" : "Enter API secret"} className="nx-workspace-field min-h-10 w-full" />
+          </label>
+        </fieldset>}
+        {canEdit && <div className="flex justify-end"><button type="submit" disabled={saving} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">{saving ? "Saving…" : "Save upload provider"}</button></div>}
+      </form>}
+    </section>
+  );
+}
+
 export default function StorageConfigPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
   const [bucket, setBucket] = useState("");
   const [region, setRegion] = useState("");
   const [endpoint, setEndpoint] = useState("");
@@ -39,6 +161,8 @@ export default function StorageConfigPage() {
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const canEdit = canEditPlatformOperations(user?.platformRole);
 
   function apply(c: SafeConfig) {
     setBucket(c.bucket);
@@ -59,6 +183,7 @@ export default function StorageConfigPage() {
       try {
         setErr(null);
         apply(await api.get<SafeConfig>("/api/v1/admin/storage-config"));
+        setLoaded(true);
       } catch (e) {
         setErr(e instanceof ApiClientError ? e.message : "Unable to load configuration (Super Admin only).");
       }
@@ -67,6 +192,7 @@ export default function StorageConfigPage() {
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!loaded || !canEdit || busy) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
@@ -105,27 +231,29 @@ export default function StorageConfigPage() {
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-semibold text-slate-950">Object Storage</h1>
-            <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-slate-500">S3 / R2 Configuration</span>
-            {enabled && (
-              <span className={`rounded px-2 py-0.5 text-xs font-semibold ${usable ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
-                {usable ? "Active" : "Incomplete"}
-              </span>
-            )}
+            <h1 className="text-2xl font-semibold text-slate-950">Media storage</h1>
           </div>
           <p className="mt-1 max-w-xl text-sm text-slate-500">
-            The public bucket used for WhatsApp media, campaign assets, exports, and branded portal files. Works with
-            AWS S3 or any S3-compatible provider (Cloudflare R2, Backblaze B2). When disabled, the app falls back to
-            environment vars.
+            Configure storage for WhatsApp uploads and public platform assets.
           </p>
         </div>
-        <p className="max-w-xs text-sm text-slate-400">The secret key is encrypted at rest and never shown again — leave it blank to keep the stored one.</p>
       </div>
+
+      {!canEdit && <p className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">Your role can view storage settings. An owner or operations admin can make changes.</p>}
+      <ChatMediaSettings canEdit={canEdit} />
 
       {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
       {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
-      <form onSubmit={save} className="rounded-md border border-slate-200 bg-white p-5 shadow-sm">
+      <form id="storage-bucket" aria-labelledby="storage-bucket-heading" onSubmit={save} className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 id="storage-bucket-heading" className="text-base font-semibold text-slate-950">S3-compatible bucket</h2>
+            <p className="mt-1 max-w-2xl text-sm text-slate-600">Configure Amazon S3, Cloudflare R2 or another S3-compatible bucket for public assets. Amazon S3 uses the default endpoint. Cloudflare R2 requires its account endpoint.</p>
+          </div>
+          {loaded && <p className={`rounded-full px-2.5 py-1 text-xs font-semibold ${usable ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-700"}`}>{usable ? "Enabled" : enabled ? "Incomplete" : "Disabled"}</p>}
+        </div>
+        <fieldset disabled={!loaded || !canEdit || busy}>
         <div className="rounded-md border border-slate-200 p-4">
           <p className="text-sm font-semibold text-slate-800">Status</p>
           <div className="mt-2 flex items-center gap-6">
@@ -163,6 +291,7 @@ export default function StorageConfigPage() {
             Secret access key
             <input
               type="password"
+              autoComplete="new-password"
               value={secretAccessKey}
               onChange={(e) => setSecretAccessKey(e.target.value)}
               placeholder={hasSecret ? `•••• ${secretLast4 ?? ""} (leave blank to keep)` : "Enter secret access key"}
@@ -176,14 +305,15 @@ export default function StorageConfigPage() {
           Force path-style requests <span className="text-slate-400">(some S3-compatible providers require this)</span>
         </label>
 
-        <div className="mt-6 flex items-center justify-between gap-4">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
           <p className="text-xs text-slate-400">
-            The public URL must be HTTPS and reachable without auth — Google fetches post images from it directly.
+            Use an HTTPS URL reachable without a sign-in. Leave the secret blank to keep the encrypted key already saved.
           </p>
-          <button type="submit" disabled={busy} className="flex-none rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+          {canEdit && <button type="submit" disabled={!loaded || busy} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">
             {busy ? "Saving..." : "Save configuration"}
-          </button>
+          </button>}
         </div>
+        </fieldset>
       </form>
     </DashboardShell>
   );

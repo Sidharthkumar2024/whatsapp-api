@@ -5,8 +5,11 @@ import { getDefaultAgent } from "./aiAgent.service";
 import { sendWhatsAppText } from "./whatsapp";
 import { canSendNow, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
-import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
+import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import { dispatchAgentTool } from "./aiAgentTool.service";
+import { isConversationChatbotPaused } from "./chatbotPause.service";
+import { resolveChatbotSender } from "./chatbotSender.service";
+import { aiRepliesInChat, assertAiSpendAllowed, chatCapReached, handChatToTeam } from "./aiLimits.service";
 
 // T-052 slice 4: inbound auto-reply fallback.
 //
@@ -33,6 +36,7 @@ export interface InboundAutoReplyInput {
 export type InboundAutoReplyReason =
   | "ok_sent"
   | "skipped_autoreply_off"
+  | "skipped_chatbot_paused"
   | "skipped_no_default_agent"
   | "skipped_contact_opted_out"
   | "skipped_no_waba"
@@ -41,6 +45,8 @@ export type InboundAutoReplyReason =
   | "skipped_token_decrypt_failed"
   | "skipped_agent_escalated"
   | "skipped_agent_empty_reply"
+  | "skipped_ai_chat_limit"
+  | "skipped_ai_spend_limit"
   | "send_failed";
 
 export interface InboundAutoReplyResult {
@@ -60,6 +66,7 @@ export async function maybeRunDefaultAgentReply(
     where: { id: input.tenantId },
     select: {
       aiAgentAutoReply: true,
+      aiChatReplyCap: true,
       wabaPhoneNumber: true,
       wabaAccessToken: true,
     },
@@ -67,6 +74,8 @@ export async function maybeRunDefaultAgentReply(
   if (!tenant?.aiAgentAutoReply) {
     return { fired: false, reason: "skipped_autoreply_off" };
   }
+  const paused = { fired: false, reason: "skipped_chatbot_paused" } as const;
+  if (await isConversationChatbotPaused(input)) return paused;
 
   // Gate 2: a default ACTIVE agent must exist.
   const agent = await getDefaultAgent(input.tenantId);
@@ -78,17 +87,17 @@ export async function maybeRunDefaultAgentReply(
   // here; refetch to get the optedOut state since the webhook caller
   // may have toggled it on this same request.)
   const contact = await prisma.contact.findUnique({
-    where: { id: input.contactId },
+    where: { id: input.contactId, tenantId: input.tenantId },
     select: { phoneNumber: true, optedOut: true },
   });
   if (!contact || contact.optedOut) {
     return { fired: false, reason: "skipped_contact_opted_out" };
   }
 
-  // Gate 4: WABA must be configured (no point running the LLM if we
-  // can't send the answer back).
-  if (!tenant.wabaPhoneNumber || !tenant.wabaAccessToken) {
-    return { fired: false, reason: "skipped_no_waba" };
+  // Resolve the reply on the same number before running the model.
+  const sender = await resolveChatbotSender(input, { primary: tenant });
+  if ("reason" in sender) {
+    return { fired: false, reason: sender.reason === "token_decrypt_failed" ? "skipped_token_decrypt_failed" : "skipped_no_waba" };
   }
 
   // Build the conversation snapshot for the runner. Same pattern as
@@ -114,11 +123,29 @@ export async function maybeRunDefaultAgentReply(
     conversation.push({ role: "user", content: input.text });
   }
 
+  // AI limits (ADR-077): too many AI replies in this chat, or the monthly
+  // spending limit reached → hand the chat to the team instead of replying.
+  if (tenant.aiChatReplyCap != null &&
+      chatCapReached(await aiRepliesInChat(input.tenantId, input.conversationId), tenant.aiChatReplyCap)) {
+    await handChatToTeam(input.tenantId, input.conversationId, "chat_limit");
+    return { fired: false, reason: "skipped_ai_chat_limit", agentId: agent.id };
+  }
+  try {
+    await assertAiSpendAllowed(input.tenantId);
+  } catch (err) {
+    if (err instanceof ApiError && err.statusCode === 402) {
+      await handChatToTeam(input.tenantId, input.conversationId, "monthly_limit");
+      return { fired: false, reason: "skipped_ai_spend_limit", agentId: agent.id };
+    }
+    throw err;
+  }
+
   const runResult = await runAgent({
     tenantId: input.tenantId,
     agentId: agent.id,
     conversation,
   });
+  if (await isConversationChatbotPaused(input)) return paused;
 
   // Tool calls: dispatch them in the background — we don't block the
   // reply on a CREATE_LEAD or BOOK_APPOINTMENT round-trip. If a tool
@@ -169,13 +196,15 @@ export async function maybeRunDefaultAgentReply(
   // the same checks MESSAGE node uses so auto-reply respects the
   // tenant's send budget exactly as a flow-driven reply would.
   const gate = await canSendNow(input.tenantId, {
-    phoneNumberId: tenant.wabaPhoneNumber,
+    phoneNumberId: sender.phoneNumberId,
   });
   if (!gate.allowed) {
     return { fired: false, reason: "skipped_throttled", agentId: agent.id };
   }
+  const billing = await resolveWhatsAppMessageBilling(input.tenantId, sender);
+
   try {
-    await assertCanAffordMessage(input.tenantId);
+    await assertCanAffordMessage(input.tenantId, billing);
   } catch (err) {
     if (err instanceof ApiError && err.statusCode === 402) {
       return { fired: false, reason: "skipped_unfunded", agentId: agent.id };
@@ -183,21 +212,14 @@ export async function maybeRunDefaultAgentReply(
     throw err;
   }
 
-  const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
-  if (!accessToken) {
-    return {
-      fired: false,
-      reason: "skipped_token_decrypt_failed",
-      agentId: agent.id,
-    };
-  }
 
   let metaMessageId: string;
+  if (await isConversationChatbotPaused(input)) return paused;
   try {
     metaMessageId = await sendWhatsAppText({
+      ...billing,
+      ...sender,
       tenantId: input.tenantId,
-      phoneNumberId: tenant.wabaPhoneNumber,
-      accessToken,
       to: contact.phoneNumber.replace(/^\+/, ""),
       body: reply,
     });
@@ -206,8 +228,9 @@ export async function maybeRunDefaultAgentReply(
     return { fired: false, reason: "send_failed", agentId: agent.id };
   }
 
-  await recordSend(input.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
+  await recordSend(input.tenantId, { phoneNumberId: sender.phoneNumberId });
   await debitMessage(input.tenantId, metaMessageId, {
+    ...billing,
     reason: `AI agent auto-reply (${agent.name})`,
   });
 

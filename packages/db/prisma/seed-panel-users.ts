@@ -1,5 +1,9 @@
 import {
+  MessageDirection,
+  MessageStatus,
+  PlatformRole,
   PrismaClient,
+  ProductAccessSource,
   SubscriptionStatus,
   TenantStatus,
   TenantType,
@@ -93,11 +97,19 @@ async function ensureTeam(tenantId: string) {
   const existing = await prisma.team.findFirst({ where: { tenantId, name } });
   if (existing) return existing;
   return prisma.team.create({
-    data: { tenantId, name, description: "Seeded demo team for live panel access." },
+    data: {
+      tenantId,
+      name,
+      description: "Seeded demo team for live panel access.",
+    },
   });
 }
 
-async function ensureWallet(tenantId: string, balanceCredits: number, creditLimit: number) {
+async function ensureWallet(
+  tenantId: string,
+  balanceCredits: number,
+  creditLimit: number,
+) {
   const wallet = await prisma.wallet.upsert({
     where: { tenantId_type: { tenantId, type: "WHATSAPP_USAGE" } },
     update: {
@@ -146,7 +158,10 @@ async function ensureWallet(tenantId: string, balanceCredits: number, creditLimi
   return wallet;
 }
 
-async function ensureSubscription(tenantId: string, planName: "PRO" | "ENTERPRISE") {
+async function ensureSubscription(
+  tenantId: string,
+  planName: "PRO" | "ENTERPRISE",
+) {
   const plan = await prisma.plan.findFirst({ where: { name: planName } });
   if (!plan) return null;
 
@@ -177,16 +192,50 @@ async function ensureSubscription(tenantId: string, planName: "PRO" | "ENTERPRIS
   });
 }
 
+async function ensurePartnerProductAccess(partnerTenantId: string) {
+  const products = await prisma.product.findMany({
+    where: { isGlobalEnabled: true },
+    select: { id: true },
+  });
+
+  for (const product of products) {
+    await prisma.partnerProductAccess.upsert({
+      where: {
+        partnerTenantId_productId: {
+          partnerTenantId,
+          productId: product.id,
+        },
+      },
+      update: { enabled: true },
+      create: {
+        partnerTenantId,
+        productId: product.id,
+        enabled: true,
+        source: ProductAccessSource.SUPER_ADMIN,
+        limits: {
+          seeded: true,
+          note: "Local panel audit entitlement",
+        },
+      },
+    });
+  }
+
+  console.log(`✓ Enabled ${products.length} products for the demo partner`);
+}
+
 async function upsertUser(args: {
   email: string;
   name: string;
   role: UserRole;
   tenantId: string | null;
   assignedTeamId?: string | null;
+  platformRole?: PlatformRole | null;
 }) {
   const normalizedEmail = args.email.toLowerCase();
   const passwordHash = await bcryptjs.hash(password, 12);
-  const existing = await prisma.user.findFirst({ where: { email: normalizedEmail } });
+  const existing = await prisma.user.findFirst({
+    where: { email: normalizedEmail },
+  });
 
   const data = {
     name: args.name,
@@ -194,6 +243,10 @@ async function upsertUser(args: {
     role: args.role,
     tenantId: args.tenantId,
     assignedTeamId: args.assignedTeamId ?? null,
+    platformRole:
+      args.role === UserRole.SUPER_ADMIN
+        ? (args.platformRole ?? PlatformRole.OWNER)
+        : null,
     status: UserStatus.ACTIVE,
     emailVerified: new Date(),
   };
@@ -213,6 +266,197 @@ async function upsertUser(args: {
   });
 }
 
+async function ensureInboxDemo(args: {
+  tenantId: string;
+  teamId: string;
+  agentId: string;
+}) {
+  const now = Date.now();
+  const chats = [
+    {
+      key: "priya",
+      name: "Priya Sharma",
+      phoneNumber: "+919810000101",
+      labels: ["VIP", "Pinned"],
+      messages: [
+        {
+          direction: MessageDirection.OUTBOUND,
+          status: MessageStatus.READ,
+          content:
+            "Hi Priya! Your salon appointment is confirmed for today at 4:00 PM.",
+          minutesAgo: 82,
+        },
+        {
+          direction: MessageDirection.INBOUND,
+          status: MessageStatus.DELIVERED,
+          content: "Can I move my appointment to 5 PM? 😊",
+          minutesAgo: 12,
+        },
+      ],
+    },
+    {
+      key: "rahul",
+      name: "Rahul Verma",
+      phoneNumber: "+919810000102",
+      labels: [],
+      messages: [
+        {
+          direction: MessageDirection.INBOUND,
+          status: MessageStatus.DELIVERED,
+          content: "I have completed the payment.",
+          minutesAgo: 48,
+        },
+        {
+          direction: MessageDirection.OUTBOUND,
+          status: MessageStatus.READ,
+          content:
+            "Thank you! Payment received. We have sent your confirmation.",
+          minutesAgo: 43,
+        },
+      ],
+    },
+    {
+      key: "meera",
+      name: "Meera Kapoor",
+      phoneNumber: "+919810000103",
+      labels: ["New lead"],
+      messages: [
+        {
+          direction: MessageDirection.INBOUND,
+          status: MessageStatus.DELIVERED,
+          content: "📷 Photo",
+          minutesAgo: 190,
+        },
+        {
+          direction: MessageDirection.INBOUND,
+          status: MessageStatus.DELIVERED,
+          content: "I would like this hairstyle. Is it available this weekend?",
+          minutesAgo: 188,
+        },
+      ],
+    },
+    {
+      key: "arjun",
+      name: "Arjun Singh",
+      phoneNumber: "+919810000104",
+      labels: ["Pricing"],
+      messages: [
+        {
+          direction: MessageDirection.INBOUND,
+          status: MessageStatus.DELIVERED,
+          content:
+            "Hello, please share the price list for your grooming packages.",
+          minutesAgo: 1_460,
+        },
+      ],
+    },
+    {
+      key: "sana",
+      name: "Sana Khan",
+      phoneNumber: "+919810000105",
+      labels: [],
+      messages: [
+        {
+          direction: MessageDirection.OUTBOUND,
+          status: MessageStatus.READ,
+          content: "Your slot is booked for tomorrow at 11:30 AM.",
+          minutesAgo: 2_940,
+        },
+        {
+          direction: MessageDirection.INBOUND,
+          status: MessageStatus.DELIVERED,
+          content: "Great, see you tomorrow 😊",
+          minutesAgo: 2_935,
+        },
+      ],
+    },
+  ] as const;
+
+  for (const chat of chats) {
+    const contact = await prisma.contact.upsert({
+      where: {
+        tenantId_phoneNumber: {
+          tenantId: args.tenantId,
+          phoneNumber: chat.phoneNumber,
+        },
+      },
+      update: {
+        name: chat.name,
+        tags: [...chat.labels],
+        lastInteractionAt: new Date(
+          now - chat.messages.at(-1)!.minutesAgo * 60_000,
+        ),
+      },
+      create: {
+        tenantId: args.tenantId,
+        phoneNumber: chat.phoneNumber,
+        name: chat.name,
+        tags: [...chat.labels],
+        lastInteractionAt: new Date(
+          now - chat.messages.at(-1)!.minutesAgo * 60_000,
+        ),
+      },
+    });
+
+    const existing = await prisma.conversation.findFirst({
+      where: { tenantId: args.tenantId, contactId: contact.id },
+    });
+    const latest = new Date(now - chat.messages.at(-1)!.minutesAgo * 60_000);
+    const conversation = existing
+      ? await prisma.conversation.update({
+          where: { id: existing.id },
+          data: {
+            agentId: args.agentId,
+            teamId: args.teamId,
+            labels: [...chat.labels],
+            isActive: true,
+            lastMessageAt: latest,
+          },
+        })
+      : await prisma.conversation.create({
+          data: {
+            tenantId: args.tenantId,
+            contactId: contact.id,
+            agentId: args.agentId,
+            teamId: args.teamId,
+            labels: [...chat.labels],
+            isActive: true,
+            lastMessageAt: latest,
+          },
+        });
+
+    for (const [index, message] of chat.messages.entries()) {
+      const createdAt = new Date(now - message.minutesAgo * 60_000);
+      await prisma.message.upsert({
+        where: { metaMessageId: `nexaflow-local-${chat.key}-${index + 1}` },
+        update: {
+          conversationId: conversation.id,
+          direction: message.direction,
+          status: message.status,
+          content: message.content,
+          createdAt,
+          deliveredAt:
+            message.status === MessageStatus.DELIVERED ? createdAt : null,
+          readAt: message.status === MessageStatus.READ ? createdAt : null,
+        },
+        create: {
+          conversationId: conversation.id,
+          direction: message.direction,
+          status: message.status,
+          content: message.content,
+          metaMessageId: `nexaflow-local-${chat.key}-${index + 1}`,
+          createdAt,
+          deliveredAt:
+            message.status === MessageStatus.DELIVERED ? createdAt : undefined,
+          readAt: message.status === MessageStatus.READ ? createdAt : undefined,
+        },
+      });
+    }
+  }
+
+  console.log(`✓ Seeded ${chats.length} inbox conversations`);
+}
+
 async function main() {
   const platform = await upsertTenant({
     name: "NexaFlow Platform",
@@ -223,14 +467,17 @@ async function main() {
 
   const partner = await upsertTenant({
     name: process.env.SEED_PARTNER_TENANT_NAME ?? "Medscub Partner Demo",
-    domain: process.env.SEED_PARTNER_TENANT_DOMAIN ?? "partner.demo.medscub.local",
+    domain:
+      process.env.SEED_PARTNER_TENANT_DOMAIN ?? "partner.demo.medscub.local",
     type: TenantType.WHITE_LABEL,
     messageQuotaPerMonth: 1_000_000,
   });
 
   const business = await upsertTenant({
     name: process.env.SEED_BUSINESS_TENANT_NAME ?? "Cutz & Bangs Demo Business",
-    domain: process.env.SEED_BUSINESS_TENANT_DOMAIN ?? "cutz-bangs.demo.medscub.local",
+    domain:
+      process.env.SEED_BUSINESS_TENANT_DOMAIN ??
+      "cutz-bangs.demo.medscub.local",
     type: TenantType.BUSINESS,
     parentTenantId: partner.id,
     messageQuotaPerMonth: 1_000_000,
@@ -242,6 +489,7 @@ async function main() {
   await ensureWallet(business.id, 25_000, 50_000);
   await ensureSubscription(partner.id, "ENTERPRISE");
   await ensureSubscription(business.id, "PRO");
+  await ensurePartnerProductAccess(partner.id);
 
   await prisma.branding.upsert({
     where: { tenantId: partner.id },
@@ -276,11 +524,21 @@ async function main() {
     );
   }
 
+  const agent = users.find((user) => user.role === UserRole.AGENT);
+  if (!agent) throw new Error("Agent seed user was not created.");
+  await ensureInboxDemo({
+    tenantId: business.id,
+    teamId: team.id,
+    agentId: agent.id,
+  });
+
   console.log("✓ Seeded panel users");
   for (const user of users) {
     console.log(`  ${user.role}: ${user.email}`);
   }
-  console.log("  Password: value of SEED_PANEL_PASSWORD (or SEED_SUPER_ADMIN_PASSWORD)");
+  console.log(
+    "  Password: value of SEED_PANEL_PASSWORD (or SEED_SUPER_ADMIN_PASSWORD)",
+  );
 }
 
 main()

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import os from "node:os";
 import path from "node:path";
 import { promises as fs } from "node:fs";
-import { contentTypeForExt, extFromName, readMedia, storeMedia } from "./mediaStorage";
+import { contentTypeForExt, extForContentType, extFromName, readMedia, storeMedia } from "./mediaStorage";
 
 const SCRATCH = path.join(os.tmpdir(), `media-test-${process.pid}`);
 process.env.MEDIA_STORAGE_DIR = SCRATCH;
@@ -20,10 +20,25 @@ describe("extFromName", () => {
 });
 
 describe("contentTypeForExt", () => {
+  it("serves uploads with the validated MIME even when the filename is wrong or missing an extension", () => {
+    expect(extForContentType("video/mp4", "clip.jpg")).toBe("mp4");
+    expect(extForContentType("image/jpeg", "photo.jpeg")).toBe("jpeg");
+    expect(extForContentType("audio/mpeg", "recording")).toBe("mp3");
+  });
   it("maps known extensions and falls back to octet-stream", () => {
     expect(contentTypeForExt("png")).toBe("image/png");
     expect(contentTypeForExt("pdf")).toBe("application/pdf");
     expect(contentTypeForExt("xyz")).toBe("application/octet-stream");
+  });
+
+  it("maps every Meta-sendable audio extension to a real audio/* type", () => {
+    // Regression: .m4a used to fall through to octet-stream, which breaks both
+    // Meta link-send (non-audio Content-Type) and inbound <audio> playback.
+    expect(contentTypeForExt("mp3")).toBe("audio/mpeg");
+    expect(contentTypeForExt("m4a")).toBe("audio/mp4");
+    expect(contentTypeForExt("aac")).toBe("audio/aac");
+    expect(contentTypeForExt("ogg")).toBe("audio/ogg");
+    expect(contentTypeForExt("amr")).toBe("audio/amr");
   });
 });
 

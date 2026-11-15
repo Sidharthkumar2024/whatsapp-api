@@ -1,3 +1,5 @@
+import { attachCustomerReferral } from "../services/customerReferral.service";
+import { clearTrustedDevices, createTrustedDevice, recordLoginEvent, useTrustedDevice, type SignInMethod } from "../services/signInSecurity.service";
 import { Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
@@ -6,12 +8,9 @@ import {
   ErrorCodes,
   UserRole,
   UserStatus,
-  TenantType,
-  TenantStatus,
   AuthTokens,
   AuthUserPublic,
   PlanName,
-  SubscriptionStatus,
 } from "@nexaflow/shared";
 import { authService } from "../services/auth.service";
 import {
@@ -33,7 +32,7 @@ import {
   buildWelcomeEmail,
 } from "../services/email.service";
 import { getWebUrl } from "../services/platformSettings.service";
-import { requireAuth, RequestWithAuth } from "../middleware/auth";
+import { requireAuth, RequestWithAuth , PARTNER_PAUSED_MESSAGE } from "../middleware/auth";
 import {
   gateTwoFactor,
   verifyUserToken,
@@ -41,10 +40,16 @@ import {
 } from "../services/twoFactor.service";
 import { notifyLogin } from "../services/whatsappNotification.service";
 import { recordLoginFailureSignal } from "../services/securitySignal.service";
+import { loginWebOrigin, signupWebOrigin } from "../lib/webOrigins";
+import { assertCustomerOriginTenant, customerOriginTenantWhere, getCustomerWebOrigin } from "../lib/customerWebOrigin";
+import { captureException } from "../lib/observability";
+import { normalizeRequestedPlanName, provisionDirectWorkspace } from "../services/directSignup.service";
+import { attachReferral } from "../services/partnerReferral.service";
+import { sessionOverLimit } from "../services/customRole.service";
+import { asleepPartnerForOrigin, partnerForOrigin, pausedMessage } from "../services/partnerDomainSleep.service";
+import { buildPartnerVerifyEmail, provisionPartnerTrialWorkspace, SIGNUPS_CLOSED } from "../services/partnerSignup.service";
 
 const router = Router();
-
-const WEB_URL = process.env.WEB_URL ?? "http://localhost:3000";
 
 // ----------------------------------------------------------------------------
 // Validation schemas
@@ -55,6 +60,10 @@ const loginSchema = z.object({
   password: z.string().min(8, "Password must be at least 8 characters"),
   // Optional TOTP code; required only when the account has 2FA enabled.
   twoFactorCode: z.string().trim().max(32).optional(),
+  // Trusted devices (ADR-079): a token from an earlier "trust this device",
+  // and whether to trust this browser after a successful two-step sign-in.
+  trustedDeviceToken: z.string().trim().max(200).optional(),
+  rememberDevice: z.boolean().optional(),
 });
 
 const signupSchema = z.object({
@@ -63,6 +72,7 @@ const signupSchema = z.object({
   name: z.string().min(1, "Name is required").max(120),
   companyName: z.string().min(1, "Company name is required").max(120),
   selectedPlanName: z.string().trim().min(1).max(80).optional(),
+  referralCode: z.string().trim().max(16).optional(),
 });
 
 const refreshSchema = z.object({
@@ -90,13 +100,15 @@ const resendVerificationSchema = z.object({
 // Helpers
 // ----------------------------------------------------------------------------
 
-function toPublicUser(u: {
+export function toPublicUser(u: {
   id: string;
   email: string;
   name: string;
   role: string;
   status: string;
   tenantId: string | null;
+  partnerRole?: string | null;
+  platformRole?: string | null;
   emailVerified: Date | null;
 }): AuthUserPublic {
   return {
@@ -106,6 +118,19 @@ function toPublicUser(u: {
     role: u.role as UserRole,
     status: u.status as UserStatus,
     tenantId: u.tenantId,
+    partnerRole:
+      u.role === UserRole.WHITE_LABEL_ADMIN
+        ? ((u.partnerRole ?? "OWNER") as "OWNER" | "ADMIN" | "STAFF")
+        : null,
+    platformRole:
+      u.role === UserRole.SUPER_ADMIN
+        ? ((u.platformRole ?? "OWNER") as
+            | "OWNER"
+            | "OPERATIONS"
+            | "FINANCE"
+            | "SUPPORT"
+            | "AUDITOR")
+        : null,
     emailVerified: u.emailVerified !== null,
   };
 }
@@ -114,13 +139,14 @@ async function issueTokens(
   userId: string,
   role: UserRole,
   tenantId: string | null,
+  sessionStartedAt?: number,
 ): Promise<AuthTokens> {
   const accessToken = authService.generateAccessToken(
     userId,
     role,
     tenantId ?? undefined,
   );
-  const { token: refreshToken, jti } = authService.generateRefreshToken(userId);
+  const { token: refreshToken, jti } = authService.generateRefreshToken(userId, sessionStartedAt);
   await storeRefreshToken(jti, userId, authService.refreshTokenTtl);
   return {
     accessToken,
@@ -135,16 +161,24 @@ function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
     const detail = result.error.errors
       .map((e) => `${e.path.join(".") || "body"}: ${e.message}`)
       .join(", ");
-    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Validation failed: ${detail}`);
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      `Validation failed: ${detail}`,
+    );
   }
   return result.data;
 }
 
-async function sendFreshVerificationEmail(user: {
-  id: string;
-  email: string;
-  tenantId: string | null;
-}): Promise<void> {
+function invalidPasswordResetLink(): ApiError {
+  return new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Reset link is invalid or expired.");
+}
+
+async function sendFreshVerificationEmail(
+  user: { id: string; email: string; tenantId: string | null },
+  requestedPlan?: PlanName | null,
+  partnerSite?: { origin: string; brandName: string },
+): Promise<void> {
   const { raw, hash } = authService.generateUrlSafeToken();
   await prisma.emailVerificationToken.create({
     data: {
@@ -154,26 +188,51 @@ async function sendFreshVerificationEmail(user: {
       expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
     },
   });
-  const verifyUrl = `${WEB_URL}/verify-email?token=${raw}`;
-  await sendEmail(buildVerifyEmailEmail(user.email, verifyUrl));
-}
-
-function planPeriodEnd(start: Date, billingCycle: string): Date {
-  const end = new Date(start);
-  if (billingCycle.toLowerCase().includes("annual")) {
-    end.setFullYear(end.getFullYear() + 1);
-    return end;
+  const params = new URLSearchParams({ token: raw });
+  if (requestedPlan && requestedPlan !== PlanName.STARTER) {
+    params.set("billing", "1");
+    params.set("plan", requestedPlan);
   }
-  end.setMonth(end.getMonth() + 1);
-  return end;
+  // A sign-up on a partner's domain verifies on that domain, in its name.
+  const verifyUrl = `${partnerSite?.origin ?? signupWebOrigin()}/verify-email?${params}`;
+  const email = partnerSite
+    ? { ...buildPartnerVerifyEmail(user.email, verifyUrl, partnerSite.brandName), tenantId: user.tenantId ?? undefined }
+    : buildVerifyEmailEmail(user.email, verifyUrl);
+  try {
+    await sendEmail({ ...email, authentication: true });
+  } catch (err) {
+    captureException(err, { operation: "send_verification_email" });
+    throw new ApiError(
+      ErrorCodes.EMAIL_DELIVERY_UNAVAILABLE,
+      503,
+      "We couldn't send the verification email. Please try again in a few minutes.",
+    );
+  }
 }
 
-function normalizeRequestedPlanName(value: string | undefined): PlanName | null {
-  if (!value) return null;
-  const normalized = value.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_");
-  return Object.values(PlanName).includes(normalized as PlanName)
-    ? (normalized as PlanName)
-    : null;
+async function recoverSignupPlanIntent(user: { id: string; tenantId: string | null }): Promise<PlanName | null> {
+  if (!user.tenantId) return null;
+
+  // Pending workspaces already have a Free subscription. The signup event
+  // retains the selected plan separately, including for existing accounts.
+  const signup = await prisma.auditLog.findFirst({
+    where: { tenantId: user.tenantId, userId: user.id, action: "SIGNUP", resource: "User", resourceId: user.id },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { newValues: true },
+  });
+  if (!signup?.newValues) return null;
+
+  let requestedPlan: unknown;
+  try {
+    requestedPlan = JSON.parse(signup.newValues)?.requestedPlan;
+  } catch {
+    return null;
+  }
+  const planName = normalizeRequestedPlanName(typeof requestedPlan === "string" ? requestedPlan : undefined);
+  if (!planName || planName === PlanName.STARTER) return null;
+
+  const plan = await prisma.plan.findFirst({ where: { name: planName, priceInPaisa: { gt: 0 } }, select: { id: true } });
+  return plan ? planName : null;
 }
 
 // ----------------------------------------------------------------------------
@@ -181,149 +240,93 @@ function normalizeRequestedPlanName(value: string | undefined): PlanName | null 
 // Creates a new tenant + business admin user, sends verification email.
 // ----------------------------------------------------------------------------
 
-router.post("/signup", async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { email, password, name, companyName, selectedPlanName } = parseBody(
-      signupSchema,
-      req.body,
-    );
+router.post(
+  "/signup",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { email, password, name, companyName, selectedPlanName, referralCode } =
+        parseBody(signupSchema, req.body);
+      const site = getCustomerWebOrigin(req);
+      if ((site && (!site.partnerPortal || site.asleep)) || await asleepPartnerForOrigin(req.get("origin"))) {
+        throw new ApiError(ErrorCodes.FORBIDDEN, 403, SIGNUPS_CLOSED);
+      }
 
-    const existing = await prisma.user.findFirst({
-      where: { email: email.toLowerCase() },
-    });
-    if (existing) {
-      if (
-        existing.status === UserStatus.PENDING_EMAIL_VERIFICATION &&
-        existing.tenantId
-      ) {
-        await sendFreshVerificationEmail(existing);
-        res.status(200).json({
+      // On a partner's custom domain the business becomes that partner's
+      // trial customer, not a direct customer of the platform.
+      const sitePartner = await partnerForOrigin(req.get("origin"));
+      if (site && sitePartner?.id !== site.tenantId) {
+        throw new ApiError(ErrorCodes.FORBIDDEN, 403, SIGNUPS_CLOSED);
+      }
+      if (sitePartner) {
+        const origin = new URL(req.get("origin")!).origin;
+        const site = { origin, brandName: sitePartner.branding?.brandName || sitePartner.name };
+        const result = await provisionPartnerTrialWorkspace({
+          partner: sitePartner, email, name, companyName,
+          passwordHash: await authService.hashPassword(password),
+          meta: extractRequestMeta(req),
+        });
+        await sendFreshVerificationEmail(result.user, null, site);
+        res.status(result.kind === "created" ? 201 : 200).json({
           success: true,
           data: {
-            user: toPublicUser(existing),
-            message:
-              "Account already exists but is not verified. We sent a fresh verification link.",
+            user: toPublicUser(result.user),
+            message: result.kind === "created"
+              ? "Your free trial is ready. Check your email to verify your address before signing in."
+              : "Account already exists but is not verified. We sent a fresh verification link.",
           },
         });
         return;
       }
-      throw new ApiError(
-        ErrorCodes.CONFLICT,
-        409,
-        "An account with this email already exists.",
-      );
+
+      const passwordHash = await authService.hashPassword(password);
+      const signup = await provisionDirectWorkspace({
+        email, name, companyName, passwordHash, selectedPlanName,
+        meta: extractRequestMeta(req),
+      });
+      if (signup.kind === "pending") {
+        const planIntent = normalizeRequestedPlanName(selectedPlanName)
+          ?? await recoverSignupPlanIntent(signup.user);
+        await sendFreshVerificationEmail(signup.user, planIntent);
+        res.status(200).json({
+          success: true,
+          data: {
+            user: toPublicUser(signup.user),
+            message: "Account already exists but is not verified. We sent a fresh verification link.",
+          },
+        });
+        return;
+      }
+      const { user, freePlan, requestedPlan } = signup;
+      // Best effort: a bad or stale referral code never blocks a signup.
+      if (referralCode && user.tenantId) {
+        // Partner referral first; otherwise a business's refer-and-earn link (ADR-080).
+        const partnerTagged = await attachReferral(user.tenantId, referralCode).catch((err) => { captureException(err, { area: "referral" }); return false; });
+        if (!partnerTagged) {
+          await attachCustomerReferral(user.tenantId, referralCode).catch((err) => captureException(err, { area: "customer-referral" }));
+        }
+      }
+
+      await sendFreshVerificationEmail(user, normalizeRequestedPlanName(requestedPlan?.name));
+
+      res.status(201).json({
+        success: true,
+        data: {
+          user: toPublicUser(user),
+          selectedPlan: {
+            id: freePlan.id,
+            name: freePlan.name,
+            displayName: freePlan.displayName,
+          },
+          message: requestedPlan && requestedPlan.priceInPaisa > 0
+            ? `Your free account was created. Verify your email to sign in and request ${requestedPlan.displayName} from Billing.`
+            : "Your free account was created. Check your email to verify your address before signing in.",
+        },
+      });
+    } catch (err) {
+      next(err);
     }
-
-    const passwordHash = await authService.hashPassword(password);
-
-    const { tenant, user, selectedPlan, subscription } = await prisma.$transaction(async (tx) => {
-      const requestedPlanEnum = normalizeRequestedPlanName(selectedPlanName);
-      const selectedPlan = selectedPlanName
-        ? await tx.plan.findFirst({
-            where: {
-              OR: [
-                { id: selectedPlanName },
-                ...(requestedPlanEnum ? [{ name: requestedPlanEnum }] : []),
-                {
-                  displayName: {
-                    equals: selectedPlanName,
-                    mode: "insensitive",
-                  },
-                },
-              ],
-            },
-          })
-        : null;
-
-      const tenant = await tx.tenant.create({
-        data: {
-          name: companyName,
-          type: TenantType.DIRECT,
-          status: TenantStatus.ACTIVE,
-          ...(selectedPlan
-            ? {
-                contactLimit: selectedPlan.contactLimit,
-                agentLimit: selectedPlan.agentLimit,
-                aiCreditsPerMonth: selectedPlan.aiCreditsPerMonth,
-                campaignLimit: selectedPlan.campaignLimit,
-              }
-            : {}),
-        },
-      });
-      const user = await tx.user.create({
-        data: {
-          email: email.toLowerCase(),
-          name,
-          password: passwordHash,
-          role: UserRole.BUSINESS_ADMIN,
-          status: UserStatus.PENDING_EMAIL_VERIFICATION,
-          tenantId: tenant.id,
-        },
-      });
-      const subscriptionStart = new Date();
-      const subscription = selectedPlan
-        ? await tx.subscription.create({
-            data: {
-              tenantId: tenant.id,
-              planId: selectedPlan.id,
-              status: SubscriptionStatus.ACTIVE,
-              currentPeriodStart: subscriptionStart,
-              currentPeriodEnd: planPeriodEnd(
-                subscriptionStart,
-                selectedPlan.billingCycle,
-              ),
-            },
-          })
-        : null;
-      return { tenant, user, selectedPlan, subscription };
-    });
-
-    await sendFreshVerificationEmail(user);
-
-    const meta = extractRequestMeta(req);
-    await logAudit({
-      tenantId: tenant.id,
-      userId: user.id,
-      action: "SIGNUP",
-      resource: "User",
-      resourceId: user.id,
-      newValues: {
-        email: user.email,
-        role: user.role,
-        requestedPlan: selectedPlanName ?? null,
-        selectedPlan: selectedPlan
-          ? {
-              id: selectedPlan.id,
-              name: selectedPlan.name,
-              displayName: selectedPlan.displayName,
-            }
-          : null,
-        subscriptionId: subscription?.id ?? null,
-      },
-      ...meta,
-    });
-
-    res.status(201).json({
-      success: true,
-      data: {
-        user: toPublicUser(user),
-        selectedPlan: selectedPlan
-          ? {
-              id: selectedPlan.id,
-              name: selectedPlan.name,
-              displayName: selectedPlan.displayName,
-            }
-          : null,
-        message:
-          selectedPlan
-            ? `Account created on the ${selectedPlan.displayName} plan. Check your email to verify your address before logging in.`
-            : "Account created. Check your email to verify your address before logging in.",
-      },
-    });
-  } catch (err) {
-    next(err);
-  }
-});
+  },
+);
 
 // ----------------------------------------------------------------------------
 // POST /api/v1/auth/resend-verification
@@ -335,12 +338,20 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { email } = parseBody(resendVerificationSchema, req.body);
+      const site = getCustomerWebOrigin(req);
       const user = await prisma.user.findFirst({
-        where: { email: email.toLowerCase() },
+        where: { email: email.toLowerCase(), ...(site ? { tenant: customerOriginTenantWhere(site) } : {}) },
       });
 
       if (user?.status === UserStatus.PENDING_EMAIL_VERIFICATION) {
-        await sendFreshVerificationEmail(user);
+        const sitePartner = await partnerForOrigin(req.get("origin"));
+        const ownTenant = sitePartner && user.tenantId
+          ? await prisma.tenant.findFirst({ where: { id: user.tenantId, parentTenantId: sitePartner.id }, select: { id: true } })
+          : null;
+        const partnerSite = sitePartner && ownTenant
+          ? { origin: new URL(req.get("origin")!).origin, brandName: sitePartner.branding?.brandName || sitePartner.name }
+          : undefined;
+        await sendFreshVerificationEmail(user, partnerSite ? null : await recoverSignupPlanIntent(user), partnerSite);
         if (user.tenantId) {
           await logAudit({
             tenantId: user.tenantId,
@@ -370,216 +381,315 @@ router.post(
 // POST /api/v1/auth/login
 // ----------------------------------------------------------------------------
 
-router.post("/login", async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { email, password, twoFactorCode } = parseBody(loginSchema, req.body);
-    const meta = extractRequestMeta(req);
+let activePasswordLogins = 0;
 
-    // Per-account throttle (T-091). Pre-check before the bcrypt call so we
-    // refuse to burn CPU on a locked-out address.
-    const throttleCfg = getLoginThrottleConfig();
-    const existingFails = await getLoginFailCount(email);
-    if (existingFails >= throttleCfg.max) {
-      void recordLoginFailureSignal({
-        ipAddress: meta.ipAddress,
-        reason: "THROTTLED",
-        userAgent: meta.userAgent,
-      }).catch(() => undefined);
-      throw new ApiError(
-        ErrorCodes.TOO_MANY_REQUESTS,
-        429,
-        `Too many failed login attempts. Try again in ${Math.ceil(throttleCfg.windowSeconds / 60)} minutes.`,
+router.post(
+  "/login",
+  async (req: Request, res: Response, next: NextFunction) => {
+    if (activePasswordLogins >= 12) {
+      res.setHeader("Retry-After", String(10 + Math.floor(Math.random() * 10)));
+      res.status(503).json({ success: false, error: { code: "LOGIN_BUSY", message: "Sign-in is busy. Try again shortly." } });
+      return;
+    }
+    activePasswordLogins += 1;
+    try {
+      const { email, password, twoFactorCode, trustedDeviceToken, rememberDevice } = parseBody(
+        loginSchema,
+        req.body,
       );
-    }
+      const meta = extractRequestMeta(req);
+      const site = getCustomerWebOrigin(req);
 
-    const user = await prisma.user.findFirst({
-      where: { email: email.toLowerCase() },
-    });
+      // Per-account throttle (T-091). Pre-check before the bcrypt call so we
+      // refuse to burn CPU on a locked-out address.
+      const throttleCfg = getLoginThrottleConfig();
+      const existingFails = await getLoginFailCount(email);
+      if (existingFails >= throttleCfg.max) {
+        res.setHeader("Retry-After", String(throttleCfg.windowSeconds + Math.floor(Math.random() * 30)));
+        void recordLoginFailureSignal({
+          ipAddress: meta.ipAddress,
+          reason: "THROTTLED",
+          userAgent: meta.userAgent,
+        }).catch(() => undefined);
+        throw new ApiError(
+          ErrorCodes.TOO_MANY_REQUESTS,
+          429,
+          `Too many failed login attempts. Try again in ${Math.ceil(throttleCfg.windowSeconds / 60)} minutes.`,
+        );
+      }
 
-    const invalidCredentials = new ApiError(
-      ErrorCodes.INVALID_CREDENTIALS,
-      401,
-      "Invalid email or password.",
-    );
+      const user = await prisma.user.findFirst({
+        where: { email: email.toLowerCase(), ...(site ? { tenant: customerOriginTenantWhere(site) } : {}) },
+      });
 
-    if (!user) {
-      // Record the fail even when the account doesn't exist — otherwise
-      // attackers can enumerate addresses for free.
-      await recordLoginFail(email);
-      void recordLoginFailureSignal({
-        ipAddress: meta.ipAddress,
-        reason: "UNKNOWN_ACCOUNT",
-        userAgent: meta.userAgent,
-      }).catch(() => undefined);
-      throw invalidCredentials;
-    }
+      const invalidCredentials = new ApiError(
+        ErrorCodes.INVALID_CREDENTIALS,
+        401,
+        "Invalid email or password.",
+      );
 
-    const passwordOk = await authService.comparePassword(password, user.password);
-    if (!passwordOk) {
-      const failResult = await recordLoginFail(email);
+      if (!user) {
+        // Record the fail even when the account doesn't exist — otherwise
+        // attackers can enumerate addresses for free.
+        await recordLoginFail(email);
+        void recordLoginFailureSignal({
+          ipAddress: meta.ipAddress,
+          reason: "UNKNOWN_ACCOUNT",
+          userAgent: meta.userAgent,
+        }).catch(() => undefined);
+        throw invalidCredentials;
+      }
+
+      const passwordOk = await authService.comparePassword(
+        password,
+        user.password,
+      );
+      if (!passwordOk) {
+        const failResult = await recordLoginFail(email);
+        if (user.tenantId) {
+          await logAudit({
+            tenantId: user.tenantId,
+            userId: user.id,
+            action: failResult.thresholdHit
+              ? "LOGIN_THROTTLED"
+              : "LOGIN_FAILED",
+            resource: "User",
+            resourceId: user.id,
+            ...meta,
+          });
+        }
+        void recordLoginFailureSignal({
+          ipAddress: meta.ipAddress,
+          reason: "PASSWORD",
+          userAgent: meta.userAgent,
+        }).catch(() => undefined);
+        await recordLoginEvent({ userId: user.id, tenantId: user.tenantId, ok: false, method: "password", reason: "password", req });
+        throw invalidCredentials;
+      }
+
+      if (user.status === UserStatus.SUSPENDED) {
+        throw new ApiError(
+          ErrorCodes.FORBIDDEN,
+          403,
+          "This account is suspended. Contact support.",
+        );
+      }
+      if (user.status === UserStatus.DELETED) {
+        throw invalidCredentials;
+      }
+      if (user.status === UserStatus.PENDING_EMAIL_VERIFICATION) {
+        throw new ApiError(
+          ErrorCodes.EMAIL_NOT_VERIFIED,
+          403,
+          "Please verify your email before logging in.",
+        );
+      }
+
+      // A partner's custom domain that is asleep: its customers can't sign in
+      // there. The partner's own team still can, to fix it.
+      if (!site) {
+        const asleep = await asleepPartnerForOrigin(req.get("origin"));
+        if (asleep && user.tenantId !== asleep.id) {
+          throw new ApiError(ErrorCodes.FORBIDDEN, 403, pausedMessage(asleep));
+        }
+      }
+
+      // Two-factor gate: accounts with 2FA enabled must supply a valid TOTP
+      // code. Accounts without 2FA (the default) pass straight through.
+      let method: SignInMethod = "password";
+      let newDevice: { token: string; expiresAt: Date } | null = null;
+      // A trusted browser (ADR-079) skips the code — the password was
+      // already checked above. Without a code, an invalid or expired token
+      // falls through to the normal two-step prompt.
+      if (user.twoFactorEnabled && !twoFactorCode && await useTrustedDevice(user.id, trustedDeviceToken)) {
+        method = "trusted_device";
+      } else if (user.twoFactorEnabled) {
+        const codeValid = twoFactorCode
+          ? await verifyUserToken(user.id, twoFactorCode)
+          : false;
+        const gate = gateTwoFactor(true, twoFactorCode, codeValid);
+        if (gate === "invalid_code") {
+          await recordLoginEvent({ userId: user.id, tenantId: user.tenantId, ok: false, method: "password_2fa", reason: "two_factor", req });
+        }
+        if (gate === "ok") {
+          method = "password_2fa";
+          if (rememberDevice) newDevice = await createTrustedDevice(user.id, req.get("user-agent"));
+        }
+        if (gate !== "ok") {
+          void recordLoginFailureSignal({
+            ipAddress: meta.ipAddress,
+            reason: "TWO_FACTOR",
+            userAgent: meta.userAgent,
+          }).catch(() => undefined);
+          // Email-OTP method: when no code was supplied, mail one now so the
+          // client can resubmit. No-op for TOTP (the authenticator app has it).
+          if (gate === "code_required") await maybeSendLoginOtp(user.id);
+          throw new ApiError(
+            ErrorCodes.TWO_FACTOR_REQUIRED,
+            401,
+            gate === "code_required"
+              ? "Two-factor authentication code required."
+              : "Invalid two-factor code.",
+          );
+        }
+      }
+
+      const tokens = await issueTokens(
+        user.id,
+        user.role as UserRole,
+        user.tenantId,
+      );
+
+      // Successful login — clear the throttle counter so the next typo
+      // doesn't start halfway to lockout.
+      await clearLoginFails(email);
+
+      const loginAt = new Date();
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { lastLoginAt: loginAt },
+      });
+      await recordLoginEvent({ userId: user.id, tenantId: user.tenantId, ok: true, method, req });
+
       if (user.tenantId) {
         await logAudit({
           tenantId: user.tenantId,
           userId: user.id,
-          action: failResult.thresholdHit ? "LOGIN_THROTTLED" : "LOGIN_FAILED",
+          action: "LOGIN",
           resource: "User",
           resourceId: user.id,
           ...meta,
         });
-      }
-      void recordLoginFailureSignal({
-        ipAddress: meta.ipAddress,
-        reason: "PASSWORD",
-        userAgent: meta.userAgent,
-      }).catch(() => undefined);
-      throw invalidCredentials;
-    }
-
-    if (user.status === UserStatus.SUSPENDED) {
-      throw new ApiError(
-        ErrorCodes.FORBIDDEN,
-        403,
-        "This account is suspended. Contact support.",
-      );
-    }
-    if (user.status === UserStatus.DELETED) {
-      throw invalidCredentials;
-    }
-    if (user.status === UserStatus.PENDING_EMAIL_VERIFICATION) {
-      throw new ApiError(
-        ErrorCodes.EMAIL_NOT_VERIFIED,
-        403,
-        "Please verify your email before logging in.",
-      );
-    }
-
-    // Two-factor gate: accounts with 2FA enabled must supply a valid TOTP
-    // code. Accounts without 2FA (the default) pass straight through.
-    if (user.twoFactorEnabled) {
-      const codeValid = twoFactorCode
-        ? await verifyUserToken(user.id, twoFactorCode)
-        : false;
-      const gate = gateTwoFactor(true, twoFactorCode, codeValid);
-      if (gate !== "ok") {
-        void recordLoginFailureSignal({
+        // A paid, explicitly opted-in alert. Fire after authentication succeeds;
+        // Meta/billing outages must never prevent the user from signing in.
+        void notifyLogin({
+          userId: user.id,
+          tenantId: user.tenantId,
+          referenceId: `${user.id}:${loginAt.getTime()}`,
+          name: user.name,
+          at: loginAt,
           ipAddress: meta.ipAddress,
-          reason: "TWO_FACTOR",
-          userAgent: meta.userAgent,
-        }).catch(() => undefined);
-        // Email-OTP method: when no code was supplied, mail one now so the
-        // client can resubmit. No-op for TOTP (the authenticator app has it).
-        if (gate === "code_required") await maybeSendLoginOtp(user.id);
-        throw new ApiError(
-          ErrorCodes.TWO_FACTOR_REQUIRED,
-          401,
-          gate === "code_required"
-            ? "Two-factor authentication code required."
-            : "Invalid two-factor code.",
+        }).catch((error) =>
+          console.warn("[whatsapp-notification] login alert failed", error),
         );
       }
-    }
 
-    const tokens = await issueTokens(
-      user.id,
-      user.role as UserRole,
-      user.tenantId,
-    );
-
-    // Successful login — clear the throttle counter so the next typo
-    // doesn't start halfway to lockout.
-    await clearLoginFails(email);
-
-    const loginAt = new Date();
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { lastLoginAt: loginAt },
-    });
-
-    if (user.tenantId) {
-      await logAudit({
-        tenantId: user.tenantId,
-        userId: user.id,
-        action: "LOGIN",
-        resource: "User",
-        resourceId: user.id,
-        ...meta,
+      res.json({
+        success: true,
+        data: {
+          ...tokens,
+          user: toPublicUser(user),
+          ...(newDevice ? { trustedDevice: { token: newDevice.token, expiresAt: newDevice.expiresAt.toISOString() } } : {}),
+        },
       });
-      // A paid, explicitly opted-in alert. Fire after authentication succeeds;
-      // Meta/billing outages must never prevent the user from signing in.
-      void notifyLogin({
-        userId: user.id,
-        tenantId: user.tenantId,
-        referenceId: `${user.id}:${loginAt.getTime()}`,
-        name: user.name,
-        at: loginAt,
-        ipAddress: meta.ipAddress,
-      }).catch((error) =>
-        console.warn("[whatsapp-notification] login alert failed", error),
-      );
+    } catch (err) {
+      next(err);
+    } finally {
+      activePasswordLogins -= 1;
     }
-
-    res.json({
-      success: true,
-      data: { ...tokens, user: toPublicUser(user) },
-    });
-  } catch (err) {
-    next(err);
-  }
-});
+  },
+);
 
 // ----------------------------------------------------------------------------
 // POST /api/v1/auth/refresh
 // ----------------------------------------------------------------------------
 
-router.post("/refresh", async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { refreshToken } = parseBody(refreshSchema, req.body);
-    const payload = authService.verifyRefreshToken(refreshToken);
+router.post(
+  "/refresh",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { refreshToken } = parseBody(refreshSchema, req.body);
+      const payload = authService.verifyRefreshToken(refreshToken);
 
-    if (await isRefreshTokenBlacklisted(payload.jti)) {
-      throw new ApiError(ErrorCodes.TOKEN_REVOKED, 401, "Refresh token has been revoked.");
+      if (await isRefreshTokenBlacklisted(payload.jti)) {
+        throw new ApiError(
+          ErrorCodes.TOKEN_REVOKED,
+          401,
+          "Refresh token has been revoked.",
+        );
+      }
+      if (!(await isRefreshTokenActive(payload.jti))) {
+        throw new ApiError(
+          ErrorCodes.TOKEN_REVOKED,
+          401,
+          "Refresh token is no longer active.",
+        );
+      }
+
+      const user = await prisma.user.findUnique({
+        where: { id: payload.userId },
+        include: { customRole: { select: { tenantId: true, sessionHours: true } } },
+      });
+      if (!user || user.status !== UserStatus.ACTIVE) {
+        throw new ApiError(
+          ErrorCodes.UNAUTHORIZED,
+          401,
+          "User no longer active.",
+        );
+      }
+      const site = getCustomerWebOrigin(req);
+      await assertCustomerOriginTenant(site, user.tenantId);
+      // Session length from the member's custom role (ADR-087). Tokens from
+      // before this change have no start time; their issue time stands in.
+      const sessionStartedAt = payload.ss ?? (payload.iat ? payload.iat * 1000 : Date.now());
+      const role = user.customRole;
+      if (
+        role && role.tenantId === user.tenantId &&
+        (user.role === UserRole.TEAM_LEAD || user.role === UserRole.AGENT) &&
+        sessionOverLimit(sessionStartedAt, role.sessionHours)
+      ) {
+        await revokeRefreshToken(payload.jti);
+        throw new ApiError(ErrorCodes.TOKEN_EXPIRED, 401, `Your role signs you out after ${role.sessionHours} hours. Please sign in again.`);
+      }
+      if (!site) {
+        const asleep = await asleepPartnerForOrigin(req.get("origin"));
+        if (asleep && user.tenantId !== asleep.id) {
+          throw new ApiError(ErrorCodes.FORBIDDEN, 403, pausedMessage(asleep));
+        }
+      }
+
+      await revokeRefreshToken(payload.jti);
+      const tokens = await issueTokens(
+        user.id,
+        user.role as UserRole,
+        user.tenantId,
+        sessionStartedAt,
+      );
+
+      res.json({ success: true, data: tokens });
+    } catch (err) {
+      next(err);
     }
-    if (!(await isRefreshTokenActive(payload.jti))) {
-      throw new ApiError(ErrorCodes.TOKEN_REVOKED, 401, "Refresh token is no longer active.");
-    }
-
-    const user = await prisma.user.findUnique({ where: { id: payload.userId } });
-    if (!user || user.status !== UserStatus.ACTIVE) {
-      throw new ApiError(ErrorCodes.UNAUTHORIZED, 401, "User no longer active.");
-    }
-
-    await revokeRefreshToken(payload.jti);
-    const tokens = await issueTokens(user.id, user.role as UserRole, user.tenantId);
-
-    res.json({ success: true, data: tokens });
-  } catch (err) {
-    next(err);
-  }
-});
+  },
+);
 
 // ----------------------------------------------------------------------------
 // POST /api/v1/auth/logout
 // ----------------------------------------------------------------------------
 
-router.post("/logout", async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const refreshToken = (req.body as { refreshToken?: string })?.refreshToken;
-    if (refreshToken) {
-      try {
-        const payload = authService.verifyRefreshToken(refreshToken);
-        await revokeRefreshToken(payload.jti);
-        // Drop the cached auth context so a stolen access token can't keep
-        // riding the cache TTL after logout.
-        await invalidateAuthContext(payload.userId);
-      } catch {
-        // already invalid — silently succeed
+router.post(
+  "/logout",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const refreshToken = (req.body as { refreshToken?: string })
+        ?.refreshToken;
+      if (refreshToken) {
+        try {
+          const payload = authService.verifyRefreshToken(refreshToken);
+          await revokeRefreshToken(payload.jti);
+          // Drop the cached auth context so a stolen access token can't keep
+          // riding the cache TTL after logout.
+          await invalidateAuthContext(payload.userId);
+        } catch {
+          // already invalid — silently succeed
+        }
       }
+      res.json({ success: true });
+    } catch (err) {
+      next(err);
     }
-    res.json({ success: true });
-  } catch (err) {
-    next(err);
-  }
-});
+  },
+);
 
 // ----------------------------------------------------------------------------
 // POST /api/v1/auth/request-password-reset
@@ -590,8 +700,9 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { email } = parseBody(requestResetSchema, req.body);
+      const site = getCustomerWebOrigin(req);
       const user = await prisma.user.findFirst({
-        where: { email: email.toLowerCase() },
+        where: { email: email.toLowerCase(), ...(site ? { tenant: customerOriginTenantWhere(site) } : {}) },
       });
 
       if (user) {
@@ -604,8 +715,10 @@ router.post(
             expiresAt: new Date(Date.now() + 30 * 60 * 1000),
           },
         });
-        const resetUrl = `${WEB_URL}/reset-password?token=${raw}`;
-        await sendEmail(buildPasswordResetEmail(user.email, resetUrl));
+        const resetUrl = `${loginWebOrigin()}/reset-password?token=${raw}`;
+        await sendEmail({ ...buildPasswordResetEmail(user.email, resetUrl), authentication: true }).catch(() => {
+          console.warn("[auth] Password reset email delivery was unavailable.");
+        });
         if (user.tenantId) {
           await logAudit({
             tenantId: user.tenantId,
@@ -645,45 +758,49 @@ router.post(
       });
 
       if (!record || record.usedAt || record.expiresAt < new Date()) {
-        throw new ApiError(
-          ErrorCodes.UNAUTHORIZED,
-          401,
-          "Reset link is invalid or expired.",
-        );
+        throw invalidPasswordResetLink();
       }
+      await assertCustomerOriginTenant(getCustomerWebOrigin(req), record.tenantId);
 
-      const resetUser = await prisma.user.findUnique({
-        where: { id: record.userId },
-        select: { status: true, emailVerified: true },
-      });
       const passwordHash = await authService.hashPassword(newPassword);
-      await prisma.$transaction([
-        prisma.user.update({
-          where: { id: record.userId },
+      await prisma.$transaction(async (tx) => {
+        const now = new Date();
+        const userScope = { id: record.userId, tenantId: record.tenantId };
+        const resetUser = await tx.user.findUnique({
+          where: userScope,
+          select: { status: true, emailVerified: true },
+        });
+        if (!resetUser) throw invalidPasswordResetLink();
+
+        const claimed = await tx.passwordResetToken.updateMany({
+          where: {
+            id: record.id,
+            userId: record.userId,
+            tenantId: record.tenantId,
+            usedAt: null,
+            expiresAt: { gt: now },
+          },
+          data: { usedAt: now },
+        });
+        if (claimed.count !== 1) throw invalidPasswordResetLink();
+
+        // For invited teammates, receiving the reset link also proves email ownership.
+        const pendingVerification = resetUser.status === UserStatus.PENDING_EMAIL_VERIFICATION;
+        const changed = await tx.user.updateMany({
+          where: { ...userScope, status: resetUser.status },
           data: {
             password: passwordHash,
-            // A password-reset token was delivered to the account email. For
-            // invited team members, successfully consuming it also proves
-            // email ownership and activates the pending account.
-            status:
-              resetUser?.status === UserStatus.PENDING_EMAIL_VERIFICATION
-                ? UserStatus.ACTIVE
-                : undefined,
-            emailVerified:
-              resetUser?.status === UserStatus.PENDING_EMAIL_VERIFICATION &&
-              !resetUser.emailVerified
-                ? new Date()
-                : undefined,
+            status: pendingVerification ? UserStatus.ACTIVE : undefined,
+            emailVerified: pendingVerification && !resetUser.emailVerified ? now : undefined,
           },
-        }),
-        prisma.passwordResetToken.update({
-          where: { id: record.id },
-          data: { usedAt: new Date() },
-        }),
-      ]);
+        });
+        if (changed.count !== 1) throw invalidPasswordResetLink();
+      });
 
-      // Drop cached auth context so the next request re-validates.
+      // Drop cached auth context so the next request re-validates, and stop
+      // trusting this user's browsers for two-step sign-in (ADR-079).
       await invalidateAuthContext(record.userId);
+      await clearTrustedDevices(record.userId);
 
       if (record.tenantId) {
         await logAudit({
@@ -696,7 +813,10 @@ router.post(
         });
       }
 
-      res.json({ success: true, data: { message: "Password updated. You can now log in." } });
+      res.json({
+        success: true,
+        data: { message: "Password updated. You can now log in." },
+      });
     } catch (err) {
       next(err);
     }
@@ -725,20 +845,28 @@ router.post(
           "Verification link is invalid or expired.",
         );
       }
+      await assertCustomerOriginTenant(getCustomerWebOrigin(req), record.tenantId);
 
-      await prisma.$transaction([
-        prisma.user.update({
-          where: { id: record.userId },
+      const now = new Date();
+      await prisma.$transaction(async (tx) => {
+        const claimed = await tx.emailVerificationToken.updateMany({
+          where: { id: record.id, usedAt: null, expiresAt: { gt: now } },
+          data: { usedAt: now },
+        });
+        if (claimed.count !== 1) {
+          throw new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Verification link is invalid or expired.");
+        }
+        const activated = await tx.user.updateMany({
+          where: { id: record.userId, tenantId: record.tenantId, status: UserStatus.PENDING_EMAIL_VERIFICATION },
           data: {
-            emailVerified: new Date(),
+            emailVerified: now,
             status: UserStatus.ACTIVE,
           },
-        }),
-        prisma.emailVerificationToken.update({
-          where: { id: record.id },
-          data: { usedAt: new Date() },
-        }),
-      ]);
+        });
+        if (activated.count !== 1) {
+          throw new ApiError(ErrorCodes.CONFLICT, 409, "This account can no longer be verified with this link.");
+        }
+      });
 
       if (record.tenantId) {
         await logAudit({
@@ -779,7 +907,10 @@ router.post(
         }
       })();
 
-      res.json({ success: true, data: { message: "Email verified. You can now log in." } });
+      res.json({
+        success: true,
+        data: { message: "Email verified. You can now log in." },
+      });
     } catch (err) {
       next(err);
     }
@@ -816,12 +947,10 @@ router.get(
           }>
         | undefined;
       if (user.tenantId) {
-        const { getTenantFeatures } = await import(
-          "../services/features.service"
-        );
-        const { listTenantProductAccess } = await import(
-          "../services/productAccess.service"
-        );
+        const { getTenantFeatures } =
+          await import("../services/features.service");
+        const { listTenantProductAccess } =
+          await import("../services/productAccess.service");
         const [resolvedFeatures, resolvedProducts] = await Promise.all([
           getTenantFeatures(user.tenantId),
           listTenantProductAccess(user.tenantId),
@@ -842,7 +971,15 @@ router.get(
       }
       res.json({
         success: true,
-        data: { user: toPublicUser(user), features, products, productAccess },
+        data: {
+          user: toPublicUser(user), features, products, productAccess,
+          // Custom role rules (ADR-073) so the app can hide what this member can't use.
+          access: req.customRole ?? null,
+          // Set when the partner that sold this account is paused: reads work, changes are refused.
+          readOnlyReason: user.tenantId && (await prisma.tenant.findFirst({
+            where: { id: user.tenantId, parentTenant: { status: { not: "ACTIVE" } } }, select: { id: true },
+          })) ? PARTNER_PAUSED_MESSAGE : null,
+        },
       });
     } catch (err) {
       next(err);

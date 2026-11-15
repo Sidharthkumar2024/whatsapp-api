@@ -8,7 +8,8 @@ import {
 } from "@nexaflow/shared";
 import { invalidateAuthContext } from "../lib/redis";
 import { authService } from "./auth.service";
-import { sendEmail } from "./email.service";
+import { loginWebOrigin } from "../lib/webOrigins";
+import { buildPasswordResetEmail, sendEmail } from "./email.service";
 
 const WEB_URL = process.env.WEB_URL ?? "http://localhost:3000";
 
@@ -32,6 +33,7 @@ const memberSelect = {
   createdAt: true,
   assignedTeamId: true,
   assignedTeam: { select: { id: true, name: true } },
+  customRole: { select: { id: true, name: true } },
 } satisfies Prisma.UserSelect;
 
 type MemberRow = Prisma.UserGetPayload<{ select: typeof memberSelect }>;
@@ -47,6 +49,7 @@ export interface BusinessTeamMemberPublic {
   createdAt: string;
   assignedTeamId: string | null;
   assignedTeam: { id: string; name: string } | null;
+  customRole: { id: string; name: string } | null;
 }
 
 export interface InvitedBusinessTeamMemberPublic
@@ -73,6 +76,7 @@ export function toBusinessTeamMemberPublic(
     createdAt: row.createdAt.toISOString(),
     assignedTeamId: row.assignedTeamId,
     assignedTeam: row.assignedTeam,
+    customRole: row.customRole ?? null,
   };
 }
 
@@ -98,6 +102,18 @@ async function assertTeam(tenantId: string, teamId: string | null | undefined) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Selected team was not found.");
   }
   return team;
+}
+
+async function requireMemberCustomRole(tenantId: string, customRoleId: string, baseRole?: UserRole) {
+  const customRole = await prisma.customRole.findFirst({
+    where: { id: customRoleId, tenantId },
+    select: { id: true, baseRole: true },
+  });
+  if (!customRole) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Role not found.");
+  if (baseRole !== undefined && baseRole !== customRole.baseRole) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This role is built on a different base role.");
+  }
+  return customRole;
 }
 
 async function assertAgentSeatAvailable(tenantId: string): Promise<void> {
@@ -181,7 +197,7 @@ async function sendBusinessTeamInvite(args: {
     subject: `You're invited to join the team as ${roleLabel}`,
     text:
       `Hi ${args.name},\n\n` +
-      `You've been invited to join the workspace as ${roleLabel}.\n\n` +
+      `You've been invited to join the account as ${roleLabel}.\n\n` +
       `Set your password and activate your account (link expires in 48 hours):\n${args.inviteUrl}\n\n` +
       "If you were not expecting this invitation, you can ignore this email.",
   });
@@ -192,6 +208,7 @@ export interface InviteBusinessMemberInput {
   name: string;
   role: "TEAM_LEAD" | "AGENT";
   assignedTeamId?: string | null;
+  customRoleId?: string | null;
 }
 
 export async function inviteBusinessTeamMember(args: {
@@ -210,8 +227,14 @@ export async function inviteBusinessTeamMember(args: {
       "Team leads can invite agents only.",
     );
   }
+  if (args.input.customRoleId && args.actorRole !== UserRole.BUSINESS_ADMIN) {
+    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Only a business admin can assign a custom role.");
+  }
   await assertTeam(args.tenantId, args.input.assignedTeamId);
   if (role === UserRole.AGENT) await assertAgentSeatAvailable(args.tenantId);
+  const customRole = args.input.customRoleId
+    ? await requireMemberCustomRole(args.tenantId, args.input.customRoleId, role)
+    : null;
 
   const email = args.input.email.trim().toLowerCase();
   const existing = await prisma.user.findFirst({
@@ -234,6 +257,7 @@ export async function inviteBusinessTeamMember(args: {
       role,
       status: UserStatus.PENDING_EMAIL_VERIFICATION,
       assignedTeamId: args.input.assignedTeamId || null,
+      ...(customRole && { customRoleId: customRole.id }),
     },
     select: memberSelect,
   });
@@ -264,6 +288,8 @@ export interface UpdateBusinessMemberInput {
   role?: "TEAM_LEAD" | "AGENT";
   status?: "ACTIVE" | "SUSPENDED";
   assignedTeamId?: string | null;
+  /** Custom role (ADR-073). Setting one also sets the member's base role. */
+  customRoleId?: string | null;
 }
 
 export async function updateBusinessTeamMember(args: {
@@ -290,7 +316,7 @@ export async function updateBusinessTeamMember(args: {
   ) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Team member not found.");
   }
-  if (args.actorRole === UserRole.TEAM_LEAD && args.input.role !== undefined) {
+  if (args.actorRole === UserRole.TEAM_LEAD && (args.input.role !== undefined || args.input.customRoleId !== undefined)) {
     throw new ApiError(
       ErrorCodes.FORBIDDEN,
       403,
@@ -299,6 +325,18 @@ export async function updateBusinessTeamMember(args: {
   }
   if (args.input.assignedTeamId !== undefined) {
     await assertTeam(args.tenantId, args.input.assignedTeamId);
+  }
+  // A custom role decides the base role; a plain role change drops the
+  // custom role so a member never keeps rules built for another base.
+  let customRoleId: string | null | undefined;
+  if (args.input.customRoleId) {
+    const custom = await requireMemberCustomRole(args.tenantId, args.input.customRoleId, args.input.role as UserRole | undefined);
+    args.input.role = custom.baseRole as "TEAM_LEAD" | "AGENT";
+    customRoleId = custom.id;
+  } else if (args.input.customRoleId === null) {
+    customRoleId = null;
+  } else if (args.input.role !== undefined && args.input.role !== member.role) {
+    customRoleId = null;
   }
   if (args.input.role === UserRole.AGENT && member.role !== UserRole.AGENT) {
     await assertAgentSeatAvailable(args.tenantId);
@@ -316,6 +354,7 @@ export async function updateBusinessTeamMember(args: {
     data: {
       name: args.input.name?.trim(),
       role: args.input.role,
+      customRoleId,
       status: args.input.status,
       assignedTeamId:
         args.input.assignedTeamId === undefined
@@ -358,4 +397,22 @@ export async function resendBusinessTeamInvite(args: {
     role: member.role as UserRole,
     inviteUrl,
   });
+}
+
+export async function sendBusinessMemberPasswordReset(tenantId: string, memberId: string): Promise<void> {
+  const member = await prisma.user.findFirst({
+    where: { id: memberId, tenantId, role: { in: [...BUSINESS_MEMBER_ROLES] }, status: UserStatus.ACTIVE },
+    select: { id: true, email: true },
+  });
+  if (!member) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Active team member not found.");
+  const { raw, hash } = authService.generateUrlSafeToken();
+  await prisma.passwordResetToken.create({
+    data: { userId: member.id, tenantId, tokenHash: hash, expiresAt: new Date(Date.now() + 30 * 60 * 1000) },
+  });
+  try {
+    const resetUrl = `${loginWebOrigin()}/reset-password?token=${raw}`;
+    await sendEmail({ ...buildPasswordResetEmail(member.email, resetUrl), authentication: true });
+  } catch {
+    throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 502, "Could not send the password reset email.");
+  }
 }

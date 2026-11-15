@@ -1028,7 +1028,7 @@ class Component extends DCLogic {
     const setScreen = (s) => () => this.setState({ screen: s });
 
     const sections = [
-      { label: "Workspace", items: [["Dashboard", "dashboard"], ["Inbox", "inbox", "14"], ["Contacts", "contacts"], ["Contact groups", "groups"], ["Segments", "segments"]] },
+      { label: "Account", items: [["Dashboard", "dashboard"], ["Inbox", "inbox", "14"], ["Contacts", "contacts"], ["Contact groups", "groups"], ["Segments", "segments"]] },
       { label: "Marketing", items: [["Campaigns", "campaigns"], ["Broadcast", "broadcast"], ["Templates", "templates"], ["Drip sequences", "drip"], ["Canned replies", "canned"]] },
       { label: "Automation & AI", items: [["Chatbot & Flows", "flows"], ["AI agents", "aiagents"], ["Knowledge base", "knowledge"], ["AI usage", "aiusage"]] },
       { label: "Commerce", items: [["Orders", "orders"], ["Products", "products"], ["Appointments", "appointments"], ["WhatsApp forms", "forms"]] },
@@ -1450,7 +1450,7 @@ class Component extends DCLogic {
       reports: ["R", "Nothing to report yet", "Reports fill in as conversations flow through your inbox.", "Go to inbox"],
     };
     const [emptyGlyph, emptyTitle, emptyBody, emptyCta] = empties[screen] ||
-      ["·", "Nothing here yet", "This area fills in as your workspace gets used.", "Get started"];
+      ["·", "Nothing here yet", "This area fills in as your team uses the account.", "Get started"];
 
     const titles = {
       dashboard: "Dashboard", inbox: "Inbox", contacts: "Contacts", groups: "Contact groups",

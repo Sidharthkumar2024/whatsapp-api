@@ -1,17 +1,16 @@
 import { Router } from "express";
 import { z } from "zod";
-import {
-  ApiError,
-  ErrorCodes,
-  Permissions,
-  UserRole,
-} from "@nexaflow/shared";
+import { ApiError, ErrorCodes, Permissions, UserRole } from "@nexaflow/shared";
 import {
   requireAuth,
   requireTenantScope,
   RequestWithAuth,
 } from "../middleware/auth";
-import { requirePermission, requirePartnerRole } from "../middleware/rbac";
+import {
+  PartnerCapabilities,
+  requirePartnerCapability,
+  requirePermission,
+} from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import { requireFeature } from "../services/features.service";
 import {
@@ -110,12 +109,10 @@ const createWithBlueprintSchema = z.object({
 // ============================================================================
 
 router.use(requireAuth, requireTenantScope);
-router.use(
-  requirePermission(Permissions.CLIENT_CREATE)
-);
+router.use(requirePermission(Permissions.CLIENT_CREATE));
 // Demos are Admin/Owner within a partner (T-030b); STAFF can't. SUPER_ADMIN
 // passes through requirePartnerRole.
-router.use(requirePartnerRole("OWNER", "ADMIN"));
+router.use(requirePartnerCapability(PartnerCapabilities.PORTFOLIO_MANAGE));
 
 // ============================================================================
 // ROUTES
@@ -123,7 +120,7 @@ router.use(requirePartnerRole("OWNER", "ADMIN"));
 
 /**
  * POST /api/v1/partner/demo/create
- * 
+ *
  * Create a new demo tenant for the authenticated partner
  * - Tenant ID comes from JWT (not request body)
  * - Creates new BUSINESS tenant as child of partner
@@ -143,7 +140,7 @@ router.post("/create", async (req: RequestWithAuth, res, next) => {
       throw new ApiError(
         ErrorCodes.FORBIDDEN,
         403,
-        "Only partners can create demo tenants."
+        "Only partners can create demo tenants.",
       );
     }
 
@@ -271,7 +268,11 @@ router.get("/", async (req: RequestWithAuth, res, next) => {
   try {
     const query = listDemosSchema.parse(req.query);
 
-    const result = await listPartnerDemos(req.tenantId!, query.page, query.limit);
+    const result = await listPartnerDemos(
+      req.tenantId!,
+      query.page,
+      query.limit,
+    );
 
     res.json({
       success: true,
@@ -325,7 +326,7 @@ router.post(
 
 /**
  * GET /api/v1/partner/demo/:demoId
- * 
+ *
  * Get details of a specific demo tenant
  */
 router.get("/:demoId", async (req: RequestWithAuth, res, next) => {
@@ -337,7 +338,7 @@ router.get("/:demoId", async (req: RequestWithAuth, res, next) => {
       throw new ApiError(
         ErrorCodes.FORBIDDEN,
         403,
-        "You do not have access to this demo."
+        "You do not have access to this demo.",
       );
     }
 
@@ -364,7 +365,7 @@ router.post("/:demoId/convert", async (req: RequestWithAuth, res, next) => {
       throw new ApiError(
         ErrorCodes.FORBIDDEN,
         403,
-        "You do not have access to this demo."
+        "You do not have access to this demo.",
       );
     }
 
@@ -403,7 +404,7 @@ router.post("/:demoId/renew", async (req: RequestWithAuth, res, next) => {
       throw new ApiError(
         ErrorCodes.FORBIDDEN,
         403,
-        "You do not have access to this demo."
+        "You do not have access to this demo.",
       );
     }
 
@@ -435,7 +436,7 @@ router.post("/:demoId/renew", async (req: RequestWithAuth, res, next) => {
 
 /**
  * DELETE /api/v1/partner/demo/:demoId
- * 
+ *
  * Delete a demo tenant immediately
  * - Cascade deletes all related data
  */
@@ -448,7 +449,7 @@ router.delete("/:demoId", async (req: RequestWithAuth, res, next) => {
       throw new ApiError(
         ErrorCodes.FORBIDDEN,
         403,
-        "You do not have access to this demo."
+        "You do not have access to this demo.",
       );
     }
 

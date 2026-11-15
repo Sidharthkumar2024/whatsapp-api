@@ -9,6 +9,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { canEditPlatformOperations } from "../../src/lib/platformNavigation";
 
 interface SafeGoogleLoginConfig {
   clientId: string;
@@ -20,7 +21,7 @@ interface SafeGoogleLoginConfig {
 }
 
 export default function GoogleLoginConfigPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [allowedDomains, setAllowedDomains] = useState("");
@@ -30,6 +31,7 @@ export default function GoogleLoginConfigPage() {
   const [redirectUri, setRedirectUri] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
 
   function apply(c: SafeGoogleLoginConfig) {
@@ -47,6 +49,7 @@ export default function GoogleLoginConfigPage() {
       try {
         setErr(null);
         apply(await api.get<SafeGoogleLoginConfig>("/api/v1/admin/google-login-config"));
+        setLoaded(true);
       } catch (e) {
         setErr(
           e instanceof ApiClientError
@@ -59,6 +62,7 @@ export default function GoogleLoginConfigPage() {
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!canEdit) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
@@ -80,6 +84,9 @@ export default function GoogleLoginConfigPage() {
     }
   }
 
+  const canConfigure = canEditPlatformOperations(user?.platformRole);
+  const canEdit = canConfigure && loaded && !busy;
+
   if (loading || !user) {
     return <div className="p-8 text-sm text-slate-500">Loading...</div>;
   }
@@ -97,14 +104,17 @@ export default function GoogleLoginConfigPage() {
         </div>
         <p className="mt-1 max-w-xl text-sm text-slate-500">
           The Google OAuth client used for single sign-on. Create credentials in the Google
-          Cloud Console, then paste the client id and secret here.
+          Cloud Console, then paste the client ID and secret here. Users connect Google from
+          Security settings before they can use it to sign in.
         </p>
       </div>
 
       {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
       {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
+      {!canConfigure && <p className="mb-4 text-sm text-slate-600">Your platform role can view this configuration.</p>}
       <form onSubmit={save} className="rounded-md border border-slate-200 bg-white p-5 shadow-sm">
+        <fieldset disabled={!canEdit} className="min-w-0">
         <div className="rounded-md border border-slate-200 p-4">
           <p className="text-sm font-semibold text-slate-800">Status</p>
           <div className="mt-2 flex items-center gap-6">
@@ -147,16 +157,17 @@ export default function GoogleLoginConfigPage() {
             Allowed email domains <span className="font-normal text-slate-400">(optional, comma-separated)</span>
             <input value={allowedDomains} onChange={(e) => setAllowedDomains(e.target.value)} placeholder="acme.com, partner.io" className={inputCls} />
             <span className="mt-1 block text-xs text-slate-500">
-              Leave empty to allow any Google account that matches an existing user.
+              Leave empty to allow verified Google accounts from any email domain. The user must confirm the connection from their NexaFlow account.
             </span>
           </label>
         </div>
 
         <div className="mt-6 flex items-center justify-end">
-          <button type="submit" disabled={busy} className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+          <button type="submit" className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
             {busy ? "Saving..." : "Save configuration"}
           </button>
         </div>
+        </fieldset>
       </form>
     </DashboardShell>
   );

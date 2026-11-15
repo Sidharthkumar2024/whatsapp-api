@@ -52,10 +52,14 @@ const bodySchema = z.object({
   phoneNumber: z.string().trim().min(5).max(20),
   prefilledMessage: z.string().trim().max(1000).nullable().optional(),
   welcomeMessage: z.string().trim().max(200).nullable().optional(),
+  greetingDelay: z.union([z.literal(0), z.literal(5), z.literal(15), z.literal(30)]).optional(),
+  buttonShape: z.enum(["pill", "circle"]).optional(),
   buttonLabel: z.string().trim().max(40).optional(),
   color: z.string().trim().max(9).optional(),
   position: z.enum(["right", "left"]).optional(),
   enabled: z.boolean().optional(),
+  askConsent: z.boolean().optional(),
+  consentText: z.string().trim().max(120).nullable().optional(),
 });
 const updateBodySchema = bodySchema.partial();
 

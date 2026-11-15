@@ -1,16 +1,23 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { Download, ExternalLink } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, BookOpen, Webhook } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
-import { API_BASE, api, ApiClientError, tokenStore } from "../../src/lib/api";
-import { resolveApiBase } from "../../src/lib/apiBase";
+import { API_BASE, api, ApiClientError } from "../../src/lib/api";
+import { ApiExplorer, CopyButton } from "./ApiExplorer";
+import { DEFAULT_API_KEY_RATE_LIMIT } from "@nexaflow/shared";
+
+interface WaNumber { id: string; label: string | null; displayPhoneNumber: string | null; isPrimary: boolean }
+const numberName = (n: WaNumber) => `${n.label || n.displayPhoneNumber || "WhatsApp number"}${n.isPrimary ? " (main)" : ""}`;
 
 interface ApiKeyItem {
   id: string;
   name: string;
   rateLimit: number;
+  /** ADR-088: the only number this key sends from; null = any (main by default). */
+  wabaNumberId?: string | null;
   lastUsedAt: string | null;
   expiresAt: string | null;
   createdAt: string;
@@ -31,7 +38,6 @@ interface ApiRequestLog {
   statusCode: number;
   durationMs: number;
   ipAddress: string | null;
-  userAgent: string | null;
   createdAt: string;
 }
 
@@ -45,48 +51,11 @@ function formatDate(value: string | null): string {
   return new Date(value).toLocaleString();
 }
 
-const PUBLIC_ENDPOINTS = [
-  {
-    method: "GET",
-    path: "/api/public/v1/status",
-    description: "Validate a key and inspect tenant context.",
-  },
-  {
-    method: "GET",
-    path: "/api/public/v1/contacts?search=riya&tag=vip",
-    description: "List contacts with pagination, search, tag, and opt-out filters.",
-  },
-  {
-    method: "POST",
-    path: "/api/public/v1/contacts",
-    description: "Create a contact with phone, name, tags, and custom fields.",
-  },
-  {
-    method: "PATCH",
-    path: "/api/public/v1/contacts/{id}",
-    description: "Update CRM fields, lifecycle stage, tags, or opt-out state.",
-  },
-  {
-    method: "GET",
-    path: "/api/public/v1/leads?status=NEW",
-    description: "List leads with contact details and optional status/contact filters.",
-  },
-  {
-    method: "POST",
-    path: "/api/public/v1/leads",
-    description: "Create a lead and trigger LEAD_CREATED webhooks/flows.",
-  },
-  {
-    method: "PATCH",
-    path: "/api/public/v1/leads/{id}",
-    description: "Move a lead through the pipeline or update value/probability.",
-  },
-  {
-    method: "GET",
-    path: "/api/public/v1/conversations/{id}/messages",
-    description: "Read messages in a tenant-scoped WhatsApp conversation.",
-  },
-] as const;
+const DEVELOPER_RESOURCES = [
+  { href: "/api-docs", title: "API reference", description: "Browse endpoints, parameters and request examples.", icon: BookOpen },
+  { href: "/docs#api", title: "Integration quickstart", description: "Authenticate and verify a key before sending.", icon: ArrowUpRight },
+  { href: "/webhooks", title: "Outgoing webhooks", description: "Subscribe to events and inspect deliveries.", icon: Webhook },
+];
 
 export default function DeveloperPage() {
   const { user, features, loading, signOut } = useAuth({
@@ -94,16 +63,22 @@ export default function DeveloperPage() {
     roles: ["BUSINESS_ADMIN"],
   });
   const [items, setItems] = useState<ApiKeyItem[]>([]);
-  const [name, setName] = useState("Production API");
-  const [rateLimit, setRateLimit] = useState(1000);
+  const [name, setName] = useState("");
+  const [rateLimit, setRateLimit] = useState(String(DEFAULT_API_KEY_RATE_LIMIT));
+  const [numbers, setNumbers] = useState<WaNumber[]>([]);
+  const [keyNumberId, setKeyNumberId] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [createError, setCreateError] = useState("");
+  const [keyNotice, setKeyNotice] = useState("");
   const [createdSecret, setCreatedSecret] = useState<CreatedApiKey | null>(null);
   const [selectedKeyId, setSelectedKeyId] = useState<string | null>(null);
   const [logs, setLogs] = useState<ApiRequestLog[]>([]);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [logsError, setLogsError] = useState("");
+  const [errorsOnly, setErrorsOnly] = useState(false);
   const [usage, setUsage] = useState<ApiUsageSummary | null>(null);
-  const [specBusy, setSpecBusy] = useState<"download" | "open" | null>(null);
 
   async function refresh() {
     try {
@@ -122,346 +97,273 @@ export default function DeveloperPage() {
         .get<ApiUsageSummary>("/api/v1/api-keys/usage-summary")
         .then(setUsage)
         .catch(() => setUsage(null));
+      api
+        .get<WaNumber[]>("/api/v1/api-keys/numbers")
+        .then(setNumbers)
+        .catch(() => setNumbers([]));
     }
   }, [user]);
 
   useEffect(() => {
+    setLogs([]);
+    setLogsError("");
     if (!selectedKeyId) {
-      setLogs([]);
+      setLogsLoading(false);
       return;
     }
+    const controller = new AbortController();
+    setLogsLoading(true);
     api
-      .get<ApiRequestLog[]>(`/api/v1/api-keys/${selectedKeyId}/logs`)
-      .then(setLogs)
-      .catch(() => setLogs([]));
+      .get<ApiRequestLog[]>(`/api/v1/api-keys/${selectedKeyId}/logs`, { signal: controller.signal })
+      .then((result) => { if (!controller.signal.aborted) setLogs(result); })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setLogsError(error instanceof ApiClientError ? error.message : "Unable to load API calls.");
+        }
+      })
+      .finally(() => { if (!controller.signal.aborted) setLogsLoading(false); });
+    return () => controller.abort();
   }, [selectedKeyId]);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy || createdSecret) return;
+    const keyName = name.trim();
+    const limit = Number(rateLimit);
+    const expiry = expiresAt ? new Date(expiresAt) : null;
+    if (keyName.length < 2 || keyName.length > 80) {
+      setCreateError("Enter a name between 2 and 80 characters.");
+      return;
+    }
+    if (!Number.isInteger(limit) || limit < 60 || limit > 10000) {
+      setCreateError("Choose a whole number from 60 to 10,000 for the rate limit.");
+      return;
+    }
+    if (expiry && !(expiry.getTime() > Date.now())) {
+      setCreateError("Choose an expiry date and time in the future.");
+      return;
+    }
     setBusy(true);
-    setErr(null);
-    setCreatedSecret(null);
+    setCreateError("");
+    setKeyNotice("");
     try {
       const created = await api.post<CreatedApiKey>("/api/v1/api-keys", {
-        name,
-        rateLimit,
-        expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+        name: keyName,
+        rateLimit: limit,
+        expiresAt: expiry?.toISOString() ?? null,
+        wabaNumberId: keyNumberId || null,
       });
       setCreatedSecret(created);
-      setName("Production API");
-      setRateLimit(1000);
+      setName("");
+      setRateLimit(String(DEFAULT_API_KEY_RATE_LIMIT));
+      setKeyNumberId("");
       setExpiresAt("");
       await refresh();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to create API key.");
+      setCreateError(e instanceof ApiClientError ? e.message : "Unable to create API key.");
     } finally {
       setBusy(false);
     }
   }
 
-  async function revoke(id: string) {
+  async function revoke(item: ApiKeyItem) {
     if (!window.confirm("Revoke this API key? Existing integrations using it will stop working.")) {
       return;
     }
     try {
       setErr(null);
-      await api.delete(`/api/v1/api-keys/${id}`);
+      setKeyNotice("");
+      await api.delete(`/api/v1/api-keys/${item.id}`);
+      setItems((current) => current.filter((key) => key.id !== item.id));
+      setSelectedKeyId((current) => current === item.id ? null : current);
+      setCreatedSecret((current) => current?.id === item.id ? null : current);
+      setKeyNotice(`Revoked ${item.name}.`);
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to revoke API key.");
     }
   }
 
-  async function fetchOpenApiSpec(): Promise<Blob> {
-    const token = tokenStore.getAccess();
-    const response = await fetch(`${API_BASE}/api/v1/api-keys/openapi.json`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    });
-    if (!response.ok) {
-      throw new Error(`OpenAPI download failed (${response.status})`);
-    }
-    return response.blob();
-  }
-
-  async function handleOpenApi(action: "download" | "open") {
-    setErr(null);
-    setSpecBusy(action);
-    try {
-      const blob = await fetchOpenApiSpec();
-      const href = URL.createObjectURL(blob);
-      if (action === "open") {
-        window.open(href, "_blank", "noopener,noreferrer");
-        window.setTimeout(() => URL.revokeObjectURL(href), 30_000);
-        return;
-      }
-      const anchor = document.createElement("a");
-      anchor.href = href;
-      anchor.download = "nexaflow-openapi.json";
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(href);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Unable to load OpenAPI spec.");
-    } finally {
-      setSpecBusy(null);
-    }
-  }
-
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+    return <div className="p-8 text-sm text-[var(--nx-muted)]">Loading...</div>;
   }
+
+  const now = Date.now();
+  const activeKeys = items.filter((key) => !key.expiresAt || Date.parse(key.expiresAt) > now).length;
+  const displayedLogs = errorsOnly ? logs.filter((log) => log.statusCode >= 400) : logs;
+  const peakRequests = Math.max(1, ...(usage?.byDay.map((day) => day.count) ?? []));
+  const selectedNumber = numbers.find((number) => number.id === keyNumberId);
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-sm font-medium text-emerald-700">Developer</p>
-          <h1 className="text-2xl font-semibold text-slate-950">API keys</h1>
+          <p className="text-sm font-medium text-[var(--ag-green-strong)]">Developer</p>
+          <h1 className="text-2xl font-semibold text-[var(--nx-text)]">API keys</h1>
         </div>
-        <div className="rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
-          {items.length} active {items.length === 1 ? "key" : "keys"}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-xs text-[var(--nx-muted)]">
+            {activeKeys} active {activeKeys === 1 ? "key" : "keys"}
+          </div>
+          <a href="#api-explorer-heading" className="nx-workspace-button min-h-10">Explore API</a>
         </div>
       </div>
 
-      {usage && (
-        <div className="mb-5 rounded-md border border-slate-200 bg-white p-4 text-sm shadow-sm">
-          <div className="font-semibold text-slate-950">API usage (7 days)</div>
-          <p className="mt-1 text-xs text-slate-500">
-            {usage.totalLast7Days} requests across all keys
-          </p>
-          <div className="mt-3 flex items-end gap-1 h-24">
-            {usage.byDay.map((d) => {
-              const max = Math.max(...usage.byDay.map((x) => x.count), 1);
-              const h = Math.round((d.count / max) * 100);
-              return (
-                <div key={d.date} className="flex flex-1 flex-col items-center gap-1">
-                  <div
-                    className="w-full rounded-t bg-emerald-500"
-                    style={{ height: `${Math.max(h, 4)}%` }}
-                    title={`${d.count} calls, ${d.errors} errors`}
-                  />
-                  <span className="text-[9px] text-slate-400">
-                    {d.date.slice(5)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      <div className="mb-5 grid gap-5 lg:grid-cols-[1fr,360px]">
-        <section className="rounded-md border border-slate-200 bg-white p-4 text-sm shadow-sm">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <nav aria-label="Developer resources" className="mb-5 grid gap-3 md:grid-cols-3">
+        {DEVELOPER_RESOURCES.map(({ href, title, description, icon: Icon }) => (
+          <Link key={href} href={href} className="flex min-w-0 items-start gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 hover:border-[#c6c2ef] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5c52d6]">
+            <Icon aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-[#5147c3]" />
             <div>
-              <div className="font-semibold text-slate-950">Public API v1</div>
-              <p className="mt-1 text-xs text-slate-500">
-                Tenant-scoped REST access for contacts, leads, conversations, and CRM syncs.
-              </p>
+              <p className="text-sm font-semibold text-[var(--nx-text)]">{title}</p>
+              <p className="mt-1 text-xs leading-5 text-[var(--nx-muted)]">{description}</p>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => void handleOpenApi("download")}
-                disabled={Boolean(specBusy)}
-                className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                <Download className="h-3.5 w-3.5" />
-                {specBusy === "download" ? "Preparing..." : "OpenAPI JSON"}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleOpenApi("open")}
-                disabled={Boolean(specBusy)}
-                className="inline-flex items-center gap-1.5 rounded-md bg-slate-950 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                {specBusy === "open" ? "Opening..." : "View spec"}
-              </button>
-            </div>
-          </div>
-          <div className="mt-4 overflow-hidden rounded-md border border-slate-200">
-            <table className="min-w-full divide-y divide-slate-200 text-sm">
-              <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-                <tr>
-                  <th className="px-3 py-2 font-semibold">Method</th>
-                  <th className="px-3 py-2 font-semibold">Endpoint</th>
-                  <th className="px-3 py-2 font-semibold">Use</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {PUBLIC_ENDPOINTS.map((endpoint) => (
-                  <tr key={`${endpoint.method}-${endpoint.path}`}>
-                    <td className="px-3 py-2">
-                      <span className="rounded bg-emerald-50 px-2 py-1 font-mono text-xs font-semibold text-emerald-700">
-                        {endpoint.method}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2">
-                      <span className="font-mono text-xs text-slate-700">
-                        {endpoint.path}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 text-xs text-slate-600">
-                      {endpoint.description}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section className="rounded-md border border-slate-200 bg-white p-4 text-sm shadow-sm">
-          <div className="font-semibold text-slate-950">Quick test</div>
-          <div className="mt-2 overflow-x-auto rounded-md bg-slate-950 p-3 font-mono text-xs text-white">
-            <pre>{sampleCurl(apiBaseForDisplay())}</pre>
-          </div>
-          <p className="mt-2 text-xs text-slate-500">
-            Use <span className="font-mono">Authorization: Bearer</span> or{" "}
-            <span className="font-mono">X-NexaFlow-API-Key</span>. Every request is
-            logged and limited per key.
-          </p>
-        </section>
-      </div>
-
-      <div className="mb-5 rounded-md border border-slate-200 bg-white p-4 text-sm shadow-sm">
-        <div className="font-semibold text-slate-950">Sandbox endpoint</div>
-        <div className="mt-2 rounded-md bg-slate-950 p-3 font-mono text-xs text-white">
-          GET {apiBaseForDisplay()}/api/public/v1/status
-        </div>
-        <p className="mt-2 text-xs text-slate-500">
-          Send the API key as <span className="font-mono">Authorization: Bearer</span> or <span className="font-mono">X-NexaFlow-API-Key</span>. The request will appear in the selected key logs.
-        </p>
-      </div>
+          </Link>
+        ))}
+      </nav>
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {err}
         </div>
       )}
+      {keyNotice && <p role="status" className="mb-4 text-sm text-[var(--nx-text)]">{keyNotice}</p>}
 
-      {createdSecret && (
-        <div className="mb-5 rounded-md border border-emerald-200 bg-emerald-50 p-4">
-          <div className="text-sm font-semibold text-emerald-950">
-            New key created: {createdSecret.name}
-          </div>
-          <div className="mt-2 rounded-md border border-emerald-200 bg-white p-3 font-mono text-xs text-slate-900">
-            {createdSecret.secret}
-          </div>
-          <p className="mt-2 text-xs text-emerald-800">
-            This secret is shown once. Store it before leaving this page.
-          </p>
-        </div>
-      )}
-
-      <div className="grid gap-6 lg:grid-cols-[380px,1fr]">
+      <div className="grid grid-cols-1 items-start gap-6 min-[1440px]:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
         <form
           onSubmit={submit}
-          className="h-fit rounded-md border border-slate-200 bg-white p-4 shadow-sm"
+          aria-labelledby="developer-create-key"
+          className="h-fit min-w-0 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm sm:p-6"
         >
-          <h2 className="text-base font-semibold text-slate-950">Create key</h2>
-          <label className="mt-4 block text-sm font-medium text-slate-700">
-            Name
+          <h2 id="developer-create-key" className="text-lg font-semibold text-[var(--nx-text)]">Create key</h2>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">Issue a separate key for each integration.</p>
+          <label className="mt-5 block text-sm font-medium text-[var(--nx-text)]">
+            Key name
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Order sync"
               minLength={2}
               maxLength={80}
               required
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+              className="nx-workspace-field mt-1.5 min-h-12 w-full"
             />
           </label>
-          <label className="mt-4 block text-sm font-medium text-slate-700">
+          <label className="mt-4 block text-sm font-medium text-[var(--nx-text)]">
             Rate limit / minute
             <input
               type="number"
               value={rateLimit}
-              onChange={(e) => setRateLimit(Number(e.target.value))}
+              onChange={(e) => setRateLimit(e.target.value)}
               min={60}
               max={10000}
               required
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+              className="nx-workspace-field mt-1.5 min-h-12 w-full"
             />
           </label>
-          <label className="mt-4 block text-sm font-medium text-slate-700">
-            Expiry
+          <label className="mt-4 block text-sm font-medium text-[var(--nx-text)]">
+            WhatsApp number scope
+            <select
+              value={keyNumberId}
+              onChange={(e) => setKeyNumberId(e.target.value)}
+              aria-describedby="developer-number-scope"
+              className="nx-workspace-field nx-workspace-select mt-1.5 min-h-12 w-full"
+            >
+              <option value="">Any connected number</option>
+              {numbers.map((n) => <option key={n.id} value={n.id}>{numberName(n)}</option>)}
+            </select>
+          </label>
+          <p id="developer-number-scope" className="mt-2 rounded-lg bg-[var(--nx-surface-raised)] p-3 text-xs leading-relaxed text-[var(--nx-muted)]">
+            {selectedNumber ? `Can send messages and read chats for ${numberName(selectedNumber)} only. ` : "Can access all connected numbers. Sends use the main number unless the request names another. "}
+            This scope limits WhatsApp messaging and chats. CRM access is workspace-wide.
+          </p>
+          <label className="mt-4 block text-sm font-medium text-[var(--nx-text)]">
+            Expiry (optional)
             <input
               type="datetime-local"
               value={expiresAt}
               onChange={(e) => setExpiresAt(e.target.value)}
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+              aria-describedby="developer-key-expiry"
+              className="nx-workspace-field mt-1.5 min-h-12 w-full"
             />
           </label>
+          <p id="developer-key-expiry" className="mt-1.5 text-xs text-[var(--nx-muted)]">Your local time. Leave blank for no expiry.</p>
+          {createError && <p role="alert" className="mt-3 text-sm text-red-600">{createError}</p>}
           <button
             type="submit"
-            disabled={busy}
-            className="mt-5 w-full rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            disabled={busy || Boolean(createdSecret)}
+            className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-12 w-full font-semibold"
           >
             {busy ? "Creating..." : "Create API key"}
           </button>
+          {createdSecret && <div className="mt-4 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+            <p role="status" className="text-sm font-semibold text-[var(--nx-text)]">New key created: {createdSecret.name}</p>
+            <p className="mt-1 text-xs text-[var(--nx-muted)]">Save the secret now. It is shown once.</p>
+            <code className="mt-3 block select-all break-all rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-xs text-[var(--nx-text)]">{createdSecret.secret}</code>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <CopyButton value={createdSecret.secret} label="Copy new key" />
+              <button type="button" className="nx-workspace-button min-h-10" onClick={() => setCreatedSecret(null)}>Dismiss</button>
+            </div>
+          </div>}
         </form>
 
-        <section className="rounded-md border border-slate-200 bg-white shadow-sm">
+        <section aria-labelledby="developer-saved-keys" className="min-w-0 overflow-hidden rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
+          <h2 id="developer-saved-keys" className="border-b border-[var(--nx-border)] px-4 py-3 text-base font-semibold text-[var(--nx-text)]">Saved keys</h2>
           {items.length === 0 ? (
             <div className="p-8 text-center">
-              <h2 className="text-base font-semibold text-slate-950">
+              <h2 className="text-base font-semibold text-[var(--nx-text)]">
                 No API keys yet
               </h2>
-              <p className="mt-1 text-sm text-slate-500">
+              <p className="mt-1 text-sm text-[var(--nx-muted)]">
                 Create the first key for this tenant.
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-200 text-sm">
-                <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Saved API key details">
+              <table className="min-w-full divide-y divide-[var(--nx-border)] text-sm">
+                <thead className="bg-[var(--nx-surface-raised)] text-left text-xs uppercase tracking-wide text-[var(--nx-muted)]">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Name</th>
                     <th className="px-4 py-3 font-semibold">Rate</th>
-                    <th className="px-4 py-3 font-semibold">Created</th>
-                    <th className="px-4 py-3 font-semibold">Last used</th>
-                    <th className="px-4 py-3 font-semibold">Expires</th>
-                    <th className="px-4 py-3 text-right font-semibold">Actions</th>
+                    <th className="px-4 py-3 font-semibold">Sends from</th>
+                    <th className="px-4 py-3 font-semibold">Key activity</th>
+                    <th className="px-4 py-3 font-semibold">Status / expiry</th>
+                    <th className="sticky right-0 border-l border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-3 text-right font-semibold">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-[var(--nx-border)]">
                   {items.map((item) => (
                     <tr key={item.id} className="align-top">
                       <td className="px-4 py-3">
-                        <div className="font-medium text-slate-950">{item.name}</div>
+                        <div className="font-medium text-[var(--nx-text)]">{item.name}</div>
                         {item.user && (
-                          <div className="mt-1 text-xs text-slate-500">
+                          <div className="mt-1 text-xs text-[var(--nx-muted)]">
                             {item.user.name} - {item.user.email}
                           </div>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-slate-700">
+                      <td className="px-4 py-3 text-[var(--nx-text)]">
                         {item.rateLimit.toLocaleString()}/min
                       </td>
-                      <td className="px-4 py-3 text-slate-600">
-                        {formatDate(item.createdAt)}
+                      <td className="px-4 py-3 text-[var(--nx-text)]">
+                        {item.wabaNumberId
+                          ? (() => { const n = numbers.find((x) => x.id === item.wabaNumberId); return n ? numberName(n) : "A removed number (key can't send)"; })()
+                          : "Any number"}
                       </td>
-                      <td className="px-4 py-3 text-slate-600">
-                        {formatDate(item.lastUsedAt)}
+                      <td className="px-4 py-3 text-[var(--nx-muted)]">
+                        <span className="block text-xs">Created {formatDate(item.createdAt)}</span>
+                        <span className="mt-1 block text-xs">Last used {item.lastUsedAt ? formatDate(item.lastUsedAt) : "—"}</span>
                       </td>
-                      <td className="px-4 py-3 text-slate-600">
-                        {formatDate(item.expiresAt)}
+                      <td className="px-4 py-3 text-[var(--nx-muted)]">
+                        <span className="block font-semibold text-[var(--nx-text)]">
+                          {item.expiresAt && Date.parse(item.expiresAt) <= now ? "Expired" : "Active"}
+                        </span>
+                        {item.expiresAt ? formatDate(item.expiresAt) : "No expiry"}
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => setSelectedKeyId(item.id)}
-                          className="mr-2 rounded-md border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                          Logs
-                        </button>
-                        <button
-                          onClick={() => revoke(item.id)}
-                          className="rounded-md border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
-                        >
-                          Revoke
-                        </button>
+                      <td className="sticky right-0 border-l border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-3 text-right">
+                        <div className="flex flex-col items-stretch gap-1.5">
+                          <button type="button" aria-controls="developer-recent-api-calls" onClick={() => { setSelectedKeyId(item.id); setErrorsOnly(false); }} className="nx-workspace-button min-h-9 text-xs">Logs</button>
+                          <button type="button" onClick={() => void revoke(item)} className="min-h-9 rounded-md border border-red-200 px-3 text-xs font-semibold text-red-700 hover:bg-red-50 dark:border-red-400/40 dark:text-red-300 dark:hover:bg-red-950">Revoke</button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -472,35 +374,40 @@ export default function DeveloperPage() {
         </section>
       </div>
 
-      <section className="mt-6 rounded-md border border-slate-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+      <section id="developer-recent-api-calls" className="mt-6 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--nx-border)] px-4 py-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-950">Recent API calls</h2>
-            <p className="text-xs text-slate-500">
+            <h2 className="text-base font-semibold text-[var(--nx-text)]">Recent API calls</h2>
+            <p className="text-xs text-[var(--nx-muted)]">
               {selectedKeyId
                 ? items.find((item) => item.id === selectedKeyId)?.name ?? "Selected key"
                 : "Select a key to inspect usage."}
             </p>
           </div>
           {selectedKeyId && (
-            <button
-              onClick={() => setSelectedKeyId(null)}
-              className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              Clear
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <select aria-label="Filter API calls" value={errorsOnly ? "errors" : "all"} onChange={(event) => setErrorsOnly(event.target.value === "errors")} className="nx-workspace-field nx-workspace-select min-h-10">
+                <option value="all">All statuses</option>
+                <option value="errors">Errors only (4xx and 5xx)</option>
+              </select>
+              <button type="button" onClick={() => setSelectedKeyId(null)} className="nx-workspace-button min-h-10">Clear</button>
+            </div>
           )}
         </div>
         {!selectedKeyId ? (
-          <div className="p-6 text-sm text-slate-500">No API key selected.</div>
-        ) : logs.length === 0 ? (
-          <div className="p-6 text-sm text-slate-500">
-            No calls logged for this key yet.
+          <div className="p-6 text-sm text-[var(--nx-muted)]">No API key selected.</div>
+        ) : logsLoading ? (
+          <p role="status" className="p-6 text-sm text-[var(--nx-muted)]">Loading API calls…</p>
+        ) : logsError ? (
+          <p role="alert" className="p-6 text-sm text-[var(--nx-muted)]">{logsError}</p>
+        ) : displayedLogs.length === 0 ? (
+          <div className="p-6 text-sm text-[var(--nx-muted)]">
+            {logs.length ? "No errors in the recent calls for this key." : "No calls logged for this key yet."}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-200 text-sm">
-              <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+              <thead className="bg-[var(--nx-surface-raised)] text-left text-xs uppercase tracking-wide text-[var(--nx-muted)]">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Time</th>
                   <th className="px-4 py-3 font-semibold">Request</th>
@@ -509,18 +416,18 @@ export default function DeveloperPage() {
                   <th className="px-4 py-3 font-semibold">IP</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
-                {logs.map((log) => (
+              <tbody className="divide-y divide-[var(--nx-border)]">
+                {displayedLogs.map((log) => (
                   <tr key={log.id}>
-                    <td className="px-4 py-3 text-slate-600">
+                    <td className="px-4 py-3 text-[var(--nx-muted)]">
                       {formatDate(log.createdAt)}
                     </td>
                     <td className="px-4 py-3">
-                      <span className="font-semibold text-slate-950">
+                      <span className="font-semibold text-[var(--nx-text)]">
                         {log.method}
                       </span>{" "}
-                      <span className="font-mono text-xs text-slate-600">
-                        {log.path}
+                      <span className="font-mono text-xs text-[var(--nx-muted)]">
+                          {log.path.split("?", 1)[0]}
                       </span>
                     </td>
                     <td className="px-4 py-3">
@@ -536,10 +443,10 @@ export default function DeveloperPage() {
                         {log.statusCode}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-slate-600">
+                    <td className="px-4 py-3 text-[var(--nx-muted)]">
                       {log.durationMs}ms
                     </td>
-                    <td className="px-4 py-3 text-slate-600">
+                    <td className="px-4 py-3 text-[var(--nx-muted)]">
                       {log.ipAddress ?? "unknown"}
                     </td>
                   </tr>
@@ -549,18 +456,47 @@ export default function DeveloperPage() {
           </div>
         )}
       </section>
+      <div className="mt-6">
+        {usage && (
+          <div className="mb-5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-sm shadow-sm">
+            <div className="font-semibold text-[var(--nx-text)]">API usage (7 days)</div>
+            <p className="mt-1 text-xs text-[var(--nx-muted)]">
+              {usage.totalLast7Days} requests across all keys · {usage.byDay.reduce((sum, day) => sum + day.errors, 0)} errors
+            </p>
+            <div className="mt-3 flex items-end gap-1 h-24">
+              {usage.byDay.map((d) => {
+                return (
+                  <div key={d.date} className="flex h-full min-w-0 flex-1 flex-col items-center gap-1" title={`${d.date} · ${d.count} requests · ${d.errors} errors`}>
+                    <div className="flex w-full max-w-12 flex-1 items-end" aria-hidden="true">
+                      <div className="w-full rounded-t bg-emerald-500" style={{ height: `${(d.count / peakRequests) * 100}%` }} />
+                    </div>
+                    <span className="text-[10px] text-[var(--nx-muted)]">
+                      {d.date.slice(5)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <ApiExplorer key={user.id} />
+
+        <div className="mb-5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-sm shadow-sm">
+          <div className="font-semibold text-[var(--nx-text)]">Incoming automation webhook</div>
+          <div className="mt-2 min-w-0 overflow-x-auto rounded-md bg-slate-950 p-3 font-mono text-xs text-white">
+            <code className="break-all">POST {API_BASE}/api/public/v1/flows/webhook</code>
+          </div>
+          <p className="mt-2 text-xs text-[var(--nx-muted)]">
+            Use an API key set to Any number. Send a stable <code>eventId</code>, an existing <code>contactId</code>, and either <code>triggerName</code> or <code>flowId</code>.
+            A first acceptance returns <code>202</code>. A replay returns <code>200</code> with the original run ID.
+          </p>
+          <Link href="/docs#incoming-webhook" className="mt-3 nx-workspace-button min-h-10 max-w-full whitespace-normal text-center">
+            Incoming webhook setup and response guide
+          </Link>
+        </div>
+
+      </div>
     </DashboardShell>
   );
-}
-
-function apiBaseForDisplay(): string {
-  return resolveApiBase();
-}
-
-function sampleCurl(baseUrl: string): string {
-  return [
-    "curl -s \\",
-    `  -H "Authorization: Bearer nxf_live_..." \\`,
-    `  "${baseUrl}/api/public/v1/status"`,
-  ].join("\n");
 }

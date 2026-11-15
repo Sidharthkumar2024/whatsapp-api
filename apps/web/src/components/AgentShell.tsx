@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
@@ -16,6 +17,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
+import { platformAppHref } from "../lib/platformOrigins";
+import { SignInNotice } from "./SignInNotice";
+import { HeaderNotifications, UserMenu } from "./HeaderAccountActions";
+import { PortalAppearance, usePortalAppearance } from "./PortalAppearance";
 
 const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
   { href: "/agent/home", label: "My Queue", icon: LayoutDashboard },
@@ -24,6 +30,18 @@ const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
   { href: "/agent/leads", label: "My leads", icon: Target },
   { href: "/agent/appointments", label: "Schedule", icon: CalendarDays },
 ];
+
+function AgentBrand() {
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <Image src="/brand/nexadly-mark.png" alt="" width={36} height={36} className="flex-none" />
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span className="truncate text-[15px] font-extrabold tracking-[-0.03em] text-[#182333]">{PRODUCT_NAME}</span>
+        <span className="nx-mono truncate text-[8px] font-semibold text-[#69798b]">by {COMPANY_BRAND}</span>
+      </span>
+    </div>
+  );
+}
 
 export function AgentShell({
   user,
@@ -38,6 +56,8 @@ export function AgentShell({
   features?: Record<string, boolean> | null;
 }) {
   const pathname = usePathname() ?? "/";
+  const inboxLayout = pathname === "/agent/inbox";
+  const appearance = usePortalAppearance();
 
   useEffect(() => {
     const heartbeat = () => {
@@ -56,21 +76,14 @@ export function AgentShell({
   }, [user.id]);
 
   return (
-    <div className="flex min-h-full bg-[#f6f4ed]">
-      <aside className="hidden w-64 shrink-0 border-r border-[#ded9cc] bg-[#fbfaf6] md:flex md:flex-col">
-        <div className="flex h-16 items-center gap-3 border-b border-[#e7e2d7] px-4 text-sm font-semibold">
-          <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#174b33] text-base font-black text-white shadow-sm">
-            N
-          </span>
-          <span className="flex flex-col leading-tight">
-            <span className="font-black text-[#14261a]">NexaFlow</span>
-            <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-[#718076]">
-              Agent workspace
-            </span>
-          </span>
+    <div className={`flex bg-[#f7f7fa] ${inboxLayout ? "h-dvh overflow-hidden" : "min-h-full"}${appearance.dark ? " dark" : ""}`} data-portal-appearance={appearance.dark ? "dark" : "light"}>
+      <SignInNotice />
+      <aside className="hidden w-64 shrink-0 border-r border-[#e3eaf2] bg-white md:flex md:flex-col">
+        <div className="flex h-16 items-center border-b border-[#e3eaf2] px-4">
+          <AgentBrand />
         </div>
-        <nav className="flex-1 space-y-0.5 p-3">
-          <p className="px-3 pb-2 pt-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#879188]">
+        <nav className={`flex-1 space-y-0.5 p-3${inboxLayout ? " min-h-0 overflow-y-auto" : ""}`}>
+          <p className="nx-mono px-3 pb-2 pt-1 text-[8.5px] font-semibold text-[#718096]">
             My work
           </p>
           {NAV.map((item) => {
@@ -79,11 +92,11 @@ export function AgentShell({
             return (
               <Link
                 key={item.href}
-                href={item.href}
+                href={platformAppHref(item.href)}
                 className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${
                   active
-                    ? "bg-[#dff3e6] text-[#174b33]"
-                    : "text-[#5f6b62] hover:bg-[#efede5] hover:text-[#14261a]"
+                    ? "bg-[#eaf2ff] text-[#1769e0] shadow-[inset_3px_0_0_#1769e0]"
+                    : "text-[#687789] hover:bg-[#f5f8fc] hover:text-[#182333]"
                 }`}
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />
@@ -92,27 +105,27 @@ export function AgentShell({
             );
           })}
         </nav>
-        <div className="border-t border-[#e7e2d7] p-3">
-          <div className="rounded-2xl border border-[#ded9cc] bg-white p-3.5 shadow-sm">
+        <div className="border-t border-[#e3eaf2] p-3">
+          <div className="rounded-2xl border border-[#e3eaf2] bg-[#f8fafc] p-3.5">
             <div className="flex items-start gap-3">
-              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#174b33] text-xs font-bold text-white">
+              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#5c52d6] text-xs font-bold text-white">
                 {user.name.slice(0, 1).toUpperCase()}
               </span>
               <div className="min-w-0">
-                <div className="truncate text-sm font-semibold text-[#14261a]">
+                <div className="truncate text-sm font-semibold text-[#182333]">
                   {user.name}
                 </div>
-                <div className="truncate text-[11px] text-[#718076]">{user.email}</div>
+                <div className="truncate text-[11px] text-[#7b8998]">{user.email}</div>
               </div>
             </div>
-            <div className="mt-3 flex items-center gap-2 rounded-lg bg-[#edf8f0] px-2.5 py-2 text-[11px] font-semibold text-[#247046]">
+            <div className="mt-3 flex items-center gap-2 rounded-lg border border-[#159669]/20 bg-[#159669]/10 px-2.5 py-2 text-[11px] font-semibold text-[#61d4a7]">
               <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
               Live presence active
             </div>
             <button
               type="button"
               onClick={signOut}
-              className="mt-2 flex w-full items-center gap-2 rounded-lg border border-[#ded9cc] bg-white px-2.5 py-2 text-left text-xs font-semibold text-[#5f6b62] hover:bg-[#f7f5ee] hover:text-[#14261a]"
+              className="mt-2 flex w-full items-center gap-2 rounded-lg border border-[#dfe7ef] bg-white px-2.5 py-2 text-left text-xs font-semibold text-[#687789] hover:border-[#c9d8e8] hover:text-[#1769e0]"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               Sign out
@@ -120,66 +133,51 @@ export function AgentShell({
           </div>
         </div>
       </aside>
-      <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-20 hidden h-16 items-center justify-between border-b border-[#ded9cc] bg-[#fbfaf6]/95 px-6 backdrop-blur md:flex">
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#718076]">
-              WhatsApp operations
+      <div className={`min-w-0 flex-1${inboxLayout ? " flex min-h-0 flex-col" : ""}`}>
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#e4e4eb] bg-white/95 px-4 backdrop-blur md:h-16 md:px-6">
+          <div className="min-w-0 md:hidden"><AgentBrand /></div>
+          <div className="hidden md:block">
+            <p className="nx-mono text-[8.5px] font-semibold text-[#8b8b97]">
+              Agent portal
             </p>
-            <p className="mt-0.5 text-sm font-semibold text-[#14261a]">Your live work queue</p>
+            <p className="mt-0.5 text-sm font-bold text-[#17171f]">Your live work queue</p>
           </div>
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-2 rounded-full border border-[#c8ddcf] bg-[#edf8f0] px-3 py-1.5 text-xs font-semibold text-[#247046]">
+          <div className="flex shrink-0 items-center gap-2 md:gap-3">
+            <span className="hidden items-center gap-2 rounded-full border border-[#ccecdf] bg-[#e9f8f1] px-3 py-1.5 text-xs font-semibold text-[#0f7a57] md:inline-flex">
               <Activity className="h-3.5 w-3.5" aria-hidden="true" />
               Available
             </span>
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#174b33] text-xs font-bold text-white">
-              {user.name.slice(0, 1).toUpperCase()}
-            </span>
+            <PortalAppearance />
+            <HeaderNotifications key={`${user.tenantId}:${user.id}`} user={user} />
+            <UserMenu user={user} signOut={signOut} workspace />
           </div>
         </header>
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-[#ded9cc] bg-[#fbfaf6]/95 px-4 backdrop-blur md:hidden">
-          <div className="flex items-center gap-2 text-sm font-bold text-slate-950">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#174b33] text-white">
-              N
-            </span>
-            Agent workspace
-          </div>
-          <button
-            type="button"
-            onClick={signOut}
-            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-950"
-            aria-label="Sign out"
-          >
-            <LogOut className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </header>
-        <main className="overflow-auto bg-[#f6f4ed] p-4 pb-24 md:p-6 md:pb-6">
+        <main className={inboxLayout ? "flex min-h-0 flex-1 flex-col" : "overflow-auto bg-[#f7f7fa] p-4 pb-24 md:p-6 md:pb-6"}>
           {children}
         </main>
+        <nav
+          aria-label="Agent navigation"
+          className={`z-30 grid grid-cols-5 border-t border-[#e4e4eb] bg-white px-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1 shadow-[0_-8px_24px_rgba(18,18,26,0.06)] md:hidden ${inboxLayout ? "relative shrink-0" : "fixed inset-x-0 bottom-0"}`}
+        >
+          {NAV.map((item) => {
+            const active = pathname.startsWith(item.href);
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={platformAppHref(item.href)}
+                aria-current={active ? "page" : undefined}
+                className={`flex min-w-0 flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[10px] font-medium ${
+                  active ? "bg-[#eeedff] text-[#5147c3]" : "text-[#777783]"
+                }`}
+              >
+                <Icon className="h-4 w-4" aria-hidden="true" />
+                <span className="truncate">{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
       </div>
-      <nav
-        aria-label="Agent navigation"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[#ded9cc] bg-[#fbfaf6] px-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1 shadow-[0_-8px_24px_rgba(15,23,42,0.06)] md:hidden"
-      >
-        {NAV.map((item) => {
-          const active = pathname.startsWith(item.href);
-          const Icon = item.icon;
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              aria-current={active ? "page" : undefined}
-              className={`flex min-w-0 flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[10px] font-medium ${
-                active ? "bg-[#dff3e6] text-[#174b33]" : "text-[#718076]"
-              }`}
-            >
-              <Icon className="h-4 w-4" aria-hidden="true" />
-              <span className="truncate">{item.label}</span>
-            </Link>
-          );
-        })}
-      </nav>
     </div>
   );
 }

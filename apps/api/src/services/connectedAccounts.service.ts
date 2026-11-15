@@ -1,4 +1,9 @@
 import { prisma } from "@nexaflow/db";
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { hasLocalPassword } from "../lib/localPassword";
+
+// Legacy "google" rows were matched by email without confirming the local account.
+export const CONFIRMED_GOOGLE_PROVIDER = "google_oidc";
 
 // =====================================================================
 // Connected (OAuth) accounts — the providers a user has linked for SSO
@@ -12,6 +17,7 @@ export interface SafeConnectedAccount {
   email: string | null;
   name: string | null;
   linkedAt: string;
+  requiresReconnect?: boolean;
 }
 
 interface AccountRow {
@@ -26,10 +32,11 @@ interface AccountRow {
 export function toSafeConnectedAccount(row: AccountRow): SafeConnectedAccount {
   return {
     id: row.id,
-    provider: row.provider,
+    provider: row.provider === CONFIRMED_GOOGLE_PROVIDER ? "google" : row.provider,
     email: row.email,
     name: row.name,
     linkedAt: row.createdAt.toISOString(),
+    ...(row.provider === "google" && { requiresReconnect: true }),
   };
 }
 
@@ -44,6 +51,14 @@ export async function listConnectedAccounts(userId: string): Promise<SafeConnect
 
 /** Unlink one of the user's connected accounts. Returns true if one was removed. */
 export async function unlinkConnectedAccount(userId: string, id: string): Promise<boolean> {
+  const account = await prisma.oAuthAccount.findFirst({
+    where: { id, userId },
+    select: { provider: true, user: { select: { password: true } } },
+  });
+  if (!account) return false;
+  if (account.provider === CONFIRMED_GOOGLE_PROVIDER && !hasLocalPassword(account.user.password)) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "Set a password using Forgot password before disconnecting Google.");
+  }
   const res = await prisma.oAuthAccount.deleteMany({ where: { id, userId } });
   return res.count > 0;
 }

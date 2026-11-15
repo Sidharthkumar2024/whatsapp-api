@@ -23,22 +23,23 @@ export interface Connector {
   category: ConnectorCategory;
   authType: ConnectorAuth;
   description: string;
+  supportedDirections: Array<"IMPORT" | "EXPORT">;
+  codeComplete: boolean;
 }
 
 /** Static catalog of available integrations (pure). */
 export const CONNECTOR_CATALOG: Connector[] = [
-  { provider: IntegrationProvider.SHOPIFY, name: "Shopify", category: "ecommerce", authType: "apikey", description: "Sync orders and customers from your Shopify store." },
-  { provider: IntegrationProvider.WOOCOMMERCE, name: "WooCommerce", category: "ecommerce", authType: "apikey", description: "Sync orders and customers from WooCommerce." },
-  { provider: IntegrationProvider.GOOGLE_SHEETS, name: "Google Sheets", category: "productivity", authType: "oauth", description: "Export leads and contacts to a spreadsheet." },
-  { provider: IntegrationProvider.GOOGLE_CALENDAR, name: "Google Calendar", category: "productivity", authType: "oauth", description: "Sync appointments to a calendar." },
-  { provider: IntegrationProvider.ZAPIER, name: "Zapier", category: "automation", authType: "webhook", description: "Trigger Zaps from NexaFlow events." },
-  { provider: IntegrationProvider.MAKE, name: "Make", category: "automation", authType: "webhook", description: "Trigger Make scenarios from events." },
-  { provider: IntegrationProvider.N8N, name: "n8n", category: "automation", authType: "webhook", description: "Trigger n8n workflows from events." },
-  { provider: IntegrationProvider.PAYPAL, name: "PayPal", category: "payments", authType: "apikey", description: "Accept payments via PayPal." },
-  { provider: IntegrationProvider.PAYU, name: "PayU", category: "payments", authType: "apikey", description: "Accept payments via PayU." },
-  { provider: IntegrationProvider.HUBSPOT, name: "HubSpot", category: "crm", authType: "apikey", description: "Sync contacts to HubSpot CRM (private-app token)." },
-  { provider: IntegrationProvider.ZOHO_CRM, name: "Zoho CRM", category: "crm", authType: "apikey", description: "Sync contacts to Zoho CRM (OAuth access token)." },
-  { provider: IntegrationProvider.CUSTOM_WEBHOOK, name: "Custom Webhook", category: "custom", authType: "webhook", description: "Send events to any HTTPS endpoint." },
+  { provider: IntegrationProvider.SHOPIFY, name: "Shopify", category: "ecommerce", authType: "oauth", description: "OAuth connection with signed order and customer event imports.", supportedDirections: ["IMPORT"], codeComplete: true },
+  { provider: IntegrationProvider.WOOCOMMERCE, name: "WooCommerce", category: "ecommerce", authType: "apikey", description: "Signed order and customer event imports.", supportedDirections: ["IMPORT"], codeComplete: true },
+  { provider: IntegrationProvider.SHIPROCKET, name: "Shiprocket", category: "ecommerce", authType: "webhook", description: "Receive signed shipment tracking updates from Shiprocket.", supportedDirections: ["IMPORT"], codeComplete: true },
+  { provider: IntegrationProvider.GOOGLE_SHEETS, name: "Google Sheets", category: "productivity", authType: "oauth", description: "OAuth-backed bidirectional contact sync.", supportedDirections: ["IMPORT", "EXPORT"], codeComplete: true },
+  { provider: IntegrationProvider.GOOGLE_CALENDAR, name: "Google Calendar", category: "productivity", authType: "oauth", description: "OAuth-backed appointment event export and linked-event refresh.", supportedDirections: ["IMPORT", "EXPORT"], codeComplete: true },
+  { provider: IntegrationProvider.ZAPIER, name: "Zapier", category: "automation", authType: "webhook", description: "Trigger Zaps from NexaFlow events.", supportedDirections: ["EXPORT"], codeComplete: true },
+  { provider: IntegrationProvider.MAKE, name: "Make", category: "automation", authType: "webhook", description: "Trigger Make scenarios from events.", supportedDirections: ["EXPORT"], codeComplete: true },
+  { provider: IntegrationProvider.N8N, name: "n8n", category: "automation", authType: "webhook", description: "Trigger n8n workflows from events.", supportedDirections: ["EXPORT"], codeComplete: true },
+  { provider: IntegrationProvider.HUBSPOT, name: "HubSpot", category: "crm", authType: "oauth", description: "OAuth-backed bidirectional contact sync.", supportedDirections: ["IMPORT", "EXPORT"], codeComplete: true },
+  { provider: IntegrationProvider.ZOHO_CRM, name: "Zoho CRM", category: "crm", authType: "oauth", description: "OAuth-backed bidirectional contact sync with refresh.", supportedDirections: ["IMPORT", "EXPORT"], codeComplete: true },
+  { provider: IntegrationProvider.CUSTOM_WEBHOOK, name: "Custom Webhook", category: "custom", authType: "webhook", description: "Send events to any HTTPS endpoint.", supportedDirections: ["EXPORT"], codeComplete: true },
 ];
 
 export function getConnectorCatalog(): Connector[] {
@@ -62,6 +63,12 @@ interface IntegrationRow {
   error: string | null;
   createdAt: Date;
   updatedAt: Date;
+  authMethod: string;
+  syncMode: string;
+  tokenExpiresAt: Date | null;
+  lastAuthenticatedAt: Date | null;
+  nextSyncAt: Date | null;
+  consecutiveFailures: number;
 }
 
 /** Safe view — never exposes the secret itself, only whether one is linked. */
@@ -76,6 +83,12 @@ export function toSafeIntegration(row: IntegrationRow) {
     status: row.status,
     lastSyncedAt: row.lastSyncedAt,
     error: row.error,
+    authMethod: row.authMethod,
+    syncMode: row.syncMode,
+    tokenExpiresAt: row.tokenExpiresAt,
+    lastAuthenticatedAt: row.lastAuthenticatedAt,
+    nextSyncAt: row.nextSyncAt,
+    consecutiveFailures: row.consecutiveFailures,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -116,6 +129,7 @@ export interface ConnectInput {
   secretId?: string | null;
   externalAccountLabel?: string;
   createdByUserId?: string;
+  syncMode?: "IMPORT" | "EXPORT" | "BIDIRECTIONAL" | "CONFIG_ONLY";
 }
 
 export async function connectIntegration(tenantId: string, input: ConnectInput) {
@@ -135,6 +149,11 @@ export async function connectIntegration(tenantId: string, input: ConnectInput) 
       externalAccountLabel: input.externalAccountLabel?.trim() || null,
       status: IntegrationStatus.CONNECTED,
       createdByUserId: input.createdByUserId ?? null,
+      authMethod: connector.authType === "webhook" ? "WEBHOOK" : "MANUAL",
+      syncMode: input.syncMode ??
+        (connector.supportedDirections.length === 2
+          ? "BIDIRECTIONAL"
+          : connector.supportedDirections[0] ?? "CONFIG_ONLY"),
     },
   });
   return toSafeIntegration(row);
@@ -156,6 +175,7 @@ export interface UpdateIntegrationInput {
   secretId?: string | null;
   externalAccountLabel?: string | null;
   status?: IntegrationStatus;
+  syncMode?: "IMPORT" | "EXPORT" | "BIDIRECTIONAL" | "CONFIG_ONLY";
 }
 
 export async function updateIntegration(
@@ -163,10 +183,23 @@ export async function updateIntegration(
   id: string,
   input: UpdateIntegrationInput,
 ) {
-  await findOwnedOrThrow(tenantId, id);
+  const existing = await findOwnedOrThrow(tenantId, id);
+  if (existing.provider === "SHOPIFY" && existing.authMethod === "OAUTH" &&
+      (input.externalAccountLabel !== undefined || input.secretId !== undefined ||
+        (input.status === "CONNECTED" && existing.status !== "CONNECTED" && !(existing.status === "DISABLED" && existing.secretId)))) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Reconnect Shopify to change its store or credentials.");
+  }
+  if (input.status === "CONNECTED" && existing.status === "DISABLED" &&
+      (existing.provider === "SHOPIFY" || existing.provider === "WOOCOMMERCE" || existing.provider === "SHIPROCKET")) {
+    const secretId = input.secretId === undefined ? existing.secretId : input.secretId;
+    const secret = secretId && await prisma.secretVaultEntry.findFirst({
+      where: { id: secretId, tenantId, status: "ACTIVE" }, select: { id: true },
+    });
+    if (!secret) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Reconnect this integration to activate it.");
+  }
   if (input.secretId !== undefined) await assertSecretOwned(tenantId, input.secretId);
   const row = await prisma.integration.update({
-    where: { id },
+    where: { id, tenantId },
     data: {
       ...(input.label !== undefined ? { label: input.label.trim() } : {}),
       ...(input.config !== undefined ? { config: (input.config ?? undefined) as object | undefined } : {}),
@@ -175,6 +208,7 @@ export async function updateIntegration(
         ? { externalAccountLabel: input.externalAccountLabel }
         : {}),
       ...(input.status !== undefined ? { status: input.status } : {}),
+      ...(input.syncMode !== undefined ? { syncMode: input.syncMode } : {}),
     },
   });
   return toSafeIntegration(row);

@@ -10,6 +10,8 @@
 // ============================================================================
 
 import express, { Router, Response, NextFunction } from "express";
+import { prisma } from "@nexaflow/db";
+import { z } from "zod";
 import {
   ApiError,
   ErrorCodes,
@@ -19,22 +21,77 @@ import {
 } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { requireFeature } from "../services/features.service";
+import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   contentTypeForExt,
+  extForContentType,
   extFromName,
   readMedia,
-  storeMedia,
 } from "../lib/mediaStorage";
+import { storeChatUpload } from "../services/chatMediaStorage.service";
+import { assertTemplateMediaUpload } from "../services/templateMedia.service";
+import { canUseNativeGifTemplates } from "../services/whatsapp/metaMarketingMessages";
 
 const router = Router();
 
-const KINDS: readonly string[] = ["image", "video", "audio", "document", "sticker"];
+const KINDS = ["image", "video", "audio", "document", "sticker"] as const;
+const flowMediaKind = z.enum(KINDS);
+const flowMediaMetadata = z.object({
+  kind: flowMediaKind,
+  url: z.string().max(2048),
+  fileName: z.string().min(1).max(180),
+  mimeType: z.string().min(1).max(120),
+  sizeBytes: z.number().int().positive(),
+});
+
+function publicAssetUrl(value: string, tenantId: string): boolean {
+  if (value.startsWith(`/api/v1/media/file/${tenantId}/`)) {
+    return /^[a-zA-Z0-9_-]+\.[a-z0-9]{1,8}$/.test(value.slice(`/api/v1/media/file/${tenantId}/`.length));
+  }
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash;
+  } catch {
+    return false;
+  }
+}
+
+// Flow uploads with a complete audit entry are available for reuse. Older
+// records without a URL are skipped instead of guessing their storage location.
+router.get("/flow-library", requireAuth, requireTenantScope, requirePermission(Permissions.FLOW_PUBLISH), requireFeature("flows"),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const kind = flowMediaKind.parse(req.query.kind);
+      const tenantId = req.tenantId!;
+      const rows = await prisma.auditLog.findMany({
+        where: { tenantId, action: "CREATE", resource: "FlowMedia", resourceId: { not: null }, newValues: { contains: `"kind":"${kind}"` } },
+        select: { resourceId: true, newValues: true, createdAt: true },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 100,
+      });
+      const data = rows.flatMap(({ resourceId, newValues, createdAt }) => {
+        try {
+          const metadata = flowMediaMetadata.safeParse(JSON.parse(newValues ?? "null"));
+          if (!resourceId || !metadata.success || metadata.data.kind !== kind || !publicAssetUrl(metadata.data.url, tenantId)) return [];
+          if (validateMediaUpload(kind, metadata.data.mimeType, metadata.data.sizeBytes).length) return [];
+          return [{ id: resourceId, ...metadata.data, createdAt }];
+        } catch {
+          return [];
+        }
+      }).slice(0, 50);
+      res.set("Cache-Control", "private, no-store").json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  });
 
 // Public serve route (random file id = unguessable link).
 router.get("/file/:tenantId/:fileName", async (req, res: Response) => {
   try {
     const buf = await readMedia({ tenantId: req.params.tenantId, fileName: req.params.fileName });
     res.setHeader("Content-Type", contentTypeForExt(extFromName(req.params.fileName)));
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.send(buf);
   } catch {
@@ -42,40 +99,46 @@ router.get("/file/:tenantId/:fileName", async (req, res: Response) => {
   }
 });
 
-router.post(
-  "/upload",
-  requireAuth,
-  requireTenantScope,
-  // Gated by CONVERSATION_REPLY so inbox agents (AGENT / TEAM_LEAD) can attach
-  // media to a chat — the same capability that lets them reply at all.
-  requirePermission(Permissions.CONVERSATION_REPLY),
-  express.raw({ type: () => true, limit: "20mb" }),
-  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
-    try {
-      const kind = String(req.query.kind ?? "");
-      const fileName = String(req.query.fileName ?? "file");
-      const mimeType = (req.headers["content-type"] ?? "application/octet-stream")
-        .toString()
-        .split(";")[0]
-        .trim();
-      if (!KINDS.includes(kind)) {
-        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Invalid media kind "${kind}".`);
-      }
-      const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+const parseMedia = express.raw({ type: () => true, limit: "20mb" });
+
+async function uploadMedia(req: RequestWithAuth, res: Response, next: NextFunction) {
+  try {
+    const kind = String(req.query.kind ?? "");
+    const fileName = String(req.query.fileName ?? "file");
+    const mimeType = (req.headers["content-type"] ?? "application/octet-stream").split(";")[0].trim();
+    const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const templateUpload = req.path === "/template-upload";
+    const catalogUpload = req.path === "/catalog-upload";
+    if (catalogUpload && kind !== "image") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a product image.");
+    const campaignUpload = req.path === "/campaign-upload";
+    if (campaignUpload && kind !== "gif") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose an MP4 for a campaign GIF header.");
+    if (templateUpload || campaignUpload) {
+      assertTemplateMediaUpload(kind, mimeType, buffer);
+    } else {
+      if (!flowMediaKind.safeParse(kind).success) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Invalid media kind "${kind}".`);
       const violations = validateMediaUpload(kind as WaMediaKind, mimeType, buffer.length);
-      if (violations.length > 0) {
-        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, violations.join(" "));
-      }
-      const stored = await storeMedia({
-        tenantId: req.tenantId!,
-        ext: extFromName(fileName),
-        buffer,
-      });
-      res.status(201).json({ success: true, data: { ...stored, mimeType, kind } });
-    } catch (err) {
-      next(err);
+      if (violations.length > 0) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, violations.join(" "));
     }
-  },
-);
+    if (campaignUpload && !await canUseNativeGifTemplates(req.tenantId!)) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "A GIF header needs an eligible WhatsApp number connected to Meta Marketing Messages.");
+    }
+    const stored = await storeChatUpload({ tenantId: req.tenantId!, ext: extForContentType(mimeType, fileName), buffer, mimeType });
+    if (templateUpload || campaignUpload || req.path === "/flow-upload") {
+      const resource = templateUpload ? "TemplateMedia" : campaignUpload ? "CampaignMedia" : "FlowMedia";
+      const displayFileName = fileName.split(/[\\/]/).at(-1)?.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 180);
+      const metadata = resource === "FlowMedia" ? { url: stored.url, fileName: displayFileName || stored.fileName, mimeType } : {};
+      await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource, resourceId: stored.id, newValues: { kind, sizeBytes: stored.sizeBytes, ...metadata }, ...extractRequestMeta(req) });
+    }
+    res.status(201).json({ success: true, data: { ...stored, mimeType, kind } });
+  } catch (err) {
+    next(err);
+  }
+}
+
+router.post("/upload", requireAuth, requireTenantScope, requirePermission(Permissions.CONVERSATION_REPLY), parseMedia, uploadMedia);
+router.post("/catalog-upload", requireAuth, requireTenantScope, requirePermission(Permissions.COMMERCE_MANAGE), parseMedia, uploadMedia);
+router.post("/flow-upload", requireAuth, requireTenantScope, requirePermission(Permissions.FLOW_PUBLISH), requireFeature("flows"), parseMedia, uploadMedia);
+router.post("/template-upload", requireAuth, requireTenantScope, requirePermission(Permissions.TEMPLATE_SUBMIT), parseMedia, uploadMedia);
+router.post("/campaign-upload", requireAuth, requireTenantScope, requirePermission(Permissions.CAMPAIGN_CREATE), parseMedia, uploadMedia);
 
 export default router;

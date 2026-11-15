@@ -11,6 +11,7 @@ import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { sendWhatsAppText } from "./whatsapp.service";
 import { emitWebhookEvent } from "./webhook.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
+import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import {
   getLeadFollowUpQueue,
   getQueueConnection,
@@ -92,11 +93,13 @@ export async function sendLeadFollowUp(
     );
   }
 
-  await assertCanAffordMessage(tenantId);
   const config = await getTenantWabaConfig(tenantId);
+  const billing = await resolveWhatsAppMessageBilling(tenantId, config);
+  await assertCanAffordMessage(tenantId, billing);
   await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
   const conversation = await getOrCreateConversation(tenantId, lead.contactId);
   const metaMessageId = await sendWhatsAppText({
+    ...billing,
     tenantId,
     phoneNumberId: config.phoneNumberId,
     accessToken: config.accessToken,
@@ -105,6 +108,7 @@ export async function sendLeadFollowUp(
   });
   await recordSend(tenantId, { phoneNumberId: config.phoneNumberId });
   await debitMessage(tenantId, metaMessageId, {
+    ...billing,
     reason: `Lead follow-up ${leadId}`,
   });
 

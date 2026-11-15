@@ -1,9 +1,13 @@
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { ApiError, ErrorCodes, UserRole } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, Permissions, RolePermissions, UserRole } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
+import { requireExportAllowed, requirePermission, requireRole } from "../middleware/rbac";
+import { getUserFeatures } from "../services/features.service";
+import { getHomeAnalytics } from "../services/homeAnalytics.service";
 import {
   analyticsSummaryToCsvRows,
+  csvEscape,
   csvRowsToString,
 } from "../services/analyticsExport.service";
 import { analyticsSummaryToPdf } from "../services/analyticsPdf.service";
@@ -18,7 +22,7 @@ import {
 } from "../services/analyticsReportSchedule.service";
 
 const router = Router();
-router.use(requireAuth);
+router.use(requireAuth, requireRole(UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD));
 
 const reportScheduleSchema = z.object({
   enabled: z.boolean(),
@@ -50,6 +54,62 @@ router.get(
     }
   },
 );
+
+const homeQuery = z.object({ wabaNumberId: z.string().trim().min(1).max(40).optional() });
+const activityQuery = homeQuery.extend({ from: z.string().date(), to: z.string().date() });
+const DAY_MS = 86_400_000;
+const readActivity = [requireRole(UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD), requirePermission(Permissions.CONVERSATION_READ)];
+
+async function activityForRequest(req: RequestWithAuth, filters: z.infer<typeof homeQuery>, range?: { from: Date; to: Date }) {
+  if (!req.tenantId || !req.userId || !req.userRole) {
+    throw new ApiError(ErrorCodes.MULTI_TENANT_VIOLATION, 400, "Tenant context required for WhatsApp analytics.");
+  }
+  const { wabaNumberId } = filters;
+  const permissions = RolePermissions[req.userRole].filter((permission) => !req.customRole || req.customRole.permissions.includes(permission));
+  if (wabaNumberId && !permissions.includes(Permissions.WABA_CONFIGURE)) {
+    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Your role cannot select a WhatsApp number for analytics.");
+  }
+  const canReadCampaigns = !req.customRole?.numberIds?.length && permissions.includes(Permissions.CAMPAIGN_CREATE) && permissions.includes(Permissions.CONTACT_READ) &&
+    (await getUserFeatures(req.tenantId, req.userId)).campaigns;
+  return getHomeAnalytics(req.tenantId, { wabaNumberId, canReadCampaigns, userId: req.userId, access: req.customRole, range, includeRecentCampaigns: !range });
+}
+
+router.get("/home", ...readActivity, async (req: RequestWithAuth, res, next) => {
+  try {
+    const data = await activityForRequest(req, homeQuery.parse(req.query));
+    const demoTenantId = process.env.NEXAFLOW_LOCAL_DEMO_TENANT_ID?.trim();
+    const localPreview = process.env.NODE_ENV === "development" && !!demoTenantId && req.tenantId === demoTenantId;
+    res.set("Cache-Control", "private, no-store").json({ success: true, data: localPreview ? { ...data, localPreview: true } : data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+async function serveActivity(req: RequestWithAuth, res: Response, next: NextFunction) {
+  try {
+    const query = activityQuery.parse(req.query);
+    const from = new Date(`${query.from}T00:00:00.000Z`);
+    const to = new Date(`${query.to}T00:00:00.000Z`);
+    const span = to.getTime() - from.getTime();
+    if (span < 0 || span >= 90 * DAY_MS || query.to > new Date().toISOString().slice(0, 10)) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose up to 90 calendar days ending today or earlier (UTC).");
+    }
+    const data = await activityForRequest(req, query, { from, to });
+    res.set("Cache-Control", "private, no-store");
+    if (req.path.endsWith(".csv")) {
+      const csv = ["Date (UTC),Sent,Delivered,Read,Failed,Received", ...data.days.map((day) =>
+        [day.day, day.sent, day.delivered, day.read, day.failed, day.received].map(csvEscape).join(","))].join("\r\n");
+      res.type("text/csv").attachment(`whatsapp-activity-${query.from}-to-${query.to}.csv`).send(csv);
+      return;
+    }
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+router.get("/activity", ...readActivity, serveActivity);
+router.get("/activity.csv", ...readActivity, requireExportAllowed, serveActivity);
 
 router.get(
   "/report-schedule",
@@ -101,6 +161,7 @@ router.post(
 
 router.get(
   "/export.csv",
+  requireExportAllowed,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const summary = await getSummaryForRequest(req);
@@ -124,6 +185,7 @@ router.get(
 
 router.get(
   "/export.pdf",
+  requireExportAllowed,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const summary = await getSummaryForRequest(req);

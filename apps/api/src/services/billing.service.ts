@@ -1,3 +1,4 @@
+import { assertAiSpendAllowed } from "./aiLimits.service";
 import { prisma } from "@nexaflow/db";
 import {
   ApiError,
@@ -10,6 +11,7 @@ import {
 } from "@nexaflow/shared";
 import { adjustWalletIdempotent, ensureWallet } from "./wallet.service";
 import { resolveCost } from "./creditRule.service";
+import type { WhatsAppMessageBilling } from "./whatsapp/metaBilling";
 
 /**
  * Per-message + per-AI-call billing hooks.
@@ -131,8 +133,11 @@ export async function resolveAiCostCredits(feature?: string): Promise<number> {
  * Pre-check before a WhatsApp send. Throws 402 if the wallet can't afford it.
  * Always wallet-aware in postpaid mode: succeeds as long as creditLimit allows.
  */
-export async function assertCanAffordMessage(tenantId: string): Promise<void> {
-  if (!billingEnabled()) return;
+export async function assertCanAffordMessage(
+  tenantId: string,
+  billing?: WhatsAppMessageBilling,
+): Promise<void> {
+  if (billing?.metaBillingDirect || !billingEnabled()) return;
 
   const cost = await resolveMessageCostCredits();
   const wallet = await prisma.wallet.findUnique({
@@ -185,9 +190,9 @@ export async function assertCanAffordMessage(tenantId: string): Promise<void> {
 export async function debitMessage(
   tenantId: string,
   metaMessageId: string,
-  opts: { reason?: string; actorUserId?: string | null } = {},
+  opts: WhatsAppMessageBilling & { reason?: string; actorUserId?: string | null } = {},
 ): Promise<void> {
-  if (!billingEnabled()) return;
+  if (opts.metaBillingDirect || !billingEnabled()) return;
   if (!metaMessageId) return; // can't be idempotent without an id
 
   try {
@@ -330,6 +335,8 @@ export async function assertCanAffordAi(
   tenantId: string,
   feature?: string,
 ): Promise<void> {
+  // Monthly AI spending limit applies whether or not wallet billing is on (ADR-077).
+  await assertAiSpendAllowed(tenantId);
   if (!billingEnabled()) return;
 
   const cost = await resolveAiCostCredits(feature);

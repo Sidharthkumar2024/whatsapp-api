@@ -1,3 +1,4 @@
+import { enqueueBusinessWhatsAppAlert } from "../services/businessWhatsAppAlerts.service";
 import { Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
@@ -13,6 +14,12 @@ import { emitWebhookEvent } from "../services/webhook.service";
 import { dispatchFlowTriggers } from "../services/flow/flowTrigger.service";
 import { requireFeature } from "../services/features.service";
 import { assertAssignableWorkforceMember } from "../services/agentWorkforce.service";
+import { createNotification } from "../services/notification.service";
+import {
+  assertPublicBookingEnabled, assertSlotBookable, createBookingBlock, deleteBookingBlock, getBookingSettings, listBookingBlocks, listFreeSlots,
+  updateBookingSettings, withBookingLock,
+} from "../services/booking.service";
+import { addDays, LIMITS, zonedToUtc } from "../services/bookingSlots";
 
 // ============================================================================
 // PUBLIC booking router — mounted at /public/booking (no auth)
@@ -38,6 +45,12 @@ const publicBookingSchema = z.object({
   reviewRequestOptIn: z.boolean().default(false),
 });
 
+const slotsQuerySchema = z.object({
+  serviceId: z.string().cuid().optional(),
+  from: z.string().date().optional(),
+  days: z.coerce.number().int().min(1).max(62).default(7),
+});
+
 // GET /public/booking/:tenantId — returns tenant info + active services
 publicBookingRouter.get(
   "/:tenantId",
@@ -61,6 +74,8 @@ publicBookingRouter.get(
           "This booking page is not available.",
         );
       }
+      const settings = await getBookingSettings(tenantId);
+      assertPublicBookingEnabled(settings);
       const services = await prisma.service.findMany({
         where: { tenantId, isActive: true },
         orderBy: { name: "asc" },
@@ -72,12 +87,28 @@ publicBookingRouter.get(
           priceInPaisa: true,
         },
       });
-      res.json({ success: true, data: { tenant, services } });
+      res.json({ success: true, data: { tenant, services, availability: { configured: settings.configured, timezone: settings.timezone } } });
     } catch (err) {
       next(err);
     }
   },
 );
+
+publicBookingRouter.get("/:tenantId/slots", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const tenantId = req.params.tenantId;
+    const { serviceId, from, days } = slotsQuerySchema.extend({ serviceId: z.string().cuid(), days: z.coerce.number().int().min(1).max(14).default(7) }).parse(req.query);
+    const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { status: true } });
+    if (tenant?.status !== "ACTIVE") throw new ApiError(ErrorCodes.NOT_FOUND, 404, "This booking page is not available.");
+    const { settings, slots } = await listFreeSlots(tenantId, { serviceId, fromDate: from, days, selfBookingOnly: true });
+    res.set("Cache-Control", "no-store").json({ success: true, data: {
+      configured: settings.configured, timezone: settings.timezone,
+      slots: slots.map(({ startsAt, localDate, localTime }) => ({ startsAt, localDate, localTime })),
+    } });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // POST /public/booking/:tenantId — create a booking, no auth
 publicBookingRouter.post(
@@ -109,7 +140,6 @@ publicBookingRouter.post(
           "Service not found or not available.",
         );
       }
-
       const scheduledAt = new Date(body.scheduledAt);
       if (scheduledAt.getTime() < Date.now() - 60_000) {
         throw new ApiError(
@@ -126,47 +156,44 @@ publicBookingRouter.post(
         );
       }
 
-      // Upsert contact by phone — capture name/email even on existing contacts.
-      const contact = await prisma.contact.upsert({
-        where: {
-          tenantId_phoneNumber: { tenantId, phoneNumber: body.phoneNumber },
-        },
-        update: {
-          // Only fill in missing fields; never overwrite existing data.
-          email: body.email ?? undefined,
-          lastInteractionAt: new Date(),
-        },
-        create: {
-          tenantId,
-          phoneNumber: body.phoneNumber,
-          name: body.name,
-          email: body.email,
-          tags: ["booking"],
-          source: "WEBSITE_FORM", // lead-source attribution (feeds Segments)
-          lastInteractionAt: new Date(),
-        },
+      const appointment = await withBookingLock(tenantId, async (tx) => {
+        // With availability saved, only offered free times can be booked.
+        await assertSlotBookable(tx, tenantId, { startsAt: scheduledAt, durationMinutes: service.durationMinutes, selfBookingOnly: true });
+        const contact = await tx.contact.upsert({
+          where: { tenantId_phoneNumber: { tenantId, phoneNumber: body.phoneNumber } },
+          update: { lastInteractionAt: new Date() },
+          create: {
+            tenantId, phoneNumber: body.phoneNumber, name: body.name, email: body.email,
+            tags: ["booking"], source: "WEBSITE_FORM", lastInteractionAt: new Date(),
+          },
+        });
+        return tx.appointment.create({
+          data: {
+            tenantId,
+            contactId: contact.id,
+            serviceId: service.id,
+            scheduledAt,
+            durationMinutes: service.durationMinutes,
+            status: "PENDING",
+            notes: body.notes,
+            source: "PUBLIC_FORM",
+            reviewRequestOptInAt: body.reviewRequestOptIn ? new Date() : null,
+            reviewRequestOptInSource: body.reviewRequestOptIn
+              ? "PUBLIC_BOOKING"
+              : null,
+          },
+        });
       });
 
-      const appointment = await prisma.appointment.create({
-        data: {
-          tenantId,
-          contactId: contact.id,
-          serviceId: service.id,
-          scheduledAt,
-          durationMinutes: service.durationMinutes,
-          status: "PENDING",
-          notes: body.notes,
-          source: "PUBLIC_FORM",
-          reviewRequestOptInAt: body.reviewRequestOptIn ? new Date() : null,
-          reviewRequestOptInSource: body.reviewRequestOptIn
-            ? "PUBLIC_BOOKING"
-            : null,
-        },
+      void enqueueBusinessWhatsAppAlert({
+        tenantId,
+        eventType: "APPOINTMENT_BOOKED",
+        referenceId: appointment.id,
+        details: `${service.name} · ${appointment.scheduledAt.toISOString()}`,
       });
-
       void emitWebhookEvent(tenantId, "APPOINTMENT_BOOKED", {
         appointmentId: appointment.id,
-        contactId: contact.id,
+        contactId: appointment.contactId,
         serviceId: service.id,
         serviceName: service.name,
         scheduledAt: appointment.scheduledAt.toISOString(),
@@ -175,7 +202,7 @@ publicBookingRouter.post(
       void dispatchFlowTriggers({
         tenantId,
         trigger: "appointment_booked",
-        contactId: contact.id,
+        contactId: appointment.contactId,
         initialVars: {
           appointmentId: appointment.id,
           serviceName: service.name,
@@ -213,13 +240,17 @@ const listQuerySchema = z.object({
     .optional(),
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
+  calendarStart: z.string().date().optional(),
+  calendarDays: z.coerce.number().int().min(1).max(7).optional(),
   assignedAgentId: z.string().cuid().optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(200).default(50),
-});
+}).refine(({ calendarStart, calendarDays }) => Boolean(calendarStart) === Boolean(calendarDays), "Choose a calendar start and number of days.");
 
 const createSchema = z.object({
-  contactId: z.string().cuid(),
+  contactId: z.string().cuid().optional(),
+  /** A customer not yet in Contacts; found or created by phone. */
+  walkIn: z.object({ name: z.string().trim().min(1).max(120), phoneNumber: phoneSchema }).optional(),
   serviceId: z.string().cuid(),
   scheduledAt: z.string().datetime(),
   notes: z.string().max(2000).optional(),
@@ -242,6 +273,119 @@ const agentStatusSchema = z
   })
   .strict();
 
+// ---------------------------------------------------------------------------
+// Availability, free times and blocked time
+// ---------------------------------------------------------------------------
+
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Expected HH:MM");
+const availabilitySchema = z.object({
+  selfBookingEnabled: z.boolean().optional(),
+  timezone: z.string().trim().min(1).max(64).optional(),
+  weekly: z.array(z.object({ open: z.boolean(), ranges: z.array(z.object({ start: time, end: time })).max(4) })).length(7).optional(),
+  slotMinutes: z.number().int().min(LIMITS.slotMinutes[0]).max(LIMITS.slotMinutes[1]).optional(),
+  capacity: z.number().int().min(LIMITS.capacity[0]).max(LIMITS.capacity[1]).optional(),
+  bufferMinutes: z.number().int().min(LIMITS.bufferMinutes[0]).max(LIMITS.bufferMinutes[1]).optional(),
+  minNoticeMinutes: z.number().int().min(LIMITS.minNoticeMinutes[0]).max(LIMITS.minNoticeMinutes[1]).optional(),
+  horizonDays: z.number().int().min(LIMITS.horizonDays[0]).max(LIMITS.horizonDays[1]).optional(),
+  holdMinutes: z.number().int().min(LIMITS.holdMinutes[0]).max(LIMITS.holdMinutes[1]).optional(),
+  defaultServiceId: z.string().cuid().nullable().optional(),
+}).strict();
+const blocksQuerySchema = z.object({ from: z.string().datetime(), to: z.string().datetime() });
+const calendarQuerySchema = z.object({ calendarStart: z.string().date(), calendarDays: z.coerce.number().int().min(1).max(7) });
+
+async function calendarBounds(tenantId: string, start: string, days: number) {
+  const { timezone } = await getBookingSettings(tenantId);
+  return { from: zonedToUtc(start, "00:00", timezone), to: zonedToUtc(addDays(start, days), "00:00", timezone) };
+}
+const blockReason = z.string().trim().max(120).optional();
+const blockSchema = z.union([
+  z.object({ startsAt: z.string().datetime(), endsAt: z.string().datetime(), reason: blockReason }),
+  z.object({ from: z.string().date(), through: z.string().date(), startTime: time.optional(), endTime: time.optional(), reason: blockReason }).strict()
+    .refine(({ from, through, startTime, endTime }) => from <= through && Boolean(startTime) === Boolean(endTime), "Choose a valid date range and both times."),
+]);
+
+router.get("/availability", requirePermission(Permissions.CONTACT_READ), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: await getBookingSettings(req.tenantId!) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put("/availability", requirePermission(Permissions.TEAM_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = availabilitySchema.parse(req.body);
+    const before = await getBookingSettings(req.tenantId!);
+    const after = await updateBookingSettings(req.tenantId!, body);
+    await logAudit({
+      tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "BookingSettings",
+      oldValues: before, newValues: after, ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: after });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/slots", requirePermission(Permissions.CONTACT_READ), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const q = slotsQuerySchema.parse(req.query);
+    const { settings, slots } = await listFreeSlots(req.tenantId!, { serviceId: q.serviceId, fromDate: q.from, days: q.days });
+    res.json({ success: true, data: { configured: settings.configured, timezone: settings.timezone, slots } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/blocks", requirePermission(Permissions.CONTACT_READ), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const q = z.union([calendarQuerySchema, blocksQuerySchema]).parse(req.query);
+    const bounds = "calendarStart" in q ? await calendarBounds(req.tenantId!, q.calendarStart, q.calendarDays) : { from: new Date(q.from), to: new Date(q.to) };
+    res.json({ success: true, data: await listBookingBlocks(req.tenantId!, bounds.from, bounds.to) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/blocks", requirePermission(Permissions.TEAM_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = blockSchema.parse(req.body);
+    const tenantId = req.tenantId!;
+    const block = await withBookingLock(tenantId, async (tx) => {
+      const metadata = { reason: body.reason, createdById: req.userId };
+      if (!("from" in body)) {
+        return createBookingBlock(tenantId, { ...metadata, startsAt: new Date(body.startsAt), endsAt: new Date(body.endsAt) }, tx);
+      }
+      const { timezone } = await getBookingSettings(tenantId, tx);
+      const startsAt = zonedToUtc(body.from, body.startTime ?? "00:00", timezone);
+      const endsAt = body.endTime ? zonedToUtc(body.through, body.endTime, timezone) : zonedToUtc(addDays(body.through, 1), "00:00", timezone);
+      return createBookingBlock(tenantId, { ...metadata, startsAt, endsAt }, tx);
+    });
+    await logAudit({
+      tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "BookingBlock", resourceId: block.id,
+      newValues: block, ...extractRequestMeta(req),
+    });
+    res.status(201).json({ success: true, data: block });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/blocks/:blockId", requirePermission(Permissions.TEAM_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    if (!(await deleteBookingBlock(req.tenantId!, req.params.blockId))) {
+      throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Blocked time not found.");
+    }
+    await logAudit({
+      tenantId: req.tenantId!, userId: req.userId!, action: "DELETE", resource: "BookingBlock",
+      resourceId: req.params.blockId, ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: { deleted: true } });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get(
   "/",
   requirePermission(Permissions.CONTACT_READ),
@@ -255,7 +399,10 @@ router.get(
         where.assignedAgentId = q.assignedAgentId;
       }
       if (q.status) where.status = q.status;
-      if (q.from || q.to) {
+      if (q.calendarStart && q.calendarDays) {
+        const { from, to } = await calendarBounds(req.tenantId!, q.calendarStart, q.calendarDays);
+        where.scheduledAt = { gte: from, lt: to };
+      } else if (q.from || q.to) {
         const range: Record<string, Date> = {};
         if (q.from) range.gte = new Date(q.from);
         if (q.to) range.lte = new Date(q.to);
@@ -324,10 +471,20 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = createSchema.parse(req.body);
+      if (!body.contactId === !body.walkIn) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a contact or enter the walk-in customer's name and phone.");
+      }
       const [contact, service, assignedAgent] = await Promise.all([
-        prisma.contact.findFirst({
-          where: { id: body.contactId, tenantId: req.tenantId },
-        }),
+        body.contactId
+          ? prisma.contact.findFirst({ where: { id: body.contactId, tenantId: req.tenantId } })
+          : prisma.contact.upsert({
+              where: { tenantId_phoneNumber: { tenantId: req.tenantId!, phoneNumber: body.walkIn!.phoneNumber } },
+              update: { lastInteractionAt: new Date() },
+              create: {
+                tenantId: req.tenantId!, phoneNumber: body.walkIn!.phoneNumber, name: body.walkIn!.name,
+                tags: ["walk-in"], source: "WALK_IN", lastInteractionAt: new Date(),
+              },
+            }),
         prisma.service.findFirst({
           where: { id: body.serviceId, tenantId: req.tenantId, isActive: true },
         }),
@@ -346,12 +503,15 @@ router.post(
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Service not found.");
       }
 
-      const created = await prisma.appointment.create({
+      const scheduledAt = new Date(body.scheduledAt);
+      const created = await withBookingLock(req.tenantId!, async (tx) => {
+        await assertSlotBookable(tx, req.tenantId!, { startsAt: scheduledAt, durationMinutes: service.durationMinutes });
+        return tx.appointment.create({
         data: {
           tenantId: req.tenantId!,
           contactId: contact.id,
           serviceId: service.id,
-          scheduledAt: new Date(body.scheduledAt),
+          scheduledAt,
           durationMinutes: service.durationMinutes,
           notes: body.notes,
           status: "CONFIRMED", // admin-created appointments default to confirmed
@@ -366,6 +526,7 @@ router.post(
           contact: { select: { id: true, name: true, phoneNumber: true } },
           service: { select: { id: true, name: true } },
         },
+      });
       });
 
       await logAudit({
@@ -382,6 +543,12 @@ router.post(
         ...extractRequestMeta(req),
       });
 
+      void enqueueBusinessWhatsAppAlert({
+        tenantId: req.tenantId!,
+        eventType: "APPOINTMENT_BOOKED",
+        referenceId: created.id,
+        details: `${service.name} · ${created.scheduledAt.toISOString()}`,
+      });
       void emitWebhookEvent(req.tenantId!, "APPOINTMENT_BOOKED", {
         appointmentId: created.id,
         contactId: created.contactId,
@@ -400,6 +567,18 @@ router.post(
           scheduledAt: created.scheduledAt.toISOString(),
         },
       });
+
+      // Notify the assigned agent (fire-and-forget; never blocks the booking).
+      if (assignedAgent?.id) {
+        void createNotification({
+          tenantId: req.tenantId!,
+          userId: assignedAgent.id,
+          type: "APPOINTMENT_ASSIGNED",
+          title: `New appointment: ${service.name}`,
+          body: `With ${created.contact.name}`,
+          linkUrl: "/agent/appointments",
+        }).catch(() => undefined);
+      }
 
       res.status(201).json({ success: true, data: created });
     } catch (err) {
@@ -505,13 +684,25 @@ router.patch(
         data.confirmationSentAt = null; // worker will send confirmation
       }
 
-      const updated = await prisma.appointment.update({
-        where: { id: existing.id, tenantId: req.tenantId },
-        data,
-        include: {
-          contact: { select: { id: true, name: true, phoneNumber: true } },
-          service: { select: { id: true, name: true } },
-        },
+      const moving = body.scheduledAt !== undefined && new Date(body.scheduledAt).getTime() !== existing.scheduledAt.getTime();
+      const reopening = (existing.status === "CANCELLED" || existing.status === "NO_SHOW") &&
+        (body.status === "PENDING" || body.status === "CONFIRMED");
+      const updated = await withBookingLock(req.tenantId!, async (tx) => {
+        if (moving || reopening) {
+          await assertSlotBookable(tx, req.tenantId!, {
+            startsAt: body.scheduledAt ? new Date(body.scheduledAt) : existing.scheduledAt,
+            durationMinutes: existing.durationMinutes,
+            excludeAppointmentId: existing.id,
+          });
+        }
+        return tx.appointment.update({
+          where: { id: existing.id, tenantId: req.tenantId },
+          data,
+          include: {
+            contact: { select: { id: true, name: true, phoneNumber: true } },
+            service: { select: { id: true, name: true } },
+          },
+        });
       });
 
       await logAudit({
@@ -527,6 +718,22 @@ router.patch(
         newValues: body,
         ...extractRequestMeta(req),
       });
+
+      // Notify on a real reassignment to a new agent (fire-and-forget).
+      if (
+        body.assignedAgentId &&
+        updated.assignedAgentId &&
+        updated.assignedAgentId !== existing.assignedAgentId
+      ) {
+        void createNotification({
+          tenantId: req.tenantId!,
+          userId: updated.assignedAgentId,
+          type: "APPOINTMENT_ASSIGNED",
+          title: `Appointment assigned: ${updated.service.name}`,
+          body: `With ${updated.contact.name}`,
+          linkUrl: "/agent/appointments",
+        }).catch(() => undefined);
+      }
 
       res.json({ success: true, data: updated });
     } catch (err) {

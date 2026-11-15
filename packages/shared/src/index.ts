@@ -1,5 +1,7 @@
 // Shared types across NexaFlow AI platform
 
+export { NEXADLY_ORIGINS, NEXTEDLY_ORIGINS, nextedlyWebHost, platformOriginsFor, platformWebHost, type NextedlyWebHost, type PlatformOrigins } from "./nextedlyOrigins.js";
+
 // ============================================================================
 // USER & AUTH TYPES
 // ============================================================================
@@ -17,6 +19,14 @@ export enum UserStatus {
   PENDING_EMAIL_VERIFICATION = "PENDING_EMAIL_VERIFICATION",
   SUSPENDED = "SUSPENDED",
   DELETED = "DELETED",
+}
+
+export enum PlatformRole {
+  OWNER = "OWNER",
+  OPERATIONS = "OPERATIONS",
+  FINANCE = "FINANCE",
+  SUPPORT = "SUPPORT",
+  AUDITOR = "AUDITOR",
 }
 
 export interface User {
@@ -162,6 +172,11 @@ export enum WalletTransactionType {
   WORKFLOW_DEBIT = "WORKFLOW_DEBIT",
   EXPIRY = "EXPIRY",
   AUTO_RECHARGE = "AUTO_RECHARGE",
+  /** Yearly wholesale price of a partner's customer account. */
+  PARTNER_ACCOUNT_FEE = "PARTNER_ACCOUNT_FEE",
+  PARTNER_TIER_FEE = "PARTNER_TIER_FEE",
+  /** Customer refer-and-earn payout (ADR-080). */
+  REFERRAL_PAYOUT = "REFERRAL_PAYOUT",
 }
 
 export enum WalletTransactionDirection {
@@ -438,6 +453,7 @@ export interface WhatsAppTemplate {
 
 export enum PlanName {
   STARTER = "STARTER",
+  SOLO = "SOLO",
   GROWTH = "GROWTH",
   PRO = "PRO",
   ENTERPRISE = "ENTERPRISE",
@@ -534,10 +550,40 @@ export const ErrorCodes = {
   QUOTA_EXCEEDED: "QUOTA_EXCEEDED",
   COMPLIANCE_BLOCKED: "COMPLIANCE_BLOCKED",
   EMAIL_NOT_VERIFIED: "EMAIL_NOT_VERIFIED",
+  EMAIL_DELIVERY_UNAVAILABLE: "EMAIL_DELIVERY_UNAVAILABLE",
   INVALID_CREDENTIALS: "INVALID_CREDENTIALS",
   IMPERSONATION_BLOCKED: "IMPERSONATION_BLOCKED",
   TWO_FACTOR_REQUIRED: "TWO_FACTOR_REQUIRED",
+  // Public API (ADR-088)
+  WINDOW_CLOSED: "WINDOW_CLOSED",
+  OPTED_OUT: "OPTED_OUT",
+  NUMBER_NOT_ALLOWED: "NUMBER_NOT_ALLOWED",
+  NUMBER_NOT_FOUND: "NUMBER_NOT_FOUND",
 } as const;
+
+/**
+ * Error codes the public API (`/api/public/v1`) can return, with when each
+ * happens (ADR-088). The API reference page and the OpenAPI file both read
+ * this list, so it is the one place to document a new code.
+ */
+export const PUBLIC_API_ERRORS: ReadonlyArray<{ status: number; code: string; meaning: string }> = [
+  { status: 400, code: "BAD_REQUEST", meaning: "A field is missing or invalid. The message names the field." },
+  { status: 401, code: "UNAUTHORIZED", meaning: "The API key is missing, wrong, or expired." },
+  { status: 402, code: "QUOTA_EXCEEDED", meaning: "The wallet balance or plan limit doesn't cover this send." },
+  { status: 403, code: "FORBIDDEN", meaning: "The account is paused, or its plan has no API access." },
+  { status: 403, code: "OPTED_OUT", meaning: "The contact has opted out of messages." },
+  { status: 403, code: "NUMBER_NOT_ALLOWED", meaning: "This key only sends from another WhatsApp number, or its number was removed." },
+  { status: 404, code: "NOT_FOUND", meaning: "The record doesn't exist in this account." },
+  { status: 404, code: "NUMBER_NOT_FOUND", meaning: "The wabaNumberId isn't a WhatsApp number in this account." },
+  { status: 409, code: "WINDOW_CLOSED", meaning: "The contact hasn't messaged this number in the last 24 hours. Send an approved template instead." },
+  { status: 409, code: "COMPLIANCE_BLOCKED", meaning: "The content was blocked by the account's compliance rules." },
+  { status: 409, code: "CONFLICT", meaning: "The record already exists or changed. Read it again and retry." },
+  { status: 429, code: "TOO_MANY_REQUESTS", meaning: "Too many requests. Wait the seconds in Retry-After." },
+  { status: 500, code: "INTERNAL_SERVER_ERROR", meaning: "Something failed on our side. Retry later." },
+];
+
+/** Requests per minute for a new API key unless another limit is chosen (ADR-088). */
+export const DEFAULT_API_KEY_RATE_LIMIT = 120;
 
 // ============================================================================
 // PERMISSIONS / RBAC
@@ -546,6 +592,7 @@ export const ErrorCodes = {
 export const Permissions = {
   // Platform-wide (SuperAdmin only)
   PLATFORM_MANAGE: "platform:manage",
+  PLATFORM_STAFF_MANAGE: "platform_staff:manage",
   TENANT_CREATE: "tenant:create",
   TENANT_DELETE: "tenant:delete",
   TENANT_IMPERSONATE: "tenant:impersonate",
@@ -722,6 +769,18 @@ export interface AuthUserPublic {
   role: UserRole;
   status: UserStatus;
   tenantId: string | null;
+  /** Partner-org sub-role. Null outside a WHITE_LABEL tenant; legacy null
+   * partner members are interpreted as OWNER by the API. */
+  partnerRole?: "OWNER" | "ADMIN" | "STAFF" | null;
+  /** Least-privilege platform-operator role. Null outside SUPER_ADMIN;
+   * pre-migration null SUPER_ADMIN rows are interpreted as OWNER. */
+  platformRole?:
+    | "OWNER"
+    | "OPERATIONS"
+    | "FINANCE"
+    | "SUPPORT"
+    | "AUDITOR"
+    | null;
   emailVerified: boolean;
 }
 
@@ -776,6 +835,7 @@ export interface MetaWebhookEntry {
         status: "sent" | "delivered" | "read" | "failed";
         timestamp: string;
         recipient_id: string;
+        biz_opaque_callback_data?: string;
         errors?: Array<{
           code?: number;
           title?: string;
@@ -803,11 +863,18 @@ export interface MetaWebhookBody {
 // AI COPY GENERATION
 // ============================================================================
 
-export type AiTone = "professional" | "friendly" | "casual" | "urgent" | "playful";
+export type AiTone =
+  "professional" | "friendly" | "casual" | "urgent" | "playful";
 
 export interface GenerateCopyPayload {
   prompt: string;
-  channel: "whatsapp" | "facebook_ad" | "google_ad" | "email" | "sms" | "instagram_caption";
+  channel:
+    | "whatsapp"
+    | "facebook_ad"
+    | "google_ad"
+    | "email"
+    | "sms"
+    | "instagram_caption";
   tone?: AiTone;
   variantCount?: number;
   brandName?: string;
@@ -822,3 +889,18 @@ export interface GeneratedCopyVariant {
 
 // WhatsApp interactive-message limits + validators (Meta policy).
 export * from "./whatsappLimits";
+
+export * from "./supportGuides";
+
+export {
+  COMMERCE_STARTER_PROVIDERS,
+  COMMERCE_STARTER_PROVIDER_NAMES,
+  getCommerceStarterCatalog,
+  type CommerceStarterProvider,
+  type CommerceStarterKind,
+  type CommerceStarter,
+  type CommerceTemplateStarter,
+  type CommerceChatbotStarter,
+  type CommerceChatbotTrigger,
+  type CommerceFormStarter,
+} from "./commerceStarters.js";

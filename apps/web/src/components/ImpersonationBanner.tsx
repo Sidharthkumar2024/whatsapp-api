@@ -7,15 +7,18 @@
 // the parked admin refresh token).
 
 import { useEffect, useState } from "react";
-import { exitImpersonation, tokenStore } from "../lib/api";
+import { Clock3, ShieldCheck } from "lucide-react";
+import {
+  AUTH_TOKEN_CHANGED_EVENT,
+  exitImpersonation,
+  tokenStore,
+} from "../lib/api";
 import { decodeJwtPayload } from "../lib/jwtDecode";
 
 interface BannerInfo {
-  targetUserId: string;
-  targetRole?: string;
-  tenantId?: string;
-  actorUserId: string;
   actorRole?: string;
+  supportAccessGrantId?: string;
+  expiresAt?: number;
 }
 
 function readBannerInfo(): BannerInfo | null {
@@ -23,14 +26,13 @@ function readBannerInfo(): BannerInfo | null {
   const payload = decodeJwtPayload(token);
   if (!payload?.actorUserId) return null;
   return {
-    targetUserId: String(payload.userId ?? "unknown"),
-    targetRole:
-      typeof payload.role === "string" ? payload.role : undefined,
-    tenantId:
-      typeof payload.tenantId === "string" ? payload.tenantId : undefined,
-    actorUserId: String(payload.actorUserId),
     actorRole:
       typeof payload.actorRole === "string" ? payload.actorRole : undefined,
+    supportAccessGrantId:
+      typeof payload.supportAccessGrantId === "string"
+        ? payload.supportAccessGrantId
+        : undefined,
+    expiresAt: typeof payload.exp === "number" ? payload.exp * 1000 : undefined,
   };
 }
 
@@ -44,9 +46,14 @@ export function ImpersonationBanner() {
     setInfo(readBannerInfo());
     const onStorage = () => setInfo(readBannerInfo());
     window.addEventListener("storage", onStorage);
-    const interval = window.setInterval(() => setInfo(readBannerInfo()), 30_000);
+    window.addEventListener(AUTH_TOKEN_CHANGED_EVENT, onStorage);
+    const interval = window.setInterval(
+      () => setInfo(readBannerInfo()),
+      30_000,
+    );
     return () => {
       window.removeEventListener("storage", onStorage);
+      window.removeEventListener(AUTH_TOKEN_CHANGED_EVENT, onStorage);
       window.clearInterval(interval);
     };
   }, []);
@@ -61,7 +68,10 @@ export function ImpersonationBanner() {
       // Hard reload so every component re-reads the now-restored
       // admin token from localStorage. Simpler + safer than threading
       // state changes through useAuth + every fetched view.
-      window.location.href = "/tenants";
+      window.location.href =
+        info.actorRole === "WHITE_LABEL_ADMIN"
+          ? "/partner/customers"
+          : "/tenants";
     }
   };
 
@@ -69,28 +79,47 @@ export function ImpersonationBanner() {
     <div
       role="alert"
       aria-live="polite"
-      className="sticky top-0 z-50 flex items-center justify-between gap-3 border-b-2 border-amber-500 bg-amber-100 px-4 py-2 text-sm text-amber-900"
+      className="sticky top-0 z-[70] flex items-center justify-between gap-3 border-b border-amber-300 bg-amber-50 px-3 py-2 text-amber-950 shadow-[0_8px_24px_rgba(146,95,15,.08)] sm:px-5"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-200 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide">
-          <span aria-hidden>👁</span> Impersonating
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-white px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.18em]">
+          <ShieldCheck className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">
+            {info.supportAccessGrantId
+              ? "Customer-approved support"
+              : "Admin support session"}
+          </span>
+          <span className="sm:hidden">Support mode</span>
         </span>
-        <span>
-          You are acting as <b>{info.targetUserId}</b>
-          {info.targetRole ? ` (${info.targetRole})` : ""}
-          {info.tenantId ? ` in tenant ${info.tenantId}` : ""}.
+        <span className="hidden text-xs text-amber-800 lg:inline">
+          Customer account is open. Every action is audited and high-risk
+          changes are blocked.
         </span>
-        <span className="text-xs text-amber-800">
-          All actions are audited under your admin account ({info.actorUserId}).
-          Destructive mutations are blocked until you exit.
-        </span>
+        {info.expiresAt ? (
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-amber-800">
+            <Clock3 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Expires</span>{" "}
+            {new Date(info.expiresAt).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </span>
+        ) : null}
       </div>
       <button
+        type="button"
         onClick={() => void handleExit()}
         disabled={exiting}
-        className="flex-shrink-0 rounded-md bg-amber-900 px-3 py-1 text-xs font-semibold text-amber-100 hover:bg-amber-800 disabled:opacity-50"
+        className="nx-button min-h-9 flex-shrink-0 border-amber-900 bg-amber-900 px-3 py-1.5 text-xs text-amber-50 hover:bg-amber-800"
       >
-        {exiting ? "Exiting…" : "Return to admin"}
+        {exiting ? (
+          "Exiting…"
+        ) : (
+          <>
+            <span className="sm:hidden">Exit</span>
+            <span className="hidden sm:inline">Exit support session</span>
+          </>
+        )}
       </button>
     </div>
   );

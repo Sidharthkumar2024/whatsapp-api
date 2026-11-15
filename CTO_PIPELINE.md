@@ -121,6 +121,8 @@ Full pipeline + mandatory migration safety review + explicit rollback plan + my 
 - Bundle size, lazy loading, image optimization
 - Loading / empty / error states for every data view
 - Responsive + accessible (keyboard nav, ARIA where needed)
+- Show clickable actions as styled buttons with clear labels. Use links styled as buttons for navigation and a danger style for Delete.
+- Use the shared portal dropdown style for selects. Check label alignment, chevrons, keyboard focus and readability in light and dark mode.
 
 ### Step 6 — Security Review
 Check: SQL injection, XSS, CSRF, SSRF, RCE, IDOR (cross-tenant access), JWT expiry + rotation, secret management, webhook signature verification (Meta, Razorpay), audit logging.

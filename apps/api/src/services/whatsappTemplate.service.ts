@@ -1,4 +1,4 @@
-import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, hasGroupedTemplateButtons, WA_TEMPLATE_BUTTON_LIMITS } from "@nexaflow/shared";
 
 // =====================================================================
 // WhatsApp template components — pure validation/normalization for the
@@ -9,11 +9,15 @@ import { ApiError, ErrorCodes } from "@nexaflow/shared";
 export const TEMPLATE_CATEGORIES = ["MARKETING", "UTILITY", "AUTHENTICATION"] as const;
 export type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number];
 
-export const HEADER_TYPES = ["NONE", "TEXT", "IMAGE", "VIDEO", "DOCUMENT"] as const;
+export const HEADER_TYPES = ["NONE", "TEXT", "IMAGE", "VIDEO", "GIF", "DOCUMENT", "LOCATION"] as const;
 export type HeaderType = (typeof HEADER_TYPES)[number];
 
+export function isTemplateMediaHeader(value: HeaderType): value is "IMAGE" | "VIDEO" | "GIF" | "DOCUMENT" {
+  return value === "IMAGE" || value === "VIDEO" || value === "GIF" || value === "DOCUMENT";
+}
+
 // Composer sub-types within a category (drive which builder/preview is used).
-export const TEMPLATE_TYPES = ["CUSTOM", "CATALOGUE", "FLOWS", "ORDER_DETAILS", "CAROUSEL", "OTP"] as const;
+export const TEMPLATE_TYPES = ["CUSTOM", "CATALOGUE", "FLOWS", "ORDER_DETAILS", "CAROUSEL", "OTP", "LIMITED_TIME_OFFER"] as const;
 export type TemplateType = (typeof TEMPLATE_TYPES)[number];
 
 // Catalogue templates choose one of these formats.
@@ -77,6 +81,15 @@ export function normalizeHeaderType(value: unknown): HeaderType {
   return (HEADER_TYPES as readonly string[]).includes(v) ? (v as HeaderType) : "NONE";
 }
 
+/** Only a send surface supplying the corresponding rich header may send these templates. */
+export function bodyOnlyTemplateHeaderError(value: unknown): string | null {
+  switch (normalizeHeaderType(value)) {
+    case "LOCATION": return "Location templates require map coordinates. Send this template from Campaigns.";
+    case "GIF": return "GIF templates require a supported Marketing Messages send.";
+    default: return null;
+  }
+}
+
 /**
  * Validate + normalize template buttons against Meta's component rules:
  * ≤10 total, ≤1 phone, ≤2 URL, ≤1 copy-code; each needs non-empty text ≤25
@@ -86,7 +99,7 @@ export function normalizeHeaderType(value: unknown): HeaderType {
 export function validateTemplateButtons(raw: unknown): TemplateButton[] {
   if (raw == null) return [];
   if (!Array.isArray(raw)) return bad("buttons must be an array.");
-  if (raw.length > 10) return bad("A template can have at most 10 buttons.");
+  if (raw.length > WA_TEMPLATE_BUTTON_LIMITS.total) return bad("A template can have at most 10 buttons.");
 
   const out: TemplateButton[] = [];
   let phone = 0;
@@ -106,17 +119,17 @@ export function validateTemplateButtons(raw: unknown): TemplateButton[] {
       const u = String(item?.url ?? "").trim();
       if (!/^https?:\/\/\S+$/.test(u)) return bad("URL buttons need a valid http(s) link.");
       btn.url = u;
-      if (++url > 2) return bad("At most 2 URL buttons are allowed.");
+      if (++url > WA_TEMPLATE_BUTTON_LIMITS.URL) return bad("At most 2 URL buttons are allowed.");
     } else if (type === "PHONE_NUMBER") {
       const p = String(item?.phoneNumber ?? "").trim();
       if (!/^\+?[1-9]\d{6,14}$/.test(p)) return bad("Phone buttons need a valid number (E.164).");
       btn.phoneNumber = p;
-      if (++phone > 1) return bad("Only 1 phone-number button is allowed.");
+      if (++phone > WA_TEMPLATE_BUTTON_LIMITS.PHONE_NUMBER) return bad("Only 1 phone-number button is allowed.");
     } else if (type === "COPY_CODE") {
       const c = String(item?.offerCode ?? "").trim();
       if (!c || c.length > 15) return bad("Copy-code buttons need an offer code of 1–15 characters.");
       btn.offerCode = c;
-      if (++copy > 1) return bad("Only 1 copy-code button is allowed.");
+      if (++copy > WA_TEMPLATE_BUTTON_LIMITS.COPY_CODE) return bad("Only 1 copy-code button is allowed.");
     } else if (type === "FLOW") {
       const f = String(item?.flowId ?? "").trim();
       if (f) btn.flowId = f;
@@ -126,7 +139,7 @@ export function validateTemplateButtons(raw: unknown): TemplateButton[] {
       const ot = String(item?.otpType ?? "COPY_CODE").trim().toUpperCase();
       btn.otpType = (OTP_TYPES as readonly string[]).includes(ot) ? (ot as OtpType) : "COPY_CODE";
       singles.OTP = (singles.OTP ?? 0) + 1;
-      if (singles.OTP > 1) return bad("Only 1 OTP button is allowed.");
+      if (singles.OTP > WA_TEMPLATE_BUTTON_LIMITS.OTP) return bad("Only 1 OTP button is allowed.");
     } else if (SINGLETON_TEXT_BUTTONS.includes(type)) {
       // CATALOG / MPM / ORDER_DETAILS — text-only, at most one per template.
       singles[type] = (singles[type] ?? 0) + 1;
@@ -136,6 +149,7 @@ export function validateTemplateButtons(raw: unknown): TemplateButton[] {
     }
     out.push(btn);
   }
+  if (!hasGroupedTemplateButtons(out)) return bad("Keep quick replies together, before or after the other buttons.");
   return out;
 }
 
@@ -165,22 +179,25 @@ export function validateCarousel(raw: unknown): CarouselCard[] {
 
   return (raw as Array<Record<string, unknown>>).map((card, i) => {
     const headerType = normalizeHeaderType(card?.headerType);
+    if (headerType === "LOCATION" || headerType === "GIF") return bad(`Carousel card ${i + 1} cannot use a ${headerType === "GIF" ? "GIF" : "location"} header.`);
     const bodyText = String(card?.bodyText ?? "").trim();
     if (!bodyText) return bad(`Carousel card ${i + 1} needs body text.`);
     if (bodyText.length > 160) return bad(`Carousel card ${i + 1} body must be 160 characters or fewer.`);
     const headerMediaUrl = String(card?.headerMediaUrl ?? "").trim();
-    if (headerType !== "NONE" && headerType !== "TEXT" && headerMediaUrl && !/^https?:\/\/\S+$/.test(headerMediaUrl)) {
+    if (isTemplateMediaHeader(headerType) && headerMediaUrl && !/^https?:\/\/\S+$/.test(headerMediaUrl)) {
       return bad(`Carousel card ${i + 1} media must be a valid http(s) URL.`);
     }
-    const out: CarouselCard = {
-      headerType,
-      bodyText,
-      buttons: validateTemplateButtons(card?.buttons),
-    };
-    if (headerType !== "NONE" && headerType !== "TEXT" && headerMediaUrl) out.headerMediaUrl = headerMediaUrl;
+    const buttons = validateTemplateButtons(card?.buttons);
+    if (buttons.length > WA_TEMPLATE_BUTTON_LIMITS.carouselCard) {
+      return bad(`Carousel card ${i + 1} can have at most ${WA_TEMPLATE_BUTTON_LIMITS.carouselCard} buttons.`);
+    }
+    const out: CarouselCard = { headerType, bodyText, buttons };
+    if (isTemplateMediaHeader(headerType) && headerMediaUrl) out.headerMediaUrl = headerMediaUrl;
     const cardSamples = Array.isArray(card?.samples)
-      ? (card.samples as unknown[]).map((v) => String(v)).filter((s) => s.trim())
+      ? (card.samples as unknown[]).map((value) => String(value).trim())
       : [];
+    // Keep blank positions before a later example so it stays with its own variable.
+    while (cardSamples.length && !cardSamples[cardSamples.length - 1]) cardSamples.pop();
     if (cardSamples.length) out.samples = cardSamples;
     return out;
   });
@@ -197,7 +214,7 @@ export const TEMPLATE_LIMITS = {
 } as const;
 
 /** Distinct {{n}} variable numbers in a string, ascending. */
-function variableNumbers(text: string): number[] {
+export function variableNumbers(text: string): number[] {
   const nums = new Set<number>();
   for (const m of String(text).matchAll(/\{\{\s*(\d+)\s*\}\}/g)) nums.add(Number(m[1]));
   return [...nums].sort((a, b) => a - b);
@@ -258,6 +275,8 @@ export interface MappedMetaTemplate {
   bodyText: string;
   footerText: string | null;
   buttons: TemplateButton[];
+  /** Limited-time offer settings when Meta's template has that component. */
+  offer: { text: string; hasExpiration: boolean } | null;
 }
 
 /** Map Meta's template status/event string to our TemplateStatus value. */
@@ -266,9 +285,11 @@ export function mapMetaTemplateStatus(value: unknown): MappedMetaTemplate["statu
   if (v === "APPROVED") return "APPROVED";
   if (v === "REJECTED") return "REJECTED";
   if (v === "PENDING" || v === "SUBMITTED" || v === "IN_APPEAL" || v === "PENDING_DELETION") return "SUBMITTED";
-  if (v === "PAUSED" || v === "DISABLED" || v === "FLAGGED") return "FLAGGED";
+  if (["PAUSED", "DISABLED", "FLAGGED", "ARCHIVED", "DELETED", "LIMIT_EXCEEDED"].includes(v)) return "FLAGGED";
   return "DRAFT";
 }
+
+export const AWAITING_META_TEMPLATE_CONFIRMATION = "Meta submission is awaiting confirmation. Sync from Meta before retrying.";
 
 /** Map a single Meta button object to our TemplateButton (null if unknown). */
 function mapMetaButton(raw: Record<string, unknown>): TemplateButton | null {
@@ -340,6 +361,22 @@ function toMetaButton(b: TemplateButton): Record<string, unknown> {
   }
 }
 
+export function isAuthenticationTemplate(category: string, templateType?: string | null): boolean {
+  return ["AUTHENTICATION", "OTP"].includes(category.trim().toUpperCase()) || templateType === "OTP";
+}
+
+function authenticationOptions(samples: unknown, bodyText: string, footerText?: string | null) {
+  const stored = (samples as { authentication?: { addSecurityRecommendation?: unknown; codeExpirationMinutes?: unknown } } | null)?.authentication;
+  const legacyMinutes = footerText?.match(/^(?:This code expires in|यह कोड|આ કોડ)\s+(\d+)\s+(?:minutes?\.|मिनट में समाप्त होगा।|મિનિટમાં સમાપ્ત થશે\.)$/i);
+  const minutes = stored ? stored.codeExpirationMinutes : legacyMinutes ? Number(legacyMinutes[1]) : undefined;
+  return {
+    addSecurityRecommendation: typeof stored?.addSecurityRecommendation === "boolean"
+      ? stored.addSecurityRecommendation
+      : /For your security, do not share this code\.|अपनी सुरक्षा के लिए यह कोड किसी के साथ साझा न करें।|તમારી સુરક્ષા માટે આ કોડ કોઈની સાથે શેર કરશો નહીં\./i.test(bodyText),
+    codeExpirationMinutes: typeof minutes === "number" && Number.isInteger(minutes) && minutes >= 1 && minutes <= 90 ? minutes : undefined,
+  };
+}
+
 export function buildMetaTemplatePayload(t: {
   name: string;
   language: string;
@@ -352,8 +389,20 @@ export function buildMetaTemplatePayload(t: {
   buttons?: unknown;
   carousel?: unknown;
   samples?: unknown;
+  templateType?: string | null;
+  offer?: unknown;
 }): MetaTemplatePayload {
   const components: Array<Record<string, unknown>> = [];
+  if (isAuthenticationTemplate(t.category, t.templateType)) {
+    const options = authenticationOptions(t.samples, t.bodyText, t.footerText);
+    const otpButton = Array.isArray(t.buttons) ? (t.buttons as TemplateButton[]).find((button) => button.type === "OTP") : undefined;
+    components.push({ type: "BODY", add_security_recommendation: options.addSecurityRecommendation });
+    if (options.codeExpirationMinutes !== undefined) {
+      components.push({ type: "FOOTER", code_expiration_minutes: options.codeExpirationMinutes });
+    }
+    components.push({ type: "BUTTONS", buttons: [toMetaButton(otpButton ?? { type: "OTP", text: "Copy code" })] });
+    return { name: t.name, language: t.language, category: "AUTHENTICATION", components };
+  }
 
   // Example values Meta requires for any template that uses variables.
   const samples = (t.samples ?? {}) as { body?: unknown; header?: unknown };
@@ -367,7 +416,9 @@ export function buildMetaTemplatePayload(t: {
       h.example = { header_text: [headerSample] };
     }
     components.push(h);
-  } else if (headerType !== "NONE" && headerType !== "TEXT") {
+  } else if (headerType === "LOCATION") {
+    components.push({ type: "HEADER", format: "LOCATION" });
+  } else if (isTemplateMediaHeader(headerType)) {
     const h: Record<string, unknown> = { type: "HEADER", format: headerType };
     if (t.headerMediaUrl) h.example = { header_handle: [t.headerMediaUrl] };
     components.push(h);
@@ -378,6 +429,11 @@ export function buildMetaTemplatePayload(t: {
     bodyComponent.example = { body_text: [bodySamples] };
   }
   components.push(bodyComponent);
+  // Limited-time offer line + countdown flag, right after the body (ADR-075).
+  const offer = (t.offer ?? null) as { text?: unknown; hasExpiration?: unknown } | null;
+  if (t.templateType === "LIMITED_TIME_OFFER" && offer && typeof offer.text === "string" && offer.text) {
+    components.push({ type: "limited_time_offer", limited_time_offer: { text: offer.text, has_expiration: offer.hasExpiration !== false } });
+  }
   if (t.footerText) components.push({ type: "FOOTER", text: t.footerText });
 
   const buttons = Array.isArray(t.buttons) ? (t.buttons as TemplateButton[]) : [];
@@ -392,7 +448,7 @@ export function buildMetaTemplatePayload(t: {
       cards: carousel.map((c) => {
         const cardComponents: Array<Record<string, unknown>> = [];
         const ht = normalizeHeaderType(c.headerType);
-        if (ht !== "NONE" && ht !== "TEXT") {
+        if (isTemplateMediaHeader(ht)) {
           const h: Record<string, unknown> = { type: "HEADER", format: ht };
           if (c.headerMediaUrl) h.example = { header_handle: [c.headerMediaUrl] };
           cardComponents.push(h);
@@ -429,6 +485,7 @@ export function mapMetaTemplate(raw: unknown): MappedMetaTemplate {
   let footerText: string | null = null;
   let buttons: TemplateButton[] = [];
   let hasCarousel = false;
+  let offer: MappedMetaTemplate["offer"] = null;
 
   for (const c of components) {
     const ctype = String(c?.type ?? "").trim().toUpperCase();
@@ -436,7 +493,7 @@ export function mapMetaTemplate(raw: unknown): MappedMetaTemplate {
       headerType = normalizeHeaderType(c?.format);
       if (headerType === "TEXT") {
         headerText = String(c?.text ?? "").trim() || null;
-      } else if (headerType !== "NONE") {
+      } else if (isTemplateMediaHeader(headerType)) {
         const ex = c?.example as Record<string, unknown> | undefined;
         const handle = Array.isArray(ex?.header_handle) ? ex?.header_handle[0] : undefined;
         headerMediaUrl = handle ? String(handle) : null;
@@ -450,12 +507,16 @@ export function mapMetaTemplate(raw: unknown): MappedMetaTemplate {
       buttons = bs.map(mapMetaButton).filter((b): b is TemplateButton => b !== null);
     } else if (ctype === "CAROUSEL") {
       hasCarousel = true;
+    } else if (ctype === "LIMITED_TIME_OFFER") {
+      const lto = (c?.limited_time_offer ?? {}) as Record<string, unknown>;
+      offer = { text: String(lto.text ?? "").trim().slice(0, 16), hasExpiration: lto.has_expiration !== false };
     }
   }
 
   const category = normalizeTemplateCategory(t.category);
   let templateType: TemplateType = "CUSTOM";
   if (hasCarousel) templateType = "CAROUSEL";
+  else if (offer) templateType = "LIMITED_TIME_OFFER";
   else if (category === "AUTHENTICATION") templateType = "OTP";
   else if (buttons.some((b) => b.type === "CATALOG" || b.type === "MPM")) templateType = "CATALOGUE";
   else if (buttons.some((b) => b.type === "ORDER_DETAILS")) templateType = "ORDER_DETAILS";
@@ -473,5 +534,6 @@ export function mapMetaTemplate(raw: unknown): MappedMetaTemplate {
     bodyText,
     footerText,
     buttons,
+    offer,
   };
 }

@@ -8,6 +8,7 @@ import {
 } from "../../../src/components/marketing/MarketingShell";
 import { CompactProductPreview } from "../../../src/components/marketing/ProductMockup";
 import { featurePages, productPillars } from "../../../src/components/marketing/data";
+import { PRODUCT_NAME } from "../../../src/lib/brand";
 
 type FeatureSlug = keyof typeof featurePages;
 
@@ -20,7 +21,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const feature = featurePages[slug as FeatureSlug];
   if (!feature) return {};
   return {
-    title: `${feature.title} | NexaFlow AI`,
+    title: feature.title,
     description: feature.intro,
   };
 }
@@ -122,7 +123,7 @@ export default async function FeaturePage({ params }: { params: Promise<{ slug: 
 
       <section className="bg-white px-4 py-20 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl">
-          <SectionHeader title="Explore more NexaFlow modules" />
+          <SectionHeader title={`Explore more ${PRODUCT_NAME} modules`} />
           <div className="mt-8 grid gap-4 md:grid-cols-3">
             {related.slice(0, 3).map((item) => (
               <Link

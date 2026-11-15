@@ -35,6 +35,41 @@ interface MetaInbound {
     phones?: Array<{ phone?: string; wa_id?: string }>;
   }>;
   reaction?: { message_id?: string; emoji?: string };
+  order?: {
+    catalog_id?: string;
+    text?: string;
+    product_items?: Array<{ product_retailer_id?: string; quantity?: number | string; item_price?: number | string; currency?: string }>;
+  };
+}
+
+export interface InboundCart {
+  catalogId: string | null;
+  note: string | null;
+  currency: string;
+  items: Array<{ retailerId: string; quantity: number; unitPrice: number }>; // unitPrice in minor units
+}
+
+/** A cart the customer sent from the catalog. Bad lines are skipped; at most 100. */
+export function extractInboundCart(msg: MetaInbound): InboundCart | null {
+  if (msg.type !== "order" || !msg.order) return null;
+  const items: InboundCart["items"] = [];
+  let currency = "";
+  for (const p of msg.order.product_items ?? []) {
+    const retailerId = typeof p.product_retailer_id === "string" ? p.product_retailer_id.trim().slice(0, 100) : "";
+    const quantity = Math.floor(Number(p.quantity));
+    const price = Number(p.item_price);
+    if (!retailerId || !Number.isFinite(quantity) || quantity < 1 || quantity > 1000 || !Number.isFinite(price) || price < 0) continue;
+    if (!currency && typeof p.currency === "string") currency = p.currency.trim().toUpperCase().slice(0, 3);
+    items.push({ retailerId, quantity, unitPrice: Math.round(price * 100) });
+    if (items.length >= 100) break;
+  }
+  if (!items.length) return null;
+  return {
+    catalogId: typeof msg.order.catalog_id === "string" ? msg.order.catalog_id.slice(0, 64) : null,
+    note: typeof msg.order.text === "string" && msg.order.text.trim() ? msg.order.text.trim().slice(0, 1000) : null,
+    currency: /^[A-Z]{3}$/.test(currency) ? currency : "INR",
+    items,
+  };
 }
 
 export function mapsLink(latitude: number, longitude: number): string {
@@ -93,6 +128,13 @@ export function describeInbound(msg: MetaInbound): string | null {
       const rx = extractInboundReaction(msg);
       if (!rx) return null;
       return rx.emoji ? `Reacted ${rx.emoji}` : "Removed a reaction";
+    }
+    case "order": {
+      const cart = extractInboundCart(msg);
+      if (!cart) return "🛒 Sent a cart";
+      const count = cart.items.reduce((n, i) => n + i.quantity, 0);
+      const total = cart.items.reduce((n, i) => n + i.unitPrice * i.quantity, 0) / 100;
+      return `🛒 Sent a cart: ${count} item${count === 1 ? "" : "s"}, ${cart.currency} ${total.toLocaleString("en-IN", { maximumFractionDigits: 2 })}${cart.note ? `\n${cart.note}` : ""}`;
     }
     default:
       return null;

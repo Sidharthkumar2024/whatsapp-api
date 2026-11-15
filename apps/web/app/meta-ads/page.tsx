@@ -22,6 +22,9 @@ interface Connection {
   timeZoneName: string | null;
   lastSyncedAt: string | null;
   lastSyncError: string | null;
+  authMethod?: "MANUAL" | "OAUTH";
+  tokenExpiresAt?: string | null;
+  lastAuthenticatedAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -214,6 +217,7 @@ export default function MetaAdsPage() {
   const [adAccountId, setAdAccountId] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
+  const [oauthReady, setOauthReady] = useState<boolean | null>(null);
 
   // Lead Ads (slice 2)
   const [leadForms, setLeadForms] = useState<SubscribedLeadForm[]>([]);
@@ -328,23 +332,41 @@ export default function MetaAdsPage() {
   }
 
   useEffect(() => {
-    if (user) void loadConnection();
+    if (user) {
+      void loadConnection();
+      void api
+        .get<{ metaAds: boolean; googleAds: boolean }>(
+          "/api/v1/ads-oauth/readiness",
+        )
+        .then((result) => setOauthReady(result.metaAds))
+        .catch(() => setOauthReady(false));
+      const outcome = new URLSearchParams(window.location.search).get("oauth");
+      if (outcome === "success") setConnErr(null);
+      if (outcome === "error") {
+        setConnErr("Meta authorization was cancelled or could not be completed.");
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
   useEffect(() => {
     if (!user) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     setCtwaReportErr(null);
-    api
-      .get<CtwaReport>(`/api/v1/meta-ads/ctwa-report?sinceDays=${ctwaReportDays}`)
-      .then(setCtwaReport)
-      .catch((e) =>
-        setCtwaReportErr(
-          e instanceof ApiClientError ? e.message : "Failed to load CTWA report.",
-        ),
-      );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setCtwaReport(null);
+    void api.get<CtwaReport>(`/api/v1/meta-ads/ctwa-report?sinceDays=${ctwaReportDays}`, { signal })
+      .then((report) => { if (!signal.aborted) setCtwaReport(report); })
+      .catch((error: unknown) => {
+        if (!signal.aborted) setCtwaReportErr(error instanceof ApiClientError ? error.message : "Failed to load Click-to-WhatsApp attribution.");
+      });
+    return () => controller.abort();
   }, [user, ctwaReportDays]);
+
+  useEffect(() => {
+    if (!user || window.location.hash !== "#click-to-whatsapp-attribution") return;
+    document.getElementById("click-to-whatsapp-attribution")?.scrollIntoView();
+  }, [user]);
 
   useEffect(() => {
     if (conn) void loadCampaigns(datePreset);
@@ -369,6 +391,25 @@ export default function MetaAdsPage() {
         e instanceof ApiClientError ? e.message : "Failed to save connection.",
       );
     } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleOAuthConnect() {
+    if (!adAccountId.trim()) {
+      setSaveErr("Enter the Meta ad account ID before continuing.");
+      return;
+    }
+    setSaving(true);
+    setSaveErr(null);
+    try {
+      const result = await api.post<{ authorizationUrl: string }>(
+        "/api/v1/ads-oauth/meta/start",
+        { adAccountId: adAccountId.trim() },
+      );
+      window.location.assign(result.authorizationUrl);
+    } catch (e) {
+      setSaveErr(e instanceof ApiClientError ? e.message : "Could not start Meta OAuth.");
       setSaving(false);
     }
   }
@@ -694,8 +735,8 @@ export default function MetaAdsPage() {
             Connect a Meta Ads account
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Paste a Facebook Marketing API access token + ad account ID. The
-            token is encrypted at rest and only used to read campaign data.
+            Authorize NexaFlow with Meta Business Login. The resulting
+            long-lived token is encrypted and never shown again.
           </p>
           <button
             type="button"
@@ -725,7 +766,29 @@ export default function MetaAdsPage() {
             </button>
           </div>
           <p className="mb-3 text-xs text-slate-500">
-            Get a long-lived token from{" "}
+            Recommended: enter the account ID and continue through Meta&apos;s
+            consent screen. Manual token setup remains under the fallback form.
+          </p>
+          <label className="mb-3 block text-xs font-semibold text-slate-700">
+            Ad account ID
+            <input
+              required
+              value={adAccountId}
+              onChange={(e) => setAdAccountId(e.target.value)}
+              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm"
+              placeholder="act_1234567890"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => void handleOAuthConnect()}
+            disabled={saving || oauthReady !== true}
+            className="mb-4 w-full rounded-md bg-blue-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          >
+            {oauthReady === false ? "Meta OAuth not configured" : saving ? "Opening Meta…" : "Continue with Meta"}
+          </button>
+          <div className="mb-3 border-t border-slate-200 pt-3 text-xs text-slate-500">
+            Manual fallback: get a long-lived token from{" "}
             <a
               href="https://developers.facebook.com/tools/explorer/"
               target="_blank"
@@ -735,10 +798,8 @@ export default function MetaAdsPage() {
               Graph API Explorer
             </a>{" "}
             with the <code className="font-mono">ads_read</code> permission,
-            then exchange it for a long-lived token. Ad account id looks like{" "}
-            <code className="font-mono">act_1234567890</code> or just the
-            numeric portion.
-          </p>
+            then exchange it for a long-lived token.
+          </div>
           {saveErr && (
             <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
               {saveErr}
@@ -754,16 +815,6 @@ export default function MetaAdsPage() {
                 rows={3}
                 className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 placeholder="EAAB..."
-              />
-            </label>
-            <label className="block text-xs font-semibold text-slate-700">
-              Ad account ID
-              <input
-                required
-                value={adAccountId}
-                onChange={(e) => setAdAccountId(e.target.value)}
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                placeholder="act_1234567890"
               />
             </label>
             <div className="flex justify-end gap-2">
@@ -1609,10 +1660,10 @@ export default function MetaAdsPage() {
       {/* CTWA attribution (Phase 2b): which ads actually start WhatsApp
           conversations. Populated by the inbound webhook's referral
           payload — works even before the ads connection is configured. */}
-      <section className="mt-6 overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <section id="click-to-whatsapp-attribution" aria-labelledby="ctwa-attribution-heading" className="nx-surface mt-6 scroll-mt-20 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
           <div>
-            <h2 className="text-sm font-semibold">
+            <h2 id="ctwa-attribution-heading" className="text-sm font-semibold">
               Click-to-WhatsApp attribution
             </h2>
             <p className="text-xs text-slate-500">
@@ -1620,9 +1671,10 @@ export default function MetaAdsPage() {
             </p>
           </div>
           <select
+            aria-label="Click-to-WhatsApp attribution date range"
             value={ctwaReportDays}
             onChange={(e) => setCtwaReportDays(Number(e.target.value))}
-            className="rounded-md border border-slate-300 px-2 py-1 text-xs"
+            className="nx-workspace-select nx-workspace-field min-h-10"
           >
             <option value={7}>Last 7 days</option>
             <option value={30}>Last 30 days</option>
@@ -1681,22 +1733,15 @@ export default function MetaAdsPage() {
           </table>
         ) : (
           !ctwaReportErr && (
-            <div className="px-4 py-8 text-center text-sm text-slate-500">
-              No ad-attributed conversations in the selected window. When a
-              customer opens WhatsApp from one of your Click-to-WhatsApp ads,
-              it shows up here automatically.
+            <div role="status" className="px-4 py-8 text-center text-sm text-slate-500">
+              {ctwaReport
+                ? "No ad-attributed conversations in the selected window."
+                : "Loading Click-to-WhatsApp attribution…"}
             </div>
           )
         )}
       </section>
 
-      <div className="mt-6 rounded-md border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600">
-        <strong>Meta Ads suite feature-complete per PRD §3.3.6:</strong>{" "}
-        campaigns + insights, Lead Ads → CRM sync, custom audience export,
-        Click-to-WhatsApp drafts, and AI campaign optimizer all live. Still
-        ahead: the full Facebook OAuth consent flow so customers don&apos;t
-        paste long-lived tokens.
-      </div>
     </DashboardShell>
   );
 }

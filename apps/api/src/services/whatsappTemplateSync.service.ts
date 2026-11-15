@@ -9,7 +9,8 @@ import {
   type TemplateStatusSyncJobData,
 } from "../lib/queue";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
-import { mapMetaTemplate } from "./whatsappTemplate.service";
+import { META_GRAPH_BASE } from "../lib/metaGraph";
+import { AWAITING_META_TEMPLATE_CONFIRMATION, mapMetaTemplate } from "./whatsappTemplate.service";
 
 // ===========================================================================
 // Template status sync.
@@ -22,12 +23,44 @@ import { mapMetaTemplate } from "./whatsappTemplate.service";
 // leave a template stuck in SUBMITTED forever.
 // ===========================================================================
 
-const META_GRAPH_BASE =
-  process.env.META_GRAPH_BASE_URL ?? "https://graph.facebook.com/v20.0";
 const SWEEP_INTERVAL_MS = Number(
   process.env.TEMPLATE_STATUS_SYNC_INTERVAL_MS ?? `${12 * 60 * 60 * 1000}`,
 ); // every 12h by default
 const SWEEP_JOB_NAME = "sweep";
+const MAX_TEMPLATE_PAGES = 50;
+
+interface MetaTemplatePage {
+  data?: unknown[];
+  error?: { message?: string };
+  paging?: { next?: string; cursors?: { after?: string } };
+}
+
+async function fetchMetaTemplates(wabaId: string, accessToken: string): Promise<unknown[]> {
+  const endpoint = `${META_GRAPH_BASE}/${encodeURIComponent(wabaId)}/message_templates`;
+  const query = new URLSearchParams({ limit: "200", fields: "id,name,language,category,status,components" });
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  const signal = AbortSignal.timeout(30_000);
+  const templates: unknown[] = [];
+  const cursors = new Set<string>();
+
+  for (let page = 0; page < MAX_TEMPLATE_PAGES; page += 1) {
+    const response = await fetch(`${endpoint}?${query}`, { headers, signal, redirect: "error" }).catch(() => null);
+    const payload = await response?.json().catch(() => null) as MetaTemplatePage | null | undefined;
+    if (!response?.ok || payload?.error || !Array.isArray(payload?.data)) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 502, payload?.error?.message ?? "Meta did not return a confirmed template list.");
+    }
+    templates.push(...payload.data);
+    if (!payload.paging?.next) return templates;
+
+    // Rebuild the query against the configured WABA. Never request the URL
+    // supplied in paging.next or pass through any credentials it contains.
+    const cursor = payload.paging.cursors?.after;
+    if (typeof cursor !== "string" || !cursor || cursors.has(cursor)) break;
+    cursors.add(cursor);
+    query.set("after", cursor);
+  }
+  throw new ApiError(ErrorCodes.BAD_REQUEST, 502, "Meta returned an incomplete template list. Try syncing again.");
+}
 
 export interface TemplateSyncResult {
   synced: number;
@@ -57,27 +90,13 @@ export async function syncTemplatesFromMeta(tenantId: string): Promise<TemplateS
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "WhatsApp access token failed to decrypt.");
   }
 
-  const fields = "name,language,category,status,components";
-  const url = `${META_GRAPH_BASE}/${tenant.wabaId}/message_templates?limit=200&fields=${encodeURIComponent(fields)}`;
-  const response = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
-  const payload = (await response.json().catch(() => ({}))) as {
-    data?: unknown[];
-    error?: { message?: string };
-  };
-  if (!response.ok) {
-    throw new ApiError(
-      ErrorCodes.BAD_REQUEST,
-      502,
-      payload.error?.message ?? `Meta Graph API returned HTTP ${response.status}.`,
-    );
-  }
-
-  const metaTemplates = Array.isArray(payload.data) ? payload.data : [];
+  const metaTemplates = await fetchMetaTemplates(tenant.wabaId, accessToken);
   let created = 0;
   let updated = 0;
   for (const mt of metaTemplates) {
     const m = mapMetaTemplate(mt);
-    if (!m.name || !m.bodyText) continue;
+    const meta = mt as { id?: unknown; rejected_reason?: unknown } | null;
+    if (!m.name || !m.bodyText || typeof meta?.id !== "string" || !meta.id.trim()) continue;
     const fieldsToWrite = {
       category: m.category,
       templateType: m.templateType,
@@ -88,13 +107,29 @@ export async function syncTemplatesFromMeta(tenantId: string): Promise<TemplateS
       bodyText: m.bodyText,
       footerText: m.footerText,
       buttons: m.buttons.length ? (m.buttons as unknown as object) : undefined,
-      status: m.status as TemplateStatus,
+      offer: m.offer ? (m.offer as unknown as object) : undefined,
+      status: m.status === "DRAFT" ? TemplateStatus.FLAGGED : m.status as TemplateStatus,
+      metaTemplateId: meta.id,
+      approvalReason: typeof meta.rejected_reason === "string" && meta.rejected_reason !== "NONE"
+        ? meta.rejected_reason
+        : m.status === "REJECTED" || m.status === "FLAGGED" ? undefined : null,
     };
     const existing = await prisma.whatsAppTemplate.findFirst({
       where: { tenantId, name: m.name, language: m.language },
     });
     if (existing) {
-      await prisma.whatsAppTemplate.update({ where: { id: existing.id }, data: fieldsToWrite });
+      const savedSample = existing.headerMediaUrl;
+      const keepPreview = existing.headerType === m.headerType && savedSample && /^https?:\/\//i.test(savedSample) &&
+        (!m.headerMediaUrl || !/^https?:\/\//i.test(m.headerMediaUrl));
+      await prisma.whatsAppTemplate.update({
+        where: { id: existing.id, tenantId },
+        data: {
+          ...fieldsToWrite,
+          ...(keepPreview && { headerMediaUrl: savedSample }),
+          approvalReason: fieldsToWrite.approvalReason === undefined && existing.approvalReason === AWAITING_META_TEMPLATE_CONFIRMATION
+            ? null : fieldsToWrite.approvalReason,
+        },
+      });
       updated += 1;
     } else {
       await prisma.whatsAppTemplate.create({

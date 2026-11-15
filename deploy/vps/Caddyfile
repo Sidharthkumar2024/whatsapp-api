@@ -1,6 +1,6 @@
 # NexaFlow — Caddy reverse proxy (single VPS, all-in-one)
 #
-# Two vhosts, both with auto-SSL via Let's Encrypt. Caddy picks the cert
+# The API and web hosts use auto-SSL via Let's Encrypt. Caddy picks the cert
 # via SNI on :443. State (cert + ACME account) lives in the caddy_data
 # Docker volume — losing that volume means re-issuing from scratch and
 # you'll burn through Let's Encrypt rate limits.
@@ -8,24 +8,44 @@
 # `{$DOMAIN_API}`, `{$DOMAIN_WEB}`, `{$API_UPSTREAM}`, `{$WEB_UPSTREAM}`
 # come from docker-compose env (see .env.production).
 
-# Reusable defaults — shared headers + log config — for both vhosts.
+# Reusable defaults for headers and access logs.
 (common) {
 	encode gzip zstd
-	header_up X-Forwarded-Proto {scheme}
-	header_up X-Forwarded-For {remote_host}
-	header_up X-Real-IP {remote_host}
 	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	header X-Content-Type-Options "nosniff"
 	header Referrer-Policy "no-referrer-when-downgrade"
 	log {
 		output stdout
-		format json
+		format filter {
+			wrap json
+			request>uri query {
+				delete code
+				delete state
+				delete challenge
+				delete token
+				delete hub.verify_token
+			}
+		}
 		level INFO
 	}
 }
 
+(split-web) {
+	import common
+	@authPages path /login /login/* /signup /signup/* /verify-email /reset-password /auth/google/callback
+	header @authPages Referrer-Policy "no-referrer"
+	reverse_proxy {$WEB_UPSTREAM} {
+		health_uri /
+		health_interval 10s
+		health_timeout 3s
+	}
+}
+
+# Generic deployments only request certificates for their configured hosts.
+import sites/{$CADDY_SPLIT_SITES:legacy-www.caddy}
+
 # -----------------------------------------------------------------------------
-# API — api.medscrub.in
+# API hostname
 # -----------------------------------------------------------------------------
 {$DOMAIN_API} {
 	import common
@@ -35,32 +55,28 @@
 	# auth-related routes that mistakenly accept GETs.
 	header X-Frame-Options "DENY"
 
+	# Caddy supplies forwarded headers and handles WebSocket upgrades.
 	reverse_proxy {$API_UPSTREAM} {
-		# Health-check the API upstream every 10s. Caddy returns 502
-		# automatically if /live stops responding.
-		health_uri /live
+		# Require the API to reach both PostgreSQL and Redis.
+		health_uri /ready
 		health_interval 10s
 		health_timeout 3s
-
-		# WebSocket support for Socket.io realtime layer.
-		header_up Connection {>Connection}
-		header_up Upgrade {>Upgrade}
 	}
 }
 
 # -----------------------------------------------------------------------------
-# Web — medscrub.in + www.medscrub.in
-#
-# Two-line block at the top sends www → apex (cleaner SEO, single canonical
-# host). Caddy issues one cert covering both names automatically.
+# Web hostname
 # -----------------------------------------------------------------------------
-{$DOMAIN_WEB}, www.{$DOMAIN_WEB} {
+{$DOMAIN_WEB} {
 	import common
 
-	# Send www → apex with a 308 (preserves method, unlike 301/302).
-	# Comment this block out if you'd rather keep both hosts served.
-	@www host www.{$DOMAIN_WEB}
-	redir @www https://{$DOMAIN_WEB}{uri} 308
+	@androidPreview path /downloads/Nexa-Flow-Preview-0.2.0.apk
+	handle @androidPreview {
+		root * /data/nexaflow-downloads
+		header Content-Type application/vnd.android.package-archive
+		header Content-Disposition "attachment; filename=Nexa-Flow-Preview-0.2.0.apk"
+		file_server
+	}
 
 	reverse_proxy {$WEB_UPSTREAM} {
 		health_uri /

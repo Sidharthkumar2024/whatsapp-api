@@ -42,10 +42,20 @@ import { adjustWalletIdempotent } from "./wallet.service";
 export function computeReversalAmount(
   orderAmount: number,
   refundedAmount: number,
+  walletCreditAmount: number = orderAmount,
 ): number {
   if (!Number.isFinite(refundedAmount) || refundedAmount <= 0) return 0;
   if (!Number.isFinite(orderAmount) || orderAmount <= 0) return 0;
-  return Math.min(Math.trunc(refundedAmount), Math.trunc(orderAmount));
+  if (!Number.isFinite(walletCreditAmount) || walletCreditAmount <= 0) return 0;
+  const paid = Math.trunc(orderAmount);
+  const credit = Math.trunc(walletCreditAmount);
+  const refunded = Math.min(Math.trunc(refundedAmount), paid);
+  // A discounted checkout grants more credit than cash paid. Reverse wallet
+  // credit proportionally; a full gateway refund always removes the complete
+  // recharge credit rather than leaving the coupon-funded portion spendable.
+  return refunded >= paid
+    ? credit
+    : Math.min(credit, Math.floor((credit * refunded) / paid));
 }
 
 export interface RefundReversalResult {
@@ -60,7 +70,13 @@ export interface RefundReversalResult {
 export async function applyRefundReversal(args: {
   order: Pick<
     PaymentOrder,
-    "id" | "tenantId" | "amount" | "currency" | "createdByUserId" | "walletType"
+    | "id"
+    | "tenantId"
+    | "amount"
+    | "walletCreditAmount"
+    | "currency"
+    | "createdByUserId"
+    | "walletType"
   >;
   gateway: PaymentGateway;
   /** Gateway's refund id — the idempotency anchor for this reversal. */
@@ -71,6 +87,7 @@ export async function applyRefundReversal(args: {
   const reversedCredits = computeReversalAmount(
     args.order.amount,
     args.refundedAmount,
+    args.order.walletCreditAmount ?? args.order.amount,
   );
   if (reversedCredits <= 0) {
     return { outcome: "skipped_zero_amount", reversedCredits: 0 };
@@ -100,8 +117,7 @@ export async function applyRefundReversal(args: {
   // fallback adjustWallet path omits the field; we never hit it here
   // (we always pass referenceType + referenceId), so treat missing as
   // a fresh reversal.
-  const alreadyReversed =
-    "idempotent" in result && result.idempotent === true;
+  const alreadyReversed = "idempotent" in result && result.idempotent === true;
   return {
     outcome: alreadyReversed ? "noop_already_reversed" : "reversed",
     reversedCredits,

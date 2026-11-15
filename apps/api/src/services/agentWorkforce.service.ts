@@ -3,6 +3,7 @@ import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, UserRole } from "@nexaflow/shared";
 import { getRedis } from "../lib/redis";
 import { getZonedDayMinute, isValidTimezone } from "./businessHours.service";
+import { canReadConversationAsMember } from "./conversationAccess";
 
 export type AgentAvailability = "AVAILABLE" | "BUSY" | "OFFLINE";
 
@@ -60,6 +61,18 @@ export interface AgentWorkforceMember {
   liveOnline: boolean;
   openConversationCount: number;
   eligibility: WorkforceEligibility;
+}
+
+export interface AgentDirectoryMember {
+  id: string;
+  name: string;
+  email: string;
+  role: "AGENT" | "TEAM_LEAD";
+  assignedTeam: { id: string; name: string } | null;
+  availability: AgentAvailability;
+  liveOnline: boolean;
+  eligibleForRouting: boolean;
+  openConversationCount: number;
 }
 
 export interface UpdateAgentWorkforceInput {
@@ -417,6 +430,31 @@ export async function listAgentWorkforce(tenantId: string) {
   );
 }
 
+/** Read-only mobile directory DTO; excludes shifts, leave reasons and capacity configuration. */
+export function toAgentDirectoryMember(
+  member: AgentWorkforceMember,
+): AgentDirectoryMember {
+  return {
+    id: member.id,
+    name: member.name,
+    email: member.email,
+    role: member.role,
+    assignedTeam: member.assignedTeam,
+    availability: member.config.availability,
+    liveOnline: member.liveOnline,
+    eligibleForRouting: member.eligibility.eligible,
+    openConversationCount: member.openConversationCount,
+  };
+}
+
+export async function listAgentDirectory(
+  tenantId: string,
+): Promise<AgentDirectoryMember[]> {
+  return (await listAgentWorkforce(tenantId))
+    .filter((member) => member.status === "ACTIVE")
+    .map(toAgentDirectoryMember);
+}
+
 async function requireWorkforceUser(tenantId: string, userId: string) {
   const user = await prisma.user.findFirst({
     where: { id: userId, tenantId, role: { in: ["AGENT", "TEAM_LEAD"] } },
@@ -510,6 +548,7 @@ export async function setOwnAgentAvailability(args: {
 export async function getEligibleRoutingCandidates(
   tenantId: string,
   teamId?: string | null,
+  inbox?: { numberId: string | null },
 ): Promise<RoutingCandidate[]> {
   if (teamId) {
     const team = await prisma.team.findFirst({
@@ -532,14 +571,26 @@ export async function getEligibleRoutingCandidates(
       email: true,
       createdAt: true,
       agentWorkforceConfig: true,
+      ...(inbox && {
+        role: true,
+        assignedTeamId: true,
+        customRole: { select: { tenantId: true, permissions: true, chatScope: true, numberIds: true } },
+      }),
     },
   });
-  const userIds = users.map((user) => user.id);
+  const candidates = inbox
+    ? users.filter((user) => canReadConversationAsMember(tenantId, user, {
+        agentId: user.id,
+        teamId: teamId ?? null,
+        wabaNumberId: inbox.numberId,
+      }, null))
+    : users;
+  const userIds = candidates.map((user) => user.id);
   const [counts, presence] = await Promise.all([
     loadConversationCounts(tenantId, userIds),
     readLivePresence(tenantId, userIds),
   ]);
-  return users.flatMap((user) => {
+  return candidates.flatMap((user) => {
     const config = normalizeAgentWorkforceConfig(user.agentWorkforceConfig);
     const openConversationCount = counts.get(user.id) ?? 0;
     const eligibility = evaluateWorkforceEligibility({
@@ -584,7 +635,7 @@ export async function assertAssignableWorkforceMember(
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
       400,
-      "Assignee must be an active member of this workspace.",
+      "Assignee must be an active member of this account.",
     );
   }
   return { id: user.id, name: user.name };

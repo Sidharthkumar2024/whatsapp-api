@@ -32,7 +32,7 @@ nexaflow-ai/
 │   │   │   ├── utils/
 │   │   │   └── index.ts
 │   │   └── ...
-│   └── mobile/               # React Native Expo Android app
+│   └── mobile/               # React Native Expo Android + iOS app
 │       └── ...
 ├── packages/
 │   ├── db/                   # Prisma schema & migrations
@@ -52,30 +52,31 @@ nexaflow-ai/
 
 ## 🛠 Technology Stack
 
-| Layer | Technology | Why |
-|-------|-----------|-----|
-| Frontend Web | Next.js 14 (App Router) + TypeScript | SSR, SEO, multi-tenant routing |
-| Frontend Mobile | React Native (Expo) + TypeScript | Cross-platform, shared code with web |
-| UI Library | Tailwind CSS + shadcn/ui + Radix UI | Fast, accessible, customizable |
-| Backend | Node.js + Express/Fastify | High concurrency for webhooks |
-| Primary DB | PostgreSQL + Prisma ORM | Relational data, multi-tenant isolation |
-| Cache | Redis | Session mgmt, rate limiting, pub/sub |
-| Search | Elasticsearch | Fast contact/conversation search |
-| File Storage | AWS S3 / Cloudflare R2 | Media, templates, AI-generated creatives |
-| WhatsApp | Meta Cloud API (WABA) | Official WhatsApp Business API |
-| AI/LLM | Anthropic Claude + OpenAI | Creative generation, intent detection |
-| Image Gen | Stable Diffusion / DALL-E | Ad creatives and marketing images |
-| Background Jobs | BullMQ + Redis | Campaign scheduling, bulk messaging |
-| Real-time | Socket.io / WebSockets | Live chat, agent notifications, updates |
-| Auth | NextAuth.js + JWT + RBAC | Multi-role auth, OAuth, 2FA |
-| Email | Resend / SendGrid | Transactional emails, reports |
-| Payments | Razorpay + Stripe | INR + international billing |
-| DevOps | Docker + Kubernetes + GitHub Actions | Container orchestration, CI/CD |
-| Monitoring | Sentry + Datadog | Error tracking, performance monitoring |
+| Layer           | Technology                           | Why                                      |
+| --------------- | ------------------------------------ | ---------------------------------------- |
+| Frontend Web    | Next.js 14 (App Router) + TypeScript | SSR, SEO, multi-tenant routing           |
+| Frontend Mobile | React Native (Expo) + TypeScript     | Cross-platform, shared code with web     |
+| UI Library      | Tailwind CSS + shadcn/ui + Radix UI  | Fast, accessible, customizable           |
+| Backend         | Node.js + Express/Fastify            | High concurrency for webhooks            |
+| Primary DB      | PostgreSQL + Prisma ORM              | Relational data, multi-tenant isolation  |
+| Cache           | Redis                                | Session mgmt, rate limiting, pub/sub     |
+| Search          | Elasticsearch                        | Fast contact/conversation search         |
+| File Storage    | AWS S3 / Cloudflare R2               | Media, templates, AI-generated creatives |
+| WhatsApp        | Meta Cloud API (WABA)                | Official WhatsApp Business API           |
+| AI/LLM          | Anthropic Claude + OpenAI            | Creative generation, intent detection    |
+| Image Gen       | Stable Diffusion / DALL-E            | Ad creatives and marketing images        |
+| Background Jobs | BullMQ + Redis                       | Campaign scheduling, bulk messaging      |
+| Real-time       | Socket.io / WebSockets               | Live chat, agent notifications, updates  |
+| Auth            | NextAuth.js + JWT + RBAC             | Multi-role auth, OAuth, 2FA              |
+| Email           | Resend / SendGrid                    | Transactional emails, reports            |
+| Payments        | Razorpay + Stripe                    | INR + international billing              |
+| DevOps          | Docker + Kubernetes + GitHub Actions | Container orchestration, CI/CD           |
+| Monitoring      | Sentry + Datadog                     | Error tracking, performance monitoring   |
 
 ## 🚀 Quick Start
 
 ### Prerequisites
+
 - Node.js 18+
 - npm or yarn
 - Docker & Docker Compose
@@ -83,29 +84,40 @@ nexaflow-ai/
 
 ### Local Development Setup
 
+Portal links stay on the same origin during local development. For a split-host
+production setup, set `NEXT_PUBLIC_CUSTOMER_PORTAL_URL` (Business/Agent) and
+`NEXT_PUBLIC_PARTNER_PORTAL_URL` (Partner/White-label). This supports branded
+hosts such as `admin.yourbrand.com` and `partner.yourbrand.com` without changing
+the landing-page components.
+
 1. **Clone the repository**
+
    ```bash
    git clone <repo-url>
    cd nexaflow-ai
    ```
 
 2. **Install dependencies**
+
    ```bash
    npm install
    ```
 
 3. **Start infrastructure services**
+
    ```bash
    docker compose up -d
    ```
 
 4. **Setup environment variables**
+
    ```bash
    cp .env.example .env.local
    # Edit .env.local with your credentials
    ```
 
 5. **Setup database**
+
    ```bash
    cd packages/db
    npm run migrate
@@ -113,18 +125,34 @@ nexaflow-ai/
    ```
 
    To create/update demo logins for every panel, run this from the repo root:
+
    ```bash
    SEED_PANEL_PASSWORD="your-demo-password" npm run seed:panel-users
    ```
+
    This creates Super Admin, Partner Admin, Business Admin, Team Lead, and Agent
    accounts with configurable emails via `SEED_*_EMAIL` environment variables.
 
 6. **Start development servers**
+
    ```bash
    npm run dev
    ```
 
+   The verified panel + mobile-web preview used by the completion audit runs on
+   explicit ports in three terminals:
+
+   ```bash
+   PORT=3201 APP_MODE=api WEB_URL=http://localhost:3202 WEB_ORIGINS=http://localhost:8091 npm run dev:api --workspace=@nexaflow/api
+   NEXT_PUBLIC_API_URL=http://localhost:3201 npm run dev --workspace=@nexaflow/web -- -p 3202
+   cd apps/mobile && EXPO_PUBLIC_API_URL=http://localhost:3201 npx expo start --web --port 8091
+   ```
+
+   Both public API variables are origins, not `/api/v1` URLs; each client
+   appends the versioned route prefix.
+
 This will start:
+
 - **Web App**: http://localhost:3000
 - **API**: http://localhost:3001
 - **Prisma Studio**: http://localhost:5555 (in another terminal: `npm run db:studio`)
@@ -140,6 +168,7 @@ docker compose --profile app up -d --build
 Use this instead of `npm run dev`; ports `3000` and `3001` must be free.
 
 This starts:
+
 - **API container**: `APP_MODE=api` on http://localhost:3001
 - **Worker container**: `APP_MODE=worker` for BullMQ jobs and schedulers
 - **Web container**: http://localhost:3000
@@ -154,7 +183,9 @@ docker compose --profile app stop api worker web
 ## 📋 5 Portals & Interfaces
 
 ### 1. **SuperAdmin Portal** (You - Platform Owner)
+
 God-mode access to entire platform:
+
 - Tenant & reseller management
 - Platform configuration
 - White-label setup
@@ -163,7 +194,9 @@ God-mode access to entire platform:
 - Support & audit logs
 
 ### 2. **White Label Admin Portal** (Resellers/Agencies)
+
 Fully branded instance for resellers:
+
 - Brand & domain setup
 - Client (business) management
 - Team management
@@ -171,7 +204,9 @@ Fully branded instance for resellers:
 - Client analytics
 
 ### 3. **Business Admin Portal** (Business Owners)
+
 Main marketing automation dashboard:
+
 - WhatsApp broadcast campaigns
 - Contact management & CRM
 - Lead management (Kanban)
@@ -182,24 +217,30 @@ Main marketing automation dashboard:
 - Analytics & reporting
 
 ### 4. **Staff/Agent Portal** (Support Team)
+
 Live chat & lead management:
+
 - Conversation inbox
 - Lead management
 - Task management
 - AI reply suggestions
 - Mobile-friendly UI
 
-### 5. **Android Mobile App** (All Roles)
-Full-featured mobile access:
-- Live chat management
-- Lead Kanban
-- Push notifications
-- Offline support
-- Campaign quick-send
+### 5. **Android + iOS Mobile App** (Business and Team Roles)
+
+Focused inbox-only mobile access:
+
+- Realtime chat search, unread filtering and WhatsApp-style timelines
+- Text, emoji, gallery/camera, video and document replies
+- Long-press reply, reaction and copy actions plus AI reply suggestions
+- Push notification deep links and foreground banners
+- Tenant-isolated offline-safe text outbox
+- Business dashboards, CRM and team administration remain in the web portals
 
 ## 🎯 Core Features
 
 ### WhatsApp Marketing
+
 - ✅ Bulk broadcast campaigns
 - ✅ Template management with Meta approval tracking
 - ✅ Scheduled & recurring campaigns
@@ -208,6 +249,7 @@ Full-featured mobile access:
 - ✅ Revenue attribution
 
 ### Conversational AI
+
 - ✅ WhatsApp chatbot flow builder
 - ✅ AI intent detection (Claude-powered)
 - ✅ AI reply suggestions for agents
@@ -216,6 +258,7 @@ Full-featured mobile access:
 - ✅ Auto-translate messages
 
 ### AI Creative Studio
+
 - ✅ AI copywriter (generate message variants)
 - ✅ AI image generation (DALL-E / Stable Diffusion)
 - ✅ Ad copy generation (Meta, Google Ads)
@@ -223,6 +266,7 @@ Full-featured mobile access:
 - ✅ Performance predictions
 
 ### Marketing Automation
+
 - ✅ Contact management & segmentation
 - ✅ Lead pipeline (Kanban)
 - ✅ Appointment booking automation
@@ -230,6 +274,7 @@ Full-featured mobile access:
 - ✅ Custom workflow builder
 
 ### Ads Integration
+
 - ✅ Meta Ads account connection
 - ✅ Google Ads account connection
 - ✅ Unified ads dashboard
@@ -237,6 +282,7 @@ Full-featured mobile access:
 - ✅ Conversion tracking & ROAS
 
 ### Team & CRM
+
 - ✅ Multi-agent support
 - ✅ Live chat assignment
 - ✅ Lead assignment
@@ -244,6 +290,7 @@ Full-featured mobile access:
 - ✅ Performance analytics
 
 ### White-Label & Reseller
+
 - ✅ Custom branding per reseller
 - ✅ Custom domains
 - ✅ Client billing automation
@@ -251,6 +298,7 @@ Full-featured mobile access:
 - ✅ Feature flag per client
 
 ### Enterprise
+
 - ✅ Multi-tenant data isolation
 - ✅ RBAC (role-based access control)
 - ✅ 2FA (TOTP)
@@ -261,24 +309,24 @@ Full-featured mobile access:
 
 ## 📊 16 Implementation Phases
 
-| Phase | Duration | Focus | Deliverables |
-|-------|----------|-------|--------------|
-| 1 | Week 1-2 | **Foundation** | Monorepo, Docker, Prisma schema, shared packages |
-| 2 | Week 2-3 | **Auth** | JWT, NextAuth, OAuth, 2FA, RBAC |
-| 3 | Week 3-5 | **SuperAdmin Portal** | Tenant mgmt, white-label, billing, platform health |
-| 4 | Week 5-7 | **White Label Admin** | Brand setup, client mgmt, reseller billing |
-| 5 | Week 7-10 | **Business Admin - Core** | Campaigns, contacts, leads, templates |
-| 6 | Week 10-13 | **Chatbot & Automation** | Flow builder, intent detection, webhooks |
-| 7 | Week 13-15 | **Analytics** | Campaign analytics, lead analytics, search |
-| 8 | Week 15-17 | **AI Creative Studio** | Copywriter, image gen, ad copy |
-| 9 | Week 17-19 | **Ads Integration** | Meta Ads, Google Ads, unified dashboard |
-| 10 | Week 19-21 | **Agent Portal** | Chat inbox, lead mgmt, mobile design |
-| 11 | Week 21-24 | **Android App** | React Native app, notifications, offline |
-| 12 | Week 22-24 | **Public API** | REST API, webhooks, SDKs |
-| 13 | Week 23-25 | **Billing & Payments** | Razorpay, Stripe, invoicing, dunning |
-| 14 | Week 25-28 | **DevOps & Security** | K8s, CI/CD, monitoring, backups |
-| 15 | Week 26-28 | **Testing & Onboarding** | E2E tests, partner setup |
-| 16 | Week 28-30 | **Launch & GTM** | Alpha pilots, public launch |
+| Phase | Duration   | Focus                     | Deliverables                                       |
+| ----- | ---------- | ------------------------- | -------------------------------------------------- |
+| 1     | Week 1-2   | **Foundation**            | Monorepo, Docker, Prisma schema, shared packages   |
+| 2     | Week 2-3   | **Auth**                  | JWT, NextAuth, OAuth, 2FA, RBAC                    |
+| 3     | Week 3-5   | **SuperAdmin Portal**     | Tenant mgmt, white-label, billing, platform health |
+| 4     | Week 5-7   | **White Label Admin**     | Brand setup, client mgmt, reseller billing         |
+| 5     | Week 7-10  | **Business Admin - Core** | Campaigns, contacts, leads, templates              |
+| 6     | Week 10-13 | **Chatbot & Automation**  | Flow builder, intent detection, webhooks           |
+| 7     | Week 13-15 | **Analytics**             | Campaign analytics, lead analytics, search         |
+| 8     | Week 15-17 | **AI Creative Studio**    | Copywriter, image gen, ad copy                     |
+| 9     | Week 17-19 | **Ads Integration**       | Meta Ads, Google Ads, unified dashboard            |
+| 10    | Week 19-21 | **Agent Portal**          | Chat inbox, lead mgmt, mobile design               |
+| 11    | Week 21-24 | **Android App**           | React Native app, notifications, offline           |
+| 12    | Week 22-24 | **Public API**            | REST API, webhooks, SDKs                           |
+| 13    | Week 23-25 | **Billing & Payments**    | Razorpay, Stripe, invoicing, dunning               |
+| 14    | Week 25-28 | **DevOps & Security**     | K8s, CI/CD, monitoring, backups                    |
+| 15    | Week 26-28 | **Testing & Onboarding**  | E2E tests, partner setup                           |
+| 16    | Week 28-30 | **Launch & GTM**          | Alpha pilots, public launch                        |
 
 ## 🔐 Security & Compliance
 
@@ -300,6 +348,7 @@ Full-featured mobile access:
 ## 🎓 First Pilot Client
 
 **Your own salon - Cutz & Bangs** (Kakrola Rd, Dwarka)
+
 - Appointment booking flow
 - WhatsApp reminders
 - Post-visit review requests

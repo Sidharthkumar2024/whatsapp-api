@@ -36,8 +36,15 @@ export function routeMatchScore(pathname: string, item: NavRoute): number {
 
   for (const route of routes) {
     if (pathname === route) {
-      score = Math.max(score, route.length + 1000);
-    } else if (!PREFIX_BLOCKLIST.has(route) && pathname.startsWith(`${route}/`)) {
+      // A page's canonical href beats another item's alias when both contain
+      // the exact pathname (for example Foundation `/whatsapp-settings`
+      // versus Integrations declaring it as an active child route).
+      const canonicalBonus = route === item.href ? 1 : 0;
+      score = Math.max(score, route.length + 1000 + canonicalBonus);
+    } else if (
+      !PREFIX_BLOCKLIST.has(route) &&
+      pathname.startsWith(`${route}/`)
+    ) {
       score = Math.max(score, route.length);
     }
   }

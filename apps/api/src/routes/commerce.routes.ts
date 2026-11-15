@@ -5,9 +5,11 @@
 
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { Permissions } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { extractRequestMeta, logAudit } from "../services/audit.service";
+import { listMetaPaymentConfigurations } from "../services/commercePaymentConfigurations.service";
 import {
   connectMetaCatalog,
   createCatalog,
@@ -20,17 +22,45 @@ import {
   syncCatalogProducts,
   updateProduct,
 } from "../services/commerce.service";
-import { fetchMetaCatalogProducts } from "../services/commerceCatalogMeta.service";
+import { fetchMetaCatalogProducts, getMetaCommercePreferences, updateMetaCommercePreferences } from "../services/commerceCatalogMeta.service";
 import {
   createOrder,
   deleteOrder,
   getOrder,
   listOrders,
   setOrderStatus,
+  notifyOrderStatus,
 } from "../services/order.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requirePermission(Permissions.COMMERCE_MANAGE));
+
+const commercePreferencesSchema = z.object({ catalogVisible: z.boolean(), cartEnabled: z.boolean() }).strict();
+
+router.get("/numbers/:id/payment-configurations", async (req: RequestWithAuth, res, next) => {
+  try {
+    if (req.customRole?.numberIds?.length && !req.customRole.numberIds.includes(req.params.id)) {
+      throw new ApiError(ErrorCodes.NOT_FOUND, 404, "WhatsApp number not found.");
+    }
+    const data = await listMetaPaymentConfigurations(req.tenantId!, req.params.id);
+    res.set("Cache-Control", "private, no-store").json({ success: true, data });
+  } catch (error) { next(error); }
+});
+
+router.get("/numbers/:id/preferences", async (req: RequestWithAuth, res, next) => {
+  try {
+    res.json({ success: true, data: await getMetaCommercePreferences(req.tenantId!, req.params.id) });
+  } catch (error) { next(error); }
+});
+
+router.patch("/numbers/:id/preferences", async (req: RequestWithAuth, res, next) => {
+  try {
+    const values = commercePreferencesSchema.parse(req.body);
+    const data = await updateMetaCommercePreferences(req.tenantId!, req.params.id, values);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "WhatsAppCommercePreferences", resourceId: req.params.id, newValues: data, ...extractRequestMeta(req) });
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+});
 
 const catalogSchema = z.object({ name: z.string().trim().min(1).max(120) });
 
@@ -162,7 +192,9 @@ const createOrderSchema = z.object({
   items: z.array(orderItemSchema).min(1).max(100),
 });
 const orderStatusSchema = z.object({
-  status: z.enum(["PLACED", "CONFIRMED", "PAID", "SHIPPED", "CANCELLED"]),
+  status: z.enum(["PLACED", "CONFIRMED", "PAID", "PACKED", "SHIPPED", "DELIVERED", "CANCELLED"]),
+  notifyCustomer: z.boolean().optional(),
+  message: z.string().trim().min(1).max(1000).optional(),
   paymentRef: z.string().trim().max(200).nullable().optional(),
 });
 
@@ -177,7 +209,17 @@ router.get("/orders", async (req: RequestWithAuth, res: Response, next: NextFunc
 router.post("/orders", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = createOrderSchema.parse(req.body);
-    res.status(201).json({ success: true, data: await createOrder(req.tenantId!, body) });
+    const order = await createOrder(req.tenantId!, body);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "CREATE",
+      resource: "Order",
+      resourceId: order.id,
+      newValues: { contactId: order.contactId, status: order.status, totalMinor: order.total, currency: order.currency },
+      ...extractRequestMeta(req),
+    });
+    res.status(201).json({ success: true, data: order });
   } catch (err) {
     next(err);
   }
@@ -194,10 +236,20 @@ router.get("/orders/:id", async (req: RequestWithAuth, res: Response, next: Next
 router.patch("/orders/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = orderStatusSchema.parse(req.body);
-    res.json({
-      success: true,
-      data: await setOrderStatus(req.tenantId!, req.params.id, body.status, body.paymentRef),
+    const order = await setOrderStatus(req.tenantId!, req.params.id, body.status, body.paymentRef);
+    const notification = body.notifyCustomer
+      ? await notifyOrderStatus({ tenantId: req.tenantId!, orderId: order.id, actorUserId: req.userId, message: body.message })
+      : undefined;
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "UPDATE",
+      resource: "Order",
+      resourceId: order.id,
+      newValues: { status: order.status, customerNotified: notification?.sent ?? false },
+      ...extractRequestMeta(req),
     });
+    res.json({ success: true, data: { ...order, notification } });
   } catch (err) {
     next(err);
   }

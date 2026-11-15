@@ -1,5 +1,6 @@
-import { prisma } from "@nexaflow/db";
+import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { updateFlowDirectly } from "./flow/flowVersions.service";
 import {
   buildKeywordBotNodes,
   normalizeKeywords,
@@ -92,9 +93,9 @@ export async function updateBot(
   tenantId: string,
   id: string,
   input: UpdateBotInput,
+  userId?: string,
 ): Promise<BotSummary> {
-  await findScoped(tenantId, id);
-  const data: Record<string, unknown> = {};
+  const data: Prisma.ChatbotFlowUpdateInput = {};
   if (input.name !== undefined) data.name = input.name.trim();
   if (input.keywords !== undefined) data.triggerKeywords = normalizeKeywords(input.keywords);
   if (input.isActive !== undefined) data.isActive = input.isActive;
@@ -108,8 +109,8 @@ export async function updateBot(
     data.nodes = JSON.stringify(graph.nodes);
     data.edges = JSON.stringify(graph.edges);
   }
-  const row = await prisma.chatbotFlow.update({ where: { id }, data, select: SELECT });
-  return summarizeBot(row as ChatbotFlowRow);
+  const { updated } = await updateFlowDirectly({ tenantId, flowId: id }, userId, () => data);
+  return summarizeBot(updated);
 }
 
 export async function deleteBot(tenantId: string, id: string): Promise<void> {

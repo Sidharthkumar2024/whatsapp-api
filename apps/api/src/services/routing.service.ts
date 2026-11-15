@@ -11,9 +11,11 @@ import { getEligibleRoutingCandidates } from "./agentWorkforce.service";
  */
 export async function pickNextAgent(
   tenantId: string,
-  options: { teamId?: string | null } = {},
+  options: { teamId?: string | null; inbox?: { numberId: string | null } } = {},
 ): Promise<string | null> {
-  const agents = await getEligibleRoutingCandidates(tenantId, options.teamId);
+  const agents = options.inbox
+    ? await getEligibleRoutingCandidates(tenantId, options.teamId, options.inbox)
+    : await getEligibleRoutingCandidates(tenantId, options.teamId);
 
   if (agents.length === 0) return null;
 
@@ -22,7 +24,8 @@ export async function pickNextAgent(
     const r = await getRedis();
     // Hash-tag the tenant id so future Redis Cluster keeps all routing
     // keys for one tenant on the same slot.
-    const poolKey = options.teamId ? `team:${options.teamId}` : "tenant";
+    const basePoolKey = options.teamId ? `team:${options.teamId}` : "tenant";
+    const poolKey = options.inbox ? `${basePoolKey}:inbox:${options.inbox.numberId ?? "primary"}` : basePoolKey;
     const raw = await r.incr(`routing:{${tenantId}}:${poolKey}:cursor`);
     cursor = (raw - 1) % agents.length;
     if (cursor < 0) cursor += agents.length;

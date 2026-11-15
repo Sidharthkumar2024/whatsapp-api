@@ -2,17 +2,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   appointmentFindUnique: vi.fn(),
+  appointmentFindMany: vi.fn(),
   appointmentUpdateMany: vi.fn(),
   appointmentUpdate: vi.fn(),
   campaignCreate: vi.fn(),
   transaction: vi.fn(),
   listTemplates: vi.fn(),
   enqueue: vi.fn(),
+  reminderRules: vi.fn(),
+  features: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
   prisma: {
-    appointment: { findUnique: mocks.appointmentFindUnique },
+    appointment: { findUnique: mocks.appointmentFindUnique, findMany: mocks.appointmentFindMany, updateMany: mocks.appointmentUpdateMany },
+    reminderRule: { findMany: mocks.reminderRules },
     $transaction: mocks.transaction,
   },
   CampaignStatus: { DRAFT: "DRAFT", SCHEDULED: "SCHEDULED" },
@@ -27,6 +31,7 @@ vi.mock("./whatsapp.service", () => ({ sendWhatsAppText: vi.fn() }));
 vi.mock("./sendThrottle.service", () => ({ canSendNow: vi.fn(), recordSend: vi.fn() }));
 vi.mock("./billing.service", () => ({ assertCanAffordMessage: vi.fn(), debitMessage: vi.fn() }));
 vi.mock("./campaign.service", () => ({ enqueueCampaign: mocks.enqueue }));
+vi.mock("./features.service", () => ({ getTenantFeatures: mocks.features }));
 vi.mock("./reviewRequest.service", () => ({
   REVIEW_REQUEST_DESCRIPTION_PREFIX: "[review-request]",
   buildReviewTemplateParams: (_count: number, name: string, url: string) => [name, url],
@@ -60,6 +65,47 @@ const dueAppointment = {
     },
   },
 };
+
+describe("dispatchReminders", () => {
+  const appointment = { id: "appt1", tenantId: "tenant1", scheduledAt: new Date("2026-11-13T06:00:00Z") };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.appointmentFindMany.mockResolvedValue([appointment]);
+    mocks.features.mockResolvedValue({ appointments: true, flows: true });
+    mocks.reminderRules.mockResolvedValue([]);
+    mocks.appointmentUpdateMany.mockResolvedValue({ count: 1 });
+    mocks.appointmentFindUnique.mockResolvedValue(null);
+  });
+
+  it("lets an enabled 24-hour template rule own the confirmed appointment", async () => {
+    mocks.reminderRules.mockResolvedValue([{ config: { offsetsMinutes: [-1440, -120], statuses: ["CONFIRMED"] } }]);
+    const { dispatchReminders } = await import("./appointment.service");
+    await dispatchReminders();
+    expect(mocks.reminderRules).toHaveBeenCalledWith({ where: { tenantId: "tenant1", kind: "appointment", enabled: true }, select: { config: true } });
+    expect(mocks.appointmentUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.appointmentFindUnique).not.toHaveBeenCalled();
+  });
+
+  it("leaves the shared claim alone when another worker got there first", async () => {
+    mocks.appointmentUpdateMany.mockResolvedValue({ count: 0 });
+    const { dispatchReminders } = await import("./appointment.service");
+    await dispatchReminders();
+    expect(mocks.appointmentUpdateMany).toHaveBeenCalledWith({ where: expect.objectContaining({
+      ...appointment, reminderSentAt: null, status: { in: ["CONFIRMED"] },
+    }), data: { reminderSentAt: expect.any(Date) } });
+    expect(mocks.appointmentFindUnique).not.toHaveBeenCalled();
+  });
+
+  it("releases the legacy claim when the send was skipped", async () => {
+    const { dispatchReminders } = await import("./appointment.service");
+    await dispatchReminders();
+    const claimedAt = mocks.appointmentUpdateMany.mock.calls[0][0].data.reminderSentAt;
+    expect(mocks.appointmentUpdateMany).toHaveBeenLastCalledWith({
+      where: { id: appointment.id, tenantId: appointment.tenantId, reminderSentAt: claimedAt }, data: { reminderSentAt: null },
+    });
+  });
+});
 
 describe("queueAppointmentReviewRequest", () => {
   beforeEach(() => {

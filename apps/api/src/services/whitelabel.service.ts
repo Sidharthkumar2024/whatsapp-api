@@ -1,5 +1,7 @@
-import { prisma } from "@nexaflow/db";
-import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { prisma, Prisma } from "@nexaflow/db";
+import { ApiError, DomainPortalType, DomainStatus, ErrorCodes, TenantType } from "@nexaflow/shared";
+import { buildDomainRecords, normalizeDomain } from "./domain.service";
+import { tierFeeStatus } from "./partnerProgram.service";
 
 /**
  * White-Label Service - Partner branding customization
@@ -23,6 +25,75 @@ export interface BrandingInput {
   customCss?: string;
 }
 
+const THEME_DEFAULTS = {
+  primaryColor: "#0066cc",
+  secondaryColor: "#f0f0f0",
+  accentColor: "#ff6600",
+  fontFamily: "Inter",
+};
+
+type SetupBranding = Pick<BrandingInput,
+  "logoUrl" | "logoSquareUrl" | "faviconUrl" |
+  "primaryColor" | "secondaryColor" | "accentColor" | "fontFamily"
+> & { brandName?: string };
+
+/** Save the brand and reserve its exact customer hostname together. */
+export async function prepareWhiteLabelSetup(
+  tenantId: string,
+  hostname: string,
+  branding: SetupBranding,
+  now = new Date(),
+) {
+  const domain = normalizeDomain(hostname);
+  const run = () => prisma.$transaction(async (tx) => {
+    const partner = await tx.tenant.findFirst({
+      where: { id: tenantId, type: TenantType.WHITE_LABEL },
+      select: {
+        status: true,
+        domainAsleepSince: true,
+        partnerTierSince: true,
+        partnerTierPaidUntil: true,
+        partnerTier: { select: { whiteLabel: true, isActive: true, feePaise: true, termMonths: true } },
+      },
+    });
+    if (!partner || partner.status !== "ACTIVE") {
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "An active partner workspace is required.");
+    }
+    if (partner.partnerTier && (!partner.partnerTier.whiteLabel || !partner.partnerTier.isActive)) {
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Your partner plan does not include white-label setup.");
+    }
+    const fee = tierFeeStatus(partner.partnerTier, partner.partnerTierPaidUntil, now, partner.partnerTierSince);
+    if (fee.overdue) {
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Pay the overdue fee from Partner plan to continue.");
+    }
+
+    const existing = await tx.domain.findUnique({ where: { domain } });
+    if (existing && (existing.tenantId !== tenantId || existing.portalType !== DomainPortalType.CUSTOMER)) {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "This hostname is already connected.");
+    }
+    if (existing?.status === DomainStatus.SUSPENDED) {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "Reactivate this hostname from Manage domains first.");
+    }
+
+    const savedDomain = existing ?? await tx.domain.create({
+      data: { tenantId, ...buildDomainRecords(domain, DomainPortalType.CUSTOMER) },
+    });
+    const savedBranding = await tx.branding.upsert({
+      where: { tenantId },
+      create: { tenantId, ...THEME_DEFAULTS, ...branding },
+      update: branding,
+    });
+    return { domain: savedDomain, branding: savedBranding, created: !existing, asleep: Boolean(partner.domainAsleepSince) };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
+  try {
+    return await run();
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || !["P2002", "P2034"].includes(error.code)) throw error;
+    return run();
+  }
+}
+
 /**
  * Get branding for a tenant
  * - Returns default branding if none exists
@@ -38,10 +109,7 @@ export async function getBranding(tenantId: string) {
     branding = await prisma.branding.create({
       data: {
         tenantId,
-        primaryColor: "#0066cc",
-        secondaryColor: "#f0f0f0",
-        accentColor: "#ff6600",
-        fontFamily: "Inter",
+        ...THEME_DEFAULTS,
       },
     });
   }
@@ -151,14 +219,11 @@ export async function resetBrandingField(
   // Ensure branding record exists
   await getBranding(tenantId);
 
-  const defaults: Record<keyof BrandingInput, any> = {
+  const defaults: Record<keyof BrandingInput, string | null> = {
     logoUrl: null,
     logoSquareUrl: null,
     faviconUrl: null,
-    primaryColor: "#0066cc",
-    secondaryColor: "#f0f0f0",
-    accentColor: "#ff6600",
-    fontFamily: "Inter",
+    ...THEME_DEFAULTS,
     fontUrl: null,
     customCss: null,
   };
@@ -171,6 +236,14 @@ export async function resetBrandingField(
   });
 
   return updated;
+}
+
+export function resetBrandingTheme(tenantId: string) {
+  return prisma.branding.upsert({
+    where: { tenantId },
+    create: { tenantId, ...THEME_DEFAULTS },
+    update: THEME_DEFAULTS,
+  });
 }
 
 /**

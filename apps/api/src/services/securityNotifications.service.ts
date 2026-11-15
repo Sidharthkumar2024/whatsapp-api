@@ -12,7 +12,9 @@ import { logger } from "../lib/logger";
 export type SecurityEvent =
   | "two_factor_enabled"
   | "two_factor_disabled"
-  | "recovery_codes_regenerated";
+  | "recovery_codes_regenerated"
+  | "passkey_added"
+  | "passkey_removed";
 
 const COPY: Record<SecurityEvent, { subject: string; body: string }> = {
   two_factor_enabled: {
@@ -22,6 +24,14 @@ const COPY: Record<SecurityEvent, { subject: string; body: string }> = {
   two_factor_disabled: {
     subject: "Two-factor authentication disabled",
     body: "Two-factor authentication was just disabled on your {{appName}} account. If this wasn't you, re-enable it and change your password immediately.",
+  },
+  passkey_added: {
+    subject: "A passkey was added to your account",
+    body: "A new passkey was just added to your {{appName}} account. It can be used to sign in without a password. If this wasn't you, remove it under Security and change your password immediately.",
+  },
+  passkey_removed: {
+    subject: "A passkey was removed from your account",
+    body: "A passkey was just removed from your {{appName}} account. If this wasn't you, secure your account immediately.",
   },
   recovery_codes_regenerated: {
     subject: "Your recovery codes were regenerated",

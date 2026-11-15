@@ -36,4 +36,12 @@ describe("computeReversalAmount", () => {
   it("truncates a fractional order cap too", () => {
     expect(computeReversalAmount(9_999.9, 10_000)).toBe(9_999);
   });
+
+  it("reverses the full credited wallet value after a full discounted refund", () => {
+    expect(computeReversalAmount(8_000, 8_000, 10_000)).toBe(10_000);
+  });
+
+  it("reverses discounted wallet credit proportionally for a partial refund", () => {
+    expect(computeReversalAmount(8_000, 2_000, 10_000)).toBe(2_500);
+  });
 });

@@ -1,4 +1,6 @@
+import { clearTrustedDevices } from "../services/signInSecurity.service";
 import { Router, Response, NextFunction } from "express";
+import QRCode from "qrcode";
 import { z } from "zod";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
@@ -42,7 +44,9 @@ router.get("/status", async (req: RequestWithAuth, res: Response, next: NextFunc
 router.post("/enroll", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const data = await beginEnrollment(req.userId!);
-    res.json({ success: true, data });
+    const qrCodeDataUrl = await QRCode.toDataURL(data.otpauthUrl, { margin: 4, scale: 5 })
+      .catch(() => null);
+    res.set("Cache-Control", "no-store").json({ success: true, data: { ...data, qrCodeDataUrl } });
   } catch (err) {
     next(err);
   }
@@ -112,6 +116,8 @@ router.post("/disable", async (req: RequestWithAuth, res: Response, next: NextFu
   try {
     const { token } = codeOrRecoverySchema.parse(req.body);
     const data = await disable(req.userId!, token);
+    // Trusted devices only skip two-step; with it off they must go (ADR-079).
+    await clearTrustedDevices(req.userId!);
     await logAudit({
       tenantId: req.tenantId!,
       userId: req.userId!,

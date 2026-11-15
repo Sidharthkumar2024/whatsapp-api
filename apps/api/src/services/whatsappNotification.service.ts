@@ -16,14 +16,74 @@ import {
 import { getPlatformWhatsAppNotificationConfig, getWebUrl } from "./platformSettings.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { sendWhatsAppTemplate } from "./whatsapp.service";
+import { bodyOnlyTemplateHeaderError } from "./whatsappTemplate.service";
+import { conversationViewers } from "./conversationAccess";
+import { maskPhoneLabel } from "../middleware/privacy";
 
 type EventKey = keyof Awaited<ReturnType<typeof getPlatformWhatsAppNotificationConfig>>["templateIds"];
 
-const PREFERENCE_FIELD: Record<EventKey, "loginAlerts" | "inboundReplies" | "reportReady"> = {
+const BUSINESS_PREFERENCE_FIELD = {
+  NEW_CUSTOMER: "newCustomer",
+  APPOINTMENT_BOOKED: "appointmentBooked",
+  APPOINTMENT_REMINDER: "appointmentReminder",
+  SHOPIFY_ORDER: "shopifyOrder",
+  WOOCOMMERCE_ORDER: "wooCommerceOrder",
+  SHIPROCKET_SHIPMENT: "shiprocketShipment",
+} as const;
+
+export type BusinessNotificationEvent = keyof typeof BUSINESS_PREFERENCE_FIELD;
+
+export function isBusinessWhatsAppAlertTemplate(template: {
+  category: string;
+  templateType: string | null;
+  headerType: string | null;
+  buttons: Prisma.JsonValue | null;
+  offer: Prisma.JsonValue | null;
+  bodyText: string;
+}): boolean {
+  if (template.category !== "UTILITY" || (template.templateType && template.templateType !== "CUSTOM")) return false;
+  if (template.headerType && template.headerType !== "NONE") return false;
+  if (template.buttons && (!Array.isArray(template.buttons) || template.buttons.length > 0)) return false;
+  if (template.offer) return false;
+  const positions = new Set(Array.from(template.bodyText.matchAll(/\{\{([^{}]+)\}\}/g), (match) => match[1]));
+  return positions.size === 3 && ["1", "2", "3"].every((position) => positions.has(position));
+}
+
+const PREFERENCE_FIELD = {
   LOGIN_ALERT: "loginAlerts",
   INBOUND_REPLY: "inboundReplies",
   REPORT_READY: "reportReady",
+  ...BUSINESS_PREFERENCE_FIELD,
+} as const satisfies Record<EventKey, keyof Prisma.WhatsAppNotificationPreferenceWhereInput>;
+
+const BUSINESS_NOTIFICATION_PATH: Record<BusinessNotificationEvent, string> = {
+  NEW_CUSTOMER: "/contacts",
+  APPOINTMENT_BOOKED: "/appointments",
+  APPOINTMENT_REMINDER: "/appointments",
+  SHOPIFY_ORDER: "/integrations",
+  WOOCOMMERCE_ORDER: "/integrations",
+  SHIPROCKET_SHIPMENT: "/integrations",
 };
+
+function activeBusinessRecipient(tenantId: string): Prisma.WhatsAppNotificationPreferenceWhereInput {
+  return {
+    tenantId,
+    user: { tenantId, role: "BUSINESS_ADMIN", status: "ACTIVE" },
+    tenant: { status: "ACTIVE", OR: [{ parentTenantId: null }, { parentTenant: { status: "ACTIVE" } }] },
+  };
+}
+
+export async function businessNotificationRecipientIds(tenantId: string, eventType: BusinessNotificationEvent) {
+  const rows = await prisma.whatsAppNotificationPreference.findMany({
+    where: {
+      ...activeBusinessRecipient(tenantId),
+      [BUSINESS_PREFERENCE_FIELD[eventType]]: true,
+      phoneNumber: { not: "" },
+    },
+    select: { userId: true },
+  });
+  return rows.map(({ userId }) => userId);
+}
 
 export function normalizeNotificationPhone(value: string): string {
   const numbers = normalizeRecipientNumbers([value]);
@@ -34,7 +94,7 @@ export function normalizeNotificationPhone(value: string): string {
       "Enter one valid WhatsApp number with country code.",
     );
   }
-  return `+${numbers[0]}`;
+  return `+${numbers[0].replace(/^\+/, "")}`;
 }
 
 function variableCount(bodyText: string): number {
@@ -57,15 +117,21 @@ export async function getWhatsAppNotificationSettings(userId: string, tenantId: 
     getPlatformWhatsAppNotificationConfig(),
   ]);
   return {
-    preference: preference ?? {
+    preference: preference ? { ...preference, phoneNumber: preference.phoneNumber.replace(/^\++/, "+") } : {
       phoneNumber: "",
       loginAlerts: false,
       inboundReplies: false,
       reportReady: false,
+      newCustomer: false,
+      appointmentBooked: false,
+      appointmentReminder: false,
+      shopifyOrder: false,
+      wooCommerceOrder: false,
+      shiprocketShipment: false,
     },
     costCredits,
     platformAvailable: Boolean(
-      platform.enabled && platform.phoneNumberId && platform.accessToken,
+      isWalletBillingEnabled() && platform.enabled && platform.phoneNumberId && platform.accessToken,
     ),
     templateAvailability: Object.fromEntries(
       Object.entries(platform.templateIds).map(([key, value]) => [key, Boolean(value)]),
@@ -73,30 +139,24 @@ export async function getWhatsAppNotificationSettings(userId: string, tenantId: 
   };
 }
 
-export async function saveWhatsAppNotificationSettings(input: {
+export async function saveWhatsAppNotificationSettings({ userId, tenantId, phoneNumber: rawPhoneNumber, ...preferences }: {
   userId: string;
   tenantId: string;
   phoneNumber: string;
   loginAlerts: boolean;
   inboundReplies: boolean;
   reportReady: boolean;
-}) {
-  const enabled = input.loginAlerts || input.inboundReplies || input.reportReady;
-  const phoneNumber = enabled
-    ? normalizeNotificationPhone(input.phoneNumber)
-    : input.phoneNumber.trim()
-      ? normalizeNotificationPhone(input.phoneNumber)
-      : "";
+} & Partial<Record<(typeof BUSINESS_PREFERENCE_FIELD)[BusinessNotificationEvent], boolean>>) {
+  const phoneNumber = rawPhoneNumber.trim() || Object.values(preferences).some(Boolean)
+    ? normalizeNotificationPhone(rawPhoneNumber)
+    : "";
+  if (!phoneNumber) {
+    for (const field of Object.values(BUSINESS_PREFERENCE_FIELD)) preferences[field] = false;
+  }
   return prisma.whatsAppNotificationPreference.upsert({
-    where: { userId: input.userId },
-    create: { ...input, phoneNumber },
-    update: {
-      tenantId: input.tenantId,
-      phoneNumber,
-      loginAlerts: input.loginAlerts,
-      inboundReplies: input.inboundReplies,
-      reportReady: input.reportReady,
-    },
+    where: { userId, tenantId },
+    create: { userId, tenantId, phoneNumber, ...preferences },
+    update: { phoneNumber, ...preferences },
   });
 }
 
@@ -107,9 +167,14 @@ async function dispatch(input: {
   referenceId: string;
   params: string[];
 }) {
+  const businessEvent = input.eventType in BUSINESS_PREFERENCE_FIELD;
   const [preference, platform] = await Promise.all([
     prisma.whatsAppNotificationPreference.findFirst({
-      where: { userId: input.userId, tenantId: input.tenantId },
+      where: {
+        userId: input.userId,
+        tenantId: input.tenantId,
+        ...(businessEvent ? activeBusinessRecipient(input.tenantId) : {}),
+      },
     }),
     getPlatformWhatsAppNotificationConfig(),
   ]);
@@ -143,12 +208,22 @@ async function dispatch(input: {
 
   const template = await prisma.whatsAppTemplate.findFirst({
     where: { id: templateId, status: TemplateStatus.APPROVED },
-    select: { name: true, language: true, bodyText: true },
+    select: {
+      name: true, language: true, bodyText: true, headerType: true,
+      category: true, templateType: true, buttons: true, offer: true,
+    },
   });
-  if (!template) {
+  const unsupportedHeader = bodyOnlyTemplateHeaderError(template?.headerType);
+  const unsupportedBusinessTemplate = businessEvent && template && !isBusinessWhatsAppAlertTemplate(template);
+  if (!template || unsupportedHeader || unsupportedBusinessTemplate) {
     await prisma.whatsAppNotificationDelivery.update({
       where: { id: delivery.id },
-      data: { status: WhatsAppNotificationDeliveryStatus.FAILED, failureReason: "Configured template is not approved." },
+      data: {
+        status: WhatsAppNotificationDeliveryStatus.FAILED,
+        failureReason: unsupportedHeader ?? (unsupportedBusinessTemplate
+          ? "The configured alert template must use three numbered body variables with no header, buttons or offer."
+          : "Configured template is not approved."),
+      },
     });
     return { outcome: "template_unavailable" as const };
   }
@@ -179,7 +254,7 @@ async function dispatch(input: {
     metaMessageId = await sendWhatsAppTemplate({
       phoneNumberId: platform.phoneNumberId,
       accessToken: platform.accessToken,
-      to: preference.phoneNumber.replace(/^\+/, ""),
+      to: preference.phoneNumber.replace(/^\++/, ""),
       templateName: template.name,
       languageCode: template.language || "en_US",
       bodyParams: input.params,
@@ -219,6 +294,36 @@ async function dispatch(input: {
   }
 }
 
+export async function notifyTenantBusinessEvent(input: {
+  tenantId: string;
+  eventType: BusinessNotificationEvent;
+  referenceId: string;
+  details: string;
+  recipientIds: string[];
+}) {
+  const preferences = await prisma.whatsAppNotificationPreference.findMany({
+    where: {
+      ...activeBusinessRecipient(input.tenantId),
+      [BUSINESS_PREFERENCE_FIELD[input.eventType]]: true,
+      phoneNumber: { not: "" },
+      userId: { in: input.recipientIds },
+    },
+    select: { user: { select: { id: true, name: true } } },
+  });
+  if (preferences.length === 0) return;
+  const link = `${await getWebUrl()}${BUSINESS_NOTIFICATION_PATH[input.eventType]}`;
+  const results = await Promise.allSettled(preferences.map(({ user }) => dispatch({
+    userId: user.id,
+    tenantId: input.tenantId,
+    eventType: input.eventType,
+    referenceId: input.referenceId,
+    params: [truncate(user.name, 120) || "Team", truncate(input.details, 200), link],
+  })));
+  if (results.some((result) => result.status === "rejected")) {
+    throw new Error("One or more business WhatsApp notifications could not be processed.");
+  }
+}
+
 export async function notifyLogin(input: {
   userId: string;
   tenantId: string;
@@ -238,12 +343,16 @@ export async function notifyLogin(input: {
 
 export async function notifyTenantInboundReply(input: {
   tenantId: string;
+  conversationId: string;
   messageId: string;
   contactName: string;
   content: string;
 }) {
+  const viewers = await conversationViewers(input.tenantId, input.conversationId);
+  if (viewers.length === 0) return;
+  const maskedUserIds = new Set(viewers.filter((viewer) => viewer.maskPhone).map(({ id }) => id));
   const preferences = await prisma.whatsAppNotificationPreference.findMany({
-    where: { tenantId: input.tenantId, inboundReplies: true },
+    where: { tenantId: input.tenantId, userId: { in: viewers.map(({ id }) => id) }, inboundReplies: true },
     include: { user: { select: { id: true, name: true, status: true } } },
   });
   const webUrl = await getWebUrl();
@@ -255,7 +364,7 @@ export async function notifyTenantInboundReply(input: {
         tenantId: input.tenantId,
         eventType: "INBOUND_REPLY",
         referenceId: input.messageId,
-        params: [row.user.name, input.contactName, truncate(input.content, 240), `${webUrl}/inbox`],
+        params: [row.user.name, maskedUserIds.has(row.user.id) ? maskPhoneLabel(input.contactName) : input.contactName, truncate(input.content, 240), `${webUrl}/inbox`],
       })),
   );
 }

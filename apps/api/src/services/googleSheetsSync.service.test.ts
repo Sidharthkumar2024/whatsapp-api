@@ -1,7 +1,9 @@
 // Phase 3: Google Sheets CSV import — parser correctness and the
 // header-mapped contact upsert flow.
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createServer, type IncomingMessage, type RequestOptions, type Server } from "node:http";
+import { gzipSync } from "node:zlib";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   integrationFindFirst: vi.fn(),
@@ -9,8 +11,8 @@ const mocks = vi.hoisted(() => ({
   contactFindUnique: vi.fn(),
   contactCreate: vi.fn(),
   contactUpdate: vi.fn(),
-  fetch: vi.fn(),
-  assertSafeOutboundUrl: vi.fn(),
+  lookup: vi.fn(),
+  https: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
@@ -26,9 +28,8 @@ vi.mock("@nexaflow/db", () => ({
     },
   },
 }));
-vi.mock("../lib/ssrfGuard", () => ({
-  assertSafeOutboundUrl: mocks.assertSafeOutboundUrl,
-}));
+vi.mock("node:dns/promises", () => ({ lookup: mocks.lookup }));
+vi.mock("node:https", () => ({ request: mocks.https }));
 
 import { parseCsv, syncGoogleSheetContacts } from "./googleSheetsSync.service";
 
@@ -56,31 +57,79 @@ describe("parseCsv", () => {
 });
 
 describe("syncGoogleSheetContacts", () => {
+  let server: Server;
+  let origin: string;
+  let body: string | Buffer;
+  let status: number;
+  let encoding: string | undefined;
+  const paths: string[] = [];
+  const address = { address: "93.184.216.34", family: 4 };
+
+  beforeAll(async () => {
+    server = createServer((request, response) => {
+      paths.push(request.url!);
+      switch (request.url) {
+        case "/redirect-private":
+          response.writeHead(302, { Location: `${origin}/private` }).end();
+          return;
+        case "/redirect-relative":
+          response.writeHead(302, { Location: "/redirect-absolute" }).end();
+          return;
+        case "/redirect-absolute":
+          response.writeHead(303, { Location: "https://export.example.test/data" }).end();
+          return;
+        case "/redirect-loop":
+          response.writeHead(307, { Location: "/redirect-loop" }).end();
+          return;
+        case "/slow":
+          response.write("name,phone\n");
+          return;
+        default:
+          if (encoding) response.setHeader("Content-Encoding", encoding);
+          response.writeHead(status).end(body);
+      }
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const listener = server.address();
+    if (!listener || typeof listener === "string") throw new Error("Loopback CSV fixture failed to start.");
+    origin = `http://127.0.0.1:${listener.port}`;
+
+    const { request } = await vi.importActual<typeof import("node:http")>("node:http");
+    mocks.https.mockImplementation((url: URL, options: RequestOptions, callback: (response: IncomingMessage) => void) => {
+      const connectedAddress = vi.fn();
+      options.lookup!(url.hostname, { all: true }, connectedAddress);
+      expect(connectedAddress).toHaveBeenCalledWith(null, [address]);
+      // Keep the fixture local while verifying the actual socket lookup is pinned.
+      return request(`${origin}${url.pathname}${url.search}`, { ...options, lookup: undefined }, callback);
+    });
+  });
+
+  afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal("fetch", mocks.fetch);
-    mocks.assertSafeOutboundUrl.mockResolvedValue(undefined);
-    mocks.integrationFindFirst.mockResolvedValue({
-      id: "int-1",
-      provider: "GOOGLE_SHEETS",
-      config: { csvUrl: "https://docs.google.com/pub?output=csv" },
-    });
+    paths.length = 0;
+    body = "name,phone\nAsha,+919999988888\n";
+    status = 200;
+    encoding = undefined;
+    mocks.lookup.mockResolvedValue([address]);
+    setCsvPath("/pub?output=csv");
     mocks.integrationUpdate.mockResolvedValue({});
     mocks.contactFindUnique.mockResolvedValue(null);
     mocks.contactCreate.mockResolvedValue({});
     mocks.contactUpdate.mockResolvedValue({});
   });
 
-  function csvResponse(body: string) {
-    return { ok: true, status: 200, text: () => Promise.resolve(body) };
+  function setCsvPath(path: string) {
+    mocks.integrationFindFirst.mockResolvedValue({
+      id: "int-1",
+      provider: "GOOGLE_SHEETS",
+      config: { csvUrl: `https://docs.google.com${path}` },
+    });
   }
 
   it("creates contacts from mapped columns", async () => {
-    mocks.fetch.mockResolvedValue(
-      csvResponse(
-        "Name,Phone,Email,Tags\nAsha,+91 99999 88888,asha@x.com,vip;lead\n,badphone,,\n",
-      ),
-    );
+    body = "Name,Phone,Email,Tags\nAsha,+91 99999 88888,asha@x.com,vip;lead\n,badphone,,\n";
 
     const result = await syncGoogleSheetContacts("t1", "int-1");
 
@@ -104,9 +153,7 @@ describe("syncGoogleSheetContacts", () => {
   });
 
   it("merges tags into existing contacts", async () => {
-    mocks.fetch.mockResolvedValue(
-      csvResponse("phone,tags\n+919999988888,newsletter\n"),
-    );
+    body = "phone,tags\n+919999988888,newsletter\n";
     mocks.contactFindUnique.mockResolvedValue({ id: "c-1", tags: ["vip"] });
 
     const result = await syncGoogleSheetContacts("t1", "int-1");
@@ -120,14 +167,14 @@ describe("syncGoogleSheetContacts", () => {
   });
 
   it("400s when the sheet has no phone column", async () => {
-    mocks.fetch.mockResolvedValue(csvResponse("name,email\nAsha,a@x.com\n"));
+    body = "name,email\nAsha,a@x.com\n";
     await expect(syncGoogleSheetContacts("t1", "int-1")).rejects.toMatchObject({
       statusCode: 400,
     });
   });
 
   it("marks the integration ERROR when the fetch fails", async () => {
-    mocks.fetch.mockResolvedValue({ ok: false, status: 404, text: () => Promise.resolve("") });
+    status = 404;
     await expect(syncGoogleSheetContacts("t1", "int-1")).rejects.toMatchObject({
       statusCode: 400,
     });
@@ -136,6 +183,63 @@ describe("syncGoogleSheetContacts", () => {
         data: expect.objectContaining({ status: "ERROR" }),
       }),
     );
+  });
+
+  it("rejects a redirect to a private address before requesting the target", async () => {
+    setCsvPath("/redirect-private");
+    await expect(syncGoogleSheetContacts("t1", "int-1")).rejects.toThrow(/only to public IP/i);
+    expect(paths).toEqual(["/redirect-private"]);
+    expect(mocks.contactCreate).not.toHaveBeenCalled();
+  });
+
+  it("follows public relative and cross-host redirects with a fresh pinned lookup", async () => {
+    setCsvPath("/redirect-relative");
+    body = gzipSync(body);
+    encoding = "gzip";
+    await expect(syncGoogleSheetContacts("t1", "int-1")).resolves.toMatchObject({ created: 1 });
+    expect(paths).toEqual(["/redirect-relative", "/redirect-absolute", "/data"]);
+    expect(mocks.lookup.mock.calls.map(([hostname]) => hostname)).toEqual([
+      "docs.google.com", "docs.google.com", "export.example.test",
+    ]);
+  });
+
+  it("rechecks DNS before following a redirect to the same hostname", async () => {
+    setCsvPath("/redirect-relative");
+    mocks.lookup.mockResolvedValueOnce([address]).mockResolvedValueOnce([{ address: "127.0.0.1", family: 4 }]);
+    await expect(syncGoogleSheetContacts("t1", "int-1")).rejects.toThrow(/only to public IP/i);
+    expect(paths).toEqual(["/redirect-relative"]);
+    expect(mocks.contactCreate).not.toHaveBeenCalled();
+  });
+
+  it("stops following a redirect loop", async () => {
+    setCsvPath("/redirect-loop");
+    await expect(syncGoogleSheetContacts("t1", "int-1")).rejects.toThrow(/redirected too many times/i);
+    expect(paths).toHaveLength(6);
+    expect(mocks.contactCreate).not.toHaveBeenCalled();
+  });
+
+  it.each(["plain", "gzip"])("rejects a %s UTF-8 body that expands beyond 5 MiB", async (format) => {
+    body = `name,phone,note\nAsha,+919999988888,${"é".repeat(3 * 1024 * 1024)}`;
+    if (format === "gzip") {
+      body = gzipSync(body);
+      encoding = "gzip";
+    }
+    await expect(syncGoogleSheetContacts("t1", "int-1")).rejects.toThrow(/5 MB import limit/i);
+    expect(mocks.contactCreate).not.toHaveBeenCalled();
+  });
+
+  it.each(["dns", "body"])("stops waiting for the %s when the download deadline expires", async (stage) => {
+    if (stage === "dns") mocks.lookup.mockImplementationOnce(() => new Promise(() => {}));
+    else setCsvPath("/slow");
+    const realTimeout = AbortSignal.timeout;
+    const shortenTimeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(250));
+    try {
+      await expect(syncGoogleSheetContacts("t1", "int-1")).rejects.toThrow(/timed out/i);
+      expect(paths).toEqual(stage === "dns" ? [] : ["/slow"]);
+      expect(mocks.contactCreate).not.toHaveBeenCalled();
+    } finally {
+      shortenTimeout.mockRestore();
+    }
   });
 
   it("400s when csvUrl is not configured", async () => {

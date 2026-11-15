@@ -10,6 +10,7 @@ export interface PlanCatalogRecord {
   agentLimit: number;
   aiCreditsPerMonth: number;
   campaignLimit: number;
+  connectedNumberLimit?: number | null;
   chatbotEnabled: boolean;
   adsIntegrationEnabled: boolean;
   creativeStudioEnabled: boolean;
@@ -21,92 +22,86 @@ export interface PublicPlan extends PlanCatalogRecord {
   features: string[];
 }
 
+// Existing accounts may still have the original built-in copy stored on their plans.
+// Match those exact descriptions so custom catalog text remains editable.
+const legacyPlanDescriptions: Partial<Record<string, string>> = {
+  STARTER: "Start with a free workspace for your contacts and team inbox. No card is required at signup.",
+  GROWTH: "Run WhatsApp conversations, customer follow-ups, and scheduled broadcasts from a shared team workspace.",
+  PRO: "Organize WhatsApp conversations, campaigns, and workflows for your team in one workspace.",
+  CUSTOM: "Discuss workspace capacity, onboarding, and white-label options for your business or agency.",
+};
+
 export function defaultPlanDescription(name: string): string {
   switch (name) {
     case "STARTER":
-      return "Free forever workspace for testing NexaFlow with basic CRM, inbox, landing page, and trial AI credits.";
+      return "Start with a free account for your contacts and team inbox. No card is required at signup.";
+    case "SOLO":
+      return "Run campaigns, chatbots, and API integrations on one WhatsApp number.";
     case "GROWTH":
-      return "Basic launch plan for small businesses starting WhatsApp CRM, campaigns, opt-in management, and simple AI content.";
+      return "Run WhatsApp conversations, customer follow-ups, and scheduled broadcasts from one account.";
     case "PRO":
-      return "Standard growth plan for teams that need advanced CRM, scheduling, chatbot flows, integrations, and more AI usage.";
+      return "Organize your team's WhatsApp conversations, campaigns, and workflows in one place.";
     case "ENTERPRISE":
-      return "Premium automation plan with AI agents, ads assistants, developer connectors, priority support, and higher limits.";
+      return "Managed support for campaign planning, templates, broadcasts, content, and reporting.";
     case "CUSTOM":
-      return "Enterprise and large partner plan with custom users, WhatsApp numbers, rates, onboarding, SLA, and white-label options.";
+      return "Discuss account capacity, onboarding, and white-label options for your business or agency.";
     default:
       return "Managed from the SuperAdmin plan catalog.";
   }
 }
 
 export function planFeatures(plan: PlanCatalogRecord): string[] {
+  const capacity = plan.connectedNumberLimit == null ? [] : [
+    `${plan.connectedNumberLimit.toLocaleString("en-IN")} connected WhatsApp ${plan.connectedNumberLimit === 1 ? "number" : "numbers"}`,
+  ];
+  const limits = [
+    ...capacity,
+    plan.agentLimit > 0
+      ? `${plan.agentLimit.toLocaleString("en-IN")} agent ${plan.agentLimit === 1 ? "seat" : "seats"}`
+      : "No configured agent seat limit",
+    plan.contactLimit > 0
+      ? `${plan.contactLimit.toLocaleString("en-IN")} ${plan.contactLimit === 1 ? "contact" : "contacts"}`
+      : "No configured contact limit",
+  ];
+  const apiFeatures = plan.apiAccessEnabled ? ["Scoped API keys and webhook tools"] : [];
   switch (plan.name) {
     case "STARTER":
       return [
-        `${plan.agentLimit.toLocaleString("en-IN")} user`,
-        `${plan.contactLimit.toLocaleString("en-IN")} contacts`,
-        "Pay-as-you-go WhatsApp usage via wallet",
-        "Basic CRM and shared inbox",
-        "1 landing page on a NexaFlow subdomain",
-        "Basic chatbot template and campaign tool",
-        "Limited AI trial credits",
-        "NexaFlow branding",
+        "Guided onboarding checklist",
+        "WhatsApp shared inbox",
+        ...limits,
+        "No payment card required at signup",
+        "Nexa Flow branding",
       ];
+    case "SOLO":
     case "GROWTH":
-      return [
-        `${plan.agentLimit.toLocaleString("en-IN")} users`,
-        "1 WhatsApp number",
-        `${plan.contactLimit.toLocaleString("en-IN")} contacts`,
-        "CRM pipeline, inbox, campaigns, templates",
-        "Opt-in management and basic analytics",
-        "3 landing pages and 1 AI single-page website",
-        "Basic chatbot builder",
-        "25 AI replies, 10 captions, 5 images / month",
-        "Customer self-recharge wallet",
-      ];
     case "PRO":
       return [
-        `${plan.agentLimit.toLocaleString("en-IN")} users`,
-        "2 WhatsApp numbers",
-        `${plan.contactLimit.toLocaleString("en-IN")} contacts`,
-        "Advanced CRM and team assignment inbox",
-        "Campaign scheduling and template manager",
-        "No-code chatbot builder and basic workflows",
-        "10 landing pages with custom domain",
-        "200 AI replies, 30 content generations, 20 images / month",
-        "Shopify/WooCommerce basic and Google Sheets integration",
+        ...limits,
+        "WhatsApp shared team inbox",
+        "Conversation assignment and CRM",
+        "WhatsApp templates and scheduled broadcasts",
+        ...(plan.chatbotEnabled ? ["Visual workflow builder and automations"] : []),
+        ...apiFeatures,
       ];
     case "ENTERPRISE":
       return [
-        `${plan.agentLimit.toLocaleString("en-IN")} users`,
-        "5 WhatsApp numbers",
-        `${plan.contactLimit.toLocaleString("en-IN")} contacts`,
-        "Advanced CRM, inbox, chatbot, workflow, and landing builders",
-        "25 landing pages with custom domain",
-        "AI agents and AI website edit option",
-        "1,000 AI replies, 100 content generations, 50 images / month",
-        "AI review replies, Meta Ads and Google Ads assistants",
-        "API/webhook connector, Developer Hub basic, and priority support",
+        "Campaign planning and broadcast support",
+        "Meta template operations",
+        "Content and reporting support",
+        ...capacity,
       ];
     case "CUSTOM":
       return [
-        "Large or custom user limits",
-        "Multiple WhatsApp numbers and custom provider rates",
-        "Partner/customer credit line options",
-        "Advanced AI automation and custom workflows",
-        "Full API access and white-label options",
-        "Custom domains, SMTP/email sender, and security controls",
-        "Onboarding, SLA, and optional dedicated account manager",
+        "Discuss custom agent and number capacity",
+        ...capacity,
+        "White-label portal and branding options",
+        "Custom domain and email sender options",
+        "Onboarding and operating requirements by agreement",
+        ...apiFeatures,
       ];
     default:
-      return [
-        "Pay-as-you-go WhatsApp usage via wallet",
-        `${plan.contactLimit.toLocaleString("en-IN")} contacts`,
-        `${plan.agentLimit.toLocaleString("en-IN")} team ${
-          plan.agentLimit === 1 ? "seat" : "seats"
-        }`,
-        `${plan.campaignLimit.toLocaleString("en-IN")} campaigns / month`,
-        `${plan.aiCreditsPerMonth.toLocaleString("en-IN")} AI credits / month`,
-      ];
+      return limits;
   }
 }
 
@@ -116,7 +111,9 @@ export function publicPlan(plan: PlanCatalogRecord | null): PublicPlan | null {
     id: plan.id,
     name: plan.name,
     displayName: plan.displayName,
-    description: plan.description ?? defaultPlanDescription(plan.name),
+    description: plan.description === null || plan.description === legacyPlanDescriptions[plan.name]
+      ? defaultPlanDescription(plan.name)
+      : plan.description,
     priceInPaisa: plan.priceInPaisa,
     billingCycle: plan.billingCycle,
     messageQuota: plan.messageQuota,
@@ -124,6 +121,7 @@ export function publicPlan(plan: PlanCatalogRecord | null): PublicPlan | null {
     agentLimit: plan.agentLimit,
     aiCreditsPerMonth: plan.aiCreditsPerMonth,
     campaignLimit: plan.campaignLimit,
+    connectedNumberLimit: plan.connectedNumberLimit ?? null,
     chatbotEnabled: plan.chatbotEnabled,
     adsIntegrationEnabled: plan.adsIntegrationEnabled,
     creativeStudioEnabled: plan.creativeStudioEnabled,

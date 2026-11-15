@@ -68,16 +68,20 @@ export default function ThemeBuilderPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<"mockup" | "portal">("mockup");
 
+  function applyBranding(data: Branding) {
+    setBranding(data);
+    setDraft({
+      primaryColor: data.primaryColor,
+      secondaryColor: data.secondaryColor,
+      accentColor: data.accentColor,
+      fontFamily: data.fontFamily,
+    });
+  }
+
   async function refresh() {
     try {
       const data = await api.get<Branding>("/api/v1/partner/whitelabel");
-      setBranding(data);
-      setDraft({
-        primaryColor: data.primaryColor,
-        secondaryColor: data.secondaryColor,
-        accentColor: data.accentColor,
-        fontFamily: data.fontFamily,
-      });
+      applyBranding(data);
     } catch (e) {
       setErr(
         e instanceof ApiClientError
@@ -139,22 +143,11 @@ export default function ThemeBuilderPage() {
     setErr(null);
     setNotice(null);
     try {
-      const result = await api.post<{ branding?: Branding }>(
+      const updated = await api.post<Branding>(
         "/api/v1/partner/whitelabel/reset",
-        {},
+        { scope: "theme" },
       );
-      if (result.branding) {
-        setBranding(result.branding);
-        setDraft({
-          primaryColor: result.branding.primaryColor,
-          secondaryColor: result.branding.secondaryColor,
-          accentColor: result.branding.accentColor,
-          fontFamily: result.branding.fontFamily,
-        });
-      } else {
-        // Endpoint shape may vary; refetch to be safe.
-        await refresh();
-      }
+      applyBranding(updated);
       setNotice("Reset to defaults.");
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Reset failed.");

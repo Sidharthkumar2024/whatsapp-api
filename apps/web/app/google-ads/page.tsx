@@ -20,6 +20,8 @@ interface Connection {
   timeZoneName: string | null;
   lastSyncedAt: string | null;
   lastSyncError: string | null;
+  authMethod?: "MANUAL" | "OAUTH";
+  lastAuthenticatedAt?: string | null;
 }
 
 interface CampaignRow {
@@ -103,6 +105,7 @@ export default function GoogleAdsPage() {
   const [loginCustomerId, setLoginCustomerId] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
+  const [oauthReady, setOauthReady] = useState<boolean | null>(null);
 
   async function loadConnection() {
     setConnBusy(true);
@@ -145,7 +148,19 @@ export default function GoogleAdsPage() {
   }
 
   useEffect(() => {
-    if (user) void loadConnection();
+    if (user) {
+      void loadConnection();
+      void api
+        .get<{ metaAds: boolean; googleAds: boolean }>(
+          "/api/v1/ads-oauth/readiness",
+        )
+        .then((result) => setOauthReady(result.googleAds))
+        .catch(() => setOauthReady(false));
+      const outcome = new URLSearchParams(window.location.search).get("oauth");
+      if (outcome === "error") {
+        setConnErr("Google authorization was cancelled or could not be completed.");
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
@@ -174,6 +189,28 @@ export default function GoogleAdsPage() {
         e instanceof ApiClientError ? e.message : "Failed to save connection.",
       );
     } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleOAuthConnect() {
+    if (!customerId.trim()) {
+      setSaveErr("Enter the Google Ads customer ID before continuing.");
+      return;
+    }
+    setSaving(true);
+    setSaveErr(null);
+    try {
+      const result = await api.post<{ authorizationUrl: string }>(
+        "/api/v1/ads-oauth/google/start",
+        {
+          customerId: customerId.trim(),
+          loginCustomerId: loginCustomerId.trim() || undefined,
+        },
+      );
+      window.location.assign(result.authorizationUrl);
+    } catch (e) {
+      setSaveErr(e instanceof ApiClientError ? e.message : "Could not start Google OAuth.");
       setSaving(false);
     }
   }
@@ -250,8 +287,8 @@ export default function GoogleAdsPage() {
             Connect a Google Ads account
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Paste a Google OAuth refresh token + your customer ID. The token
-            is encrypted at rest and only used to read campaign data.
+            Authorize through Google&apos;s consent screen. NexaFlow stores only
+            the encrypted offline refresh token.
           </p>
           <button
             type="button"
@@ -281,11 +318,9 @@ export default function GoogleAdsPage() {
             </button>
           </div>
           <p className="mb-3 text-xs text-slate-500">
-            Get a refresh token by running NexaFlow&apos;s Google OAuth flow
-            against your account with the{" "}
+            Enter the customer details, then use first-party OAuth with the{" "}
             <code className="font-mono">https://www.googleapis.com/auth/adwords</code>{" "}
-            scope. Customer ID is the 10-digit number at the top of Google
-            Ads (dashes optional).
+            scope. The manual token field below is retained as an operational fallback.
           </p>
           {saveErr && (
             <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -293,17 +328,6 @@ export default function GoogleAdsPage() {
             </div>
           )}
           <form onSubmit={handleSave} className="space-y-3">
-            <label className="block text-xs font-semibold text-slate-700">
-              OAuth refresh token
-              <textarea
-                required
-                value={refreshToken}
-                onChange={(e) => setRefreshToken(e.target.value)}
-                rows={3}
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                placeholder="1//0g..."
-              />
-            </label>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-xs font-semibold text-slate-700">
                 Customer ID
@@ -322,6 +346,27 @@ export default function GoogleAdsPage() {
                   onChange={(e) => setLoginCustomerId(e.target.value)}
                   className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   placeholder="Optional"
+                />
+              </label>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleOAuthConnect()}
+              disabled={saving || oauthReady !== true}
+              className="w-full rounded-md bg-blue-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {oauthReady === false ? "Google Ads OAuth not configured" : saving ? "Opening Google…" : "Continue with Google"}
+            </button>
+            <div className="border-t border-slate-200 pt-3">
+              <label className="block text-xs font-semibold text-slate-700">
+                Manual refresh token fallback
+                <textarea
+                  required
+                  value={refreshToken}
+                  onChange={(e) => setRefreshToken(e.target.value)}
+                  rows={3}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs"
+                  placeholder="1//0g..."
                 />
               </label>
             </div>

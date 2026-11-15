@@ -7,6 +7,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   tenantFindUnique: vi.fn(),
   contactFindUnique: vi.fn(),
+  pausedChat: vi.fn(),
+  conversationSender: vi.fn(),
+  findNumber: vi.fn(),
   messageFindMany: vi.fn(),
   messageCreate: vi.fn(),
   runAgent: vi.fn(),
@@ -18,12 +21,19 @@ const mocks = vi.hoisted(() => ({
   debitMessage: vi.fn(),
   decryptTokenIfNeeded: vi.fn(),
   dispatchAgentTool: vi.fn(),
+  aiReplies: vi.fn(),
+  assertSpend: vi.fn(),
+  handOff: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
   prisma: {
     tenant: { findUnique: mocks.tenantFindUnique },
     contact: { findUnique: mocks.contactFindUnique },
+    conversation: { findFirst: (args: { where: { chatbotPaused?: boolean } }) => (
+      args.where.chatbotPaused ? mocks.pausedChat(args) : mocks.conversationSender(args)
+    ) },
+    wabaNumber: { findFirst: mocks.findNumber },
     message: {
       findMany: mocks.messageFindMany,
       create: mocks.messageCreate,
@@ -47,6 +57,12 @@ vi.mock("../lib/tokenCrypto", () => ({
 }));
 vi.mock("./aiAgentTool.service", () => ({
   dispatchAgentTool: mocks.dispatchAgentTool,
+}));
+vi.mock("./aiLimits.service", () => ({
+  aiRepliesInChat: mocks.aiReplies,
+  assertAiSpendAllowed: mocks.assertSpend,
+  chatCapReached: (sent: number, cap: number | null | undefined) => cap != null && sent >= cap,
+  handChatToTeam: mocks.handOff,
 }));
 
 import { maybeRunDefaultAgentReply } from "./aiAgentInbound.service";
@@ -78,6 +94,9 @@ beforeEach(() => {
   mocks.tenantFindUnique.mockResolvedValue(tenantOk);
   mocks.getDefaultAgent.mockResolvedValue(agentOk);
   mocks.contactFindUnique.mockResolvedValue(contactOk);
+  mocks.pausedChat.mockResolvedValue(null);
+  mocks.conversationSender.mockResolvedValue({ wabaNumberId: null });
+  mocks.findNumber.mockResolvedValue(null);
   mocks.messageFindMany.mockResolvedValue([
     { direction: "INBOUND", content: "what hours" },
   ]);
@@ -101,6 +120,20 @@ beforeEach(() => {
 });
 
 describe("maybeRunDefaultAgentReply — gates", () => {
+  it("skips automatic AI before generation or provider send if the conversation is paused", async () => {
+    mocks.pausedChat.mockResolvedValue({ id: baseInput.conversationId });
+    await expect(maybeRunDefaultAgentReply(baseInput)).resolves.toEqual({ fired: false, reason: "skipped_chatbot_paused" });
+    expect(mocks.runAgent).not.toHaveBeenCalled();
+    expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
+  });
+
+  it("rechecks pause after the model returns and before releasing a reply", async () => {
+    mocks.pausedChat.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: baseInput.conversationId });
+    await expect(maybeRunDefaultAgentReply(baseInput)).resolves.toEqual({ fired: false, reason: "skipped_chatbot_paused" });
+    expect(mocks.runAgent).toHaveBeenCalledOnce();
+    expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
+    expect(mocks.dispatchAgentTool).not.toHaveBeenCalled();
+  });
   it("skips when tenant.aiAgentAutoReply is false", async () => {
     mocks.tenantFindUnique.mockResolvedValue({
       ...tenantOk,
@@ -206,6 +239,31 @@ describe("maybeRunDefaultAgentReply — gates", () => {
 });
 
 describe("maybeRunDefaultAgentReply — happy path", () => {
+  it("uses the conversation's secondary number for delivery, throttling and its Inbox message", async () => {
+    mocks.conversationSender.mockResolvedValue({ wabaNumberId: "secondary" });
+    mocks.findNumber.mockResolvedValue({ phoneNumberId: "phone_2", accessToken: "secondary-token", status: "ACTIVE" });
+
+    await expect(maybeRunDefaultAgentReply(baseInput)).resolves.toMatchObject({ fired: true });
+
+    expect(mocks.conversationSender).toHaveBeenCalledWith(expect.objectContaining({ where: {
+      id: "conv_1", tenantId: "tenant_1", contactId: "contact_1", channel: "WHATSAPP",
+    } }));
+    expect(mocks.findNumber).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "secondary", tenantId: "tenant_1" } }));
+    expect(mocks.sendWhatsAppText).toHaveBeenCalledWith(expect.objectContaining({ phoneNumberId: "phone_2", accessToken: "decrypted-token" }));
+    expect(mocks.canSendNow).toHaveBeenCalledWith("tenant_1", { phoneNumberId: "phone_2" });
+    expect(mocks.recordSend).toHaveBeenCalledWith("tenant_1", { phoneNumberId: "phone_2" });
+    expect(mocks.messageCreate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ conversationId: "conv_1" }) }));
+  });
+
+  it("skips a disabled secondary number without falling back to the primary sender", async () => {
+    mocks.conversationSender.mockResolvedValue({ wabaNumberId: "disabled-secondary" });
+    mocks.findNumber.mockResolvedValue({ status: "DISABLED" });
+
+    await expect(maybeRunDefaultAgentReply(baseInput)).resolves.toEqual({ fired: false, reason: "skipped_no_waba" });
+    expect(mocks.runAgent).not.toHaveBeenCalled();
+    expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
+  });
+
   it("sends the reply and writes an OUTBOUND aiGenerated Message", async () => {
     const out = await maybeRunDefaultAgentReply(baseInput);
     expect(out.fired).toBe(true);
@@ -224,7 +282,7 @@ describe("maybeRunDefaultAgentReply — happy path", () => {
     expect(mocks.debitMessage).toHaveBeenCalledWith(
       "tenant_1",
       "meta_msg_1",
-      { reason: expect.stringContaining("Sales Bot") },
+      { reason: expect.stringContaining("Sales Bot"), metaBillingDirect: false },
     );
 
     const msgData = mocks.messageCreate.mock.calls[0][0].data;
@@ -268,5 +326,34 @@ describe("maybeRunDefaultAgentReply — happy path", () => {
     expect(mocks.runAgent.mock.calls[0][0].conversation).toEqual([
       { role: "user", content: "what hours are you open?" },
     ]);
+  });
+});
+
+describe("AI limits (ADR-077)", () => {
+  it("hands the chat to the team after the per-chat AI reply limit", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({ ...tenantOk, aiChatReplyCap: 3 });
+    mocks.aiReplies.mockResolvedValue(3);
+    const out = await maybeRunDefaultAgentReply(baseInput);
+    expect(out).toMatchObject({ fired: false, reason: "skipped_ai_chat_limit" });
+    expect(mocks.aiReplies).toHaveBeenCalledWith("tenant_1", "conv_1");
+    expect(mocks.handOff).toHaveBeenCalledWith("tenant_1", "conv_1", "chat_limit");
+    expect(mocks.runAgent).not.toHaveBeenCalled();
+    expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
+  });
+
+  it("hands the chat to the team when the monthly AI limit is reached", async () => {
+    const { ApiError, ErrorCodes } = await import("@nexaflow/shared");
+    mocks.assertSpend.mockRejectedValue(new ApiError(ErrorCodes.QUOTA_EXCEEDED, 402, "limit"));
+    const out = await maybeRunDefaultAgentReply(baseInput);
+    expect(out).toMatchObject({ fired: false, reason: "skipped_ai_spend_limit" });
+    expect(mocks.handOff).toHaveBeenCalledWith("tenant_1", "conv_1", "monthly_limit");
+    expect(mocks.runAgent).not.toHaveBeenCalled();
+  });
+
+  it("does not count replies when there is no per-chat limit", async () => {
+    mocks.runAgent.mockResolvedValue({ reply: null, toolCalls: [], citations: [], escalated: true });
+    await maybeRunDefaultAgentReply(baseInput);
+    expect(mocks.aiReplies).not.toHaveBeenCalled();
+    expect(mocks.runAgent).toHaveBeenCalled();
   });
 });

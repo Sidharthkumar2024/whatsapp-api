@@ -4,7 +4,11 @@ const mocks = vi.hoisted(() => ({
   tenantFindUnique: vi.fn(),
   tenantUpdate: vi.fn(),
   contactCount: vi.fn(),
+  templateCount: vi.fn(),
+  userCount: vi.fn(),
   aiAgentCount: vi.fn(),
+  flowCount: vi.fn(),
+  campaignCount: vi.fn(),
   messageCount: vi.fn(),
 }));
 
@@ -12,7 +16,11 @@ vi.mock("@nexaflow/db", () => ({
   prisma: {
     tenant: { findUnique: mocks.tenantFindUnique, update: mocks.tenantUpdate },
     contact: { count: mocks.contactCount },
+    whatsAppTemplate: { count: mocks.templateCount },
+    user: { count: mocks.userCount },
     aiAgent: { count: mocks.aiAgentCount },
+    chatbotFlow: { count: mocks.flowCount },
+    campaign: { count: mocks.campaignCount },
     message: { count: mocks.messageCount },
   },
 }));
@@ -21,6 +29,10 @@ import { getOnboardingStatus, saveOnboardingProfile } from "./onboarding.service
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.templateCount.mockResolvedValue(0);
+  mocks.userCount.mockResolvedValue(0);
+  mocks.flowCount.mockResolvedValue(0);
+  mocks.campaignCount.mockResolvedValue(0);
 });
 
 describe("getOnboardingStatus", () => {
@@ -35,18 +47,28 @@ describe("getOnboardingStatus", () => {
 
     const status = await getOnboardingStatus("tenant_1");
 
-    expect(status.totalSteps).toBe(4);
+    expect(status.totalSteps).toBe(8);
     expect(status.completedSteps).toBe(0);
     expect(status.completed).toBe(false);
-    expect(status.steps.map((s) => s.done)).toEqual([false, false, false, false]);
+    expect(status.steps.map((s) => s.done)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
     // Each step has a "Connect / Add / Create" CTA in the incomplete state
-    expect(status.steps[0].ctaLabel).toBe("Connect now");
-    expect(status.steps[1].ctaLabel).toBe("Add contacts");
-    expect(status.steps[2].ctaLabel).toBe("Create agent");
+    expect(status.steps[0].ctaLabel).toBe("Complete profile");
+    expect(status.steps[1].ctaLabel).toBe("Connect now");
+    expect(status.steps[2].ctaLabel).toBe("Add contacts");
+    expect(status.steps[5].ctaLabel).toBe("Build automation");
     // Detail copy doesn't claim things that didn't happen
-    expect(status.steps[1].detail).toBeNull();
     expect(status.steps[2].detail).toBeNull();
     expect(status.steps[3].detail).toBeNull();
+    expect(status.steps[7].detail).toBeNull();
   });
 
   it("WhatsApp is done only when BOTH token AND phone number are set", async () => {
@@ -60,7 +82,7 @@ describe("getOnboardingStatus", () => {
       wabaPhoneNumber: null,
     });
     let status = await getOnboardingStatus("tenant_1");
-    expect(status.steps[0].done).toBe(false);
+    expect(status.steps[1].done).toBe(false);
 
     // Phone but no token -> not done
     mocks.tenantFindUnique.mockResolvedValueOnce({
@@ -68,7 +90,7 @@ describe("getOnboardingStatus", () => {
       wabaPhoneNumber: "123",
     });
     status = await getOnboardingStatus("tenant_1");
-    expect(status.steps[0].done).toBe(false);
+    expect(status.steps[1].done).toBe(false);
 
     // Both -> done
     mocks.tenantFindUnique.mockResolvedValueOnce({
@@ -76,8 +98,8 @@ describe("getOnboardingStatus", () => {
       wabaPhoneNumber: "123",
     });
     status = await getOnboardingStatus("tenant_1");
-    expect(status.steps[0].done).toBe(true);
-    expect(status.steps[0].detail).toBe("Connection active");
+    expect(status.steps[1].done).toBe(true);
+    expect(status.steps[1].detail).toBe("WhatsApp account linked. Review setup in WhatsApp settings.");
   });
 
   it("contacts step done with proper pluralization", async () => {
@@ -90,12 +112,12 @@ describe("getOnboardingStatus", () => {
 
     mocks.contactCount.mockResolvedValueOnce(1);
     let status = await getOnboardingStatus("tenant_1");
-    expect(status.steps[1].done).toBe(true);
-    expect(status.steps[1].detail).toBe("1 contact in your CRM");
+    expect(status.steps[2].done).toBe(true);
+    expect(status.steps[2].detail).toBe("1 contact in your CRM");
 
     mocks.contactCount.mockResolvedValueOnce(2_500);
     status = await getOnboardingStatus("tenant_1");
-    expect(status.steps[1].detail).toBe("2,500 contacts in your CRM");
+    expect(status.steps[2].detail).toBe("2,500 contacts in your CRM");
   });
 
   it("agent step counts ACTIVE only — DRAFT/DISABLED/ARCHIVED don't count", async () => {
@@ -113,8 +135,8 @@ describe("getOnboardingStatus", () => {
     expect(mocks.aiAgentCount).toHaveBeenCalledWith({
       where: { tenantId: "tenant_1", status: "ACTIVE" },
     });
-    expect(status.steps[2].done).toBe(true);
-    expect(status.steps[2].detail).toBe("2 ACTIVE agents");
+    expect(status.steps[5].done).toBe(true);
+    expect(status.steps[5].detail).toBe("2 active automations");
   });
 
   it("send_message step counts OUTBOUND messages via the conversation join", async () => {
@@ -131,22 +153,26 @@ describe("getOnboardingStatus", () => {
     const whereArg = mocks.messageCount.mock.calls[0][0].where;
     expect(whereArg.conversation).toEqual({ tenantId: "tenant_1" });
     expect(whereArg.direction).toBe("OUTBOUND");
-    expect(status.steps[3].done).toBe(true);
-    expect(status.steps[3].detail).toBe("42 outbound messages sent");
+    expect(status.steps[7].done).toBe(true);
+    expect(status.steps[7].detail).toBe("42 outbound messages sent");
   });
 
   it("returns completed=true and all steps done when every check passes", async () => {
     mocks.tenantFindUnique.mockResolvedValue({
       wabaAccessToken: "tok",
       wabaPhoneNumber: "123",
+      onboardingProfileAt: new Date(),
     });
     mocks.contactCount.mockResolvedValue(100);
+    mocks.templateCount.mockResolvedValue(1);
+    mocks.userCount.mockResolvedValue(1);
     mocks.aiAgentCount.mockResolvedValue(1);
+    mocks.campaignCount.mockResolvedValue(1);
     mocks.messageCount.mockResolvedValue(50);
 
     const status = await getOnboardingStatus("tenant_1");
 
-    expect(status.completedSteps).toBe(4);
+    expect(status.completedSteps).toBe(8);
     expect(status.completed).toBe(true);
     expect(status.steps.every((s) => s.done)).toBe(true);
   });
@@ -155,6 +181,7 @@ describe("getOnboardingStatus", () => {
     mocks.tenantFindUnique.mockResolvedValue({
       wabaAccessToken: "tok",
       wabaPhoneNumber: "123",
+      onboardingProfileAt: new Date(),
     });
     mocks.contactCount.mockResolvedValue(10);
     mocks.aiAgentCount.mockResolvedValue(0); // no agent yet
@@ -162,12 +189,13 @@ describe("getOnboardingStatus", () => {
 
     const status = await getOnboardingStatus("tenant_1");
 
-    expect(status.completedSteps).toBe(3);
+    expect(status.completedSteps).toBe(4);
     expect(status.completed).toBe(false);
     expect(status.steps[0].done).toBe(true);
     expect(status.steps[1].done).toBe(true);
-    expect(status.steps[2].done).toBe(false);
-    expect(status.steps[3].done).toBe(true);
+    expect(status.steps[2].done).toBe(true);
+    expect(status.steps[5].done).toBe(false);
+    expect(status.steps[7].done).toBe(true);
   });
 
   it("handles missing tenant gracefully (returns all-not-done)", async () => {
@@ -178,6 +206,7 @@ describe("getOnboardingStatus", () => {
 
     const status = await getOnboardingStatus("nonexistent");
     expect(status.steps[0].done).toBe(false);
+    expect(status.steps[1].done).toBe(false);
     expect(status.completed).toBe(false);
   });
 });

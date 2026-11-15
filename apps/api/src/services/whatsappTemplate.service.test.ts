@@ -24,8 +24,10 @@ describe("normalizeTemplateCategory", () => {
 describe("normalizeHeaderType", () => {
   it("maps known types and defaults unknown to NONE", () => {
     expect(normalizeHeaderType("image")).toBe("IMAGE");
+    expect(normalizeHeaderType("location")).toBe("LOCATION");
     expect(normalizeHeaderType("")).toBe("NONE");
     expect(normalizeHeaderType("banner")).toBe("NONE");
+    expect(normalizeHeaderType("gif")).toBe("GIF");
   });
 });
 
@@ -63,6 +65,18 @@ describe("validateTemplateButtons", () => {
         { type: "PHONE_NUMBER", text: "b", phoneNumber: "+922222222" },
       ]),
     ).toThrow(/1 phone/i);
+  });
+
+  it("keeps quick replies contiguous and supports two distinct website buttons", () => {
+    const first = { type: "QUICK_REPLY", text: "Ask about delivery" };
+    const second = { type: "QUICK_REPLY", text: "Talk to support" };
+    const site = { type: "URL", text: "View products", url: "https://example.com/products" };
+    const help = { type: "URL", text: "Get help", url: "https://example.com/help" };
+    expect(validateTemplateButtons([first, second, site, help])).toEqual([first, second, site, help]);
+    expect(validateTemplateButtons([site, help, first, second])).toEqual([site, help, first, second]);
+    expect(() => validateTemplateButtons([first, site, second])).toThrow(/keep quick replies together/i);
+    expect(() => validateTemplateButtons([site, first, help])).toThrow(/keep quick replies together/i);
+    expect(() => validateTemplateButtons([site, help, { ...site, text: "Another site" }])).toThrow(/2 URL buttons/i);
   });
 
   it("accepts the marketing sub-type buttons (catalog / order details) as text-only", () => {
@@ -137,13 +151,22 @@ describe("validateCarousel", () => {
     expect(out[1].headerType).toBe("NONE");
   });
 
-  it("preserves card sample values (dropping blanks)", () => {
+  it("preserves card sample positions while dropping trailing blanks", () => {
     const out = validateCarousel([
       { bodyText: "Hi {{1}}", samples: ["Asha", "  "] },
+      { bodyText: "Hi {{1}}, see {{2}}.", samples: ["  ", "Order #42"] },
       { bodyText: "No vars" },
     ]);
     expect(out[0].samples).toEqual(["Asha"]);
-    expect(out[1].samples).toBeUndefined();
+    expect(out[1].samples).toEqual(["", "Order #42"]);
+    expect(out[2].samples).toBeUndefined();
+  });
+
+  it("rejects more than two buttons on an individual carousel card", () => {
+    expect(() => validateCarousel([{
+      bodyText: "A card",
+      buttons: ["Yes", "No", "Maybe"].map((text) => ({ type: "QUICK_REPLY", text })),
+    }])).toThrow(/card 1.*at most 2 buttons/i);
   });
 
   it("rejects > 10 cards, empty body, over-long body and bad media URL", () => {
@@ -158,6 +181,19 @@ describe("validateCarousel", () => {
 });
 
 describe("mapMetaTemplate", () => {
+  it("round trips location header authoring and sync without sample media", () => {
+    const location = { type: "HEADER", format: "LOCATION" };
+    const payload = buildMetaTemplatePayload({
+      name: "store_location", language: "en_US", category: "UTILITY", headerType: "LOCATION",
+      headerMediaUrl: "https://example.test/old.jpg", bodyText: "Directions to the store.",
+    });
+    expect(payload.components[0]).toEqual(location);
+    expect(mapMetaTemplate({ ...payload, status: "APPROVED" })).toMatchObject({
+      headerType: "LOCATION", headerText: null, headerMediaUrl: null, status: "APPROVED",
+    });
+    expect(() => validateCarousel([{ headerType: "LOCATION", bodyText: "Card copy" }])).toThrow("cannot use a location header");
+  });
+
   it("maps a Meta marketing template (header/body/footer/buttons) to our shape", () => {
     const out = mapMetaTemplate({
       name: "ramadan_sale",
@@ -292,6 +328,40 @@ describe("buildMetaTemplatePayload", () => {
     });
     const header = media.components[0] as Record<string, unknown>;
     expect(header).toMatchObject({ type: "HEADER", format: "IMAGE", example: { header_handle: ["https://x.com/a.jpg"] } });
+  });
+
+  it("uses native OTP components with the draft's security and expiration settings", () => {
+    const payload = buildMetaTemplatePayload({
+      name: "account_verification",
+      language: "hi",
+      category: "AUTHENTICATION",
+      templateType: "OTP",
+      bodyText: "आपका सत्यापन कोड {{1}} है।",
+      footerText: "यह कोड 5 मिनट में समाप्त होगा।",
+      samples: { body: ["123456"], authentication: { addSecurityRecommendation: true, codeExpirationMinutes: 5 } },
+      buttons: [{ type: "OTP", text: "कोड कॉपी करें", otpType: "COPY_CODE" }],
+    });
+    expect(payload.components).toEqual([
+      { type: "BODY", add_security_recommendation: true },
+      { type: "FOOTER", code_expiration_minutes: 5 },
+      { type: "BUTTONS", buttons: [{ type: "OTP", otp_type: "COPY_CODE", text: "कोड कॉपी करें" }] },
+    ]);
+  });
+
+  it("uses legacy auth text to preserve security and expiry when no options were stored", () => {
+    const draft = {
+      name: "old_otp", language: "en_US", category: "AUTHENTICATION", templateType: "CUSTOM",
+      bodyText: "{{1}} is your verification code. For your security, do not share this code.",
+      footerText: "This code expires in 12 minutes.",
+    };
+    expect(buildMetaTemplatePayload(draft).components).toEqual([
+      { type: "BODY", add_security_recommendation: true },
+      { type: "FOOTER", code_expiration_minutes: 12 },
+      { type: "BUTTONS", buttons: [{ type: "OTP", otp_type: "COPY_CODE", text: "Copy code" }] },
+    ]);
+    expect(buildMetaTemplatePayload({
+      ...draft, samples: { authentication: { addSecurityRecommendation: false } },
+    }).components.map(({ type }) => type)).toEqual(["BODY", "BUTTONS"]);
   });
 
   it("emits Meta example fields from samples when the body/header use variables", () => {

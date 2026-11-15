@@ -41,7 +41,7 @@ export function DashboardPlaceholder({
               <h2 className="text-base font-semibold text-slate-950">Coming Soon</h2>
               <p className="mt-1 max-w-xl text-sm leading-6 text-slate-500">
                 This dashboard module has its route, navigation, and responsive shell ready.
-                The feature workspace can be connected here without changing the app layout.
+                This feature can be connected here.
               </p>
             </div>
           </div>

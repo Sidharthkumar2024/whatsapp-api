@@ -9,16 +9,14 @@
 // ============================================================================
 
 import { prisma } from "@nexaflow/db";
-import {
-  ApiError,
-  ErrorCodes,
-  MessageDirection,
-  MessageStatus,
-} from "@nexaflow/shared";
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { sendWhatsAppTemplate } from "./whatsapp";
-import { getTenantWabaConfig } from "./conversationSend.service";
+import { getReplySender, getTenantWabaConfig } from "./conversationSend.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
+import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
+import { recordOutboundWhatsAppMessage } from "./whatsappConversation.service";
+import { bodyOnlyTemplateHeaderError } from "./whatsappTemplate.service";
 import {
   ComplianceScope,
   assertComplianceAllowed,
@@ -38,6 +36,8 @@ export interface SendTemplateToPhoneArgs {
   reason?: string;
   /** Contact.source stamped on newly created contacts. */
   contactSource?: string;
+  /** Send from this WhatsApp number (ADR-088); omitted = the main number. */
+  wabaNumberId?: string | null;
 }
 
 export interface SendTemplateResult {
@@ -66,6 +66,31 @@ export async function sendTemplateToPhone(
   const phoneNumber = normalizePhone(args.phoneNumber);
   const languageCode = args.languageCode ?? "en";
 
+  // Template must exist locally so the Compliance Firewall can review it
+  // — same rule as the authed send-template route.
+  const languageCandidates = Array.from(
+    new Set([languageCode, languageCode.split("_")[0]].filter(Boolean)),
+  );
+  const templates = await prisma.whatsAppTemplate.findMany({
+    where: {
+      tenantId: args.tenantId,
+      name: args.templateName,
+      language: { in: languageCandidates },
+    },
+    select: { id: true, bodyText: true, language: true, headerType: true },
+  });
+  const exactTemplate = templates.find((template) => template.language === languageCode);
+  const template = exactTemplate ?? templates[0];
+  if (!template) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      `Template "${args.templateName}" (${languageCode}) not found for this account.`,
+    );
+  }
+  const unsupportedHeader = bodyOnlyTemplateHeaderError(template.headerType);
+  if (unsupportedHeader) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, unsupportedHeader);
+
   const contact = await prisma.contact.upsert({
     where: {
       tenantId_phoneNumber: { tenantId: args.tenantId, phoneNumber },
@@ -81,30 +106,9 @@ export async function sendTemplateToPhone(
   });
   if (contact.optedOut) {
     throw new ApiError(
-      ErrorCodes.BAD_REQUEST,
-      400,
+      ErrorCodes.OPTED_OUT,
+      403,
       "Contact has opted out; cannot send.",
-    );
-  }
-
-  // Template must exist locally so the Compliance Firewall can review it
-  // — same rule as the authed send-template route.
-  const languageCandidates = Array.from(
-    new Set([languageCode, languageCode.split("_")[0]].filter(Boolean)),
-  );
-  const template = await prisma.whatsAppTemplate.findFirst({
-    where: {
-      tenantId: args.tenantId,
-      name: args.templateName,
-      language: { in: languageCandidates },
-    },
-    select: { id: true, bodyText: true },
-  });
-  if (!template) {
-    throw new ApiError(
-      ErrorCodes.BAD_REQUEST,
-      400,
-      `Template "${args.templateName}" (${languageCode}) not found for this account.`,
     );
   }
 
@@ -116,11 +120,15 @@ export async function sendTemplateToPhone(
     createdByUserId: args.actorUserId,
     useAi: false,
   });
-  await assertCanAffordMessage(args.tenantId);
-  const config = await getTenantWabaConfig(args.tenantId);
+  const config = args.wabaNumberId
+    ? await getReplySender(args.tenantId, args.wabaNumberId)
+    : await getTenantWabaConfig(args.tenantId);
+  const billing = await resolveWhatsAppMessageBilling(args.tenantId, config);
+  await assertCanAffordMessage(args.tenantId, billing);
   await assertCanSend(args.tenantId, { phoneNumberId: config.phoneNumberId });
 
   const metaMessageId = await sendWhatsAppTemplate({
+    ...billing,
     tenantId: args.tenantId,
     phoneNumberId: config.phoneNumberId,
     accessToken: config.accessToken,
@@ -128,44 +136,28 @@ export async function sendTemplateToPhone(
     templateName: args.templateName,
     languageCode,
     bodyParams: args.bodyParams,
+    deliveryFee: exactTemplate ? { templateId: exactTemplate.id, source: "PUBLIC_API" } : undefined,
   });
   await recordSend(args.tenantId, { phoneNumberId: config.phoneNumberId });
   await debitMessage(args.tenantId, metaMessageId, {
+    ...billing,
     actorUserId: args.actorUserId,
     reason: args.reason ?? "WhatsApp template send (API)",
   });
 
-  const existingConversation = await prisma.conversation.findFirst({
-    where: { tenantId: args.tenantId, contactId: contact.id, isActive: true },
-    select: { id: true },
-  });
-  const conversation = await prisma.conversation.upsert({
-    where: { id: existingConversation?.id ?? "____none____" },
-    update: { lastMessageAt: new Date(), lastOutboundAt: new Date() },
-    create: {
-      tenantId: args.tenantId,
-      contactId: contact.id,
-      isActive: true,
-      lastMessageAt: new Date(),
-      lastOutboundAt: new Date(),
-    },
-  });
-
-  const message = await prisma.message.create({
-    data: {
-      conversationId: conversation.id,
-      direction: MessageDirection.OUTBOUND,
-      status: MessageStatus.SENT,
-      content: `[Template: ${args.templateName}]`,
-      templateId: template.id,
-      metaMessageId,
-    },
+  const message = await recordOutboundWhatsAppMessage({
+    tenantId: args.tenantId,
+    contactId: contact.id,
+    phoneNumberId: config.phoneNumberId,
+    content: `[Template: ${args.templateName}]`,
+    templateId: template.id,
+    metaMessageId,
   });
 
   return {
     messageId: message.id,
     metaMessageId,
     contactId: contact.id,
-    conversationId: conversation.id,
+    conversationId: message.conversationId,
   };
 }

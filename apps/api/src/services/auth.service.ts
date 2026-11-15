@@ -2,11 +2,14 @@ import crypto from "node:crypto";
 import jwt, { SignOptions } from "jsonwebtoken";
 import bcryptjs from "bcryptjs";
 import { UserRole, ApiError, ErrorCodes } from "@nexaflow/shared";
+import { hasLocalPassword } from "../lib/localPassword";
 
 export interface TokenPayload {
   userId: string;
   role: UserRole;
   tenantId?: string;
+  /** Redis-bound browser session for the configured split web origins. */
+  platformSessionId?: string;
   /**
    * Impersonation claims (set only when a SUPER_ADMIN started an
    * impersonation session). The token presents as the *target* (userId
@@ -17,6 +20,8 @@ export interface TokenPayload {
    */
   actorUserId?: string;
   actorRole?: UserRole;
+  /** Present only for customer-consented, single-use PIN support sessions. */
+  supportAccessGrantId?: string;
   iat?: number;
   exp?: number;
 }
@@ -24,6 +29,8 @@ export interface TokenPayload {
 export interface RefreshTokenPayload {
   userId: string;
   jti: string;
+  /** When this sign-in started (ms). Carried across refreshes (ADR-087). */
+  ss?: number;
   iat?: number;
   exp?: number;
 }
@@ -60,11 +67,13 @@ export class AuthService {
     userId: string,
     role: UserRole,
     tenantId?: string,
+    platformSessionId?: string,
   ): string {
     const payload: TokenPayload = {
       userId,
       role,
       ...(tenantId && { tenantId }),
+      ...(platformSessionId && { platformSessionId }),
     };
     const options: SignOptions = {
       expiresIn: ACCESS_TOKEN_TTL_SECONDS,
@@ -85,13 +94,19 @@ export class AuthService {
     targetUserId: string;
     targetRole: UserRole;
     targetTenantId?: string;
+    supportAccessGrantId?: string;
+    platformSessionId?: string;
   }): string {
     const payload: TokenPayload = {
       userId: args.targetUserId,
       role: args.targetRole,
       actorUserId: args.actorUserId,
       actorRole: args.actorRole,
+      ...(args.supportAccessGrantId && {
+        supportAccessGrantId: args.supportAccessGrantId,
+      }),
       ...(args.targetTenantId && { tenantId: args.targetTenantId }),
+      ...(args.platformSessionId && { platformSessionId: args.platformSessionId }),
     };
     const options: SignOptions = {
       expiresIn: ACCESS_TOKEN_TTL_SECONDS,
@@ -100,9 +115,9 @@ export class AuthService {
     return jwt.sign(payload, this.jwtSecret, options);
   }
 
-  generateRefreshToken(userId: string): { token: string; jti: string } {
+  generateRefreshToken(userId: string, sessionStartedAt: number = Date.now()): { token: string; jti: string } {
     const jti = crypto.randomUUID();
-    const payload: RefreshTokenPayload = { userId, jti };
+    const payload: RefreshTokenPayload = { userId, jti, ss: sessionStartedAt };
     const options: SignOptions = {
       expiresIn: REFRESH_TOKEN_TTL_SECONDS,
       algorithm: "HS256",
@@ -122,11 +137,7 @@ export class AuthService {
           "Access token has expired.",
         );
       }
-      throw new ApiError(
-        ErrorCodes.UNAUTHORIZED,
-        401,
-        "Invalid access token.",
-      );
+      throw new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Invalid access token.");
     }
   }
 
@@ -155,6 +166,7 @@ export class AuthService {
   }
 
   async comparePassword(password: string, hash: string): Promise<boolean> {
+    if (!hasLocalPassword(hash)) return false;
     return bcryptjs.compare(password, hash);
   }
 

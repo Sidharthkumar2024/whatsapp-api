@@ -27,8 +27,46 @@ interface Route {
   phoneNumberId: string | null;
   isActive: boolean;
   configPreview: Record<string, string> | null;
+  fallbackProviderKey: ProviderKey | null;
+  fallbackConfigPreview: Record<string, string> | null;
   createdAt: string;
   updatedAt: string;
+}
+
+type IncidentStatus = "OPEN" | "ACKNOWLEDGED" | "RECOVERING" | "RESOLVED";
+type RecoveryAction =
+  | "RECHECK"
+  | "PROMOTE_FALLBACK"
+  | "DISABLE_ROUTE"
+  | "MANUAL_RESOLVE";
+
+interface ProviderIncident {
+  id: string;
+  tenantId: string;
+  tenantName: string;
+  routeId: string | null;
+  providerKey: ProviderKey;
+  status: IncidentStatus;
+  severity: "WARNING" | "CRITICAL";
+  summary: string;
+  snapshot: {
+    totalSamples?: number;
+    failureCount?: number;
+    failureRate?: number;
+    windowMinutes?: number;
+  } | null;
+  acknowledgment: string | null;
+  recoveryAction: string | null;
+  recoveryNote: string | null;
+  lastObservedAt: string;
+  resolvedAt: string | null;
+  createdAt: string;
+  route: {
+    phoneNumberId: string | null;
+    providerKey: ProviderKey;
+    fallbackProviderKey: ProviderKey | null;
+    isActive: boolean;
+  } | null;
 }
 
 export default function ProviderRoutesPage() {
@@ -38,10 +76,14 @@ export default function ProviderRoutesPage() {
   });
 
   const [routes, setRoutes] = useState<Route[]>([]);
+  const [incidents, setIncidents] = useState<ProviderIncident[]>([]);
   const [tenantFilter, setTenantFilter] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [incidentBusy, setIncidentBusy] = useState<string | null>(null);
+  const [incidentNotes, setIncidentNotes] = useState<Record<string, string>>({});
+  const [recoveryActions, setRecoveryActions] = useState<Record<string, RecoveryAction>>({});
 
   // Create form
   const [createOpen, setCreateOpen] = useState(false);
@@ -56,14 +98,86 @@ export default function ProviderRoutesPage() {
       const params = tenantFilter.trim()
         ? `?tenantId=${encodeURIComponent(tenantFilter.trim())}`
         : "";
-      const data = await api.get<Route[]>(
-        `/api/v1/admin/provider-routes${params}`,
-      );
-      setRoutes(data);
+      const [routeData, incidentData] = await Promise.all([
+        api.get<Route[]>(`/api/v1/admin/provider-routes${params}`),
+        api.get<ProviderIncident[]>(
+          `/api/v1/admin/provider-routes/incidents${params}`,
+        ),
+      ]);
+      setRoutes(routeData);
+      setIncidents(incidentData);
     } catch (e) {
       setErr(
         e instanceof ApiClientError ? e.message : "Failed to load routes",
       );
+    }
+  }
+
+  async function scanHealth() {
+    setIncidentBusy("scan");
+    setErr(null);
+    setInfo(null);
+    try {
+      const result = await api.post<{
+        checked: number;
+        opened: number;
+        resolved: number;
+      }>("/api/v1/admin/provider-routes/incidents/scan", {
+        tenantId: tenantFilter.trim() || undefined,
+      });
+      setInfo(
+        `Health scan checked ${result.checked} routes · ${result.opened} opened · ${result.resolved} resolved.`,
+      );
+      await load();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Provider health scan failed");
+    } finally {
+      setIncidentBusy(null);
+    }
+  }
+
+  async function acknowledgeIncident(incident: ProviderIncident) {
+    const note = incidentNotes[incident.id]?.trim();
+    if (!note) {
+      setErr("Add an operator note before acknowledging the incident.");
+      return;
+    }
+    setIncidentBusy(incident.id);
+    setErr(null);
+    try {
+      await api.patch(
+        `/api/v1/admin/provider-routes/incidents/${incident.id}/acknowledge`,
+        { note },
+      );
+      setInfo("Incident acknowledged and audit logged.");
+      await load();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Acknowledgment failed");
+    } finally {
+      setIncidentBusy(null);
+    }
+  }
+
+  async function recoverIncident(incident: ProviderIncident) {
+    const action = recoveryActions[incident.id] ?? "RECHECK";
+    const note = incidentNotes[incident.id]?.trim();
+    if (!note) {
+      setErr("Add a recovery note before running an action.");
+      return;
+    }
+    setIncidentBusy(incident.id);
+    setErr(null);
+    try {
+      await api.post(
+        `/api/v1/admin/provider-routes/incidents/${incident.id}/recover`,
+        { action, note },
+      );
+      setInfo(`Recovery action ${action.replace(/_/g, " ").toLowerCase()} completed.`);
+      await load();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Recovery action failed");
+    } finally {
+      setIncidentBusy(null);
     }
   }
 
@@ -149,6 +263,9 @@ export default function ProviderRoutesPage() {
     return <div className="p-10 text-sm text-slate-500">Loading...</div>;
   }
 
+  const platformRole = user.platformRole ?? "OWNER";
+  const canOperate = platformRole === "OWNER" || platformRole === "OPERATIONS";
+
   return (
     <DashboardShell user={user} signOut={signOut}>
       <header className="mb-6 flex items-start justify-between gap-4">
@@ -162,12 +279,25 @@ export default function ProviderRoutesPage() {
             this UI only shows the shape, not the values.
           </p>
         </div>
-        <button
-          onClick={() => setCreateOpen((v) => !v)}
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
-        >
-          {createOpen ? "Cancel" : "+ New route"}
-        </button>
+        <div className="flex flex-wrap justify-end gap-2">
+          {canOperate && (
+            <button
+              onClick={() => void scanHealth()}
+              disabled={incidentBusy === "scan"}
+              className="rounded-md border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-60"
+            >
+              {incidentBusy === "scan" ? "Scanning…" : "Scan provider health"}
+            </button>
+          )}
+          {canOperate && (
+            <button
+              onClick={() => setCreateOpen((v) => !v)}
+              className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            >
+              {createOpen ? "Cancel" : "+ New route"}
+            </button>
+          )}
+        </div>
       </header>
 
       {err && (
@@ -183,6 +313,112 @@ export default function ProviderRoutesPage() {
           {info}
         </div>
       )}
+
+      <section className="mb-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Provider incident timeline</h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Circuit telemetry opens incidents automatically. Recovery controls change the live route and write an audit trail.
+            </p>
+          </div>
+          <div className="flex gap-2 text-xs">
+            <span className="rounded-full bg-rose-100 px-2.5 py-1 font-medium text-rose-700">
+              {incidents.filter((incident) => incident.status !== "RESOLVED").length} active
+            </span>
+            <span className="rounded-full bg-slate-200 px-2.5 py-1 font-medium text-slate-600">
+              {incidents.length} total
+            </span>
+          </div>
+        </div>
+        <div className="divide-y divide-slate-100">
+          {incidents.length === 0 && (
+            <div className="px-4 py-8 text-center text-sm text-slate-500">
+              No provider incidents recorded. Run a health scan after routes have send telemetry.
+            </div>
+          )}
+          {incidents.map((incident) => {
+            const active = incident.status !== "RESOLVED";
+            const action = recoveryActions[incident.id] ?? "RECHECK";
+            const rate = incident.snapshot?.failureRate;
+            return (
+              <article key={incident.id} className="grid gap-4 px-4 py-4 lg:grid-cols-[1fr_390px]">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${incident.severity === "CRITICAL" ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-700"}`}>
+                      {incident.severity.toLowerCase()}
+                    </span>
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                      {incident.status.toLowerCase()}
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      {incident.tenantName} · {incident.providerKey}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-sm font-medium text-slate-900">{incident.summary}</p>
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+                    <span>{incident.snapshot?.failureCount ?? 0}/{incident.snapshot?.totalSamples ?? 0} failed</span>
+                    <span>{typeof rate === "number" ? `${Math.round(rate * 100)}% failure` : "No rate"}</span>
+                    <span>Last observed {new Date(incident.lastObservedAt).toLocaleString()}</span>
+                    <span>Fallback {incident.route?.fallbackProviderKey ?? "not configured"}</span>
+                  </div>
+                  {(incident.acknowledgment || incident.recoveryNote) && (
+                    <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                      {incident.acknowledgment && <p><span className="font-medium">Acknowledgment:</span> {incident.acknowledgment}</p>}
+                      {incident.recoveryNote && <p><span className="font-medium">Recovery:</span> {incident.recoveryNote}</p>}
+                    </div>
+                  )}
+                </div>
+                {active && canOperate ? (
+                  <div className="space-y-2">
+                    <textarea
+                      rows={2}
+                      value={incidentNotes[incident.id] ?? ""}
+                      onChange={(event) => setIncidentNotes((current) => ({ ...current, [incident.id]: event.target.value }))}
+                      placeholder="Required operator note…"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-indigo-500"
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      {incident.status === "OPEN" && (
+                        <button
+                          type="button"
+                          onClick={() => void acknowledgeIncident(incident)}
+                          disabled={incidentBusy === incident.id}
+                          className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          Acknowledge
+                        </button>
+                      )}
+                      <select
+                        value={action}
+                        onChange={(event) => setRecoveryActions((current) => ({ ...current, [incident.id]: event.target.value as RecoveryAction }))}
+                        className="min-w-40 flex-1 rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+                      >
+                        <option value="RECHECK">Recheck primary</option>
+                        <option value="PROMOTE_FALLBACK" disabled={!incident.route?.fallbackProviderKey}>Promote fallback</option>
+                        <option value="DISABLE_ROUTE" disabled={!incident.routeId}>Disable route</option>
+                        <option value="MANUAL_RESOLVE">Resolve manually</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => void recoverIncident(incident)}
+                        disabled={incidentBusy === incident.id}
+                        className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                      >
+                        {incidentBusy === incident.id ? "Running…" : "Run recovery"}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-right text-xs text-slate-400">
+                    {active ? "Read-only operator role" : `Resolved ${incident.resolvedAt ? new Date(incident.resolvedAt).toLocaleString() : ""}`}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      </section>
 
       {createOpen && (
         <form
@@ -314,6 +550,9 @@ export default function ProviderRoutesPage() {
                   <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium">
                     {r.providerKey}
                   </span>
+                  {r.fallbackProviderKey && (
+                    <span className="ml-1 text-xs text-slate-400">→ {r.fallbackProviderKey}</span>
+                  )}
                 </td>
                 <td className="px-3 py-2 font-mono text-xs">
                   {r.phoneNumberId ?? (
@@ -321,17 +560,23 @@ export default function ProviderRoutesPage() {
                   )}
                 </td>
                 <td className="px-3 py-2">
-                  <button
-                    onClick={() => void toggleActive(r)}
-                    disabled={busy}
-                    className={`rounded-md px-2 py-0.5 text-xs font-medium ${
-                      r.isActive
-                        ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                        : "bg-slate-100 text-slate-500 hover:bg-slate-200"
-                    } disabled:opacity-60`}
-                  >
-                    {r.isActive ? "Active" : "Disabled"}
-                  </button>
+                  {canOperate ? (
+                    <button
+                      onClick={() => void toggleActive(r)}
+                      disabled={busy}
+                      className={`rounded-md px-2 py-0.5 text-xs font-medium ${
+                        r.isActive
+                          ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                          : "bg-slate-100 text-slate-500 hover:bg-slate-200"
+                      } disabled:opacity-60`}
+                    >
+                      {r.isActive ? "Active" : "Disabled"}
+                    </button>
+                  ) : (
+                    <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${r.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                      {r.isActive ? "Active" : "Disabled"}
+                    </span>
+                  )}
                 </td>
                 <td className="px-3 py-2">
                   {r.configPreview ? (
@@ -348,13 +593,17 @@ export default function ProviderRoutesPage() {
                   {new Date(r.updatedAt).toLocaleString()}
                 </td>
                 <td className="px-3 py-2 text-right">
-                  <button
-                    onClick={() => void onDelete(r)}
-                    disabled={busy}
-                    className="text-xs text-red-600 hover:underline disabled:opacity-60"
-                  >
-                    Delete
-                  </button>
+                  {canOperate ? (
+                    <button
+                      onClick={() => void onDelete(r)}
+                      disabled={busy}
+                      className="text-xs text-red-600 hover:underline disabled:opacity-60"
+                    >
+                      Delete
+                    </button>
+                  ) : (
+                    <span className="text-xs text-slate-400">Read only</span>
+                  )}
                 </td>
               </tr>
             ))}

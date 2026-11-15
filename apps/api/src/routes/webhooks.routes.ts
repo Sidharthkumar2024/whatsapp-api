@@ -9,20 +9,41 @@ import {
   RequestWithAuth,
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { resolvePublicWebhookDestination } from "../lib/ssrfGuard";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { requireFeature } from "../services/features.service";
+import { retryWebhookDelivery, sendTestWebhook } from "../services/webhook.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requireFeature("webhooks"));
 
+const webhookPublicFields = {
+  id: true,
+  tenantId: true,
+  url: true,
+  events: true,
+  isActive: true,
+  retryAttempts: true,
+  retryDelay: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
 const EVENT_VALUES = [
   "MESSAGE_SENT",
   "MESSAGE_RECEIVED",
+  "MESSAGE_STATUS",
   "LEAD_CREATED",
   "CONTACT_TAGGED",
+  "CONTACT_OPTED_IN",
+  "CONTACT_OPTED_OUT",
   "CAMPAIGN_COMPLETED",
   "CONVERSATION_ASSIGNED",
   "APPOINTMENT_BOOKED",
+  "FORM_SUBMITTED",
+  "REMINDER_SENT",
+  "REMINDER_FAILED",
+  "REMINDER_SKIPPED",
 ] as const;
 
 const createSchema = z.object({
@@ -45,6 +66,7 @@ router.get(
       const items = await prisma.webhook.findMany({
         where: { tenantId: req.tenantId },
         orderBy: { createdAt: "desc" },
+        select: webhookPublicFields,
       });
       res.json({ success: true, data: items });
     } catch (err) {
@@ -63,6 +85,7 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = createSchema.parse(req.body);
+      await resolvePublicWebhookDestination(body.url);
       const secret = crypto.randomBytes(24).toString("hex");
       const created = await prisma.webhook.create({
         data: {
@@ -72,6 +95,7 @@ router.post(
           isActive: body.isActive,
           secret,
         },
+        select: { ...webhookPublicFields, secret: true },
       });
       await logAudit({
         tenantId: req.tenantId!,
@@ -98,13 +122,21 @@ router.patch(
       const body = updateSchema.parse(req.body);
       const existing = await prisma.webhook.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId },
+        select: { id: true },
       });
       if (!existing) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Webhook not found.");
       }
+      if (body.url !== undefined) await resolvePublicWebhookDestination(body.url);
+      const before = await prisma.webhook.findFirst({ where: { id: existing.id, tenantId: req.tenantId }, select: { url: true, events: true, isActive: true } });
       const updated = await prisma.webhook.update({
         where: { id: existing.id },
         data: body,
+        select: webhookPublicFields,
+      });
+      await logAudit({
+        tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "Webhook", resourceId: updated.id,
+        oldValues: before ?? undefined, newValues: body, ...extractRequestMeta(req),
       });
       res.json({ success: true, data: updated });
     } catch (err) {
@@ -125,7 +157,11 @@ router.delete(
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Webhook not found.");
       }
       await prisma.webhook.delete({ where: { id: existing.id } });
-      res.json({ success: true });
+      await logAudit({
+        tenantId: req.tenantId!, userId: req.userId!, action: "DELETE", resource: "Webhook", resourceId: existing.id,
+        oldValues: { url: existing.url, events: existing.events, isActive: existing.isActive }, ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: null });
     } catch (err) {
       next(err);
     }
@@ -149,6 +185,61 @@ router.get(
         take: 50,
       });
       res.json({ success: true, data: logs });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// POST /webhooks/:id/rotate-secret — new signing secret, shown once (ADR-088).
+// The old one stops working at once; queued retries are signed with the new one.
+router.post(
+  "/:id/rotate-secret",
+  requirePermission(Permissions.WABA_CONFIGURE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const existing = await prisma.webhook.findFirst({
+        where: { id: req.params.id, tenantId: req.tenantId },
+        select: { id: true },
+      });
+      if (!existing) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Webhook not found.");
+      const secret = crypto.randomBytes(24).toString("hex");
+      await prisma.webhook.update({ where: { id: existing.id }, data: { secret } });
+      await logAudit({
+        tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "Webhook", resourceId: existing.id,
+        newValues: { secretRotated: true }, ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: { id: existing.id, secret } });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// POST /webhooks/:id/logs/:logId/retry — deliver a logged event again now.
+router.post(
+  "/:id/logs/:logId/retry",
+  requirePermission(Permissions.WABA_CONFIGURE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const result = await retryWebhookDelivery(req.tenantId!, req.params.id, req.params.logId);
+      if (!result) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Delivery not found.");
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// POST /webhooks/:id/test — send one TEST event now and show the result.
+router.post(
+  "/:id/test",
+  requirePermission(Permissions.WABA_CONFIGURE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const result = await sendTestWebhook(req.tenantId!, req.params.id);
+      if (!result) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Webhook not found.");
+      res.json({ success: true, data: result });
     } catch (err) {
       next(err);
     }

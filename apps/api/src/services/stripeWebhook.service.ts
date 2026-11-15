@@ -11,6 +11,7 @@
 //   charge.refunded → not handled (refund flow is its own slice)
 // ============================================================================
 
+import { accrueCustomerReferral } from "./customerReferral.service";
 import {
   prisma,
   Prisma,
@@ -28,6 +29,10 @@ import { accruePartnerCommission } from "./partnerCommission.service";
 import { assertCanTransitionStatus } from "./paymentOrder.service";
 import { createInvoiceForPaymentOrder } from "./invoice.service";
 import { applyRefundReversal } from "./refund.service";
+import {
+  redeemCouponForPaymentOrder,
+  releaseCouponForPaymentOrder,
+} from "./partnerCoupon.service";
 
 export interface StripeWebhookContext {
   rawBody: string;
@@ -42,6 +47,7 @@ export interface StripeEvent {
     object?: {
       id?: string;
       amount?: number;
+      amount_received?: number;
       currency?: string;
       status?: string;
       last_payment_error?: { message?: string } | null;
@@ -49,6 +55,10 @@ export interface StripeEvent {
       // payment_intent is our gatewayOrderId (pi_*).
       payment_intent?: string;
       amount_refunded?: number;
+      // charge.refunded includes the charge's refund list; each refund has its
+      // own id (re_*) and individual amount — the correct per-refund anchor
+      // (amount_refunded is cumulative and the charge id is constant).
+      refunds?: { data?: Array<{ id?: string; amount?: number }> };
     };
   };
 }
@@ -99,7 +109,7 @@ export async function handleStripeEvent(
     const created = await prisma.paymentWebhookLog.create({
       data: {
         gateway: GATEWAY,
-        eventId,
+        eventId: ctx.signatureStatus === "VALID" ? eventId : `invalid_${eventId}_${Date.now()}`,
         eventType: ctx.payload.type ?? "unknown",
         signatureStatus: ctx.signatureStatus,
         rawPayload: ctx.rawBody,
@@ -160,16 +170,36 @@ export async function handleStripeEvent(
         paymentOrderId: refundedOrder.id,
       };
     }
-    await applyRefundReversal({
-      order: refundedOrder,
-      gateway: GATEWAY,
-      // Charge id anchors the reversal — one reversal per charge.
-      // (Partial/incremental refunds against the same charge collapse
-      // to a single reversal of amount_refunded; full refunds are the
-      // common case and are exact.)
-      gatewayRefundId: intent.id,
-      refundedAmount: intent.amount_refunded ?? 0,
-    });
+    // Book EACH individual refund by its own refund id + individual amount —
+    // never the charge id + cumulative amount_refunded, which collapses
+    // multiple partial refunds into a single (first, smallest) reversal and
+    // silently under-claws-back. Each reversal is idempotent on the refund id,
+    // so re-processing this event (or a missed earlier one) converges to the
+    // full clawback. Falls back to the charge-id + cumulative anchor only when
+    // the payload omits the refund list (single full refund is then exact).
+    const refunds = (intent.refunds?.data ?? []).filter(
+      (r): r is { id: string; amount: number } =>
+        typeof r?.id === "string" &&
+        typeof r?.amount === "number" &&
+        r.amount > 0,
+    );
+    if (refunds.length === 0) {
+      await applyRefundReversal({
+        order: refundedOrder,
+        gateway: GATEWAY,
+        gatewayRefundId: intent.id,
+        refundedAmount: intent.amount_refunded ?? 0,
+      });
+    } else {
+      for (const refund of refunds) {
+        await applyRefundReversal({
+          order: refundedOrder,
+          gateway: GATEWAY,
+          gatewayRefundId: refund.id,
+          refundedAmount: refund.amount,
+        });
+      }
+    }
     return {
       outcome: "refund_reversed",
       webhookLogId,
@@ -188,6 +218,10 @@ export async function handleStripeEvent(
   });
 
   if (ctx.payload.type === "payment_intent.succeeded") {
+    if (intent.status !== "succeeded" || intent.amount_received !== order.amount ||
+      typeof intent.currency !== "string" || intent.currency.toUpperCase() !== order.currency.toUpperCase()) {
+      return { outcome: "unknown_event", webhookLogId, paymentOrderId: order.id };
+    }
     return creditFromCapturedPayment({
       order,
       paymentIntentId: intent.id,
@@ -215,6 +249,7 @@ async function creditFromCapturedPayment(args: {
 }): Promise<HandleStripeEventResult> {
   const { order } = args;
   if (order.status === "SUCCEEDED") {
+    await redeemCouponForPaymentOrder(order.id);
     return {
       outcome: "duplicate_ignored",
       webhookLogId: args.webhookLogId,
@@ -223,13 +258,15 @@ async function creditFromCapturedPayment(args: {
   }
   assertCanTransitionStatus(order.status, "SUCCEEDED");
 
+  await redeemCouponForPaymentOrder(order.id);
+
   const credit = await adjustWalletIdempotent({
     tenantId: order.tenantId,
     walletType: order.walletType as WalletType,
     actorUserId: order.createdByUserId,
     type: WalletTransactionType.CREDIT_ALLOCATION,
     direction: WalletTransactionDirection.CREDIT,
-    amountCredits: order.amount,
+    amountCredits: order.walletCreditAmount ?? order.amount,
     reason: `Stripe recharge ${args.paymentIntentId}`,
     referenceType: "payment_order",
     referenceId: order.id,
@@ -237,6 +274,9 @@ async function creditFromCapturedPayment(args: {
       paymentIntentId: args.paymentIntentId,
       gatewayOrderId: order.gatewayOrderId,
       currency: order.currency,
+      paidAmount: order.amount,
+      discountAmount: order.discountAmount,
+      couponCode: order.couponCode,
     },
   });
 
@@ -273,6 +313,12 @@ async function creditFromCapturedPayment(args: {
       (err as Error).message,
     );
   }
+  // ADR-080: refer-and-earn for the business that referred this one.
+  try {
+    await accrueCustomerReferral({ customerTenantId: order.tenantId, sourceType: "RECHARGE", sourceId: order.id, amount: order.amount, currency: order.currency });
+  } catch (err) {
+    console.warn("[stripe-webhook] referral earning failed (credit still booked):", (err as Error).message);
+  }
 
   return {
     outcome: "credited",
@@ -301,6 +347,10 @@ async function markOrderFailed(args: {
       failureReason: args.reason.slice(0, 500),
     },
   });
+  await releaseCouponForPaymentOrder(
+    args.order.id,
+    `Stripe payment failed: ${args.reason}`,
+  );
   return {
     outcome: "marked_failed",
     webhookLogId: args.webhookLogId,

@@ -31,39 +31,57 @@
   "author": "Sidharth Kumar",
   "license": "MIT",
   "devDependencies": {
-    "react": "18.3.1",
-    "react-dom": "18.3.1",
+    "@react-native/jest-preset": "0.86.3",
+    "eslint": "9.39.5",
+    "expo": "^57.0.18",
+    "expo-router": "57.0.17",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "react-native": "0.86.3",
+    "react-native-gesture-handler": "2.32.0",
+    "react-native-reanimated": "4.5.1",
+    "react-native-safe-area-context": "5.7.0",
+    "react-native-screens": "4.26.2",
+    "react-native-worklets": "0.10.1",
+    "react-server-dom-webpack": "19.2.8",
     "styled-jsx": "5.1.1",
     "turbo": "^2.9.14"
   },
   "overrides": {
-    "react": "18.3.1",
-    "react-dom": "18.3.1",
     "@types/node-fetch": {
       "form-data": "4.0.6"
     },
     "@expo/cli": {
       "form-data": "3.0.5"
     },
-    "engine.io": "6.6.9",
+    "engine.io": "6.6.11",
     "engine.io-client": "6.6.6",
     "openai": {
       "ws": "8.21.3"
     },
+    "react-native-gesture-handler": "2.32.0",
+    "react-native-reanimated": "4.5.1",
+    "react-native-safe-area-context": "5.7.0",
+    "react-native-screens": "4.26.2",
+    "react-native-worklets": "0.10.1",
     "socket.io-adapter": "2.5.8",
     "socket.io-parser": "4.2.7",
     "nanoid": "3.3.18",
     "postcss": "8.5.26",
     "fast-uri": "3.1.5",
     "minimatch@3.1.5": {
-      "brace-expansion": "1.1.18"
+      "brace-expansion": "1.1.22"
     },
     "minimatch@8.0.7": {
       "brace-expansion": "2.1.4"
     },
     "minimatch@9.0.3": {
       "brace-expansion": "2.1.4"
-    }
+    },
+    "body-parser@1": "1.20.9",
+    "compression": "1.8.2",
+    "re2js": "2.10.0",
+    "source-map-js": "1.2.2"
   },
   "packageManager": "npm@10.0.0"
 }

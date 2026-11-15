@@ -1,53 +1,135 @@
+import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, Menu } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronDown,
+  Menu,
+  Users,
+} from "lucide-react";
+import { COMPANY_BRAND, LEGAL_OPERATOR, PUBLIC_BRAND } from "../../lib/brand";
+import { customerPortalHref, partnerPortalHref } from "../../lib/portalLinks";
+import { MarketingMenu } from "./MarketingMenu";
+import { PublicBrandLockup } from "./PublicBrandLockup";
 
-const navItems = [
-  { label: "Product", href: "/#product" },
-  { label: "AI Agents", href: "/features/ai-agents" },
-  { label: "Workflows", href: "/features/workflows" },
-  { label: "Pricing", href: "/pricing" },
-];
+export { CheckList } from "./CheckList";
+
+const resourceItems = [
+  { label: "Help & FAQs", href: "/#faq", description: "Answers to common questions about getting started" },
+  { label: "Developer docs", href: "/docs", description: "Connection guides and API documentation" },
+  { label: "Cost calculator", href: "/whatsapp-cost-calculator", description: "Estimate your WhatsApp messaging charges" },
+  { label: "Compare options", href: "/compare", description: "Find the right WhatsApp setup for your team" },
+  { label: "Android & iPhone", href: "/mobile", description: "Set up the team inbox on your phone" },
+] as const;
+
+const navigationLink = "rounded-xl px-3 py-2.5 transition hover:bg-[#eef4e9] hover:text-[#233c15] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]";
+
+const featureItems = [
+  ["Shared inbox", "/features/inbox", "Route and resolve every conversation"],
+  ["Broadcasts", "/features/campaigns", "Reach consented customer segments"],
+  ["WhatsApp flows", "/features/workflows", "Build no-code customer journeys"],
+  ["E-commerce", "/features/integrations", "Catalog, orders, payments and shipping"],
+  ["Payments", "/features/integrations", "Collect and reconcile WhatsApp payments"],
+  ["Drip campaigns", "/features/campaigns", "Automate timed follow-up sequences"],
+  ["AI chatbot", "/features/ai-agents", "Grounded replies with human control"],
+  ["AI copilot", "/features/ai-agents", "Help agents respond faster"],
+  ["Reports", "/features/analytics", "Review conversations and campaign results"],
+  ["QR codes", "/features/integrations", "Capture opt-ins from every surface"],
+  ["Link generator", "/features/integrations", "Create trackable WhatsApp entry links"],
+  ["Website widget", "/features/inbox", "Turn site visitors into inbox conversations"],
+] as const;
 
 export function MarketingHeader() {
+  const loginHref = customerPortalHref("/login");
+  const signupHref = customerPortalHref("/signup");
+  const demoHref = "/contact-us";
+
   return (
-    <header className="sticky top-0 z-30 border-b border-[#dcd7ca] bg-[#f7f5ee]/95 backdrop-blur">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <Link href="/" className="flex items-center gap-3" aria-label="NexaFlow AI home">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#174b33] text-sm font-bold text-white shadow-sm">
-            N
-          </span>
-          <span className="text-base font-semibold tracking-tight text-[#11261a]">
-            NexaFlow AI
-          </span>
+    <header className="sticky top-0 z-40 border-b border-[#e5e9df] bg-white/95 backdrop-blur-xl">
+      <div className="mx-auto flex min-h-[4.5rem] max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
+        <Link href="/" className="inline-flex rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]" aria-label={`${PUBLIC_BRAND} home`}>
+          <PublicBrandLockup />
         </Link>
-        <nav className="hidden items-center gap-7 text-sm font-medium text-slate-600 md:flex">
-          {navItems.map((item) => (
-            <Link key={item.href} href={item.href} className="hover:text-slate-950">
-              {item.label}
-            </Link>
-          ))}
+        <nav aria-label="Main navigation" className="hidden items-center gap-1 text-sm font-semibold text-[#5f5f6b] lg:flex">
+          <MarketingMenu className="group relative">
+            <summary className={`${navigationLink} flex cursor-pointer list-none items-center gap-1 group-open:bg-[#eef4e9] group-open:text-[#233c15]`}>
+              Product <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 transition group-open:rotate-180" />
+            </summary>
+            <div className="absolute start-0 top-12 grid w-[560px] grid-cols-3 gap-2 rounded-2xl border border-[#e4e4eb] bg-white p-3 shadow-[0_24px_70px_rgba(31,29,73,.16)]">
+              {featureItems.map(([label, href, description]) => (
+                <Link key={label} href={href} className="rounded-xl p-3 hover:bg-[#f7f7fa]">
+                  <span className="block text-sm font-bold text-[#17171f]">{label}</span>
+                  <span className="mt-1 block text-xs font-normal leading-5 text-[#5f5f6b]">{description}</span>
+                </Link>
+              ))}
+              <div className="col-span-3 flex flex-wrap gap-4 border-t border-[#ececf2] px-3 py-2 text-xs text-[#5147c3]">
+                <Link href="/#product" className="hover:underline">Product overview</Link>
+                <Link href="/industries" className="hover:underline">Solutions by industry</Link>
+              </div>
+            </div>
+          </MarketingMenu>
+          <Link href="/industries" className={navigationLink}>Industries</Link>
+          <Link href="/pricing" className={navigationLink}>Pricing</Link>
+          <MarketingMenu className="group relative">
+            <summary className={`${navigationLink} flex cursor-pointer list-none items-center gap-1 group-open:bg-[#eef4e9] group-open:text-[#233c15]`}>
+              Resources <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 transition group-open:rotate-180" />
+            </summary>
+            <div className="absolute end-0 top-12 grid w-72 gap-1 rounded-2xl border border-[#e4e4eb] bg-white p-2 shadow-[0_24px_70px_rgba(31,29,73,.16)]">
+              {resourceItems.map(({ label, href, description }) => (
+                <Link key={href} href={href} className="rounded-xl px-3 py-2 hover:bg-[#eef4e9]">
+                  <span className="block font-semibold text-[#17171f]">{label}</span>
+                  <span className="block text-xs font-normal leading-5 text-[#5f5f6b]">{description}</span>
+                </Link>
+              ))}
+            </div>
+          </MarketingMenu>
+          <Link href="/partners" className={navigationLink}>Partners</Link>
         </nav>
         <div className="flex items-center gap-2">
-          <Link
-            href="/login"
-            className="hidden rounded-md px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-950 sm:inline-flex"
+          <a
+            href={loginHref}
+            className="hidden rounded-xl px-3.5 py-2.5 text-sm font-semibold text-[#555560] hover:bg-[#f4f4f8] hover:text-[#17171f] sm:inline-flex"
           >
             Log in
-          </Link>
+          </a>
           <Link
-            href="/signup"
-            className="inline-flex items-center gap-2 rounded-full bg-[#174b33] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[#0f3826]"
+            href={demoHref}
+            className="hidden rounded-xl border border-[#d9d9e2] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#555560] hover:border-[#bdb9f2] hover:text-[#17171f] xl:inline-flex"
           >
-            Get started
-            <ArrowRight className="h-4 w-4" />
+            Book demo
           </Link>
-          <Link
-            href="/#product"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-slate-200 text-slate-700 md:hidden"
-            aria-label="Open product sections"
+          <a
+            href={signupHref}
+            className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-[#34571b] px-3 py-2.5 text-sm font-bold text-white transition hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b] sm:px-4"
           >
-            <Menu className="h-5 w-5" />
-          </Link>
+            Start free
+            <ArrowRight aria-hidden="true" className="hidden h-4 w-4 sm:block" />
+          </a>
+          <MarketingMenu className="group relative lg:hidden">
+            <summary className="inline-flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-xl border border-[#e4e4eb] text-[#5c5c68] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]" aria-label="Site navigation">
+              <Menu aria-hidden="true" className="h-5 w-5" />
+            </summary>
+            <nav aria-label="Mobile navigation" className="absolute end-0 top-12 max-h-[calc(100dvh-5rem)] w-[min(88vw,340px)] overflow-y-auto rounded-2xl border border-[#e4e4eb] bg-white p-3 shadow-[0_24px_70px_rgba(31,29,73,.16)]">
+              {[
+                { label: "Product", href: "/#product" },
+                { label: "Industries", href: "/industries" },
+                { label: "Pricing", href: "/pricing" },
+                ...resourceItems,
+                { label: "Partners", href: "/partners" },
+                { label: "Book demo", href: demoHref },
+              ].map((item) => (
+                <Link key={`${item.label}-${item.href}`} href={item.href} className="block rounded-xl px-3 py-3 text-sm font-semibold text-[#555560] hover:bg-[#f7f7fa] hover:text-[#17171f]">
+                  {item.label}
+                </Link>
+              ))}
+              <div className="my-2 h-px bg-[#ececf2]" />
+              <a href={loginHref} className="block rounded-xl px-3 py-3 text-sm font-semibold text-[#555560] hover:bg-[#f7f7fa]">
+                Log in
+              </a>
+              <Link href={partnerPortalHref("/login")} className="flex items-center gap-2 rounded-xl px-3 py-3 text-sm font-semibold text-[#5147c3] hover:bg-[#eeedff]">
+                <Users className="h-4 w-4" /> Partner login
+              </Link>
+            </nav>
+          </MarketingMenu>
         </div>
       </div>
     </header>
@@ -56,21 +138,19 @@ export function MarketingHeader() {
 
 export function MarketingFooter() {
   return (
-    <footer className="border-t border-slate-200 bg-slate-950 text-slate-300">
+    <footer className="border-t border-[#2b2b36] bg-[#12121a] text-[#c2c2cc]">
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.2fr_2fr] lg:px-8">
         <div>
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-md bg-emerald-500 text-sm font-bold text-white">
-              N
-            </span>
-            <span className="font-semibold text-white">NexaFlow AI</span>
+          <div className="inline-flex rounded-xl bg-[#f5f8ef] px-2 py-1">
+            <Image src="/brand/nexadly-wordmark.png" width={156} height={52} alt={COMPANY_BRAND} />
           </div>
-          <p className="mt-4 max-w-sm text-sm leading-6 text-slate-400">
+          <p className="mt-4 font-semibold text-white">{PUBLIC_BRAND}</p>
+          <p className="mt-2 max-w-sm text-sm leading-6 text-[#b1b1bd]">
             AI-powered WhatsApp sales, support, automation, and governance for
             growing businesses and agencies.
           </p>
         </div>
-        <div className="grid gap-8 sm:grid-cols-3">
+        <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
           <FooterColumn
             title="Product"
             links={[
@@ -78,31 +158,43 @@ export function MarketingFooter() {
               ["Campaigns", "/features/campaigns"],
               ["AI Agents", "/features/ai-agents"],
               ["Workflows", "/features/workflows"],
+              ["Android & iPhone", "/mobile"],
             ]}
           />
           <FooterColumn
-            title="Platform"
+            title="Resources"
             links={[
+              ["Industries", "/industries"],
+              ["WhatsApp cost calculator", "/whatsapp-cost-calculator"],
+              ["Compare options", "/compare"],
               ["Compliance", "/features/compliance"],
               ["Integrations", "/features/integrations"],
-              ["Analytics", "/features/analytics"],
-              ["Pricing", "/pricing"],
+              ["Help & FAQs", "/#faq"],
+              ["Developer docs", "/docs"],
             ]}
           />
           <FooterColumn
             title="Account"
             links={[
-              ["Log in", "/login"],
-              ["Create account", "/signup"],
-              ["Dashboard", "/dashboard"],
-              ["Support", "/dashboard/support"],
+              ["Customer login", customerPortalHref("/login")],
+              ["Create account", customerPortalHref("/signup")],
+              ["Partner login", partnerPortalHref("/login")],
+              ["Account support", customerPortalHref("/dashboard/support")],
+            ]}
+          />
+          <FooterColumn
+            title="Company"
+            links={[
+              ["Contact us", "/contact-us"],
+              ["Privacy policy", "/privacy-policy"],
+              ["Partner program", "/partners"],
+              ["Become a partner", "/partners#apply"],
             ]}
           />
         </div>
       </div>
-      <div className="border-t border-slate-800 px-4 py-5 text-center text-xs text-slate-500">
-        © {new Date().getFullYear()} NexaFlow AI. Built for automation-first
-        WhatsApp operations.
+      <div className="border-t border-[#2b2b36] px-4 py-5 text-center text-xs text-[#a4a4b0]">
+        © {new Date().getFullYear()} {LEGAL_OPERATOR}
       </div>
     </footer>
   );
@@ -110,11 +202,14 @@ export function MarketingFooter() {
 
 export function MarketingPageShell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="min-h-full bg-[#f7f5ee] text-slate-950">
+    <div className="min-h-full bg-[#f7f7fa] text-[#17171f]">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:font-semibold">
+        Skip to content
+      </a>
       <MarketingHeader />
-      {children}
+      <main id="main-content" tabIndex={-1}>{children}</main>
       <MarketingFooter />
-    </main>
+    </div>
   );
 }
 
@@ -129,28 +224,15 @@ export function SectionHeader({
 }) {
   return (
     <div className={align === "center" ? "mx-auto max-w-3xl text-center" : "max-w-3xl"}>
-      <h2 className="text-3xl font-semibold tracking-tight text-slate-950 md:text-4xl">
+      <h2 className="nx-display text-3xl text-[#17171f] md:text-4xl">
         {title}
       </h2>
       {description ? (
-        <p className="mt-4 text-base leading-7 text-slate-600 md:text-lg">
+        <p className="mt-4 text-base leading-7 text-[#6c6c78] md:text-lg">
           {description}
         </p>
       ) : null}
     </div>
-  );
-}
-
-export function CheckList({ items }: { items: readonly string[] }) {
-  return (
-    <ul className="space-y-3">
-      {items.map((item) => (
-        <li key={item} className="flex gap-3 text-sm leading-6 text-slate-700">
-          <CheckCircle2 className="mt-0.5 h-5 w-5 flex-none text-emerald-500" />
-          <span>{item}</span>
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -166,7 +248,7 @@ function FooterColumn({
       <h3 className="text-sm font-semibold text-white">{title}</h3>
       <ul className="mt-4 space-y-3 text-sm text-slate-400">
         {links.map(([label, href]) => (
-          <li key={href}>
+          <li key={`${label}:${href}`}>
             <Link href={href} className="hover:text-white">
               {label}
             </Link>

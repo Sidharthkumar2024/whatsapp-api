@@ -19,6 +19,7 @@ import {
   updateRule,
 } from "../services/automationRule.service";
 import { testRule } from "../services/automationRunner.service";
+import { conversationAssignmentScope } from "../services/conversationAccess";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requirePermission(Permissions.TEAM_MANAGE));
@@ -88,7 +89,7 @@ router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunct
 router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     await deleteRule(req.tenantId!, req.params.id);
-    res.json({ success: true });
+    res.json({ success: true, data: null });
   } catch (err) {
     next(err);
   }
@@ -101,7 +102,7 @@ const testSchema = z.object({
   apply: z.boolean().optional(),
 });
 
-router.post("/:id/test", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.post("/:id/test", requirePermission(Permissions.CONVERSATION_READ), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = testSchema.parse(req.body);
     const result = await testRule(
@@ -109,6 +110,7 @@ router.post("/:id/test", async (req: RequestWithAuth, res: Response, next: NextF
       req.params.id,
       body.conversationId,
       body.apply ?? false,
+      { conversationScope: conversationAssignmentScope(req.userRole, req.userId, req.customRole) },
     );
     res.json({ success: true, data: result });
   } catch (err) {

@@ -98,7 +98,7 @@ function defaultRecommendation(args: {
 }): DemoConversionRecommendation {
   const { action, signals, tenantName } = args;
   const subjectByAction: Record<DemoConversionAction, string> = {
-    CONVERT_NOW: `Move ${tenantName} to a paid workspace`,
+    CONVERT_NOW: `Move ${tenantName} to a paid account`,
     SCHEDULE_CALL: `Book a conversion call with ${tenantName}`,
     EXTEND_DEMO: `Extend ${tenantName}'s demo and ask for a call`,
     NUDGE_USAGE: `Send ${tenantName} a guided demo nudge`,
@@ -107,7 +107,7 @@ function defaultRecommendation(args: {
   };
   const messageByAction: Record<DemoConversionAction, string> = {
     CONVERT_NOW:
-      `Hi, I noticed your demo is already showing real activity. Want me to activate the paid workspace so your team keeps the same setup and data?`,
+      `Hi, I noticed your demo is already showing real activity. Want me to activate the paid account so your team keeps the same setup and data?`,
     SCHEDULE_CALL:
       `Hi, your demo has enough activity for a quick success review. Can we schedule a 15-minute call to map it to a paid rollout?`,
     EXTEND_DEMO:
@@ -115,9 +115,9 @@ function defaultRecommendation(args: {
     NUDGE_USAGE:
       `Hi, I can help you get value from the demo faster. Want me to set up a sample campaign, inbox flow, and booking reminder for your business?`,
     REACTIVATE_DEMO:
-      `Hi, your demo expired after some activity. I can reactivate it and help convert the setup into a live paid workspace.`,
+      `Hi, your demo expired after some activity. I can reactivate it and help convert the setup into a live paid account.`,
     ARCHIVE:
-      `Hi, I am closing inactive demo workspaces this week. Reply if you want me to reopen this one with a guided setup.`,
+      `Hi, I am closing inactive demo accounts this week. Reply if you want me to reopen this one with a guided setup.`,
   };
   const reasoning = [
     `Score ${args.score}/100 from ${signals.users} user(s), ${signals.contacts} contact(s), ${signals.campaigns} campaign(s), ${signals.messages} message(s), and ${signals.daysToExpire} day(s) to expiry.`,

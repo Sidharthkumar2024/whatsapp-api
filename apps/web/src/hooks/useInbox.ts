@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
-import { api, ApiClientError, tokenStore } from "../lib/api";
+import { api, ApiClientError, getBrowserAccessToken, tokenStore } from "../lib/api";
 import { resolveApiBase } from "../lib/apiBase";
+import { isPlatformSessionOrigin } from "../lib/platformOrigins";
 
 // useInbox (T-103). WS-first realtime updates with a polling fallback so
 // the page works on any network that blocks WebSocket upgrades. The hook
@@ -45,24 +46,38 @@ export function useInbox<T>({
   const [error, setError] = useState<string | null>(null);
   const [realtimeConnected, setRealtimeConnected] = useState(false);
   const socketRef = useRef<Socket | null>(null);
+  const pendingRequest = useRef<AbortController | null>(null);
 
   const refresh = useCallback(async () => {
     if (!enabled) return;
+    pendingRequest.current?.abort();
+    const request = new AbortController();
+    pendingRequest.current = request;
     setLoading(true);
     try {
-      const list = await api.get<T[]>(endpoint);
+      const list = await api.get<T[]>(endpoint, { signal: request.signal });
+      if (request.signal.aborted) return;
       setData(list);
       setError(null);
     } catch (e) {
+      if (request.signal.aborted) return;
       setError(e instanceof ApiClientError ? e.message : "Failed to load");
     } finally {
-      setLoading(false);
+      if (pendingRequest.current === request) {
+        pendingRequest.current = null;
+        setLoading(false);
+      }
     }
   }, [endpoint, enabled]);
 
   // Initial fetch + manual triggers (re-runs when endpoint changes).
   useEffect(() => {
-    if (enabled) void refresh();
+    if (!enabled) return;
+    void refresh();
+    return () => {
+      pendingRequest.current?.abort();
+      pendingRequest.current = null;
+    };
   }, [refresh, enabled]);
 
   // WS subscription. Connects with the current access token; the server
@@ -76,15 +91,27 @@ export function useInbox<T>({
     const socket = io(getApiBase(), {
       path: WS_PATH,
       transports: ["websocket", "polling"],
-      auth: { token },
+      auth: (authorize) => {
+        void getBrowserAccessToken().then((access) => authorize(access ? { token: access } : {}));
+      },
       reconnection: true,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 10_000,
     });
     socketRef.current = socket;
 
-    socket.on("connect", () => setRealtimeConnected(true));
-    socket.on("disconnect", () => setRealtimeConnected(false));
+    socket.on("connect", () => {
+      setRealtimeConnected(true);
+      void refresh();
+    });
+    socket.on("disconnect", (reason) => {
+      setRealtimeConnected(false);
+      if (reason === "io server disconnect" && isPlatformSessionOrigin()) {
+        void getBrowserAccessToken(true).then((access) => {
+          if (access && socketRef.current === socket) socket.connect();
+        });
+      }
+    });
     socket.on("connect_error", () => setRealtimeConnected(false));
 
     // Any of these events can change the list — easiest correctness move
@@ -92,6 +119,7 @@ export function useInbox<T>({
     const events = [
       "message:received",
       "message:sent",
+      "message:status",
       "conversation:updated",
       "conversation:assigned",
     ];
@@ -115,5 +143,5 @@ export function useInbox<T>({
     return () => clearInterval(id);
   }, [refresh, enabled, realtimeConnected]);
 
-  return { data, loading, error, refresh, realtimeConnected };
+  return { data, loading: enabled && loading, error, refresh, realtimeConnected };
 }

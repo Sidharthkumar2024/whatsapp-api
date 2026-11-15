@@ -4,6 +4,7 @@
 
 import { create } from "zustand";
 import {
+  ApiClientError,
   fetchMe,
   login as apiLogin,
   logout as apiLogout,
@@ -17,8 +18,9 @@ interface AuthState {
   hydrating: boolean;
   signingIn: boolean;
   error: string | null;
+  twoFactorRequired: boolean;
   hydrate: () => Promise<void>;
-  signIn: (email: string, password: string) => Promise<boolean>;
+  signIn: (email: string, password: string, twoFactorCode?: string) => Promise<boolean>;
   signOut: () => Promise<void>;
 }
 
@@ -27,6 +29,7 @@ export const useAuth = create<AuthState>((set) => ({
   hydrating: true,
   signingIn: false,
   error: null,
+  twoFactorRequired: false,
 
   // Called once from the root layout on app boot. If we have an access
   // token, hit /me to validate it and pull the user record; otherwise we
@@ -49,14 +52,19 @@ export const useAuth = create<AuthState>((set) => ({
     }
   },
 
-  signIn: async (email, password) => {
+  signIn: async (email, password, twoFactorCode) => {
     set({ signingIn: true, error: null });
     try {
-      const result = await apiLogin(email, password);
-      set({ user: result.user });
+      const result = await apiLogin(email, password, twoFactorCode);
+      set({ user: result.user, twoFactorRequired: false });
       return true;
     } catch (err) {
-      set({ error: (err as Error).message || "Login failed" });
+      const twoFactorRequired =
+        err instanceof ApiClientError && err.code === "TWO_FACTOR_REQUIRED";
+      set({
+        error: (err as Error).message || "Login failed",
+        twoFactorRequired,
+      });
       return false;
     } finally {
       set({ signingIn: false });
@@ -66,6 +74,6 @@ export const useAuth = create<AuthState>((set) => ({
   signOut: async () => {
     disconnectSocket();
     await apiLogout();
-    set({ user: null });
+    set({ user: null, twoFactorRequired: false, error: null });
   },
 }));

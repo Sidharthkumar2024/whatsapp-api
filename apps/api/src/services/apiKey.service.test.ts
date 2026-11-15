@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   apiKeyDelete: vi.fn(),
   apiRequestLogCreate: vi.fn(),
   apiRequestLogFindMany: vi.fn(),
+  numberFindFirst: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
@@ -25,6 +26,7 @@ vi.mock("@nexaflow/db", () => ({
       create: mocks.apiRequestLogCreate,
       findMany: mocks.apiRequestLogFindMany,
     },
+    wabaNumber: { findFirst: mocks.numberFindFirst },
   },
 }));
 
@@ -157,8 +159,9 @@ describe("apiKey.service", () => {
         name: true,
         rateLimit: true,
         expiresAt: true,
+        wabaNumberId: true,
         tenant: {
-          select: { status: true },
+          select: { status: true, parentTenant: { select: { status: true } } },
         },
       },
     });
@@ -167,6 +170,7 @@ describe("apiKey.service", () => {
       tenantId: "tenant_1",
       name: "Production API",
       rateLimit: 1000,
+      wabaNumberId: null,
     });
     expect(mocks.apiKeyUpdate).toHaveBeenCalledWith({
       where: { id: "key_1" },
@@ -189,6 +193,17 @@ describe("apiKey.service", () => {
     await expect(authenticateApiKey("nxf_live_expired")).rejects.toThrow(
       "API key has expired.",
     );
+  });
+
+  it("allows reads and refuses writes when the workspace's partner is paused", async () => {
+    mocks.apiKeyFindUnique.mockResolvedValue({
+      id: "key_1", tenantId: "tenant_1", name: "Customer API", rateLimit: 120, expiresAt: null,
+      tenant: { status: "ACTIVE", parentTenant: { status: "SUSPENDED" } },
+    });
+    mocks.apiKeyUpdate.mockResolvedValue(dbKey());
+    const { authenticateApiKey } = await import("./apiKey.service");
+    await expect(authenticateApiKey("nxf_live_testsecret", "GET")).resolves.toMatchObject({ tenantId: "tenant_1" });
+    await expect(authenticateApiKey("nxf_live_testsecret", "POST")).rejects.toMatchObject({ statusCode: 403 });
   });
 
   it("records and lists request logs without leaking keys", async () => {
@@ -232,5 +247,34 @@ describe("apiKey.service", () => {
       take: 50,
     });
     expect(logs).toEqual([log]);
+  });
+
+  it("gives new keys 120 requests a minute unless another limit is chosen (ADR-088)", async () => {
+    mocks.apiKeyCreate.mockResolvedValue(dbKey({ rateLimit: 120 }));
+    const { createApiKey } = await import("./apiKey.service");
+    await createApiKey({ tenantId: "tenant_1", userId: "user_1", name: "Zapier" });
+    expect(mocks.apiKeyCreate.mock.calls[0][0].data).toMatchObject({ rateLimit: 120, wabaNumberId: null });
+  });
+
+  it("ties a key only to an active number of the same account (ADR-088)", async () => {
+    const { createApiKey, updateApiKey } = await import("./apiKey.service");
+    mocks.numberFindFirst.mockResolvedValueOnce(null);
+    await expect(createApiKey({ tenantId: "tenant_1", userId: "user_1", name: "Shop", wabaNumberId: "num_other" }))
+      .rejects.toMatchObject({ statusCode: 404, code: "NUMBER_NOT_FOUND" });
+    expect(mocks.numberFindFirst).toHaveBeenCalledWith({ where: { id: "num_other", tenantId: "tenant_1", status: "ACTIVE" }, select: { id: true } });
+    expect(mocks.apiKeyCreate).not.toHaveBeenCalled();
+
+    mocks.numberFindFirst.mockResolvedValueOnce({ id: "num_1" });
+    mocks.apiKeyCreate.mockResolvedValue(dbKey({ wabaNumberId: "num_1" }));
+    const created = await createApiKey({ tenantId: "tenant_1", userId: "user_1", name: "Shop", wabaNumberId: "num_1" });
+    expect(created.apiKey.wabaNumberId).toBe("num_1");
+
+    // null unties the key without a number lookup.
+    mocks.numberFindFirst.mockClear();
+    mocks.apiKeyFindFirst.mockResolvedValue({ id: "key_1" });
+    mocks.apiKeyUpdate.mockResolvedValue(dbKey());
+    await updateApiKey({ tenantId: "tenant_1", id: "key_1", wabaNumberId: null });
+    expect(mocks.numberFindFirst).not.toHaveBeenCalled();
+    expect(mocks.apiKeyUpdate.mock.calls[0][0].data.wabaNumberId).toBeNull();
   });
 });

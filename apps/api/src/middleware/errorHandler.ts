@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { ZodError } from "zod";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { captureException } from "../lib/observability";
+import { requestLogUrl } from "../lib/logger";
 
 /**
  * Global error handler middleware. Must be the last middleware registered.
@@ -15,7 +16,7 @@ export const errorHandler = (
   console.error("[ERROR]", {
     message: err.message,
     code: err instanceof ApiError ? err.code : err.constructor.name,
-    url: req.originalUrl,
+    url: requestLogUrl(req.originalUrl),
     method: req.method,
     timestamp: new Date().toISOString(),
   });
@@ -61,7 +62,7 @@ export const errorHandler = (
   // 500-class — capture in Sentry. ApiError / ZodError are caller bugs and
   // already returned above; this branch is the truly unexpected one.
   captureException(err, {
-    url: req.originalUrl,
+    url: requestLogUrl(req.originalUrl),
     method: req.method,
   });
 

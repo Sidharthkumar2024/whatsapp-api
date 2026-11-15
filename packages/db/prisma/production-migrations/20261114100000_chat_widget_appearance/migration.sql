@@ -1,0 +1,2 @@
+ALTER TABLE "ChatWidget" ADD COLUMN "greetingDelay" INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN "buttonShape" TEXT NOT NULL DEFAULT 'pill';

@@ -4,9 +4,11 @@
 
 // The MIME types the server-side WhatsApp media validator accepts. Reject
 // anything else client-side with a clear message instead of a confusing 400.
-export const SEND_MEDIA: Record<"image" | "video" | "document", string[]> = {
+export const SEND_MEDIA: Record<"image" | "video" | "audio" | "document", string[]> = {
   image: ["image/jpeg", "image/png"],
   video: ["video/mp4", "video/3gpp"],
+  // Meta-sendable audio formats (WhatsApp voice notes are audio/ogg opus).
+  audio: ["audio/aac", "audio/mp4", "audio/mpeg", "audio/amr", "audio/ogg"],
   document: [
     "application/pdf",
     "application/msword",
@@ -17,8 +19,10 @@ export const SEND_MEDIA: Record<"image" | "video" | "document", string[]> = {
   ],
 };
 
-export function resolveSendKind(mime: string): "image" | "video" | "document" | null {
-  for (const k of ["image", "video", "document"] as const) {
+export function resolveSendKind(
+  mime: string,
+): "image" | "video" | "audio" | "document" | null {
+  for (const k of ["image", "video", "audio", "document"] as const) {
     if (SEND_MEDIA[k].includes(mime)) return k;
   }
   return null;
@@ -27,11 +31,19 @@ export function resolveSendKind(mime: string): "image" | "video" | "document" | 
 // Chat-list preview: show a media label like WhatsApp ("📷 Photo") instead of
 // an empty/placeholder body when the last message is a media attachment, and
 // collapse a location message to its label line (not the raw maps URL).
-export function previewText(m: { content: string; mediaType?: string | null }): string {
+export function inboxMessageText(message: { content: string; direction?: string }): string {
+  if (message.direction === "INBOUND" && /^\[(?:unsupported|unknown)\]$/i.test(message.content.trim())) {
+    return "Message unavailable";
+  }
+  return message.content;
+}
+
+export function previewText(m: { content: string; mediaType?: string | null; direction?: string }): string {
   const cap = m.content?.trim();
   if (m.mediaType === "image") return cap ? `📷 ${cap}` : "📷 Photo";
   if (m.mediaType === "video") return cap ? `🎥 ${cap}` : "🎥 Video";
+  if (m.mediaType === "audio") return cap ? `🎤 ${cap}` : "🎤 Voice message";
   if (m.mediaType === "document") return cap ? `📄 ${cap}` : "📄 Document";
   if (cap?.startsWith("📍")) return cap.split("\n")[0];
-  return m.content;
+  return inboxMessageText(m);
 }

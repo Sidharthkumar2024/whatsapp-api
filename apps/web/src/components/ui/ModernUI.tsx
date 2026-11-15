@@ -26,7 +26,7 @@ export function ModernStatCard({
   return (
     <div
       className={cn(
-        "relative overflow-hidden rounded-2xl bg-white p-6 shadow-soft transition-all duration-300 hover:shadow-medium animate-fade-in",
+        "relative overflow-hidden rounded-[18px] border border-[#e4e4eb] bg-white p-5 shadow-[0_1px_2px_rgba(18,18,26,.03)] transition-all duration-300 hover:-translate-y-0.5 hover:border-[#d3d0fb] hover:shadow-[0_18px_42px_rgba(35,31,90,.09)] animate-fade-in",
         className
       )}
     >
@@ -41,15 +41,15 @@ export function ModernStatCard({
       <div className="relative">
         <div className="flex items-start justify-between">
           <div>
-            <p className="text-sm font-medium text-slate-600">{title}</p>
-            <p className="mt-2 text-3xl font-bold text-slate-900">{value}</p>
+            <p className="nx-mono text-[9px] font-semibold text-[#8b8b97]">{title}</p>
+            <p className="nx-display mt-2 text-3xl text-[#17171f]">{value}</p>
             {subtitle && (
               <p className="mt-1 text-xs text-slate-500">{subtitle}</p>
             )}
           </div>
           <div
             className={cn(
-              "inline-flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-lg",
+              "inline-flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-lg",
               gradient
             )}
           >
@@ -104,25 +104,25 @@ export function ModernActionCard({
       href={href}
       onClick={onClick}
       className={cn(
-        "group relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-soft transition-all duration-300 hover:border-primary-300 hover:shadow-medium animate-scale-in",
+        "group relative overflow-hidden rounded-[18px] border border-[#e4e4eb] bg-white p-5 shadow-[0_1px_2px_rgba(18,18,26,.03)] transition-all duration-300 hover:-translate-y-0.5 hover:border-[#d3d0fb] hover:shadow-[0_18px_42px_rgba(35,31,90,.09)] animate-scale-in",
         onClick && "cursor-pointer",
         className
       )}
     >
       <div className="flex items-start gap-4">
-        <div className="inline-flex h-12 w-12 flex-none items-center justify-center rounded-xl bg-gradient-to-br from-primary-500 to-accent-purple text-white shadow-lg transition-transform duration-300 group-hover:scale-110">
+        <div className="inline-flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-[#eeedff] text-[#5c52d6] transition-transform duration-300 group-hover:scale-105">
           {icon}
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h3 className="text-base font-semibold text-slate-900">{title}</h3>
+            <h3 className="text-base font-bold text-[#17171f]">{title}</h3>
             {badge && (
               <span className="rounded-full bg-primary-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary-700">
                 {badge}
               </span>
             )}
           </div>
-          <p className="mt-1 text-sm text-slate-600">{description}</p>
+          <p className="mt-1 text-sm leading-6 text-[#6c6c78]">{description}</p>
         </div>
       </div>
 
@@ -195,14 +195,14 @@ export function ModernButton({
 }) {
   const variants = {
     primary:
-      "bg-slate-900 text-white hover:bg-slate-800 shadow-soft hover:shadow-medium",
+      "bg-[#17171f] text-white hover:bg-[#292934] shadow-soft hover:shadow-medium",
     secondary:
-      "bg-white text-slate-900 border border-slate-200 hover:bg-slate-50 shadow-soft",
+      "bg-white text-[#17171f] border border-[#e4e4eb] hover:bg-[#f7f7fa] shadow-soft",
     outline:
       "bg-transparent text-slate-900 border-2 border-slate-900 hover:bg-slate-50",
     ghost: "bg-transparent text-slate-700 hover:bg-slate-100",
     gradient:
-      "bg-gradient-to-r from-primary-600 to-accent-purple text-white hover:from-primary-700 hover:to-accent-purple/90 shadow-lg hover:shadow-glow-primary",
+      "bg-[#5c52d6] text-white hover:bg-[#4b41be] shadow-lg hover:shadow-glow-primary",
   };
 
   const sizes = {
@@ -216,7 +216,7 @@ export function ModernButton({
       onClick={onClick}
       disabled={disabled || loading}
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50 active:scale-95",
+        "inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50 active:scale-[.98]",
         variants[variant],
         sizes[size],
         className
@@ -334,7 +334,7 @@ export function ModernAlert({
   return (
     <div
       className={cn(
-        "rounded-xl border p-4 animate-slide-down",
+        "rounded-2xl border p-4 animate-slide-down",
         types[type],
         className
       )}

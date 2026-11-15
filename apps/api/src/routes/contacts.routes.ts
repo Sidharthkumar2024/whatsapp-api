@@ -1,3 +1,4 @@
+import { enqueueBusinessWhatsAppAlert } from "../services/businessWhatsAppAlerts.service";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
@@ -7,7 +8,9 @@ import {
   requireTenantScope,
   RequestWithAuth,
 } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import { requireExportAllowed, requirePermission } from "../middleware/rbac";
+import { redisRateLimit } from "../middleware/redisRateLimit";
+import { isMaskedValue } from "../middleware/privacy";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { assertContactQuota } from "../services/quota.service";
 import { dispatchFlowTriggers, tagsAdded } from "../services/flow/flowTrigger.service";
@@ -17,6 +20,14 @@ import {
   enrollContactsForCreatedTrigger,
 } from "../services/dripSequence.service";
 import { syncContactToCrms } from "../services/crmSync.service";
+import { emitWebhookEvent } from "../services/webhook.service";
+import { MANUAL_OPT_IN_SOURCES } from "../services/optIn.service";
+import { previewConnectedContactSheet, previewPublicContactSheet } from "../services/contactSheetPreview.service";
+import { requireFeature } from "../services/features.service";
+import {
+  conversationAssignmentScope,
+  conversationReaderRoles,
+} from "../services/conversationAccess";
 import {
   mergeContacts,
   unmergeContact,
@@ -31,17 +42,23 @@ const phoneSchema = z
   .trim()
   .regex(/^\+?[1-9]\d{6,14}$/, "Phone number must be E.164 (e.g. +919876543210)");
 
+const queryBoolean = z.enum(["true", "false"]).transform((value) => value === "true");
+
 const listSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   search: z.string().trim().min(1).max(80).optional(),
   tag: z.string().trim().optional(),
-  optedOut: z.coerce.boolean().optional(),
+  optedOut: queryBoolean.optional(),
   source: z.enum(LEAD_SOURCES).optional(),
   // Identity merge (T-043): merged alias contacts are hidden by default so
   // the list shows one row per person. Pass includeMerged=true to see all.
-  includeMerged: z.coerce.boolean().optional(),
+  includeMerged: queryBoolean.optional(),
 });
+
+// Where the team got consent, and when. Date only or full timestamp.
+const optInSourceSchema = z.enum(MANUAL_OPT_IN_SOURCES);
+const optInDateSchema = z.string().refine((v) => !Number.isNaN(Date.parse(v)) && Date.parse(v) <= Date.now() + 86_400_000, "Enter a valid date, not in the future.");
 
 const createSchema = z.object({
   phoneNumber: phoneSchema,
@@ -50,6 +67,8 @@ const createSchema = z.object({
   tags: z.array(z.string().min(1).max(40)).max(20).default([]),
   customFields: z.record(z.unknown()).optional(),
   source: z.enum(LEAD_SOURCES).optional(),
+  optInSource: optInSourceSchema.optional(),
+  optedInAt: optInDateSchema.optional(),
 });
 
 const lifecycleStages = [
@@ -69,6 +88,15 @@ const updateSchema = z.object({
   optedOut: z.boolean().optional(),
   lifecycleStage: z.enum(lifecycleStages).optional(),
   source: z.enum(LEAD_SOURCES).optional(),
+  // Recording consent the team collected. Re-subscribing an opted-out
+  // contact still goes through POST /:id/opt-in.
+  optInSource: optInSourceSchema.nullable().optional(),
+  optedInAt: optInDateSchema.nullable().optional(),
+});
+
+const optInSchema = z.object({
+  consentConfirmed: z.literal(true),
+  expectedOptedOutAt: z.string().datetime().nullable(),
 });
 
 const bulkImportSchema = z.object({
@@ -83,6 +111,8 @@ const bulkImportSchema = z.object({
     )
     .min(1)
     .max(1000),
+  /** Applied to every contact this import creates. */
+  optIn: z.object({ source: optInSourceSchema, date: optInDateSchema }).optional(),
 });
 
 // GET /contacts
@@ -141,6 +171,7 @@ function csvEscape(value: string | null | undefined): string {
 router.get(
   "/export.csv",
   requirePermission(Permissions.CONTACT_READ),
+  requireExportAllowed,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const contacts = await prisma.contact.findMany({
@@ -232,7 +263,16 @@ router.post(
           tags: body.tags,
           source: body.source ?? "MANUAL",
           customFields: body.customFields ? JSON.stringify(body.customFields) : null,
+          optInSource: body.optInSource ?? null,
+          optedInAt: body.optInSource ? (body.optedInAt ? new Date(body.optedInAt) : new Date()) : null,
         },
+      });
+
+      void enqueueBusinessWhatsAppAlert({
+        tenantId: req.tenantId!,
+        eventType: "NEW_CUSTOMER",
+        referenceId: contact.id,
+        details: "A new contact was added to your workspace.",
       });
 
       await logAudit({
@@ -277,11 +317,22 @@ router.get(
   requirePermission(Permissions.CONTACT_READ),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      const canReadConversations = req.userRole && conversationReaderRoles.includes(req.userRole)
+        && (!req.customRole || req.customRole.permissions.includes(Permissions.CONVERSATION_READ));
       const contact = await prisma.contact.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId },
         include: {
           leads: { orderBy: { createdAt: "desc" }, take: 10 },
-          conversations: { orderBy: { lastMessageAt: "desc" }, take: 5 },
+          conversations: {
+            where: {
+              tenantId: req.tenantId,
+              ...(canReadConversations
+                ? conversationAssignmentScope(req.userRole, req.userId, req.customRole)
+                : { id: { in: [] } }),
+            },
+            orderBy: { lastMessageAt: "desc" },
+            take: 5,
+          },
         },
       });
       if (!contact) {
@@ -294,12 +345,66 @@ router.get(
   },
 );
 
+// POST /contacts/:id/opt-in — operator records explicit customer consent.
+router.post(
+  "/:id/opt-in",
+  requirePermission(Permissions.CONTACT_CREATE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = optInSchema.parse(req.body);
+      const tenantId = req.tenantId!;
+      const contactId = req.params.id;
+      const scope = { id: contactId, tenantId };
+      const result = await prisma.contact.updateMany({
+        where: {
+          ...scope,
+          optedOut: true,
+          optedOutAt: body.expectedOptedOutAt === null ? null : new Date(body.expectedOptedOutAt),
+        },
+        data: { optedOut: false, optedOutAt: null, optedInAt: new Date(), optInSource: "manual" },
+      });
+      if (result.count === 0) {
+        const contact = await prisma.contact.findFirst({ where: scope, select: { optedOut: true } });
+        if (!contact) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Contact not found.");
+        if (contact.optedOut) {
+          throw new ApiError(ErrorCodes.CONFLICT, 409, "The contact's opt-out changed. Refresh and confirm consent again.");
+        }
+        res.json({ success: true, data: { changed: false } });
+        return;
+      }
+
+      await logAudit({
+        tenantId,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "Contact",
+        resourceId: contactId,
+        oldValues: { optedOut: true, optedOutAt: body.expectedOptedOutAt },
+        newValues: { optedOut: false, optedOutAt: null, consentConfirmed: true },
+        ...extractRequestMeta(req),
+      });
+      void dispatchFlowTriggers({
+        tenantId,
+        trigger: "opt_in",
+        contactId,
+        initialVars: { consentSource: "operator_confirmation" },
+      });
+      void emitWebhookEvent(tenantId, "CONTACT_OPTED_IN", { contactId, source: "manual", resubscribed: true });
+      res.json({ success: true, data: { changed: true } });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 // PATCH /contacts/:id
 router.patch(
   "/:id",
   requirePermission(Permissions.CONTACT_CREATE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      // A member who sees masked numbers can't send one back as the new value.
+      if (req.customRole?.maskPhone && isMaskedValue(req.body?.phoneNumber)) delete req.body.phoneNumber;
       const body = updateSchema.parse(req.body);
       const existing = await prisma.contact.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId },
@@ -311,6 +416,8 @@ router.patch(
         where: { id: existing.id },
         data: {
           ...body,
+          optedInAt: body.optedInAt === undefined ? (body.optInSource ? new Date() : body.optInSource === null ? null : undefined)
+            : body.optedInAt === null ? null : new Date(body.optedInAt),
           customFields: body.customFields ? JSON.stringify(body.customFields) : undefined,
           optedOutAt:
             body.optedOut === true
@@ -330,6 +437,9 @@ router.patch(
         newValues: body,
         ...extractRequestMeta(req),
       });
+      if (body.optedOut === true && !existing.optedOut) {
+        void emitWebhookEvent(req.tenantId!, "CONTACT_OPTED_OUT", { contactId: updated.id, source: "manual" });
+      }
       if (body.tags) {
         const added = tagsAdded(existing.tags, updated.tags);
         for (const tag of added) {
@@ -392,13 +502,47 @@ router.delete(
   },
 );
 
-// POST /contacts/bulk-import — JSON array import (CSV parsing happens client-side)
+const sheetPreviewSchema = z.union([
+  z.object({ spreadsheetUrl: z.string().trim().url().max(2_048) }).strict(),
+  z.object({ integrationId: z.string().cuid(), range: z.string().trim().min(1).max(160).optional() }).strict(),
+]);
+const sheetPreviewLimit = redisRateLimit({
+  name: "contact-sheet-preview", windowMs: 60_000, max: 15, key: (req: RequestWithAuth) => req.tenantId ?? req.ip ?? "unknown",
+});
+const requirePrivateSheetFeature = requireFeature("integrations");
+const requirePrivateSheetPermission = requirePermission(Permissions.INTEGRATION_MANAGE);
+
+router.post(
+  "/google-sheets/preview",
+  requirePermission(Permissions.CONTACT_IMPORT),
+  sheetPreviewLimit,
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const input = sheetPreviewSchema.parse(req.body);
+      if ("integrationId" in input) {
+        if (req.impersonating) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Private Google Sheets are unavailable during impersonation.");
+        const authorize = (middleware: typeof requirePrivateSheetFeature | typeof requirePrivateSheetPermission) =>
+          new Promise<void>((resolve, reject) => { void middleware(req, res, (err?: unknown) => err ? reject(err) : resolve()); });
+        await authorize(requirePrivateSheetPermission);
+        await authorize(requirePrivateSheetFeature);
+      }
+      const data = "integrationId" in input
+        ? await previewConnectedContactSheet(req.tenantId!, input.integrationId, input.range)
+        : await previewPublicContactSheet(input.spreadsheetUrl);
+      res.set("Cache-Control", "private, no-store").json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+// POST /contacts/bulk-import — contacts mapped from CSV or Sheets
 router.post(
   "/bulk-import",
   requirePermission(Permissions.CONTACT_IMPORT),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      const { contacts } = bulkImportSchema.parse(req.body);
+      const { contacts, optIn } = bulkImportSchema.parse(req.body);
       const phoneNumbers = contacts.map((c) => c.phoneNumber);
       const existing = await prisma.contact.findMany({
         where: { tenantId: req.tenantId, phoneNumber: { in: phoneNumbers } },
@@ -428,6 +572,8 @@ router.post(
           email: c.email ?? null,
           tags: c.tags ?? [],
           source: "IMPORT", // lead-source attribution (feeds Segments)
+          optInSource: optIn?.source ?? null,
+          optedInAt: optIn ? new Date(optIn.date) : null,
         })),
         skipDuplicates: true,
       });

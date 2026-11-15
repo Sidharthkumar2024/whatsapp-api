@@ -1,5 +1,7 @@
 export interface FlowRoutingNode {
   id: string;
+  type?: string;
+  config?: Record<string, unknown>;
   next?: string;
   branches?: Record<string, string>;
 }
@@ -7,6 +9,13 @@ export interface FlowRoutingNode {
 export interface FlowRoutingEdge {
   from: string;
   to: string;
+  label?: string;
+}
+
+export const switchNextHandle = "switch-next";
+
+export function switchBranchHandle(key: string): string {
+  return `switch:${encodeURIComponent(JSON.stringify(key))}`;
 }
 
 function firstOutgoingTargets(
@@ -48,6 +57,24 @@ export function syncNodeRoutingFromEdges<T extends FlowRoutingNode>(
 
   return nodes.map((node) => {
     const nextNode = { ...node };
+    if (node.type === "SWITCH") {
+      if (node.config && "branches" in node.config) {
+        nextNode.config = { ...node.config };
+        delete nextNode.config.branches;
+      }
+      const routes = new Map(edges.filter((edge) => edge.from === node.id).map((edge) => [edge.label, edge.to]));
+      const caseKeys = new Set([...Object.keys(node.branches ?? {}), "default"]);
+      const branches = Object.fromEntries([...caseKeys].flatMap((key) => {
+        const target = routes.get(switchBranchHandle(key));
+        return target ? [[key, target]] : [];
+      }));
+      if (Object.keys(branches).length) nextNode.branches = branches;
+      else delete nextNode.branches;
+      const next = routes.get(switchNextHandle);
+      if (next) nextNode.next = next;
+      else delete nextNode.next;
+      return nextNode;
+    }
     const branches = pruneBranches(node.branches, ids);
 
     if (branches) {
@@ -71,17 +98,19 @@ export function syncNodeRoutingFromEdges<T extends FlowRoutingNode>(
 
 export function removeNodeRoutingReferences<T extends FlowRoutingNode>(
   nodes: T[],
-  removedNodeId: string,
+  removedNodes: string | ReadonlySet<string>,
 ): T[] {
+  const removedIds = typeof removedNodes === "string" ? new Set([removedNodes]) : removedNodes;
   const remainingIds = new Set(
-    nodes.filter((node) => node.id !== removedNodeId).map((node) => node.id),
+    nodes.filter((node) => !removedIds.has(node.id)).map((node) => node.id),
   );
+  const wasRemoved = (target: unknown) => typeof target === "string" && removedIds.has(target);
 
   return nodes
-    .filter((node) => node.id !== removedNodeId)
+    .filter((node) => !removedIds.has(node.id))
     .map((node) => {
       const nextNode = { ...node };
-      if (nextNode.next === removedNodeId) {
+      if (wasRemoved(nextNode.next)) {
         delete nextNode.next;
       }
 
@@ -93,6 +122,26 @@ export function removeNodeRoutingReferences<T extends FlowRoutingNode>(
         nextNode.branches = branches;
       } else {
         delete nextNode.branches;
+      }
+
+      const config = node.config;
+      if (node.type === "WAIT_FOR_REPLY" && config && wasRemoved(config.timeoutNodeId)) {
+        nextNode.config = { ...config, timeoutNodeId: "" };
+      } else if (node.type === "GO_TO_STEP" && config && wasRemoved(config.targetNodeId)) {
+        nextNode.config = { ...config, targetNodeId: "" };
+      } else if (node.type === "CONDITION" && config) {
+        const originalRules: unknown[] = Array.isArray(config.rules) ? config.rules : [];
+        const rules = originalRules.filter((rule) =>
+          !(rule && typeof rule === "object" && "goto" in rule && wasRemoved(rule.goto)));
+        const clearDefault = wasRemoved(config.default);
+        const changedRules = rules.length !== originalRules.length;
+        if (clearDefault || changedRules) {
+          nextNode.config = {
+            ...config,
+            ...(changedRules ? { rules } : {}),
+            ...(clearDefault ? { default: "" } : {}),
+          };
+        }
       }
 
       return nextNode;

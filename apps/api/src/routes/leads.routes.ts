@@ -10,13 +10,14 @@ import {
 import { requirePermission } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { emitWebhookEvent } from "../services/webhook.service";
-import { dispatchFlowTriggers } from "../services/flow/flowTrigger.service";
+import { dispatchFlowTriggers, dispatchLeadStageChange } from "../services/flow/flowTrigger.service";
 import { requireFeature } from "../services/features.service";
+import { syncStageFromStatus } from "../services/pipeline.service";
 import { recommendLeadFollowUp } from "../services/ai.service";
 import { sendLeadFollowUp } from "../services/leadFollowUp.service";
 
 const router = Router();
-router.use(requireAuth, requireTenantScope);
+router.use(requireAuth, requireTenantScope, requireFeature("crm"));
 
 const createSchema = z.object({
   contactId: z.string().cuid(),
@@ -75,7 +76,7 @@ async function assertAssignableLeadMember(
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
       400,
-      "Assignee must be an active member of this workspace.",
+      "Assignee must be an active member of this account.",
     );
   }
 }
@@ -444,13 +445,23 @@ router.patch("/:id", requirePermission(Permissions.LEAD_UPDATE), async (req: Req
       body.status === LeadStatus.CLOSED_WON || body.status === LeadStatus.CLOSED_LOST;
 
     const updated = await prisma.lead.update({
-      where: { id: existing.id },
+      where: {
+        id: existing.id,
+        tenantId: existing.tenantId,
+        status: body.status === undefined ? undefined : existing.status,
+        assigneeId: req.userRole === "AGENT" ? req.userId : undefined,
+      },
       data: {
         ...body,
         closedAt: closingNow ? new Date() : undefined,
         closedWonAt: body.status === LeadStatus.CLOSED_WON ? new Date() : undefined,
       },
       include: { contact: true },
+    }).catch((error: unknown) => {
+      if ((error as { code?: string } | null)?.code === "P2025") {
+        throw new ApiError(ErrorCodes.CONFLICT, 409, "This lead changed. Refresh it before updating.");
+      }
+      throw error;
     });
 
     await logAudit({
@@ -464,6 +475,10 @@ router.patch("/:id", requirePermission(Permissions.LEAD_UPDATE), async (req: Req
       ...extractRequestMeta(req),
     });
 
+    if (body.status !== undefined) {
+      dispatchLeadStageChange(updated, existing.status);
+      await syncStageFromStatus(req.tenantId!, updated.id, updated.status);
+    }
     res.json({ success: true, data: updated });
   } catch (err) {
     next(err);

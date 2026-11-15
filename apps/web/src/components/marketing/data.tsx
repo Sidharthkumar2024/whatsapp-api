@@ -1,22 +1,20 @@
 import {
   BarChart3,
   Bot,
-  CheckCircle2,
   GitBranch,
   Inbox,
   Megaphone,
   Plug,
   ShieldCheck,
-  Sparkles,
-  WalletCards,
   Workflow,
 } from "lucide-react";
+import { PRODUCT_NAME } from "../../lib/brand";
 
 export const productPillars = [
   {
     title: "Manage",
     description:
-      "Shared WhatsApp inbox, assignment, notes, labels, SLA timers, and AI reply suggestions in one team workspace.",
+      "Shared WhatsApp inbox, assignment, notes, labels, SLA timers, and AI reply suggestions in one place.",
     href: "/features/inbox",
     icon: Inbox,
   },
@@ -135,7 +133,7 @@ export const featurePages = {
   integrations: {
     title: "Integrations and Webhooks",
     intro:
-      "Connect NexaFlow to your CRM, website, booking stack, and internal tools with signed webhooks and API surfaces.",
+      `Connect ${PRODUCT_NAME} to your CRM, website, booking stack, and internal tools with signed webhooks and API surfaces.`,
     icon: Plug,
     bullets: [
       "Signed outbound webhooks for messages, leads, assignments, appointments, and more.",
@@ -160,96 +158,21 @@ export const featurePages = {
   },
 } as const;
 
-export const fallbackPlans = [
-  {
-    name: "Free Forever",
-    price: "₹0",
-    priceInPaisa: 0,
-    description:
-      "Free forever workspace for testing NexaFlow with basic CRM, inbox, landing page, and trial AI credits.",
-    features: [
-      "1 user",
-      "100 contacts",
-      "Basic CRM and inbox",
-      "1 NexaFlow landing page",
-      "Limited AI trial credits",
-      "NexaFlow branding",
-    ],
-  },
-  {
-    name: "Basic",
-    price: "₹1,499",
-    priceInPaisa: 149_900,
-    description:
-      "Basic launch plan for small businesses starting WhatsApp CRM, campaigns, opt-in management, and simple AI content.",
-    features: [
-      "2 users",
-      "1 WhatsApp number",
-      "1,000 contacts",
-      "CRM pipeline, inbox, campaigns, templates",
-      "3 landing pages and 1 AI website",
-      "25 AI replies, 10 captions, 5 images / month",
-    ],
-  },
-  {
-    name: "Standard",
-    price: "₹3,999",
-    priceInPaisa: 399_900,
-    description:
-      "Standard growth plan for teams that need advanced CRM, scheduling, chatbot flows, integrations, and more AI usage.",
-    featured: true,
-    features: [
-      "5 users",
-      "2 WhatsApp numbers",
-      "10,000 contacts",
-      "Advanced CRM and team inbox",
-      "No-code chatbot and basic workflows",
-      "10 landing pages with custom domain",
-      "200 AI replies, 30 content generations, 20 images / month",
-    ],
-  },
-  {
-    name: "Premium",
-    price: "₹8,999",
-    priceInPaisa: 899_900,
-    description:
-      "Premium automation plan with AI agents, ads assistants, developer connectors, priority support, and higher limits.",
-    features: [
-      "15 users",
-      "5 WhatsApp numbers",
-      "50,000 contacts",
-      "AI agents and workflow builder",
-      "AI review replies and content generation",
-      "Meta Ads and Google Ads assistants",
-      "API/webhook connector and priority support",
-    ],
-  },
-  {
-    name: "Enterprise",
-    price: "₹24,999+",
-    priceInPaisa: 2_499_900,
-    description:
-      "Enterprise and large partner plan with custom users, WhatsApp numbers, rates, onboarding, SLA, and white-label options.",
-    features: [
-      "Large or custom user limits",
-      "Multiple WhatsApp numbers",
-      "Custom provider rates and credit line",
-      "Full API and white-label options",
-      "Onboarding, SLA, and account manager",
-    ],
-  },
-];
+export const fallbackFreePlan = {
+  name: "Free Forever",
+  description: "Start with a free account for your contacts and team inbox. No card is required at signup.",
+  features: [
+    "1 user",
+    "100 contacts",
+    "Basic CRM and inbox",
+    "No payment card required at signup",
+    `${PRODUCT_NAME} branding`,
+  ],
+};
 
 export const proofPoints = [
-  { value: "Official", label: "Meta Cloud API onboarding" },
+  { value: "Cloud API", label: "WhatsApp onboarding" },
   { value: "Real-time", label: "Inbox and delivery events" },
   { value: "Role-based", label: "Admin, business, partner, agent" },
   { value: "Audited", label: "Tenant-scoped operations" },
-];
-
-export const platformSignals = [
-  { label: "Inbox SLA", value: "12m", icon: CheckCircle2 },
-  { label: "AI agents", value: "Live", icon: Sparkles },
-  { label: "Wallet risk", value: "Low", icon: WalletCards },
-  { label: "Compliance", value: "Assisted", icon: ShieldCheck },
 ];

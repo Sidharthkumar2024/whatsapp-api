@@ -1,7 +1,10 @@
+import { DEFAULT_RUN_LIMITS } from "../services/flow/engine";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { prisma } from "@nexaflow/db";
+import { prisma, type ChatbotFlow } from "@nexaflow/db";
 import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
+import { parseVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
+import { listApprovedTextTemplates } from "../services/conversationTemplate.service";
 import {
   requireAuth,
   requireTenantScope,
@@ -9,106 +12,69 @@ import {
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
-import { startFlowRun } from "../services/flow/engine";
-import { listNodeTypes, nodeRegistry } from "../services/flow/nodes";
+import { simulateFlow } from "../services/flow/simulator";
+import { waitsForButtonReply } from "../services/flow/buttonReply";
+import { listNodeTypes } from "../services/flow/nodes";
 import { generateFlowFromPrompt } from "../services/flow/flowGenerator.service";
 import { requireFeature } from "../services/features.service";
 import { summarizeFlowRuns } from "../services/flowAnalytics.service";
+import { createFlowSchema, flowDefinitionSchema, validateConfiguredRoutes, validateFlowDefinition, validateIncomingTrigger } from "../services/flow/flowValidation";
+import {
+  draftContent, flowContent, flowNotFound, publishFlow, recordRuntimeVersion, requireVersion,
+  saveFlowDraft, updateFlowDirectly, versionSummaryFields, type FlowContent,
+} from "../services/flow/flowVersions.service";
+import {
+  cancelFlowSchedule, findScheduleConversations, listFlowSchedules, scheduleFlowRun, startedFlowRunFilter,
+} from "../services/flow/flowSchedule.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requireFeature("flows"));
 
-const flowNodeSchema = z.object({
-  id: z.string().min(1).max(80),
-  type: z.string().min(1).max(40),
-  isEntry: z.boolean().optional(),
-  config: z.record(z.unknown()).default({}),
-  next: z.string().optional(),
-  branches: z.record(z.string()).optional(),
+const expectedRevisionSchema = z.number().int().nonnegative().optional();
+const updateFlowSchema = createFlowSchema.partial().extend({ expectedRevision: expectedRevisionSchema });
+const saveDraftSchema = updateFlowSchema.pick({
+  definition: true, trigger: true, triggerKeywords: true, timeoutMinutes: true,
+}).extend({ fallbackMessage: z.string().max(2000).nullable().optional(), expectedRevision: expectedRevisionSchema }).strict();
+const publishSchema = z.object({
+  note: z.string().trim().max(500).optional(),
+  expectedRevision: expectedRevisionSchema,
 });
-
-const flowDefinitionSchema = z.object({
-  nodes: z.array(flowNodeSchema).min(1).max(200),
-  edges: z
-    .array(
-      z.object({
-        from: z.string(),
-        to: z.string(),
-        label: z.string().optional(),
-      }),
-    )
-    .optional(),
+const versionNumberSchema = z.coerce.number().int().min(1).max(2147483647);
+const versionListSchema = z.object({ before: versionNumberSchema.optional() });
+const scheduleFlowSchema = z.object({
+  conversationId: z.string().trim().min(1).max(80),
+  dateTime: z.string().datetime({ offset: true }),
 });
-
-const createFlowSchema = z.object({
-  name: z.string().min(1).max(120),
-  description: z.string().max(2000).optional(),
-  trigger: z
-    .enum([
-      "keyword",
-      "message_received",
-      "manual",
-      "lead_created",
-      "tag_added",
-      "appointment_booked",
-    ])
-    .default("keyword"),
-  triggerKeywords: z.array(z.string().min(1).max(40)).max(20).default([]),
-  definition: flowDefinitionSchema,
-  isActive: z.boolean().default(false),
-  isPublished: z.boolean().default(false),
-  timeoutMinutes: z.number().int().min(1).max(1440).default(5),
-  fallbackMessage: z.string().max(2000).optional(),
-});
-
-const updateFlowSchema = createFlowSchema.partial();
+const listSchedulesSchema = z.object({ cursor: z.string().max(100).optional() });
+const findScheduleConversationsSchema = z.object({ q: z.string().trim().max(80).optional() });
 
 const generateFlowSchema = z.object({
   prompt: z.string().trim().min(10).max(2000),
   useAi: z.boolean().default(true),
 });
 
-function validateFlowDefinition(def: z.infer<typeof flowDefinitionSchema>): void {
-  const ids = new Set(def.nodes.map((n) => n.id));
-  if (ids.size !== def.nodes.length) {
-    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Node ids must be unique within a flow.");
+function readDefinition(content: Pick<FlowContent, "nodes" | "edges">) {
+  try {
+    return { nodes: JSON.parse(content.nodes), edges: content.edges ? JSON.parse(content.edges) : [] };
+  } catch {
+    return null;
   }
-  const hasEntry =
-    def.nodes.some((n) => n.isEntry) || def.nodes.some((n) => n.type === "START");
-  if (!hasEntry) {
-    throw new ApiError(
-      ErrorCodes.BAD_REQUEST,
-      400,
-      "Flow must have one START node or a node marked isEntry.",
-    );
-  }
-  for (const node of def.nodes) {
-    if (!nodeRegistry[node.type]) {
-      throw new ApiError(
-        ErrorCodes.BAD_REQUEST,
-        400,
-        `Unknown node type "${node.type}" on node "${node.id}".`,
-      );
-    }
-    if (node.next && !ids.has(node.next)) {
-      throw new ApiError(
-        ErrorCodes.BAD_REQUEST,
-        400,
-        `Node "${node.id}" .next references unknown id "${node.next}".`,
-      );
-    }
-    if (node.branches) {
-      for (const [k, target] of Object.entries(node.branches)) {
-        if (!ids.has(target)) {
-          throw new ApiError(
-            ErrorCodes.BAD_REQUEST,
-            400,
-            `Node "${node.id}" branch "${k}" → unknown id "${target}".`,
-          );
-        }
-      }
-    }
-  }
+}
+
+function flowDetail(flow: ChatbotFlow) {
+  const draft = flow.draft == null ? null : draftContent(flow);
+  return {
+    ...flow,
+    definition: readDefinition(flow),
+    draft: draft && { ...draft, definition: readDefinition(draft) },
+  };
+}
+
+function validateReleaseContent(content: FlowContent) {
+  const definition = flowDefinitionSchema.safeParse(readDefinition(content));
+  if (!definition.success) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Save a valid chatbot definition before publishing.");
+  validateFlowDefinition(definition.data, true);
+  validateIncomingTrigger(content.trigger, content.triggerKeywords, definition.data.nodes);
 }
 
 // GET /flows
@@ -124,6 +90,7 @@ router.get("/", requirePermission(Permissions.FLOW_PUBLISH), async (req: Request
         isActive: true,
         isPublished: true,
         timeoutMinutes: true,
+        runLimits: true,
         trigger: true,
         triggerKeywords: true,
         updatedAt: true,
@@ -133,7 +100,7 @@ router.get("/", requirePermission(Permissions.FLOW_PUBLISH), async (req: Request
     // Interactions = number of FlowRuns per bot (no FK relation, so group).
     const counts = await prisma.flowRun.groupBy({
       by: ["flowId"],
-      where: { tenantId: req.tenantId },
+      where: { tenantId: req.tenantId, ...startedFlowRunFilter },
       _count: { _all: true },
     });
     const interactions = new Map(counts.map((c) => [c.flowId, c._count._all]));
@@ -152,6 +119,21 @@ router.get("/node-types", async (_req, res, next) => {
     res.json({ success: true, data: listNodeTypes() });
   } catch (err) {
     next(err);
+  }
+});
+
+router.get("/fallback-templates", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const tenantId = req.tenantId!;
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { metaBusinessId: true, wabaId: true, wabaPhoneNumber: true, wabaAccessToken: true },
+    });
+    const eligible = tenant?.wabaId && tenant.wabaPhoneNumber && tenant.wabaAccessToken && parseVerifiedMetaBusinessId(tenant.metaBusinessId);
+    const templates = eligible ? await listApprovedTextTemplates(tenantId) : [];
+    res.json({ success: true, data: templates.map(({ id, name, language, bodyText, bodyParamsCount }) => ({ id, name, language, bodyText, bodyParamsCount })) });
+  } catch (error) {
+    next(error);
   }
 });
 
@@ -223,16 +205,7 @@ router.get(
       if (!flow) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Flow not found.");
       }
-      let definition: unknown = null;
-      try {
-        definition = {
-          nodes: JSON.parse(flow.nodes),
-          edges: flow.edges ? JSON.parse(flow.edges) : [],
-        };
-      } catch {
-        definition = null;
-      }
-      res.json({ success: true, data: { ...flow, definition } });
+      res.json({ success: true, data: flowDetail(flow) });
     } catch (err) {
       next(err);
     }
@@ -246,9 +219,10 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = createFlowSchema.parse(req.body);
-      validateFlowDefinition(body.definition);
-      const created = await prisma.chatbotFlow.create({
-        data: {
+      validateIncomingTrigger(body.trigger, body.triggerKeywords, body.definition.nodes);
+      validateFlowDefinition(body.definition, body.isActive || body.isPublished);
+      const created = await prisma.$transaction(async (tx) => {
+        const flow = await tx.chatbotFlow.create({ data: {
           tenantId: req.tenantId!,
           name: body.name,
           description: body.description,
@@ -256,13 +230,17 @@ router.post(
           isPublished: body.isPublished,
           timeoutMinutes: body.timeoutMinutes,
           fallbackMessage: body.fallbackMessage,
+          runLimits: body.runLimits ?? { ...DEFAULT_RUN_LIMITS },
           trigger: body.trigger,
           triggerKeywords: body.triggerKeywords,
           nodes: JSON.stringify(body.definition.nodes),
           edges: body.definition.edges
             ? JSON.stringify(body.definition.edges)
             : null,
-        },
+        } });
+        return flow.isActive || flow.isPublished
+          ? recordRuntimeVersion(tx, flow, flow.isPublished ? "PUBLISH" : "BASELINE", { userId: req.actorUserId ?? req.userId })
+          : flow;
       });
       await logAudit({
         tenantId: req.tenantId!,
@@ -287,36 +265,39 @@ router.patch(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = updateFlowSchema.parse(req.body);
-      const existing = await prisma.chatbotFlow.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
-      });
-      if (!existing) {
-        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Flow not found.");
-      }
-      if (body.definition) {
-        validateFlowDefinition(body.definition);
-      }
-      const updated = await prisma.chatbotFlow.update({
-        where: { id: existing.id },
-        data: {
-          name: body.name,
-          description: body.description,
-          isActive: body.isActive,
-          isPublished: body.isPublished,
-          timeoutMinutes: body.timeoutMinutes,
-          fallbackMessage: body.fallbackMessage,
-          trigger: body.trigger,
-          triggerKeywords: body.triggerKeywords,
-          nodes: body.definition
-            ? JSON.stringify(body.definition.nodes)
-            : undefined,
-          edges: body.definition
-            ? body.definition.edges
-              ? JSON.stringify(body.definition.edges)
-              : null
-            : undefined,
+      const { existing, updated } = await updateFlowDirectly(
+        { tenantId: req.tenantId!, flowId: req.params.id, expectedRevision: body.expectedRevision },
+        req.actorUserId ?? req.userId,
+        (flow) => {
+          if (body.definition) {
+            validateFlowDefinition(body.definition, (body.isActive ?? flow.isActive) || (body.isPublished ?? flow.isPublished));
+          } else if ((body.isActive && !flow.isActive) || (body.isPublished && !flow.isPublished)) {
+            const existingDefinition = flowDefinitionSchema.safeParse(readDefinition(flow));
+            if (existingDefinition.success) {
+              if (existingDefinition.data.nodes.some(waitsForButtonReply)) {
+                validateFlowDefinition(existingDefinition.data, true);
+              } else {
+                validateConfiguredRoutes(existingDefinition.data.nodes);
+              }
+            }
+          }
+          const savedDefinition = flowDefinitionSchema.safeParse(readDefinition(flow));
+          validateIncomingTrigger(body.trigger ?? flow.trigger, body.triggerKeywords ?? flow.triggerKeywords, body.definition?.nodes ?? (savedDefinition.success ? savedDefinition.data.nodes : undefined));
+          return {
+            name: body.name,
+            description: body.description,
+            isActive: body.isActive,
+            isPublished: body.isPublished,
+            timeoutMinutes: body.timeoutMinutes,
+            fallbackMessage: body.fallbackMessage,
+            runLimits: body.runLimits,
+            trigger: body.trigger,
+            triggerKeywords: body.triggerKeywords,
+            nodes: body.definition ? JSON.stringify(body.definition.nodes) : undefined,
+            edges: body.definition ? body.definition.edges ? JSON.stringify(body.definition.edges) : null : undefined,
+          };
         },
-      });
+      );
       await logAudit({
         tenantId: req.tenantId!,
         userId: req.userId!,
@@ -334,6 +315,102 @@ router.patch(
   },
 );
 
+router.patch("/:id/draft", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const body = saveDraftSchema.parse(req.body);
+    if (body.definition) validateFlowDefinition(body.definition);
+    const updated = await saveFlowDraft({ tenantId: req.tenantId!, flowId: req.params.id, expectedRevision: body.expectedRevision }, (flow) => {
+      const previous = draftContent(flow);
+      const draft = {
+        ...previous,
+        ...(body.definition ? {
+          nodes: JSON.stringify(body.definition.nodes),
+          edges: body.definition.edges ? JSON.stringify(body.definition.edges) : null,
+        } : {}),
+        trigger: body.trigger ?? previous.trigger,
+        triggerKeywords: body.triggerKeywords ?? previous.triggerKeywords,
+        timeoutMinutes: body.timeoutMinutes ?? previous.timeoutMinutes,
+        fallbackMessage: body.fallbackMessage === undefined ? previous.fallbackMessage : body.fallbackMessage,
+      };
+      const definition = flowDefinitionSchema.safeParse(readDefinition(draft));
+      validateIncomingTrigger(draft.trigger, draft.triggerKeywords, definition.success ? definition.data.nodes : undefined);
+      return draft;
+    });
+    await logAudit({
+      tenantId: req.tenantId!, userId: req.actorUserId ?? req.userId!, action: "UPDATE", resource: "ChatbotFlow", resourceId: updated.id,
+      newValues: { savedDraft: true, editRevision: updated.editRevision }, ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: flowDetail(updated) });
+  } catch (err) { next(err); }
+});
+
+router.post("/:id/publish", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { expectedRevision, note } = publishSchema.parse(req.body);
+    const userId = req.actorUserId ?? req.userId!;
+    const updated = await publishFlow({ tenantId: req.tenantId!, flowId: req.params.id, expectedRevision }, { userId, note }, validateReleaseContent);
+    await logAudit({
+      tenantId: req.tenantId!, userId, action: "UPDATE", resource: "ChatbotFlow", resourceId: updated.id,
+      newValues: { publishedVersion: updated.runtimeVersion, note }, ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: flowDetail(updated) });
+  } catch (err) { next(err); }
+});
+
+router.get("/:id/versions", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { before } = versionListSchema.parse(req.query);
+    const where = { tenantId: req.tenantId!, flowId: req.params.id };
+    const flow = await prisma.chatbotFlow.findFirst({ where: { tenantId: where.tenantId, id: where.flowId }, select: { id: true } });
+    if (!flow) throw flowNotFound();
+    const rows = await prisma.chatbotFlowVersion.findMany({
+      where: { ...where, version: before === undefined ? undefined : { lt: before } },
+      select: versionSummaryFields,
+      orderBy: { version: "desc" },
+      take: 26,
+    });
+    const items = rows.slice(0, 25);
+    res.json({ success: true, data: { items, before: rows.length > 25 ? items[24].version : null } });
+  } catch (err) { next(err); }
+});
+
+router.get("/:id/versions/:version", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const version = await requireVersion(req.tenantId!, req.params.id, versionNumberSchema.parse(req.params.version));
+    const content = flowContent(version);
+    res.json({ success: true, data: { ...content, definition: readDefinition(content) } });
+  } catch (err) { next(err); }
+});
+
+router.post("/:id/versions/:version/load", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { expectedRevision } = publishSchema.parse(req.body);
+    const scope = { tenantId: req.tenantId!, flowId: req.params.id, expectedRevision };
+    const version = await requireVersion(scope.tenantId, scope.flowId, versionNumberSchema.parse(req.params.version));
+    const updated = await saveFlowDraft(scope, () => flowContent(version));
+    await logAudit({
+      tenantId: scope.tenantId, userId: req.actorUserId ?? req.userId!, action: "UPDATE", resource: "ChatbotFlow", resourceId: updated.id,
+      newValues: { loadedDraftFromVersion: version.version }, ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: flowDetail(updated) });
+  } catch (err) { next(err); }
+});
+
+router.post("/:id/versions/:version/rollback", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { expectedRevision, note } = publishSchema.parse(req.body);
+    const userId = req.actorUserId ?? req.userId!;
+    const sourceVersion = versionNumberSchema.parse(req.params.version);
+    const updated = await publishFlow({ tenantId: req.tenantId!, flowId: req.params.id, expectedRevision },
+      { userId, note, sourceVersion }, validateReleaseContent);
+    await logAudit({
+      tenantId: req.tenantId!, userId, action: "UPDATE", resource: "ChatbotFlow", resourceId: updated.id,
+      newValues: { publishedVersion: updated.runtimeVersion, rolledBackFromVersion: sourceVersion, note }, ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: flowDetail(updated) });
+  } catch (err) { next(err); }
+});
+
 // DELETE /flows/:id
 router.delete(
   "/:id",
@@ -347,18 +424,22 @@ router.delete(
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Flow not found.");
       }
       await prisma.chatbotFlow.delete({ where: { id: existing.id } });
-      res.json({ success: true });
+      res.json({ success: true, data: null });
     } catch (err) {
       next(err);
     }
   },
 );
 
-// POST /flows/:id/test-run — run the flow with optional contact + initial vars
+// POST /flows/:id/test-run — preview the current draft or saved flow
 const testRunSchema = z.object({
-  contactId: z.string().cuid().optional(),
   triggerText: z.string().max(2000).optional(),
   vars: z.record(z.unknown()).optional(),
+  definition: flowDefinitionSchema.optional(),
+  replies: z.array(z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("button"), nodeId: z.string().min(1).max(80), buttonId: z.string().min(1).max(200) }),
+    z.object({ kind: z.literal("text"), nodeId: z.string().min(1).max(80), text: z.string().trim().min(1).max(2000) }),
+  ])).max(50).optional(),
 });
 
 router.post(
@@ -367,22 +448,61 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = testRunSchema.parse(req.body);
-      const runId = await startFlowRun({
-        tenantId: req.tenantId!,
-        flowId: req.params.id,
-        contactId: body.contactId ?? null,
-        triggerText: body.triggerText,
-        initialVars: body.vars,
+      const flow = await prisma.chatbotFlow.findFirst({
+        where: { id: req.params.id, tenantId: req.tenantId },
       });
-      // Wait briefly so the test response reflects synchronous progress.
-      await new Promise((r) => setTimeout(r, 600));
-      const run = await prisma.flowRun.findUnique({ where: { id: runId } });
-      res.status(201).json({ success: true, data: run });
+      if (!flow) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Flow not found.");
+      const { definition, triggerText, vars, replies } = body;
+      if (definition) validateFlowDefinition(definition);
+      const previewFlow = definition ? {
+        nodes: JSON.stringify(definition.nodes),
+        edges: definition.edges ? JSON.stringify(definition.edges) : null,
+      } : draftContent(flow);
+      res.json({ success: true, data: simulateFlow(previewFlow, { triggerText, vars, replies }) });
     } catch (err) {
       next(err);
     }
   },
 );
+
+router.get("/:id/schedule-conversations", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { q } = findScheduleConversationsSchema.parse(req.query);
+    res.json({ success: true, data: await findScheduleConversations(req.tenantId!, req.params.id, q) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/:id/schedules", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { cursor } = listSchedulesSchema.parse(req.query);
+    res.json({ success: true, data: await listFlowSchedules(req.tenantId!, req.params.id, cursor) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/:id/schedules", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const body = scheduleFlowSchema.parse(req.body);
+    const schedule = await scheduleFlowRun({ ...body, tenantId: req.tenantId!, flowId: req.params.id,
+      userId: req.actorUserId ?? req.userId!, ...extractRequestMeta(req) });
+    res.json({ success: true, data: schedule });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/:id/schedules/:scheduleId", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const schedule = await cancelFlowSchedule({ tenantId: req.tenantId!, flowId: req.params.id,
+      scheduleId: req.params.scheduleId, userId: req.actorUserId ?? req.userId!, ...extractRequestMeta(req) });
+    res.json({ success: true, data: schedule });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // GET /flows/:id/runs — list recent runs of this flow
 router.get(
@@ -391,7 +511,7 @@ router.get(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const runs = await prisma.flowRun.findMany({
-        where: { tenantId: req.tenantId, flowId: req.params.id },
+        where: { tenantId: req.tenantId, flowId: req.params.id, ...startedFlowRunFilter },
         orderBy: { startedAt: "desc" },
         take: 25,
       });
@@ -416,7 +536,7 @@ router.get(
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Flow not found.");
       }
       const runs = await prisma.flowRun.findMany({
-        where: { tenantId: req.tenantId, flowId: flow.id },
+        where: { tenantId: req.tenantId, flowId: flow.id, ...startedFlowRunFilter },
         orderBy: { startedAt: "desc" },
         take: 1000,
         select: {

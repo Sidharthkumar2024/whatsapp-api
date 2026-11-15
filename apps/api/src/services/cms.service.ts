@@ -1,6 +1,16 @@
 import { prisma, CmsContentType, CmsContentStatus, Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 
+// Shared WhatsApp starter records use the existing platform publishing store.
+// They are managed separately from the website CMS and its public feed.
+export const TEMPLATE_STARTER_SLUG_PREFIX = "whatsapp-starter-";
+export const TEMPLATE_STARTER_CONTENT_WHERE = {
+  type: CmsContentType.PAGE,
+  slug: { startsWith: TEMPLATE_STARTER_SLUG_PREFIX },
+  id: { startsWith: "custom-" },
+} satisfies Prisma.CmsContentWhereInput;
+const websiteContentOnly = { NOT: TEMPLATE_STARTER_CONTENT_WHERE } satisfies Prisma.CmsContentWhereInput;
+
 // =====================================================================
 // AdGrowly / platform — CMS Manager (planning PDF §4). Global, SUPER_ADMIN-
 // curated site content (pages, blogs, FAQs, testimonials, legal, SEO meta).
@@ -97,6 +107,7 @@ export interface ListContentFilter {
 export async function listContent(filter: ListContentFilter = {}) {
   const rows = await prisma.cmsContent.findMany({
     where: {
+      ...websiteContentOnly,
       ...(filter.type ? { type: filter.type } : {}),
       ...(filter.status ? { status: filter.status } : {}),
       ...(filter.locale ? { locale: filter.locale } : {}),
@@ -107,7 +118,7 @@ export async function listContent(filter: ListContentFilter = {}) {
 }
 
 async function findOrThrow(id: string) {
-  const row = await prisma.cmsContent.findUnique({ where: { id } });
+  const row = await prisma.cmsContent.findUnique({ where: { id, ...websiteContentOnly } });
   if (!row) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Content not found.");
   return row;
 }
@@ -143,6 +154,7 @@ export async function createContent(input: CreateContentInput) {
   const locale = (input.locale || "en").trim().toLowerCase();
   const slug = slugify(input.slug || title);
   if (!slug) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "A valid slug or title is required.");
+  if (slug.startsWith(TEMPLATE_STARTER_SLUG_PREFIX)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This slug is reserved for WhatsApp template starters.");
   await assertSlugFree(input.type, slug, locale);
 
   const status = input.status ?? CmsContentStatus.DRAFT;
@@ -188,6 +200,7 @@ export async function updateContent(id: string, input: UpdateContentInput) {
   const current = await findOrThrow(id);
   const locale = input.locale ? input.locale.trim().toLowerCase() : current.locale;
   const slug = input.slug !== undefined ? slugify(input.slug) : current.slug;
+  if (slug !== current.slug && slug.startsWith(TEMPLATE_STARTER_SLUG_PREFIX)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This slug is reserved for WhatsApp template starters.");
   if ((slug !== current.slug || locale !== current.locale) && slug) {
     await assertSlugFree(current.type, slug, locale, id);
   }
@@ -231,6 +244,7 @@ export interface PublicListFilter {
 export async function listPublished(filter: PublicListFilter = {}) {
   const rows = await prisma.cmsContent.findMany({
     where: {
+      ...websiteContentOnly,
       status: CmsContentStatus.PUBLISHED,
       ...(filter.type ? { type: filter.type } : {}),
       ...(filter.locale ? { locale: filter.locale } : {}),
@@ -242,7 +256,7 @@ export async function listPublished(filter: PublicListFilter = {}) {
 
 export async function getPublishedBySlug(type: CmsContentType, slug: string, locale = "en") {
   const row = await prisma.cmsContent.findFirst({
-    where: { type, slug: slug.trim(), locale: locale.trim().toLowerCase(), status: CmsContentStatus.PUBLISHED },
+    where: { ...websiteContentOnly, type, slug: slug.trim(), locale: locale.trim().toLowerCase(), status: CmsContentStatus.PUBLISHED },
   });
   if (!row) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Content not found.");
   return toPublicContent(row);

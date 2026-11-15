@@ -1,11 +1,10 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { Activity, Inbox, LayoutGrid, List, Plus, RefreshCw, Search } from "lucide-react";
 import { api, ApiClientError } from "../lib/api";
-
-// Multi-number inbox (T-035): manage the extra WABA numbers behind the
-// shared inbox. The primary number is mirrored here (read-only badge) and
-// cannot be removed/disabled; extra numbers can carry their own token.
+import { platformAppHref } from "../lib/platformOrigins";
+import { isWorkspaceNumberId, numberHealthReportParam } from "../lib/whatsappNumberSupport";
 
 interface WabaNumber {
   id: string;
@@ -16,259 +15,431 @@ interface WabaNumber {
   isPrimary: boolean;
   status: string;
   hasOwnToken: boolean;
-  createdAt: string;
 }
 
-const emptyForm = {
-  phoneNumberId: "",
-  displayPhoneNumber: "",
-  label: "",
-  accessToken: "",
-};
+interface NumberCapacity {
+  limit: number | null;
+  used: number;
+}
+
+interface NumberHealth {
+  status: "available" | "unavailable";
+  checkedAt: string;
+  qualityRating: string | null;
+  messagingLimit: string | null;
+  phoneStatus: string | null;
+  nameStatus: string | null;
+  verificationStatus: string | null;
+  messagingStatus: "AVAILABLE" | "LIMITED" | "BLOCKED" | null;
+  reason: "missing_credentials" | "meta_unavailable" | "disabled" | null;
+}
+
+export type HealthCheck =
+  | { state: "checking" }
+  | { state: "result"; data: NumberHealth }
+  | { state: "error"; message: string };
+
+const emptyForm = { phoneNumberId: "", displayPhoneNumber: "", label: "", accessToken: "" };
+const numbersPath = "/api/v1/whatsapp/numbers";
+const buttonClass = "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
+const primaryButtonClass = "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-[#34571b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#274313] disabled:opacity-50";
+const fieldClass = "mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
+
+function numberPath(id: string) {
+  return `${numbersPath}/${encodeURIComponent(id)}`;
+}
+
+export function fetchNumberHealth(id: string, signal?: AbortSignal) {
+  return api.get<NumberHealth>(`${numberPath(id)}/health`, { cache: "no-store", signal });
+}
+
+function numberName(number: WabaNumber) {
+  return number.label || number.displayPhoneNumber || number.phoneNumberId;
+}
+
+function healthKey(number: WabaNumber) {
+  return `${number.id}:${number.phoneNumberId}:${number.status}`;
+}
+
+function errorMessage(error: unknown, fallback: string) {
+  return error instanceof ApiClientError ? error.message : fallback;
+}
+
+function matchesNumber(number: WabaNumber, query: string) {
+  if ([number.label, number.displayPhoneNumber, number.phoneNumberId, number.wabaId]
+    .some((value) => value?.toLowerCase().includes(query))) return true;
+  const digits = query.replace(/\D/g, "");
+  return /^[+\d().\s-]+$/.test(query) && digits.length > 0 &&
+    Boolean(number.displayPhoneNumber?.replace(/\D/g, "").includes(digits));
+}
+
+export function HealthResult({ check }: { check: HealthCheck }) {
+  if (check.state === "checking") return <p role="status" className="text-xs text-slate-600">Checking Meta health…</p>;
+  if (check.state === "error") return <p role="alert" className="text-xs text-red-700">{check.message}</p>;
+
+  const { data } = check;
+  const available = data.status === "available";
+  const details = [
+    ["Messaging", data.messagingStatus],
+    ["Phone status", data.phoneStatus],
+    ["Quality", data.qualityRating],
+    ["Messaging limit", data.messagingLimit],
+    ["Name status", data.nameStatus],
+    ["Phone code verification", data.verificationStatus],
+  ];
+  const message = data.reason === "missing_credentials"
+    ? "Meta health is unavailable because this number has no usable access token."
+    : data.reason === "disabled"
+      ? "This number is disabled for your account."
+      : "Meta health is currently unavailable for this number.";
+
+  return (
+    <div role="status" className="space-y-2 text-xs">
+      {available ? (
+        <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+          {details.map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-slate-600">{label}</dt>
+              <dd className="font-medium text-slate-900">{value?.replaceAll("_", " ") ?? "Not reported"}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="text-amber-800">{message}</p>
+      )}
+      <p className="text-slate-600">Check business verification separately in Meta Business Settings.</p>
+      <p className="text-slate-600">
+        Last checked <time dateTime={data.checkedAt}>{new Date(data.checkedAt).toLocaleString()}</time>
+      </p>
+    </div>
+  );
+}
 
 export function WabaNumbersPanel() {
   const [numbers, setNumbers] = useState<WabaNumber[] | null>(null);
-  const [form, setForm] = useState({ ...emptyForm });
+  const [capacity, setCapacity] = useState<NumberCapacity | null>(null);
+  const [form, setForm] = useState(emptyForm);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [rename, setRename] = useState<{ id: string; label: string } | null>(null);
+  const [search, setSearch] = useState("");
+  const [layout, setLayout] = useState<"grid" | "list">("grid");
+  const [health, setHealth] = useState<Record<string, HealthCheck>>({});
 
   const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
     try {
-      const data = await api.get<WabaNumber[]>("/api/v1/whatsapp/numbers");
+      const [data, entitlement] = await Promise.all([
+        api.get<WabaNumber[]>(numbersPath),
+        api.get<NumberCapacity>(`${numbersPath}/capacity`).catch(() => null),
+      ]);
       setNumbers(data);
+      setCapacity(entitlement);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to load numbers.");
+      setLoadError(errorMessage(err, "Failed to load numbers."));
+    } finally {
+      setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
-  async function onAdd(e: FormEvent) {
+  async function onAdd(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy) return;
+    const phoneNumberId = form.phoneNumberId.trim();
+    if (!phoneNumberId) {
+      setError("Enter a Meta phone number ID.");
+      return;
+    }
     setError(null);
+    setNotice(null);
     setBusy(true);
     try {
-      await api.post("/api/v1/whatsapp/numbers", {
-        phoneNumberId: form.phoneNumberId.trim(),
+      const created = await api.post<WabaNumber>(numbersPath, {
+        phoneNumberId,
         displayPhoneNumber: form.displayPhoneNumber.trim() || null,
         label: form.label.trim() || null,
         accessToken: form.accessToken.trim() || null,
       });
-      setForm({ ...emptyForm });
+      setNumbers((current) => current ? [...current, created] : current);
+      setForm(emptyForm);
       setAdding(false);
+      setSearch("");
+      setNotice(`${numberName(created)} was added to your inbox.`);
       await load();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to add number.");
+      setError(errorMessage(err, "Failed to add number."));
     } finally {
       setBusy(false);
     }
   }
 
-  async function toggleStatus(n: WabaNumber) {
+  async function updateNumber(number: WabaNumber, patch: { label: string | null } | { status: "ACTIVE" | "DISABLED" }) {
+    if (busy) return;
     setError(null);
+    setNotice(null);
+    setBusy(true);
     try {
-      await api.patch(`/api/v1/whatsapp/numbers/${n.id}`, {
-        status: n.status === "ACTIVE" ? "DISABLED" : "ACTIVE",
-      });
-      await load();
+      const updated = await api.patch<WabaNumber>(numberPath(number.id), patch);
+      setNumbers((current) => current?.map((item) => item.id === number.id ? updated : item) ?? null);
+      if ("label" in patch) {
+        setRename(null);
+        setNotice(`Number label updated to ${numberName(updated)}.`);
+      } else {
+        setHealth((current) => {
+          const next = { ...current };
+          delete next[healthKey(number)];
+          return next;
+        });
+        setNotice(`${numberName(updated)} was ${updated.status === "ACTIVE" ? "enabled" : "disabled"}.`);
+        await load();
+      }
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to update number.");
+      setError(errorMessage(err, "Failed to update number."));
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function remove(n: WabaNumber) {
-    if (!window.confirm(`Remove ${n.label || n.displayPhoneNumber || n.phoneNumberId}? Conversations on it fall back to the primary number.`)) {
-      return;
-    }
+  async function remove(number: WabaNumber) {
+    if (busy || !window.confirm(`Remove ${numberName(number)} from this account? You can remove a number only if it has no conversation history.`)) return;
     setError(null);
+    setNotice(null);
+    setBusy(true);
     try {
-      await api.delete(`/api/v1/whatsapp/numbers/${n.id}`);
+      await api.delete(numberPath(number.id));
+      setNumbers((current) => current?.filter((item) => item.id !== number.id) ?? null);
+      setRename((current) => current?.id === number.id ? null : current);
+      setNotice(`${numberName(number)} was removed from your inbox.`);
       await load();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to remove number.");
+      setError(errorMessage(err, "Failed to remove number."));
+    } finally {
+      setBusy(false);
     }
   }
+
+  async function checkHealth(number: WabaNumber) {
+    const key = healthKey(number);
+    if (health[key]?.state === "checking") return;
+    setHealth((current) => ({ ...current, [key]: { state: "checking" } }));
+    try {
+      const data = await fetchNumberHealth(number.id);
+      setHealth((current) => ({ ...current, [key]: { state: "result", data } }));
+    } catch (err) {
+      setHealth((current) => ({
+        ...current,
+        [key]: { state: "error", message: errorMessage(err, "Unable to check Meta health.") },
+      }));
+    }
+  }
+
+  const query = search.trim().toLowerCase();
+  const visibleNumbers = numbers?.filter((number) => !query || matchesNumber(number, query));
+  const slotLabel = (capacity?.limit ?? capacity?.used) === 1 ? "number slot" : "number slots";
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-5">
-      <div className="flex items-center justify-between gap-4">
+    <section id="whatsapp-numbers" aria-labelledby="inbox-numbers-heading" className="scroll-mt-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-sm font-semibold">Inbox numbers</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Run multiple WhatsApp numbers behind one inbox. Each conversation
-            replies from the number it arrived on.
+          <h2 id="inbox-numbers-heading" className="text-lg font-semibold text-slate-950">WhatsApp numbers</h2>
+          <p className="mt-1 max-w-xl text-sm text-slate-600">
+            Open the inbox or check Meta health for a specific number.
           </p>
         </div>
-        {!adding && (
-          <button
-            type="button"
-            onClick={() => setAdding(true)}
-            className="shrink-0 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700"
-          >
-            Add number
-          </button>
-        )}
+        <button
+          type="button"
+          aria-expanded={adding}
+          aria-controls="add-inbox-number"
+          disabled={busy || loading}
+          onClick={() => {
+            if (adding) setForm(emptyForm);
+            setAdding(!adding);
+            setError(null);
+          }}
+          className={primaryButtonClass}
+        >
+          {!adding && <Plus aria-hidden="true" className="h-4 w-4" />}
+          {adding ? "Close add number" : "Add number"}
+        </button>
       </div>
 
-      {error && (
-        <div className="mt-3 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">
-          {error}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#dce8d3] bg-[#f5f8ef] px-4 py-3">
+        <div>
+          <h3 className="text-sm font-semibold text-[#25401c]">Plan usage</h3>
+          <p className="mt-1 text-xs text-[#43543b]">
+            {capacity
+              ? capacity.limit === null
+                ? `${capacity.used} ${slotLabel} used · No configured limit`
+                : `${capacity.used} of ${capacity.limit} ${slotLabel} used`
+              : loading ? "Loading plan usage…" : "Plan usage unavailable."}
+          </p>
+          {capacity?.limit != null && capacity.used >= capacity.limit && (
+            <p className="mt-1 text-xs text-[#43543b]">Your plan has no available number slots.</p>
+          )}
         </div>
-      )}
+        <button type="button" onClick={() => void load()} disabled={busy || loading} className={buttonClass}>
+          <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" /> {loading ? "Refreshing…" : "Refresh"}
+        </button>
+      </div>
+
+      {loadError && <p role="alert" className="mt-3 text-sm text-red-700">{loadError}</p>}
+      {error && <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {notice && <p role="status" className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
 
       {adding && (
-        <form onSubmit={onAdd} className="mt-4 grid gap-3 rounded-md border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
-          <label className="text-xs font-medium text-slate-600">
-            Phone number ID <span className="text-red-500">*</span>
-            <input
-              value={form.phoneNumberId}
-              onChange={(e) => setForm({ ...form, phoneNumberId: e.target.value })}
-              required
-              placeholder="Meta phone_number_id"
-              className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-            />
+        <form id="add-inbox-number" onSubmit={onAdd} className="mt-4 grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
+          <h3 className="text-sm font-semibold text-slate-900 sm:col-span-2">Add a number manually</h3>
+          <label className="text-xs font-semibold text-slate-700">
+            Meta phone number ID
+            <input value={form.phoneNumberId} onChange={(e) => setForm({ ...form, phoneNumberId: e.target.value })}
+              required maxLength={120} disabled={busy} className={fieldClass} />
           </label>
-          <label className="text-xs font-medium text-slate-600">
-            Display phone
-            <input
-              value={form.displayPhoneNumber}
-              onChange={(e) => setForm({ ...form, displayPhoneNumber: e.target.value })}
-              placeholder="+91 98765 43210"
-              className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-            />
+          <label className="text-xs font-semibold text-slate-700">
+            Display phone (optional)
+            <input value={form.displayPhoneNumber} onChange={(e) => setForm({ ...form, displayPhoneNumber: e.target.value })}
+              type="tel" maxLength={40} disabled={busy} placeholder="+91 98765 43210" className={fieldClass} />
           </label>
-          <label className="text-xs font-medium text-slate-600">
-            Label
-            <input
-              value={form.label}
-              onChange={(e) => setForm({ ...form, label: e.target.value })}
-              placeholder="Sales / Support"
-              className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-            />
+          <label className="text-xs font-semibold text-slate-700">
+            Number label (optional)
+            <input value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })}
+              maxLength={60} disabled={busy} placeholder="Sales or Support" className={fieldClass} />
           </label>
-          <label className="text-xs font-medium text-slate-600">
-            Access token
-            <input
-              type="password"
-              value={form.accessToken}
-              onChange={(e) => setForm({ ...form, accessToken: e.target.value })}
-              placeholder="Leave blank to reuse primary token"
-              className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-            />
+          <label className="text-xs font-semibold text-slate-700">
+            Meta access token
+            <input value={form.accessToken} onChange={(e) => setForm({ ...form, accessToken: e.target.value })}
+              type="password" autoComplete="off" minLength={10} maxLength={5000} disabled={busy}
+              aria-describedby="inbox-number-token-help" className={fieldClass} />
+            <span id="inbox-number-token-help" className="mt-1 block font-normal text-slate-600">Leave blank to reuse the primary token.</span>
           </label>
-          <div className="flex items-center gap-2 sm:col-span-2">
-            <button
-              type="submit"
-              disabled={busy}
-              className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-50"
-            >
-              {busy ? "Adding…" : "Save number"}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAdding(false);
-                setForm({ ...emptyForm });
-                setError(null);
-              }}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
-            >
-              Cancel
-            </button>
+          <div className="flex flex-wrap gap-2 sm:col-span-2">
+            <button type="submit" disabled={busy} className={primaryButtonClass}>{busy ? "Saving…" : "Save number"}</button>
+            <button type="button" disabled={busy} onClick={() => { setAdding(false); setForm(emptyForm); setError(null); }}
+              className={buttonClass}>Cancel</button>
           </div>
         </form>
       )}
 
-      <div className="mt-4 overflow-hidden rounded-md border border-slate-200">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 text-slate-500">
-            <tr>
-              <th className="px-3 py-2 font-medium">Number</th>
-              <th className="px-3 py-2 font-medium">Phone number ID</th>
-              <th className="px-3 py-2 font-medium">Token</th>
-              <th className="px-3 py-2 font-medium">Status</th>
-              <th className="px-3 py-2 font-medium text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {numbers === null && (
-              <tr>
-                <td colSpan={5} className="px-3 py-4 text-center text-slate-400">
-                  Loading…
-                </td>
-              </tr>
-            )}
-            {numbers?.length === 0 && (
-              <tr>
-                <td colSpan={5} className="px-3 py-4 text-center text-slate-400">
-                  No numbers configured yet.
-                </td>
-              </tr>
-            )}
-            {numbers?.map((n) => (
-              <tr key={n.id} className="text-slate-700">
-                <td className="px-3 py-2">
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium">
-                      {n.label || n.displayPhoneNumber || n.phoneNumberId}
-                    </span>
-                    {n.isPrimary && (
-                      <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
-                        Primary
+      {numbers && (numbers.length > 1 || search) && (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+          <label className="flex w-full max-w-sm items-center gap-2 rounded-lg border border-slate-300 px-3 sm:w-auto">
+            <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-500" />
+            <span className="sr-only">Search numbers</span>
+            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by label, phone or ID" className="min-h-9 w-full min-w-0 bg-transparent text-sm text-slate-900" />
+          </label>
+          <div role="group" aria-label="Number layout" className="flex gap-1.5">
+            <button type="button" aria-pressed={layout === "grid"} onClick={() => setLayout("grid")}
+              className={`${buttonClass} aria-pressed:border-[#81a66a] aria-pressed:bg-[#eaf3e0] aria-pressed:text-[#274313]`}>
+              <LayoutGrid aria-hidden="true" className="h-4 w-4" /> Grid
+            </button>
+            <button type="button" aria-pressed={layout === "list"} onClick={() => setLayout("list")}
+              className={`${buttonClass} aria-pressed:border-[#81a66a] aria-pressed:bg-[#eaf3e0] aria-pressed:text-[#274313]`}>
+              <List aria-hidden="true" className="h-4 w-4" /> List
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!numbers && loading && <p role="status" className="mt-4 text-sm text-slate-600">Loading numbers…</p>}
+      {numbers?.length === 0 && (
+        <p className="mt-4 rounded-lg border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-600">
+          No numbers configured. Connect your primary number above or add a number manually.
+        </p>
+      )}
+      {query && visibleNumbers?.length === 0 && (
+        <p className="mt-4 text-sm text-slate-600">
+          No numbers match your search.{" "}
+          <button type="button" onClick={() => setSearch("")} className="font-semibold text-[#34571b] underline underline-offset-4">Clear search</button>
+        </p>
+      )}
+      {visibleNumbers && visibleNumbers.length > 0 && (
+        <ul className={`mt-4 grid gap-3 ${layout === "grid" ? "xl:grid-cols-2" : "grid-cols-1"}`}>
+          {visibleNumbers.map((number) => {
+            const check = health[healthKey(number)];
+            const editingLabel = rename?.id === number.id;
+            const active = number.status === "ACTIVE";
+            const disabled = number.status === "DISABLED";
+            return (
+              <li key={number.id} className="min-w-0 rounded-xl border border-slate-200 bg-white p-4">
+                <div className={`grid gap-3 ${layout === "list" ? "lg:grid-cols-[minmax(0,1fr)_auto]" : ""}`}>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="break-all font-semibold text-slate-950">{numberName(number)}</h3>
+                      {number.isPrimary && <span className="rounded-full bg-[#eaf3e0] px-2 py-0.5 text-xs font-semibold text-[#274313]">Primary</span>}
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${active ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-700"}`}>
+                        {active ? "Enabled in inbox" : disabled ? "Disabled in inbox" : "Inbox status unknown"}
                       </span>
+                    </div>
+                    {number.label && number.displayPhoneNumber && <p className="mt-1 text-sm text-slate-700">{number.displayPhoneNumber}</p>}
+                  </div>
+                  <div className="flex flex-wrap items-start gap-2">
+                    <a href={platformAppHref(`/inbox?number=${encodeURIComponent(number.id)}`)} className={buttonClass}>
+                      <Inbox aria-hidden="true" className="h-3.5 w-3.5" /> Open inbox
+                    </a>
+                    <button type="button" onClick={() => void checkHealth(number)} disabled={busy || check?.state === "checking"} className={buttonClass}>
+                      <Activity aria-hidden="true" className="h-3.5 w-3.5" /> {check?.state === "checking" ? "Checking…" : "Health check"}
+                    </button>
+                    <button type="button" onClick={() => { setRename({ id: number.id, label: number.label ?? "" }); setError(null); }}
+                      disabled={busy || editingLabel} className={buttonClass}>Rename</button>
+                  </div>
+                </div>
+                {editingLabel && rename && (
+                  <form onSubmit={(e) => { e.preventDefault(); void updateNumber(number, { label: rename.label.trim() || null }); }}
+                    className="mt-3 flex flex-wrap items-end gap-2 rounded-lg bg-slate-50 p-3">
+                    <label className="min-w-0 flex-1 basis-40 text-xs font-semibold text-slate-700">
+                      Number label
+                      <input autoFocus value={rename.label} maxLength={60} disabled={busy} onChange={(e) => setRename({ id: number.id, label: e.target.value })}
+                        placeholder="Leave blank to use the number" className={fieldClass} />
+                    </label>
+                    <button type="submit" disabled={busy} className={primaryButtonClass}>Save label</button>
+                    <button type="button" disabled={busy} onClick={() => { setRename(null); setError(null); }} className={buttonClass}>Cancel</button>
+                  </form>
+                )}
+                {check && (
+                  <div className="mt-3 rounded-lg bg-slate-50 p-3">
+                    <HealthResult check={check} />
+                    {check.state !== "checking" && isWorkspaceNumberId(number.id) && (
+                      <a
+                        href={platformAppHref(`/dashboard/support?${numberHealthReportParam}=${number.id}`)}
+                        className={`${buttonClass} mt-3`}
+                      >
+                        Report this
+                      </a>
                     )}
                   </div>
-                  {n.displayPhoneNumber && n.label && (
-                    <div className="text-[11px] text-slate-400">{n.displayPhoneNumber}</div>
-                  )}
-                </td>
-                <td className="px-3 py-2 font-mono text-[11px] text-slate-500">
-                  {n.phoneNumberId}
-                </td>
-                <td className="px-3 py-2 text-slate-500">
-                  {n.hasOwnToken ? "Own token" : "Primary token"}
-                </td>
-                <td className="px-3 py-2">
-                  <span
-                    className={
-                      n.status === "ACTIVE"
-                        ? "rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700"
-                        : "rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
-                    }
-                  >
-                    {n.status}
-                  </span>
-                </td>
-                <td className="px-3 py-2 text-right">
-                  {n.isPrimary ? (
-                    <span className="text-[11px] text-slate-400">Managed above</span>
-                  ) : (
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => toggleStatus(n)}
-                        className="rounded-md border border-slate-300 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100"
-                      >
-                        {n.status === "ACTIVE" ? "Disable" : "Enable"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => remove(n)}
-                        className="rounded-md border border-red-200 px-2 py-1 text-[11px] font-medium text-red-600 hover:bg-red-50"
-                      >
-                        Remove
-                      </button>
+                )}
+                <details className="mt-3 border-t border-slate-200 pt-3">
+                  <summary className="cursor-pointer text-xs font-semibold text-slate-700">Number settings</summary>
+                  <dl className="mt-2 space-y-1 text-xs text-slate-600">
+                    <div className="flex flex-wrap gap-x-1.5"><dt>Phone number ID</dt><dd className="break-all font-mono text-slate-800">{number.phoneNumberId}</dd></div>
+                    {number.wabaId && <div className="flex flex-wrap gap-x-1.5"><dt>WhatsApp Business Account ID</dt><dd className="break-all font-mono text-slate-800">{number.wabaId}</dd></div>}
+                    <div className="flex flex-wrap gap-x-1.5"><dt>Credentials</dt><dd className="text-slate-800">{number.isPrimary ? "Primary connection" : number.hasOwnToken ? "Number-specific token" : "Uses primary connection"}</dd></div>
+                  </dl>
+                  {!number.isPrimary && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {(active || disabled) && (
+                        <button type="button" disabled={busy || check?.state === "checking"}
+                          onClick={() => void updateNumber(number, { status: active ? "DISABLED" : "ACTIVE" })} className={buttonClass}>
+                          {active ? "Disable" : "Enable"}
+                        </button>
+                      )}
+                      <button type="button" disabled={busy || check?.state === "checking"}
+                        onClick={() => void remove(number)} className={`${buttonClass} border-red-200 text-red-700 hover:bg-red-50`}>Remove</button>
                     </div>
                   )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+                </details>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }

@@ -1,4 +1,5 @@
 import { storeMedia } from "../lib/mediaStorage";
+import { META_GRAPH_BASE as GRAPH } from "../lib/metaGraph";
 
 // Inbound WhatsApp media pipeline.
 //
@@ -8,8 +9,6 @@ import { storeMedia } from "../lib/mediaStorage";
 // then stored in our public media bucket so the inbox can render it and so the
 // URL is stable. This module is the pure, testable core; the webhook wires it
 // with the number's access token (kept there, where token resolution lives).
-
-const GRAPH = "https://graph.facebook.com/v20.0";
 
 export type InboundMediaKind = "image" | "video" | "audio" | "document" | "sticker";
 
@@ -87,12 +86,15 @@ export function extractInboundMedia(msg: {
  */
 export async function downloadWhatsAppMedia(args: {
   mediaId: string;
+  phoneNumberId: string;
   tenantId: string;
   accessToken: string;
   apiBase?: string;
 }): Promise<{ mediaUrl: string; mimeType: string; sizeBytes: number }> {
   // 1. Resolve the id → a short-lived download URL + mime type.
-  const metaRes = await fetch(`${GRAPH}/${encodeURIComponent(args.mediaId)}`, {
+  const metadataUrl = new URL(`${GRAPH}/${encodeURIComponent(args.mediaId)}`);
+  metadataUrl.searchParams.set("phone_number_id", args.phoneNumberId);
+  const metaRes = await fetch(metadataUrl, {
     headers: { Authorization: `Bearer ${args.accessToken}` },
   });
   if (!metaRes.ok) {

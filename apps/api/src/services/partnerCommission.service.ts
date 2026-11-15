@@ -13,8 +13,9 @@
 // never mutated.
 // ============================================================================
 
-import { prisma } from "@nexaflow/db";
+import { prisma, Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { referralShare } from "./partnerReferral.service";
 
 export interface CommissionComputation {
   eligible: boolean;
@@ -43,6 +44,8 @@ export async function accruePartnerCommission(args: {
   sourceId: string;
   amount: number; // smallest currency unit
   currency: string;
+  /** When the customer paid; defaults to now. */
+  paidAt?: Date;
 }): Promise<CommissionComputation & { accrued: boolean }> {
   const customer = await prisma.tenant.findUnique({
     where: { id: args.customerTenantId },
@@ -51,15 +54,29 @@ export async function accruePartnerCommission(args: {
       parentTenant: {
         select: { id: true, type: true, partnerCommissionPercent: true },
       },
+      referredAt: true,
+      referredByPartner: {
+        select: { id: true, type: true, partnerTier: { select: { referralPercent: true, referralMonths: true } } },
+      },
     },
   });
-  const partner = customer?.parentTenant;
-  if (
-    !partner ||
-    partner.type !== "WHITE_LABEL" ||
-    !partner.partnerCommissionPercent ||
-    partner.partnerCommissionPercent <= 0
-  ) {
+  // A partner-owned customer earns its parent's commission; a direct customer
+  // that came through a referral link earns the referring partner's tier share
+  // for the referral period.
+  let partner: { id: string; partnerCommissionPercent: number } | null = null;
+  const parent = customer?.parentTenant;
+  if (parent && parent.type === "WHITE_LABEL" && (parent.partnerCommissionPercent ?? 0) > 0) {
+    partner = { id: parent.id, partnerCommissionPercent: parent.partnerCommissionPercent! };
+  } else if (!customer?.parentTenantId && customer?.referredByPartner?.type === "WHITE_LABEL") {
+    const share = referralShare({
+      referredAt: customer.referredAt,
+      paidAt: args.paidAt ?? new Date(),
+      referralPercent: customer.referredByPartner.partnerTier?.referralPercent,
+      referralMonths: customer.referredByPartner.partnerTier?.referralMonths,
+    });
+    if (share > 0) partner = { id: customer.referredByPartner.id, partnerCommissionPercent: share };
+  }
+  if (!partner) {
     return { eligible: false, accrued: false };
   }
 
@@ -113,8 +130,10 @@ export async function accruePartnerCommission(args: {
 
 export interface CommissionSummary {
   accruedAmount: number;
+  reservedAmount: number;
   paidAmount: number;
   accruedCount: number;
+  reservedCount: number;
   paidCount: number;
   currency: string | null;
 }
@@ -134,8 +153,10 @@ export async function getPartnerCommissionSummary(
   });
   const summary: CommissionSummary = {
     accruedAmount: 0,
+    reservedAmount: 0,
     paidAmount: 0,
     accruedCount: 0,
+    reservedCount: 0,
     paidCount: 0,
     currency: anyRow?.currency ?? null,
   };
@@ -143,6 +164,9 @@ export async function getPartnerCommissionSummary(
     if (g.status === "ACCRUED") {
       summary.accruedAmount = g._sum.commissionAmount ?? 0;
       summary.accruedCount = g._count._all;
+    } else if (g.status === "RESERVED") {
+      summary.reservedAmount = g._sum.commissionAmount ?? 0;
+      summary.reservedCount = g._count._all;
     } else if (g.status === "PAID") {
       summary.paidAmount = g._sum.commissionAmount ?? 0;
       summary.paidCount = g._count._all;
@@ -156,8 +180,11 @@ export interface PartnerCommissionOverview {
   name: string;
   commissionPercent: number;
   accruedAmount: number;
+  reservedAmount: number;
   paidAmount: number;
   currency: string | null;
+  taxProfileStatus: string | null;
+  withholdingRate: number | null;
 }
 
 /**
@@ -176,13 +203,22 @@ export async function listPartnersWithCommissions(): Promise<
     by: ["partnerTenantId", "status"],
     _sum: { commissionAmount: true },
   });
-  const currencies = await prisma.partnerCommission.findMany({
-    where: { partnerTenantId: { in: partners.map((p) => p.id) } },
-    distinct: ["partnerTenantId"],
-    select: { partnerTenantId: true, currency: true },
-  });
+  const [currencies, taxProfiles] = await Promise.all([
+    prisma.partnerCommission.findMany({
+      where: { partnerTenantId: { in: partners.map((p) => p.id) } },
+      distinct: ["partnerTenantId"],
+      select: { partnerTenantId: true, currency: true },
+    }),
+    prisma.partnerTaxProfile.findMany({
+      where: { partnerTenantId: { in: partners.map((p) => p.id) } },
+      select: { partnerTenantId: true, status: true, withholdingRate: true },
+    }),
+  ]);
   const currencyByPartner = new Map(
     currencies.map((c) => [c.partnerTenantId, c.currency]),
+  );
+  const taxByPartner = new Map(
+    taxProfiles.map((profile) => [profile.partnerTenantId, profile]),
   );
 
   return partners.map((p) => {
@@ -192,20 +228,27 @@ export async function listPartnersWithCommissions(): Promise<
     const paid = grouped.find(
       (g) => g.partnerTenantId === p.id && g.status === "PAID",
     );
+    const reserved = grouped.find(
+      (g) => g.partnerTenantId === p.id && g.status === "RESERVED",
+    );
+    const tax = taxByPartner.get(p.id);
     return {
       partnerTenantId: p.id,
       name: p.name,
       commissionPercent: p.partnerCommissionPercent,
       accruedAmount: accrued?._sum.commissionAmount ?? 0,
+      reservedAmount: reserved?._sum.commissionAmount ?? 0,
       paidAmount: paid?._sum.commissionAmount ?? 0,
       currency: currencyByPartner.get(p.id) ?? null,
+      taxProfileStatus: tax?.status ?? null,
+      withholdingRate: tax?.withholdingRate ?? null,
     };
   });
 }
 
 export async function listPartnerCommissions(args: {
   partnerTenantId: string;
-  status?: "ACCRUED" | "PAID";
+  status?: "ACCRUED" | "RESERVED" | "PAID";
   page?: number;
   limit?: number;
 }) {
@@ -252,25 +295,69 @@ export async function listPartnerCommissions(args: {
 export async function markPartnerCommissionsPaid(args: {
   partnerTenantId: string;
   payoutRef: string;
+  /** A payout settles ONE currency — amounts of different currencies must
+   *  never be summed into a single total. Required. */
+  currency: string;
   until?: Date;
-}): Promise<{ count: number; totalAmount: number }> {
+}): Promise<{ count: number; totalAmount: number; currency: string }> {
   const payoutRef = args.payoutRef.trim();
   if (!payoutRef) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "payoutRef is required.");
   }
+  const currency = args.currency.trim().toUpperCase();
+  if (!currency) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "currency is required.");
+  }
   const where = {
     partnerTenantId: args.partnerTenantId,
     status: "ACCRUED",
+    currency,
     ...(args.until ? { createdAt: { lte: args.until } } : {}),
   };
-  const rows = await prisma.partnerCommission.findMany({
-    where,
-    select: { commissionAmount: true },
-  });
-  const totalAmount = rows.reduce((s, r) => s + r.commissionAmount, 0);
-  const result = await prisma.partnerCommission.updateMany({
-    where,
-    data: { status: "PAID", paidAt: new Date(), payoutRef },
-  });
-  return { count: result.count, totalAmount };
+  try {
+    return await prisma.$transaction(
+      async (tx) => {
+        // Snapshot the exact rows to pay, then flip THOSE ids (not a
+        // re-evaluated `where`). This closes the TOCTOU where a commission
+        // accrued between the read and the update would be flipped to PAID
+        // yet excluded from the returned total — silently underpaying the
+        // partner. The count guard + serializable isolation reject a
+        // concurrent change instead of returning a wrong total.
+        const rows = await tx.partnerCommission.findMany({
+          where,
+          select: { id: true, commissionAmount: true },
+        });
+        if (rows.length === 0) {
+          return { count: 0, totalAmount: 0, currency };
+        }
+        const ids = rows.map((r) => r.id);
+        const totalAmount = rows.reduce((s, r) => s + r.commissionAmount, 0);
+        const result = await tx.partnerCommission.updateMany({
+          where: { id: { in: ids }, status: "ACCRUED" },
+          data: { status: "PAID", paidAt: new Date(), payoutRef },
+        });
+        if (result.count !== ids.length) {
+          throw new ApiError(
+            ErrorCodes.CONFLICT,
+            409,
+            "Commissions changed concurrently; retry the payout.",
+          );
+        }
+        return { count: result.count, totalAmount, currency };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2034"
+    ) {
+      throw new ApiError(
+        ErrorCodes.CONFLICT,
+        409,
+        "Payout conflicted with a concurrent change; retry.",
+      );
+    }
+    throw error;
+  }
 }

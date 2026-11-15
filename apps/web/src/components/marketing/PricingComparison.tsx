@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Minus } from "lucide-react";
-import { api, ApiClientError } from "../../lib/api";
+import { usePublicPricingCatalog } from "./PublicPricingCatalog";
 import {
   billingLabel,
-  fallbackPublicPlans,
+  formatConnectedNumberLimit,
   formatCurrencyFromPaisa,
   formatPlanNumber,
   isCustomPlan,
@@ -37,7 +36,12 @@ const rows: ComparisonRow[] = [
   {
     label: "WhatsApp usage",
     kind: "text",
-    value: () => "Pay-as-you-go wallet; Meta/provider limits apply",
+    value: () => "Billed separately based on your WhatsApp connection",
+  },
+  {
+    label: "Connected WhatsApp numbers",
+    kind: "text",
+    value: (plan) => formatConnectedNumberLimit(plan.connectedNumberLimit),
   },
   {
     label: "Contacts",
@@ -45,19 +49,19 @@ const rows: ComparisonRow[] = [
     value: (plan) => formatPlanNumber(plan.contactLimit),
   },
   {
-    label: "Team seats",
+    label: "Agent seats",
     kind: "text",
     value: (plan) => formatPlanNumber(plan.agentLimit),
   },
   {
-    label: "Campaigns / month",
+    label: "Campaign limit",
     kind: "text",
     value: (plan) => formatPlanNumber(plan.campaignLimit),
   },
   {
-    label: "AI credits / month",
+    label: "AI usage",
     kind: "text",
-    value: (plan) => formatPlanNumber(plan.aiCreditsPerMonth),
+    value: () => "AI tools when configured",
   },
   {
     label: "Chatbot and workflow automation",
@@ -82,58 +86,18 @@ const rows: ComparisonRow[] = [
 ];
 
 export function PricingComparison() {
-  const fallback = useMemo(() => fallbackPublicPlans(), []);
-  const [plans, setPlans] = useState<PublicPlan[]>(fallback);
-  const [source, setSource] = useState<"live" | "fallback">("fallback");
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const data = await api.get<PublicPlan[]>("/api/v1/pricing/plans", {
-          auth: false,
-        });
-        if (cancelled) return;
-        if (data.length > 0) {
-          setPlans(data);
-          setSource("live");
-          setError(null);
-        }
-      } catch (err) {
-        if (cancelled) return;
-        setSource("fallback");
-        setError(
-          err instanceof ApiClientError
-            ? err.message
-            : "Live comparison is temporarily unavailable.",
-        );
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const visiblePlans = plans.slice(0, 5);
+  const { plans, status } = usePublicPricingCatalog();
+  const visiblePlans = plans.filter(({ name }) => ["STARTER", "SOLO", "GROWTH", "PRO"].includes(name));
 
   return (
-    <div>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
-        <span>
-          {source === "live"
-            ? "Comparison is synced from the SuperAdmin plan catalog."
-            : "Showing fallback comparison until the API is reachable."}
-        </span>
-        {error ? <span className="text-amber-700">{error}</span> : null}
-      </div>
-      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm">
-        <table className="w-full min-w-[860px] table-fixed text-sm">
+    <div aria-busy={status === "loading"}>
+      <div role="region" aria-label="Plan comparison" tabIndex={0} className="relative overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]">
+        <table className={visiblePlans.length > 1 ? "w-full min-w-[860px] table-fixed text-sm" : "w-full min-w-[280px] table-fixed text-sm"}>
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50 text-left text-slate-700">
-              <th className="w-56 px-4 py-3 font-semibold">Capability</th>
+              <th scope="col" className="w-1/3 max-w-56 px-4 py-3 font-semibold">Capability</th>
               {visiblePlans.map((plan) => (
-                <th key={plan.id} className="px-4 py-3 text-center font-semibold">
+                <th key={plan.id} scope="col" className="px-4 py-3 text-center font-semibold">
                   <div className="truncate">{plan.displayName}</div>
                   <div className="mt-1 text-xs font-medium text-slate-500">
                     {isCustomPlan(plan)
@@ -149,7 +113,7 @@ export function PricingComparison() {
           <tbody>
             {rows.map((row) => (
               <tr key={row.label} className="border-b border-slate-100 last:border-b-0">
-                <th className="px-4 py-4 text-left font-medium text-slate-800">
+                <th scope="row" className="px-4 py-4 text-left font-medium text-slate-800">
                   {row.label}
                 </th>
                 {visiblePlans.map((plan) => (
@@ -175,10 +139,11 @@ export function PricingComparison() {
 function PlanMark({ value }: { value: boolean }) {
   return (
     <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-50">
+      <span className="sr-only">{value ? "Included" : "Unavailable"}</span>
       {value ? (
-        <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+        <CheckCircle2 aria-hidden="true" className="h-5 w-5 text-[#34571b]" />
       ) : (
-        <Minus className="h-5 w-5 text-slate-300" />
+        <Minus aria-hidden="true" className="h-5 w-5 text-slate-500" />
       )}
     </span>
   );

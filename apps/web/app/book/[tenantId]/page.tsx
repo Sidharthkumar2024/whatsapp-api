@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { API_BASE } from "../../../src/lib/api";
+import { PUBLIC_BRAND } from "../../../src/lib/brand";
 
 interface TenantPublic {
   id: string;
@@ -17,6 +18,13 @@ interface Service {
   description: string | null;
   durationMinutes: number;
   priceInPaisa: number;
+}
+
+interface PublicAvailability { configured: boolean; timezone: string }
+interface BookingSlot { startsAt: string; localDate: string; localTime: string }
+
+function dateAt(instant: Date, timeZone: string) {
+  return instant.toLocaleDateString("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
 }
 
 interface Colors {
@@ -56,10 +64,15 @@ export default function PublicBookingPage() {
 
   const [tenant, setTenant] = useState<TenantPublic | null>(null);
   const [services, setServices] = useState<Service[]>([]);
+  const [availability, setAvailability] = useState<PublicAvailability | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
 
   const [serviceId, setServiceId] = useState("");
-  const [scheduledAtLocal, setScheduledAtLocal] = useState(defaultSlotIso());
+  const [scheduledAtLocal, setScheduledAtLocal] = useState(defaultSlotIso);
+  const [slotDate, setSlotDate] = useState("");
+  const [selectedSlot, setSelectedSlot] = useState("");
+  const [slotRetry, setSlotRetry] = useState(0);
+  const [slotResult, setSlotResult] = useState<{ key: string; slots: BookingSlot[]; error?: string } | null>(null);
   const [name, setName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [email, setEmail] = useState("");
@@ -76,32 +89,66 @@ export default function PublicBookingPage() {
 
   useEffect(() => {
     if (!tenantId) return;
+    const controller = new AbortController();
     (async () => {
       try {
-        const res = await fetch(`${API_BASE}/public/booking/${tenantId}`);
+        const res = await fetch(`${API_BASE}/public/booking/${encodeURIComponent(tenantId)}`, { signal: controller.signal });
         const json = await res.json();
+        if (controller.signal.aborted) return;
         if (!res.ok || !json.success) {
           setLoadErr(json.error?.message ?? "Could not load booking page.");
           return;
         }
         setTenant(json.data.tenant);
         setServices(json.data.services);
+        setAvailability(json.data.availability ?? null);
         if (json.data.services.length > 0) {
           setServiceId(json.data.services[0].id);
         }
-      } catch (e) {
-        setLoadErr("Network error. Try again in a moment.");
+      } catch {
+        if (!controller.signal.aborted) setLoadErr("Network error. Try again in a moment.");
       }
     })();
+    return () => controller.abort();
   }, [tenantId]);
+
+  const useSlots = availability?.configured === true;
+  const workspaceToday = useSlots ? dateAt(new Date(), availability.timezone) : "";
+  const day = slotDate || workspaceToday;
+  const slotKey = `${tenantId}:${serviceId}:${day}:${slotRetry}`;
+  const currentSlots = slotResult?.key === slotKey ? slotResult : null;
+  const slots = currentSlots?.slots ?? [];
+
+  useEffect(() => {
+    if (!tenantId || !useSlots || !serviceId || !day) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams({ serviceId, from: day, days: "1" });
+    void (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/public/booking/${encodeURIComponent(tenantId)}/slots?${query}`, { signal: controller.signal });
+        const json = await res.json();
+        if (controller.signal.aborted) return;
+        if (!res.ok || !json.success) {
+          setSlotResult({ key: slotKey, slots: [], error: json.error?.message ?? "Could not load available times." });
+          return;
+        }
+        const matches = (json.data.slots as BookingSlot[]).filter((slot) => slot.localDate === day);
+        setSlotResult({ key: slotKey, slots: matches });
+      } catch {
+        if (!controller.signal.aborted) setSlotResult({ key: slotKey, slots: [], error: "Could not load available times." });
+      }
+    })();
+    return () => controller.abort();
+  }, [tenantId, useSlots, serviceId, day, slotKey]);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (useSlots && !slots.some(({ startsAt }) => startsAt === selectedSlot)) return;
     setError(null);
     setSubmitting(true);
     try {
-      const scheduledAtIso = new Date(scheduledAtLocal).toISOString();
-      const res = await fetch(`${API_BASE}/public/booking/${tenantId}`, {
+      const scheduledAtIso = useSlots ? selectedSlot : new Date(scheduledAtLocal).toISOString();
+      const res = await fetch(`${API_BASE}/public/booking/${encodeURIComponent(tenantId ?? "")}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -116,6 +163,10 @@ export default function PublicBookingPage() {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
+        if (res.status === 409 && useSlots) {
+          setSelectedSlot("");
+          setSlotRetry((current) => current + 1);
+        }
         setError(json.error?.message ?? "Booking failed. Please try again.");
         return;
       }
@@ -202,6 +253,7 @@ export default function PublicBookingPage() {
                   month: "long",
                   hour: "numeric",
                   minute: "2-digit",
+                  ...(useSlots ? { timeZone: availability.timezone, timeZoneName: "short" as const } : {}),
                 })}
               </div>
             </div>
@@ -233,7 +285,7 @@ export default function PublicBookingPage() {
                       type="radio"
                       name="service"
                       checked={serviceId === s.id}
-                      onChange={() => setServiceId(s.id)}
+                      onChange={() => { setServiceId(s.id); setSelectedSlot(""); setError(null); }}
                       className="mt-1"
                     />
                     <div className="flex-1">
@@ -253,26 +305,48 @@ export default function PublicBookingPage() {
               </div>
             </div>
 
-            <div>
+            {useSlots ? (
+              <div className="space-y-3">
+                <label className="block text-sm font-medium text-slate-700">
+                  Date
+                  <input type="date" required min={workspaceToday} value={day} onChange={(event) => {
+                    setSlotDate(event.target.value); setSelectedSlot(""); setError(null);
+                  }} className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <label className="block text-sm font-medium text-slate-700">
+                  Available time
+                  <select required value={selectedSlot} onChange={(event) => setSelectedSlot(event.target.value)} disabled={!slots.length}
+                    className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100">
+                    <option value="">Choose a time</option>
+                    {slots.map((slot) => <option key={slot.startsAt} value={slot.startsAt}>{slot.localTime}</option>)}
+                  </select>
+                </label>
+                <p className="text-xs text-slate-600">Times shown in {availability.timezone}.</p>
+                {!currentSlots && <p role="status" className="text-sm text-slate-600">Loading available times…</p>}
+                {currentSlots?.error && <p role="alert" className="text-sm text-red-700">{currentSlots.error} <button type="button" className="underline" onClick={() => setSlotRetry((current) => current + 1)}>Retry</button></p>}
+                {currentSlots && !currentSlots.error && !slots.length && <p role="status" className="text-sm text-slate-600">No times available on this date. Choose another day.</p>}
+              </div>
+            ) : (
               <label className="block text-sm font-medium text-slate-700">
-                Date & time
+                Date &amp; time
+                <input
+                  type="datetime-local"
+                  required
+                  value={scheduledAtLocal}
+                  onChange={(e) => setScheduledAtLocal(e.target.value)}
+                  min={defaultSlotIso()}
+                  className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                />
               </label>
-              <input
-                type="datetime-local"
-                required
-                value={scheduledAtLocal}
-                onChange={(e) => setScheduledAtLocal(e.target.value)}
-                min={defaultSlotIso()}
-                className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-              />
-            </div>
+            )}
 
             <div className="grid gap-4 md:grid-cols-2">
               <div>
-                <label className="block text-sm font-medium text-slate-700">
+                <label htmlFor="booking-name" className="block text-sm font-medium text-slate-700">
                   Your name
                 </label>
                 <input
+                  id="booking-name"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -280,10 +354,11 @@ export default function PublicBookingPage() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700">
+                <label htmlFor="booking-phone" className="block text-sm font-medium text-slate-700">
                   WhatsApp number
                 </label>
                 <input
+                  id="booking-phone"
                   required
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
@@ -295,10 +370,11 @@ export default function PublicBookingPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700">
+              <label htmlFor="booking-email" className="block text-sm font-medium text-slate-700">
                 Email (optional)
               </label>
               <input
+                id="booking-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -307,10 +383,11 @@ export default function PublicBookingPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700">
+              <label htmlFor="booking-notes" className="block text-sm font-medium text-slate-700">
                 Notes (optional)
               </label>
               <textarea
+                id="booking-notes"
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
@@ -340,7 +417,7 @@ export default function PublicBookingPage() {
 
             <button
               type="submit"
-              disabled={submitting || !serviceId}
+              disabled={submitting || !serviceId || (useSlots && !slots.some(({ startsAt }) => startsAt === selectedSlot))}
               className="w-full rounded-md px-5 py-3 text-sm font-medium text-white disabled:opacity-60"
               style={{ background: primary }}
             >
@@ -355,7 +432,7 @@ export default function PublicBookingPage() {
       </main>
 
       <footer className="py-6 text-center text-[11px] text-slate-400">
-        Powered by NexaFlow AI
+        Powered by {PUBLIC_BRAND}
       </footer>
     </div>
   );

@@ -172,3 +172,24 @@ export function validateMediaUpload(
   }
   return errs;
 }
+
+export const WA_TEMPLATE_BUTTON_LIMITS = {
+  total: 10,
+  carouselCard: 2,
+  QUICK_REPLY: 10,
+  URL: 2,
+  PHONE_NUMBER: 1,
+  COPY_CODE: 1,
+  OTP: 1,
+  CATALOG: 1,
+  MPM: 1,
+  ORDER_DETAILS: 1,
+} as const;
+
+export function hasGroupedTemplateButtons(buttons: readonly { type: string }[]): boolean {
+  let transitions = 0;
+  for (let index = 1; index < buttons.length; index++) {
+    if ((buttons[index].type === "QUICK_REPLY") !== (buttons[index - 1].type === "QUICK_REPLY")) transitions++;
+  }
+  return transitions <= 1;
+}

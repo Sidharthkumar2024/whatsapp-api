@@ -1,12 +1,17 @@
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { Permissions } from "@nexaflow/shared";
+import { prisma } from "@nexaflow/db";
 import {
   requireAuth,
   requireTenantScope,
   RequestWithAuth,
 } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import {
+  PartnerCapabilities,
+  requirePartnerCapability,
+  requirePermission,
+} from "../middleware/rbac";
 import { requireFeature } from "../services/features.service";
 import {
   createApiKey,
@@ -26,19 +31,42 @@ router.use(
   requireTenantScope,
   requireFeature("developerPortal"),
   requirePermission(Permissions.API_KEYS_MANAGE),
+  requirePartnerCapability(PartnerCapabilities.DEVELOPER_MANAGE),
 );
+
+// ADR-088 "Sends from": null = any number (main by default).
+const keyNumberSchema = z.string().trim().min(1).max(40).nullable().optional();
 
 const createSchema = z.object({
   name: z.string().trim().min(2).max(80),
   rateLimit: z.number().int().min(60).max(10_000).optional(),
   expiresAt: z.string().datetime().nullable().optional(),
+  wabaNumberId: keyNumberSchema,
 });
 
 const updateSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   rateLimit: z.number().int().min(60).max(10_000).optional(),
   expiresAt: z.string().datetime().nullable().optional(),
+  wabaNumberId: keyNumberSchema,
 });
+
+// GET /api-keys/numbers — WhatsApp numbers a key can be tied to.
+router.get(
+  "/numbers",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const numbers = await prisma.wabaNumber.findMany({
+        where: { tenantId: req.tenantId!, status: "ACTIVE" },
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+        select: { id: true, label: true, displayPhoneNumber: true, isPrimary: true },
+      });
+      res.json({ success: true, data: numbers });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 router.get(
   "/usage-summary",
@@ -92,6 +120,7 @@ router.post(
         name: body.name,
         rateLimit: body.rateLimit,
         expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
+        wabaNumberId: body.wabaNumberId ?? null,
       });
       await logAudit({
         tenantId: req.tenantId!,
@@ -103,6 +132,7 @@ router.post(
           name: created.apiKey.name,
           rateLimit: created.apiKey.rateLimit,
           expiresAt: created.apiKey.expiresAt,
+          wabaNumberId: created.apiKey.wabaNumberId,
         },
         ...extractRequestMeta(req),
       });
@@ -135,6 +165,7 @@ router.patch(
             : body.expiresAt
               ? new Date(body.expiresAt)
               : null,
+        wabaNumberId: body.wabaNumberId,
       });
       await logAudit({
         tenantId: req.tenantId!,
@@ -146,6 +177,7 @@ router.patch(
           name: updated.name,
           rateLimit: updated.rateLimit,
           expiresAt: updated.expiresAt,
+          wabaNumberId: updated.wabaNumberId,
         },
         ...extractRequestMeta(req),
       });
@@ -174,10 +206,11 @@ router.delete(
           name: revoked.name,
           rateLimit: revoked.rateLimit,
           expiresAt: revoked.expiresAt,
+          wabaNumberId: revoked.wabaNumberId,
         },
         ...extractRequestMeta(req),
       });
-      res.json({ success: true });
+      res.json({ success: true, data: null });
     } catch (err) {
       next(err);
     }

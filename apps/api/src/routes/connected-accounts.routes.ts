@@ -1,7 +1,8 @@
 // ============================================================================
 // Connected (OAuth/SSO) accounts — self-service. A signed-in user can list
 // the providers they've linked (e.g. Google) and unlink any of them. Tokens
-// are never returned. Unlinking is safe: every user also has a password.
+// are never returned. Google-created accounts need a local password before
+// disconnecting the provider they use to sign in.
 // ============================================================================
 
 import { Router, Response, NextFunction } from "express";
@@ -26,6 +27,9 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
 
 router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
+    if (req.impersonating) {
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Disconnect Google from your own account.");
+    }
     const removed = await unlinkConnectedAccount(req.userId!, req.params.id);
     if (!removed) {
       throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Connected account not found.");

@@ -2,23 +2,28 @@
 
 // Onboarding wizard — guided activation flow for new tenants.
 //
-// Server computes the 4-step checklist from existing tables, so the
+// Server computes the 8-step checklist from existing tables, so the
 // page is a thin renderer: poll status, show progress, link to the
-// page that owns each step. When all 4 are done, the page swaps to
+// page that owns each step. When all 8 are done, the page swaps to
 // a "you're all set" celebration card with shortcuts to the most
 // useful surfaces.
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowRight, Check, RefreshCw } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 import { useI18n } from "../../src/i18n/I18nProvider";
 
 type StepKey =
+  | "complete_profile"
   | "connect_whatsapp"
   | "import_contacts"
-  | "create_agent"
+  | "create_template"
+  | "invite_team"
+  | "create_automation"
+  | "create_campaign"
   | "send_message";
 
 interface OnboardingStep {
@@ -53,21 +58,38 @@ export default function OnboardingPage() {
   const { user, features, loading, signOut } = useAuth({ required: true });
   const [status, setStatus] = useState<OnboardingStatus | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(true);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const statusRequest = useRef<AbortController | null>(null);
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
+    statusRequest.current?.abort();
+    const request = new AbortController();
+    statusRequest.current = request;
+    setRefreshing(true);
     try {
       const data = await api.get<OnboardingStatus>(
         "/api/v1/onboarding/status",
+        { signal: request.signal },
       );
-      setStatus(data);
+      if (!request.signal.aborted) {
+        setStatus(data);
+        setErr(null);
+      }
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : t("onboarding.statusLoadFailed"));
+      if (!request.signal.aborted) {
+        setErr(e instanceof ApiClientError ? e.message : t("onboarding.statusLoadFailed"));
+      }
+    } finally {
+      if (!request.signal.aborted) setRefreshing(false);
     }
-  }
+  }, [t]);
 
   useEffect(() => {
-    if (user) void refresh();
-  }, [user]);
+    if (!user?.id) return;
+    void refresh();
+    return () => statusRequest.current?.abort();
+  }, [refresh, user?.id, user?.tenantId]);
 
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">{t("common.loading")}</div>;
@@ -76,114 +98,127 @@ export default function OnboardingPage() {
   const progressPct = status
     ? Math.round((status.completedSteps / status.totalSteps) * 100)
     : 0;
+  const canEditProfile = user.role === "BUSINESS_ADMIN";
+  const showIntake = canEditProfile && status && (!status.profile.complete || editingProfile);
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {t("onboarding.title")}
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">{t("onboarding.subtitle")}</p>
+      <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Workspace setup</h1>
+        {!showIntake && <Link href="/dashboard" className="nx-workspace-button min-h-11">Back to Home</Link>}
       </header>
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {err}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p role="alert">{err}</p>
+          <button type="button" disabled={refreshing} onClick={() => void refresh()} className="font-semibold underline disabled:opacity-50">
+            {t("onboarding.refresh")}
+          </button>
         </div>
       )}
 
-      {status && !status.profile.complete && (
-        <IntakeWizard initial={status.profile} onDone={() => void refresh()} />
+      {!status && !err && <p role="status" className="text-sm text-slate-500">{t("common.loading")}</p>}
+
+      {showIntake && (
+        <IntakeWizard
+          initial={status.profile}
+          onCancel={editingProfile ? () => setEditingProfile(false) : undefined}
+          onDone={(savedStatus) => {
+            statusRequest.current?.abort();
+            setStatus(savedStatus);
+            setErr(null);
+            setRefreshing(false);
+            setEditingProfile(false);
+          }}
+        />
       )}
 
-      {status && status.profile.complete && (
+      {status && !showIntake && (
         <>
           {/* Progress bar */}
-          <div className="mb-6 rounded-md border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between text-sm font-medium text-slate-700">
+          <div className="nx-surface mb-5 p-5">
+            <div className="flex items-center justify-between text-sm font-medium text-[var(--nx-text)]">
               <span>
                 {t("onboarding.progress", {
                   done: status.completedSteps,
                   total: status.totalSteps,
                 })}
               </span>
-              <span className="font-mono text-slate-500">
+              <span className="text-xs font-semibold text-[var(--ag-green-strong)]">
                 {progressPct}%
               </span>
             </div>
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="h-full rounded-full bg-emerald-500 transition-all"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-            {!status.completed && (
+            <progress className="mt-3 h-2 w-full accent-emerald-600" aria-label="Setup progress" max={100} value={progressPct} />
+            {!status.completed && !err && (
               <button
                 type="button"
+                disabled={refreshing}
                 onClick={() => void refresh()}
-                className="mt-3 text-xs font-medium text-emerald-700 hover:underline"
+                className="nx-workspace-button mt-3 min-h-11"
               >
+                <RefreshCw className="h-3.5 w-3.5" />
                 {t("onboarding.refresh")}
+              </button>
+            )}
+            {status.completed && canEditProfile && (
+              <button type="button" onClick={() => setEditingProfile(true)} className="nx-workspace-button mt-3 min-h-11">
+                Review profile
               </button>
             )}
           </div>
 
           {/* Completion card or checklist */}
-          {status.completed ? <CompletionCard /> : <Checklist status={status} />}
+          {status.completed ? <CompletionCard /> : (
+            <Checklist status={status} onEditProfile={canEditProfile ? () => setEditingProfile(true) : undefined} />
+          )}
         </>
       )}
     </DashboardShell>
   );
 }
 
-function Checklist({ status }: { status: OnboardingStatus }) {
+function Checklist({ status, onEditProfile }: { status: OnboardingStatus; onEditProfile?: () => void }) {
   // Find the first incomplete step — that's the "current" one. The UI
   // gives it a distinct accent so the operator knows what to click.
   const currentIdx = status.steps.findIndex((s) => !s.done);
 
   return (
-    <ol className="space-y-3">
+    <ol className="grid gap-3 md:grid-cols-2">
       {status.steps.map((step, i) => {
         const isCurrent = i === currentIdx;
         return (
           <li
             key={step.key}
-            className={`rounded-md border p-4 shadow-sm transition ${
-              step.done
-                ? "border-emerald-200 bg-emerald-50/50"
-                : isCurrent
-                  ? "border-emerald-400 bg-white ring-2 ring-emerald-100"
-                  : "border-slate-200 bg-white"
-            }`}
+            className={`nx-surface p-5 ${isCurrent ? "ring-1 ring-[var(--nx-control-selected-border)]" : ""}`}
           >
             <div className="flex items-start gap-3">
               <StepBubble done={step.done} index={i + 1} />
               <div className="flex-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-slate-900">
+                  <h3 className="text-sm font-semibold text-[var(--nx-text)]">
                     {step.title}
                   </h3>
                   {step.detail && (
                     <span
                       className={`text-[10px] font-medium ${
-                        step.done ? "text-emerald-700" : "text-slate-500"
+                        step.done ? "text-[var(--ag-green-strong)]" : "text-[var(--nx-muted)]"
                       }`}
                     >
                       {step.detail}
                     </span>
                   )}
                 </div>
-                <p className="mt-1 text-xs text-slate-600">{step.description}</p>
-                <Link
+                <p className="mt-2 text-sm leading-5 text-[var(--nx-muted)]">{step.description}</p>
+                {step.key === "complete_profile" ? onEditProfile && (
+                  <button type="button" onClick={onEditProfile} className="nx-workspace-button mt-4 min-h-11">
+                    {step.ctaLabel} <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                ) : <Link
                   href={step.ctaHref}
-                  className={`mt-3 inline-block rounded-md px-3 py-1.5 text-xs font-medium transition ${
-                    step.done
-                      ? "border border-slate-300 text-slate-600 hover:bg-slate-100"
-                      : "bg-slate-900 text-white hover:bg-slate-800"
-                  }`}
+                  className={`nx-workspace-button mt-4 min-h-11 ${isCurrent ? "nx-workspace-button-primary" : ""}`}
                 >
-                  {step.ctaLabel} →
-                </Link>
+                  {step.ctaLabel} <ArrowRight className="h-3.5 w-3.5" />
+                </Link>}
               </div>
             </div>
           </li>
@@ -196,13 +231,13 @@ function Checklist({ status }: { status: OnboardingStatus }) {
 function StepBubble({ done, index }: { done: boolean; index: number }) {
   return (
     <div
-      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-semibold ${
         done
-          ? "bg-emerald-600 text-white"
-          : "border border-slate-300 bg-white text-slate-500"
+          ? "bg-[#159669] text-white"
+          : "border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]"
       }`}
     >
-      {done ? "✓" : index}
+      {done ? <Check className="h-4 w-4" /> : index}
     </div>
   );
 }
@@ -251,10 +286,7 @@ function CompletionCard() {
   );
 }
 
-// First-login intake wizard (reference parity): business profile → industry,
-// then the checklist takes over once profile.complete flips true.
-const intakeInput =
-  "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none";
+const intakeInput = "nx-workspace-field mt-2 min-h-11 w-full";
 const INTAKE_COUNTRIES = [
   "India",
   "United States",
@@ -287,12 +319,13 @@ const INTAKE_INDUSTRIES = [
 
 function IntakeWizard({
   initial,
+  onCancel,
   onDone,
 }: {
   initial: OnboardingProfile;
-  onDone: () => void;
+  onCancel?: () => void;
+  onDone: (status: OnboardingStatus) => void;
 }) {
-  const [step, setStep] = useState(1);
   const [name, setName] = useState(initial.name ?? "");
   const [website, setWebsite] = useState(initial.website ?? "");
   const [country, setCountry] = useState(initial.country ?? "India");
@@ -301,28 +334,19 @@ function IntakeWizard({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const canNext =
-    name.trim().length > 0 &&
-    website.trim().length > 0 &&
-    country.trim().length > 0 &&
-    referral.trim().length > 0;
-
   async function submit() {
-    if (!industry) {
-      setErr("Please pick an industry.");
-      return;
-    }
+    if (busy || !name.trim() || !country) return;
     setBusy(true);
     setErr(null);
     try {
-      await api.post("/api/v1/onboarding/profile", {
+      const status = await api.post<OnboardingStatus>("/api/v1/onboarding/profile", {
         businessName: name.trim(),
         website: website.trim(),
         country,
         referralSource: referral,
         industry,
       });
-      onDone();
+      onDone(status);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Failed to save.");
       setBusy(false);
@@ -330,122 +354,49 @@ function IntakeWizard({
   }
 
   return (
-    <div className="mx-auto max-w-lg rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-      <div className="mb-5 flex gap-1.5">
-        <span className={`h-1.5 flex-1 rounded-full ${step >= 1 ? "bg-blue-600" : "bg-slate-200"}`} />
-        <span className={`h-1.5 flex-1 rounded-full ${step >= 2 ? "bg-blue-600" : "bg-slate-200"}`} />
+    <form onSubmit={(event) => { event.preventDefault(); void submit(); }} className="nx-surface mx-auto max-w-3xl p-5 sm:p-7">
+      <h2 className="text-lg font-semibold text-[var(--nx-text)]">{onCancel ? "Review your business profile" : "Tell us about your business"}</h2>
+      {err && <p role="alert" className="mt-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">{err}</p>}
+      <fieldset disabled={busy} className="mt-5 grid min-w-0 gap-4 sm:grid-cols-2">
+        <label className="text-sm font-medium text-[var(--nx-text)]">
+          Business name
+          <input required value={name} maxLength={120} onChange={(event) => setName(event.target.value)} className={intakeInput} />
+        </label>
+        <label className="text-sm font-medium text-[var(--nx-text)]">
+          Website (optional)
+          <input value={website} maxLength={300} onChange={(event) => setWebsite(event.target.value)} placeholder="https://example.com" className={intakeInput} />
+        </label>
+        <label className="text-sm font-medium text-[var(--nx-text)]">
+          Business location
+          <select required value={country} onChange={(event) => setCountry(event.target.value)} className={`${intakeInput} nx-workspace-select`}>
+            {country && !INTAKE_COUNTRIES.includes(country) && <option value={country}>{country}</option>}
+            {INTAKE_COUNTRIES.map((option) => <option key={option} value={option}>{option}</option>)}
+          </select>
+        </label>
+        <label className="text-sm font-medium text-[var(--nx-text)]">
+          Industry (optional)
+          <select value={industry} onChange={(event) => setIndustry(event.target.value)} className={`${intakeInput} nx-workspace-select`}>
+            <option value="">Choose your industry</option>
+            {industry && !INTAKE_INDUSTRIES.includes(industry) && <option value={industry}>{industry}</option>}
+            {INTAKE_INDUSTRIES.map((option) => <option key={option} value={option}>{option}</option>)}
+          </select>
+        </label>
+        <label className="text-sm font-medium text-[var(--nx-text)]">
+          How did you hear about us? (optional)
+          <select value={referral} onChange={(event) => setReferral(event.target.value)} className={`${intakeInput} nx-workspace-select`}>
+            <option value="">Select an option</option>
+            {referral && !INTAKE_REFERRALS.includes(referral) && <option value={referral}>{referral}</option>}
+            {INTAKE_REFERRALS.map((option) => <option key={option} value={option}>{option}</option>)}
+          </select>
+        </label>
+      </fieldset>
+      <div className="mt-6 flex flex-wrap justify-end gap-2">
+        {onCancel ? <button type="button" disabled={busy} onClick={onCancel} className="nx-workspace-button min-h-11">Cancel</button>
+          : <Link href="/dashboard" className="nx-workspace-button min-h-11">Set up later</Link>}
+        <button type="submit" disabled={busy || !name.trim() || !country} className="nx-workspace-button nx-workspace-button-primary min-h-11">
+          {busy ? "Saving…" : "Save profile"}
+        </button>
       </div>
-
-      {err && (
-        <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {err}
-        </div>
-      )}
-
-      {step === 1 ? (
-        <>
-          <h2 className="text-lg font-semibold text-slate-900">Tell us about your business</h2>
-          <div className="mt-4 space-y-3">
-            <label className="block text-xs font-medium text-slate-600">
-              Business name *
-              <input
-                value={name}
-                maxLength={120}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Enter business name"
-                className={intakeInput}
-              />
-            </label>
-            <label className="block text-xs font-medium text-slate-600">
-              Website *
-              <input
-                value={website}
-                onChange={(e) => setWebsite(e.target.value)}
-                placeholder="https://example.com"
-                className={intakeInput}
-              />
-            </label>
-            <label className="block text-xs font-medium text-slate-600">
-              Where is your business located? *
-              <select
-                value={country}
-                onChange={(e) => setCountry(e.target.value)}
-                className={intakeInput}
-              >
-                {INTAKE_COUNTRIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block text-xs font-medium text-slate-600">
-              How did you hear about us? *
-              <select
-                value={referral}
-                onChange={(e) => setReferral(e.target.value)}
-                className={intakeInput}
-              >
-                <option value="">Select…</option>
-                {INTAKE_REFERRALS.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <div className="mt-6 flex justify-end">
-            <button
-              type="button"
-              disabled={!canNext}
-              onClick={() => setStep(2)}
-              className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Next
-            </button>
-          </div>
-        </>
-      ) : (
-        <>
-          <h2 className="text-lg font-semibold text-slate-900">
-            Almost there — what industry are you in?
-          </h2>
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {INTAKE_INDUSTRIES.map((ind) => (
-              <button
-                key={ind}
-                type="button"
-                onClick={() => setIndustry(ind)}
-                className={`rounded-lg border p-3 text-left text-sm transition ${
-                  industry === ind
-                    ? "border-blue-500 bg-blue-50 ring-1 ring-blue-300"
-                    : "border-slate-200 hover:bg-slate-50"
-                }`}
-              >
-                {ind}
-              </button>
-            ))}
-          </div>
-          <div className="mt-6 flex justify-between">
-            <button
-              type="button"
-              onClick={() => setStep(1)}
-              className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
-            >
-              Previous
-            </button>
-            <button
-              type="button"
-              disabled={busy || !industry}
-              onClick={() => void submit()}
-              className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {busy ? "Saving…" : "Finish setup"}
-            </button>
-          </div>
-        </>
-      )}
-    </div>
+    </form>
   );
 }

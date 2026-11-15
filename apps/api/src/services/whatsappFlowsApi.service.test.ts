@@ -10,7 +10,7 @@ vi.mock("@nexaflow/db", () => ({
 }));
 vi.mock("../lib/tokenCrypto", () => ({ decryptTokenIfNeeded: mocks.decrypt }));
 
-import { getFlowsConfig, syncFormToMeta } from "./whatsappFlowsApi.service";
+import { getFlowsConfig, MetaFormPublicationUnconfirmed, syncFormToMeta } from "./whatsappFlowsApi.service";
 
 const form = {
   name: "Lead form",
@@ -40,7 +40,7 @@ describe("getFlowsConfig", () => {
 describe("syncFormToMeta", () => {
   it("skips when WABA is not configured", async () => {
     mocks.tenantFindUnique.mockResolvedValue({ wabaId: null, wabaAccessToken: null });
-    expect(await syncFormToMeta("t1", form, null)).toEqual({ skipped: "not_configured" });
+    expect(await syncFormToMeta("t1", form)).toEqual({ skipped: "not_configured" });
   });
 
   it("creates → uploads → publishes and returns the flow id", async () => {
@@ -48,36 +48,46 @@ describe("syncFormToMeta", () => {
     const calls: string[] = [];
     const fetchMock = vi.fn(async (url: string) => {
       calls.push(url);
-      const body = url.includes("/flows")
-        ? { id: "flow_123" }
-        : url.includes("/assets")
-          ? { success: true }
-          : {};
+      const body = url.endsWith("/flows") ? { id: "flow_123" } : { success: true };
       return { ok: true, json: async () => body } as unknown as Response;
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const result = await syncFormToMeta("t1", form, null);
+    const result = await syncFormToMeta("t1", form);
     expect(result).toEqual({ metaFlowId: "flow_123" });
     expect(calls.some((u) => u.endsWith("/waba1/flows"))).toBe(true);
     expect(calls.some((u) => u.endsWith("/flow_123/assets"))).toBe(true);
     expect(calls.some((u) => u.endsWith("/flow_123/publish"))).toBe(true);
   });
 
-  it("reuses an existing flow id (no create call)", async () => {
+  it.each(["network failure", "gateway failure", "missing acknowledgement"])("retains the flow ID when publication has a %s", async (failure) => {
     mocks.tenantFindUnique.mockResolvedValue({ wabaId: "waba1", wabaAccessToken: "enc" });
-    const calls: string[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
-        calls.push(url);
-        return { ok: true, json: async () => ({ success: true }) } as unknown as Response;
+        if (url.endsWith("/flows")) return Response.json({ id: "flow_123" });
+        if (url.endsWith("/assets")) return Response.json({ success: true });
+        if (failure === "network failure") throw new TypeError("fetch failed");
+        if (failure === "gateway failure") return Response.json({}, { status: 502 });
+        return Response.json({});
       }),
     );
-    const result = await syncFormToMeta("t1", form, "flow_existing");
-    expect(result).toEqual({ metaFlowId: "flow_existing" });
-    expect(calls.some((u) => u.includes("/flows"))).toBe(false);
-    expect(calls.some((u) => u.endsWith("/flow_existing/publish"))).toBe(true);
+    await expect(syncFormToMeta("t1", form)).rejects.toMatchObject({
+      flowId: "flow_123",
+      statusCode: 502,
+    });
+  });
+
+  it("surfaces an explicit Meta publish rejection", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({ wabaId: "waba1", wabaAccessToken: "enc" });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/flows")) return Response.json({ id: "flow_123" });
+      if (url.endsWith("/assets")) return Response.json({ success: true });
+      return Response.json({ success: false, error: { message: "not eligible" } });
+    }));
+    const rejected = syncFormToMeta("t1", form);
+    await expect(rejected).rejects.toThrow(/not eligible/i);
+    await expect(rejected).rejects.not.toBeInstanceOf(MetaFormPublicationUnconfirmed);
   });
 
   it("throws when Meta rejects the Flow JSON", async () => {
@@ -91,6 +101,6 @@ describe("syncFormToMeta", () => {
         return { ok: true, json: async () => body } as unknown as Response;
       }),
     );
-    await expect(syncFormToMeta("t1", form, null)).rejects.toThrow(/rejected.*bad component/i);
+    await expect(syncFormToMeta("t1", form)).rejects.toThrow(/rejected.*bad component/i);
   });
 });

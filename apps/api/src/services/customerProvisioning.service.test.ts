@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { sendEmail } from "./email.service";
 import {
   resolveIndustryPack,
   getIndustryPack,
+  sendInviteEmail,
 } from "./customerProvisioning.service";
+
+vi.mock("./email.service", () => ({ sendEmail: vi.fn() }));
 
 describe("resolveIndustryPack", () => {
   it("falls back to 'generic' on null / undefined / empty input", () => {
@@ -113,5 +117,22 @@ describe("getIndustryPack", () => {
     );
     const uniqueBodies = new Set(welcomeBodies);
     expect(uniqueBodies.size).toBe(industries.length);
+  });
+});
+
+describe("sendInviteEmail", () => {
+  it.each([true, false])("describes starter content only when it was seeded (%s)", async (hasStarterPack) => {
+    await sendInviteEmail({
+      toEmail: "owner@example.test",
+      toName: "Asha",
+      customerWorkspaceName: "Asha's Salon",
+      loginUrl: "https://app.example.test/login",
+      tenantId: "customer-1",
+      hasStarterPack,
+    });
+    const delivery = vi.mocked(sendEmail).mock.lastCall?.[0];
+    expect(delivery).toMatchObject({ to: "owner@example.test", tenantId: "customer-1" });
+    expect(delivery?.text).toContain("https://app.example.test/login");
+    expect(delivery?.text?.includes("a starter chatbot flow")).toBe(hasStarterPack);
   });
 });

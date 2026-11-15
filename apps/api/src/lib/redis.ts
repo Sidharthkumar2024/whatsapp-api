@@ -145,8 +145,31 @@ export interface CachedAuthContext {
   // Partner sub-role (T-030b); null for non-partner users. Optional so older
   // cached entries deserialize cleanly (treated as OWNER downstream).
   partnerRole?: string | null;
+  // Platform-operator sub-role. Optional keeps old cache payloads compatible;
+  // SUPER_ADMIN callers without a value are treated as OWNER downstream.
+  platformRole?: string | null;
+  // Status of the partner that sold this customer account (null when direct).
+  // Optional so older cache entries deserialize cleanly.
+  parentTenantStatus?: string | null;
+  // Custom role rules (ADR-073) for TEAM_LEAD / AGENT members. Optional so
+  // older cache entries deserialize cleanly (no custom role).
+  custom?: CustomRoleRules | null;
   // ms epoch — if set, every JWT with iat * 1000 < revokedAt is rejected.
   revokedAt: number | null;
+}
+
+export interface CustomRoleRules {
+  permissions: string[];
+  /** "team" (ADR-087): own chats plus chats assigned to the member's team. */
+  chatScope: "all" | "team" | "assigned";
+  maskPhone: boolean;
+  allowExport: boolean;
+  /** ADR-087. Optional so older cache entries deserialize cleanly. */
+  teamId?: string | null;
+  /** WhatsApp numbers whose chats the member sees; empty or missing = all. */
+  numberIds?: string[];
+  signReplies?: boolean;
+  sessionHours?: number | null;
 }
 
 export async function getAuthContext(

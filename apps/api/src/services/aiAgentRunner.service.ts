@@ -6,6 +6,8 @@ import {
   AiAgentStatus,
   AiAgentFallback,
   KnowledgeBaseCategory,
+  AiProviderKind,
+  SecretScope,
 } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import {
@@ -13,6 +15,7 @@ import {
   KnowledgeRetrievalResult,
 } from "./knowledgeBaseEmbedding.service";
 import { assertCanAffordAi, debitAi } from "./billing.service";
+import { assertAiSpendAllowed } from "./aiLimits.service";
 
 // T-052 slice 2: AI Agent runtime.
 //
@@ -93,6 +96,7 @@ export interface AgentConversationMessage {
 export interface RunAgentInput {
   tenantId: string;
   agentId: string;
+  playground?: boolean;
   // Trailing conversation history. The LAST entry should be the user's
   // latest inbound message — that's what drives KB retrieval.
   conversation: AgentConversationMessage[];
@@ -136,7 +140,11 @@ export interface AgentRunResult {
   // Debug — which provider/model produced the reply, or what reason
   // we short-circuited on.
   modelUsed: string | null;
-  providerUsed: "anthropic" | "openai" | null;
+  /** "anthropic" / "openai" for NexaFlow's keys, or the business's own
+   *  provider key (e.g. "groq") when its own key answered (ADR-078). */
+  providerUsed: string | null;
+  /** True when the reply came from the business's own provider key. */
+  ownKey?: boolean;
   reason: AgentRunReason;
 }
 
@@ -349,11 +357,9 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
   if (!agent) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "AI agent not found.");
   }
-  // Only ACTIVE agents run. DRAFT/DISABLED/ARCHIVED → escalate so the
-  // caller can route to a human or send a fallback template. This is
-  // intentional: an operator who pulls an agent offline expects new
-  // inbound messages to stop being auto-answered immediately.
-  if (agent.status !== ("ACTIVE" as AiAgentStatus)) {
+  // Playground may test a saved draft or disabled bot without activating it.
+  const canPreview = input.playground && (agent.status === "DRAFT" || agent.status === "DISABLED");
+  if (agent.status !== ("ACTIVE" as AiAgentStatus) && !canPreview) {
     return escalation(agent.fallbackBehavior, "fallback_no_active_agent");
   }
 
@@ -362,8 +368,14 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
     return escalation(agent.fallbackBehavior, "fallback_empty_user_message");
   }
 
+  // The business's own AI providers (with a key) are tried first (ADR-078);
+  // NexaFlow's keys are the fallback.
+  const ownCtx = { scope: SecretScope.CUSTOMER, tenantId: input.tenantId };
+  // Loaded on use so modules that only import the runner don't load the gateway.
+  const { resolveProviderChain } = await import("./aiProviderHub.service");
+  const ownChain = (await resolveProviderChain(ownCtx, AiProviderKind.TEXT)).filter((entry) => entry.hasKey);
   const picked = pickProvider(agent);
-  if (!picked) {
+  if (!picked && ownChain.length === 0) {
     return escalation(agent.fallbackBehavior, "fallback_no_llm_configured");
   }
 
@@ -371,6 +383,7 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
   // through configured categories so a single agent can pull from FAQ
   // + POLICY + SERVICE without needing N agents.
   const scope = agent.knowledgeScope as {
+    knowledgeBaseId?: string;
     categories?: string[];
     tags?: string[];
     topK?: number;
@@ -388,6 +401,7 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
     if (!scope.categories || scope.categories.length === 0) {
       knowledge = await retrieveKnowledge(input.tenantId, {
         query: lastUser,
+        knowledgeBaseId: scope.knowledgeBaseId,
         limit: topK,
         tags: scope.tags?.length ? scope.tags : undefined,
       });
@@ -401,6 +415,7 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
       for (const cat of scope.categories) {
         const partial = await retrieveKnowledge(input.tenantId, {
           query: lastUser,
+          knowledgeBaseId: scope.knowledgeBaseId,
           limit: perCat,
           category: cat as KnowledgeBaseCategory,
           tags: scope.tags?.length ? scope.tags : undefined,
@@ -422,56 +437,87 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
     console.warn("[ai-agent] KB retrieval failed; continuing ungrounded", err);
   }
 
-  await assertCanAffordAi(input.tenantId, `ai_agent:${agent.id}`);
-
   const system = buildSystemPrompt(agent, knowledge, input.context);
   const history = clampHistory(input.conversation);
+  const feature = `ai_agent:${agent.id}`;
 
-  let llmResult: LlmCallResult;
-  try {
-    llmResult = await callLlm({
-      provider: picked.provider,
-      model: picked.model,
-      temperature: agent.temperature,
-      maxTokens: agent.maxTokens,
-      system,
-      history,
-    });
-  } catch (err) {
-    console.error("[ai-agent] LLM call failed; escalating", err);
-    return escalation(agent.fallbackBehavior, "fallback_llm_error");
+  let llmResult: LlmCallResult | null = null;
+  let used: { provider: string; model: string; ownKey: boolean } | null = null;
+
+  if (ownChain.length > 0) {
+    // Own key: the business pays its provider, so only the monthly AI
+    // spending limit applies — no NexaFlow AI credits are needed or used.
+    await assertAiSpendAllowed(input.tenantId);
+    try {
+      const { chatViaHub } = await import("./aiGateway.service");
+      const r = await chatViaHub(ownCtx, {
+        prompt: lastUser,
+        system,
+        messages: history.map((m) => ({ role: m.role, content: m.content })),
+        maxTokens: agent.maxTokens,
+        temperature: agent.temperature,
+        feature,
+      });
+      llmResult = { reply: r.text, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
+      used = { provider: r.provider.toLowerCase(), model: r.model, ownKey: true };
+    } catch (err) {
+      console.warn("[ai-agent] own AI providers failed; trying NexaFlow's", err instanceof Error ? err.message : err);
+    }
   }
 
-  // Wallet bookkeeping. Best-effort — a logging failure must not
+  if (!used) {
+    if (!picked) return escalation(agent.fallbackBehavior, "fallback_llm_error");
+    await assertCanAffordAi(input.tenantId, feature);
+    try {
+      llmResult = await callLlm({
+        provider: picked.provider,
+        model: picked.model,
+        temperature: agent.temperature,
+        maxTokens: agent.maxTokens,
+        system,
+        history,
+      });
+    } catch (err) {
+      console.error("[ai-agent] LLM call failed; escalating", err);
+      return escalation(agent.fallbackBehavior, "fallback_llm_error");
+    }
+    used = { provider: picked.provider, model: picked.model, ownKey: false };
+  }
+
+  // Usage is always recorded (limits and reports); only NexaFlow-key calls
+  // are debited from AI credits. Best-effort — a logging failure must not
   // suppress the reply that the LLM already produced.
   try {
-    const pricing = priceOf(picked.model);
+    const pricing = priceOf(used.model);
     const costInCents = Math.ceil(
-      (llmResult.inputTokens * pricing.input +
-        llmResult.outputTokens * pricing.output) *
+      (llmResult!.inputTokens * pricing.input +
+        llmResult!.outputTokens * pricing.output) *
         100,
     );
     const usage = await prisma.aiUsage.create({
       data: {
         tenantId: input.tenantId,
-        model: picked.model,
-        feature: `ai_agent:${agent.id}`,
-        inputTokens: llmResult.inputTokens,
-        outputTokens: llmResult.outputTokens,
+        model: used.model,
+        feature,
+        inputTokens: llmResult!.inputTokens,
+        outputTokens: llmResult!.outputTokens,
         costInCents,
+        ownKey: used.ownKey,
       },
     });
-    await debitAi(input.tenantId, {
-      aiUsageId: usage.id,
-      feature: `ai_agent:${agent.id}`,
-      reason: `AI agent "${agent.name}"`,
-    });
+    if (!used.ownKey) {
+      await debitAi(input.tenantId, {
+        aiUsageId: usage.id,
+        feature,
+        reason: `AI agent "${agent.name}"`,
+      });
+    }
   } catch (err) {
     console.error("[ai-agent] usage/debit logging failed", err);
   }
 
   const { text, toolCalls } = extractToolCallIfAny(
-    llmResult.reply,
+    llmResult!.reply,
     agent.tools,
   );
 
@@ -487,8 +533,9 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
     })),
     escalated: false,
     escalationBehavior: null,
-    modelUsed: picked.model,
-    providerUsed: picked.provider,
+    modelUsed: used.model,
+    providerUsed: used.provider,
+    ownKey: used.ownKey,
     reason: "ok",
   };
 }

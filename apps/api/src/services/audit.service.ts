@@ -1,5 +1,5 @@
 import { Request } from "express";
-import { prisma } from "@nexaflow/db";
+import { prisma, type Prisma } from "@nexaflow/db";
 
 export type AuditAction =
   | "CREATE"
@@ -9,6 +9,8 @@ export type AuditAction =
   | "LOGIN_FAILED"
   | "LOGIN_THROTTLED"
   | "LOGOUT"
+  | "PARTNER_APPLICATION_APPROVED"
+  | "PARTNER_APPLICATION_REJECTED"
   | "DEMO_TENANT_CREATED"
   | "DEMO_TENANT_RENEWED"
   | "DEMO_TENANT_DELETED"
@@ -45,7 +47,9 @@ export type AuditAction =
   | "TWO_FACTOR_RECOVERY_REGENERATED";
 
 export interface AuditInput {
-  tenantId: string;
+  /** Null for PLATFORM-level actions (actor with no tenant, e.g. SuperAdmin
+   *  managing platform staff). Tenant-scoped callers pass the tenant id. */
+  tenantId: string | null;
   userId: string;
   action: AuditAction;
   resource: string;
@@ -56,11 +60,11 @@ export interface AuditInput {
   userAgent?: string;
 }
 
-export async function logAudit(input: AuditInput): Promise<void> {
+export async function logAudit(input: AuditInput, transaction?: Pick<Prisma.TransactionClient, "auditLog">): Promise<void> {
   try {
-    await prisma.auditLog.create({
+    await (transaction ?? prisma).auditLog.create({
       data: {
-        tenantId: input.tenantId,
+        tenantId: input.tenantId ?? null,
         userId: input.userId,
         action: input.action,
         resource: input.resource,
@@ -72,6 +76,7 @@ export async function logAudit(input: AuditInput): Promise<void> {
       },
     });
   } catch (err) {
+    if (transaction) throw err;
     console.error("[audit] failed to write audit log", err);
   }
 }

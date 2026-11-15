@@ -110,6 +110,7 @@ router.post(
         targetUserId: target.id,
         targetRole,
         targetTenantId: tenant.id,
+        platformSessionId: req.platformSessionId,
       });
 
       const meta = extractRequestMeta(req);

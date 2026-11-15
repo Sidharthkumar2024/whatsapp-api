@@ -1,4 +1,4 @@
-import { prisma } from "@nexaflow/db";
+import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import type { AutomationEvent, RuleCondition } from "./automationRule.service";
 import type { MacroAction } from "./macro.service";
@@ -8,6 +8,7 @@ import {
   type AutomationContext,
   type ConversationState,
 } from "./automationEngine";
+import { conversationReaderRoles } from "./conversationAccess";
 import { sendConversationReply } from "./conversationSend.service";
 
 // =====================================================================
@@ -35,9 +36,11 @@ const CONVERSATION_SELECT = {
   contactId: true,
 } as const;
 
-async function loadConversation(tenantId: string, conversationId: string): Promise<ConversationRow> {
+type ConversationScope = Pick<Prisma.ConversationWhereInput, "agentId" | "AND">;
+
+async function loadConversation(tenantId: string, conversationId: string, scope: ConversationScope = {}): Promise<ConversationRow> {
   const convo = await prisma.conversation.findFirst({
-    where: { id: conversationId, tenantId },
+    where: { id: conversationId, tenantId, ...scope },
     select: CONVERSATION_SELECT,
   });
   if (!convo) {
@@ -65,6 +68,35 @@ function stateOf(convo: ConversationRow): ConversationState {
     teamId: convo.teamId,
     isActive: convo.isActive,
   };
+}
+
+async function computeEligibleUpdate(tenantId: string, convo: ConversationRow, actions: MacroAction[]) {
+  const agentIds = actions.filter((action) => action.type === "ASSIGN_AGENT" && action.value).map((action) => action.value);
+  const teamIds = actions.filter((action) => action.type === "ASSIGN_TEAM" && action.value).map((action) => action.value);
+  const [agents, teams] = await Promise.all([
+    agentIds.length ? prisma.user.findMany({
+      where: { id: { in: agentIds }, tenantId, status: "ACTIVE", role: { in: conversationReaderRoles } },
+      select: { id: true },
+    }) : [],
+    teamIds.length ? prisma.team.findMany({
+      where: { id: { in: teamIds }, tenantId },
+      select: { id: true },
+    }) : [],
+  ]);
+  const eligibleAgents = new Set(agents.map(({ id }) => id));
+  const eligibleTeams = new Set(teams.map(({ id }) => id));
+  const skippedAssignments: MacroAction[] = [];
+  const eligibleActions = actions.filter((action) => {
+    if ((action.type === "ASSIGN_AGENT" && !eligibleAgents.has(action.value)) ||
+        (action.type === "ASSIGN_TEAM" && !eligibleTeams.has(action.value))) {
+      skippedAssignments.push(action);
+      return false;
+    }
+    return true;
+  });
+  const computed = computeConversationUpdate(stateOf(convo), eligibleActions);
+  const skipped = new Set([...computed.skipped, ...skippedAssignments]);
+  return { ...computed, skipped: actions.filter((action) => skipped.has(action)) };
 }
 
 /** Hard cap on auto-sends per rule run — stops a misconfigured rule from
@@ -181,13 +213,13 @@ export async function testRule(
   ruleId: string,
   conversationId: string,
   apply: boolean,
-  contextOverrides?: AutomationContext,
+  { contextOverrides, conversationScope }: { contextOverrides?: AutomationContext; conversationScope?: ConversationScope } = {},
 ): Promise<TestRuleResult> {
   const rule = await prisma.automationRule.findFirst({ where: { id: ruleId, tenantId } });
   if (!rule) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Automation rule not found.");
   }
-  const convo = await loadConversation(tenantId, conversationId);
+  const convo = await loadConversation(tenantId, conversationId, conversationScope);
   const context = buildContext(convo, contextOverrides);
   const conditions = (Array.isArray(rule.conditions) ? rule.conditions : []) as unknown as RuleCondition[];
   const matched = ruleMatches(conditions, context);
@@ -206,10 +238,10 @@ export async function testRule(
     };
   }
   const actions = (Array.isArray(rule.actions) ? rule.actions : []) as unknown as MacroAction[];
-  const computed = computeConversationUpdate(stateOf(convo), actions);
+  const computed = await computeEligibleUpdate(tenantId, convo, actions);
   let updated = false;
   if (apply && Object.keys(computed.data).length > 0) {
-    await prisma.conversation.update({ where: { id: convo.id }, data: computed.data });
+    await prisma.conversation.update({ where: { id: convo.id, tenantId, ...conversationScope }, data: computed.data });
     updated = true;
   }
   // Auto-replies + notes only fire on a real apply, never on a dry-run preview.
@@ -273,11 +305,11 @@ export async function runAutomationRules(params: {
   const allActions = matched.flatMap(
     (r) => (Array.isArray(r.actions) ? r.actions : []) as unknown as MacroAction[],
   );
-  const computed = computeConversationUpdate(stateOf(convo), allActions);
+  const computed = await computeEligibleUpdate(params.tenantId, convo, allActions);
 
   let updated = false;
   if (apply && matched.length > 0 && Object.keys(computed.data).length > 0) {
-    await prisma.conversation.update({ where: { id: convo.id }, data: computed.data });
+    await prisma.conversation.update({ where: { id: convo.id, tenantId: params.tenantId }, data: computed.data });
     updated = true;
   }
   const messagesSent =

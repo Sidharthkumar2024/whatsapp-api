@@ -77,6 +77,18 @@ describe("buildWidgetJs", () => {
     color: "#0088cc",
     position: "left",
     enabled: true,
+    askConsent: false,
+    consentText: null,
+  });
+  it("adds a consent box that switches the link to one carrying the opt-in marker", () => {
+    const withConsent = buildWidgetJs({
+      id: "w1", name: "Site", phoneNumber: "919876543210", prefilledMessage: "Hello", welcomeMessage: null,
+      buttonLabel: "Talk to us", color: "#0088cc", position: "right", enabled: true, askConsent: true, consentText: "Keep me posted",
+    });
+    expect(withConsent).toContain("Keep me posted");
+    expect(withConsent).toContain(`https://wa.me/919876543210?text=${encodeURIComponent("Hello #optin-web")}`);
+    expect(withConsent).toContain("t.textContent=c.consent");
+    expect(js).toContain('"consent":""');
   });
   it("embeds the wa.me link, color and label", () => {
     expect(js).toContain("https://wa.me/919876543210?text=Hello");

@@ -1,10 +1,13 @@
+import { getRedis } from "../lib/redis";
+import { sendWhatsAppReadReceipt } from "../services/whatsappReadReceipt.service";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { prisma, prismaRead } from "@nexaflow/db";
+import { prisma, prismaRead, type Prisma } from "@nexaflow/db";
 import {
   ApiError,
   ErrorCodes,
   Permissions,
+  UserRole,
 } from "@nexaflow/shared";
 import {
   requireAuth,
@@ -17,6 +20,12 @@ import {
   sendConversationLocation,
   sendConversationReaction,
 } from "../services/conversationSend.service";
+import {
+  INBOX_TEMPLATE_MAX_BODY_PARAMS,
+  INBOX_TEMPLATE_MAX_PARAM_LENGTH,
+  listInboxApprovedTemplates,
+  sendInboxApprovedTemplate,
+} from "../services/conversationTemplate.service";
 import { sendFormMessage } from "../services/whatsappFormSend.service";
 import { publishWebchatTyping } from "../services/webchatStream.service";
 import {
@@ -33,9 +42,71 @@ import {
 import { routeBestAgent } from "../services/agentRouter.service";
 import { emitToConversation, emitToTenant } from "../lib/realtime";
 import { emitWebhookEvent } from "../services/webhook.service";
+import { conversationAssignmentScope, conversationReaderRoles, conversationScopeConditions, isChatRestricted, type ChatAccess } from "../services/conversationAccess";
+import { setConversationChatbotPause } from "../services/chatbotPause.service";
+import { signReply } from "../services/customRole.service";
 
 const router = Router();
+
+// ADR-086: a chat whose only messages are campaign messages sent with
+// "show in inbox" off stays out of the inbox (empty chats still show).
+const onlyHiddenCampaignMessages: Prisma.ConversationWhereInput = {
+  NOT: { AND: [{ messages: { some: {} } }, { messages: { every: { hiddenInInbox: true } } }] },
+};
 router.use(requireAuth, requireTenantScope);
+
+// Apply the inbox assignment boundary to every direct conversation route,
+// including notes, AI actions and sends that delegate to another service.
+router.param("id", async (req: RequestWithAuth, _res, next, conversationId) => {
+  // Agents and any custom role that limits chats (ADR-073/087).
+  if (!isChatRestricted(req.userRole, req.customRole)) return next();
+  try {
+    const conversation = await prisma.conversation.findFirst({
+      where: {
+        id: conversationId,
+        tenantId: req.tenantId!,
+        ...conversationAssignmentScope(req.userRole, req.userId, req.customRole),
+      },
+      select: { id: true },
+    });
+    if (!conversation) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
+
+const inboxNumberId = z.string().trim().min(1).max(40);
+const THREAD_PAGE_SIZE = 200;
+const messageOrder: Prisma.MessageOrderByWithRelationInput[] = [{ createdAt: "desc" }, { id: "desc" }];
+const messageReply = { replyTo: { select: { id: true, content: true, direction: true, mediaType: true } } };
+const messageCursor = z.object({
+  createdAt: z.string().datetime(),
+  id: z.string().min(1).max(64),
+});
+
+function messagePage<T extends { id: string; createdAt: Date }>(rows: T[], size: number) {
+  const messages = rows.slice(0, size).reverse();
+  const first = messages[0];
+  return {
+    messages,
+    olderMessagesCursor: rows.length > size && first
+      ? Buffer.from(JSON.stringify({ id: first.id, createdAt: first.createdAt })).toString("base64url")
+      : null,
+  };
+}
+
+function readMessageCursor(value: unknown) {
+  const encoded = z.string().min(1).max(256).regex(/^[A-Za-z0-9_-]+$/).safeParse(value);
+  if (encoded.success) {
+    try {
+      return messageCursor.parse(JSON.parse(Buffer.from(encoded.data, "base64url").toString("utf8")));
+    } catch {
+      // Match the same client error for every invalid cursor.
+    }
+  }
+  throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Invalid message history cursor.");
+}
 
 const listSchema = z.object({
   // page is retained for backwards compatibility; cursor takes precedence.
@@ -45,16 +116,34 @@ const listSchema = z.object({
   // `nextCursor` on the previous page.
   cursor: z.string().min(1).max(128).optional(),
   assignedToMe: z.coerce.boolean().optional(),
-  assignment: z.enum(["mine", "unassigned", "all"]).optional(),
-  isActive: z.coerce.boolean().optional(),
+  assignment: z.enum(["mine", "unassigned", "assigned", "all"]).optional(),
+  isActive: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
+  // Open = active and not pending; Pending = waiting on the customer; Done = closed.
+  status: z.enum(["open", "pending", "done"]).optional(),
+  unreadOnly: z.literal("true").optional(),
   label: z.string().trim().min(1).max(40).optional(),
   slaBreached: z.coerce.boolean().optional(),
   // Multi-number inbox (T-035): filter threads by the WABA number they
   // arrived on / reply from.
-  wabaNumberId: z.string().trim().min(1).max(40).optional(),
+  wabaNumberId: inboxNumberId.optional(),
+  includePrimaryFallback: z.literal("true").optional(),
   // Omnichannel (T-042): filter by channel (WHATSAPP/INSTAGRAM/FACEBOOK/WEBCHAT).
   channel: z.enum(["WHATSAPP", "INSTAGRAM", "FACEBOOK", "WEBCHAT"]).optional(),
 });
+
+async function inboxNumberScope(tenantId: string, numberId: string, includePrimaryFallback: boolean) {
+  if (!includePrimaryFallback) return { where: { wabaNumberId: numberId } };
+  const number = await prisma.wabaNumber.findFirst({
+    where: { id: numberId, tenantId }, select: { isPrimary: true },
+  });
+  if (!number) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "WhatsApp number not found.");
+  if (!number.isPrimary) return { where: { channel: "WHATSAPP", wabaNumberId: numberId } } as const;
+  const fallback: Prisma.ConversationWhereInput = { OR: [
+    { wabaNumberId: numberId },
+    { wabaNumberId: null, tenant: { wabaNumbers: { some: { id: numberId, isPrimary: true } } } },
+  ] };
+  return { where: { channel: "WHATSAPP" } as const, fallback };
+}
 
 interface ConversationCursor {
   lastMessageAt: string | null;
@@ -85,13 +174,106 @@ const replySchema = z
   .object({
     body: z.string().max(4096).optional().default(""),
     mediaUrl: z.string().url().max(2000).optional(),
-    mediaType: z.enum(["image", "video", "document"]).optional(),
+    mediaType: z.enum(["image", "video", "audio", "document"]).optional(),
     replyToMessageId: z.string().min(1).optional(),
   })
   // Either text or media must be present.
   .refine((b) => b.body.trim().length > 0 || !!b.mediaUrl, {
     message: "Provide a message body or a media attachment.",
   });
+
+const templateReplySchema = z.object({
+  templateId: z.string().cuid(),
+  bodyParams: z.array(z.string().max(INBOX_TEMPLATE_MAX_PARAM_LENGTH)).max(INBOX_TEMPLATE_MAX_BODY_PARAMS).optional(),
+}).strict();
+
+function inboxTemplateScope(req: RequestWithAuth) {
+  return {
+    tenantId: req.tenantId!,
+    conversationId: req.params.id,
+    actorUserId: req.userId!,
+    actorRole: req.userRole,
+    chatAccess: req.customRole,
+  };
+}
+
+router.get(
+  "/:id/approved-templates",
+  requirePermission(Permissions.CONVERSATION_REPLY),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      res.json({ success: true, data: await listInboxApprovedTemplates(inboxTemplateScope(req)) });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
+  "/:id/customer-activity",
+  requirePermission(Permissions.CONVERSATION_READ),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const canManageOrders = req.userRole === UserRole.BUSINESS_ADMIN;
+      if (!canManageOrders && req.userRole !== UserRole.TEAM_LEAD) {
+        throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Customer activity requires an account manager.");
+      }
+      const tenantId = req.tenantId!;
+      const conversation = await prisma.conversation.findFirst({
+        where: { id: req.params.id, tenantId },
+        select: { contactId: true },
+      });
+      if (!conversation) {
+        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+      }
+      const where = { tenantId, contactId: conversation.contactId };
+      const [orders, appointments, deals] = await Promise.all([
+        canManageOrders ? prisma.order.findMany({
+          where,
+          take: 3,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: { id: true, status: true, total: true, currency: true },
+        }) : Promise.resolve(null),
+        prisma.appointment.findMany({
+          where,
+          take: 3,
+          orderBy: [{ scheduledAt: "desc" }, { id: "desc" }],
+          select: { id: true, status: true, scheduledAt: true, service: { select: { name: true } } },
+        }),
+        prisma.lead.findMany({
+          where,
+          take: 3,
+          orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+          select: { id: true, title: true, status: true },
+        }),
+      ]);
+      res.json({ success: true, data: { orders, appointments, deals } });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
+  "/unread-count",
+  requirePermission(Permissions.CONVERSATION_READ),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const count = await prisma.conversation.count({
+        where: {
+          tenantId: req.tenantId!,
+          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole),
+          channel: "WHATSAPP",
+          OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: new Date() } }],
+          messages: { some: { direction: "INBOUND", readAt: null } },
+        },
+      });
+      res.set("Cache-Control", "private, no-store").json({ success: true, data: { count } });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 router.get(
   "/",
@@ -100,18 +282,35 @@ router.get(
     try {
       const q = listSchema.parse(req.query);
       const where: Record<string, unknown> = { tenantId: req.tenantId };
-      if (q.assignedToMe || req.userRole === "AGENT") where.agentId = req.userId;
-      else if (q.assignment === "mine") where.agentId = req.userId;
-      else if (q.assignment === "unassigned") where.agentId = null;
+      // Access rules go into AND (below) so the assignment filter can only narrow them.
+      const accessConditions = conversationScopeConditions(req.userRole, req.userId, req.customRole);
+      if (req.userRole !== UserRole.AGENT) {
+        if (q.assignedToMe || q.assignment === "mine") where.agentId = req.userId;
+        else if (q.assignment === "unassigned") where.agentId = null;
+        else if (q.assignment === "assigned") where.agentId = { not: null };
+      }
       // q.assignment === "all" (or undefined) → no agent filter
       if (typeof q.isActive === "boolean") where.isActive = q.isActive;
+      if (q.status === "open") { where.isActive = true; where.pendingSince = null; }
+      if (q.status === "pending") { where.isActive = true; where.pendingSince = { not: null }; }
+      if (q.status === "done") where.isActive = false;
+      if (q.unreadOnly) where.messages = { some: { direction: "INBOUND", readAt: null } };
       if (q.label) where.labels = { has: q.label };
-      if (q.wabaNumberId) where.wabaNumberId = q.wabaNumberId;
       if (q.channel) where.channel = q.channel;
       if (q.slaBreached === true) where.slaBreachedAt = { not: null };
       if (q.slaBreached === false) where.slaBreachedAt = null;
       // Conversations snoozed until a future time drop out of the active inbox.
-      where.AND = [{ OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: new Date() } }] }];
+      const inboxConditions: Prisma.ConversationWhereInput[] = [
+        { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: new Date() } }] },
+        onlyHiddenCampaignMessages,
+        ...accessConditions,
+      ];
+      if (q.wabaNumberId) {
+        const numberScope = await inboxNumberScope(req.tenantId!, q.wabaNumberId, Boolean(q.includePrimaryFallback));
+        Object.assign(where, numberScope.where);
+        if (numberScope.fallback) inboxConditions.push(numberScope.fallback);
+      }
+      where.AND = inboxConditions;
 
       // Cursor pagination (T-102). The composite (lastMessageAt, id) cursor
       // tolerates ties when many conversations share the same millisecond
@@ -140,8 +339,10 @@ router.get(
         ];
       }
 
+      // Replica lag must not let an Agent keep seeing a reassigned chat.
+      const db = req.userRole === UserRole.AGENT ? prisma : prismaRead;
       const take = q.limit + 1; // fetch one extra to know if there's a next page
-      const items = await prismaRead.conversation.findMany({
+      const items = await db.conversation.findMany({
         where,
         ...(useCursor ? {} : { skip: (q.page - 1) * q.limit }),
         take,
@@ -149,12 +350,30 @@ router.get(
         include: {
           contact: true,
           agent: { select: { id: true, name: true } },
-          messages: { orderBy: { createdAt: "desc" }, take: 1 },
+          messages: { where: { hiddenInInbox: false }, orderBy: { createdAt: "desc" }, take: 1 },
         },
       });
 
       const hasMore = items.length > q.limit;
       const page = hasMore ? items.slice(0, q.limit) : items;
+      const unreadGroups = page.length
+        ? await db.message.groupBy({
+            by: ["conversationId"],
+            where: {
+              conversationId: { in: page.map((conversation) => conversation.id) },
+              direction: "INBOUND",
+              readAt: null,
+            },
+            _count: { _all: true },
+          })
+        : [];
+      const unreadByConversation = new Map(
+        unreadGroups.map((group) => [group.conversationId, group._count._all]),
+      );
+      const pageWithUnreadCounts = page.map((conversation) => ({
+        ...conversation,
+        unreadCount: unreadByConversation.get(conversation.id) ?? 0,
+      }));
       const last = page[page.length - 1];
       const nextCursor =
         hasMore && last
@@ -169,7 +388,7 @@ router.get(
       if (useCursor) {
         res.json({
           success: true,
-          data: page,
+          data: pageWithUnreadCounts,
           pagination: { limit: q.limit, nextCursor, hasMore },
         });
         return;
@@ -177,10 +396,10 @@ router.get(
 
       // Legacy offset response — kept for backwards compat. Count is
       // intentionally O(filtered rows); the cursor form skips it.
-      const total = await prismaRead.conversation.count({ where });
+      const total = await db.conversation.count({ where });
       res.json({
         success: true,
-        data: page,
+        data: pageWithUnreadCounts,
         pagination: {
           page: q.page,
           limit: q.limit,
@@ -203,16 +422,43 @@ router.get(
   requirePermission(Permissions.CONVERSATION_READ),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      const isAgent = req.userRole === "AGENT";
-      const base: Record<string, unknown> = { tenantId: req.tenantId };
+      if (req.query.inbox === "1") {
+        const query = listSchema.pick({ wabaNumberId: true }).safeParse(req.query);
+        if (!query.success) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Invalid WhatsApp number.");
+        const { wabaNumberId } = query.data;
+        const tenantId = req.tenantId!;
+        const numberScope = wabaNumberId ? await inboxNumberScope(tenantId, wabaNumberId, true) : null;
+        const where: Prisma.ConversationWhereInput = {
+          tenantId,
+          channel: "WHATSAPP",
+          ...numberScope?.where,
+          AND: [
+            { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: new Date() } }] },
+            onlyHiddenCampaignMessages,
+            ...conversationScopeConditions(req.userRole, req.userId, req.customRole),
+            ...(numberScope?.fallback ? [numberScope.fallback] : []),
+          ],
+        };
+        const [assigned, unassigned, mine, unread] = await Promise.all([
+          prisma.conversation.count({ where: { ...where, agentId: { not: null } } }),
+          prisma.conversation.count({ where: { ...where, agentId: null } }),
+          prisma.conversation.count({ where: { ...where, agentId: req.userId! } }),
+          prisma.conversation.count({ where: { ...where, messages: { some: { direction: "INBOUND", readAt: null } } } }),
+        ]);
+        res.set("Cache-Control", "private, no-store").json({
+          success: true, data: { mine, assigned, unassigned, all: assigned + unassigned, unread },
+        });
+        return;
+      }
+      // Counts use the same access rules as the list (ADR-087).
+      const scope = conversationAssignmentScope(req.userRole, req.userId, req.customRole);
+      const base: Prisma.ConversationWhereInput = { tenantId: req.tenantId, ...onlyHiddenCampaignMessages, ...scope };
       const [mine, unassigned, all] = await Promise.all([
         prismaRead.conversation.count({ where: { ...base, agentId: req.userId } }),
-        isAgent
+        req.userRole === UserRole.AGENT
           ? Promise.resolve(0)
           : prismaRead.conversation.count({ where: { ...base, agentId: null } }),
-        isAgent
-          ? prismaRead.conversation.count({ where: { ...base, agentId: req.userId } })
-          : prismaRead.conversation.count({ where: base }),
+        prismaRead.conversation.count({ where: base }),
       ]);
       res.json({ success: true, data: { mine, unassigned, all } });
     } catch (err) {
@@ -227,35 +473,257 @@ router.get(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const convo = await prisma.conversation.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
+        where: {
+          id: req.params.id,
+          tenantId: req.tenantId,
+          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole),
+        },
         include: {
           contact: true,
           agent: { select: { id: true, name: true } },
           messages: {
-            orderBy: { createdAt: "asc" },
-            take: 200,
-            include: {
-              replyTo: {
-                select: {
-                  id: true,
-                  content: true,
-                  direction: true,
-                  mediaType: true,
-                },
-              },
-            },
+            where: { hiddenInInbox: false },
+            orderBy: messageOrder,
+            take: THREAD_PAGE_SIZE + 1,
+            include: messageReply,
           },
         },
       });
       if (!convo) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
       }
-      res.json({ success: true, data: convo });
+      // Display the newest window in chronological order for existing clients.
+      res.json({ success: true, data: { ...convo, ...messagePage(convo.messages, THREAD_PAGE_SIZE) } });
     } catch (err) {
       next(err);
     }
   },
 );
+
+router.get(
+  "/:id/messages",
+  requirePermission(Permissions.CONVERSATION_READ),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const cursor = readMessageCursor(req.query.before);
+      const createdAt = new Date(cursor.createdAt);
+      const size = 50;
+      const convo = await prisma.conversation.findFirst({
+        where: {
+          id: req.params.id,
+          tenantId: req.tenantId,
+          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole),
+        },
+        select: {
+          messages: {
+            where: { hiddenInInbox: false, OR: [{ createdAt: { lt: createdAt } }, { createdAt, id: { lt: cursor.id } }] },
+            orderBy: messageOrder,
+            take: size + 1,
+            include: messageReply,
+          },
+        },
+      });
+      if (!convo) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+      res.json({ success: true, data: messagePage(convo.messages, size) });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.patch(
+  "/:id/chatbot-pause",
+  requirePermission(Permissions.CONVERSATION_REPLY),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const { paused, forMinutes } = z.object({
+        paused: z.boolean(),
+        forMinutes: z.number().int().min(5).max(7 * 24 * 60).optional(),
+      }).parse(req.body);
+      const data = await setConversationChatbotPause({
+        tenantId: req.tenantId!, conversationId: req.params.id, userId: req.userId!, role: req.userRole!, chatAccess: req.customRole, paused, forMinutes,
+      });
+      await logAudit({
+        tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "Conversation",
+        resourceId: data.id, newValues: { chatbotPaused: data.chatbotPaused, chatbotPausedUntil: data.chatbotPausedUntil }, ...extractRequestMeta(req),
+      });
+      emitToConversation(req.tenantId!, data.id, "conversation:updated", {
+        conversationId: data.id, chatbotPaused: data.chatbotPaused, chatbotPausedUntil: data.chatbotPausedUntil,
+      });
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+// PATCH /conversations/:id/pending — "Pending": waiting on the customer.
+// Cleared automatically when the customer replies.
+router.patch(
+  "/:id/pending",
+  requirePermission(Permissions.CONVERSATION_REPLY),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const { pending } = z.object({ pending: z.boolean() }).strict().parse(req.body);
+      const updated = await prisma.conversation.updateMany({
+        where: { id: req.params.id, tenantId: req.tenantId!, ...conversationAssignmentScope(req.userRole, req.userId, req.customRole) },
+        data: { pendingSince: pending ? new Date() : null },
+      });
+      if (updated.count === 0) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+      await logAudit({
+        tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "Conversation",
+        resourceId: req.params.id, newValues: { pending }, ...extractRequestMeta(req),
+      });
+      emitToConversation(req.tenantId!, req.params.id, "conversation:updated", { conversationId: req.params.id, pending });
+      res.json({ success: true, data: { id: req.params.id, pending } });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post("/read-all", requirePermission(Permissions.CONVERSATION_READ), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { wabaNumberId } = z.object({ wabaNumberId: inboxNumberId.optional() }).strict().parse(req.body);
+    const tenantId = req.tenantId!;
+    const readAt = new Date();
+    const numberScope = wabaNumberId ? await inboxNumberScope(tenantId, wabaNumberId, true) : undefined;
+    const inboxConditions: Prisma.ConversationWhereInput[] = [
+      { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: readAt } }] },
+      ...conversationScopeConditions(req.userRole, req.userId, req.customRole),
+    ];
+    if (numberScope?.fallback) inboxConditions.push(numberScope.fallback);
+
+    const result = await prisma.message.updateMany({
+      where: {
+        direction: "INBOUND",
+        readAt: null,
+        createdAt: { lte: readAt },
+        conversation: {
+          tenantId,
+          ...numberScope?.where,
+          AND: inboxConditions,
+        },
+      },
+      data: { readAt },
+    });
+    if (result.count) {
+      await logAudit({
+        tenantId, userId: req.userId!, action: "UPDATE", resource: "ConversationReadState",
+        resourceId: wabaNumberId ?? tenantId, newValues: { readAt, messageCount: result.count },
+        ...extractRequestMeta(req),
+      });
+      emitToTenant(tenantId, "conversation:updated", {});
+    }
+    res.json({ success: true, data: { markedRead: result.count } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  "/:id/read",
+  requirePermission(Permissions.CONVERSATION_READ),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const scope = {
+        tenantId: req.tenantId!,
+        ...conversationAssignmentScope(req.userRole, req.userId, req.customRole),
+      };
+      const conversation = await prisma.conversation.findFirst({
+        where: { id: req.params.id, ...scope },
+        select: { id: true, channel: true, wabaNumber: { select: { id: true, readReceiptsOnOpen: true } } },
+      });
+      if (!conversation) {
+        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+      }
+
+      const readAt = new Date();
+      const number = conversation.wabaNumber;
+      const providerMessage = conversation.channel === "WHATSAPP" && number?.readReceiptsOnOpen
+        ? await prisma.message.findFirst({
+            where: { conversationId: conversation.id, direction: "INBOUND", readAt: null,
+              createdAt: { lte: readAt }, metaMessageId: { not: null }, conversation: scope },
+            orderBy: { createdAt: "desc" },
+            select: { metaMessageId: true },
+          })
+        : null;
+      const result = await prisma.message.updateMany({
+        where: {
+          conversationId: conversation.id,
+          direction: "INBOUND",
+          readAt: null,
+          createdAt: { lte: readAt },
+          conversation: scope,
+        },
+        data: { readAt },
+      });
+
+      if (result.count > 0) {
+        if (number && providerMessage?.metaMessageId) {
+          void sendWhatsAppReadReceipt({
+            tenantId: req.tenantId!, numberId: number.id, providerMessageId: providerMessage.metaMessageId,
+          }).catch(() => { /* Local inbox read state remains available during Meta outages. */ });
+        }
+        await logAudit({
+          tenantId: req.tenantId!,
+          userId: req.userId!,
+          action: "UPDATE",
+          resource: "ConversationReadState",
+          resourceId: conversation.id,
+          newValues: { readAt, messageCount: result.count },
+          ...extractRequestMeta(req),
+        });
+        emitToConversation(req.tenantId!, conversation.id, "conversation:updated", {
+          conversationId: conversation.id,
+        });
+      }
+
+      res.json({
+        success: true,
+        data: { conversationId: conversation.id, markedRead: result.count },
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post("/:id/unread", requirePermission(Permissions.CONVERSATION_READ), async (req: RequestWithAuth, res, next) => {
+  try {
+    const tenantId = req.tenantId!;
+    const conversationId = req.params.id;
+    const scope = {
+      conversationId,
+      direction: "INBOUND" as const,
+      conversation: { tenantId, ...conversationAssignmentScope(req.userRole, req.userId, req.customRole) },
+    };
+    const message = await prisma.message.findFirst({
+      where: scope,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true, readAt: true },
+    });
+    if (!message) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "No customer message found for this conversation.");
+
+    if (message.readAt) {
+      // Recheck assignment and the observed timestamp at the write so an
+      // intervening change to the read state isn't overwritten.
+      const result = await prisma.message.updateMany({
+        where: { ...scope, id: message.id, readAt: message.readAt },
+        data: { readAt: null },
+      });
+      if (!result.count) throw new ApiError(ErrorCodes.CONFLICT, 409, "This chat changed. Refresh and try again.");
+      await logAudit({
+        tenantId, userId: req.userId!, action: "UPDATE", resource: "ConversationReadState",
+        resourceId: conversationId, newValues: { readAt: null, messageCount: 1 }, ...extractRequestMeta(req),
+      });
+      emitToConversation(tenantId, conversationId, "conversation:updated", { conversationId });
+    }
+    res.json({ success: true, data: { conversationId } });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // ----------------------------------------------------------------------------
 // POST /conversations/:id/messages — send a reply via WhatsApp from inside an
@@ -286,6 +754,7 @@ router.post(
         body,
         replyToMessageId,
         actorUserId: req.userId,
+        isHumanInboxReply: true,
         reason: `Conversation reply ${req.params.id}`,
       });
       await prisma.conversation.update({
@@ -321,8 +790,35 @@ router.post(
   },
 );
 
-// Send a published WhatsApp Form into this conversation as an interactive
-// message. Gated by CONVERSATION_REPLY like the text-reply path above.
+// Reply permissions apply to published form choices and sends.
+router.get(
+  "/:id/published-forms",
+  requirePermission(Permissions.CONVERSATION_REPLY),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const tenantId = req.tenantId!;
+      const conversation = await prisma.conversation.findFirst({
+        where: {
+          id: req.params.id,
+          tenantId,
+          channel: "WHATSAPP",
+          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole),
+        },
+        select: { id: true },
+      });
+      if (!conversation) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+      const forms = await prisma.whatsAppForm.findMany({
+        where: { tenantId, status: "PUBLISHED", metaFlowId: { not: null } },
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+      });
+      res.json({ success: true, data: forms });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 const sendFormSchema = z.object({ formId: z.string().min(1) });
 
 router.post(
@@ -336,6 +832,7 @@ router.post(
         formId,
         conversationId: req.params.id,
         actorUserId: req.userId,
+        isHumanInboxReply: true,
         reason: `Conversation form send ${req.params.id}`,
       });
 
@@ -466,16 +963,28 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = z.object({ agentId: z.string().cuid().nullable() }).parse(req.body);
-      const convo = await prisma.conversation.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
-      });
+      const where = {
+        id: req.params.id,
+        tenantId: req.tenantId,
+        ...conversationAssignmentScope(req.userRole, req.userId, req.customRole),
+      };
+      const convo = await prisma.conversation.findFirst({ where });
       if (!convo) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
       }
+      if (body.agentId) {
+        const assignee = await prisma.user.findFirst({
+          where: { id: body.agentId, tenantId: req.tenantId, status: "ACTIVE", role: { in: conversationReaderRoles } },
+          select: { id: true },
+        });
+        if (!assignee) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Assignee not found.");
+      }
       const updated = await prisma.conversation.update({
-        where: { id: convo.id },
+        where,
         data: { agentId: body.agentId },
       });
+      // Both the old and new Agent need to refetch through their access filters.
+      emitToTenant(req.tenantId!, "conversation:assigned", {});
       if (body.agentId && body.agentId !== convo.agentId) {
         void emitWebhookEvent(req.tenantId!, "CONVERSATION_ASSIGNED", {
           conversationId: updated.id,
@@ -557,13 +1066,35 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const convo = await prisma.conversation.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
-        select: { channel: true, channelUserId: true },
+        where: { id: req.params.id, tenantId: req.tenantId, ...conversationAssignmentScope(req.userRole, req.userId, req.customRole) },
+        select: { channel: true, channelUserId: true, lastInboundAt: true,
+          wabaNumber: { select: { id: true, readReceiptsOnOpen: true, readReceiptsOnArrival: true, typingIndicatorEnabled: true } } },
       });
       if (convo?.channel === "WEBCHAT" && convo.channelUserId) {
         void publishWebchatTyping(req.tenantId!, convo.channelUserId).catch(
           () => undefined,
         );
+      }
+      if (convo?.channel === "WHATSAPP" && convo.wabaNumber?.typingIndicatorEnabled
+        && (convo.wabaNumber.readReceiptsOnOpen || convo.wabaNumber.readReceiptsOnArrival) && convo.lastInboundAt
+        && Date.now() - convo.lastInboundAt.getTime() < 24 * 60 * 60_000) {
+        const tenantId = req.tenantId!;
+        const numberId = convo.wabaNumber.id;
+        const chatId = req.params.id;
+        void (async () => {
+          const redis = await getRedis();
+          if (!await redis.set(`whatsapp:typing:${tenantId}:${chatId}`, "1", { EX: 20, NX: true })) return;
+          const message = await prisma.message.findFirst({
+            where: { conversationId: chatId, direction: "INBOUND", metaMessageId: { not: null },
+              conversation: { tenantId, wabaNumberId: numberId, ...conversationAssignmentScope(req.userRole, req.userId, req.customRole) } },
+            orderBy: { createdAt: "desc" },
+            select: { metaMessageId: true },
+          });
+          if (!message?.metaMessageId) return;
+          await sendWhatsAppReadReceipt({
+            tenantId, numberId, providerMessageId: message.metaMessageId, typing: true,
+          });
+        })().catch(() => { /* Typing is best effort. */ });
       }
       res.status(204).end();
     } catch (err) {
@@ -577,20 +1108,27 @@ router.post(
   requirePermission(Permissions.CONVERSATION_REPLY),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      const body = replySchema.parse(req.body);
-      const { message, metaMessageId, conversation } = await sendConversationReply({
-        tenantId: req.tenantId!,
-        conversationId: req.params.id,
-        body: body.body,
-        mediaUrl: body.mediaUrl,
-        mediaType: body.mediaType,
-        replyToMessageId: body.replyToMessageId,
-        actorUserId: req.userId,
-        reason: "Inbox reply",
-        // Preserve this path's prior behavior: the inbox reply did not run the
-        // compliance firewall. (Can be unified with /:id/messages later.)
-        enforceComplianceCheck: false,
-      });
+      const body = req.body && typeof req.body === "object" && "templateId" in req.body
+        ? templateReplySchema.parse(req.body)
+        : replySchema.parse(req.body);
+      const { message, metaMessageId, conversation } = "templateId" in body
+        ? await sendInboxApprovedTemplate({ ...inboxTemplateScope(req), ...body })
+        : await sendConversationReply({
+            tenantId: req.tenantId!,
+            conversationId: req.params.id,
+            // ADR-087: roles can put the member's name above their replies.
+            body: req.customRole?.signReplies
+              ? signReply(body.body, (await prisma.user.findFirst({ where: { id: req.userId!, tenantId: req.tenantId! }, select: { name: true } }))?.name)
+              : body.body,
+            mediaUrl: body.mediaUrl,
+            mediaType: body.mediaType,
+            replyToMessageId: body.replyToMessageId,
+            actorUserId: req.userId,
+            isHumanInboxReply: true,
+            reason: "Inbox reply",
+            // Preserve the existing inbox reply compliance behavior.
+            enforceComplianceCheck: false,
+          });
 
       // Compute first-response duration once, on the conversation's first
       // outbound after an inbound. Once stamped we never overwrite it.
@@ -635,8 +1173,8 @@ router.post(
         conversationId: conversation.id,
         messageId: message.id,
         contactId: conversation.contactId,
-        content: body.body,
-        mediaUrl: body.mediaUrl ?? null,
+        content: message.content,
+        mediaUrl: message.mediaUrl,
         agentId: req.userId,
         createdAt: message.createdAt.toISOString(),
       };
@@ -646,7 +1184,7 @@ router.post(
         "message:sent",
         messageEnvelope,
       );
-      emitToTenant(req.tenantId!, "conversation:updated", {
+      emitToConversation(req.tenantId!, conversation.id, "conversation:updated", {
         conversationId: conversation.id,
         lastMessageAt: now.toISOString(),
         lastOutboundAt: now.toISOString(),
@@ -686,6 +1224,7 @@ router.post(
         name: body.name,
         address: body.address,
         actorUserId: req.userId,
+        isHumanInboxReply: true,
       });
       const now = new Date();
       const updated = await prisma.conversation.update({
@@ -717,7 +1256,7 @@ router.post(
         createdAt: message.createdAt.toISOString(),
       };
       emitToConversation(req.tenantId!, conversation.id, "message:sent", messageEnvelope);
-      emitToTenant(req.tenantId!, "conversation:updated", {
+      emitToConversation(req.tenantId!, conversation.id, "conversation:updated", {
         conversationId: conversation.id,
         lastMessageAt: now.toISOString(),
         lastOutboundAt: now.toISOString(),
@@ -783,7 +1322,7 @@ router.post(
         where: {
           id: req.params.id,
           tenantId: req.tenantId,
-          ...(req.userRole === "AGENT" ? { agentId: req.userId } : {}),
+          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole),
         },
         select: { id: true },
       });
@@ -840,12 +1379,13 @@ async function loadConversationForAi(args: {
   tenantId: string;
   userRole: string | undefined;
   userId: string | undefined;
+  chatAccess?: ChatAccess | null;
 }) {
   const convo = await prismaRead.conversation.findFirst({
     where: {
       id: args.conversationId,
       tenantId: args.tenantId,
-      ...(args.userRole === "AGENT" ? { agentId: args.userId } : {}),
+      ...conversationAssignmentScope(args.userRole, args.userId, args.chatAccess),
     },
     select: {
       id: true,
@@ -881,6 +1421,7 @@ router.post(
         conversationId: req.params.id,
         tenantId: req.tenantId!,
         userRole: req.userRole,
+        chatAccess: req.customRole,
         userId: req.userId,
       });
       if (!loaded) {
@@ -907,6 +1448,7 @@ router.post(
         conversationId: req.params.id,
         tenantId: req.tenantId!,
         userRole: req.userRole,
+        chatAccess: req.customRole,
         userId: req.userId,
       });
       if (!loaded) {
@@ -943,6 +1485,7 @@ router.post(
         conversationId: req.params.id,
         tenantId: req.tenantId!,
         userRole: req.userRole,
+        chatAccess: req.customRole,
         userId: req.userId,
       });
       if (!loaded) {
@@ -1069,7 +1612,11 @@ router.post(
     try {
       const result = await refreshPaymentStatus({
         tenantId: req.tenantId!,
+        conversationId: req.params.id,
         orderId: req.params.orderId,
+        actorUserId: req.userId,
+        actorRole: req.userRole,
+        chatAccess: req.customRole,
       });
       res.json({ success: true, data: result });
     } catch (err) {

@@ -1,85 +1,169 @@
 import { useEffect } from "react";
-import { Stack, Slot, useRouter } from "expo-router";
-import { ActivityIndicator, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import NetInfo from "@react-native-community/netinfo";
+import { Stack, useRouter } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { SafeAreaProvider } from "react-native-safe-area-context";
-import { useAuth } from "../src/store/auth";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
+import { api } from "../src/lib/api";
+import { flushQueuedMessages } from "../src/lib/outbox";
 import { registerThisDevice, wirePushHandlers } from "../src/lib/push";
+import { useAuth } from "../src/store/auth";
+import { useNotification } from "../src/store/notification";
+import { radius, shadow, usePalette } from "../src/theme";
 
-// Root layout. Hydrates auth state on first render so screens see either
-// `user` populated or `hydrating=false, user=null`. We render <Slot/> while
-// hydrating to keep the navigation tree mounted (Stack guards routes
-// once hydration finishes).
+void SplashScreen.preventAutoHideAsync();
 
-export default function RootLayout() {
+function ForegroundNotification() {
+  const colors = usePalette();
   const router = useRouter();
-  const hydrating = useAuth((s) => s.hydrating);
-  const hydrate = useAuth((s) => s.hydrate);
-  const user = useAuth((s) => s.user);
+  const insets = useSafeAreaInsets();
+  const notice = useNotification((state) => state.notice);
+  const clear = useNotification((state) => state.clear);
+  if (!notice) return null;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => {
+        const id = notice.conversationId;
+        clear();
+        if (id) router.push(`/conversations/${id}`);
+      }}
+      style={[
+        styles.notice,
+        {
+          top: insets.top + 8,
+          backgroundColor: colors.elevated,
+          borderColor: colors.border,
+        },
+      ]}
+    >
+      <View style={[styles.noticeIcon, { backgroundColor: colors.primarySoft }]}>
+        <Ionicons color={colors.primary} name="logo-whatsapp" size={20} />
+      </View>
+      <View style={styles.noticeCopy}>
+        <Text numberOfLines={1} style={[styles.noticeTitle, { color: colors.text }]}>
+          {notice.title}
+        </Text>
+        <Text numberOfLines={2} style={[styles.noticeBody, { color: colors.textMuted }]}>
+          {notice.body}
+        </Text>
+      </View>
+      <Pressable accessibilityLabel="Dismiss notification" hitSlop={10} onPress={clear}>
+        <Ionicons color={colors.textMuted} name="close" size={20} />
+      </Pressable>
+    </Pressable>
+  );
+}
+
+function Navigation() {
+  const colors = usePalette();
+  const router = useRouter();
+  const hydrating = useAuth((state) => state.hydrating);
+  const hydrate = useAuth((state) => state.hydrate);
+  const user = useAuth((state) => state.user);
 
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
 
-  // Register the device's FCM token once the user is known, so push
-  // fan-out has somewhere to land. Re-runs when the user changes
-  // (sign-out → sign-in moves tokens to the new user).
+  useEffect(() => {
+    if (!hydrating) void SplashScreen.hideAsync();
+  }, [hydrating]);
+
+  useEffect(() => {
+    if (user) void registerThisDevice();
+  }, [user]);
+
+  useEffect(() => {
+    const tenantId = user?.tenantId;
+    if (!tenantId) return;
+    return NetInfo.addEventListener((state) => {
+      if (!state.isConnected || state.isInternetReachable === false) return;
+      void flushQueuedMessages({
+        tenantId,
+        send: async (item) => {
+          await api.post(`/api/v1/conversations/${item.conversationId}/messages`, {
+            body: item.body,
+            ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
+          });
+        },
+      });
+    });
+  }, [user?.tenantId]);
+
   useEffect(() => {
     if (!user) return;
-    void registerThisDevice();
-  }, [user?.id]);
-
-  // Wire FCM handlers once per app boot. wirePushHandlers handles cold-
-  // start (tap when app was killed) + background-tap deep-links.
-  useEffect(() => {
+    const controller = new AbortController();
     let cleanup: (() => void) | undefined;
-    void wirePushHandlers(router).then((cb) => {
-      cleanup = cb;
-    });
-    return () => cleanup?.();
-  }, [router]);
+    void wirePushHandlers(router, controller.signal)
+      .then((unsubscribe) => {
+        if (controller.signal.aborted) unsubscribe();
+        else cleanup = unsubscribe;
+      })
+      .catch(() => undefined);
+    return () => {
+      controller.abort();
+      cleanup?.();
+      useNotification.getState().clear();
+    };
+  }, [router, user]);
 
   if (hydrating) {
     return (
-      <SafeAreaProvider>
-        <View
-          style={{
-            flex: 1,
-            justifyContent: "center",
-            alignItems: "center",
-            backgroundColor: "#f8fafc",
-          }}
-        >
-          <ActivityIndicator size="large" color="#10b981" />
-          <StatusBar style="dark" />
+      <View style={[styles.loading, { backgroundColor: colors.background }]}>
+        <View style={[styles.loadingMark, { backgroundColor: colors.primarySoft }]}>
+          <Ionicons color={colors.primary} name="sparkles" size={28} />
         </View>
-      </SafeAreaProvider>
+        <ActivityIndicator color={colors.primary} size="small" />
+        <Text style={[styles.loadingText, { color: colors.textMuted }]}>Preparing your workspace…</Text>
+      </View>
     );
   }
 
   return (
-    <SafeAreaProvider>
-      <StatusBar style="dark" />
+    <>
+      <StatusBar style="auto" />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: "#ffffff" },
-          headerTitleStyle: { fontWeight: "600" },
-          headerTintColor: "#0f172a",
+          contentStyle: { backgroundColor: colors.background },
+          headerBackButtonDisplayMode: "minimal",
+          headerShadowVisible: false,
+          headerStyle: { backgroundColor: colors.background },
+          headerTintColor: colors.text,
+          headerTitleStyle: { color: colors.text, fontWeight: "800" },
         }}
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="login" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen
-          name="conversations/[id]"
-          options={{ presentation: "card" }}
-        />
-        <Stack.Screen
-          name="leads/[id]"
-          options={{ presentation: "card" }}
-        />
+        <Stack.Screen name="conversations" options={{ headerShown: false }} />
       </Stack>
-      <Slot />
-    </SafeAreaProvider>
+      <ForegroundNotification />
+    </>
   );
 }
+
+export default function RootLayout() {
+  return (
+    <GestureHandlerRootView style={styles.flex}>
+      <SafeAreaProvider>
+        <Navigation />
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: 13 },
+  loadingMark: { width: 58, height: 58, borderRadius: 19, alignItems: "center", justifyContent: "center", marginBottom: 3 },
+  loadingText: { fontSize: 13, fontWeight: "600" },
+  notice: { position: "absolute", zIndex: 100, left: 12, right: 12, borderWidth: 1, borderRadius: radius.lg, padding: 12, flexDirection: "row", alignItems: "center", gap: 11, ...shadow },
+  noticeIcon: { width: 40, height: 40, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  noticeCopy: { flex: 1 },
+  noticeTitle: { fontSize: 13, fontWeight: "800" },
+  noticeBody: { fontSize: 12, lineHeight: 16, marginTop: 1 },
+});

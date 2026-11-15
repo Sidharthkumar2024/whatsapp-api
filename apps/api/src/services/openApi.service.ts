@@ -1,6 +1,26 @@
+import { DEFAULT_API_KEY_RATE_LIMIT, PUBLIC_API_ERRORS } from "@nexaflow/shared";
+
 interface BuildOpenApiSpecOptions {
   serverUrl: string;
 }
+
+const errorContent = {
+  "application/json": { schema: { $ref: "#/components/schemas/ApiError" } },
+};
+
+/** Error responses with the documented codes for each status (ADR-088). */
+function errorResponses(...statuses: number[]) {
+  return Object.fromEntries(statuses.map((status) => {
+    const codes = PUBLIC_API_ERRORS.filter((e) => e.status === status);
+    const description = codes.map((e) => `${e.code}: ${e.meaning}`).join(" ");
+    return [String(status), status === 429 ? { $ref: "#/components/responses/RateLimited" } : { description, content: errorContent }];
+  }));
+}
+
+const numberIdProperty = {
+  type: "string",
+  description: "Send from this WhatsApp number (see GET /numbers). A key tied to a number can only use that one. Default: the key's number, else the account's main number.",
+};
 
 function paginatedResponse(schemaRef: string) {
   return {
@@ -28,24 +48,117 @@ function successResponse(schemaRef: string) {
   };
 }
 
+function webhookReceiptResponse(description: string, duplicate: boolean) {
+  return {
+    description,
+    content: {
+      "application/json": {
+        schema: successResponse("#/components/schemas/IncomingWebhookReceipt"),
+        example: {
+          success: true,
+          data: {
+            runId: "webhook_7cc6d5ce0033669db097e969546e26b8ee8b5d3f170b32e9c46a93b762ef91e3",
+            duplicate,
+          },
+        },
+      },
+    },
+  };
+}
+
 export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
+  const webhookErrorContent = {
+    "application/json": { schema: { $ref: "#/components/schemas/ApiError" } },
+  };
+
   return {
     openapi: "3.0.3",
     info: {
       title: "NexaFlow Public API",
       version: "1.0.0",
       description:
-        "Tenant-scoped REST API for contacts, leads, conversations, and integration health checks.",
+        "Tenant-scoped REST API for contacts, leads, conversations, messages, integration health, and automation events. " +
+        `Each key has its own per-minute limit (${DEFAULT_API_KEY_RATE_LIMIT} by default); every response carries RateLimit-Policy, RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset. ` +
+        "Errors return { success: false, error: { code, message } }; branch on code. The codes are listed under x-error-codes.",
     },
     servers: [{ url: opts.serverUrl.replace(/\/$/, "") }],
+    "x-error-codes": PUBLIC_API_ERRORS,
     security: [{ bearerApiKey: [] }, { headerApiKey: [] }],
     tags: [
       { name: "Status", description: "API key and tenant health." },
       { name: "Contacts", description: "CRM contact management." },
       { name: "Leads", description: "Sales pipeline records." },
       { name: "Conversations", description: "WhatsApp conversation reads." },
+      { name: "Messages", description: "Send templates and replies, and list the numbers a key can use." },
+      { name: "Automation", description: "API-key authenticated flow events." },
     ],
     paths: {
+      "/api/public/v1/flows/trigger": {
+        post: {
+          tags: ["Automation"],
+          summary: "Start a chatbot flow for a contact",
+          description: "Use a workspace API key that allows any WhatsApp number. Supply the ID of an existing contact or its phone number. A new phone number creates a contact. Each accepted call starts a new run. Use /flows/webhook for deduplicated webhook events.",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["flowId"],
+                  anyOf: [{ required: ["contactId"] }, { required: ["phoneNumber"] }],
+                  properties: {
+                    flowId: { type: "string", description: "Flow ID in this workspace." },
+                    contactId: { type: "string", description: "Contact ID in this workspace. Takes precedence over the phone number." },
+                    phoneNumber: { type: "string", example: "+919876543210" },
+                    vars: { type: "object", additionalProperties: true, description: "Initial flow variables." },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "201": { description: "Flow started.", content: { "application/json": { schema: successResponse("#/components/schemas/FlowRunReceipt") } } },
+            ...errorResponses(400, 401, 403, 404, 409, 429),
+          },
+        },
+      },
+      "/api/public/v1/flows/webhook": {
+        post: {
+          tags: ["Automation"],
+          summary: "Queue a flow once per incoming webhook event",
+          description: "Authenticate with a workspace API key that allows any WhatsApp number. Use one active flow ID or the exact name of an active Incoming webhook trigger. Reuse the event ID, contact ID and target on retries. The event ID is scoped to the account and target, and the original run and variables are reused while the run exists.",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["eventId", "contactId"],
+                  additionalProperties: false,
+                  oneOf: [{ required: ["flowId"] }, { required: ["triggerName"] }],
+                  properties: {
+                    eventId: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", example: "booking-101" },
+                    contactId: { type: "string", description: "ID of an existing contact in this account." },
+                    flowId: { type: "string", description: "ID of an active flow in this account." },
+                    triggerName: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$", description: "Exact, case-sensitive name of one active Incoming webhook trigger.", example: "new_booking" },
+                    vars: { type: "object", additionalProperties: true, description: "Optional flow variables. The stored context is limited to 16 KiB." },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "202": webhookReceiptResponse("Accepted and queued for the flow worker.", false),
+            "200": webhookReceiptResponse("Replay of an accepted event. Returns the original run ID.", true),
+            "400": { description: "Invalid body or variables exceed the context limit.", content: webhookErrorContent },
+            "401": { description: "The API key is missing, invalid, or expired.", content: webhookErrorContent },
+            "403": { description: "The account is inactive or read-only, or the key is bound to one number.", content: webhookErrorContent },
+            "404": { description: "The tenant contact or active flow does not exist.", content: webhookErrorContent },
+            "409": { description: "The event was already used for a different contact, or the name matches several active flows.", content: webhookErrorContent },
+            "429": { $ref: "#/components/responses/RateLimited" },
+          },
+        },
+      },
       "/api/public/v1/status": {
         get: {
           tags: ["Status"],
@@ -243,6 +356,7 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
         get: {
           tags: ["Conversations"],
           summary: "List conversations",
+          description: "A key tied to one WhatsApp number only sees that number's conversations.",
           parameters: [
             { $ref: "#/components/parameters/Page" },
             { $ref: "#/components/parameters/Limit" },
@@ -258,6 +372,109 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
                 },
               },
             },
+          },
+        },
+      },
+      "/api/public/v1/numbers": {
+        get: {
+          tags: ["Messages"],
+          summary: "List the WhatsApp numbers this key can use",
+          responses: {
+            "200": {
+              description: "Active numbers. A key tied to one number sees only that number.",
+              content: { "application/json": { schema: { type: "object", properties: { success: { type: "boolean" }, data: { type: "array", items: { $ref: "#/components/schemas/ApiNumber" } } } } } },
+            },
+            ...errorResponses(401, 429),
+          },
+        },
+      },
+      "/api/public/v1/messages/template": {
+        post: {
+          tags: ["Messages"],
+          summary: "Send an approved template",
+          description: "Works any time, inside or outside the 24-hour window. Creates the contact if the number is new.",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["phoneNumber", "templateName"],
+                  properties: {
+                    phoneNumber: { type: "string", example: "+919876543210" },
+                    templateName: { type: "string", maxLength: 120 },
+                    languageCode: { type: "string", default: "en" },
+                    bodyParams: { type: "array", items: { type: "string", maxLength: 1000 }, maxItems: 20 },
+                    name: { type: "string", maxLength: 120, description: "Contact name if the number is new." },
+                    wabaNumberId: numberIdProperty,
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "201": { description: "Sent.", content: { "application/json": { schema: successResponse("#/components/schemas/SendResult") } } },
+            ...errorResponses(400, 401, 402, 403, 404, 409, 429),
+          },
+        },
+      },
+      "/api/public/v1/messages/text": {
+        post: {
+          tags: ["Messages"],
+          summary: "Send a text reply inside the 24-hour window",
+          description: "Only for a contact whose latest message to this number is less than 24 hours old; otherwise 409 WINDOW_CLOSED (send a template instead).",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["phoneNumber", "text"],
+                  additionalProperties: false,
+                  properties: {
+                    phoneNumber: { type: "string", example: "+919876543210" },
+                    text: { type: "string", minLength: 1, maxLength: 4096 },
+                    wabaNumberId: numberIdProperty,
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "201": { description: "Sent.", content: { "application/json": { schema: successResponse("#/components/schemas/SendResult") } } },
+            ...errorResponses(400, 401, 402, 403, 404, 409, 429),
+          },
+        },
+      },
+      "/api/public/v1/reminders/events": {
+        post: {
+          tags: ["Automation"],
+          summary: "Send a reminder event",
+          description: "Starts or stops event reminders (e.g. cart_abandoned starts an abandoned-cart reminder; order_placed stops it). Creates the contact if new. A repeated eventId returns 200 with duplicate: true.",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["phoneNumber", "event"],
+                  additionalProperties: false,
+                  properties: {
+                    phoneNumber: { type: "string", example: "+919876543210" },
+                    event: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$", example: "cart_abandoned" },
+                    eventId: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$" },
+                    occurredAt: { type: "string", format: "date-time", description: "Within the last 7 days; default now." },
+                    name: { type: "string", maxLength: 120 },
+                    data: { type: "object", additionalProperties: { oneOf: [{ type: "string", maxLength: 300 }, { type: "number" }, { type: "boolean" }] }, description: "Up to 20 template values, e.g. checkout_url." },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "201": { description: "Recorded.", content: { "application/json": { schema: successResponse("#/components/schemas/ReminderEventReceipt") } } },
+            "200": { description: "Already recorded with this eventId.", content: { "application/json": { schema: successResponse("#/components/schemas/ReminderEventReceipt") } } },
+            ...errorResponses(400, 401, 403, 429),
           },
         },
       },
@@ -296,6 +513,19 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
           name: "X-NexaFlow-API-Key",
         },
       },
+      responses: {
+        RateLimited: {
+          description: "Too many requests (TOO_MANY_REQUESTS). Wait the seconds in Retry-After.",
+          headers: {
+            "Retry-After": { description: "Seconds until the key's one-minute window resets.", schema: { type: "integer", example: 12 } },
+            "RateLimit-Policy": { description: "The key's limit, e.g. 120;w=60 (120 requests per 60 seconds).", schema: { type: "string" } },
+            "RateLimit-Limit": { schema: { type: "integer" } },
+            "RateLimit-Remaining": { schema: { type: "integer" } },
+            "RateLimit-Reset": { description: "Seconds until the window resets.", schema: { type: "integer" } },
+          },
+          content: errorContent,
+        },
+      },
       parameters: {
         Id: {
           name: "id",
@@ -315,6 +545,31 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
         },
       },
       schemas: {
+        FlowRunReceipt: {
+          type: "object",
+          required: ["runId"],
+          properties: { runId: { type: "string" } },
+        },
+        IncomingWebhookReceipt: {
+          type: "object",
+          required: ["runId", "duplicate"],
+          properties: {
+            runId: { type: "string", pattern: "^webhook_[a-f0-9]{64}$" },
+            duplicate: { type: "boolean", description: "Whether the event was already accepted." },
+          },
+        },
+        ApiError: {
+          type: "object",
+          required: ["success", "error"],
+          properties: {
+            success: { type: "boolean", enum: [false] },
+            error: {
+              type: "object",
+              required: ["code", "message"],
+              properties: { code: { $ref: "#/components/schemas/ErrorCode" }, message: { type: "string" } },
+            },
+          },
+        },
         Status: {
           type: "object",
           properties: {
@@ -322,7 +577,43 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
             tenantId: { type: "string" },
             apiKeyId: { type: "string" },
             apiKeyName: { type: "string" },
+            rateLimit: { type: "integer", description: "Requests per minute for this key." },
+            wabaNumberId: { type: "string", nullable: true, description: "The only number this key may use, or null for any." },
             timestamp: { type: "string", format: "date-time" },
+          },
+        },
+        ErrorCode: {
+          type: "string",
+          enum: [...new Set(PUBLIC_API_ERRORS.map((e) => e.code))],
+        },
+        ApiNumber: {
+          type: "object",
+          properties: {
+            wabaNumberId: { type: "string" },
+            label: { type: "string", nullable: true },
+            phoneNumber: { type: "string", nullable: true },
+            isMain: { type: "boolean" },
+            isDefaultForKey: { type: "boolean" },
+          },
+        },
+        ReminderEventReceipt: {
+          type: "object",
+          properties: {
+            id: { type: "string", nullable: true },
+            contactId: { type: "string" },
+            duplicate: { type: "boolean" },
+            startsReminders: { type: "integer", description: "Enabled reminders this event starts." },
+            stopsReminders: { type: "integer", description: "Enabled reminders this event stops." },
+          },
+        },
+        SendResult: {
+          type: "object",
+          properties: {
+            messageId: { type: "string" },
+            metaMessageId: { type: "string" },
+            contactId: { type: "string" },
+            conversationId: { type: "string" },
+            wabaNumberId: { type: "string", nullable: true },
           },
         },
         Pagination: {

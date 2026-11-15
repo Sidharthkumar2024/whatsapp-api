@@ -8,6 +8,7 @@ import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { UserRole } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
+import { redisRateLimit } from "../middleware/redisRateLimit";
 import { requireRole } from "../middleware/rbac";
 import {
   createTeam,
@@ -22,6 +23,7 @@ import {
   inviteBusinessTeamMember,
   listBusinessTeamMembers,
   resendBusinessTeamInvite,
+  sendBusinessMemberPasswordReset,
   updateBusinessTeamMember,
 } from "../services/businessTeamMember.service";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
@@ -54,6 +56,7 @@ const inviteMemberSchema = z.object({
   name: z.string().trim().min(1).max(120),
   role: z.enum(["TEAM_LEAD", "AGENT"]).default("AGENT"),
   assignedTeamId: z.string().trim().min(1).max(64).nullable().optional(),
+  customRoleId: z.string().trim().min(1).max(64).nullable().optional(),
 });
 
 const updateMemberSchema = z
@@ -62,6 +65,7 @@ const updateMemberSchema = z
     role: z.enum(["TEAM_LEAD", "AGENT"]).optional(),
     status: z.enum(["ACTIVE", "SUSPENDED"]).optional(),
     assignedTeamId: z.string().trim().min(1).max(64).nullable().optional(),
+    customRoleId: z.string().trim().min(1).max(64).nullable().optional(),
   })
   .refine((body) => Object.keys(body).length > 0, {
     message: "At least one member field is required.",
@@ -103,6 +107,7 @@ router.post(
           email: member.email,
           role: member.role,
           assignedTeamId: member.assignedTeamId,
+          ...(member.customRole && { customRoleId: member.customRole.id }),
         },
         ...extractRequestMeta(req),
       });
@@ -138,6 +143,20 @@ router.patch(
     } catch (err) {
       next(err);
     }
+  },
+);
+
+router.post(
+  "/members/:memberId/reset-password",
+  requireRole(UserRole.BUSINESS_ADMIN),
+  redisRateLimit({ name: "team-password-reset", max: 5, windowMs: 15 * 60_000, key: req => (req as RequestWithAuth).tenantId! }),
+  async (req: RequestWithAuth, res, next) => {
+    try {
+      await sendBusinessMemberPasswordReset(req.tenantId!, req.params.memberId);
+      await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "PASSWORD_RESET_REQUEST",
+        resource: "User", resourceId: req.params.memberId, ...extractRequestMeta(req) });
+      res.json({ success: true, data: { sent: true } });
+    } catch (error) { next(error); }
   },
 );
 

@@ -1,4 +1,4 @@
-import { fallbackPlans } from "./data";
+import { fallbackFreePlan } from "./data";
 
 export interface PublicPlan {
   id: string;
@@ -12,6 +12,7 @@ export interface PublicPlan {
   agentLimit: number;
   aiCreditsPerMonth: number;
   campaignLimit: number;
+  connectedNumberLimit?: number | null;
   features: string[];
   chatbotEnabled: boolean;
   creativeStudioEnabled: boolean;
@@ -19,55 +20,26 @@ export interface PublicPlan {
   apiAccessEnabled: boolean;
 }
 
-export function fallbackToPublicPlan(
-  index: number,
-  plan: (typeof fallbackPlans)[number],
-): PublicPlan {
-  const keys = ["STARTER", "GROWTH", "PRO", "ENTERPRISE", "CUSTOM"] as const;
-  const name = keys[index] ?? plan.name.toUpperCase();
-  const isFree = name === "STARTER";
-  const isBasic = name === "GROWTH";
-  const isStandard = name === "PRO";
-  const isPremium = name === "ENTERPRISE";
-
-  return {
-    id: `fallback-${plan.name}`,
-    name,
-    displayName: plan.name,
-    description: plan.description,
-    priceInPaisa: plan.priceInPaisa,
+export function fallbackPublicPlans(): PublicPlan[] {
+  // Paid amounts, billing cycles and number capacity come from the live catalog.
+  return [{
+    id: "fallback-free",
+    name: "STARTER",
+    displayName: fallbackFreePlan.name,
+    description: fallbackFreePlan.description,
+    priceInPaisa: 0,
     billingCycle: "monthly",
     messageQuota: 1_000_000,
-    contactLimit: isFree
-      ? 100
-      : isBasic
-        ? 1_000
-        : isStandard
-          ? 10_000
-          : isPremium
-            ? 50_000
-            : 250_000,
-    agentLimit: isFree ? 1 : isBasic ? 2 : isStandard ? 5 : isPremium ? 15 : 100,
-    aiCreditsPerMonth: isFree
-      ? 50
-      : isBasic
-        ? 200
-        : isStandard
-          ? 1_000
-          : isPremium
-            ? 3_500
-            : 10_000,
-    campaignLimit: isFree ? 1 : isBasic ? 20 : isStandard ? 100 : isPremium ? 500 : 2_000,
-    features: plan.features,
-    chatbotEnabled: !isFree,
-    creativeStudioEnabled: !isFree,
-    adsIntegrationEnabled: isPremium || name === "CUSTOM",
-    apiAccessEnabled: isPremium || name === "CUSTOM",
-  };
-}
-
-export function fallbackPublicPlans(): PublicPlan[] {
-  return fallbackPlans.map((plan, index) => fallbackToPublicPlan(index, plan));
+    contactLimit: 100,
+    agentLimit: 1,
+    aiCreditsPerMonth: 50,
+    campaignLimit: 1,
+    features: fallbackFreePlan.features,
+    chatbotEnabled: false,
+    creativeStudioEnabled: false,
+    adsIntegrationEnabled: false,
+    apiAccessEnabled: false,
+  }];
 }
 
 export function formatCurrencyFromPaisa(value: number) {
@@ -84,6 +56,12 @@ export function isCustomPlan(plan: Pick<PublicPlan, "name">) {
 
 export function formatPlanNumber(value: number) {
   return new Intl.NumberFormat("en-IN").format(value);
+}
+
+export function formatConnectedNumberLimit(value: PublicPlan["connectedNumberLimit"]) {
+  if (value === undefined) return "Not published";
+  if (value === null) return "No configured limit";
+  return formatPlanNumber(value);
 }
 
 export function billingLabel(value: string) {

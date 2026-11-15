@@ -28,8 +28,10 @@ interface CommissionsResponse {
   partner: { id: string; name: string | null; commissionPercent: number };
   summary: {
     accruedAmount: number;
+    reservedAmount: number;
     paidAmount: number;
     accruedCount: number;
+    reservedCount: number;
     paidCount: number;
     currency: string | null;
   };
@@ -37,6 +39,34 @@ interface CommissionsResponse {
   total: number;
   page: number;
   limit: number;
+}
+
+interface TaxProfile {
+  legalName: string;
+  country: string;
+  taxId: string | null;
+  gstin: string | null;
+  pan: string | null;
+  status: string;
+  withholdingRate: number;
+  rejectionReason: string | null;
+}
+
+interface Settlement {
+  id: string;
+  periodStart: string;
+  periodEnd: string;
+  currency: string;
+  grossAmount: number;
+  taxWithheldAmount: number;
+  netAmount: number;
+  commissionCount: number;
+  status: string;
+  payoutRef: string | null;
+  paidAmount: number | null;
+  discrepancyAmount: number | null;
+  taxDocumentNumber: string;
+  createdAt: string;
 }
 
 function money(amountSmallest: number, currency: string | null): string {
@@ -50,22 +80,83 @@ export default function PartnerCommissionsPage() {
     roles: ["WHITE_LABEL_ADMIN"],
   });
   const [data, setData] = useState<CommissionsResponse | null>(null);
-  const [status, setStatus] = useState<"" | "ACCRUED" | "PAID">("");
+  const [taxProfile, setTaxProfile] = useState<TaxProfile | null>(null);
+  const [settlements, setSettlements] = useState<Settlement[]>([]);
+  const [status, setStatus] = useState<"" | "ACCRUED" | "RESERVED" | "PAID">("");
   const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [taxDraft, setTaxDraft] = useState({ legalName: "", country: "IN", taxId: "", gstin: "", pan: "" });
 
   useEffect(() => {
     if (!user) return;
     const params = new URLSearchParams();
     if (status) params.set("status", status);
-    api
-      .get<CommissionsResponse>(
+    Promise.all([
+      api.get<CommissionsResponse>(
         `/api/v1/partner-commissions${params.size ? `?${params}` : ""}`,
-      )
-      .then(setData)
+      ),
+      api.get<TaxProfile | null>("/api/v1/partner-commissions/tax-profile"),
+      api.get<Settlement[]>("/api/v1/partner-commissions/settlements"),
+    ])
+      .then(([commissions, profile, settlementRows]) => {
+        setData(commissions);
+        setTaxProfile(profile);
+        setSettlements(settlementRows);
+        if (profile) {
+          setTaxDraft({
+            legalName: profile.legalName,
+            country: profile.country,
+            taxId: profile.taxId ?? "",
+            gstin: profile.gstin ?? "",
+            pan: profile.pan ?? "",
+          });
+        }
+      })
       .catch((e) =>
         setErr(e instanceof ApiClientError ? e.message : "Unable to load commissions."),
       );
   }, [user, status]);
+
+  async function saveTaxProfile() {
+    if (taxDraft.legalName.trim().length < 2) {
+      setErr("Enter the registered legal name.");
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const profile = await api.put<TaxProfile>("/api/v1/partner-commissions/tax-profile", {
+        legalName: taxDraft.legalName.trim(),
+        country: taxDraft.country,
+        taxId: taxDraft.taxId.trim() || null,
+        gstin: taxDraft.gstin.trim() || null,
+        pan: taxDraft.pan.trim() || null,
+      });
+      setTaxProfile(profile);
+      setNotice("Tax identity submitted for platform verification.");
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to save tax profile.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function downloadTaxDocument(settlement: Settlement) {
+    try {
+      const document = await api.get<{ taxDocumentNumber: string; taxDocument: unknown }>(`/api/v1/partner-commissions/settlements/${settlement.id}/tax-document`);
+      const blob = new Blob([JSON.stringify(document.taxDocument, null, 2)], { type: "application/json" });
+      const href = URL.createObjectURL(blob);
+      const anchor = window.document.createElement("a");
+      anchor.href = href;
+      anchor.download = `${document.taxDocumentNumber}.json`;
+      anchor.click();
+      URL.revokeObjectURL(href);
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to download tax document.");
+    }
+  }
 
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">Loading…</div>;
@@ -88,9 +179,38 @@ export default function PartnerCommissionsPage() {
           {err}
         </div>
       )}
+      {notice && (
+        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
+          {notice}
+        </div>
+      )}
+
+      <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Tax & payout identity</h2>
+            <p className="mt-1 text-xs text-slate-500">A verified profile is required before the platform can generate a settlement batch.</p>
+          </div>
+          <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${taxProfile?.status === "VERIFIED" ? "bg-emerald-50 text-emerald-700" : taxProfile?.status === "REJECTED" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>
+            {(taxProfile?.status ?? "NOT SUBMITTED").toLowerCase()}
+          </span>
+        </div>
+        {taxProfile?.rejectionReason && <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{taxProfile.rejectionReason}</div>}
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <label className="text-xs text-slate-500">Legal name<input value={taxDraft.legalName} onChange={(event) => setTaxDraft((current) => ({ ...current, legalName: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" /></label>
+          <label className="text-xs text-slate-500">Country<input value={taxDraft.country} maxLength={2} onChange={(event) => setTaxDraft((current) => ({ ...current, country: event.target.value.toUpperCase() }))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" /></label>
+          <label className="text-xs text-slate-500">Tax ID<input value={taxDraft.taxId} onChange={(event) => setTaxDraft((current) => ({ ...current, taxId: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" /></label>
+          <label className="text-xs text-slate-500">GSTIN<input value={taxDraft.gstin} onChange={(event) => setTaxDraft((current) => ({ ...current, gstin: event.target.value.toUpperCase() }))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" /></label>
+          <label className="text-xs text-slate-500">PAN<input value={taxDraft.pan} onChange={(event) => setTaxDraft((current) => ({ ...current, pan: event.target.value.toUpperCase() }))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" /></label>
+        </div>
+        <div className="mt-3 flex items-center justify-between gap-3">
+          <p className="text-xs text-slate-500">Current withholding: {taxProfile?.withholdingRate ?? 0}%</p>
+          <button type="button" onClick={() => void saveTaxProfile()} disabled={busy} className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50">{busy ? "Saving…" : "Submit for verification"}</button>
+        </div>
+      </section>
 
       {data && (
-        <div className="mb-6 grid gap-4 sm:grid-cols-3">
+        <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
             <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
               Awaiting payout
@@ -99,6 +219,11 @@ export default function PartnerCommissionsPage() {
               {money(data.summary.accruedAmount, data.summary.currency)}
             </p>
             <p className="text-xs text-slate-500">{data.summary.accruedCount} accrual(s)</p>
+          </div>
+          <div className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Reserved in settlement</p>
+            <p className="mt-1 text-2xl font-semibold text-indigo-600">{money(data.summary.reservedAmount, data.summary.currency)}</p>
+            <p className="text-xs text-slate-500">{data.summary.reservedCount} reserved accrual(s)</p>
           </div>
           <div className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
             <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -122,7 +247,7 @@ export default function PartnerCommissionsPage() {
       )}
 
       <div className="mb-3 flex items-center gap-2">
-        {(["", "ACCRUED", "PAID"] as const).map((s) => (
+        {(["", "ACCRUED", "RESERVED", "PAID"] as const).map((s) => (
           <button
             key={s || "all"}
             onClick={() => setStatus(s)}
@@ -132,7 +257,7 @@ export default function PartnerCommissionsPage() {
                 : "border border-slate-300 text-slate-600 hover:bg-slate-50"
             }`}
           >
-            {s === "" ? "All" : s === "ACCRUED" ? "Awaiting payout" : "Paid"}
+            {s === "" ? "All" : s === "ACCRUED" ? "Awaiting payout" : s === "RESERVED" ? "In settlement" : "Paid"}
           </button>
         ))}
       </div>
@@ -165,11 +290,13 @@ export default function PartnerCommissionsPage() {
                     className={`rounded-full px-2 py-0.5 text-xs font-medium ${
                       row.status === "PAID"
                         ? "bg-emerald-50 text-emerald-700"
-                        : "bg-amber-50 text-amber-700"
+                        : row.status === "RESERVED"
+                          ? "bg-indigo-50 text-indigo-700"
+                          : "bg-amber-50 text-amber-700"
                     }`}
                     title={row.payoutRef ? `Payout ${row.payoutRef}` : undefined}
                   >
-                    {row.status === "PAID" ? "Paid" : "Accrued"}
+                    {row.status === "PAID" ? "Paid" : row.status === "RESERVED" ? "Reserved" : "Accrued"}
                   </span>
                 </td>
                 <td className="px-4 py-3 text-xs text-slate-500">
@@ -188,6 +315,30 @@ export default function PartnerCommissionsPage() {
           </tbody>
         </table>
       </div>
+
+      <section className="mt-8 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
+          <h2 className="text-sm font-semibold text-slate-900">Settlement & tax documents</h2>
+          <p className="mt-0.5 text-xs text-slate-500">Track approval, payout and reconciliation without sharing bank credentials with staff.</p>
+        </div>
+        <div className="divide-y divide-slate-100">
+          {settlements.length === 0 && <div className="px-4 py-10 text-center text-sm text-slate-500">No settlement batches yet.</div>}
+          {settlements.map((settlement) => (
+            <article key={settlement.id} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-slate-900">{money(settlement.netAmount, settlement.currency)} net payout</span>
+                  <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">{settlement.status.toLowerCase()}</span>
+                  <span className="font-mono text-[11px] text-slate-400">{settlement.taxDocumentNumber}</span>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">Gross {money(settlement.grossAmount, settlement.currency)} · Tax {money(settlement.taxWithheldAmount, settlement.currency)} · {settlement.commissionCount} commission rows · {new Date(settlement.periodStart).toLocaleDateString()}–{new Date(settlement.periodEnd).toLocaleDateString()}</p>
+                {settlement.payoutRef && <p className="mt-1 text-xs text-slate-500">Payout reference {settlement.payoutRef}{settlement.discrepancyAmount ? ` · Difference ${money(settlement.discrepancyAmount, settlement.currency)}` : ""}</p>}
+              </div>
+              <button type="button" onClick={() => void downloadTaxDocument(settlement)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium hover:bg-slate-50">Download tax document</button>
+            </article>
+          ))}
+        </div>
+      </section>
     </PartnerShell>
   );
 }

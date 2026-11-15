@@ -1,5 +1,8 @@
-import { prisma } from "@nexaflow/db";
+import { isIP } from "node:net";
+import { prisma, type Prisma } from "@nexaflow/db";
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { encryptToken, decryptTokenIfNeeded } from "../lib/tokenCrypto";
+import { META_GRAPH_BASE } from "../lib/metaGraph";
 
 // =====================================================================
 // Platform settings (T-050). One admin-configurable row for the platform
@@ -12,6 +15,33 @@ import { encryptToken, decryptTokenIfNeeded } from "../lib/tokenCrypto";
 
 const PLATFORM_SETTING_ID = "platform";
 const CACHE_TTL_MS = 30_000;
+
+const metaCreditLineFields = { metaCreditLineBusinessId: true, metaCreditLineId: true } as const;
+
+export async function getMetaCreditLineSetup() {
+  const row = await prisma.platformSetting.findUnique({
+    where: { id: PLATFORM_SETTING_ID }, select: metaCreditLineFields,
+  });
+  return {
+    businessPortfolioId: row?.metaCreditLineBusinessId ?? null,
+    creditLineId: row?.metaCreditLineId ?? null,
+  };
+}
+
+export async function saveMetaCreditLineSetup(
+  input: { businessPortfolioId: string | null; creditLineId: string | null },
+  tx: Pick<Prisma.TransactionClient, "platformSetting">,
+) {
+  const fields = {
+    metaCreditLineBusinessId: input.businessPortfolioId,
+    metaCreditLineId: input.creditLineId,
+  };
+  await tx.platformSetting.upsert({
+    where: { id: PLATFORM_SETTING_ID }, create: { id: PLATFORM_SETTING_ID, ...fields },
+    update: fields, select: { id: true },
+  });
+  return input;
+}
 
 interface PlatformSettingRow {
   webUrl: string | null;
@@ -30,6 +60,12 @@ interface PlatformSettingRow {
   loginAlertTemplateId: string | null;
   inboundReplyTemplateId: string | null;
   reportReadyTemplateId: string | null;
+  newCustomerTemplateId: string | null;
+  appointmentBookedTemplateId: string | null;
+  appointmentReminderTemplateId: string | null;
+  shopifyOrderTemplateId: string | null;
+  wooCommerceOrderTemplateId: string | null;
+  shiprocketShipmentTemplateId: string | null;
 }
 
 let cache: { row: PlatformSettingRow | null; at: number } | null = null;
@@ -57,6 +93,12 @@ async function loadRow(): Promise<PlatformSettingRow | null> {
         loginAlertTemplateId: true,
         inboundReplyTemplateId: true,
         reportReadyTemplateId: true,
+        newCustomerTemplateId: true,
+        appointmentBookedTemplateId: true,
+        appointmentReminderTemplateId: true,
+        shopifyOrderTemplateId: true,
+        wooCommerceOrderTemplateId: true,
+        shiprocketShipmentTemplateId: true,
       },
     });
   } catch (err) {
@@ -97,6 +139,12 @@ export interface PlatformSettingsView {
     loginAlertTemplateId: string | null;
     inboundReplyTemplateId: string | null;
     reportReadyTemplateId: string | null;
+    newCustomerTemplateId: string | null;
+    appointmentBookedTemplateId: string | null;
+    appointmentReminderTemplateId: string | null;
+    shopifyOrderTemplateId: string | null;
+    wooCommerceOrderTemplateId: string | null;
+    shiprocketShipmentTemplateId: string | null;
   };
   /** Effective values actually in use right now (DB → env → default). */
   effective: {
@@ -128,6 +176,12 @@ export async function getPlatformSettingsView(): Promise<PlatformSettingsView> {
       loginAlertTemplateId: row?.loginAlertTemplateId ?? null,
       inboundReplyTemplateId: row?.inboundReplyTemplateId ?? null,
       reportReadyTemplateId: row?.reportReadyTemplateId ?? null,
+      newCustomerTemplateId: row?.newCustomerTemplateId ?? null,
+      appointmentBookedTemplateId: row?.appointmentBookedTemplateId ?? null,
+      appointmentReminderTemplateId: row?.appointmentReminderTemplateId ?? null,
+      shopifyOrderTemplateId: row?.shopifyOrderTemplateId ?? null,
+      wooCommerceOrderTemplateId: row?.wooCommerceOrderTemplateId ?? null,
+      shiprocketShipmentTemplateId: row?.shiprocketShipmentTemplateId ?? null,
     },
     effective: {
       webUrl: await getWebUrl(),
@@ -156,6 +210,12 @@ export interface UpdatePlatformSettingsInput {
   loginAlertTemplateId?: string | null;
   inboundReplyTemplateId?: string | null;
   reportReadyTemplateId?: string | null;
+  newCustomerTemplateId?: string | null;
+  appointmentBookedTemplateId?: string | null;
+  appointmentReminderTemplateId?: string | null;
+  shopifyOrderTemplateId?: string | null;
+  wooCommerceOrderTemplateId?: string | null;
+  shiprocketShipmentTemplateId?: string | null;
 }
 
 function normalizeUrl(v: string | null | undefined): string | null | undefined {
@@ -213,6 +273,12 @@ export async function updatePlatformSettings(
     "loginAlertTemplateId",
     "inboundReplyTemplateId",
     "reportReadyTemplateId",
+    "newCustomerTemplateId",
+    "appointmentBookedTemplateId",
+    "appointmentReminderTemplateId",
+    "shopifyOrderTemplateId",
+    "wooCommerceOrderTemplateId",
+    "shiprocketShipmentTemplateId",
   ] as const) {
     if (input[key] !== undefined) data[key] = input[key]?.trim() || null;
   }
@@ -234,6 +300,12 @@ export interface PlatformWhatsAppNotificationConfig {
     LOGIN_ALERT: string | null;
     INBOUND_REPLY: string | null;
     REPORT_READY: string | null;
+    NEW_CUSTOMER: string | null;
+    APPOINTMENT_BOOKED: string | null;
+    APPOINTMENT_REMINDER: string | null;
+    SHOPIFY_ORDER: string | null;
+    WOOCOMMERCE_ORDER: string | null;
+    SHIPROCKET_SHIPMENT: string | null;
   };
 }
 
@@ -250,6 +322,12 @@ export async function getPlatformWhatsAppNotificationConfig(): Promise<PlatformW
       LOGIN_ALERT: row?.loginAlertTemplateId ?? null,
       INBOUND_REPLY: row?.inboundReplyTemplateId ?? null,
       REPORT_READY: row?.reportReadyTemplateId ?? null,
+      NEW_CUSTOMER: row?.newCustomerTemplateId ?? null,
+      APPOINTMENT_BOOKED: row?.appointmentBookedTemplateId ?? null,
+      APPOINTMENT_REMINDER: row?.appointmentReminderTemplateId ?? null,
+      SHOPIFY_ORDER: row?.shopifyOrderTemplateId ?? null,
+      WOOCOMMERCE_ORDER: row?.wooCommerceOrderTemplateId ?? null,
+      SHIPROCKET_SHIPMENT: row?.shiprocketShipmentTemplateId ?? null,
     },
   };
 }
@@ -296,6 +374,18 @@ export interface MetaAppCredentials {
   configId: string | null;
 }
 
+export function isConfiguredMetaId(value: string | null): value is string {
+  return value !== null && !/\D/.test(value) && /[1-9]/.test(value);
+}
+
+export function isConfiguredMetaCredential(value: string | null): value is string {
+  return Boolean(
+    value &&
+      !/\s/.test(value) &&
+      !/^(?:your[_-]|replace[_-]|change[_-]?me$|placeholder$|example$|dummy$)/i.test(value),
+  );
+}
+
 /** Meta app-level credentials for Embedded Signup (decrypted secret). */
 export async function getMetaAppCredentials(): Promise<MetaAppCredentials> {
   const row = await loadRow();
@@ -320,4 +410,230 @@ export async function getMetaWebhookVerifyToken(): Promise<string | null> {
     process.env.WHATSAPP_WEBHOOK_TOKEN ||
     null
   );
+}
+
+// --- SuperAdmin WhatsApp API control plane -------------------------------
+
+const TOKEN_WARNING_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+
+export interface WhatsAppApiOverview {
+  readiness: {
+    status: "READY" | "ACTION_REQUIRED";
+    missing: string[];
+    appIdConfigured: boolean;
+    appSecretConfigured: boolean;
+    embeddedSignupConfigured: boolean;
+    webhookVerifyTokenConfigured: boolean;
+    webhookHttpsReady: boolean;
+  };
+  endpoints: {
+    graphApiBase: string;
+    webhookCallbackUrl: string;
+    customerSetupUrl: string;
+  };
+  permissions: Array<{
+    key: string;
+    required: boolean;
+    purpose: string;
+  }>;
+  workspaces: {
+    total: number;
+    connected: number;
+    pending: number;
+    needsAttention: number;
+    tokenExpiring: number;
+    qualityAtRisk: number;
+  };
+  routing: {
+    configured: number;
+    active: number;
+    openIncidents: number;
+  };
+}
+
+function isPublicHttpsWebhook(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      return false;
+    }
+    const host = parsed.hostname.replace(/\.$/, "");
+    if (isIP(host) === 4) {
+      return !/^(?:(?:0|10|127)\.|169\.254\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)/.test(host);
+    }
+    if (host.startsWith("[")) {
+      const ipv6 = host.slice(1, -1);
+      return !/^(?:::1?$|::ffff:|f[cd]|fe[89ab])/.test(ipv6);
+    }
+    return host.includes(".") && !/\.(?:localhost|local|test|invalid)$/.test(host);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Redacted WhatsApp configuration check for the SuperAdmin dashboard. Live
+ * app approval, webhook reachability, and delivery require provider checks.
+ * No access token, app secret, provider config, or tenant credential leaves
+ * this service. All counts are platform-level by design and the route is
+ * restricted to SUPER_ADMIN.
+ */
+export async function getWhatsAppApiOverview(): Promise<WhatsAppApiOverview> {
+  const [settings, credentials, verifyToken] = await Promise.all([
+    getPlatformSettingsView(),
+    getMetaAppCredentials(),
+    getMetaWebhookVerifyToken(),
+  ]);
+  const customerWhere = {
+    type: { in: ["DIRECT", "BUSINESS"] },
+    status: { not: "DELETED" },
+  } satisfies Prisma.TenantWhereInput;
+  const tokenWarningHorizon = new Date(Date.now() + TOKEN_WARNING_WINDOW_MS);
+  const [
+    total,
+    connected,
+    needsAttention,
+    tokenExpiring,
+    qualityAtRisk,
+    routesConfigured,
+    activeRoutes,
+    openIncidents,
+  ] = await Promise.all([
+    prisma.tenant.count({ where: customerWhere }),
+    prisma.tenant.count({
+      where: {
+        ...customerWhere,
+        wabaId: { not: null },
+        wabaPhoneNumber: { not: null },
+        wabaAccessToken: { not: null },
+      },
+    }),
+    prisma.tenant.count({
+      where: {
+        ...customerWhere,
+        OR: [
+          { wabaLastSyncError: { not: null } },
+          { wabaAccountStatus: { in: ["BANNED", "DISABLED", "RESTRICTED"] } },
+        ],
+      },
+    }),
+    prisma.tenant.count({
+      where: {
+        ...customerWhere,
+        wabaTokenExpiresAt: { not: null, lte: tokenWarningHorizon },
+      },
+    }),
+    prisma.tenant.count({
+      where: {
+        ...customerWhere,
+        wabaQualityRating: { in: ["YELLOW", "RED"] },
+      },
+    }),
+    prisma.providerRoute.count(),
+    prisma.providerRoute.count({ where: { isActive: true } }),
+    prisma.providerIncident.count({
+      where: { status: { in: ["OPEN", "ACKNOWLEDGED", "RECOVERING"] } },
+    }),
+  ]);
+
+  const webhookCallbackUrl = `${settings.effective.apiUrl.replace(/\/+$/, "")}/webhooks/whatsapp`;
+  const customerSetupUrl = `${settings.effective.webUrl.replace(/\/+$/, "")}/whatsapp-settings`;
+  const webhookHttpsReady = isPublicHttpsWebhook(webhookCallbackUrl);
+  const appIdConfigured = isConfiguredMetaId(credentials.appId);
+  const appSecretConfigured = isConfiguredMetaCredential(credentials.appSecret);
+  const embeddedSignupConfigured = isConfiguredMetaId(credentials.configId);
+  const webhookVerifyTokenConfigured = isConfiguredMetaCredential(verifyToken);
+  const missing: string[] = [];
+  if (!appIdConfigured) missing.push("Meta App ID");
+  if (!appSecretConfigured) missing.push("Meta App Secret");
+  if (!embeddedSignupConfigured) missing.push("Embedded Signup configuration ID");
+  if (!webhookVerifyTokenConfigured) missing.push("Webhook verify token");
+  if (!webhookHttpsReady) missing.push("Public HTTPS webhook URL");
+
+  return {
+    readiness: {
+      status: missing.length === 0 ? "READY" : "ACTION_REQUIRED",
+      missing,
+      appIdConfigured,
+      appSecretConfigured,
+      embeddedSignupConfigured,
+      webhookVerifyTokenConfigured,
+      webhookHttpsReady,
+    },
+    endpoints: {
+      graphApiBase: META_GRAPH_BASE,
+      webhookCallbackUrl,
+      customerSetupUrl,
+    },
+    permissions: [
+      {
+        key: "whatsapp_business_management",
+        required: true,
+        purpose: "WABA, phone-number, template, quality, and account management",
+      },
+      {
+        key: "whatsapp_business_messaging",
+        required: true,
+        purpose: "Send messages and receive message/status webhooks",
+      },
+      {
+        key: "business_management",
+        required: false,
+        purpose: "Only when the SaaS manages customer business portfolios",
+      },
+    ],
+    workspaces: {
+      total,
+      connected,
+      pending: Math.max(0, total - connected),
+      needsAttention,
+      tokenExpiring,
+      qualityAtRisk,
+    },
+    routing: {
+      configured: routesConfigured,
+      active: activeRoutes,
+      openIncidents,
+    },
+  };
+}
+
+interface MetaAppGraphResponse {
+  id?: string;
+  name?: string;
+  error?: { message?: string };
+}
+
+/** Validate the saved app id/secret without returning either credential. */
+export async function testMetaWhatsAppApp(
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ connected: true; appId: string; appName: string | null; graphApiBase: string }> {
+  const { appId, appSecret } = await getMetaAppCredentials();
+  if (!appId || !appSecret) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Save the Meta App ID and App Secret before testing the WhatsApp app.",
+    );
+  }
+  const response = await fetchImpl(
+    `${META_GRAPH_BASE}/${encodeURIComponent(appId)}?fields=id,name`,
+    {
+      headers: { Authorization: `Bearer ${appId}|${appSecret}` },
+    },
+  );
+  const data = (await response.json().catch(() => ({}))) as MetaAppGraphResponse;
+  if (!response.ok || !data.id) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      data.error?.message ?? `Meta Graph API returned HTTP ${response.status}.`,
+    );
+  }
+  return {
+    connected: true,
+    appId: data.id,
+    appName: data.name ?? null,
+    graphApiBase: META_GRAPH_BASE,
+  };
 }

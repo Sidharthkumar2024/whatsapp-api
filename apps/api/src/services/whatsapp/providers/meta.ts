@@ -1,4 +1,7 @@
+import { templateComponents } from "./templateComponents";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { META_GRAPH_BASE } from "../../../lib/metaGraph";
+import { hasGifTemplateHeader, isNativeGifSender } from "../metaMarketingMessages";
 import type {
   SendButtonsArgs,
   SendCatalogArgs,
@@ -10,6 +13,9 @@ import type {
   SendMediaArgs,
   SendLocationArgs,
   SendReactionArgs,
+  SendStickerArgs,
+  SendContactsArgs,
+  SendLocationRequestArgs,
   SendOrderDetailsArgs,
   SendResult,
   SendTemplateArgs,
@@ -25,9 +31,6 @@ import type {
 // services/whatsapp.service.ts behavior, behind the WhatsAppProvider
 // interface. No changes to the wire format; this is a pure refactor so
 // existing tenants and recorded `Message.metaMessageId`s stay valid.
-
-const META_GRAPH_BASE =
-  process.env.META_GRAPH_BASE_URL ?? "https://graph.facebook.com/v20.0";
 
 interface MetaSendResponse {
   messages?: Array<{ id: string }>;
@@ -77,7 +80,7 @@ export const metaProvider: WhatsAppProvider = {
       messaging_product: "whatsapp",
       to: args.to,
       type: "text",
-      text: { body: args.body, preview_url: false },
+      text: { body: args.body, preview_url: args.previewUrl === true },
     };
     if (args.contextMessageId) body.context = { message_id: args.contextMessageId };
     const res = await postToMeta(url, args.accessToken, body);
@@ -88,27 +91,22 @@ export const metaProvider: WhatsAppProvider = {
     args: SendTemplateArgs,
     _ctx?: SendContext,
   ): Promise<SendResult> {
-    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const nativeGif = hasGifTemplateHeader(args.extraComponents);
+    if (nativeGif && !isNativeGifSender(args.marketingMessages, args)) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "GIF templates require a WhatsApp number enrolled in Meta Marketing Messages.");
+    }
+    const endpoint = nativeGif ? "marketing_messages" : "messages";
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/${endpoint}`;
     const res = await postToMeta(url, args.accessToken, {
       messaging_product: "whatsapp",
+      ...(nativeGif ? { recipient_type: "individual", product_policy: "STRICT" } : {}),
       to: args.to,
       type: "template",
+      ...(args.bizOpaqueCallbackData ? { biz_opaque_callback_data: args.bizOpaqueCallbackData } : {}),
       template: {
         name: args.templateName,
         language: { code: args.languageCode ?? "en_US" },
-        ...(args.bodyParams && args.bodyParams.length
-          ? {
-              components: [
-                {
-                  type: "body",
-                  parameters: args.bodyParams.map((p) => ({
-                    type: "text",
-                    text: p,
-                  })),
-                },
-              ],
-            }
-          : {}),
+        ...templateComponents(args),
       },
     });
     return { providerMessageId: unwrapMessageId(res) };
@@ -117,7 +115,8 @@ export const metaProvider: WhatsAppProvider = {
   async sendMedia(args: SendMediaArgs, _ctx?: SendContext): Promise<SendResult> {
     const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
     const media: Record<string, unknown> = { link: args.link };
-    if (args.caption) media.caption = args.caption;
+    // Meta accepts a caption on image/video/document — but NOT on audio.
+    if (args.caption && args.mediaType !== "audio") media.caption = args.caption;
     if (args.mediaType === "document" && args.filename) {
       media.filename = args.filename;
     }
@@ -145,6 +144,54 @@ export const metaProvider: WhatsAppProvider = {
       to: args.to,
       type: "location",
       location,
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendSticker(args: SendStickerArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      to: args.to,
+      type: "sticker",
+      sticker: { link: args.link },
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendContacts(args: SendContactsArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const contacts = args.contacts.map((c) => {
+      const [first, ...rest] = c.name.trim().split(/\s+/);
+      const card: Record<string, unknown> = {
+        name: { formatted_name: c.name.trim(), first_name: first, ...(rest.length ? { last_name: rest.join(" ") } : {}) },
+        phones: [{ phone: c.phone, type: "CELL", wa_id: c.phone.replace(/\D/g, "") }],
+      };
+      if (c.email) card.emails = [{ email: c.email, type: "WORK" }];
+      if (c.organization) card.org = { company: c.organization };
+      return card;
+    });
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      to: args.to,
+      type: "contacts",
+      contacts,
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendLocationRequest(args: SendLocationRequestArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: args.to,
+      type: "interactive",
+      interactive: {
+        type: "location_request_message",
+        body: { text: args.body },
+        action: { name: "send_location" },
+      },
     });
     return { providerMessageId: unwrapMessageId(res) };
   },

@@ -10,9 +10,9 @@ import { prisma } from "@nexaflow/db";
 import { assertCanAffordAi, debitAi } from "./billing.service";
 import { retrieveKnowledge } from "./knowledgeBaseEmbedding.service";
 
-const MODEL = process.env.ANTHROPIC_MODEL ?? "claude-3-5-sonnet-20241022";
+const MODEL = process.env.ANTHROPIC_MODEL?.trim() || "claude-sonnet-4-6";
 
-// Pricing (USD per token) for cost tracking — Claude 3.5 Sonnet.
+// Standard Sonnet rates in USD per million tokens for estimated provider cost.
 const INPUT_USD_PER_TOKEN = 3 / 1_000_000;
 const OUTPUT_USD_PER_TOKEN = 15 / 1_000_000;
 

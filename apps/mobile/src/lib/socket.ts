@@ -2,16 +2,14 @@
 // apps/api/src/lib/realtime.ts:
 //   - Connects to <API_BASE>/realtime with the JWT access token in the
 //     `auth` payload (the server's middleware reads `socket.handshake.auth.token`).
-//   - Auto-joins tenant:* and user:* on the server side.
-//   - For per-conversation rooms we emit `conversation:subscribe` /
-//     `conversation:unsubscribe` ourselves.
+//   - Conversation events are sent to authorized user rooms by the server.
 //
 // We lazily connect on first `useRealtime()` call so unauthenticated
 // surfaces (login) never establish a socket.
 
-import { useEffect } from "react";
 import { io, Socket } from "socket.io-client";
-import { API_BASE, tokenStore } from "./api";
+import { API_BASE, refreshAccessToken, tokenStore } from "./api";
+import { isSocketAuthFailure } from "./socketAuth";
 
 export type RealtimeEvent =
   | "message:received"
@@ -45,9 +43,25 @@ async function connect(): Promise<Socket | null> {
       withCredentials: false,
     });
 
+    let authRefreshAttempted = false;
+    s.on("connect", () => {
+      authRefreshAttempted = false;
+    });
     s.on("connect_error", (err) => {
       // Don't log the token; just the reason.
       console.warn("[socket] connect_error:", err.message);
+      if (!isSocketAuthFailure(err.message) || authRefreshAttempted) return;
+      authRefreshAttempted = true;
+      void refreshAccessToken().then((next) => {
+        if (!next) {
+          s.disconnect();
+          return;
+        }
+        s.auth = { token: next.accessToken };
+        // `connect` is safe while the manager is already retrying; the updated
+        // auth payload is used on the next handshake either way.
+        s.connect();
+      });
     });
 
     socket = s;
@@ -77,32 +91,6 @@ export function subscribe<T = unknown>(
     cancelled = true;
     unsub?.();
   };
-}
-
-/**
- * Join a per-conversation room while the React effect is mounted; emit
- * the leave when it unmounts. Safe to call before the socket connects —
- * the join is queued.
- */
-export function useConversationRoom(conversationId: string | null | undefined) {
-  useEffect(() => {
-    if (!conversationId) return undefined;
-    let cancelled = false;
-    let joinedOn: Socket | null = null;
-
-    void connect().then((s) => {
-      if (cancelled || !s) return;
-      s.emit("conversation:subscribe", conversationId);
-      joinedOn = s;
-    });
-
-    return () => {
-      cancelled = true;
-      if (joinedOn) {
-        joinedOn.emit("conversation:unsubscribe", conversationId);
-      }
-    };
-  }, [conversationId]);
 }
 
 /**

@@ -1,0 +1,5 @@
+# The existing corporate apex is independent. The optional site list serves
+# only the Nextedly sign-in, signup and inbox surfaces on this deployment.
+login.nextedly.com, signup.nextedly.com, inbox.nextedly.com {
+	import split-web
+}

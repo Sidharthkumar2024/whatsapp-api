@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import dns from "node:dns/promises";
-import https from "node:https";
-import { prisma } from "@nexaflow/db";
+import tls from "node:tls";
+import { Prisma, prisma } from "@nexaflow/db";
 import {
   ApiError,
   DomainDnsStatus,
@@ -13,8 +13,9 @@ import {
 import {
   ensureCustomHostname,
   isCloudflareConfigured,
-  type CloudflareSslStatus,
+  type CustomHostname,
 } from "../lib/cloudflare";
+import { resolvePublicWebhookDestination } from "../lib/ssrfGuard";
 
 const CNAME_TARGETS: Record<DomainPortalType, string> = {
   [DomainPortalType.PARTNER]: "partner.nexaflow.ai",
@@ -32,7 +33,6 @@ export function normalizeDomain(raw: string): string {
     .trim()
     .toLowerCase()
     .replace(/^https?:\/\//, "")
-    .replace(/^www\./, "")
     .replace(/\/.*$/, "")
     .replace(/\.$/, "");
 
@@ -55,12 +55,19 @@ export function buildDomainRecords(
   portalType: DomainPortalType,
   verificationToken = generateVerificationToken(),
 ) {
+  const customerTarget = process.env.WHITELABEL_CUSTOMER_CNAME_TARGET?.trim();
+  const cnameValue = portalType === DomainPortalType.CUSTOMER && customerTarget
+    ? normalizeDnsValue(customerTarget)
+    : CNAME_TARGETS[portalType];
+  if (!DOMAIN_RE.test(cnameValue) || cnameValue === domain) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "The portal CNAME target is invalid. Contact platform support.");
+  }
   return {
     domain,
     portalType,
     verificationToken,
     cnameHost: domain,
-    cnameValue: CNAME_TARGETS[portalType],
+    cnameValue,
     txtHost: `_nexaflow_verify.${domain}`,
     txtValue: `nexaflow-verify=${verificationToken}`,
   };
@@ -91,77 +98,52 @@ async function txtMatches(host: string, expected: string): Promise<boolean> {
   }
 }
 
-/**
- * Check if SSL certificate is valid for a domain
- * Returns ACTIVE if certificate exists and is not expired
- */
-async function checkSslCertificate(domain: string): Promise<DomainSslStatus> {
+/** Verify the exact hostname using the same trust checks a client applies. */
+export async function checkSslCertificate(domain: string, cnameValue: string): Promise<DomainSslStatus> {
+  const target = normalizeDnsValue(cnameValue);
+  if (!DOMAIN_RE.test(domain) || !DOMAIN_RE.test(target)) return DomainSslStatus.PENDING;
   try {
-    const agent = new https.Agent({
-      rejectUnauthorized: false, // Allow self-signed for the check
-    });
-
-    // Create a promise-wrapped HTTPS request
-    const cert = await new Promise<any>((resolve, reject) => {
-      const req = https.request(
-        {
-          hostname: domain,
-          path: "/",
-          method: "HEAD",
-          agent,
-          timeout: 5000,
-        },
-        (res) => {
-          // res.socket on an HTTPS request is a TLSSocket; the base Socket
-          // type doesn't expose getPeerCertificate, so widen at the call.
-          const tlsSocket = res.socket as import("node:tls").TLSSocket | undefined;
-          const cert = tlsSocket?.getPeerCertificate(false);
-          if (!cert) {
-            reject(new Error("No certificate found"));
-          } else {
-            resolve(cert);
-          }
-        }
-      );
-
-      req.on("error", (err) => reject(err));
-      req.on("timeout", () => {
-        req.destroy();
-        reject(new Error("SSL check timeout"));
+    const signal = AbortSignal.timeout(5_000);
+    // The CNAME check already verified the customer alias. Dial its recorded
+    // platform target while verifying the customer's exact hostname over TLS.
+    const destination = await resolvePublicWebhookDestination(`https://${target}`, { signal });
+    signal.throwIfAborted();
+    return await new Promise((resolve) => {
+      const socket = tls.connect({
+        host: destination.url.hostname,
+        servername: domain,
+        port: 443,
+        lookup: destination.lookup,
+        rejectUnauthorized: true,
+        minVersion: "TLSv1.2",
       });
-
-      req.end();
+      let finished = false;
+      const finish = (status: DomainSslStatus) => {
+        if (finished) return;
+        finished = true;
+        signal.removeEventListener("abort", onAbort);
+        socket.destroy();
+        resolve(status);
+      };
+      const onAbort = () => finish(DomainSslStatus.PENDING);
+      signal.addEventListener("abort", onAbort, { once: true });
+      socket.once("secureConnect", () => finish(socket.authorized ? DomainSslStatus.ACTIVE : DomainSslStatus.PENDING));
+      socket.once("error", onAbort);
+      socket.once("close", onAbort);
     });
-
-    // Check certificate validity
-    if (!cert || !cert.valid_from || !cert.valid_to) {
-      return DomainSslStatus.FAILED;
-    }
-
-    const now = new Date();
-    const validFrom = new Date(cert.valid_from);
-    const validTo = new Date(cert.valid_to);
-
-    // Certificate is valid if current time is within validity range
-    if (now >= validFrom && now <= validTo) {
-      return DomainSslStatus.ACTIVE;
-    }
-
-    return DomainSslStatus.FAILED;
-  } catch (error) {
-    // SSL check failed - might be pending or certificate doesn't exist yet
+  } catch {
     return DomainSslStatus.PENDING;
   }
 }
 
 /** Map Cloudflare's custom-hostname SSL states onto ours. Exported for tests. */
 export function mapCloudflareSslStatus(
-  status: CloudflareSslStatus,
+  { hostnameStatus, sslStatus }: Pick<CustomHostname, "hostnameStatus" | "sslStatus">,
 ): DomainSslStatus {
-  if (status === "active") return DomainSslStatus.ACTIVE;
-  if (status === "deleted") return DomainSslStatus.FAILED;
-  // initializing / pending_validation / pending_issuance /
-  // pending_deployment and anything unknown → still provisioning.
+  if (hostnameStatus === "active" && sslStatus === "active") return DomainSslStatus.ACTIVE;
+  if (["blocked", "deleted", "moved"].includes(hostnameStatus) || ["deleted", "expired"].includes(sslStatus)) {
+    return DomainSslStatus.FAILED;
+  }
   return DomainSslStatus.PENDING;
 }
 
@@ -178,7 +160,7 @@ async function provisionSslViaCloudflare(
   if (!isCloudflareConfigured()) return null;
   try {
     const ch = await ensureCustomHostname(hostname);
-    return mapCloudflareSslStatus(ch.sslStatus);
+    return ch.hostname === hostname && ch.id ? mapCloudflareSslStatus(ch) : DomainSslStatus.PENDING;
   } catch (err) {
     console.warn(
       `[domains] Cloudflare provisioning failed for ${hostname}:`,
@@ -227,8 +209,10 @@ function deriveStatus({
     dnsStatus: DomainDnsStatus.TXT_VERIFIED,
     status: DomainStatus.SSL_PENDING,
     lastError: isCloudflareConfigured()
-      ? "DNS is verified. Cloudflare is issuing the SSL certificate — re-check in a few minutes."
-      : "DNS is verified. SSL provisioning is pending until Cloudflare for SaaS is configured (CLOUDFLARE_API_TOKEN + CLOUDFLARE_ZONE_ID).",
+      ? sslStatus === DomainSslStatus.FAILED
+        ? "DNS is verified. Check the hostname and certificate status in Cloudflare, then retry."
+        : "DNS is verified. Cloudflare hostname activation and SSL must both be active. Re-check in a few minutes."
+      : "DNS is verified. A trusted HTTPS certificate for this hostname is still required.",
   };
 }
 
@@ -256,7 +240,7 @@ export async function checkDomain(domainId: string) {
   if (cnameOk && txtOk) {
     sslStatus =
       (await provisionSslViaCloudflare(domain.domain)) ??
-      (await checkSslCertificate(domain.domain));
+      (await checkSslCertificate(domain.domain, domain.cnameValue));
   }
 
   const next = deriveStatus({
@@ -265,16 +249,23 @@ export async function checkDomain(domainId: string) {
     sslStatus,
   });
 
-  return prisma.domain.update({
-    where: { id: domainId },
-    data: {
-      dnsStatus: next.dnsStatus,
-      sslStatus,
-      status: next.status,
-      lastError: next.lastError,
-      lastCheckedAt: new Date(),
-    },
-  });
+  try {
+    return await prisma.domain.update({
+      where: { id: domainId, tenantId: domain.tenantId, updatedAt: domain.updatedAt },
+      data: {
+        dnsStatus: next.dnsStatus,
+        sslStatus,
+        status: next.status,
+        lastError: next.lastError,
+        lastCheckedAt: new Date(),
+      },
+    });
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2025") throw error;
+    const current = await prisma.domain.findUnique({ where: { id: domainId, tenantId: domain.tenantId } });
+    if (!current) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Domain not found.");
+    return current;
+  }
 }
 
 export function getDomainRecordInstructions(domain: {

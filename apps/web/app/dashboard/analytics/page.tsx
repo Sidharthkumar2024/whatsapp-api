@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   BarChart3,
@@ -16,7 +16,10 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
-import { API_BASE, api, ApiClientError, tokenStore } from "../../../src/lib/api";
+import { ReportsTabs } from "../../../src/components/ReportsTabs";
+import { API_BASE, api, ApiClientError, getBrowserAccessToken } from "../../../src/lib/api";
+import { WhatsAppActivity } from "./WhatsAppActivity";
+import distribution from "./distribution.module.css";
 
 interface AnalyticsSummary {
   scope: "platform" | "tenant";
@@ -37,6 +40,7 @@ interface AnalyticsSummary {
   } | null;
   leadsByStatus?: Record<string, number>;
   campaignsByStatus?: Record<string, number>;
+  conversationsByChannel?: Record<string, number>;
 }
 
 interface ReportSchedule {
@@ -58,6 +62,24 @@ interface ReportScheduleForm {
   format: "CSV" | "PDF";
   enabled: boolean;
 }
+
+type DistributionTone = "neutral" | "blue" | "green" | "teal" | "violet" | "amber" | "red";
+
+const campaignTones: Record<string, DistributionTone> = {
+  DRAFT: "neutral", SCHEDULED: "blue", RUNNING: "teal", PAUSED: "amber", COMPLETED: "green", FAILED: "red",
+};
+const leadTones: Record<string, DistributionTone> = {
+  NEW: "blue", QUALIFIED: "teal", NEGOTIATION: "amber", PROPOSAL_SENT: "violet",
+  NEGOTIATION_FAILED: "red", CLOSED_WON: "green", CLOSED_LOST: "red",
+};
+const channelTones: Record<string, DistributionTone> = {
+  WHATSAPP: "green", INSTAGRAM: "violet", FACEBOOK: "blue", WEBCHAT: "teal",
+};
+const platformTones: Record<string, DistributionTone> = {
+  tenants: "violet", contacts: "blue", conversations: "teal", campaigns: "green",
+};
+const distributionCount = new Intl.NumberFormat("en-IN");
+const distributionShare = new Intl.NumberFormat("en-IN", { style: "percent", maximumFractionDigits: 1 });
 
 function compact(value: number | undefined) {
   return new Intl.NumberFormat("en-IN", {
@@ -98,13 +120,25 @@ function formatDateTime(value?: string | null) {
   }).format(new Date(value));
 }
 
+function scheduleDeliveryStatus(schedule: ReportSchedule | null) {
+  if (schedule?.lastStatus === "SENT") return { label: "Sent", color: "text-[var(--ag-green-strong)]" };
+  if (schedule?.lastStatus === "FAILED") return { label: "Delivery failed", color: "text-red-700" };
+  if (schedule?.enabled) return { label: "Awaiting first send", color: "text-[var(--nx-text)]" };
+  return null;
+}
+
 export default function AnalyticsPage() {
-  const { user, features, loading, signOut } = useAuth({
+  const { user, features, products, loading, signOut } = useAuth({
     required: true,
     roles: ["SUPER_ADMIN", "BUSINESS_ADMIN", "TEAM_LEAD"],
   });
+  const userEmail = user?.email;
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
   const [schedule, setSchedule] = useState<ReportSchedule | null>(null);
+  const [scheduleLoaded, setScheduleLoaded] = useState(false);
+  const [scheduleLoadError, setScheduleLoadError] = useState<string | null>(null);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [scheduleSaved, setScheduleSaved] = useState(false);
   const [scheduleForm, setScheduleForm] = useState<ReportScheduleForm>({
     recipientEmail: "",
     frequency: "WEEKLY",
@@ -114,8 +148,9 @@ export default function AnalyticsPage() {
   const [err, setErr] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<"csv" | "pdf" | null>(null);
   const [scheduleBusy, setScheduleBusy] = useState<"save" | "run" | null>(null);
+  const canEditSchedule = user?.role !== "SUPER_ADMIN" || !user.platformRole || user.platformRole === "OWNER";
 
-  async function loadSummary() {
+  const loadSummary = useCallback(async () => {
     setErr(null);
     try {
       const data = await api.get<AnalyticsSummary>("/api/v1/analytics/summary");
@@ -123,29 +158,37 @@ export default function AnalyticsPage() {
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Failed to load analytics");
     }
-  }
+  }, []);
 
-  async function loadSchedule() {
+  const loadSchedule = useCallback(async ({ keepForm = false } = {}) => {
+    if (!keepForm) setScheduleLoadError(null);
     try {
       const data = await api.get<ReportSchedule | null>(
         "/api/v1/analytics/report-schedule",
       );
       setSchedule(data);
-      setScheduleForm({
-        recipientEmail: data?.recipientEmail ?? user?.email ?? "",
-        frequency: data?.frequency ?? "WEEKLY",
-        format: data?.format ?? "PDF",
-        enabled: data?.enabled ?? false,
-      });
+      if (!keepForm) {
+        setScheduleForm({
+          recipientEmail: data?.recipientEmail ?? userEmail ?? "",
+          frequency: data?.frequency ?? "WEEKLY",
+          format: data?.format ?? "PDF",
+          enabled: data?.enabled ?? false,
+        });
+      }
+      setScheduleLoaded(true);
     } catch (e) {
-      setErr(
-        e instanceof ApiClientError ? e.message : "Failed to load report schedule",
-      );
+      if (!keepForm) {
+        setScheduleLoadError(
+          e instanceof ApiClientError ? e.message : "Failed to load report schedule",
+        );
+      }
     }
-  }
+  }, [userEmail]);
 
   async function saveSchedule() {
-    setErr(null);
+    if (!canEditSchedule || !scheduleLoaded || scheduleBusy) return;
+    setScheduleError(null);
+    setScheduleSaved(false);
     setScheduleBusy("save");
     try {
       const data = await api.put<ReportSchedule>(
@@ -153,15 +196,18 @@ export default function AnalyticsPage() {
         scheduleForm,
       );
       setSchedule(data);
+      setScheduleSaved(true);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to save schedule");
+      setScheduleError(e instanceof ApiClientError ? e.message : "Failed to save schedule");
     } finally {
       setScheduleBusy(null);
     }
   }
 
   async function runScheduleNow() {
-    setErr(null);
+    if (!canEditSchedule || !scheduleLoaded || !schedule || scheduleBusy) return;
+    setScheduleError(null);
+    setScheduleSaved(false);
     setScheduleBusy("run");
     try {
       const data = await api.post<ReportSchedule>(
@@ -169,7 +215,8 @@ export default function AnalyticsPage() {
       );
       setSchedule(data);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to send report");
+      setScheduleError(e instanceof ApiClientError ? e.message : "Failed to send report");
+      await loadSchedule({ keepForm: true });
     } finally {
       setScheduleBusy(null);
     }
@@ -179,7 +226,7 @@ export default function AnalyticsPage() {
     setErr(null);
     setDownloading(kind);
     try {
-      const token = tokenStore.getAccess();
+      const token = await getBrowserAccessToken();
       const res = await fetch(`${API_BASE}/api/v1/analytics/export.${kind}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
@@ -197,7 +244,7 @@ export default function AnalyticsPage() {
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      URL.revokeObjectURL(href);
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
     } catch (e) {
       setErr(e instanceof Error ? e.message : `${kind.toUpperCase()} export failed`);
     } finally {
@@ -209,7 +256,7 @@ export default function AnalyticsPage() {
     if (!user) return;
     void loadSummary();
     void loadSchedule();
-  }, [user]);
+  }, [loadSchedule, loadSummary, user]);
 
   const cards = useMemo(() => {
     if (!summary) return [];
@@ -218,7 +265,7 @@ export default function AnalyticsPage() {
         ["Active tenants", compact(summary.totals.activeTenants), "of platform accounts"],
         ["MRR", currencyPaisa(summary.totals.mrrInPaisa), "active subscriptions"],
         ["Messages this month", compact(summary.totals.messagesMonth), "all tenants"],
-        ["AI cost this month", currencyPaisa((summary.totals.aiCostInCents ?? 0) * 100), "tracked usage"],
+        ["AI cost this month", new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((summary.totals.aiCostInCentsThisMonth ?? 0) / 100), "tracked usage"],
       ];
     }
     return [
@@ -233,12 +280,15 @@ export default function AnalyticsPage() {
     return <div className="p-10 text-sm text-slate-500">Loading...</div>;
   }
 
+  const scheduleState = scheduleLoadError ? "Unavailable" : !scheduleLoaded ? "Loading…" : !schedule ? "Not scheduled" : schedule.enabled ? "Enabled" : "Disabled";
+  const deliveryStatus = scheduleDeliveryStatus(schedule);
+
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
+    <DashboardShell user={user} features={features} products={products} signOut={signOut}>
       <header className="mb-6 flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
-            {summary?.scope === "platform" ? "Platform report" : "Workspace report"}
+            {summary?.scope === "platform" ? "Platform report" : "Account report"}
           </p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">
             Analytics
@@ -251,7 +301,7 @@ export default function AnalyticsPage() {
           <button
             type="button"
             onClick={() => void loadSummary()}
-            className="inline-flex items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            className="nx-workspace-button min-h-10 rounded-xl px-3"
           >
             <RefreshCcw className="h-4 w-4" />
             Refresh
@@ -260,7 +310,7 @@ export default function AnalyticsPage() {
             type="button"
             onClick={() => void downloadExport("csv")}
             disabled={Boolean(downloading) || !summary}
-            className="inline-flex items-center gap-2 rounded-md bg-slate-950 px-3 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-3"
           >
             <Download className="h-4 w-4" />
             {downloading === "csv" ? "Exporting..." : "Download CSV"}
@@ -269,13 +319,21 @@ export default function AnalyticsPage() {
             type="button"
             onClick={() => void downloadExport("pdf")}
             disabled={Boolean(downloading) || !summary}
-            className="inline-flex items-center gap-2 rounded-md border border-slate-900 bg-white px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-slate-50 disabled:opacity-50"
+            className="nx-workspace-button min-h-10 rounded-xl px-3"
           >
             <FileText className="h-4 w-4" />
             {downloading === "pdf" ? "Exporting..." : "Download PDF"}
           </button>
         </div>
       </header>
+
+      {(user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") && <ReportsTabs showAnalytics={products?.analytics !== false} />}
+
+      {user.role !== "SUPER_ADMIN" && (
+        <Suspense fallback={<p role="status" className="p-4 text-sm">Loading WhatsApp activity…</p>}>
+          <WhatsAppActivity tenantId={user.tenantId} canSelectNumber={user.role === "BUSINESS_ADMIN"} />
+        </Suspense>
+      )}
 
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -294,17 +352,21 @@ export default function AnalyticsPage() {
           title="Campaigns"
           icon={<BarChart3 className="h-4 w-4" />}
           rows={summary?.campaignsByStatus}
+          tones={campaignTones}
         />
         {summary?.scope === "tenant" ? (
           <StatusPanel
             title="Leads"
             icon={<TrendingUp className="h-4 w-4" />}
             rows={summary.leadsByStatus}
+            tones={leadTones}
           />
         ) : (
           <StatusPanel
             title="Platform Totals"
             icon={<TrendingUp className="h-4 w-4" />}
+            tones={platformTones}
+            showShare={false}
             rows={{
               tenants: summary?.totals.tenants ?? 0,
               contacts: summary?.totals.contacts ?? 0,
@@ -314,6 +376,17 @@ export default function AnalyticsPage() {
           />
         )}
       </section>
+
+      {summary?.scope === "tenant" && (
+        <section className="mt-6">
+          <StatusPanel
+            title="Conversation channels"
+            icon={<Send className="h-4 w-4" />}
+            rows={summary.conversationsByChannel}
+            tones={channelTones}
+          />
+        </section>
+      )}
 
       {summary?.sendQuota && (
         <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
@@ -365,38 +438,47 @@ export default function AnalyticsPage() {
         </section>
       )}
 
-      <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
+      <section aria-labelledby="scheduled-report-title" className="mt-6 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 sm:p-5">
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-start">
           <div className="flex gap-3">
-            <span className="rounded-md bg-indigo-50 p-2 text-indigo-700">
-              <CalendarClock className="h-5 w-5" />
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]">
+              <CalendarClock aria-hidden="true" className="size-5" />
             </span>
             <div>
-              <h2 className="text-sm font-semibold text-slate-950">
+              <h2 id="scheduled-report-title" className="text-sm font-semibold text-[var(--nx-text)]">
                 Scheduled report delivery
               </h2>
               <p className="mt-1 text-xs text-slate-500">
-                Email this analytics report automatically to the right operator.
+                Email this report automatically on a schedule.
               </p>
             </div>
           </div>
           <span
             className={`inline-flex w-fit rounded-full px-2.5 py-1 text-xs font-semibold ${
               schedule?.enabled
-                ? "bg-emerald-50 text-emerald-700"
-                : "bg-slate-100 text-slate-600"
+                ? "bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"
+                : "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]"
             }`}
           >
-            {schedule?.enabled ? "Enabled" : "Disabled"}
+            {scheduleState}
           </span>
         </div>
 
-        <div className="mt-5 grid gap-4 lg:grid-cols-[1.5fr_0.8fr_0.8fr_auto]">
-          <label className="block">
+        {scheduleLoadError && (
+          <div className="mt-4 flex items-center gap-3 text-sm text-red-700" role="alert">
+            <span>{scheduleLoadError}</span>
+            <button type="button" onClick={() => void loadSchedule()} className="nx-workspace-button min-h-10 rounded-xl px-3">Retry loading</button>
+          </div>
+        )}
+        <fieldset disabled={!canEditSchedule || !scheduleLoaded} className="mt-5 grid min-w-0 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_auto]">
+          <label className="grid min-w-0 gap-1">
             <span className="text-xs font-medium text-slate-600">Recipient email</span>
-            <div className="mt-1 flex items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2">
-              <Mail className="h-4 w-4 text-slate-400" />
+            <div className="flex h-10 min-w-0 items-center gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 text-[var(--nx-text)] focus-within:border-[var(--ag-green-strong)] focus-within:ring-2 focus-within:ring-[var(--nx-control-selected)]">
+              <Mail aria-hidden="true" className="size-4 shrink-0 text-[var(--nx-muted)]" />
               <input
+                type="email"
+                autoComplete="email"
+                disabled={Boolean(scheduleBusy)}
                 value={scheduleForm.recipientEmail}
                 onChange={(event) =>
                   setScheduleForm((current) => ({
@@ -405,22 +487,23 @@ export default function AnalyticsPage() {
                   }))
                 }
                 placeholder="owner@example.com"
-                className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+                className="min-w-0 flex-1 bg-transparent text-sm focus-visible:[outline:none]"
               />
             </div>
           </label>
 
-          <label className="block">
+          <label className="grid min-w-0 gap-1">
             <span className="text-xs font-medium text-slate-600">Frequency</span>
             <select
               value={scheduleForm.frequency}
+              disabled={Boolean(scheduleBusy)}
               onChange={(event) =>
                 setScheduleForm((current) => ({
                   ...current,
                   frequency: event.target.value as ReportScheduleForm["frequency"],
                 }))
               }
-              className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-400"
+              className="nx-workspace-select nx-workspace-field min-h-10 w-full text-sm"
             >
               <option value="DAILY">Daily</option>
               <option value="WEEKLY">Weekly</option>
@@ -428,26 +511,28 @@ export default function AnalyticsPage() {
             </select>
           </label>
 
-          <label className="block">
+          <label className="grid min-w-0 gap-1">
             <span className="text-xs font-medium text-slate-600">Format</span>
             <select
               value={scheduleForm.format}
+              disabled={Boolean(scheduleBusy)}
               onChange={(event) =>
                 setScheduleForm((current) => ({
                   ...current,
                   format: event.target.value as ReportScheduleForm["format"],
                 }))
               }
-              className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-400"
+              className="nx-workspace-select nx-workspace-field min-h-10 w-full text-sm"
             >
               <option value="PDF">PDF</option>
               <option value="CSV">CSV</option>
             </select>
           </label>
 
-          <label className="flex items-end gap-2 pb-2 text-sm text-slate-700">
+          <label className="flex min-h-10 items-center gap-2 text-sm text-[var(--nx-text)]">
             <input
               type="checkbox"
+              disabled={Boolean(scheduleBusy)}
               checked={scheduleForm.enabled}
               onChange={(event) =>
                 setScheduleForm((current) => ({
@@ -455,29 +540,24 @@ export default function AnalyticsPage() {
                   enabled: event.target.checked,
                 }))
               }
-              className="h-4 w-4 rounded border-slate-300 text-emerald-600"
+              className="size-5 shrink-0 accent-[#0b8560]"
             />
             Auto-send
           </label>
-        </div>
+        </fieldset>
 
-        <div className="mt-4 flex flex-col justify-between gap-3 border-t border-slate-100 pt-4 md:flex-row md:items-center">
-          <div className="grid gap-1 text-xs text-slate-500 md:grid-cols-3 md:gap-6">
-            <span>Next run: {formatDateTime(schedule?.nextRunAt)}</span>
-            <span>Last sent: {formatDateTime(schedule?.lastSentAt)}</span>
-            <span>
-              Status:{" "}
-              <strong className="font-semibold text-slate-700">
-                {schedule?.lastStatus ?? "NEVER_RUN"}
-              </strong>
-            </span>
+        <div className="mt-4 flex flex-col justify-between gap-3 border-t border-[var(--nx-border)] pt-4 xl:flex-row xl:items-center">
+          <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-[var(--nx-muted)]">
+            <span>Next run <strong className="font-medium text-[var(--nx-text)]">{schedule?.enabled ? formatDateTime(schedule.nextRunAt) : "—"}</strong></span>
+            <span>Last sent <strong className="font-medium text-[var(--nx-text)]">{formatDateTime(schedule?.lastSentAt)}</strong></span>
+            {deliveryStatus && <span>Last delivery <strong className={`font-semibold ${deliveryStatus.color}`}>{deliveryStatus.label}</strong></span>}
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => void saveSchedule()}
-              disabled={Boolean(scheduleBusy)}
-              className="inline-flex items-center gap-2 rounded-md bg-slate-950 px-3 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              disabled={!canEditSchedule || !scheduleLoaded || Boolean(scheduleBusy)}
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-3"
             >
               <Save className="h-4 w-4" />
               {scheduleBusy === "save" ? "Saving..." : "Save schedule"}
@@ -485,8 +565,8 @@ export default function AnalyticsPage() {
             <button
               type="button"
               onClick={() => void runScheduleNow()}
-              disabled={Boolean(scheduleBusy) || !schedule}
-              className="inline-flex items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              disabled={!canEditSchedule || !scheduleLoaded || Boolean(scheduleBusy) || !schedule}
+              className="nx-workspace-button min-h-10 rounded-xl px-3"
             >
               <PlayCircle className="h-4 w-4" />
               {scheduleBusy === "run" ? "Sending..." : "Send now"}
@@ -494,9 +574,13 @@ export default function AnalyticsPage() {
           </div>
         </div>
 
-        {schedule?.lastError && (
+        {scheduleError && (
+          <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{scheduleError}</p>
+        )}
+        {scheduleSaved && <p role="status" className="mt-3 text-sm font-medium text-[var(--ag-green-strong)]">Schedule saved.</p>}
+        {schedule?.lastStatus === "FAILED" && schedule.lastError && schedule.lastError !== scheduleError && (
           <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-            Last error: {schedule.lastError}
+            {schedule.lastError}
           </div>
         )}
       </section>
@@ -536,42 +620,47 @@ function StatusPanel({
   title,
   rows,
   icon,
+  tones,
+  showShare = true,
 }: {
   title: string;
   rows?: Record<string, number>;
   icon: ReactNode;
+  tones: Readonly<Record<string, DistributionTone>>;
+  showShare?: boolean;
 }) {
   const entries = Object.entries(rows ?? {}).filter(([, value]) => value > 0);
-  const total = entries.reduce((sum, [, value]) => sum + value, 0);
+  const scale = showShare
+    ? entries.reduce((sum, [, value]) => sum + value, 0)
+    : Math.max(0, ...entries.map(([, value]) => value));
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-5">
-      <div className="flex items-center gap-2 text-sm font-semibold text-slate-950">
-        <span className="text-emerald-700">{icon}</span>
+    <section aria-label={title} className={`nx-surface min-w-0 p-4 sm:p-5 ${distribution.panel}`}>
+      <h2 className="flex items-center gap-2.5 text-sm font-semibold text-[var(--nx-text)]">
+        <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]">{icon}</span>
         {title}
-      </div>
-      <div className="mt-4 space-y-3">
-        {entries.map(([key, value]) => {
-          const width = total ? Math.max(6, Math.round((value / total) * 100)) : 0;
-          return (
-            <div key={key}>
-              <div className="mb-1 flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-700">{titleize(key)}</span>
-                <span className="text-slate-500">{compact(value)}</span>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-                <div className="h-full rounded-full bg-slate-900" style={{ width: `${width}%` }} />
-              </div>
-            </div>
-          );
-        })}
-        {entries.length === 0 && (
-          <div className="rounded-md border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
-            No data yet.
-          </div>
-        )}
-      </div>
-    </div>
+      </h2>
+      {entries.length ? (
+        <ul className="mt-4 space-y-4">
+          {entries.map(([key, value]) => {
+            const share = value / scale;
+            const label = key === "WHATSAPP" ? "WhatsApp" : key === "WEBCHAT" ? "Web chat" : titleize(key);
+            return (
+              <li key={key}>
+                <div className="mb-1.5 flex items-baseline gap-2.5 text-xs">
+                  <span className="min-w-0 flex-1 break-words font-medium text-[var(--nx-text)]">{label}</span>
+                  <span className="font-semibold tabular-nums text-[var(--nx-text)]">{distributionCount.format(value)}</span>
+                  {showShare && <span className="min-w-[3.25rem] text-right tabular-nums text-[var(--nx-muted)]">{share < 0.001 ? "<0.1%" : distributionShare.format(share)}</span>}
+                </div>
+                <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-[var(--nx-border)]">
+                  <div className={`h-full min-w-px rounded-full ${distribution[tones[key] ?? "neutral"]}`} style={{ width: `${share * 100}%` }} />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : <p className="mt-4 rounded-xl border border-dashed border-[var(--nx-border)] px-4 py-7 text-center text-sm text-[var(--nx-muted)]">No data yet.</p>}
+    </section>
   );
 }
 

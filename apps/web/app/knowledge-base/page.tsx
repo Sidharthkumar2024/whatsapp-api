@@ -1,7 +1,9 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
+import { AiDeleteButton } from "../../src/components/AiDeleteButton";
+import { AiKnowledgeNav } from "../../src/components/AiKnowledgeNav";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 
@@ -25,6 +27,7 @@ interface KnowledgeEntry {
   tags: string[];
   source: string | null;
   sourceUrl: string | null;
+  resyncInterval?: string | null;
   status: Status;
   publishedAt: string | null;
   archivedAt: string | null;
@@ -41,21 +44,6 @@ interface EntryListResponse {
   pagination: { page: number; limit: number; total: number };
 }
 
-interface RetrievalResult {
-  query: string;
-  embeddingModel: string;
-  results: Array<{
-    id: string;
-    title: string;
-    summary: string | null;
-    category: Category;
-    tags: string[];
-    score: number;
-    scoreSource: string;
-    snippet: string;
-  }>;
-}
-
 const CATEGORIES: Array<{ value: Category; label: string }> = [
   { value: "FAQ", label: "FAQ" },
   { value: "SERVICE", label: "Service" },
@@ -66,7 +54,7 @@ const CATEGORIES: Array<{ value: Category; label: string }> = [
   { value: "OTHER", label: "Other" },
 ];
 
-const STATUS_FILTERS = ["ALL", "DRAFT", "PUBLISHED", "ARCHIVED"] as const;
+const STATUS_FILTERS = ["ALL", "PUBLISHED", "ARCHIVED"] as const;
 
 function emptyDraft() {
   return {
@@ -77,15 +65,26 @@ function emptyDraft() {
     tags: "",
     source: "",
     sourceUrl: "",
-    publish: false,
+    resyncInterval: "",
   };
 }
 
 export default function KnowledgeBasePage() {
-  const { user, features, loading, signOut } = useAuth({
+  const { user, access, features, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
+  const [bases, setBases] = useState<Array<{ id: string; name: string; description: string | null; _count?: { entries: number } }>>([]);
+  const [baseId, setBaseId] = useState<string | null>(null);
+  const [baseName, setBaseName] = useState("");
+  const [baseDescription, setBaseDescription] = useState("");
+  const [baseError, setBaseError] = useState<string | null>(null);
+  const [savingBase, setSavingBase] = useState(false);
+  const baseDialog = useRef<HTMLDialogElement>(null);
+  const [sourceType, setSourceType] = useState<"file" | "page" | "website" | "faq" | "text">("file");
+  const sourceDialog = useRef<HTMLDialogElement>(null);
+  const [editingBaseId, setEditingBaseId] = useState<string | null>(null);
+  const currentBase = bases.find(base => base.id === baseId);
   const [entries, setEntries] = useState<KnowledgeEntry[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState(emptyDraft());
@@ -94,8 +93,10 @@ export default function KnowledgeBasePage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [retrieveQuery, setRetrieveQuery] = useState("");
-  const [retrieval, setRetrieval] = useState<RetrievalResult | null>(null);
+  const [webSource, setWebSource] = useState<"page" | "website" | null>(null);
+  const [webUrl, setWebUrl] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [fileName, setFileName] = useState("");
 
   const selected = useMemo(
     () => entries.find((entry) => entry.id === selectedId) ?? null,
@@ -106,12 +107,16 @@ export default function KnowledgeBasePage() {
     try {
       const params = new URLSearchParams();
       params.set("limit", "50");
+      if (baseId) params.set("knowledgeBaseId", baseId);
       if (status !== "ALL") params.set("status", status);
       if (search.trim()) params.set("search", search.trim());
       const data = await api.get<EntryListResponse>(
         `/api/v1/knowledge-base?${params.toString()}`,
       );
       setEntries(data.entries);
+      if (baseId && status === "ALL" && !search.trim()) {
+        setBases(items => items.map(base => base.id === baseId ? { ...base, _count: { entries: data.pagination.total } } : base));
+      }
       if (nextSelectedId && data.entries.some((entry) => entry.id === nextSelectedId)) {
         setSelectedId(nextSelectedId);
       } else {
@@ -124,7 +129,15 @@ export default function KnowledgeBasePage() {
 
   useEffect(() => {
     if (user) void refresh();
-  }, [user, status]);
+  }, [user, status, baseId]);
+
+  useEffect(() => {
+    if (!user) return;
+    const controller = new AbortController();
+    void api.get<typeof bases>("/api/v1/knowledge-base/collections", { signal: controller.signal })
+      .then(setBases).catch(error => { if (!controller.signal.aborted) setErr(error.message); });
+    return () => controller.abort();
+  }, [user]);
 
   useEffect(() => {
     if (!selected) return;
@@ -136,15 +149,96 @@ export default function KnowledgeBasePage() {
       tags: selected.tags.join(", "),
       source: selected.source ?? "",
       sourceUrl: selected.sourceUrl ?? "",
-      publish: selected.status === "PUBLISHED",
+      resyncInterval: selected.resyncInterval ?? "",
     });
   }, [selected]);
 
+  async function createBase(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (savingBase || !baseName.trim()) return;
+    setSavingBase(true);
+    setBaseError(null);
+    try {
+      const values = { name: baseName.trim(), description: baseDescription.trim() || null };
+      const base = editingBaseId
+        ? await api.patch<typeof bases[number]>(`/api/v1/knowledge-base/collections/${editingBaseId}`, values)
+        : await api.post<typeof bases[number]>("/api/v1/knowledge-base/collections", { ...values, description: values.description ?? undefined });
+      setBases(items => [...items.filter(item => item.id !== base.id), base].sort((a, b) => a.name.localeCompare(b.name)));
+      if (!editingBaseId) {
+        setBaseId(base.id);
+        newEntry();
+      }
+      baseDialog.current?.close();
+    } catch (error) {
+      setBaseError(error instanceof ApiClientError ? error.message : "Could not create the knowledge base.");
+    } finally {
+      setSavingBase(false);
+    }
+  }
+
+  function openBaseDialog(base?: typeof bases[number]) {
+    setEditingBaseId(base?.id ?? null);
+    setBaseName(base?.name ?? "");
+    setBaseDescription(base?.description ?? "");
+    setBaseError(null);
+    baseDialog.current?.showModal();
+  }
+
+  async function removeBase(baseId: string) {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.delete(`/api/v1/knowledge-base/collections/${baseId}`);
+      setBases(items => items.filter(item => item.id !== baseId));
+    } catch (error) {
+      setErr(error instanceof ApiClientError ? error.message : "Could not delete the knowledge base.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function newEntry() {
+    setSourceType("file");
     setSelectedId(null);
+    setFileName("");
+    setWebSource(null);
+    setWebUrl("");
     setDraft(emptyDraft());
     setNotice(null);
     setErr(null);
+  }
+
+  async function resyncSource(entry: KnowledgeEntry) {
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      await api.post(`/api/v1/knowledge-base/${entry.id}/resync`);
+      await refresh(entry.id);
+      setNotice("Source re-synced.");
+    } catch (error) {
+      setErr(error instanceof ApiClientError ? error.message : "Could not re-sync source.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function importWebSource() {
+    if (!webSource || !webUrl.trim() || importing) return;
+    const url = webUrl.trim();
+    setImporting(true);
+    setErr(null);
+    try {
+      const result = await api.post<{ content: string; pages: string[] }>("/api/v1/knowledge-base/preview-web-source", { url, type: webSource });
+      setDraft(current => ({ ...current, title: current.title || new URL(url).hostname, content: result.content, source: webSource, sourceUrl: url }));
+      setFileName("");
+      setWebSource(null);
+      setNotice(`Loaded ${result.pages.length} page(s). Review the text before saving.`);
+    } catch (error) {
+      setErr(error instanceof ApiClientError ? error.message : "Could not import this source.");
+    } finally {
+      setImporting(false);
+    }
   }
 
   function payloadFromDraft(includePublish: boolean) {
@@ -159,7 +253,8 @@ export default function KnowledgeBasePage() {
         .filter(Boolean),
       source: draft.source || undefined,
       sourceUrl: draft.sourceUrl || undefined,
-      ...(includePublish ? { publish: draft.publish } : {}),
+      resyncInterval: draft.resyncInterval || null,
+      ...(includePublish ? { publish: true, knowledgeBaseId: baseId ?? undefined } : {}),
     };
   }
 
@@ -181,9 +276,10 @@ export default function KnowledgeBasePage() {
           "/api/v1/knowledge-base",
           payloadFromDraft(true),
         );
-        setNotice(created.status === "PUBLISHED" ? "Entry created and published." : "Draft created.");
+        setNotice("Source added.");
         await refresh(created.id);
       }
+      sourceDialog.current?.close();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Save failed.");
     } finally {
@@ -210,75 +306,15 @@ export default function KnowledgeBasePage() {
     }
   }
 
-  async function embedSelected() {
-    if (!selected) return;
-    setBusy(true);
-    setErr(null);
-    setNotice(null);
-    try {
-      const result = await api.post<{
-        embedded: boolean;
-        embeddingModel: string | null;
-        embeddingVectorLength: number;
-      }>(`/api/v1/knowledge-base/${selected.id}/embed`, {});
-      setNotice(
-        `Embedded with ${result.embeddingModel ?? "local model"} (${result.embeddingVectorLength} dimensions).`,
-      );
-      await refresh(selected.id);
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Embedding failed.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function embedStale() {
-    setBusy(true);
-    setErr(null);
-    setNotice(null);
-    try {
-      const result = await api.post<{
-        checked: number;
-        embedded: number;
-        failed: number;
-      }>("/api/v1/knowledge-base/embed-stale", { limit: 25 });
-      setNotice(
-        `Checked ${result.checked} entries. Embedded ${result.embedded}; failed ${result.failed}.`,
-      );
-      await refresh(selectedId);
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Embedding batch failed.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function runRetrieval(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setBusy(true);
-    setErr(null);
-    try {
-      const result = await api.post<RetrievalResult>("/api/v1/knowledge-base/retrieve", {
-        query: retrieveQuery,
-        limit: 5,
-      });
-      setRetrieval(result);
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Retrieval test failed.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function removeSelected() {
     if (!selected) return;
-    if (!window.confirm("Delete this knowledge entry permanently?")) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
     try {
       await api.delete(`/api/v1/knowledge-base/${selected.id}`);
       setNotice("Entry deleted.");
+      sourceDialog.current?.close();
       setSelectedId(null);
       await refresh(null);
     } catch (e) {
@@ -289,34 +325,74 @@ export default function KnowledgeBasePage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading...</div>;
   }
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
+      <AiKnowledgeNav current="/knowledge-base" role={user.role} permissions={access?.permissions} knowledge={features?.knowledgeBase} agents={features?.aiAgents} />
       <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">AI Knowledge Base</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Publish tenant-approved facts that AI replies can safely use.
+          <h1 className="text-2xl font-semibold tracking-tight">AI &amp; Knowledge</h1>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">
+            Organize the sources AI can use to answer customers.
           </p>
         </div>
-        <div className="flex gap-2">
-          <button
-            onClick={embedStale}
-            disabled={busy}
-            className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-60"
-          >
-            Embed stale
-          </button>
-          <button
-            onClick={newEntry}
-            className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
-          >
-            New entry
-          </button>
-        </div>
+        {!currentBase && <button type="button" className="nx-workspace-button nx-workspace-button-primary min-h-11 rounded-xl" onClick={() => openBaseDialog()}>+ Knowledge base</button>}
       </header>
+
+      {currentBase && (
+        <section aria-label="Knowledge base details" className="mb-5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5">
+          <button type="button" className="nx-workspace-button mb-3" onClick={() => {
+            setBaseId(null); newEntry();
+          }}>← Knowledge bases</button>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-semibold">{currentBase.name}</h2>
+              {currentBase.description && <p className="mt-1 text-sm text-[var(--nx-muted)]">{currentBase.description}</p>}
+              <p className="mt-1 text-sm text-[var(--nx-muted)]">{currentBase._count?.entries ?? 0} sources</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => { newEntry(); sourceDialog.current?.showModal(); }} disabled={importing}
+                className="nx-workspace-button nx-workspace-button-primary min-h-11">+ Add source</button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {!currentBase && (
+        <section aria-label="Knowledge bases" className="mb-5">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {bases.map(base => (
+              <article key={base.id} className="grid min-h-28 gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+                <button type="button" className="grid gap-1 rounded-lg text-left hover:bg-[var(--nx-surface-raised)]"
+                  onClick={() => { setBaseId(base.id); newEntry(); }}>
+                  <span className="font-semibold">{base.name}</span>
+                  {base.description && <span className="text-sm text-[var(--nx-muted)]">{base.description}</span>}
+                  <span className="text-xs text-[var(--nx-muted)]">{base._count?.entries ?? 0} sources</span>
+                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="nx-workspace-button" onClick={() => openBaseDialog(base)}>Edit</button>
+                  <AiDeleteButton name={base.name} disabled={busy} onDelete={() => removeBase(base.id)} />
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+      <dialog ref={baseDialog} aria-labelledby="new-knowledge-title" onCancel={event => { if (savingBase) event.preventDefault(); }}
+        className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] backdrop:bg-slate-950/55">
+        <form onSubmit={createBase} className="space-y-4">
+          <h2 id="new-knowledge-title" className="text-lg font-semibold">{editingBaseId ? "Edit knowledge base" : "New knowledge base"}</h2>
+          <label className="block text-sm">Name<input autoFocus required maxLength={100} value={baseName} onChange={event => setBaseName(event.target.value)} className="nx-workspace-field mt-1 w-full" /></label>
+          <label className="block text-sm">Description<textarea maxLength={500} value={baseDescription} onChange={event => setBaseDescription(event.target.value)} className="nx-workspace-field mt-1 w-full" /></label>
+          {baseError && <p role="alert" className="nx-action-danger text-sm">{baseError}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" disabled={savingBase} className="nx-workspace-button" onClick={() => baseDialog.current?.close()}>Cancel</button>
+            <button type="submit" disabled={savingBase || !baseName.trim()} className="nx-workspace-button nx-workspace-button-primary">{savingBase ? "Saving…" : "Save"}</button>
+          </div>
+        </form>
+      </dialog>
 
       {(err || notice) && (
         <div
@@ -330,16 +406,16 @@ export default function KnowledgeBasePage() {
         </div>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-[360px_minmax(0,1fr)]">
+      {currentBase && <div className="grid gap-5 ">
         <aside className="space-y-3">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void refresh();
             }}
-            className="rounded-lg border border-slate-200 bg-white p-3"
+            className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3"
           >
-            <label className="block text-xs font-medium uppercase tracking-wide text-slate-500">
+            <label className="block text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">
               Search
             </label>
             <div className="mt-2 flex gap-2">
@@ -347,9 +423,9 @@ export default function KnowledgeBasePage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="hours, pricing, refund..."
-                className="min-w-0 flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="nx-workspace-field min-w-0 flex-1 rounded-lg"
               />
-              <button className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50">
+              <button className="nx-workspace-button rounded-lg">
                 Go
               </button>
             </div>
@@ -359,10 +435,11 @@ export default function KnowledgeBasePage() {
                   key={item}
                   type="button"
                   onClick={() => setStatus(item)}
-                  className={`rounded-full px-3 py-1 text-xs font-medium ${
+                  aria-pressed={status === item}
+                  className={`nx-workspace-button min-h-9 ${
                     status === item
-                      ? "bg-slate-900 text-white"
-                      : "border border-slate-300 text-slate-600 hover:bg-slate-50"
+                      ? "nx-workspace-button-primary"
+                      : ""
                   }`}
                 >
                   {item === "ALL" ? "All" : item.toLowerCase()}
@@ -375,20 +452,21 @@ export default function KnowledgeBasePage() {
             {entries.map((entry) => (
               <button
                 key={entry.id}
-                onClick={() => setSelectedId(entry.id)}
+                disabled={importing}
+                onClick={() => { setSelectedId(entry.id); setErr(null); sourceDialog.current?.showModal(); }}
                 className={`w-full rounded-lg border p-4 text-left text-sm ${
                   selectedId === entry.id
-                    ? "border-slate-900 bg-white shadow-sm"
-                    : "border-slate-200 bg-white hover:border-slate-300"
+                    ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)] shadow-sm"
+                    : "border-[var(--nx-border)] bg-[var(--nx-surface)] hover:border-[var(--nx-border-strong)]"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="truncate font-medium text-slate-900">
+                    <div className="truncate font-medium text-[var(--nx-text)]">
                       {entry.title}
                     </div>
-                    <div className="mt-1 text-xs text-slate-500">
-                      {entry.category.toLowerCase()} / {entry.status.toLowerCase()}
+                    <div className="mt-1 text-xs text-[var(--nx-muted)]">
+                      {entry.source || entry.category.toLowerCase()}
                     </div>
                   </div>
                   {entry.needsEmbedding && entry.status === "PUBLISHED" && (
@@ -397,7 +475,7 @@ export default function KnowledgeBasePage() {
                     </span>
                   )}
                 </div>
-                <p className="mt-2 line-clamp-2 text-xs text-slate-500">
+                <p className="mt-2 line-clamp-2 text-xs text-[var(--nx-muted)]">
                   {entry.summary || entry.content}
                 </p>
                 {entry.tags.length > 0 && (
@@ -405,7 +483,7 @@ export default function KnowledgeBasePage() {
                     {entry.tags.slice(0, 4).map((tag) => (
                       <span
                         key={tag}
-                        className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600"
+                        className="rounded-full bg-[var(--nx-surface-raised)] px-2 py-0.5 text-[10px] text-[var(--nx-muted)]"
                       >
                         {tag}
                       </span>
@@ -415,7 +493,7 @@ export default function KnowledgeBasePage() {
               </button>
             ))}
             {entries.length === 0 && (
-              <div className="rounded-lg border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-500">
+              <div className="rounded-lg border border-dashed border-[var(--nx-border-strong)] bg-[var(--nx-surface)] p-5 text-sm text-[var(--nx-muted)]">
                 No knowledge entries yet.
               </div>
             )}
@@ -423,20 +501,26 @@ export default function KnowledgeBasePage() {
         </aside>
 
         <section className="space-y-5">
+          <dialog ref={sourceDialog} aria-labelledby="knowledge-source-title"
+            onCancel={event => { if (busy || importing) event.preventDefault(); }}
+            className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] backdrop:bg-slate-950/55">
           <form
+            id="knowledge-source-editor"
+            tabIndex={-1}
             onSubmit={save}
-            className="grid gap-4 rounded-lg border border-slate-200 bg-white p-5 md:grid-cols-2"
+            className="grid scroll-mt-24 gap-4 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 md:grid-cols-2"
           >
             <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-lg font-semibold">
-                  {selected ? "Edit knowledge entry" : "Create knowledge entry"}
+                <h2 id="knowledge-source-title" className="text-lg font-semibold">
+                  {selected ? "Edit source" : `Add to “${currentBase.name}”`}
                 </h2>
                 {selected && (
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className="mt-1 text-xs text-[var(--nx-muted)]">
                     Updated {new Date(selected.updatedAt).toLocaleString()}
                   </p>
                 )}
+                {!selected && <p className="mt-1 text-sm text-[var(--nx-muted)]">Sources are used to answer questions from this knowledge base.</p>}
               </div>
               {selected && (
                 <div className="flex flex-wrap gap-2">
@@ -455,7 +539,7 @@ export default function KnowledgeBasePage() {
                       type="button"
                       onClick={() => void lifecycle("archive")}
                       disabled={busy}
-                      className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-60"
+                      className="nx-workspace-button rounded-xl"
                     >
                       Archive
                     </button>
@@ -465,49 +549,101 @@ export default function KnowledgeBasePage() {
                       type="button"
                       onClick={() => void lifecycle("restore")}
                       disabled={busy}
-                      className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-60"
+                      className="nx-workspace-button rounded-xl"
                     >
                       Restore draft
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={embedSelected}
-                    disabled={busy || selected.status !== "PUBLISHED"}
-                    className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-60"
-                  >
-                    Embed
-                  </button>
-                  <button
-                    type="button"
-                    onClick={removeSelected}
-                    disabled={busy}
-                    className="rounded-md border border-red-200 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
-                  >
-                    Delete
-                  </button>
+                  {selected.sourceUrl?.startsWith("https://") && (selected.source === "page" || selected.source === "website") && (
+                    <button type="button" disabled={busy} className="nx-workspace-button" onClick={() => void resyncSource(selected)}>Re-sync now</button>
+                  )}
+                  <AiDeleteButton name={selected.title} disabled={busy} onDelete={removeSelected} />
                 </div>
               )}
             </div>
 
-            <label className="md:col-span-2 block text-sm font-medium text-slate-700">
-              Title
+            {!selected && <div className="md:col-span-2 flex flex-wrap items-center gap-2 border-b border-[var(--nx-border)] pb-3">
+              <div role="group" aria-label="Source type" className="flex w-full flex-wrap gap-1 rounded-xl bg-[var(--nx-surface-raised)] p-1">
+                {(["file", "page", "website", "faq", "text"] as const).map(type => (
+                  <button key={type} type="button" disabled={busy || importing} aria-pressed={sourceType === type}
+                    className={`nx-workspace-button min-h-10 capitalize ${sourceType === type ? "nx-workspace-button-primary" : ""}`}
+                    onClick={() => {
+                      setSourceType(type);
+                      setWebSource(type === "page" || type === "website" ? type : null);
+                      setWebUrl("");
+                      setFileName("");
+                      setErr(null);
+                      setNotice(null);
+                      setDraft({ ...emptyDraft(), source: type, ...(type === "faq" ? { category: "FAQ" as const } : {}) });
+                    }}>{type === "faq" ? "FAQ" : type[0].toUpperCase() + type.slice(1)}</button>
+                ))}
+              </div>
+              {sourceType === "file" && <label className="nx-workspace-button cursor-pointer focus-within:outline focus-within:outline-2">
+                Choose file
+                <input type="file" accept=".pdf,.docx,.txt,.md,.csv,.xlsx" disabled={importing} className="sr-only" onChange={async event => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (!file) return;
+                  const extension = file.name.split(".").pop()?.toLowerCase();
+                  if (!extension || !["pdf", "docx", "txt", "md", "csv", "xlsx"].includes(extension) || file.size > 20 * 1024 * 1024) {
+                    setErr("Choose a PDF, DOCX, TXT, Markdown, CSV or XLSX file up to 20 MB.");
+                    return;
+                  }
+                  setImporting(true);
+                  try {
+                    const { content } = await api.post<{ content: string }>(`/api/v1/knowledge-base/preview-file?extension=${extension}`, undefined, {
+                      body: file, headers: { "Content-Type": "application/octet-stream" },
+                    });
+                    setErr(null);
+                    setFileName(file.name);
+                    setDraft(current => ({ ...current, source: "file", content, title: current.title || file.name.slice(0, 200) }));
+                  } catch (error) {
+                    setErr(error instanceof ApiClientError ? error.message : "Unable to read the file.");
+                  } finally {
+                    setImporting(false);
+                  }
+                }} />
+              </label>}
+              {sourceType === "file" && <p className="w-full text-sm text-[var(--nx-muted)]">PDF, DOCX, TXT, Markdown, CSV or XLSX · up to 20 MB</p>}
+              {webSource && <div className="flex w-full flex-wrap items-end gap-2">
+                <label className="min-w-0 flex-1 text-sm">{sourceType === "page" ? "Page URL" : "Website URL"}
+                  <input type="url" value={webUrl} disabled={importing} onChange={event => setWebUrl(event.target.value)}
+                    className="nx-workspace-field mt-1 w-full rounded-lg" />
+                </label>
+                <button type="button" disabled={importing || !webUrl.trim()} onClick={() => void importWebSource()}
+                  className="nx-workspace-button nx-workspace-button-primary">{importing ? "Reading…" : "Import text"}</button>
+              </div>}
+              {fileName && <span className="break-all text-xs text-[var(--nx-muted)]">{fileName}</span>}
+            </div>}
+            {(sourceType === "page" || sourceType === "website" || (selected && (draft.source === "page" || draft.source === "website"))) && (
+              <label className="block text-sm font-medium md:col-span-2">Re-sync automatically
+                <select className="nx-workspace-field nx-workspace-select mt-1 w-full" value={draft.resyncInterval}
+                  onChange={event => setDraft(current => ({ ...current, resyncInterval: event.target.value }))}>
+                  <option value="">Never (re-sync by hand)</option>
+                  <option value="daily">Every day</option>
+                  <option value="weekly">Every week</option>
+                  <option value="monthly">Every 30 days</option>
+                </select>
+              </label>
+            )}
+            {(selected || sourceType === "faq" || sourceType === "text") && <label className="md:col-span-2 block text-sm font-medium text-[var(--nx-text)]">
+              {!selected && sourceType === "faq" ? "Question" : "Title"}
               <input
                 required
                 value={draft.title}
                 onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))}
-                className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="nx-workspace-field mt-1 block w-full rounded-lg"
               />
-            </label>
+            </label>}
 
-            <label className="block text-sm font-medium text-slate-700">
+            {selected && <label className="block text-sm font-medium text-[var(--nx-text)]">
               Category
               <select
                 value={draft.category}
                 onChange={(e) =>
                   setDraft((d) => ({ ...d, category: e.target.value as Category }))
                 }
-                className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="nx-workspace-field mt-1 block w-full rounded-lg"
               >
                 {CATEGORIES.map((category) => (
                   <option key={category.value} value={category.value}>
@@ -515,32 +651,32 @@ export default function KnowledgeBasePage() {
                   </option>
                 ))}
               </select>
-            </label>
+            </label>}
 
-            <label className="block text-sm font-medium text-slate-700">
+            {selected && <label className="block text-sm font-medium text-[var(--nx-text)]">
               Tags
               <input
                 value={draft.tags}
                 onChange={(e) => setDraft((d) => ({ ...d, tags: e.target.value }))}
                 placeholder="pricing, salon, vip"
-                className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="nx-workspace-field mt-1 block w-full rounded-lg"
               />
-            </label>
+            </label>}
 
-            <label className="md:col-span-2 block text-sm font-medium text-slate-700">
-              Summary
+            {(selected || sourceType === "faq" || sourceType === "text") && <label className="md:col-span-2 block text-sm font-medium text-[var(--nx-text)]">
+              {selected ? "Summary" : "Short description (optional)"}
               <textarea
                 rows={2}
                 value={draft.summary}
                 onChange={(e) =>
                   setDraft((d) => ({ ...d, summary: e.target.value }))
                 }
-                className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="nx-workspace-field mt-1 block w-full rounded-lg"
               />
-            </label>
+            </label>}
 
-            <label className="md:col-span-2 block text-sm font-medium text-slate-700">
-              Full answer / policy
+            {(selected || sourceType === "faq" || sourceType === "text") && <label className="md:col-span-2 block text-sm font-medium text-[var(--nx-text)]">
+              {!selected && sourceType === "faq" ? "Answer" : "Content"}
               <textarea
                 required
                 rows={8}
@@ -548,21 +684,21 @@ export default function KnowledgeBasePage() {
                 onChange={(e) =>
                   setDraft((d) => ({ ...d, content: e.target.value }))
                 }
-                className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="nx-workspace-field mt-1 block w-full rounded-lg"
               />
-            </label>
+            </label>}
 
-            <label className="block text-sm font-medium text-slate-700">
+            {selected && <label className="block text-sm font-medium text-[var(--nx-text)]">
               Source
               <input
                 value={draft.source}
                 onChange={(e) => setDraft((d) => ({ ...d, source: e.target.value }))}
                 placeholder="manager, website, menu"
-                className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="nx-workspace-field mt-1 block w-full rounded-lg"
               />
-            </label>
+            </label>}
 
-            <label className="block text-sm font-medium text-slate-700">
+            {selected && <label className="block text-sm font-medium text-[var(--nx-text)]">
               Source URL
               <input
                 value={draft.sourceUrl}
@@ -570,95 +706,26 @@ export default function KnowledgeBasePage() {
                   setDraft((d) => ({ ...d, sourceUrl: e.target.value }))
                 }
                 placeholder="https://..."
-                className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="nx-workspace-field mt-1 block w-full rounded-lg"
               />
-            </label>
+            </label>}
 
-            {!selected && (
-              <label className="md:col-span-2 flex items-center gap-2 text-sm text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={draft.publish}
-                  onChange={(e) =>
-                    setDraft((d) => ({ ...d, publish: e.target.checked }))
-                  }
-                  className="h-4 w-4 rounded border-slate-300"
-                />
-                Publish immediately
-              </label>
-            )}
-
-            <div className="md:col-span-2 flex items-center justify-between gap-3 border-t border-slate-200 pt-4">
-              <div className="text-xs text-slate-500">
-                {selected?.lastEmbeddedAt
-                  ? `Embedded ${new Date(selected.lastEmbeddedAt).toLocaleString()} with ${selected.embeddingModel ?? "local model"}`
-                  : selected?.status === "PUBLISHED"
-                    ? "Published entries can be embedded for retrieval."
-                    : "Drafts are not retrieved by AI."}
-                {selected?.embeddingError && (
-                  <span className="block text-red-600">{selected.embeddingError}</span>
-                )}
-              </div>
+            <div className="md:col-span-2 flex flex-wrap items-center justify-end gap-3 border-t border-[var(--nx-border)] pt-4">
               <button
                 type="submit"
-                disabled={busy}
+                disabled={busy || importing || !draft.title.trim() || !draft.content.trim()}
                 className="rounded-md bg-emerald-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
               >
-                {busy ? "Saving..." : selected ? "Save changes" : "Create entry"}
+                {busy ? "Saving..." : selected ? "Save changes" : "Add"}
               </button>
+              <button type="button" className="nx-workspace-button" disabled={busy || importing} onClick={() => sourceDialog.current?.close()}>Cancel</button>
             </div>
+            {(err || notice) && <p role={err ? "alert" : "status"} className="text-sm md:col-span-2">{err ?? notice}</p>}
           </form>
+          </dialog>
 
-          <form
-            onSubmit={runRetrieval}
-            className="rounded-lg border border-slate-200 bg-white p-5"
-          >
-            <div className="flex flex-wrap items-end gap-3">
-              <label className="min-w-[260px] flex-1 text-sm font-medium text-slate-700">
-                Test AI retrieval
-                <input
-                  required
-                  value={retrieveQuery}
-                  onChange={(e) => setRetrieveQuery(e.target.value)}
-                  placeholder="What are your opening hours?"
-                  className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-                />
-              </label>
-              <button
-                type="submit"
-                disabled={busy}
-                className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-60"
-              >
-                Search facts
-              </button>
-            </div>
-
-            {retrieval && (
-              <div className="mt-4 space-y-3">
-                <div className="text-xs text-slate-500">
-                  Model: {retrieval.embeddingModel}. Results: {retrieval.results.length}.
-                </div>
-                {retrieval.results.map((result) => (
-                  <div
-                    key={result.id}
-                    className="rounded-md border border-slate-200 bg-slate-50 p-3 text-sm"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-medium">{result.title}</span>
-                      <span className="text-xs text-slate-500">
-                        {result.scoreSource} score {result.score}
-                      </span>
-                    </div>
-                    <p className="mt-2 text-slate-600">
-                      {result.summary || result.snippet}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </form>
         </section>
-      </div>
+      </div>}
     </DashboardShell>
   );
 }

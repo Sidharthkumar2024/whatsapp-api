@@ -6,8 +6,11 @@ import {
   getAuthContext,
   setAuthContext,
   type CachedAuthContext,
+  type CustomRoleRules,
 } from "../lib/redis";
 import { assertNotDangerousAction } from "../services/impersonation.service";
+import { isPlatformSessionActive } from "../services/platformSession.service";
+import { assertCustomerOriginTenant, getCustomerWebOrigin } from "../lib/customerWebOrigin";
 
 export interface RequestWithAuth extends Request {
   tenantId?: string;
@@ -16,6 +19,11 @@ export interface RequestWithAuth extends Request {
   /** Partner sub-role (T-030b); set on partner-tenant requests. Undefined for
    *  non-partner users. See requirePartnerRole in rbac.ts. */
   partnerRole?: string | null;
+  /** Platform operator sub-role. Null on non-SuperAdmin users; legacy null
+   * SUPER_ADMIN accounts are interpreted as OWNER by the RBAC layer. */
+  platformRole?: string | null;
+  /** Custom role rules (ADR-073); null when the member has none. */
+  customRole?: CustomRoleRules | null;
   /**
    * When the request is being made under an impersonation session,
    * `actorUserId` is the real SUPER_ADMIN behind the keyboard. `userId`
@@ -26,9 +34,10 @@ export interface RequestWithAuth extends Request {
   actorRole?: UserRole;
   /** True when this request is impersonating (i.e. actorUserId is set). */
   impersonating?: boolean;
+  platformSessionId?: string;
 }
 
-function extractToken(req: Request): string | null {
+export function extractToken(req: Request): string | null {
   const header = req.headers.authorization;
   if (!header) return null;
   const [scheme, token] = header.split(" ");
@@ -36,17 +45,19 @@ function extractToken(req: Request): string | null {
   return token;
 }
 
-export const authMiddleware = (
+export const authMiddleware = async (
   req: RequestWithAuth,
   _res: Response,
   next: NextFunction,
-): void => {
+): Promise<void> => {
   const token = extractToken(req);
   if (!token) {
     return next();
   }
   try {
     const payload = authService.verifyAccessToken(token);
+    if (payload.platformSessionId && !await isPlatformSessionActive(payload.platformSessionId, payload.actorUserId ?? payload.userId)) return next();
+    req.platformSessionId = payload.platformSessionId;
     req.userId = payload.userId;
     req.userRole = payload.role;
     if (payload.tenantId) req.tenantId = payload.tenantId;
@@ -70,8 +81,11 @@ async function loadAuthContextFromDb(
       status: true,
       role: true,
       partnerRole: true,
+      platformRole: true,
       tenantId: true,
-      tenant: { select: { status: true } },
+      assignedTeamId: true,
+      tenant: { select: { status: true, parentTenant: { select: { status: true } } } },
+      customRole: { select: { tenantId: true, permissions: true, chatScope: true, maskPhone: true, allowExport: true, numberIds: true, signReplies: true, sessionHours: true } },
     },
   });
   if (!user) return null;
@@ -79,9 +93,43 @@ async function loadAuthContextFromDb(
     userStatus: user.status,
     role: user.role,
     partnerRole: user.partnerRole ?? null,
+    platformRole: user.platformRole ?? null,
     tenantId: user.tenantId ?? null,
     tenantStatus: user.tenant?.status ?? null,
+    parentTenantStatus: user.tenant?.parentTenant?.status ?? null,
+    custom: customRoleRules(user.role, user.tenantId, user.customRole, user.assignedTeamId),
     revokedAt: null,
+  };
+}
+
+/**
+ * Custom role rules for a member (ADR-073). Only TEAM_LEAD and AGENT members
+ * carry one. A role from another tenant should never be linked; if it is,
+ * the member gets no permissions rather than the role's.
+ */
+export function customRoleRules(
+  role: string,
+  tenantId: string | null,
+  customRole: {
+    tenantId: string; permissions: string[]; chatScope: string; maskPhone: boolean; allowExport: boolean;
+    numberIds?: string[]; signReplies?: boolean; sessionHours?: number | null;
+  } | null | undefined,
+  assignedTeamId: string | null = null,
+): CustomRoleRules | null {
+  if (!customRole || (role !== UserRole.TEAM_LEAD && role !== UserRole.AGENT)) return null;
+  if (customRole.tenantId !== tenantId) return { permissions: [], chatScope: "assigned", maskPhone: true, allowExport: false, numberIds: ["-"], signReplies: false, sessionHours: 1 };
+  // Agents only ever see their own chats; "team" can't widen that (ADR-087).
+  const chatScope = role === UserRole.AGENT || customRole.chatScope === "assigned"
+    ? "assigned" : customRole.chatScope === "team" ? "team" : "all";
+  return {
+    permissions: customRole.permissions,
+    chatScope,
+    maskPhone: customRole.maskPhone,
+    allowExport: customRole.allowExport && !customRole.maskPhone,
+    teamId: assignedTeamId,
+    numberIds: customRole.numberIds ?? [],
+    signReplies: customRole.signReplies ?? false,
+    sessionHours: customRole.sessionHours ?? null,
   };
 }
 
@@ -111,6 +159,23 @@ function authContextAllowsRequest(
   return { allowed: true };
 }
 
+export const PARTNER_PAUSED_MESSAGE =
+  "This account is read-only while your provider's account is paused. Nothing has been deleted; contact your provider.";
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * A customer sold by a partner whose own account is suspended keeps read
+ * access, but every change is refused. Sign-in/out stay available, and a Super
+ * Admin working inside the account (impersonation) is not blocked.
+ */
+export function partnerPausedReadOnly(ctx: Pick<CachedAuthContext, "parentTenantStatus">, req: Pick<RequestWithAuth, "method" | "originalUrl" | "actorRole">): boolean {
+  if (!ctx.parentTenantStatus || ctx.parentTenantStatus === "ACTIVE") return false;
+  if (READ_METHODS.has(req.method)) return false;
+  if (req.originalUrl.startsWith("/api/v1/auth/")) return false;
+  if (req.actorRole === "SUPER_ADMIN") return false;
+  return true;
+}
+
 export const requireAuth = async (
   req: RequestWithAuth,
   _res: Response,
@@ -131,6 +196,10 @@ export const requireAuth = async (
   try {
     if (!userId && token) {
       const payload = authService.verifyAccessToken(token);
+      if (payload.platformSessionId && !await isPlatformSessionActive(payload.platformSessionId, payload.actorUserId ?? payload.userId)) {
+        throw new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Browser session has expired.");
+      }
+      req.platformSessionId = payload.platformSessionId;
       req.userId = payload.userId;
       req.userRole = payload.role;
       if (payload.tenantId) req.tenantId = payload.tenantId;
@@ -169,6 +238,10 @@ export const requireAuth = async (
         ),
       );
     }
+    if (partnerPausedReadOnly(ctx, req)) {
+      return next(new ApiError(ErrorCodes.FORBIDDEN, 403, PARTNER_PAUSED_MESSAGE));
+    }
+    await assertCustomerOriginTenant(getCustomerWebOrigin(req), ctx.tenantId);
     // The database-backed context is authoritative for mutable identity
     // fields. This makes a team-member demotion effective on the next request
     // instead of leaving the old JWT role active for up to 15 minutes.
@@ -176,6 +249,8 @@ export const requireAuth = async (
     if (ctx.tenantId) req.tenantId = ctx.tenantId;
     // Expose the partner sub-role for requirePartnerRole guards.
     req.partnerRole = ctx.partnerRole ?? null;
+    req.platformRole = ctx.platformRole ?? null;
+    req.customRole = ctx.custom ?? null;
     next();
   } catch (err) {
     next(err);

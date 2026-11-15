@@ -1,35 +1,53 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   wabaFindUnique: vi.fn(),
   wabaFindFirst: vi.fn(),
+  wabaFindMany: vi.fn(),
   wabaCreate: vi.fn(),
+  wabaUpdate: vi.fn(),
+  wabaDeleteMany: vi.fn(),
+  subscriptionFindFirst: vi.fn(),
+  transaction: vi.fn(),
+  tenantFindFirst: vi.fn(),
   tenantFindUnique: vi.fn(),
+  verifyPhone: vi.fn(),
   encryptToken: vi.fn((s: string) => `enc(${s})`),
   decryptTokenIfNeeded: vi.fn((s: string) => (s?.startsWith("enc(") ? s.slice(4, -1) : s)),
 }));
 
-vi.mock("@nexaflow/db", () => ({
-  prisma: {
+vi.mock("@nexaflow/db", () => {
+  const prisma = {
+    $transaction: mocks.transaction,
     wabaNumber: {
       findUnique: mocks.wabaFindUnique,
       findFirst: mocks.wabaFindFirst,
+      findMany: mocks.wabaFindMany,
       create: mocks.wabaCreate,
+      update: mocks.wabaUpdate,
+      deleteMany: mocks.wabaDeleteMany,
     },
-    tenant: { findUnique: mocks.tenantFindUnique },
-  },
-}));
+    tenant: { findUnique: mocks.tenantFindUnique, findFirst: mocks.tenantFindFirst },
+    subscription: { findFirst: mocks.subscriptionFindFirst },
+  };
+  return { prisma };
+});
 vi.mock("../lib/tokenCrypto", () => ({
   encryptToken: mocks.encryptToken,
   decryptTokenIfNeeded: mocks.decryptTokenIfNeeded,
 }));
+vi.mock("./whatsapp/metaPhoneAccess", () => ({ verifyMetaWhatsAppPhone: mocks.verifyPhone }));
 
 import {
   addNumber,
+  checkNumberHealth,
+  removeNumber,
   resolveSendIdentity,
+  updateNumber,
 } from "./wabaNumber.service";
+import { stampVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
 
-beforeEach(() => {
+beforeEach(async () => {
   Object.values(mocks).forEach((m) => {
     if (typeof m === "function" && "mockReset" in m) (m as ReturnType<typeof vi.fn>).mockReset();
   });
@@ -37,6 +55,10 @@ beforeEach(() => {
   mocks.decryptTokenIfNeeded.mockImplementation((s: string) =>
     s?.startsWith("enc(") ? s.slice(4, -1) : s,
   );
+  const { prisma } = await import("@nexaflow/db");
+  mocks.transaction.mockImplementation((callback) => callback(prisma));
+  mocks.subscriptionFindFirst.mockResolvedValue(null);
+  mocks.wabaFindMany.mockResolvedValue([]);
 });
 
 describe("resolveSendIdentity", () => {
@@ -54,6 +76,31 @@ describe("resolveSendIdentity", () => {
     });
     const result = await resolveSendIdentity("t1", "wn2");
     expect(result).toEqual({ phoneNumberId: "PN-2", accessToken: "secret2" });
+    expect(mocks.tenantFindUnique).not.toHaveBeenCalled();
+  });
+
+  it("uses the verified connection token for the direct Meta primary", async () => {
+    mocks.wabaFindFirst.mockResolvedValue({
+      phoneNumberId: "PN-1",
+      accessToken: "enc(staleMirrorToken)",
+      isPrimary: true,
+      status: "ACTIVE",
+    });
+    mocks.tenantFindUnique.mockResolvedValue({
+      metaBusinessId: stampVerifiedMetaBusinessId("1234"),
+      wabaPhoneNumber: "PN-1",
+      wabaAccessToken: "enc(primaryToken)",
+    });
+
+    await expect(resolveSendIdentity("t1", "wn1")).resolves.toEqual({
+      phoneNumberId: "PN-1",
+      accessToken: "primaryToken",
+    });
+  });
+
+  it("refuses to reroute a conversation bound to a disabled sender", async () => {
+    mocks.wabaFindFirst.mockResolvedValue({ phoneNumberId: "PN-1", status: "DISABLED" });
+    await expect(resolveSendIdentity("t1", "wn1")).rejects.toMatchObject({ statusCode: 400 });
     expect(mocks.tenantFindUnique).not.toHaveBeenCalled();
   });
 
@@ -80,6 +127,106 @@ describe("resolveSendIdentity", () => {
   });
 });
 
+describe("checkNumberHealth", () => {
+  const phoneNumberId = "1234567890";
+  const graphFetch = vi.fn();
+  const number = { phoneNumberId, accessToken: "enc(extraToken)", isPrimary: false, status: "ACTIVE" };
+
+  beforeEach(() => {
+    graphFetch.mockReset();
+    vi.stubGlobal("fetch", graphFetch);
+    mocks.wabaFindFirst.mockResolvedValue(number);
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reads the exact extra number with its own credential and returns only public health fields", async () => {
+    graphFetch.mockResolvedValue(Response.json({
+      id: phoneNumberId,
+      quality_rating: "GREEN",
+      whatsapp_business_manager_messaging_limit: 2000,
+      status: "CONNECTED",
+      name_status: "APPROVED",
+      verified_name: "Sample Business",
+      code_verification_status: "VERIFIED",
+      throughput: { level: "STANDARD" },
+      health_status: { can_send_message: "BLOCKED", entities: [
+        { entity_type: "WABA", can_send_message: "BLOCKED", id: "private-id", errors: [{ error_description: "Private details" }] },
+        { entity_type: "PHONE_NUMBER", can_send_message: "AVAILABLE" },
+        { entity_type: "BUSINESS", id: "10000000002" },
+        { entity_type: "UNKNOWN", can_send_message: "LIMITED" },
+      ] },
+      access_token: "private-token",
+    }));
+
+    expect(await checkNumberHealth("t1", "wn2")).toEqual({
+      status: "available",
+      checkedAt: expect.any(String),
+      qualityRating: "GREEN",
+      messagingLimit: "2000",
+      phoneStatus: "CONNECTED",
+      nameStatus: "APPROVED",
+      verifiedName: "Sample Business",
+      throughput: "STANDARD",
+      businessPortfolioId: "10000000002",
+      verificationStatus: "VERIFIED",
+      messagingStatus: "BLOCKED",
+      entities: [{ type: "WABA", messagingStatus: "BLOCKED" }, { type: "PHONE_NUMBER", messagingStatus: "AVAILABLE" }],
+      reason: null,
+    });
+    expect(mocks.wabaFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "wn2", tenantId: "t1" } }));
+    const [url, options] = graphFetch.mock.calls[0];
+    expect(new URL(url).pathname.endsWith(`/${phoneNumberId}`)).toBe(true);
+    expect(new URL(url).searchParams.get("fields")?.split(",")).toContain("health_status");
+    expect(new URL(url).searchParams.has("access_token")).toBe(false);
+    expect(options).toMatchObject({ headers: { Authorization: "Bearer extraToken" }, redirect: "error" });
+    expect(mocks.tenantFindUnique).not.toHaveBeenCalled();
+    expect(mocks.wabaUpdate).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("uses the tenant token for a verified primary or an extra without an own token (%s)", async (isPrimary) => {
+    mocks.wabaFindFirst.mockResolvedValue({ ...number, isPrimary, accessToken: isPrimary ? "enc(staleMirror)" : null });
+    mocks.tenantFindUnique.mockResolvedValue({
+      wabaAccessToken: "enc(primaryToken)",
+      wabaPhoneNumber: isPrimary ? phoneNumberId : "other-primary",
+      metaBusinessId: stampVerifiedMetaBusinessId("1234"),
+    });
+    graphFetch.mockResolvedValue(Response.json({ id: phoneNumberId, quality_rating: "UNKNOWN" }));
+
+    expect(await checkNumberHealth("t1", "wn2")).toMatchObject({
+      status: "available", qualityRating: "UNKNOWN", messagingLimit: null, messagingStatus: null,
+    });
+    expect(graphFetch).toHaveBeenCalledWith(expect.stringContaining(`/${phoneNumberId}?`), expect.objectContaining({
+      headers: { Authorization: "Bearer primaryToken" },
+    }));
+  });
+
+  it("does not query Meta for another tenant’s number, a disabled number or a number without credentials", async () => {
+    mocks.wabaFindFirst.mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...number, status: "DISABLED" })
+      .mockResolvedValueOnce({ ...number, accessToken: null });
+    mocks.tenantFindUnique.mockResolvedValue(null);
+    await expect(checkNumberHealth("t1", "foreign-number")).rejects.toMatchObject({ statusCode: 404 });
+    await expect(checkNumberHealth("t1", "wn2")).resolves.toMatchObject({ status: "unavailable", reason: "disabled" });
+    await expect(checkNumberHealth("t1", "wn2")).resolves.toMatchObject({ status: "unavailable", reason: "missing_credentials" });
+    expect(graphFetch).not.toHaveBeenCalled();
+  });
+
+  it("reports unavailable for Meta errors, a wrong phone, absent metrics and failed fetches", async () => {
+    graphFetch.mockResolvedValueOnce(Response.json({ error: { message: "raw provider secret" } }, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ id: "another-phone", quality_rating: "GREEN" }))
+      .mockResolvedValueOnce(Response.json({ id: phoneNumberId, throughput: { level: "STANDARD" } }))
+      .mockRejectedValueOnce(new Error("private timeout detail"));
+
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      expect(await checkNumberHealth("t1", "wn2")).toEqual({
+        status: "unavailable", checkedAt: expect.any(String), qualityRating: null, messagingLimit: null,
+        phoneStatus: null, nameStatus: null, verificationStatus: null, messagingStatus: null, reason: "meta_unavailable",
+      });
+    }
+  });
+});
+
 describe("addNumber", () => {
   it("rejects a phone_number_id already registered on the platform", async () => {
     mocks.wabaFindUnique.mockResolvedValue({ tenantId: "other", phoneNumberId: "PN-X" });
@@ -99,6 +246,7 @@ describe("addNumber", () => {
   it("encrypts the token and creates a non-primary number", async () => {
     mocks.wabaFindUnique.mockResolvedValue(null);
     mocks.tenantFindUnique.mockResolvedValue({ wabaPhoneNumber: "PN-PRIMARY" });
+    mocks.verifyPhone.mockResolvedValue({ id: "PN-9" });
     mocks.wabaCreate.mockResolvedValue({
       id: "wn9",
       phoneNumberId: "PN-9",
@@ -123,5 +271,81 @@ describe("addNumber", () => {
     // View never leaks the encrypted token.
     expect(view).not.toHaveProperty("accessToken");
     expect(view.hasOwnToken).toBe(true);
+    expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
+  });
+
+  it("does not claim an extra phone without verified Meta access", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({ wabaPhoneNumber: "PN-PRIMARY", wabaAccessToken: "enc(primary)" });
+    mocks.verifyPhone.mockRejectedValue(new Error("Meta could not verify access"));
+
+    await expect(addNumber("t1", { phoneNumberId: "PN-OTHER" })).rejects.toThrow(/verify access/);
+    expect(mocks.verifyPhone).toHaveBeenCalledWith({ phoneNumberId: "PN-OTHER", wabaId: null, accessToken: "primary" });
+    expect(mocks.wabaCreate).not.toHaveBeenCalled();
+  });
+
+  it("counts an unmirrored primary before allowing another active number", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({ wabaPhoneNumber: "PN-PRIMARY", wabaAccessToken: "enc(primary)" });
+    mocks.subscriptionFindFirst.mockResolvedValue({ plan: { connectedNumberLimit: 1 } });
+    mocks.verifyPhone.mockResolvedValue({ id: "PN-NEW" });
+    await expect(addNumber("t1", { phoneNumberId: "PN-NEW" })).rejects.toMatchObject({ statusCode: 403 });
+    expect(mocks.wabaCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("reactivating WhatsApp numbers", () => {
+  it("rejects reactivation at capacity, while allowing existing edits", async () => {
+    const row = { id: "wn", phoneNumberId: "PN-OLD", status: "DISABLED", isPrimary: false };
+    mocks.wabaFindFirst.mockResolvedValue(row);
+    mocks.tenantFindUnique.mockResolvedValue({ wabaPhoneNumber: "PN-PRIMARY" });
+    mocks.subscriptionFindFirst.mockResolvedValue({ plan: { connectedNumberLimit: 1 } });
+    await expect(updateNumber("t1", row.id, { status: "ACTIVE" })).rejects.toMatchObject({ statusCode: 403 });
+    expect(mocks.wabaUpdate).not.toHaveBeenCalled();
+    mocks.wabaUpdate.mockResolvedValue({ ...row, label: "Retired" });
+    await expect(updateNumber("t1", row.id, { label: "Retired" })).resolves.toMatchObject({ label: "Retired" });
+  });
+});
+
+describe("removing WhatsApp numbers", () => {
+  const row = { phoneNumberId: "PN-EXTRA", isPrimary: false, tenant: { wabaPhoneNumber: "PN-PRIMARY" } };
+
+  beforeEach(() => {
+    mocks.wabaFindFirst.mockResolvedValue(row);
+  });
+
+  it("deletes only an unused secondary in the current workspace", async () => {
+    mocks.wabaDeleteMany.mockResolvedValue({ count: 1 });
+
+    await expect(removeNumber("t1", "extra")).resolves.toBeUndefined();
+    expect(mocks.wabaFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "extra", tenantId: "t1" } }));
+    expect(mocks.wabaDeleteMany).toHaveBeenCalledWith({
+      where: { id: "extra", tenantId: "t1", isPrimary: false, conversations: { none: {} } },
+    });
+    expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
+  });
+
+  it("rejects deletion when history still references the sender", async () => {
+    mocks.wabaDeleteMany.mockResolvedValue({ count: 0 });
+
+    await expect(removeNumber("t1", "used-extra")).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringContaining("Disable it to keep its conversations"),
+    });
+  });
+
+  it("does not delete a foreign, primary, or stale primary mirror", async () => {
+    mocks.wabaFindFirst.mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...row, isPrimary: true })
+      .mockResolvedValueOnce({ ...row, phoneNumberId: "PN-PRIMARY" });
+
+    await expect(removeNumber("t1", "foreign")).rejects.toMatchObject({ statusCode: 404 });
+    await expect(removeNumber("t1", "primary")).rejects.toMatchObject({ statusCode: 400 });
+    await expect(removeNumber("t1", "stale-primary")).rejects.toMatchObject({ statusCode: 400 });
+    expect(mocks.wabaDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it("reports concurrent writes as a conflict", async () => {
+    mocks.wabaDeleteMany.mockRejectedValue({ code: "P2034" });
+
+    await expect(removeNumber("t1", "extra")).rejects.toMatchObject({ statusCode: 409 });
   });
 });

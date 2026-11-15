@@ -1,19 +1,18 @@
-import type {
-  ApiResponse,
-  AuthTokens,
-  AuthUserPublic,
-} from "@nexaflow/shared";
+import type { ApiResponse, AuthTokens, AuthUserPublic } from "@nexaflow/shared";
 import { resolveApiBase } from "./apiBase";
+import { platformWebHost } from "@nexaflow/shared";
+import { currentWebOrigin, isPlatformSessionOrigin } from "./platformOrigins";
 
 export const API_BASE = resolveApiBase();
 
 const ACCESS_KEY = "nx_access";
 const REFRESH_KEY = "nx_refresh";
-// During an impersonation session, the SuperAdmin's original tokens
-// are parked in these slots so the "Return to admin" button can swap
-// them back without re-login.
+// During a support/impersonation session, the operator's original tokens are
+// parked here so the persistent banner can restore them without re-login.
+// Key names stay unchanged for backwards compatibility with active sessions.
 const STASHED_ACCESS_KEY = "nx_admin_access";
 const STASHED_REFRESH_KEY = "nx_admin_refresh";
+export const AUTH_TOKEN_CHANGED_EVENT = "nexaflow:auth-token-changed";
 
 export const tokenStore = {
   getAccess(): string | null {
@@ -29,6 +28,11 @@ export const tokenStore = {
     window.localStorage.setItem(ACCESS_KEY, tokens.accessToken);
     window.localStorage.setItem(REFRESH_KEY, tokens.refreshToken);
   },
+  setPlatformAccess(accessToken: string): void {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem(ACCESS_KEY, accessToken);
+    window.localStorage.removeItem(REFRESH_KEY);
+  },
   clear(): void {
     if (typeof window === "undefined") return;
     window.localStorage.removeItem(ACCESS_KEY);
@@ -40,7 +44,7 @@ export const tokenStore = {
    * NOT replaced — the impersonation access is short-lived (15 min,
    * same as a normal access) and not refreshable.
    */
-  stashAdminAndSetImpersonation(impersonationAccessToken: string): void {
+  stashOperatorAndSetImpersonation(impersonationAccessToken: string): void {
     if (typeof window === "undefined") return;
     const currentAccess = window.localStorage.getItem(ACCESS_KEY);
     const currentRefresh = window.localStorage.getItem(REFRESH_KEY);
@@ -51,6 +55,7 @@ export const tokenStore = {
       window.localStorage.setItem(STASHED_REFRESH_KEY, currentRefresh);
     }
     window.localStorage.setItem(ACCESS_KEY, impersonationAccessToken);
+    window.dispatchEvent(new Event(AUTH_TOKEN_CHANGED_EVENT));
     // Refresh slot intentionally left as the admin's — if the
     // impersonation token expires mid-session, the next refresh
     // restores the admin context (which is the right safe default).
@@ -59,7 +64,7 @@ export const tokenStore = {
    * Restore the parked admin tokens to the primary slots. No-op when
    * no stash is present.
    */
-  restoreAdminFromStash(): boolean {
+  restoreOperatorFromStash(): boolean {
     if (typeof window === "undefined") return false;
     const stashedAccess = window.localStorage.getItem(STASHED_ACCESS_KEY);
     const stashedRefresh = window.localStorage.getItem(STASHED_REFRESH_KEY);
@@ -72,12 +77,18 @@ export const tokenStore = {
       window.localStorage.setItem(REFRESH_KEY, stashedRefresh);
       window.localStorage.removeItem(STASHED_REFRESH_KEY);
     }
+    window.dispatchEvent(new Event(AUTH_TOKEN_CHANGED_EVENT));
     return true;
   },
 };
 
 export class ApiClientError extends Error {
-  constructor(public code: string, public status: number, message: string) {
+  constructor(
+    public code: string,
+    public status: number,
+    message: string,
+    public retryAfterSeconds?: number,
+  ) {
     super(message);
   }
 }
@@ -87,13 +98,13 @@ interface FetchOpts extends RequestInit {
   json?: unknown;
 }
 
-async function request<T>(path: string, opts: FetchOpts = {}): Promise<T> {
+async function request<T>(path: string, opts: FetchOpts = {}, retried = false): Promise<T> {
   const headers = new Headers(opts.headers ?? {});
   if (opts.json !== undefined) {
     headers.set("Content-Type", "application/json");
   }
   if (opts.auth !== false) {
-    const token = tokenStore.getAccess();
+    const token = await getBrowserAccessToken();
     if (token) headers.set("Authorization", `Bearer ${token}`);
   }
 
@@ -106,12 +117,20 @@ async function request<T>(path: string, opts: FetchOpts = {}): Promise<T> {
   const text = await res.text();
   const parsed = text ? (JSON.parse(text) as ApiResponse<T>) : null;
 
-  if (!res.ok || !parsed?.success || !parsed.data) {
+  const hasData = parsed !== null && Object.prototype.hasOwnProperty.call(parsed, "data");
+  // An access token can expire between the freshness check and the server.
+  // Renew it once with the refresh token and replay the request.
+  if (res.status === 401 && parsed?.error?.code === "TOKEN_EXPIRED" && opts.auth !== false && !retried &&
+      !isPlatformSessionOrigin() && await refreshLocalAccessToken()) {
+    return request<T>(path, opts, true);
+  }
+  if (!res.ok || !parsed?.success || !hasData) {
     const code = parsed?.error?.code ?? "UNKNOWN";
     const message = parsed?.error?.message ?? `Request failed (${res.status})`;
-    throw new ApiClientError(code, res.status, message);
+    const retryAfter = Number(res.headers.get("Retry-After"));
+    throw new ApiClientError(code, res.status, message, retryAfter > 0 ? retryAfter : undefined);
   }
-  return parsed.data as T;
+  return parsed!.data as T;
 }
 
 export const api = {
@@ -127,6 +146,96 @@ export const api = {
     request<T>(path, { ...opts, method: "DELETE" }),
 };
 
+let browserAccessRequest: Promise<string | null> | undefined;
+
+function accessTokenIsFresh(token: string): boolean {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const { exp, platformSessionId } = JSON.parse(window.atob(payload)) as { exp?: number; platformSessionId?: string };
+    return Boolean(platformSessionId) && typeof exp === "number" && exp > Date.now() / 1000 + 10;
+  } catch {
+    return false;
+  }
+}
+
+/** Seconds left on a JWT, or null when it cannot be read. */
+function secondsLeft(token: string): number | null {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const { exp } = JSON.parse(window.atob(payload)) as { exp?: number };
+    return typeof exp === "number" ? exp - Date.now() / 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+let localRefreshRequest: Promise<string | null> | undefined;
+
+/**
+ * Renew the access token with the stored refresh token (origins without the
+ * platform cookie session, such as white-label domains and local development).
+ * The server rotates refresh tokens, so concurrent callers share one request,
+ * and a failure after another tab already rotated the pair reuses that tab's
+ * tokens. Returns the new access token or null.
+ */
+export async function refreshLocalAccessToken(): Promise<string | null> {
+  const refreshToken = tokenStore.getRefresh();
+  if (!refreshToken) return null;
+  localRefreshRequest ??= fetch(`${API_BASE}/api/v1/auth/refresh`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refreshToken }),
+    cache: "no-store",
+  }).then(async (res) => {
+    const body = (await res.json().catch(() => null)) as ApiResponse<AuthTokens> | null;
+    if (res.ok && body?.success && body.data?.accessToken && body.data.refreshToken) {
+      // Another tab may have rotated the pair while this request was in flight.
+      if (tokenStore.getRefresh() === refreshToken) tokenStore.set(body.data);
+      return tokenStore.getAccess();
+    }
+    const latest = tokenStore.getRefresh();
+    return latest && latest !== refreshToken ? tokenStore.getAccess() : null;
+  }).catch(() => null).finally(() => { localRefreshRequest = undefined; });
+  return localRefreshRequest;
+}
+
+export async function getBrowserAccessToken(force = false): Promise<string | null> {
+  const local = tokenStore.getAccess();
+  if (!isPlatformSessionOrigin()) {
+    if (!local) return null;
+    const left = secondsLeft(local);
+    // Renew shortly before expiry; tokens without a refresh token (support sessions) are left as they are.
+    if ((force || (left !== null && left < 30)) && tokenStore.getRefresh()) return (await refreshLocalAccessToken()) ?? local;
+    return local;
+  }
+  if (!force && local && accessTokenIsFresh(local)) return local;
+  browserAccessRequest ??= api.post<{ accessToken: string }>("/api/v1/auth/platform-session/access", {}, {
+    auth: false, credentials: "include", cache: "no-store",
+  }).then(({ accessToken }) => {
+    tokenStore.setPlatformAccess(accessToken);
+    return accessToken;
+  }).catch(() => {
+    tokenStore.clear();
+    return null;
+  }).finally(() => { browserAccessRequest = undefined; });
+  return browserAccessRequest;
+}
+
+export async function saveSignInTokens(tokens: AuthTokens): Promise<void> {
+  if (platformWebHost(currentWebOrigin()) !== "login") {
+    tokenStore.set(tokens);
+    return;
+  }
+  const { accessToken } = await api.post<{ accessToken: string }>("/api/v1/auth/platform-session/establish", {
+    refreshToken: tokens.refreshToken,
+  }, {
+    auth: false,
+    credentials: "include",
+    headers: { Authorization: `Bearer ${tokens.accessToken}` },
+  });
+  tokenStore.setPlatformAccess(accessToken);
+}
+
 /**
  * Upload a file to send in a conversation, returning an absolute, publicly
  * servable URL. The /media/file route is public (unguessable id) so Meta can
@@ -135,11 +244,43 @@ export const api = {
  */
 export async function uploadInboxMedia(
   file: File,
-  kind: "image" | "video" | "document",
+  kind: "image" | "video" | "audio" | "document",
 ): Promise<{ url: string; mimeType: string }> {
-  const token = tokenStore.getAccess();
+  return uploadWhatsAppMedia(file, kind, "upload");
+}
+
+export async function uploadCatalogImage(file: File) {
+  return uploadWhatsAppMedia(file, "image", "catalog-upload");
+}
+
+export async function uploadFlowMedia(file: File, kind: "image" | "video" | "audio" | "document" | "sticker") {
+  return uploadWhatsAppMedia(file, kind, "flow-upload");
+}
+
+export interface FlowMediaAsset {
+  id: string;
+  url: string;
+  fileName: string;
+  sizeBytes: number;
+}
+
+export async function listFlowMedia(kind: Parameters<typeof uploadFlowMedia>[1], signal: AbortSignal) {
+  const assets = await api.get<FlowMediaAsset[]>(`/api/v1/media/flow-library?kind=${kind}`, { signal });
+  return assets.map((asset) => ({ ...asset, url: resolveMediaUrl(asset.url) }));
+}
+
+export async function uploadCampaignGif(file: File) {
+  return uploadWhatsAppMedia(file, "gif", "campaign-upload");
+}
+
+async function uploadWhatsAppMedia(
+  file: File,
+  kind: "image" | "video" | "audio" | "document" | "sticker" | "gif",
+  path: "upload" | "flow-upload" | "campaign-upload" | "catalog-upload",
+): Promise<{ url: string; mimeType: string }> {
+  const token = await getBrowserAccessToken();
   const qs = `?kind=${kind}&fileName=${encodeURIComponent(file.name || "file")}`;
-  const res = await fetch(`${API_BASE}/api/v1/media/upload${qs}`, {
+  const res = await fetch(`${API_BASE}/api/v1/media/${path}${qs}`, {
     method: "POST",
     headers: {
       "Content-Type": file.type || "application/octet-stream",
@@ -147,10 +288,7 @@ export async function uploadInboxMedia(
     },
     body: file,
   });
-  const text = await res.text();
-  const parsed = text
-    ? (JSON.parse(text) as ApiResponse<{ url: string; mimeType: string }>)
-    : null;
+  const parsed = await res.json().catch(() => null) as ApiResponse<{ url: string; mimeType: string }> | null;
   if (!res.ok || !parsed?.success || !parsed.data) {
     throw new ApiClientError(
       parsed?.error?.code ?? "UNKNOWN",
@@ -159,11 +297,14 @@ export async function uploadInboxMedia(
     );
   }
   // storeMedia returns a relative /api/v1/media/file/... path; absolutize it.
-  const rel = parsed.data.url;
   return {
-    url: rel.startsWith("http") ? rel : `${API_BASE}${rel}`,
+    url: resolveMediaUrl(parsed.data.url),
     mimeType: parsed.data.mimeType,
   };
+}
+
+function resolveMediaUrl(url: string) {
+  return url.startsWith("/") ? `${API_BASE}${url}` : url;
 }
 
 // ----------------------------------------------------------------------------
@@ -174,14 +315,61 @@ export interface LoginResult extends AuthTokens {
   user: AuthUserPublic;
 }
 
-export async function login(email: string, password: string): Promise<LoginResult> {
-  const data = await api.post<LoginResult>(
-    "/api/v1/auth/login",
-    { email, password },
-    { auth: false },
-  );
-  tokenStore.set(data);
-  return data;
+// Trusted devices (ADR-079): the browser keeps one token per account that
+// lets it skip the two-step code for 30 days. Stored per email.
+const TRUSTED_DEVICE_KEY = "nx_trusted_devices";
+
+function readTrustedDevices(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(TRUSTED_DEVICE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeTrustedDevice(email: string, token: string | null) {
+  try {
+    const all = readTrustedDevices();
+    if (token) all[email] = token;
+    else delete all[email];
+    localStorage.setItem(TRUSTED_DEVICE_KEY, JSON.stringify(all));
+  } catch {
+    // Storage blocked: the user just gets asked for the code next time.
+  }
+}
+
+export async function login(
+  email: string,
+  password: string,
+  twoFactorCode?: string,
+  options: { rememberDevice?: boolean } = {},
+): Promise<LoginResult> {
+  const key = email.trim().toLowerCase();
+  const trustedDeviceToken = twoFactorCode ? undefined : readTrustedDevices()[key];
+  let data: LoginResult & { trustedDevice?: { token: string } };
+  try {
+    data = await api.post<LoginResult & { trustedDevice?: { token: string } }>(
+      "/api/v1/auth/login",
+      {
+        email,
+        password,
+        ...(twoFactorCode && { twoFactorCode }),
+        ...(trustedDeviceToken && { trustedDeviceToken }),
+        ...(twoFactorCode && options.rememberDevice ? { rememberDevice: true } : {}),
+      },
+      { auth: false },
+    );
+  } catch (err) {
+    // The stored token was refused (expired or removed): forget it.
+    if (trustedDeviceToken && err instanceof ApiClientError && err.code === "TWO_FACTOR_REQUIRED") writeTrustedDevice(key, null);
+    throw err;
+  }
+  if (data.trustedDevice?.token) writeTrustedDevice(key, data.trustedDevice.token);
+  const { trustedDevice: _device, ...result } = data;
+  await saveSignInTokens(result);
+  return result;
 }
 
 export async function signup(payload: {
@@ -190,6 +378,8 @@ export async function signup(payload: {
   name: string;
   companyName: string;
   selectedPlanName?: string;
+  /** Partner referral code from /signup?ref=CODE. */
+  referralCode?: string;
 }): Promise<{
   user: AuthUserPublic;
   selectedPlan?: {
@@ -207,19 +397,24 @@ export async function signup(payload: {
       displayName: string;
     } | null;
     message: string;
-  }>(
-    "/api/v1/auth/signup",
-    payload,
-    { auth: false },
-  );
+  }>("/api/v1/auth/signup", payload, { auth: false });
 }
 
 export async function logout(): Promise<void> {
-  const refreshToken = tokenStore.getRefresh();
-  try {
-    await api.post("/api/v1/auth/logout", { refreshToken });
-  } catch {
-    // ignore — clearing locally is the important part
+  if (typeof window !== "undefined" && "serviceWorker" in navigator && "caches" in window) {
+    await import("./browserPush")
+      .then(({ disableBrowserPushForSignOut }) => disableBrowserPushForSignOut())
+      .catch(() => undefined);
+  }
+  if (isPlatformSessionOrigin()) {
+    await api.post("/api/v1/auth/platform-session/logout", {}, { auth: false, credentials: "include" });
+  } else {
+    const refreshToken = tokenStore.getRefresh();
+    try {
+      await api.post("/api/v1/auth/logout", { refreshToken });
+    } catch {
+      // Local sign-out still clears this browser when the API is unreachable.
+    }
   }
   tokenStore.clear();
   // Defensive: wipe per-user draft autosaves so the next user doesn't see them.
@@ -233,10 +428,15 @@ export async function logout(): Promise<void> {
 
 export interface MeResponse {
   user: AuthUserPublic;
+  access?: { permissions: string[] } | null;
   features?: Record<string, boolean>;
   products?: Record<string, boolean>;
   productAccess?: ProductAccessItem[];
+  /** Set when the partner that sold this account is paused; the account is read-only. */
+  readOnlyReason?: string | null;
 }
+
+export const READ_ONLY_REASON_KEY = "nx_read_only_reason";
 
 export interface ProductAddOnAccess {
   key: string;
@@ -283,7 +483,14 @@ export async function fetchMe(): Promise<AuthUserPublic | null> {
 
 export async function fetchMeFull(): Promise<MeResponse | null> {
   try {
-    return await api.get<MeResponse>("/api/v1/auth/me");
+    const me = await api.get<MeResponse>("/api/v1/auth/me");
+    try {
+      if (me.readOnlyReason) window.sessionStorage.setItem(READ_ONLY_REASON_KEY, me.readOnlyReason);
+      else window.sessionStorage.removeItem(READ_ONLY_REASON_KEY);
+    } catch {
+      // Storage can be unavailable; the API still refuses changes.
+    }
+    return me;
   } catch {
     return null;
   }
@@ -390,7 +597,9 @@ export async function requestPasswordReset(email: string): Promise<void> {
   );
 }
 
-export async function resendVerification(email: string): Promise<{ message: string }> {
+export async function resendVerification(
+  email: string,
+): Promise<{ message: string }> {
   return api.post<{ message: string }>(
     "/api/v1/auth/resend-verification",
     { email },
@@ -398,7 +607,10 @@ export async function resendVerification(email: string): Promise<{ message: stri
   );
 }
 
-export async function resetPassword(token: string, newPassword: string): Promise<void> {
+export async function resetPassword(
+  token: string,
+  newPassword: string,
+): Promise<void> {
   await api.post(
     "/api/v1/auth/reset-password",
     { token, newPassword },
@@ -424,6 +636,7 @@ export interface ImpersonationStartResult {
     role: string;
   };
   tenant: { id: string; name: string };
+  method?: "DIRECT" | "CUSTOMER_PIN";
 }
 
 /**
@@ -440,7 +653,20 @@ export async function startImpersonation(args: {
     "/api/v1/admin/impersonate/start",
     args,
   );
-  tokenStore.stashAdminAndSetImpersonation(result.accessToken);
+  tokenStore.stashOperatorAndSetImpersonation(result.accessToken);
+  return result;
+}
+
+export async function startCustomerPinSupportAccess(args: {
+  targetTenantId: string;
+  pin: string;
+  reason: string;
+}): Promise<ImpersonationStartResult> {
+  const result = await api.post<ImpersonationStartResult>(
+    "/api/v1/support-access/verify",
+    args,
+  );
+  tokenStore.stashOperatorAndSetImpersonation(result.accessToken);
   return result;
 }
 
@@ -458,5 +684,5 @@ export async function exitImpersonation(): Promise<void> {
     // Swallow — audit row is best-effort; the swap below is what
     // matters for the operator.
   }
-  tokenStore.restoreAdminFromStash();
+  tokenStore.restoreOperatorFromStash();
 }

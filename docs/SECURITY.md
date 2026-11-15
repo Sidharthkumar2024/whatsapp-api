@@ -8,28 +8,31 @@ enforcement story. Update it the same PR you change behaviour.
 
 ## Threat model (top items)
 
-| Threat | Surface | Primary mitigation |
-|---|---|---|
-| **Cross-tenant data leak** | Any Prisma query without `tenantId` | Row-level scoping by JWT-derived `tenantId`; review checklist; tests |
-| **Privilege escalation by role tampering** | Trusting role/`tenantId` from request body | Always source from JWT (`req.userId`, `req.userRole`, `req.tenantId`) |
-| **WABA token theft** | `Tenant.wabaAccessToken` in DB | Envelope-encrypted at rest (AES-256-GCM, per-record DEK under an HKDF-derived KEK; `v1:` prefix for future KMS swap) — T-094/ADR-024. Legacy plaintext passes through + re-encrypts on next write. Secrets never in logs or audit JSON |
-| **Provider credential theft** | `ProviderRoute.config` / `fallbackConfig` (BSP API keys) in DB | Same envelope encryption as WABA token (ADR-019); reads return a redacted preview (masked values) only — SuperAdmin never sees, and audit logs never record, the raw secret (ADR-049) |
-| **Refresh-token replay** | Stolen refresh JWT | Per-token `jti` in Redis; logout blacklists; rotation on refresh |
-| **Unsigned outbound webhook** | Tenant's external server can't verify origin | HMAC-SHA256 with per-subscription secret, header `X-NexaFlow-Signature` |
-| **Spoofed Meta webhook** | Anyone hitting `/webhooks/whatsapp` | DB-managed or env-bootstrap verification token on GET; HMAC-SHA256 of raw body against `X-Hub-Signature-256` on POST; fails closed in production without a real Meta app secret (ADR-014/051) |
-| **Review-request abuse** | Bulk uploads to the central platform sender | Explicit opt-in attestation; E.164 validation/deduplication; 25k batch cap; tenant campaign quota; approved-template allowlist; opt-out, compliance, wallet and throttle gates |
-| **Permanent suppression from transient failure** | Provider/auth outage incorrectly marks a good recipient invalid | Only final Meta error `131026` flips `Contact.whatsappReachable=false`; all other failures remain retryable/report-only |
-| **Webhook verification token disclosure** | Admin read response or audit JSON leaks a reusable Meta verification secret | New values are envelope-encrypted, write-only in the admin API, omitted from audit field names, and legacy plaintext is read only as a transition fallback |
-| **Quota / wallet bypass** | Direct send call paths skipping the throttle gate | All send paths route through `assertCanSend` → adapter → `recordSend`; reviewed PR-by-PR |
-| **Hostile flow** | Tenant configures WEBHOOK node to scan internal network | `ssrfGuard.ts` (T-011) blocks private/RFC1918, localhost, and cloud-metadata hosts with a DNS-verify + timeout; shared with KB-ingest URLs |
-| **Brute force on login** | Public `/auth/login` | Global rate limit + per-account throttle (5 fails / 15 min, email sha256-hashed as the Redis key, checked before bcrypt so lockout can't burn CPU) — T-091 |
-| **Operational-notification credit manipulation** | Login/reply/report WhatsApp alerts and replayed Meta callbacks | Per-user event idempotency key; serializable pre-send wallet reservation; exact, separately-keyed compensation on immediate rejection or final failure; tests cover replay/concurrent credit paths |
-| **Monitoring-cardinality attack** | Attacker repeatedly trips a public limiter to grow telemetry storage | Rate-limit evidence is aggregated by hashed IP + normalized route + five-minute bucket; no raw request body or per-request row is retained |
-| **Custom-domain takeover** | Tenant uploads a domain they don't own | DNS verification (CNAME + TXT) is gating; domain not served until `LIVE` |
-| **Opt-out violation** | Code path that sends without checking `Contact.optedOut` | Check in `sendWhatsAppText`/`sendWhatsAppTemplate`; STOP keyword handler closes the loop |
-| **AI prompt injection** | User-supplied text in templates / conversations | Validate LLM output with Zod; never let LLM output execute code or escape its tool surface |
-| **Peer schedule/performance exposure** | Agent supplies another user's id or appointment filter | Agent reads and mutations are pinned to JWT `tenantId + userId`; self-performance accepts no agent id; managers use an audited separate surface |
-| **Stale agent routing** | Closed browser remains assignable forever | Optional live presence is a Redis TTL; configured profiles fail closed on stale heartbeat, while durable availability/shift/leave/capacity policy remains in PostgreSQL |
+| Threat                                           | Surface                                                                     | Primary mitigation                                                                                                                                                                                                                                                       |
+| ------------------------------------------------ | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Cross-tenant data leak**                       | Any Prisma query without `tenantId`                                         | Row-level scoping by JWT-derived `tenantId`; review checklist; tests                                                                                                                                                                                                     |
+| **Privilege escalation by role tampering**       | Trusting role/`tenantId` from request body                                  | Always source from JWT (`req.userId`, `req.userRole`, `req.tenantId`)                                                                                                                                                                                                    |
+| **WABA token theft**                             | `Tenant.wabaAccessToken` in DB                                              | Envelope-encrypted at rest (AES-256-GCM, per-record DEK under an HKDF-derived KEK; `v1:` prefix for future KMS swap) — T-094/ADR-024. Legacy plaintext passes through + re-encrypts on next write. Secrets never in logs or audit JSON                                   |
+| **Provider credential theft**                    | `ProviderRoute.config` / `fallbackConfig` (BSP API keys) in DB              | Same envelope encryption as WABA token (ADR-019); reads return a redacted preview (masked values) only — SuperAdmin never sees, and audit logs never record, the raw secret (ADR-049)                                                                                    |
+| **Refresh-token replay**                         | Stolen refresh JWT                                                          | Per-token `jti` in Redis; logout blacklists; rotation on refresh                                                                                                                                                                                                         |
+| **Unsigned outbound webhook**                    | Tenant's external server can't verify origin                                | HMAC-SHA256 with per-subscription secret, header `X-NexaFlow-Signature`                                                                                                                                                                                                  |
+| **Spoofed Meta webhook**                         | Anyone hitting `/webhooks/whatsapp`                                         | DB-managed or env-bootstrap verification token on GET; HMAC-SHA256 of raw body against `X-Hub-Signature-256` on POST; fails closed in production without a real Meta app secret (ADR-014/051)                                                                            |
+| **Spoofed Shiprocket tracking webhook**          | Anyone hitting `/webhooks/integrations/tracking/:integrationId` or the legacy `/webhooks/integrations/shiprocket/:integrationId`           | Tenant-scoped CONNECTED integration lookup; encrypted Secret Vault token compared in constant time against `X-Api-Key`; fails closed in production when the token is absent or wrong (ADR-053)                                                                           |
+| **Coupon abuse / cross-partner discount**        | Guessing codes or IDs, negative/fractional math, stale offers               | Coupon rows and every mutation are tenant-scoped; writes require partner billing permission plus OWNER/ADMIN sub-role and audit; integer minor-unit quote calculation caps at the order amount and validates status, dates, currency, minimum and usage limits (ADR-054) |
+| **Review-request abuse**                         | Bulk uploads to the central platform sender                                 | Explicit opt-in attestation; E.164 validation/deduplication; 25k batch cap; tenant campaign quota; approved-template allowlist; opt-out, compliance, wallet and throttle gates                                                                                           |
+| **Permanent suppression from transient failure** | Provider/auth outage incorrectly marks a good recipient invalid             | Only final Meta error `131026` flips `Contact.whatsappReachable=false`; all other failures remain retryable/report-only                                                                                                                                                  |
+| **Webhook verification token disclosure**        | Admin read response or audit JSON leaks a reusable Meta verification secret | New values are envelope-encrypted, write-only in the admin API, omitted from audit field names, and legacy plaintext is read only as a transition fallback                                                                                                               |
+| **Quota / wallet bypass**                        | Direct send call paths skipping the throttle gate                           | All send paths route through `assertCanSend` → adapter → `recordSend`; reviewed PR-by-PR                                                                                                                                                                                 |
+| **Hostile flow**                                 | Tenant configures WEBHOOK node to scan internal network                     | `ssrfGuard.ts` (T-011) blocks private/RFC1918, localhost, and cloud-metadata hosts with a DNS-verify + timeout; shared with KB-ingest URLs                                                                                                                               |
+| **API key guessing / API floods**               | Scripts calling `/api/public/v1` with made-up or leaked keys                | Keys are sha256-hashed, shown once, optionally tied to one number (ADR-088). Calls with a key are limited per key (120/min default); 30 wrong keys per IP per minute → 429 before any DB lookup, except keys that worked in the last 10 min; failed sign-ins never count against a key |
+| **Brute force on login**                         | Public `/auth/login`                                                        | Global rate limit + per-account throttle (5 fails / 15 min, email sha256-hashed as the Redis key, checked before bcrypt so lockout can't burn CPU) — T-091                                                                                                               |
+| **Operational-notification credit manipulation** | Login/reply/report WhatsApp alerts and replayed Meta callbacks              | Per-user event idempotency key; serializable pre-send wallet reservation; exact, separately-keyed compensation on immediate rejection or final failure; tests cover replay/concurrent credit paths                                                                       |
+| **Monitoring-cardinality attack**                | Attacker repeatedly trips a public limiter to grow telemetry storage        | Rate-limit evidence is aggregated by hashed IP + normalized route + five-minute bucket; no raw request body or per-request row is retained                                                                                                                               |
+| **Custom-domain takeover**                       | Tenant uploads a domain they don't own                                      | DNS verification (CNAME + TXT) is gating; domain not served until `LIVE`                                                                                                                                                                                                 |
+| **Opt-out violation**                            | Code path that sends without checking `Contact.optedOut`                    | Check in `sendWhatsAppText`/`sendWhatsAppTemplate`; STOP keyword handler closes the loop                                                                                                                                                                                 |
+| **AI prompt injection**                          | User-supplied text in templates / conversations                             | Validate LLM output with Zod; never let LLM output execute code or escape its tool surface                                                                                                                                                                               |
+| **Peer schedule/performance exposure**           | Agent supplies another user's id or appointment filter                      | Agent reads and mutations are pinned to JWT `tenantId + userId`; self-performance accepts no agent id; managers use an audited separate surface                                                                                                                          |
+| **Stale agent routing**                          | Closed browser remains assignable forever                                   | Optional live presence is a Redis TTL; configured profiles fail closed on stale heartbeat, while durable availability/shift/leave/capacity policy remains in PostgreSQL                                                                                                  |
 
 ---
 
@@ -40,7 +43,7 @@ enforcement story. Update it the same PR you change behaviour.
 > Contact, Conversation, Message, Lead, Campaign, WhatsAppTemplate, ChatbotFlow,
 > FlowRun, Appointment, Service, CannedReply, ConversationNote, Webhook,
 > WebhookLog, AiUsage, AuditLog, ApiKey, Subscription, Invoice, Domain,
-> Wallet, Transaction.
+> Wallet, Transaction, PartnerCoupon.
 
 The middleware chain enforces this at the boundary:
 `requireAuth → requireTenantScope → requirePermission → requireFeature → handler`.
@@ -55,7 +58,7 @@ platform-wide operations (admin routes).
   AND `tenantId`. Don't trust the parent id alone.
 - Public endpoints (`/public/booking/:tenantId`): the tenant id in the URL is the
   intended one; the data returned is only what's safe for public booking (active
-  services, basic tenant brand). Authentication-bypass is the *feature*; data
+  services, basic tenant brand). Authentication-bypass is the _feature_; data
   exposure must be deliberate.
 - SuperAdmin routes that cross tenants must always log to `AuditLog` so we can
   trace who looked at what.
@@ -119,6 +122,7 @@ When the Partner Portal ships, partner staff get their own role split
 ## Webhook security
 
 ### Inbound (Meta → us)
+
 - GET verification handshake honors the SuperAdmin-managed webhook token, with
   `WHATSAPP_WEBHOOK_TOKEN` as the bootstrap fallback.
 - POST verification: `X-Hub-Signature-256` is HMAC-SHA256 over the raw request body, compared with `crypto.timingSafeEqual`. Without a real `META_APP_SECRET`, the verifier returns `true` in dev and **fails closed in production** (ADR-014).
@@ -126,6 +130,7 @@ When the Partner Portal ships, partner staff get their own role split
 - Handlers respond `200 EVENT_RECEIVED` immediately and process async. A bad signature returns `403 Forbidden` before any work.
 
 ### Outbound (us → tenant's URL)
+
 - Every payload is HMAC-SHA256-signed with the per-subscription secret. Header `X-NexaFlow-Signature: sha256=<hex>`.
 - 8-second timeout per delivery attempt.
 - Failed deliveries persist to `WebhookLog`; exponential backoff `1m → 5m → 30m → 2h`; gives up after `webhook.retryAttempts` (default 4).
@@ -218,11 +223,31 @@ login alerts and audit evidence all use Express's address after that boundary.
 
 ---
 
+## Customer-approved support access
+
+- Routine customer workspace access requires a six-digit PIN generated by the
+  customer's Business Admin. The plaintext PIN is displayed once and is never
+  stored or written to an audit record.
+- Redis stores a tenant-bound HMAC digest for 10 minutes. Verification is
+  constant-time; five failed attempts delete the grant, and a successful check
+  atomically consumes it so replay cannot open a second session.
+- SuperAdmin can support any active business. White Label operators are limited
+  server-side to their own direct child tenants; UI visibility is not the
+  authorization boundary.
+- The resulting token is short-lived, carries the operator identity and support
+  grant id, displays a persistent support banner, and inherits the impersonation
+  mutation deny-list. PIN generation and verification are also denied from
+  inside an impersonated session.
+- Issue, revoke, failed verify, successful start and exit events are audited.
+  Redis or secret-configuration failures fail closed with no fallback PIN.
+
+---
+
 ## Audit logging
 
 The following actions **must** call `logAudit(...)`:
 
-- Auth: login, login_failed, signup, logout, password_reset_request, password_reset_complete, email_verified, impersonate
+- Auth: login, login_failed, signup, logout, password_reset_request, password_reset_complete, email_verified, impersonate, support PIN issue/revoke/verify
 - Tenants: create, update, suspend, reactivate, delete, branding change
 - Permissions / feature flags: any change
 - Wallet: every credit / debit / transfer / reversal (in addition to the Transaction row)
@@ -260,7 +285,7 @@ at the call site — the audit blob is queryable by SuperAdmin and partner staff
   clean (or have a reviewed exception) before a live deploy. Do not label the
   application production-ready merely because the admin health screen is green.
 
-### Dependency release boundary (2026-08-13)
+### Dependency release boundary (2026-08-20)
 
 - API/database/shared production graph: no high or critical npm advisories in
   the verified release build. The API runtime image intentionally excludes the
@@ -268,11 +293,16 @@ at the call site — the audit blob is queryable by SuperAdmin and partner staff
 - Web production graph: no high or critical npm advisories in the verified
   Next 16 release build. Its standalone runtime image excludes Expo and React
   Native.
-- Mobile remains blocked from release: the legacy Expo/React Native toolchain
-  still brings high and critical transitive advisories. Upgrade Expo/React
-  Native as a dedicated compatibility project before publishing a mobile app.
-- A root-level monorepo audit therefore remains red until that mobile upgrade;
-  it does not describe the dependency contents of the isolated API/web runtime
-  images. Both focused audits and runtime-image isolation are release gates.
+- Mobile was upgraded from Expo 49 / React Native 0.72 to Expo 57 / React Native
+  0.86. Expo Doctor passes 21/21 and Android/iOS/Web production bundles export.
+  The focused production audit improved from 28 high + 2 critical advisories to
+  8 high + 0 critical. The remaining findings are transitive Expo build-tool
+  paths through Babel/Metro (`@babel/core` and `image-size`); npm offers no
+  non-breaking repair on the current supported Expo line. Store publication is
+  blocked until a compatible upstream fix lands or security records an explicit
+  exception with build-input controls.
+- A root-level monorepo audit combines independently deployed API, web, mobile
+  and development tool graphs. Focused production audits, runtime-image
+  isolation and the mobile build-tool exception/fix are the release gates.
 
 Each of these is tracked in `TASKS.md`.

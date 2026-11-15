@@ -1,3 +1,4 @@
+import { enqueueBusinessWhatsAppAlert } from "../services/businessWhatsAppAlerts.service";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
@@ -7,13 +8,32 @@ import {
   RequestWithApiKey,
 } from "../middleware/apiKeyAuth";
 import { emitWebhookEvent } from "../services/webhook.service";
-import { dispatchFlowTriggers } from "../services/flow/flowTrigger.service";
+import { dispatchFlowTriggers, dispatchLeadStageChange } from "../services/flow/flowTrigger.service";
 import { startFlowRun } from "../services/flow/engine";
+import { acceptIncomingFlowWebhook, incomingTriggerNamePattern } from "../services/flow/incomingWebhook.service";
 import { sendTemplateToPhone } from "../services/templateSend.service";
+import { recordOptIn } from "../services/optIn.service";
+import { conversationNumberScope, resolveApiNumber, sendApiText } from "../services/publicApiSend.service";
+import { recordReminderEvent } from "../services/reminderEvents.service";
+import { EVENT_NAME } from "../services/reminderRules";
+import { normalizePhone } from "../services/templateSend.service";
 
 const router = Router();
 
 router.use(requireApiKey);
+
+const numberIdSchema = z.string().trim().min(1).max(40);
+
+/** ADR-088: a key tied to one number only reads that number's chats. */
+async function keyConversationScope(req: RequestWithApiKey) {
+  return req.apiKeyNumberId ? [await conversationNumberScope(req.tenantId!, req.apiKeyNumberId)] : [];
+}
+
+function requireWorkspaceKeyForApiAutomation(req: RequestWithApiKey) {
+  if (req.apiKeyNumberId) {
+    throw new ApiError(ErrorCodes.NUMBER_NOT_ALLOWED, 403, "This automation can use the workspace's primary number after it changes. Use a workspace API key for this endpoint.");
+  }
+}
 
 const phoneSchema = z
   .string()
@@ -28,7 +48,7 @@ const paginationSchema = z.object({
 const contactListSchema = paginationSchema.extend({
   search: z.string().trim().min(1).max(80).optional(),
   tag: z.string().trim().min(1).max(40).optional(),
-  optedOut: z.coerce.boolean().optional(),
+  optedOut: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
 });
 
 const lifecycleStages = [
@@ -46,6 +66,8 @@ const contactCreateSchema = z.object({
   email: z.string().email().optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
   customFields: z.record(z.unknown()).optional(),
+  /** true = the contact gave consent; recorded with source "api". */
+  optedIn: z.boolean().optional(),
 });
 
 const contactUpdateSchema = z.object({
@@ -54,8 +76,10 @@ const contactUpdateSchema = z.object({
   tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   customFields: z.record(z.unknown()).nullable().optional(),
   optedOut: z.boolean().optional(),
+  /** true = consent given: clears an opt-out, starts Opt-in chatbots. */
+  optedIn: z.boolean().optional(),
   lifecycleStage: z.enum(lifecycleStages).optional(),
-});
+}).refine((b) => !(b.optedIn && b.optedOut), "Send either optedIn or optedOut, not both.");
 
 const leadListSchema = paginationSchema.extend({
   status: z.nativeEnum(LeadStatus).optional(),
@@ -102,9 +126,38 @@ router.get(
         tenantId: req.tenantId,
         apiKeyId: req.apiKeyId,
         apiKeyName: req.apiKeyName,
+        rateLimit: req.apiKeyRateLimit,
+        wabaNumberId: req.apiKeyNumberId ?? null,
         timestamp: new Date().toISOString(),
       },
     });
+  },
+);
+
+// GET /numbers — WhatsApp numbers this key can send from (ADR-088).
+router.get(
+  "/numbers",
+  async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
+    try {
+      const numbers = await prisma.wabaNumber.findMany({
+        where: {
+          tenantId: req.tenantId!,
+          status: "ACTIVE",
+          ...(req.apiKeyNumberId ? { id: req.apiKeyNumberId } : {}),
+        },
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+        select: { id: true, label: true, displayPhoneNumber: true, isPrimary: true },
+      });
+      res.json({
+        success: true,
+        data: numbers.map((n) => ({
+          wabaNumberId: n.id, label: n.label, phoneNumber: n.displayPhoneNumber, isMain: n.isPrimary,
+          isDefaultForKey: req.apiKeyNumberId ? true : n.isPrimary,
+        })),
+      });
+    } catch (err) {
+      next(err);
+    }
   },
 );
 
@@ -175,8 +228,18 @@ router.post(
           tags: body.tags,
           source: "API", // lead-source attribution (feeds Segments)
           customFields: body.customFields ? JSON.stringify(body.customFields) : null,
+          ...(body.optedIn ? { optedInAt: new Date(), optInSource: "api" } : {}),
         },
       });
+      void enqueueBusinessWhatsAppAlert({
+        tenantId: req.tenantId!,
+        eventType: "NEW_CUSTOMER",
+        referenceId: contact.id,
+        details: "A new contact was added through the API.",
+      });
+      if (body.optedIn) {
+        void emitWebhookEvent(req.tenantId!, "CONTACT_OPTED_IN", { contactId: contact.id, source: "api", resubscribed: false });
+      }
 
       res.status(201).json({ success: true, data: contact });
     } catch (err) {
@@ -189,11 +252,12 @@ router.get(
   "/contacts/:id",
   async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
     try {
+      const numberScope = await keyConversationScope(req);
       const contact = await prisma.contact.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId! },
         include: {
           leads: { orderBy: { createdAt: "desc" }, take: 10 },
-          conversations: { orderBy: { lastMessageAt: "desc" }, take: 5 },
+          conversations: { where: { AND: numberScope }, orderBy: { lastMessageAt: "desc" }, take: 5 },
         },
       });
       if (!contact) {
@@ -240,8 +304,20 @@ router.patch(
           lifecycleStage: body.lifecycleStage,
         },
       });
+      let result = contact;
+      if (body.optedIn) {
+        const r = await recordOptIn({ tenantId: req.tenantId!, contactId: existing.id, source: "api" });
+        if (r.changed) {
+          void dispatchFlowTriggers({ tenantId: req.tenantId!, trigger: "opt_in", contactId: existing.id, initialVars: { consentSource: "api" } });
+          void emitWebhookEvent(req.tenantId!, "CONTACT_OPTED_IN", { contactId: existing.id, source: "api", resubscribed: r.resubscribed });
+        }
+        result = (await prisma.contact.findUnique({ where: { id: existing.id } })) ?? contact;
+      }
+      if (body.optedOut === true && !existing.optedOut) {
+        void emitWebhookEvent(req.tenantId!, "CONTACT_OPTED_OUT", { contactId: existing.id, source: "api" });
+      }
 
-      res.json({ success: true, data: contact });
+      res.json({ success: true, data: result });
     } catch (err) {
       next(err);
     }
@@ -363,7 +439,11 @@ router.patch(
       const closingNow =
         body.status === LeadStatus.CLOSED_WON || body.status === LeadStatus.CLOSED_LOST;
       const lead = await prisma.lead.update({
-        where: { id: existing.id },
+        where: {
+          id: existing.id,
+          tenantId: existing.tenantId,
+          status: body.status === undefined ? undefined : existing.status,
+        },
         data: {
           title: body.title,
           description: body.description,
@@ -374,8 +454,14 @@ router.patch(
           closedWonAt: body.status === LeadStatus.CLOSED_WON ? new Date() : undefined,
         },
         include: { contact: true, assignee: { select: { id: true, name: true } } },
+      }).catch((error: unknown) => {
+        if ((error as { code?: string } | null)?.code === "P2025") {
+          throw new ApiError(ErrorCodes.CONFLICT, 409, "This lead changed. Refresh it before updating.");
+        }
+        throw error;
       });
 
+      if (body.status !== undefined) dispatchLeadStageChange(lead, existing.status);
       res.json({ success: true, data: lead });
     } catch (err) {
       next(err);
@@ -392,6 +478,7 @@ router.get(
         tenantId: req.tenantId!,
         contactId: q.contactId,
         isActive: q.active,
+        AND: await keyConversationScope(req),
       };
       const [total, items] = await prisma.$transaction([
         prisma.conversation.count({ where }),
@@ -425,7 +512,7 @@ router.get(
     try {
       const q = paginationSchema.parse(req.query);
       const conversation = await prisma.conversation.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId! },
+        where: { id: req.params.id, tenantId: req.tenantId!, AND: await keyConversationScope(req) },
         select: { id: true },
       });
       if (!conversation) {
@@ -467,14 +554,24 @@ const sendTemplateApiSchema = z.object({
   bodyParams: z.array(z.string().max(1000)).max(20).optional(),
   /** Contact display name if the number is new to the CRM. */
   name: z.string().trim().min(1).max(120).optional(),
+  /** Send from this WhatsApp number (ADR-088); default the key's or the main number. */
+  wabaNumberId: numberIdSchema.optional(),
 });
+
+const sendTextApiSchema = z.object({
+  phoneNumber: phoneSchema,
+  text: z.string().min(1).max(4096).refine((v) => v.trim().length > 0, "text can't be empty."),
+  wabaNumberId: numberIdSchema.optional(),
+}).strict();
 
 router.post(
   "/messages/template",
   async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
     try {
       const body = sendTemplateApiSchema.parse(req.body);
+      const wabaNumberId = await resolveApiNumber(req.tenantId!, req.apiKeyNumberId, body.wabaNumberId);
       const result = await sendTemplateToPhone({
+        wabaNumberId,
         tenantId: req.tenantId!,
         phoneNumber: body.phoneNumber,
         templateName: body.templateName,
@@ -485,6 +582,75 @@ router.post(
         contactSource: "API",
       });
       res.status(201).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// POST /messages/text — free-form text inside the 24-hour window (ADR-088).
+// 409 WINDOW_CLOSED outside it; 403 OPTED_OUT for opted-out contacts.
+router.post(
+  "/messages/text",
+  async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
+    try {
+      const body = sendTextApiSchema.parse(req.body);
+      const result = await sendApiText({
+        tenantId: req.tenantId!,
+        phoneNumber: body.phoneNumber,
+        text: body.text,
+        keyNumberId: req.apiKeyNumberId,
+        requestedNumberId: body.wabaNumberId,
+        keyName: req.apiKeyName ?? req.apiKeyId,
+      });
+      res.status(201).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// POST /reminders/events — start or stop "event" reminders (ADR-090), e.g.
+// cart_abandoned / order_placed from a store without a built-in integration.
+const reminderEventSchema = z.object({
+  phoneNumber: phoneSchema,
+  event: z.string().regex(EVENT_NAME, "event: lower-case letters, digits and underscores, starting with a letter"),
+  /** Your id for the event; sending it again is ignored. */
+  eventId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/).optional(),
+  occurredAt: z.string().datetime({ offset: true }).optional(),
+  name: z.string().trim().min(1).max(120).optional(),
+  /** Values for the template, e.g. { "checkout_url": "…" } → {{checkout_url}}. */
+  data: z.record(z.union([z.string().max(300), z.number(), z.boolean()]))
+    .refine((d) => Object.keys(d).length <= 20, "data: at most 20 values")
+    .optional(),
+}).strict();
+
+router.post(
+  "/reminders/events",
+  async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
+    try {
+      const body = reminderEventSchema.parse(req.body);
+      const occurredAt = body.occurredAt ? new Date(body.occurredAt) : new Date();
+      const now = Date.now();
+      if (occurredAt.getTime() > now + 5 * 60_000 || occurredAt.getTime() < now - 7 * 86_400_000) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "occurredAt must be within the last 7 days.");
+      }
+      requireWorkspaceKeyForApiAutomation(req);
+      const phoneNumber = normalizePhone(body.phoneNumber);
+      const contact = await prisma.contact.upsert({
+        where: { tenantId_phoneNumber: { tenantId: req.tenantId!, phoneNumber } },
+        update: {},
+        create: { tenantId: req.tenantId!, phoneNumber, name: body.name ?? phoneNumber, tags: [], source: "API" },
+        select: { id: true },
+      });
+      const recorded = await recordReminderEvent({
+        tenantId: req.tenantId!, contactId: contact.id, name: body.event, externalId: body.eventId ?? null,
+        occurredAt, data: body.data, source: "API",
+      });
+      res.status(recorded.duplicate ? 200 : 201).json({
+        success: true,
+        data: { id: recorded.id, contactId: contact.id, duplicate: recorded.duplicate, startsReminders: recorded.starts, stopsReminders: recorded.stops },
+      });
     } catch (err) {
       next(err);
     }
@@ -507,6 +673,7 @@ router.post(
   async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
     try {
       const body = triggerFlowSchema.parse(req.body);
+      requireWorkspaceKeyForApiAutomation(req);
 
       let contactId = body.contactId ?? null;
       if (!contactId && body.phoneNumber) {
@@ -552,5 +719,29 @@ router.post(
     }
   },
 );
+
+const incomingFlowWebhookSchema = z.object({
+  eventId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/),
+  contactId: z.string().cuid(),
+  flowId: z.string().cuid().optional(),
+  triggerName: z.string().regex(incomingTriggerNamePattern).optional(),
+  vars: z.record(z.unknown()).optional(),
+}).strict().refine((body) => Boolean(body.flowId) !== Boolean(body.triggerName), {
+  message: "Provide exactly one of flowId or triggerName.",
+});
+
+router.post("/flows/webhook", async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
+  try {
+    const { flowId, triggerName, ...body } = incomingFlowWebhookSchema.parse(req.body);
+    requireWorkspaceKeyForApiAutomation(req);
+    const result = await acceptIncomingFlowWebhook({
+      tenantId: req.tenantId!, ...body,
+      ...(flowId ? { flowId } : { triggerName: triggerName! }),
+    });
+    res.status(result.duplicate ? 200 : 202).json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+});
 
 export default router;

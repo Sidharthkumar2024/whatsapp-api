@@ -122,6 +122,7 @@ export async function processFacebookEvents(events: FbEvent[]): Promise<FbOutcom
 
 export interface FbSendResult {
   ok: boolean;
+  messageId?: string;
   error?: string;
 }
 
@@ -146,8 +147,12 @@ async function postToGraph(token: string, payload: object): Promise<FbSendResult
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       body: JSON.stringify(payload),
     });
-    if (res.ok) return { ok: true };
     const body = await res.text().catch(() => "");
+    if (res.ok) {
+      let parsed: { message_id?: string } = {};
+      try { parsed = body ? JSON.parse(body) as { message_id?: string } : {}; } catch { /* provider id is optional */ }
+      return { ok: true, messageId: parsed.message_id };
+    }
     return { ok: false, error: `Facebook ${res.status}: ${body.slice(0, 200)}` };
   } catch (err) {
     return { ok: false, error: `Facebook request failed: ${(err as Error).message}` };

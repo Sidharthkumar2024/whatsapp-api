@@ -1,3 +1,4 @@
+import { templateComponents } from "./templateComponents";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import type {
   SendButtonsArgs,
@@ -121,7 +122,7 @@ export const dialog360Provider: WhatsAppProvider = {
       messaging_product: "whatsapp",
       to: args.to,
       type: "text",
-      text: { body: args.body },
+      text: { body: args.body, ...(args.previewUrl === true ? { preview_url: true } : {}) },
     });
     return { providerMessageId: unwrapMessageId(res) };
   },
@@ -135,16 +136,7 @@ export const dialog360Provider: WhatsAppProvider = {
       template: {
         name: args.templateName,
         language: { code: args.languageCode ?? "en_US" },
-        ...(args.bodyParams && args.bodyParams.length > 0
-          ? {
-              components: [
-                {
-                  type: "body",
-                  parameters: args.bodyParams.map((text) => ({ type: "text", text })),
-                },
-              ],
-            }
-          : {}),
+        ...templateComponents(args),
       },
     });
     return { providerMessageId: unwrapMessageId(res) };

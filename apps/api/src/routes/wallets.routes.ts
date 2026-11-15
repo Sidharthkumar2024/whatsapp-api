@@ -14,7 +14,13 @@ import {
   WalletType,
 } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import {
+  PartnerCapabilities,
+  PlatformCapabilities,
+  requirePartnerCapability,
+  requirePermission,
+  requirePlatformCapability,
+} from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   adjustWallet,
@@ -24,6 +30,7 @@ import {
   updateWalletSettings,
 } from "../services/wallet.service";
 import { getPostpaidCycleStatement } from "../services/postpaidStatement.service";
+import { customerWalletView, hasVerifiedWalletPaymentMethod } from "../services/walletPaymentMethod.service";
 
 const router = Router();
 
@@ -49,19 +56,33 @@ const settingsSchema = z.object({
   autoRechargeEnabled: z.boolean().optional(),
   // T-021: auto-recharge config.
   autoRechargeAmountCredits: z.number().int().min(0).max(1_000_000).optional(),
-  autoRechargePaymentProvider: z.enum(["razorpay", "stripe"]).nullable().optional(),
-  autoRechargePaymentMethodToken: z.string().trim().max(200).nullable().optional(),
+  autoRechargePaymentProvider: z
+    .enum(["razorpay", "stripe"])
+    .nullable()
+    .optional(),
+  autoRechargePaymentMethodToken: z
+    .string()
+    .trim()
+    .max(200)
+    .nullable()
+    .optional(),
   autoRechargeCustomerId: z.string().trim().max(200).nullable().optional(),
-  autoRechargeBillingEmail: z.string().trim().email().max(320).nullable().optional(),
+  autoRechargeBillingEmail: z
+    .string()
+    .trim()
+    .email()
+    .max(320)
+    .nullable()
+    .optional(),
   autoRechargeBillingContact: z.string().trim().max(20).nullable().optional(),
 });
 
 const adjustSchema = z.object({
   walletType: z.nativeEnum(WalletType).default(WalletType.WHATSAPP_USAGE),
   direction: z.nativeEnum(WalletTransactionDirection),
-  type: z.nativeEnum(WalletTransactionType).default(
-    WalletTransactionType.MANUAL_ADJUSTMENT,
-  ),
+  type: z
+    .nativeEnum(WalletTransactionType)
+    .default(WalletTransactionType.MANUAL_ADJUSTMENT),
   amountCredits: z.number().int().positive(),
   reason: z.string().trim().min(3).max(500),
   referenceType: z.string().trim().min(1).max(80).optional(),
@@ -76,14 +97,28 @@ const transferSchema = z.object({
   reason: z.string().trim().min(3).max(500),
 });
 
-router.use(requireAuth, requirePermission(Permissions.WALLET_VIEW));
+router.use(
+  requireAuth,
+  requirePermission(Permissions.WALLET_VIEW),
+  requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE),
+);
+
+const requireFinanceCapability = requirePlatformCapability(PlatformCapabilities.FINANCE_MUTATE);
+
+function requirePartnerWalletFinance(req: RequestWithAuth, res: Response, next: NextFunction) {
+  if (req.body?.walletType === WalletType.PARTNER_CREDIT) {
+    return requireFinanceCapability(req, res, next);
+  }
+  next();
+}
 
 async function assertTenantAccess(req: RequestWithAuth, tenantId: string) {
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
     select: { id: true, parentTenantId: true, type: true },
   });
-  if (!tenant) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
+  if (!tenant)
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
 
   if (req.userRole === UserRole.SUPER_ADMIN) return tenant;
   if (req.tenantId === tenantId) return tenant;
@@ -133,6 +168,12 @@ function parseTransactionMetadata(value: string | null) {
   }
 }
 
+function walletView(req: RequestWithAuth, wallet: Awaited<ReturnType<typeof ensureWallet>>) {
+  if (req.userRole === UserRole.BUSINESS_ADMIN) return customerWalletView(wallet);
+  const { autoRechargePaymentMethodBinding, ...visible } = wallet;
+  return { ...visible, autoRechargePaymentMethodVerified: hasVerifiedWalletPaymentMethod(wallet) };
+}
+
 // GET /api/v1/wallets/alerts — low-balance signal for dashboard (T-020)
 router.get(
   "/alerts",
@@ -170,74 +211,84 @@ router.get(
 );
 
 // GET /api/v1/wallets
-router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
-  try {
-    const q = listSchema.parse(req.query);
-    const where = tenantWhereForUser(req, q.tenantId);
+router.get(
+  "/",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const q = listSchema.parse(req.query);
+      const where = tenantWhereForUser(req, q.tenantId);
 
-    const [total, tenants] = await prisma.$transaction([
-      prisma.tenant.count({ where }),
-      prisma.tenant.findMany({
-        where,
-        skip: (q.page - 1) * q.limit,
-        take: q.limit,
-        orderBy: { createdAt: "desc" },
-        include: { wallets: true },
-      }),
-    ]);
+      const [total, tenants] = await prisma.$transaction([
+        prisma.tenant.count({ where }),
+        prisma.tenant.findMany({
+          where,
+          skip: (q.page - 1) * q.limit,
+          take: q.limit,
+          orderBy: { createdAt: "desc" },
+          include: { wallets: true },
+        }),
+      ]);
 
-    const items = await Promise.all(
-      tenants.map(async (tenant) => {
-        const selected =
-          tenant.wallets.find((w) => w.type === q.walletType) ??
-          (await ensureWallet(tenant.id, q.walletType));
-        return {
-          tenant: {
-            id: tenant.id,
-            name: tenant.name,
-            type: tenant.type,
-            status: tenant.status,
-            parentTenantId: tenant.parentTenantId,
+      const items = await Promise.all(
+        tenants.map(async (tenant) => {
+          const selected =
+            tenant.wallets.find((w) => w.type === q.walletType) ??
+            (await ensureWallet(tenant.id, q.walletType));
+          return {
+            tenant: {
+              id: tenant.id,
+              name: tenant.name,
+              type: tenant.type,
+              status: tenant.status,
+              parentTenantId: tenant.parentTenantId,
+            },
+            wallet: walletView(req, selected),
+            wallets: (tenant.wallets.length > 0 ? tenant.wallets : [selected]).map(wallet => walletView(req, wallet)),
+          };
+        }),
+      );
+
+      res.json({
+        success: true,
+        data: {
+          items,
+          pagination: {
+            page: q.page,
+            limit: q.limit,
+            total,
+            totalPages: Math.max(1, Math.ceil(total / q.limit)),
           },
-          wallet: selected,
-          wallets: tenant.wallets.length > 0 ? tenant.wallets : [selected],
-        };
-      }),
-    );
-
-    res.json({
-      success: true,
-      data: {
-        items,
-        pagination: {
-          page: q.page,
-          limit: q.limit,
-          total,
-          totalPages: Math.max(1, Math.ceil(total / q.limit)),
         },
-      },
-    });
-  } catch (err) {
-    next(err);
-  }
-});
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 // GET /api/v1/wallets/:tenantId
-router.get("/:tenantId", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
-  try {
-    const tenant = await assertTenantAccess(req, req.params.tenantId);
-    const q = z
-      .object({
-        walletType: z.nativeEnum(WalletType).default(WalletType.WHATSAPP_USAGE),
-      })
-      .parse(req.query);
-    const wallet = await ensureWallet(tenant.id, q.walletType);
-    const wallets = await prisma.wallet.findMany({ where: { tenantId: tenant.id } });
-    res.json({ success: true, data: { tenant, wallet, wallets } });
-  } catch (err) {
-    next(err);
-  }
-});
+router.get(
+  "/:tenantId",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const tenant = await assertTenantAccess(req, req.params.tenantId);
+      const q = z
+        .object({
+          walletType: z
+            .nativeEnum(WalletType)
+            .default(WalletType.WHATSAPP_USAGE),
+        })
+        .parse(req.query);
+      const wallet = await ensureWallet(tenant.id, q.walletType);
+      const wallets = await prisma.wallet.findMany({
+        where: { tenantId: tenant.id },
+      });
+      res.json({ success: true, data: { tenant, wallet: walletView(req, wallet), wallets: wallets.map(item => walletView(req, item)) } });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 // GET /api/v1/wallets/:tenantId/transactions
 router.get(
@@ -260,7 +311,9 @@ router.get(
           take: q.limit,
           orderBy: { createdAt: "desc" },
           include: {
-            actorUser: { select: { id: true, name: true, email: true, role: true } },
+            actorUser: {
+              select: { id: true, name: true, email: true, role: true },
+            },
             counterpartyWallet: {
               select: {
                 id: true,
@@ -304,6 +357,7 @@ router.patch(
         ...body,
         tenantId: req.params.tenantId,
       });
+      const { autoRechargePaymentMethodToken, ...auditedSettings } = body;
 
       await logAudit({
         tenantId: req.params.tenantId,
@@ -311,11 +365,11 @@ router.patch(
         action: "UPDATE",
         resource: "Wallet",
         resourceId: wallet.id,
-        newValues: body,
+        newValues: auditedSettings,
         ...extractRequestMeta(req),
       });
 
-      res.json({ success: true, data: wallet });
+      res.json({ success: true, data: walletView(req, wallet) });
     } catch (err) {
       next(err);
     }
@@ -326,6 +380,7 @@ router.patch(
 router.post(
   "/:tenantId/adjust",
   requirePermission(Permissions.WALLET_MANAGE),
+  requirePartnerWalletFinance,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       await assertTenantAccess(req, req.params.tenantId);
@@ -334,7 +389,7 @@ router.post(
         ...body,
         tenantId: req.params.tenantId,
         actorUserId: req.userId,
-      });
+      }, "manual");
 
       await logAudit({
         tenantId: req.params.tenantId,
@@ -362,6 +417,7 @@ router.post(
 router.post(
   "/transfer",
   requirePermission(Permissions.WALLET_MANAGE),
+  requirePartnerWalletFinance,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = transferSchema.parse(req.body);

@@ -12,6 +12,10 @@ interface EmailPayload {
   text: string;
   html?: string;
   attachments?: EmailAttachment[];
+  /** Authentication email must use a real transport in production. */
+  authentication?: boolean;
+  requireDelivery?: boolean;
+  idempotencyKey?: string;
   /**
    * T-041: optional tenant id. When set AND the tenant has a
    * verified custom email domain (within the 30-day TTL), the FROM
@@ -95,17 +99,20 @@ function attachmentToBase64(attachment: EmailAttachment): string {
     : Buffer.from(attachment.content, "utf8").toString("base64");
 }
 
-async function sendViaResend(payload: EnrichedPayload): Promise<void> {
+async function sendViaResend(payload: EnrichedPayload, requiredDelivery: boolean): Promise<void> {
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) {
+    if (requiredDelivery) throw new Error("Email transport is not configured.");
     console.warn("[email] RESEND_API_KEY missing; falling back to console");
     return sendViaConsole(payload);
   }
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
+    ...(requiredDelivery ? { signal: AbortSignal.timeout(30_000) } : {}),
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${resendKey}`,
+      ...(payload.idempotencyKey ? { "Idempotency-Key": payload.idempotencyKey } : {}),
     },
     body: JSON.stringify({
       from: getFormattedFrom(payload.overrideFrom),
@@ -121,6 +128,7 @@ async function sendViaResend(payload: EnrichedPayload): Promise<void> {
     }),
   });
   if (!res.ok) {
+    if (requiredDelivery) throw new Error(`Email provider rejected delivery (${res.status}).`);
     const body = await res.text();
     console.error("[email] resend failed", res.status, body);
     if (isStrictDelivery()) {
@@ -162,6 +170,7 @@ async function sendViaSmtp(
       content: attachment.content,
       contentType: attachment.contentType,
     })),
+    ...(payload.idempotencyKey ? { messageId: `<${payload.idempotencyKey}@nexadly.com>` } : {}),
   });
 }
 
@@ -183,6 +192,8 @@ function sendViaConsole(payload: EnrichedPayload): void {
 }
 
 export async function sendEmail(payload: EmailPayload): Promise<void> {
+  const authenticationDelivery = payload.authentication === true && process.env.NODE_ENV === "production";
+  const requiredDelivery = authenticationDelivery || payload.requireDelivery === true;
   // T-041: tenant custom-from override. Resolve once + stash on
   // payload so the per-provider implementations can read it. We
   // lazy-import emailDomain.service to avoid the circular dep
@@ -203,6 +214,30 @@ export async function sendEmail(payload: EmailPayload): Promise<void> {
     }
   }
 
+  // A partner's own SMTP, when verified and enabled, sends mail for the partner
+  // and the customers it sold. On failure the platform path below takes over
+  // so the email still goes out, and the partner sees the error in settings.
+  if (payload.tenantId) {
+    let partnerSmtp: import("./partnerSmtp.service").PartnerSmtpCreds | null = null;
+    try {
+      const svc = await import("./partnerSmtp.service");
+      partnerSmtp = await svc.activePartnerSmtpFor(payload.tenantId);
+      if (partnerSmtp) {
+        await svc.sendViaPartnerSmtp(partnerSmtp, {
+          to: payload.to, subject: payload.subject, text: payload.text, html: payload.html,
+          attachments: payload.attachments?.map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })),
+        });
+        return;
+      }
+    } catch (err) {
+      if (partnerSmtp) {
+        const svc = await import("./partnerSmtp.service");
+        await svc.recordPartnerSmtpFailure(partnerSmtp.partnerTenantId, err, partnerSmtp.pass);
+      }
+      console.warn("[email] partner SMTP failed; using platform delivery");
+    }
+  }
+
   // SuperAdmin platform SMTP, when configured + enabled, takes precedence over
   // the env/provider path (covers 2FA email OTP and all platform mail).
   try {
@@ -210,6 +245,8 @@ export async function sendEmail(payload: EmailPayload): Promise<void> {
     const adminSmtp = await getActiveSmtpCreds();
     if (adminSmtp) return await sendViaSmtp(enriched, adminSmtp);
   } catch (err) {
+    if (authenticationDelivery) throw new Error("Authentication email transport is unavailable.");
+    if (requiredDelivery) throw err;
     console.warn(
       "[email] admin SMTP lookup failed; using env/provider:",
       describeError(err),
@@ -218,10 +255,14 @@ export async function sendEmail(payload: EmailPayload): Promise<void> {
 
   const provider = getProvider();
   try {
-    if (provider === "resend") return await sendViaResend(enriched);
+    if (provider === "resend") return await sendViaResend(enriched, requiredDelivery);
     if (provider === "smtp") return await sendViaSmtp(enriched);
+    if (authenticationDelivery) throw new Error("Authentication email transport is not configured.");
+    if (requiredDelivery) throw new Error("Email transport is not configured.");
     return sendViaConsole(enriched);
   } catch (error) {
+    if (authenticationDelivery) throw new Error("Authentication email delivery failed.");
+    if (requiredDelivery) throw error;
     console.error(`[email] ${provider} delivery failed`, describeError(error));
     if (isStrictDelivery()) throw error;
     console.warn(
@@ -247,14 +288,51 @@ export async function verifyEmailTransport(): Promise<{
   return { ok: true, provider, message: "Console email transport is ready" };
 }
 
+const AUTH_EMAIL_BRAND = "Nexa Flow by Nexadly";
+const EMAIL_HTML_ENTITIES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+export function escapeEmailHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => EMAIL_HTML_ENTITIES[character]);
+}
+
+export function renderAuthEmailHtml(title: string, bodyHtml: string): string {
+  return `
+    <div style="max-width:560px;margin:0 auto;padding:24px;font-family:Arial,sans-serif;line-height:1.6;color:#111827">
+      <p style="margin:0 0 20px;color:#047857;font-size:16px;font-weight:bold">${AUTH_EMAIL_BRAND}</p>
+      <h1 style="margin:0 0 16px;font-size:24px;line-height:1.3">${escapeEmailHtml(title)}</h1>
+      ${bodyHtml}
+      <p style="margin:24px 0 0;padding-top:16px;border-top:1px solid #e5e7eb;color:#4b5563;font-size:13px">Nexadly Technologies Private Limited</p>
+    </div>
+  `;
+}
+
+function authEmailButton(url: string, label: string): string {
+  return `<a href="${escapeEmailHtml(url)}" style="display:inline-block;background:#047857;color:#ffffff;padding:12px 18px;border-radius:6px;font-weight:bold;text-decoration:none">${escapeEmailHtml(label)}</a>`;
+}
+
 export function buildPasswordResetEmail(
   to: string,
   resetUrl: string,
 ): EmailPayload {
+  const subject = "Reset your Nexa Flow password";
+  const intro = "We received a request to reset your password.";
+  const expiry = "This link expires in 30 minutes.";
+  const notice = "If you didn't request a reset, you can ignore this email.";
   return {
     to,
-    subject: "Reset your NexaFlow password",
-    text: `We received a request to reset your NexaFlow password.\n\nReset link (expires in 30 minutes):\n${resetUrl}\n\nIf you didn't request this, ignore this email.`,
+    subject,
+    text: `${AUTH_EMAIL_BRAND}\n\n${intro}\n\nReset password\n${resetUrl}\n\n${expiry} ${notice}`,
+    html: renderAuthEmailHtml(subject, `
+      <p>${intro}</p>
+      <p>${authEmailButton(resetUrl, "Reset password")}</p>
+      <p>${expiry} ${notice}</p>
+    `),
   };
 }
 
@@ -262,18 +340,19 @@ export function buildVerifyEmailEmail(
   to: string,
   verifyUrl: string,
 ): EmailPayload {
+  const subject = "Verify your email for Nexa Flow";
+  const intro = "Confirm your email address to activate your account.";
+  const expiry = "This link expires in 24 hours.";
+  const notice = "If you didn't sign up, you can ignore this email.";
   return {
     to,
-    subject: "Verify your NexaFlow email",
-    text: `Welcome to NexaFlow! Confirm your email to activate your account.\n\nVerify link (expires in 24 hours):\n${verifyUrl}`,
-    html: `
-      <div style="font-family:Arial,sans-serif;line-height:1.6;color:#111827">
-        <h2>Verify your NexaFlow email</h2>
-        <p>Welcome to NexaFlow! Confirm your email to activate your account.</p>
-        <p><a href="${verifyUrl}" style="display:inline-block;background:#111827;color:#ffffff;padding:12px 18px;border-radius:6px;text-decoration:none">Verify email</a></p>
-        <p style="color:#6b7280;font-size:14px">This link expires in 24 hours.</p>
-      </div>
-    `,
+    subject,
+    text: `${AUTH_EMAIL_BRAND}\n\n${intro}\n\nVerify email\n${verifyUrl}\n\n${expiry} ${notice}`,
+    html: renderAuthEmailHtml(subject, `
+      <p>${intro}</p>
+      <p>${authEmailButton(verifyUrl, "Verify email")}</p>
+      <p>${expiry} ${notice}</p>
+    `),
   };
 }
 
@@ -303,24 +382,30 @@ export function buildWelcomeEmail(opts: {
   appUrl?: string;
 }): EmailPayload {
   const { to, recipientName, tenantName } = opts;
-  const APP_URL = opts.appUrl ?? DEFAULT_APP_URL;
+  const appUrl = (opts.appUrl ?? DEFAULT_APP_URL).replace(/\/+$/, "");
+  const subject = "Thanks for signing up for Nexa Flow";
+  const setupUrl = `${appUrl}/onboarding`;
+  const supportUrl = `${appUrl}/dashboard/support`;
+  const steps = [
+    { label: "Connect WhatsApp Business", url: `${appUrl}/whatsapp-settings` },
+    { label: "Import your contacts", url: `${appUrl}/contacts` },
+    { label: "Create your first AI agent", url: `${appUrl}/ai-agents` },
+  ];
+  const textSteps = steps.map(({ label, url }, index) => `${index + 1}. ${label}\n${url}`).join("\n\n");
+  const htmlSteps = steps.map(({ label, url }) =>
+    `<li style="margin-bottom:6px"><a href="${escapeEmailHtml(url)}" style="color:#047857">${escapeEmailHtml(label)}</a></li>`,
+  ).join("");
   return {
     to,
-    subject: "Welcome to NexaFlow AI 👋",
-    text: `Hi ${recipientName},\n\nYour ${tenantName} workspace is live. Get started in three minutes:\n\n1. Connect WhatsApp Business: ${APP_URL}/whatsapp-settings\n2. Import contacts:           ${APP_URL}/contacts\n3. Create your first agent:   ${APP_URL}/ai-agents\n\nTrack your setup at ${APP_URL}/onboarding.\n\n— The NexaFlow team`,
-    html: `
-      <div style="font-family:Arial,sans-serif;line-height:1.6;color:#111827;max-width:560px">
-        <h2 style="margin:0 0 8px">Welcome, ${recipientName} 👋</h2>
-        <p>Your <strong>${tenantName}</strong> workspace is live. Three steps to your first automated conversation:</p>
-        <ol style="padding-left:20px">
-          <li style="margin-bottom:6px"><a href="${APP_URL}/whatsapp-settings" style="color:#059669">Connect WhatsApp Business</a></li>
-          <li style="margin-bottom:6px"><a href="${APP_URL}/contacts" style="color:#059669">Import your contacts</a></li>
-          <li><a href="${APP_URL}/ai-agents" style="color:#059669">Create your first AI agent</a></li>
-        </ol>
-        <p style="margin-top:24px"><a href="${APP_URL}/onboarding" style="display:inline-block;background:#059669;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none">Open setup checklist</a></p>
-        <p style="color:#6b7280;font-size:14px;margin-top:24px">Reply to this email if you need help — a human reads every reply.</p>
-      </div>
-    `,
+    subject,
+    text: `${AUTH_EMAIL_BRAND}\n\nHi ${recipientName},\n\nThanks for signing up. Your ${tenantName} account is ready.\n\n${textSteps}\n\nOpen your setup checklist\n${setupUrl}\n\nNeed help? Open Support.\n${supportUrl}`,
+    html: renderAuthEmailHtml(subject, `
+      <p>Hi ${escapeEmailHtml(recipientName)},</p>
+      <p>Your <strong>${escapeEmailHtml(tenantName)}</strong> account is ready.</p>
+      <ol style="padding-left:20px">${htmlSteps}</ol>
+      <p>${authEmailButton(setupUrl, "Open setup checklist")}</p>
+      <p>Need help? <a href="${escapeEmailHtml(supportUrl)}" style="color:#047857">Open Support</a>.</p>
+    `),
   };
 }
 

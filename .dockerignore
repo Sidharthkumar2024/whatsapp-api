@@ -15,6 +15,7 @@
 **/.env
 **/.env.local
 **/.env.*.local
+**/.env.production
 !**/.env.example
 
 # Editor / OS junk

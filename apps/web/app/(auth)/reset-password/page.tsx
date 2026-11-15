@@ -56,12 +56,12 @@ function ResetPasswordInner() {
       </h1>
 
       {info && (
-        <div className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div role="status" className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
           {info}
         </div>
       )}
       {error && (
-        <div className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {error}
         </div>
       )}
@@ -69,11 +69,13 @@ function ResetPasswordInner() {
       {!token ? (
         <form onSubmit={onRequest} className="mt-6 space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700">
+            <label htmlFor="reset-email" className="block text-sm font-medium text-slate-700">
               {t("auth.common.email")}
             </label>
             <input
+              id="reset-email"
               type="email"
+              autoComplete="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -91,11 +93,13 @@ function ResetPasswordInner() {
       ) : (
         <form onSubmit={onReset} className="mt-6 space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700">
+            <label htmlFor="reset-password" className="block text-sm font-medium text-slate-700">
               {t("auth.reset.newPassword")}
             </label>
             <input
+              id="reset-password"
               type="password"
+              autoComplete="new-password"
               required
               minLength={8}
               value={password}

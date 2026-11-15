@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Server } from "node:http";
+import { sendEmail } from "../services/email.service";
 
 // T-070: E2E test for the auth flow — signup → verify-email → login →
 // refresh → logout — driven through a real Express app + real HTTP
@@ -63,24 +64,38 @@ let tokenSeq = 0;
 const users = new Map<string, FakeUser>();
 const tenants = new Map<string, FakeTenant>();
 const verificationTokens = new Map<string, FakeEmailVerificationToken>();
-const auditLogRows: unknown[] = [];
+const resetTokens = new Map<string, FakeEmailVerificationToken>();
+interface FakeAuditRow {
+  tenantId: string | null;
+  userId: string;
+  action: string;
+  resource: string;
+  resourceId: string | null;
+  newValues: string | null;
+}
+
+const auditLogRows: FakeAuditRow[] = [];
 
 function resetFakeStore() {
   users.clear();
   tenants.clear();
   verificationTokens.clear();
+  resetTokens.clear();
   auditLogRows.length = 0;
+  trustedDevices.length = 0;
+  loginEvents.length = 0;
   userSeq = 0;
   tenantSeq = 0;
   tokenSeq = 0;
 }
 
 const userModel = {
-  findFirst: vi.fn(async ({ where }: { where: { email: string } }) => {
-    return [...users.values()].find((u) => u.email === where.email) ?? null;
+  findFirst: vi.fn(async ({ where }: { where: { email: string; tenant?: { id?: string } } }) => {
+    return [...users.values()].find((u) => u.email === where.email && (!where.tenant || where.tenant.id === u.tenantId)) ?? null;
   }),
-  findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
-    return users.get(where.id) ?? null;
+  findUnique: vi.fn(async ({ where }: { where: { id: string; tenantId?: string | null } }) => {
+    const row = users.get(where.id);
+    return row && (where.tenantId === undefined || row.tenantId === where.tenantId) ? row : null;
   }),
   create: vi.fn(async ({ data }: { data: Partial<FakeUser> }) => {
     const id = `user_${++userSeq}`;
@@ -105,6 +120,12 @@ const userModel = {
     Object.assign(row, data);
     return row;
   }),
+  updateMany: vi.fn(async ({ where, data }: { where: { id: string; tenantId: string | null; status: string }; data: Partial<FakeUser> }) => {
+    const row = users.get(where.id);
+    if (!row || row.tenantId !== where.tenantId || row.status !== where.status) return { count: 0 };
+    Object.assign(row, data);
+    return { count: 1 };
+  }),
 };
 
 const tenantModel = {
@@ -121,12 +142,25 @@ const tenantModel = {
   }),
 };
 
+const freePlan = {
+  id: "free-plan",
+  name: "STARTER",
+  displayName: "Free Forever",
+  priceInPaisa: 0,
+  billingCycle: "monthly",
+  messageQuota: 100,
+  contactLimit: 100,
+  agentLimit: 1,
+  aiCreditsPerMonth: 0,
+  campaignLimit: 1,
+};
+
 const planModel = {
-  findFirst: vi.fn(async () => null),
+  findFirst: vi.fn(async (): Promise<typeof freePlan | null> => freePlan),
 };
 
 const subscriptionModel = {
-  create: vi.fn(async () => null),
+  create: vi.fn(async () => ({ id: "initial-subscription" })),
 };
 
 const emailVerificationTokenModel = {
@@ -148,28 +182,88 @@ const emailVerificationTokenModel = {
   findUnique: vi.fn(async ({ where }: { where: { tokenHash: string } }) => {
     return [...verificationTokens.values()].find((t) => t.tokenHash === where.tokenHash) ?? null;
   }),
-  update: vi.fn(async ({ where, data }: { where: { id: string }; data: Partial<FakeEmailVerificationToken> }) => {
+  updateMany: vi.fn(async ({ where, data }: { where: { id: string; expiresAt: { gt: Date } }; data: Partial<FakeEmailVerificationToken> }) => {
     const row = verificationTokens.get(where.id);
-    if (!row) throw new Error("verification token not found");
+    if (!row || row.usedAt || row.expiresAt <= where.expiresAt.gt) return { count: 0 };
     Object.assign(row, data);
-    return row;
+    return { count: 1 };
   }),
 };
 
 const auditLogModel = {
-  create: vi.fn(async ({ data }: { data: unknown }) => {
+  create: vi.fn(async ({ data }: { data: FakeAuditRow }) => {
     auditLogRows.push(data);
     return data;
+  }),
+  findFirst: vi.fn(async ({ where }: { where: Omit<FakeAuditRow, "newValues"> }) => {
+    return auditLogRows.findLast((row) =>
+      row.tenantId === where.tenantId && row.userId === where.userId && row.action === where.action &&
+      row.resource === where.resource && row.resourceId === where.resourceId,
+    ) ?? null;
   }),
 };
 
 const passwordResetTokenModel = {
-  create: vi.fn(async () => null),
-  findUnique: vi.fn(async () => null),
-  update: vi.fn(async () => null),
+  create: vi.fn(async ({ data }: { data: Omit<FakeEmailVerificationToken, "id" | "usedAt"> }) => {
+    const row = { ...data, id: `reset_${++tokenSeq}`, usedAt: null };
+    resetTokens.set(row.id, row);
+    return row;
+  }),
+  findUnique: vi.fn(async ({ where }: { where: { tokenHash: string } }) => {
+    const row = [...resetTokens.values()].find((token) => token.tokenHash === where.tokenHash);
+    return row ? { ...row } : null;
+  }),
+  updateMany: vi.fn(async ({ where, data }: {
+    where: { id: string; userId: string; tenantId: string | null; expiresAt: { gt: Date } };
+    data: { usedAt: Date };
+  }) => {
+    const row = resetTokens.get(where.id);
+    if (!row || row.userId !== where.userId || row.tenantId !== where.tenantId ||
+      row.usedAt || row.expiresAt <= where.expiresAt.gt) return { count: 0 };
+    Object.assign(row, data);
+    return { count: 1 };
+  }),
+};
+
+// Trusted devices + sign-in events (ADR-079), in memory.
+interface FakeDevice { id: string; userId: string; tokenHash: string; label: string; createdAt: Date; expiresAt: Date; lastUsedAt: Date | null }
+const trustedDevices: FakeDevice[] = [];
+const loginEvents: Array<{ userId: string; ok: boolean; method: string; reason: string | null }> = [];
+const matchDevice = (d: FakeDevice, where: Record<string, any>) =>
+  (where.userId === undefined || d.userId === where.userId) &&
+  (where.tokenHash === undefined || d.tokenHash === where.tokenHash) &&
+  (where.id === undefined || (typeof where.id === "string" ? d.id === where.id : where.id.in.includes(d.id))) &&
+  (where.expiresAt?.gt === undefined || d.expiresAt > where.expiresAt.gt) &&
+  (where.expiresAt?.lte === undefined || d.expiresAt <= where.expiresAt.lte);
+const trustedDeviceModel = {
+  create: vi.fn(async ({ data }: { data: Omit<FakeDevice, "id" | "createdAt" | "lastUsedAt"> }) => {
+    const row = { id: `dev_${trustedDevices.length + 1}`, createdAt: new Date(), lastUsedAt: null, ...data };
+    trustedDevices.push(row);
+    return row;
+  }),
+  findMany: vi.fn(async ({ where }: { where: Record<string, any> }) => trustedDevices.filter((d) => matchDevice(d, where))),
+  updateMany: vi.fn(async ({ where, data }: { where: Record<string, any>; data: Partial<FakeDevice> }) => {
+    const rows = trustedDevices.filter((d) => matchDevice(d, where));
+    rows.forEach((d) => Object.assign(d, data));
+    return { count: rows.length };
+  }),
+  deleteMany: vi.fn(async ({ where }: { where: Record<string, any> }) => {
+    const before = trustedDevices.length;
+    for (let i = trustedDevices.length - 1; i >= 0; i -= 1) if (matchDevice(trustedDevices[i], where)) trustedDevices.splice(i, 1);
+    return { count: before - trustedDevices.length };
+  }),
+};
+const loginEventModel = {
+  create: vi.fn(async ({ data }: { data: { userId: string; ok: boolean; method: string; reason: string | null } }) => {
+    loginEvents.push({ userId: data.userId, ok: data.ok, method: data.method, reason: data.reason });
+    return data;
+  }),
+  deleteMany: vi.fn(async () => ({ count: 0 })),
 };
 
 const fakePrisma = {
+  trustedDevice: trustedDeviceModel,
+  loginEvent: loginEventModel,
   user: userModel,
   tenant: tenantModel,
   plan: planModel,
@@ -231,6 +325,7 @@ vi.mock("../lib/redis", () => redisMocks);
 // ---------------------------------------------------------------------------
 
 let lastVerifyUrl: string | null = null;
+let lastResetUrl: string | null = null;
 
 vi.mock("../services/email.service", () => ({
   sendEmail: vi.fn(async () => {}),
@@ -238,7 +333,10 @@ vi.mock("../services/email.service", () => ({
     lastVerifyUrl = verifyUrl;
     return { to: _to, subject: "verify", html: "" };
   }),
-  buildPasswordResetEmail: vi.fn(() => ({ to: "", subject: "", html: "" })),
+  buildPasswordResetEmail: vi.fn((to: string, resetUrl: string) => {
+    lastResetUrl = resetUrl;
+    return { to, subject: "reset", html: "" };
+  }),
   buildWelcomeEmail: vi.fn(() => ({ to: "", subject: "", html: "" })),
 }));
 
@@ -273,9 +371,15 @@ beforeAll(async () => {
   const express = (await import("express")).default;
   const { default: authRoutes } = await import("./auth.routes");
   const { errorHandler } = await import("../middleware/errorHandler");
+  const { setCustomerWebOrigin } = await import("../lib/customerWebOrigin");
 
   const app = express();
   app.use(express.json());
+  app.use((req, _res, next) => {
+    const fixtureTenant = req.get("x-test-customer-portal");
+    if (fixtureTenant) setCustomerWebOrigin(req, { tenantId: fixtureTenant, partnerPortal: false, asleep: false });
+    next();
+  });
   app.use("/api/v1/auth", authRoutes);
   app.use(errorHandler);
 
@@ -296,13 +400,16 @@ beforeEach(() => {
   blacklistedJtis.clear();
   loginFailCounts.clear();
   lastVerifyUrl = null;
+  lastResetUrl = null;
   vi.clearAllMocks();
+  planModel.findFirst.mockReset().mockResolvedValue(freePlan);
 });
+afterEach(() => vi.unstubAllEnvs());
 
-async function post(path: string, body: unknown) {
+async function post(path: string, body: unknown, customerPortal?: string) {
   const res = await fetch(`${baseUrl}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(customerPortal ? { "x-test-customer-portal": customerPortal } : {}) },
     body: JSON.stringify(body),
   });
   const json = await res.json().catch(() => null);
@@ -317,6 +424,65 @@ const SIGNUP_BODY = {
 };
 
 describe("auth E2E: signup → verify → login → refresh → logout", () => {
+  it("binds login, refresh and recovery to the customer portal workspace", async () => {
+    const signup = await post("/signup", SIGNUP_BODY);
+    expect(signup.status).toBe(201);
+    const tenantId = signup.json.data.user.tenantId;
+    const token = new URL(lastVerifyUrl!).searchParams.get("token");
+    expect((await post("/verify-email", { token })).status).toBe(200);
+    expect((await post("/signup", { ...SIGNUP_BODY, email: "foreign@example.com" }, tenantId)).status).toBe(403);
+    const payload = { email: SIGNUP_BODY.email, password: SIGNUP_BODY.password };
+    expect((await post("/login", payload, "other-tenant")).status).toBe(401);
+    expect((await post("/request-password-reset", { email: SIGNUP_BODY.email }, "other-tenant")).status).toBe(200);
+    expect(lastResetUrl).toBeNull();
+
+    const login = await post("/login", payload, tenantId);
+    expect(login.status).toBe(200);
+    const refresh = { refreshToken: login.json.data.refreshToken };
+    expect((await post("/refresh", refresh, "other-tenant")).status).toBe(403);
+    expect((await post("/refresh", refresh, tenantId)).status).toBe(200);
+  });
+
+  it("sends signup verification and password reset links to the configured Nexadly hosts", async () => {
+    vi.stubEnv("NEXTEDLY_SPLIT_ORIGINS", "true");
+    vi.stubEnv("API_URL", "https://api.nexadly.com");
+    expect((await post("/signup", SIGNUP_BODY)).status).toBe(201);
+    expect(lastVerifyUrl).toMatch(/^https:\/\/signup\.nexadly\.com\/verify-email\?token=/);
+    expect((await post("/request-password-reset", { email: SIGNUP_BODY.email })).status).toBe(200);
+    expect(lastResetUrl).toMatch(/^https:\/\/login\.nexadly\.com\/reset-password\?token=/);
+  });
+
+  it("accepts a password reset token only once under concurrent requests", async () => {
+    expect((await post("/signup", SIGNUP_BODY)).status).toBe(201);
+    expect((await post("/request-password-reset", { email: SIGNUP_BODY.email })).status).toBe(200);
+    const token = new URL(lastResetUrl!).searchParams.get("token");
+    const passwords = ["first-new-password", "second-new-password"];
+
+    const results = await Promise.all(passwords.map((newPassword) => post("/reset-password", { token, newPassword })));
+    expect(results.map(({ status }) => status).sort()).toEqual([200, 401]);
+    const winner = results.findIndex(({ status }) => status === 200);
+    const login = await post("/login", { email: SIGNUP_BODY.email, password: passwords[winner] });
+    expect(login.status).toBe(200);
+    expect(login.json.data.user.emailVerified).toBe(true);
+    expect((await post("/login", { email: SIGNUP_BODY.email, password: passwords[1 - winner] })).status).toBe(401);
+    expect(auditLogRows.filter(({ action }) => action === "PASSWORD_RESET_COMPLETE")).toHaveLength(1);
+  });
+
+  it("rejects a password reset token whose user belongs to a different tenant", async () => {
+    expect((await post("/signup", SIGNUP_BODY)).status).toBe(201);
+    expect((await post("/signup", { ...SIGNUP_BODY, email: "other@example.com" })).status).toBe(201);
+    expect((await post("/request-password-reset", { email: SIGNUP_BODY.email })).status).toBe(200);
+    const token = new URL(lastResetUrl!).searchParams.get("token");
+    const [original, other] = [...users.values()];
+    const originalPassword = original.password;
+    const resetRecord = [...resetTokens.values()][0];
+    resetRecord.tenantId = other.tenantId;
+
+    expect((await post("/reset-password", { token, newPassword: "unexpected-password" })).status).toBe(401);
+    expect(original.password).toBe(originalPassword);
+    expect(resetRecord.usedAt).toBeNull();
+  });
+
   it("walks the full happy path with real JWTs and real bcrypt hashes", async () => {
     // 1. Signup — creates a PENDING_EMAIL_VERIFICATION user + tenant,
     //    sends (mocked) a verification email.
@@ -325,6 +491,8 @@ describe("auth E2E: signup → verify → login → refresh → logout", () => {
     expect(signup.json.success).toBe(true);
     expect(signup.json.data.user.email).toBe(SIGNUP_BODY.email);
     expect(signup.json.data.user.emailVerified).toBe(false);
+    expect(signup.json.data.selectedPlan).toMatchObject({ id: freePlan.id, name: "STARTER" });
+    expect(subscriptionModel.create).toHaveBeenCalledWith({ data: expect.objectContaining({ planId: freePlan.id, status: "ACTIVE" }) });
     expect(lastVerifyUrl).toMatch(/\/verify-email\?token=/);
 
     const createdUser = [...users.values()][0];
@@ -411,6 +579,102 @@ describe("auth E2E: signup → verify → login → refresh → logout", () => {
     expect(locked.status).toBe(429);
   });
 
+  it("keeps a paid signup selection as intent and activates only Free", async () => {
+    const paidPlan = { ...freePlan, id: "paid-plan", name: "PRO", displayName: "Advanced", priceInPaisa: 199900 };
+    planModel.findFirst.mockResolvedValueOnce(freePlan).mockResolvedValueOnce(paidPlan);
+
+    const signup = await post("/signup", { ...SIGNUP_BODY, selectedPlanName: "PRO" });
+
+    expect(signup.status).toBe(201);
+    expect(signup.json.data.selectedPlan).toMatchObject({ id: freePlan.id, name: "STARTER" });
+    expect(signup.json.data.message).toContain("request Advanced from Billing");
+    expect(new URL(lastVerifyUrl!).searchParams.get("plan")).toBe("PRO");
+    expect(subscriptionModel.create).toHaveBeenCalledTimes(1);
+    expect(subscriptionModel.create).toHaveBeenCalledWith({ data: expect.objectContaining({ planId: freePlan.id }) });
+  });
+
+  it("retains the verified paid selection when a pending account requests a new link", async () => {
+    const paidPlan = { ...freePlan, id: "paid-plan", name: "PRO", displayName: "Pro", priceInPaisa: 499900 };
+    planModel.findFirst.mockResolvedValueOnce(freePlan).mockResolvedValueOnce(paidPlan).mockResolvedValueOnce(paidPlan);
+    expect((await post("/signup", { ...SIGNUP_BODY, selectedPlanName: paidPlan.id })).status).toBe(201);
+    const initialToken = new URL(lastVerifyUrl!).searchParams.get("token");
+
+    expect((await post("/resend-verification", { email: SIGNUP_BODY.email })).status).toBe(200);
+    const replacement = new URL(lastVerifyUrl!);
+    expect(replacement.searchParams.get("plan")).toBe("PRO");
+    expect(replacement.searchParams.get("billing")).toBe("1");
+    expect(replacement.searchParams.get("token")).not.toBe(initialToken);
+    expect(subscriptionModel.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports verification email outages and lets a pending signup recover", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const paidPlan = { ...freePlan, id: "paid-plan", name: "PRO", displayName: "Pro", priceInPaisa: 499900 };
+    planModel.findFirst.mockResolvedValueOnce(freePlan).mockResolvedValue(paidPlan);
+    const email = vi.mocked(sendEmail);
+    const deliveryError = new Error("Authentication email delivery failed.");
+    email.mockRejectedValueOnce(deliveryError).mockRejectedValueOnce(deliveryError).mockRejectedValueOnce(deliveryError);
+    const signupBody = { ...SIGNUP_BODY, selectedPlanName: paidPlan.id };
+
+    for (const [path, body] of [
+      ["/signup", signupBody],
+      ["/signup", signupBody],
+      ["/resend-verification", { email: SIGNUP_BODY.email }],
+    ] as const) {
+      const failure = await post(path, body);
+      expect(failure.status).toBe(503);
+      expect(failure.json.error).toEqual({
+        code: "EMAIL_DELIVERY_UNAVAILABLE",
+        message: "We couldn't send the verification email. Please try again in a few minutes.",
+      });
+    }
+
+    expect(tenantModel.create).toHaveBeenCalledTimes(1);
+    expect(userModel.create).toHaveBeenCalledTimes(1);
+    expect(subscriptionModel.create).toHaveBeenCalledTimes(1);
+    expect([...users.values()][0].status).toBe("PENDING_EMAIL_VERIFICATION");
+    expect((await post("/login", { email: SIGNUP_BODY.email, password: SIGNUP_BODY.password })).status).toBe(403);
+
+    expect((await post("/signup", signupBody)).status).toBe(200);
+    const verificationLink = new URL(lastVerifyUrl!);
+    expect(verificationLink.searchParams.get("plan")).toBe("PRO");
+    expect((await post("/verify-email", { token: verificationLink.searchParams.get("token") })).status).toBe(200);
+    expect((await post("/login", { email: SIGNUP_BODY.email, password: SIGNUP_BODY.password })).status).toBe(200);
+  });
+
+  it("resends a normal verification link when a pending account has no signup event", async () => {
+    expect((await post("/signup", SIGNUP_BODY)).status).toBe(201);
+    auditLogRows.length = 0;
+
+    expect((await post("/resend-verification", { email: SIGNUP_BODY.email })).status).toBe(200);
+    const replacement = new URL(lastVerifyUrl!);
+    expect(replacement.searchParams.has("plan")).toBe(false);
+    expect(replacement.searchParams.has("token")).toBe(true);
+  });
+
+  it("leaves accounts and subscriptions untouched when the Free catalog is unavailable", async () => {
+    planModel.findFirst.mockResolvedValueOnce(null);
+    const signup = await post("/signup", SIGNUP_BODY);
+    expect(signup.status).toBe(503);
+    expect(tenantModel.create).not.toHaveBeenCalled();
+    expect(userModel.create).not.toHaveBeenCalled();
+    expect(subscriptionModel.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects email verification if an operator suspended the pending account", async () => {
+    const signup = await post("/signup", SIGNUP_BODY);
+    expect(signup.status).toBe(201);
+    const user = [...users.values()][0];
+    user.status = "SUSPENDED";
+    const token = new URL(lastVerifyUrl!).searchParams.get("token");
+
+    const verify = await post("/verify-email", { token });
+
+    expect(verify.status).toBe(409);
+    expect(user.status).toBe("SUSPENDED");
+    expect(user.emailVerified).toBeNull();
+  });
+
   it("rejects signup with a validation error for a short password", async () => {
     const res = await post("/signup", { ...SIGNUP_BODY, password: "short" });
     expect(res.status).toBe(400);
@@ -430,5 +694,75 @@ describe("auth E2E: signup → verify → login → refresh → logout", () => {
     const res = await post("/logout", { refreshToken: "not-a-real-token" });
     expect(res.status).toBe(200);
     expect(res.json.success).toBe(true);
+  });
+});
+
+describe("trusted devices for two-step sign-in (ADR-079)", () => {
+  async function activeTwoStepUser(email = SIGNUP_BODY.email, password = "first-new-password") {
+    expect((await post("/signup", { ...SIGNUP_BODY, email })).status).toBe(201);
+    expect((await post("/request-password-reset", { email })).status).toBe(200);
+    const token = new URL(lastResetUrl!).searchParams.get("token");
+    expect((await post("/reset-password", { token, newPassword: password })).status).toBe(200);
+    const user = [...users.values()].find((u) => u.email === email)!;
+    user.twoFactorEnabled = true;
+    return { user, password };
+  }
+
+  beforeEach(async () => {
+    const tf = await import("../services/twoFactor.service");
+    vi.mocked(tf.gateTwoFactor).mockImplementation((enabled, code, valid) => (!enabled ? "not_required" : !code ? "code_required" : valid ? "ok" : "invalid_code"));
+    vi.mocked(tf.verifyUserToken).mockImplementation(async (_id: string, code: string) => code === "123456");
+  });
+
+  it("trusts a browser after a correct code, then skips only the code", async () => {
+    const { user, password } = await activeTwoStepUser();
+    const noCode = await post("/login", { email: user.email, password });
+    expect(noCode.json.error.code).toBe("TWO_FACTOR_REQUIRED");
+
+    const remembered = await post("/login", { email: user.email, password, twoFactorCode: "123456", rememberDevice: true });
+    expect(remembered.status).toBe(200);
+    const token = remembered.json.data.trustedDevice.token as string;
+    expect(token.length).toBeGreaterThanOrEqual(40);
+    expect(trustedDevices).toHaveLength(1);
+    expect(trustedDevices[0].tokenHash).not.toBe(token);
+    expect(trustedDevices[0].expiresAt.getTime() - Date.now()).toBeGreaterThan(29 * 86_400_000);
+
+    const trusted = await post("/login", { email: user.email, password, trustedDeviceToken: token });
+    expect(trusted.status).toBe(200);
+    expect(trusted.json.data.trustedDevice).toBeUndefined();
+    expect(loginEvents.at(-1)).toMatchObject({ ok: true, method: "trusted_device" });
+
+    // The password is still required on a trusted device.
+    const wrongPassword = await post("/login", { email: user.email, password: "not-the-password", trustedDeviceToken: token });
+    expect(wrongPassword.status).toBe(401);
+    expect(loginEvents.at(-1)).toMatchObject({ ok: false, reason: "password" });
+  });
+
+  it("asks for the code when the token is expired, unknown or another user's", async () => {
+    const a = await activeTwoStepUser("a@example.com");
+    const b = await activeTwoStepUser("b@example.com");
+    const tokenA = (await post("/login", { email: a.user.email, password: a.password, twoFactorCode: "123456", rememberDevice: true })).json.data.trustedDevice.token;
+    expect((await post("/login", { email: b.user.email, password: b.password, trustedDeviceToken: tokenA })).json.error.code).toBe("TWO_FACTOR_REQUIRED");
+    expect((await post("/login", { email: a.user.email, password: a.password, trustedDeviceToken: "x".repeat(43) })).json.error.code).toBe("TWO_FACTOR_REQUIRED");
+    trustedDevices[0].expiresAt = new Date(Date.now() - 1000);
+    expect((await post("/login", { email: a.user.email, password: a.password, trustedDeviceToken: tokenA })).json.error.code).toBe("TWO_FACTOR_REQUIRED");
+  });
+
+  it("records a wrong code and does not trust the browser", async () => {
+    const { user, password } = await activeTwoStepUser();
+    const bad = await post("/login", { email: user.email, password, twoFactorCode: "000000", rememberDevice: true });
+    expect(bad.status).toBe(401);
+    expect(trustedDevices).toHaveLength(0);
+    expect(loginEvents.at(-1)).toMatchObject({ ok: false, method: "password_2fa", reason: "two_factor" });
+  });
+
+  it("forgets every trusted browser when the password is reset", async () => {
+    const { user, password } = await activeTwoStepUser();
+    await post("/login", { email: user.email, password, twoFactorCode: "123456", rememberDevice: true });
+    expect(trustedDevices).toHaveLength(1);
+    expect((await post("/request-password-reset", { email: user.email })).status).toBe(200);
+    const token = new URL(lastResetUrl!).searchParams.get("token");
+    expect((await post("/reset-password", { token, newPassword: "brand-new-password" })).status).toBe(200);
+    expect(trustedDevices).toHaveLength(0);
   });
 });

@@ -18,7 +18,7 @@
 // `limit <= 0` is treated as unlimited — matches the PlanQuotaBar
 // UI which renders "unlimited" for that case.
 
-import { prisma } from "@nexaflow/db";
+import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 
 interface TenantPlan {
@@ -26,8 +26,11 @@ interface TenantPlan {
   campaignLimit: number;
 }
 
-async function fetchPlan(tenantId: string): Promise<TenantPlan | null> {
-  return prisma.tenant.findUnique({
+async function fetchPlan(
+  tenantId: string,
+  db: Pick<Prisma.TransactionClient, "tenant"> = prisma,
+): Promise<TenantPlan | null> {
+  return db.tenant.findUnique({
     where: { id: tenantId },
     select: { contactLimit: true, campaignLimit: true },
   });
@@ -62,20 +65,25 @@ export async function assertContactQuota(
 }
 
 /**
- * Throw QUOTA_EXCEEDED if the tenant cannot create one more campaign.
- * No `addCount` arg because campaigns are always created singly.
+ * Throw QUOTA_EXCEEDED if the tenant cannot create `addCount` campaigns.
+ * A/B experiments create two variant rows atomically.
  */
-export async function assertCampaignQuota(tenantId: string): Promise<void> {
-  const plan = await fetchPlan(tenantId);
+export async function assertCampaignQuota(
+  tenantId: string,
+  addCount = 1,
+  db: Pick<Prisma.TransactionClient, "tenant" | "campaign"> = prisma,
+): Promise<void> {
+  if (addCount <= 0) return;
+  const plan = await fetchPlan(tenantId, db);
   if (!plan) return;
   if (plan.campaignLimit <= 0) return;
-  const current = await prisma.campaign.count({ where: { tenantId } });
-  if (current >= plan.campaignLimit) {
+  const current = await db.campaign.count({ where: { tenantId } });
+  if (current + addCount > plan.campaignLimit) {
     throw new ApiError(
       ErrorCodes.QUOTA_EXCEEDED,
       402,
       `Campaign limit reached (${current}/${plan.campaignLimit}). ` +
-        "Upgrade your plan or archive an existing campaign first.",
+        `Upgrade your plan or archive an existing campaign before creating ${addCount} more.`,
     );
   }
 }

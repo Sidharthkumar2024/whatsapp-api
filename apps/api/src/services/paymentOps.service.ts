@@ -53,6 +53,7 @@ export interface PaymentWebhookFilters {
 export interface InvoiceFilters {
   status?: "draft" | "sent" | "paid" | "failed";
   tenantId?: string;
+  cursor?: string;
   limit: number;
 }
 
@@ -328,6 +329,7 @@ export function parseInvoiceFilters(query: {
   status?: unknown;
   tenantId?: unknown;
   limit?: unknown;
+  cursor?: unknown;
 }): InvoiceFilters {
   const status =
     typeof query.status === "string"
@@ -342,6 +344,7 @@ export function parseInvoiceFilters(query: {
         ? query.tenantId.trim()
         : undefined,
     limit: clampLimit(query.limit, 100, 500),
+    ...(typeof query.cursor === "string" && /^[a-z0-9_-]{1,100}$/i.test(query.cursor) ? { cursor: query.cursor } : {}),
   };
 }
 
@@ -423,7 +426,7 @@ export async function listPaymentWebhookLogs(filters: PaymentWebhookFilters) {
 }
 
 export async function listInvoices(filters: InvoiceFilters) {
-  return prismaRead.invoice.findMany({
+  const rows = await prismaRead.invoice.findMany({
     where: {
       ...(filters.status ? { status: filters.status } : {}),
       ...(filters.tenantId ? { tenantId: filters.tenantId } : {}),
@@ -437,8 +440,10 @@ export async function listInvoices(filters: InvoiceFilters) {
       taxInPaisa: true,
       currency: true,
       status: true,
+      subscriptionId: true,
       paymentOrderId: true,
       rechargeRequestId: true,
+      autoRechargeTransactionId: true,
       razorpayInvoiceId: true,
       stripeInvoiceId: true,
       pdfUrl: true,
@@ -460,9 +465,17 @@ export async function listInvoices(filters: InvoiceFilters) {
         },
       },
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    ...(filters.cursor ? { cursor: { id: filters.cursor }, skip: 1 } : {}),
     take: filters.limit,
   });
+  return rows.map((row) => ({
+    ...row,
+    currencySnapshot: row.currencySnapshot ? {
+      ...row.currencySnapshot,
+      exchangeRateMicros: row.currencySnapshot.exchangeRateMicros.toString(),
+    } : null,
+  }));
 }
 
 export async function listPaymentGatewaySettings() {

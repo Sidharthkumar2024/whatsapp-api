@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
   ruleFindMany: vi.fn(),
   convFindFirst: vi.fn(),
   convUpdate: vi.fn(),
+  userFindMany: vi.fn(),
+  teamFindMany: vi.fn(),
   noteCreate: vi.fn(),
   sendReply: vi.fn(),
 }));
@@ -13,6 +15,8 @@ vi.mock("@nexaflow/db", () => ({
   prisma: {
     automationRule: { findFirst: mocks.ruleFindFirst, findMany: mocks.ruleFindMany },
     conversation: { findFirst: mocks.convFindFirst, update: mocks.convUpdate },
+    user: { findMany: mocks.userFindMany },
+    team: { findMany: mocks.teamFindMany },
     conversationNote: { create: mocks.noteCreate },
   },
 }));
@@ -88,16 +92,50 @@ describe("testRule", () => {
     const res = await testRule("t1", "r1", "c1", true);
     expect(res.conversationUpdated).toBe(true);
     expect(mocks.convUpdate).toHaveBeenCalledWith({
-      where: { id: "c1" },
+      where: { id: "c1", tenantId: "t1" },
       data: { labels: ["vip", "urgent"] },
     });
+  });
+
+  it.each([false, true])("skips unavailable agents in previews and live runs (apply=%s)", async (apply) => {
+    const assign = { type: "ASSIGN_AGENT", value: "active-agent" };
+    const rejected = { type: "ASSIGN_AGENT", value: "unavailable-agent" };
+    const label = { type: "ADD_LABEL", value: "urgent" };
+    mocks.ruleFindFirst.mockResolvedValue(dbRule({ actions: [assign, rejected, label] }));
+    mocks.convFindFirst.mockResolvedValue(dbConvo());
+    mocks.userFindMany.mockResolvedValue([{ id: "active-agent" }]);
+
+    const result = await testRule("t1", "r1", "c1", apply);
+
+    expect(mocks.userFindMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["active-agent", "unavailable-agent"] },
+        tenantId: "t1",
+        status: "ACTIVE",
+        role: { in: ["SUPER_ADMIN", "BUSINESS_ADMIN", "TEAM_LEAD", "AGENT"] },
+      },
+      select: { id: true },
+    });
+    expect(result.applied).toEqual([assign, label]);
+    expect(result.skipped).toEqual([rejected]);
+    expect(result.conversationUpdated).toBe(apply);
+    if (apply) {
+      expect(mocks.convUpdate).toHaveBeenCalledWith({
+        where: { id: "c1", tenantId: "t1" },
+        data: { agentId: "active-agent", labels: ["vip", "urgent"] },
+      });
+    } else {
+      expect(mocks.convUpdate).not.toHaveBeenCalled();
+    }
   });
 });
 
 describe("runAutomationRules", () => {
   it("applies only matching rules' actions in one update", async () => {
+    const assign = { type: "ASSIGN_TEAM", value: "team_1" };
+    const rejected = { type: "ASSIGN_TEAM", value: "other-tenant-team" };
     mocks.ruleFindMany.mockResolvedValue([
-      dbRule({ id: "r1", conditions: [], actions: [{ type: "ASSIGN_TEAM", value: "team_1" }] }),
+      dbRule({ id: "r1", conditions: [], actions: [assign, rejected] }),
       dbRule({
         id: "r2",
         conditions: [{ field: "labels", operator: "CONTAINS", value: "spam" }],
@@ -105,6 +143,7 @@ describe("runAutomationRules", () => {
       }),
     ]);
     mocks.convFindFirst.mockResolvedValue(dbConvo({ labels: ["vip"] }));
+    mocks.teamFindMany.mockResolvedValue([{ id: "team_1" }]);
     const res = await runAutomationRules({
       tenantId: "t1",
       eventType: "CONVERSATION_CREATED",
@@ -112,8 +151,14 @@ describe("runAutomationRules", () => {
     });
     expect(res.matchedRules).toEqual([{ id: "r1", name: "Tag urgent" }]);
     expect(res.conversationUpdated).toBe(true);
+    expect(res.applied).toEqual([assign]);
+    expect(res.skipped).toEqual([rejected]);
+    expect(mocks.teamFindMany).toHaveBeenCalledWith({
+      where: { id: { in: ["team_1", "other-tenant-team"] }, tenantId: "t1" },
+      select: { id: true },
+    });
     expect(mocks.convUpdate).toHaveBeenCalledWith({
-      where: { id: "c1" },
+      where: { id: "c1", tenantId: "t1" },
       data: { teamId: "team_1" },
     });
   });

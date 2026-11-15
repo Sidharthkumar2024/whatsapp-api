@@ -17,6 +17,7 @@ import {
   RequestWithAuth,
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { conversationAssignmentScope, conversationReaderRoles } from "../services/conversationAccess";
 import { searchContactIds, searchMessages } from "../services/search.service";
 
 const router = Router();
@@ -33,14 +34,15 @@ router.get(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const { q, limit } = querySchema.parse(req.query);
+      const tenantId = req.tenantId!;
 
       // ---- Contacts (ES ranked → hydrate; fallback to contains) ----
       let degraded = false;
       let contacts: unknown[] = [];
-      const hits = await searchContactIds(req.tenantId!, q, limit);
+      const hits = await searchContactIds(tenantId, q, limit);
       if (hits) {
         const rows = await prisma.contact.findMany({
-          where: { id: { in: hits.map((h) => h.id) }, tenantId: req.tenantId! },
+          where: { id: { in: hits.map((h) => h.id) }, tenantId },
           select: {
             id: true,
             name: true,
@@ -58,7 +60,7 @@ router.get(
         degraded = true;
         contacts = await prisma.contact.findMany({
           where: {
-            tenantId: req.tenantId!,
+            tenantId,
             OR: [
               { name: { contains: q, mode: "insensitive" } },
               { phoneNumber: { contains: q } },
@@ -78,18 +80,27 @@ router.get(
         });
       }
 
-      // ---- Messages (ES only) ----
-      const messageHits = (await searchMessages(req.tenantId!, q, limit)) ?? [];
-      const contactIds = [
-        ...new Set(messageHits.map((m) => m.contactId).filter(Boolean)),
-      ] as string[];
-      const messageContacts = contactIds.length
-        ? await prisma.contact.findMany({
-            where: { id: { in: contactIds }, tenantId: req.tenantId! },
-            select: { id: true, name: true, phoneNumber: true },
+      // Elasticsearch ranks candidates. Current database rows enforce who can
+      // read the conversation, including assignments changed since indexing.
+      const messageHits = req.userRole && conversationReaderRoles.includes(req.userRole)
+        && (!req.customRole || req.customRole.permissions.includes(Permissions.CONVERSATION_READ))
+        ? (await searchMessages(tenantId, q, limit)) ?? []
+        : [];
+      const messageRows = messageHits.length
+        ? await prisma.message.findMany({
+            where: {
+              id: { in: messageHits.map(({ messageId }) => messageId) },
+              conversation: { tenantId, ...conversationAssignmentScope(req.userRole, req.userId, req.customRole), contact: { tenantId } },
+            },
+            select: {
+              id: true,
+              content: true,
+              createdAt: true,
+              conversation: { select: { id: true, contact: { select: { id: true, name: true, phoneNumber: true } } } },
+            },
           })
         : [];
-      const contactById = new Map(messageContacts.map((c) => [c.id, c]));
+      const messageById = new Map(messageRows.map((row) => [row.id, row]));
 
       res.json({
         success: true,
@@ -97,13 +108,16 @@ router.get(
           query: q,
           degraded,
           contacts,
-          messages: messageHits.map((m) => ({
-            messageId: m.messageId,
-            conversationId: m.conversationId,
-            snippet: m.content.slice(0, 200),
-            createdAt: m.createdAt,
-            contact: m.contactId ? (contactById.get(m.contactId) ?? null) : null,
-          })),
+          messages: messageHits.flatMap(({ messageId }) => {
+            const message = messageById.get(messageId);
+            return message ? [{
+              messageId,
+              conversationId: message.conversation.id,
+              snippet: message.content.slice(0, 200),
+              createdAt: message.createdAt.toISOString(),
+              contact: message.conversation.contact,
+            }] : [];
+          }),
         },
       });
     } catch (err) {

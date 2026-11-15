@@ -14,7 +14,7 @@ import {
   ToolDispatchResult,
 } from "../aiAgentTool.service";
 import { getEligibleRoutingCandidates } from "../agentWorkforce.service";
-import { FlowNode, NodeHandler, NodeRunResult } from "./types";
+import { FlowNode, FlowRuntimeError, NodeHandler, NodeRunResult } from "./types";
 
 function getConfig<T>(node: FlowNode, key: string, fallback?: T): T {
   const v = node.config?.[key];
@@ -242,32 +242,42 @@ const waitForReplyHandler: NodeHandler = {
   type: "WAIT_FOR_REPLY",
   label: "Wait for reply",
   async run(node): Promise<NodeRunResult> {
+    const seconds = getConfig<number>(node, "timeoutSeconds", 0);
+    if (!Number.isInteger(seconds) || seconds < 0 || seconds > 30 * 86400) {
+      throw new FlowRuntimeError("Reply timeout must be between 0 and 2592000 seconds.", node.id);
+    }
     return {
       nextNodeId: node.next ?? null,
       waitForReply: true,
+      waitUntil: seconds > 0 ? new Date(Date.now() + seconds * 1000) : undefined,
       trail: { waiting: true },
     };
   },
 };
 
+export function evaluateSwitch(node: FlowNode, vars: Record<string, unknown>, triggerText?: string) {
+  const field = getConfig<string>(node, "field", "triggerText");
+  let value: unknown = { ...vars, triggerText };
+  for (const part of field.split(".")) {
+    if (value && typeof value === "object" && part in value) {
+      value = (value as Record<string, unknown>)[part];
+    } else {
+      value = undefined;
+      break;
+    }
+  }
+  const key = String(value ?? "").toLowerCase();
+  const target = node.branches && Object.prototype.hasOwnProperty.call(node.branches, key)
+    ? node.branches[key]
+    : undefined;
+  return { nextNodeId: target ?? node.branches?.default ?? node.next ?? null, trail: { field, key } };
+}
+
 const switchHandler: NodeHandler = {
   type: "SWITCH",
   label: "Switch",
   async run(node, ctx): Promise<NodeRunResult> {
-    const field = getConfig<string>(node, "field", "triggerText");
-    const parts = field.split(".");
-    let cur: unknown = { ...ctx.vars, triggerText: ctx.triggerText };
-    for (const p of parts) {
-      if (cur && typeof cur === "object" && p in (cur as Record<string, unknown>)) {
-        cur = (cur as Record<string, unknown>)[p];
-      } else {
-        cur = undefined;
-        break;
-      }
-    }
-    const key = String(cur ?? "").toLowerCase();
-    const goto = node.branches?.[key] ?? node.branches?.default ?? node.next ?? null;
-    return { nextNodeId: goto, trail: { field, key } };
+    return evaluateSwitch(node, ctx.vars, ctx.triggerText);
   },
 };
 

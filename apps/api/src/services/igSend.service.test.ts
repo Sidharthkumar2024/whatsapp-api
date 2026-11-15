@@ -45,9 +45,10 @@ describe("sendInstagramDm", () => {
   });
 
   it("sends a Bearer-authorized POST and reports success", async () => {
-    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+    fetchMock.mockResolvedValue(new Response('{"message_id":"ig.123"}', { status: 200 }));
     const r = await sendInstagramDm("tok", "psid1", "hi");
     expect(r.ok).toBe(true);
+    expect(r.messageId).toBe("ig.123");
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toContain("/me/messages");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer tok");

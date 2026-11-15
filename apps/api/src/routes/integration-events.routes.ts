@@ -3,6 +3,7 @@
 //
 //   POST /webhooks/integrations/shopify/:integrationId
 //   POST /webhooks/integrations/woocommerce/:integrationId
+//   POST /webhooks/integrations/tracking/:integrationId
 //
 // No Bearer auth — the per-integration HMAC signature over the raw body
 // is the authentication surface (same posture as the Meta and payment
@@ -10,17 +11,22 @@
 // tenant copies from the Integrations page into their store's webhook
 // config.
 //
-// Responses are always 200 for verified deliveries (stores treat non-2xx
-// as retry-forever); signature failures return 401 so the store surfaces
-// the misconfiguration to the operator.
+// Verified Shopify deliveries acknowledge success or a deliberate skip.
+// Transient Shopify processing failures return 503 for provider retry.
 // ============================================================================
 
 import { Router, Request, Response } from "express";
+import { shopifyDomain } from "../lib/shopifyDomain";
+import { handleIncomingDelivery } from "../services/incomingWebhook.service";
+import { handlePaymentLinkWebhook } from "../services/paymentLinkWebhook.service";
+import { sendTemplateToPhone } from "../services/templateSend.service";
 import {
+  handleShiprocketTrackingEvent,
   handleShopifyEvent,
   handleWooEvent,
   resolveIntegrationForEvent,
   verifyBase64Hmac,
+  verifyWebhookToken,
 } from "../services/integrationEvents.service";
 
 const router = Router();
@@ -55,11 +61,13 @@ router.post("/shopify/:integrationId", async (req: Request, res: Response) => {
       return;
     }
     if (
-      !signatureOk({
+      !integration.webhookSecret ||
+      !verifyBase64Hmac({
         rawBody: (req as RawBodyRequest).rawBody,
-        header: req.headers["x-shopify-hmac-sha256"] as string | undefined,
+        signatureHeader: req.get("x-shopify-hmac-sha256"),
         secret: integration.webhookSecret,
-      })
+      }) ||
+      (integration.shopDomain && shopifyDomain(req.get("x-shopify-shop-domain")) !== integration.shopDomain)
     ) {
       res.status(401).json({ success: false, error: "Invalid signature." });
       return;
@@ -69,15 +77,14 @@ router.post("/shopify/:integrationId", async (req: Request, res: Response) => {
     const result = await handleShopifyEvent({
       tenantId: integration.tenantId,
       integrationId: integration.id,
+      secretId: integration.secretId,
       topic,
       payload: req.body ?? {},
     });
     res.status(200).json({ success: true, data: result });
   } catch (err) {
-    // Store webhooks retry on 5xx; a handler bug shouldn't cause a
-    // week-long retry storm. Log + acknowledge.
-    console.error("[integration-events] shopify handler failed:", err);
-    res.status(200).json({ success: true, data: { outcome: "handler_error" } });
+    console.error("[integration-events] Shopify handler failed", err instanceof Error ? err.name : "UnknownError");
+    res.status(503).json({ success: false, error: "Unable to process Shopify delivery." });
   }
 });
 
@@ -109,17 +116,102 @@ router.post(
       const result = await handleWooEvent({
         tenantId: integration.tenantId,
         integrationId: integration.id,
+        secretId: integration.secretId,
         topic,
         payload: req.body ?? {},
+        verified: Boolean(integration.webhookSecret),
       });
       res.status(200).json({ success: true, data: result });
     } catch (err) {
-      console.error("[integration-events] woocommerce handler failed:", err);
+      console.error("[integration-events] WooCommerce handler failed", err instanceof Error ? err.name : "UnknownError");
+      res.status(503).json({ success: false, error: "Unable to process WooCommerce delivery." });
+    }
+  },
+);
+
+router.post(
+  // Shiprocket's setup rejects provider keywords in callback URLs.
+  ["/tracking/:integrationId", "/shiprocket/:integrationId"],
+  async (req: Request, res: Response) => {
+    try {
+      const integration = await resolveIntegrationForEvent(
+        req.params.integrationId,
+        "SHIPROCKET",
+      );
+      if (!integration) {
+        res.status(404).json({ success: false, error: "Unknown integration." });
+        return;
+      }
+
+      const tokenHeader = req.headers["x-api-key"] as string | undefined;
+      const tokenAccepted = integration.webhookSecret
+        ? verifyWebhookToken({
+            tokenHeader,
+            secret: integration.webhookSecret,
+          })
+        : process.env.NODE_ENV !== "production";
+      if (!tokenAccepted) {
+        res.status(401).json({ success: false, error: "Invalid security token." });
+        return;
+      }
+
+      const result = await handleShiprocketTrackingEvent({
+        tenantId: integration.tenantId,
+        integrationId: integration.id,
+        payload: req.body ?? {},
+        verified: Boolean(integration.webhookSecret),
+        secretId: integration.secretId,
+      });
+      res.status(200).json({ success: true, data: result });
+    } catch (err) {
+      console.error("[integration-events] shiprocket handler failed:", err);
       res
         .status(200)
         .json({ success: true, data: { outcome: "handler_error" } });
     }
   },
 );
+
+// Incoming webhook → WhatsApp template (ADR-082). The token is the
+// authentication; it must come in a header, never the URL (logs keep URLs).
+router.post("/incoming/:integrationId", async (req: Request, res: Response) => {
+  try {
+    if (typeof req.query.token === "string") {
+      res.status(400).json({ success: false, error: { code: "TOKEN_IN_URL", message: "Send the token in the X-Webhook-Token header, not the URL." } });
+      return;
+    }
+    const auth = req.get("authorization");
+    const token = req.get("x-webhook-token") ?? (auth?.startsWith("Bearer ") ? auth.slice(7) : null);
+    const result = await handleIncomingDelivery({
+      integrationId: req.params.integrationId,
+      token,
+      idempotencyKey: req.get("idempotency-key") ?? null,
+      payload: req.body ?? {},
+      send: (input) => sendTemplateToPhone({ ...input, contactSource: "INCOMING_WEBHOOK" }),
+    });
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    console.error("[integration-events] incoming webhook failed", err instanceof Error ? err.message : err);
+    res.status(503).json({ success: false, error: { code: "UNAVAILABLE", message: "Try again shortly." } });
+  }
+});
+
+// The business's own Razorpay webhook for payment links (ADR-083). The
+// signature over the raw body is the authentication.
+router.post("/razorpay/:integrationId", async (req: Request, res: Response) => {
+  try {
+    const result = await handlePaymentLinkWebhook({
+      integrationId: req.params.integrationId,
+      rawBody: (req as RawBodyRequest).rawBody,
+      signature: req.get("x-razorpay-signature") ?? undefined,
+      eventId: req.get("x-razorpay-event-id") ?? undefined,
+      payload: req.body ?? {},
+    });
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    console.error("[integration-events] razorpay payment-link webhook failed", err instanceof Error ? err.message : err);
+    res.status(500).json({ success: false, error: "Processing failed; Razorpay will retry." });
+  }
+});
 
 export default router;

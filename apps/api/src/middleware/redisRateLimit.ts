@@ -6,7 +6,9 @@ import { recordRateLimitSignal } from "../services/securitySignal.service";
 interface RedisRateLimitOptions {
   name: string;
   windowMs: number;
-  max: number;
+  /** Requests allowed per window; a function lets the budget depend on the caller. */
+  max: number | ((req: Request) => number);
+  retryJitter?: boolean;
   key?: (req: Request) => string;
 }
 
@@ -65,15 +67,18 @@ export function redisRateLimit(options: RedisRateLimitOptions) {
         await redis.expire(key, windowSeconds + 2);
       }
 
-      const remaining = Math.max(0, options.max - current);
+      const max = typeof options.max === "function" ? options.max(req) : options.max;
+      const remaining = Math.max(0, max - current);
       const resetSeconds =
         Math.ceil(((bucket + 1) * options.windowMs - Date.now()) / 1000);
 
-      res.setHeader("RateLimit-Limit", String(options.max));
+      res.setHeader("RateLimit-Limit", String(max));
       res.setHeader("RateLimit-Remaining", String(remaining));
       res.setHeader("RateLimit-Reset", String(Math.max(1, resetSeconds)));
 
-      if (current > options.max) {
+      if (current > max) {
+        const retry = Math.max(1, resetSeconds);
+        res.setHeader("Retry-After", String(retry + (options.retryJitter ? Math.floor(Math.random() * Math.min(30, retry + 1)) : 0)));
         void recordRateLimitSignal({
           limiter: options.name,
           // Never persist a custom limiter identity (it may be an email or API

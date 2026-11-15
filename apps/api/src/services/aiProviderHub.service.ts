@@ -169,6 +169,7 @@ export interface CreateProviderInput {
   baseUrl?: string | null;
   priority?: number;
   isDefault?: boolean;
+  status?: AiProviderStatus;
   metadata?: unknown;
   createdByUserId?: string;
 }
@@ -215,6 +216,7 @@ export async function createProvider(
       baseUrl: input.baseUrl ?? null,
       priority: input.priority ?? 100,
       isDefault: input.isDefault ?? false,
+      status: input.status,
       metadata:
         input.metadata == null ? null : JSON.stringify(input.metadata),
       createdByUserId: input.createdByUserId ?? null,
@@ -329,6 +331,7 @@ export async function deleteProvider(
 
 export interface ProviderChainEntry {
   id: string;
+  label?: string;
   provider: AiProviderKey;
   kind: AiProviderKind;
   defaultModel: string | null;
@@ -355,6 +358,7 @@ export async function resolveProviderChain(
   });
   return orderProviderChain(rows).map((row) => ({
     id: row.id,
+    label: row.label,
     provider: row.provider,
     kind: row.kind,
     defaultModel: row.defaultModel,

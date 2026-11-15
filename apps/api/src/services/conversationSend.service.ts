@@ -4,16 +4,22 @@ import {
   sendWhatsAppText,
   sendWhatsAppMedia,
   sendWhatsAppLocation,
+  sendWhatsAppLocationRequest,
   sendWhatsAppReaction,
+  sendWhatsAppButtons,
+  sendWhatsAppList,
+  sendWhatsAppContacts,
 } from "./whatsapp.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
+import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { ComplianceScope, enforceCompliance } from "./compliance.service";
 import { resolveSendIdentity } from "./wabaNumber.service";
 import { sendInstagramReply, sendInstagramMediaReply } from "./igSend.service";
 import { sendFacebookReply, sendFacebookMediaReply } from "./facebook.service";
 import { publishWebchatMessage } from "./webchatStream.service";
+import { assertWhatsAppReplyWindow } from "../lib/whatsappReplyWindow";
 
 // =====================================================================
 // Shared outbound-reply pipeline. The agent inbox routes and (soon) the
@@ -54,15 +60,48 @@ export interface SendConversationReplyInput {
   body: string;
   /** Optional media attachment (image/video/document) sent with the reply. */
   mediaUrl?: string;
-  mediaType?: "image" | "video" | "document";
+  mediaType?: "image" | "video" | "audio" | "document";
   /** Local id of the message being quoted (reply-to). */
   replyToMessageId?: string;
   /** Attributed actor for the wallet-debit audit trail; omit for system/automation sends. */
   actorUserId?: string;
+  /** An authenticated operator deliberately sent this from the Inbox. */
+  isHumanInboxReply?: boolean;
   /** Debit reason; defaults to `Conversation reply <id>`. */
   reason?: string;
   /** Run the compliance firewall (heuristics-only) before sending. Default true. */
   enforceComplianceCheck?: boolean;
+}
+
+type ReplyConversation = {
+  channel: ConversationChannel;
+  lastInboundAt: Date | null;
+  wabaNumberId: string | null;
+  contact: { optedOut: boolean };
+};
+
+function assertReplyContact(conversation: ReplyConversation) {
+  if (conversation.contact.optedOut) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Contact has opted out; cannot reply.");
+  }
+  if (conversation.channel === ConversationChannel.WHATSAPP) {
+    assertWhatsAppReplyWindow(conversation.lastInboundAt);
+  }
+}
+
+async function checkWhatsAppSender(tenantId: string, conversation: ReplyConversation) {
+  const config = await getReplySender(tenantId, conversation.wabaNumberId);
+  const billing = await resolveWhatsAppMessageBilling(tenantId, config);
+  await assertCanAffordMessage(tenantId, billing);
+  await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
+  assertWhatsAppReplyWindow(conversation.lastInboundAt);
+  return { config, billing };
+}
+
+/** Preflight before the caller creates an external resource for a reply. */
+export async function checkConversationReplyEligibility(tenantId: string, conversation: ReplyConversation) {
+  assertReplyContact(conversation);
+  if (conversation.channel === ConversationChannel.WHATSAPP) await checkWhatsAppSender(tenantId, conversation);
 }
 
 /**
@@ -84,9 +123,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
   if (!conversation) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
   }
-  if (conversation.contact.optedOut) {
-    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Contact has opted out; cannot reply.");
-  }
+  assertReplyContact(conversation);
 
   // Reply-to-quote: resolve the quoted message ONCE, scoped to THIS
   // conversation. We persist replyToId only when the target is confirmed to
@@ -101,47 +138,68 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
       })
     : null;
 
-  // Omnichannel (T-042): non-WhatsApp channels (webchat/IG/FB) don't go
-  // through Meta and aren't wallet-billed — persist the outbound message so
-  // the widget/poll surfaces it and the inbox thread updates, then return.
-  // (Live per-channel outbound transports for IG/FB are a follow-up; webchat
-  // is delivered by the visitor's poll of GET /public/webchat/:t/messages.)
+  // Compliance is channel-agnostic: a prohibited reply cannot bypass the
+  // firewall merely because it is sent through Instagram/Facebook/webchat.
+  if (enforceComplianceCheck) {
+    await enforceCompliance({
+      tenantId,
+      userId: input.actorUserId,
+      scope: ComplianceScope.REPLY,
+      refId: conversation.id,
+      content: body,
+      heuristicsOnly: true,
+    });
+  }
+
+  // Non-WhatsApp channels are not wallet-billed. Instagram/Facebook are
+  // provider-acknowledged before SENT is persisted; transport failures are
+  // retained as FAILED rows so agents can retry with an honest status.
   if (conversation.channel !== ConversationChannel.WHATSAPP) {
+    const providerIds: string[] = [];
+    let deliveryError: string | null = null;
+    if (
+      conversation.channel === ConversationChannel.INSTAGRAM ||
+      conversation.channel === ConversationChannel.FACEBOOK
+    ) {
+      if (!conversation.channelUserId) {
+        deliveryError = `${conversation.channel} recipient id is unavailable.`;
+      } else {
+        const sendText = conversation.channel === ConversationChannel.INSTAGRAM
+          ? sendInstagramReply
+          : sendFacebookReply;
+        const sendMedia = conversation.channel === ConversationChannel.INSTAGRAM
+          ? sendInstagramMediaReply
+          : sendFacebookMediaReply;
+        if (body) {
+          const result = await sendText(tenantId, conversation.channelUserId, body);
+          if (!result.ok) deliveryError = result.error ?? `${conversation.channel} text delivery failed.`;
+          if (result.messageId) providerIds.push(result.messageId);
+        }
+        if (!deliveryError && input.mediaUrl) {
+          const result = await sendMedia(tenantId, conversation.channelUserId, input.mediaUrl);
+          if (!result.ok) deliveryError = result.error ?? `${conversation.channel} media delivery failed.`;
+          if (result.messageId) providerIds.push(result.messageId);
+        }
+      }
+    }
     const message = await prisma.message.create({
       data: {
         conversationId: conversation.id,
         direction: MessageDirection.OUTBOUND,
-        status: MessageStatus.SENT,
+        status: deliveryError ? MessageStatus.FAILED : MessageStatus.SENT,
         content: body,
         mediaUrl: input.mediaUrl ?? null,
         mediaType: input.mediaType ?? null,
         replyToId: quoted?.id ?? null,
+        metaMessageId: providerIds.length ? providerIds.join("|") : null,
+        failureReason: deliveryError,
       },
     });
     await prisma.conversation.update({
       where: { id: conversation.id },
       data: { lastMessageAt: new Date(), lastOutboundAt: new Date() },
     });
-    // Instagram/Facebook: deliver the reply back via the Graph API — text
-    // and/or an image attachment. Fire-and-forget: the message is already
-    // persisted for the inbox, so a delivery failure never fails the reply.
     if (
-      conversation.channel === ConversationChannel.INSTAGRAM &&
-      conversation.channelUserId
-    ) {
-      const to = conversation.channelUserId;
-      if (body) void sendInstagramReply(tenantId, to, body).catch(() => undefined);
-      if (input.mediaUrl)
-        void sendInstagramMediaReply(tenantId, to, input.mediaUrl).catch(() => undefined);
-    } else if (
-      conversation.channel === ConversationChannel.FACEBOOK &&
-      conversation.channelUserId
-    ) {
-      const to = conversation.channelUserId;
-      if (body) void sendFacebookReply(tenantId, to, body).catch(() => undefined);
-      if (input.mediaUrl)
-        void sendFacebookMediaReply(tenantId, to, input.mediaUrl).catch(() => undefined);
-    } else if (
       conversation.channel === ConversationChannel.WEBCHAT &&
       conversation.channelUserId
     ) {
@@ -155,32 +213,16 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
         at: message.createdAt,
       }).catch(() => undefined);
     }
-    return { message, metaMessageId: "", conversation };
-  }
-
-  // Compliance Firewall — heuristics-only on this hot path (the LLM round-trip
-  // on every send would be cost-prohibitive). Hard violations still hard-block.
-  if (enforceComplianceCheck) {
-    await enforceCompliance({
-      tenantId,
-      userId: input.actorUserId,
-      scope: ComplianceScope.REPLY,
-      refId: conversation.id,
-      content: body,
-      heuristicsOnly: true,
-    });
+    if (deliveryError) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 502, deliveryError);
+    }
+    return { message, metaMessageId: providerIds.join("|"), conversation };
   }
 
   // Gate checks before we mutate Meta state.
-  await assertCanAffordMessage(tenantId);
   // Multi-number inbox: send from the number this thread is bound to when
   // set; otherwise fall back to the tenant's primary credentials.
-  const boundIdentity = await resolveSendIdentity(
-    tenantId,
-    conversation.wabaNumberId,
-  );
-  const config = boundIdentity ?? (await getTenantWabaConfig(tenantId));
-  await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
+  const { config, billing } = await checkWhatsAppSender(tenantId, conversation);
 
   const to = conversation.contact.phoneNumber.replace(/^\+/, "");
   // Quoted message's provider id (from the conversation-scoped lookup above)
@@ -188,6 +230,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
   const contextMessageId = quoted?.metaMessageId ?? undefined;
   const metaMessageId = input.mediaUrl
     ? await sendWhatsAppMedia({
+        ...billing,
         tenantId,
         phoneNumberId: config.phoneNumberId,
         accessToken: config.accessToken,
@@ -198,6 +241,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
         contextMessageId,
       })
     : await sendWhatsAppText({
+        ...billing,
         tenantId,
         phoneNumberId: config.phoneNumberId,
         accessToken: config.accessToken,
@@ -207,6 +251,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
       });
   await recordSend(tenantId, { phoneNumberId: config.phoneNumberId });
   await debitMessage(tenantId, metaMessageId, {
+    ...billing,
     actorUserId: input.actorUserId,
     reason: input.reason ?? `Conversation reply ${conversation.id}`,
   });
@@ -221,10 +266,21 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
       mediaType: input.mediaType ?? null,
       replyToId: quoted?.id ?? null,
       metaMessageId,
+      inboxHumanReply: input.isHumanInboxReply && input.actorUserId ? true : undefined,
     },
   });
 
   return { message, metaMessageId, conversation };
+}
+
+/** Credentials for one number, or the account's main number when none is given. */
+export async function getReplySender(tenantId: string, wabaNumberId?: string | null) {
+  if (!wabaNumberId) return getTenantWabaConfig(tenantId);
+  const sender = await resolveSendIdentity(tenantId, wabaNumberId);
+  if (!sender) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Reconnect the WhatsApp number for this conversation before replying.");
+  }
+  return sender;
 }
 
 interface MessageReaction {
@@ -268,9 +324,7 @@ export async function sendConversationReaction(input: {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This message can't be reacted to yet.");
   }
 
-  const config =
-    (await resolveSendIdentity(tenantId, conversation.wabaNumberId)) ??
-    (await getTenantWabaConfig(tenantId));
+  const config = await getReplySender(tenantId, conversation.wabaNumberId);
   await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
 
   await sendWhatsAppReaction({
@@ -304,6 +358,7 @@ export interface SendConversationLocationInput {
   name?: string;
   address?: string;
   actorUserId?: string;
+  isHumanInboxReply?: boolean;
 }
 
 /**
@@ -328,17 +383,20 @@ export async function sendConversationLocation(input: SendConversationLocationIn
   if (conversation.channel !== ConversationChannel.WHATSAPP) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Location messages are only supported on WhatsApp.");
   }
+  assertWhatsAppReplyWindow(conversation.lastInboundAt);
 
   const label = input.name?.trim() || input.address?.trim() || "Location";
   const content = `📍 ${label}\nhttps://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`;
 
-  await assertCanAffordMessage(tenantId);
-  const boundIdentity = await resolveSendIdentity(tenantId, conversation.wabaNumberId);
-  const config = boundIdentity ?? (await getTenantWabaConfig(tenantId));
+  const config = await getReplySender(tenantId, conversation.wabaNumberId);
+  const billing = await resolveWhatsAppMessageBilling(tenantId, config);
+  await assertCanAffordMessage(tenantId, billing);
   await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
+  assertWhatsAppReplyWindow(conversation.lastInboundAt);
 
   const to = conversation.contact.phoneNumber.replace(/^\+/, "");
   const metaMessageId = await sendWhatsAppLocation({
+    ...billing,
     tenantId,
     phoneNumberId: config.phoneNumberId,
     accessToken: config.accessToken,
@@ -350,6 +408,7 @@ export async function sendConversationLocation(input: SendConversationLocationIn
   });
   await recordSend(tenantId, { phoneNumberId: config.phoneNumberId });
   await debitMessage(tenantId, metaMessageId, {
+    ...billing,
     actorUserId: input.actorUserId,
     reason: `Conversation location ${conversation.id}`,
   });
@@ -361,8 +420,82 @@ export async function sendConversationLocation(input: SendConversationLocationIn
       status: MessageStatus.SENT,
       content,
       metaMessageId,
+      inboxHumanReply: input.isHumanInboxReply && input.actorUserId ? true : undefined,
     },
   });
 
+  return { message, metaMessageId, conversation };
+}
+
+export type ConversationInteractive =
+  | { kind: "buttons"; body: string; buttons: string[]; header?: string; footer?: string }
+  | { kind: "list"; body: string; buttonLabel: string; rows: Array<{ title: string; description?: string }>; header?: string; footer?: string }
+  | { kind: "location_request"; body: string }
+  | { kind: "contact"; name: string; phone: string };
+
+/** Pure: the text kept in the inbox for an interactive message. */
+export function interactiveTranscript(m: ConversationInteractive): string {
+  if (m.kind === "buttons") return `${m.body}\n${m.buttons.map((b) => `[${b}]`).join(" ")}`;
+  if (m.kind === "list") return `${m.body}\n${m.rows.map((r) => `• ${r.title}`).join("\n")}`;
+  if (m.kind === "location_request") return `${m.body}\n[Send location]`;
+  return `👤 ${m.name} · ${m.phone}`;
+}
+
+/**
+ * Send a reply-button message, list menu, contact card or location request on a WhatsApp
+ * conversation, with the same checks as a text reply: not opted out, inside
+ * the 24-hour window, compliance on the text, affordable, throttled, debited
+ * on the ledger after the provider accepts it, and stored in the thread.
+ */
+export async function sendConversationInteractive(input: {
+  tenantId: string; conversationId: string; actorUserId?: string; message: ConversationInteractive;
+  isHumanInboxReply?: boolean;
+}) {
+  const { tenantId, conversationId, message: m } = input;
+  const conversation = await prisma.conversation.findFirst({
+    where: { id: conversationId, tenantId },
+    include: { contact: { select: { id: true, phoneNumber: true, optedOut: true } } },
+  });
+  if (!conversation) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+  if (conversation.contact.optedOut) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Contact has opted out; cannot reply.");
+  if (conversation.channel !== ConversationChannel.WHATSAPP) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Interactive replies are only supported on WhatsApp.");
+  }
+  assertWhatsAppReplyWindow(conversation.lastInboundAt);
+  const content = interactiveTranscript(m);
+  await enforceCompliance({
+    tenantId, userId: input.actorUserId, scope: ComplianceScope.REPLY, refId: conversation.id, content, heuristicsOnly: true,
+  });
+
+  const config = await getReplySender(tenantId, conversation.wabaNumberId);
+  const billing = await resolveWhatsAppMessageBilling(tenantId, config);
+  await assertCanAffordMessage(tenantId, billing);
+  await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
+  assertWhatsAppReplyWindow(conversation.lastInboundAt);
+
+  const base = { ...billing, tenantId, phoneNumberId: config.phoneNumberId, accessToken: config.accessToken, to: conversation.contact.phoneNumber.replace(/^\+/, "") };
+  let metaMessageId: string;
+  switch (m.kind) {
+    case "buttons":
+      metaMessageId = await sendWhatsAppButtons({ ...base, body: m.body, header: m.header, footer: m.footer, buttons: m.buttons.map((title, i) => ({ id: `qr_${i + 1}`, title })) });
+      break;
+    case "list":
+      metaMessageId = await sendWhatsAppList({ ...base, body: m.body, header: m.header, footer: m.footer, buttonLabel: m.buttonLabel, rows: m.rows.map((row, i) => ({ id: `qr_row_${i + 1}`, ...row })) });
+      break;
+    case "location_request":
+      metaMessageId = await sendWhatsAppLocationRequest({ ...base, body: m.body });
+      break;
+    case "contact":
+      metaMessageId = await sendWhatsAppContacts({ ...base, contacts: [{ name: m.name, phone: m.phone }] });
+      break;
+  }
+  await recordSend(tenantId, { phoneNumberId: config.phoneNumberId });
+  await debitMessage(tenantId, metaMessageId, { ...billing, actorUserId: input.actorUserId, reason: `Conversation reply ${conversation.id}` });
+  const message = await prisma.message.create({
+    data: {
+      conversationId: conversation.id, direction: MessageDirection.OUTBOUND, status: MessageStatus.SENT, content, metaMessageId,
+      inboxHumanReply: input.isHumanInboxReply && input.actorUserId ? true : undefined,
+    },
+  });
   return { message, metaMessageId, conversation };
 }

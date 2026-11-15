@@ -16,6 +16,8 @@ import {
 import { requirePermission } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import { publicPlan } from "../services/planCatalog.service";
+import { TEMPLATE_DELIVERY_FEE_IN_PAISA, templateDeliveryFeeEnabled } from "../services/templateDeliveryFee.service";
+import { getWhatsAppNumberUsage } from "../services/whatsappNumberEntitlement.service";
 
 const router = Router();
 
@@ -66,7 +68,11 @@ router.use(requireAuth, requireTenantScope, requirePermission(Permissions.BILLIN
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const tenantId = req.tenantId!;
-    const [tenant, currentSubscription, plans] = await Promise.all([
+    const feeEnabled = templateDeliveryFeeEnabled();
+    const now = new Date();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const nextMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    const [tenant, currentSubscription, plans, feeTotals, templatesDeliveredThisMonth, connectedNumbersUsed] = await Promise.all([
       prismaRead.tenant.findUnique({
         where: { id: tenantId },
         select: {
@@ -87,16 +93,51 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
       prismaRead.plan.findMany({
         orderBy: [{ priceInPaisa: "asc" }, { name: "asc" }],
       }),
+      prismaRead.$transaction([
+        prismaRead.templateDeliveryFee.aggregate({
+          where: { tenantId, deliveredAt: { not: null } },
+          _count: { _all: true },
+          _sum: { amountInPaisa: true },
+        }),
+        prismaRead.templateDeliveryFee.aggregate({
+          where: { tenantId, deliveredAt: { not: null }, settledAt: { not: null } },
+          _sum: { amountInPaisa: true },
+        }),
+      ], { isolationLevel: "RepeatableRead" }),
+      prismaRead.message.count({
+        where: {
+          conversation: { tenantId, channel: "WHATSAPP" },
+          direction: "OUTBOUND",
+          templateId: { not: null },
+          deliveredAt: { gte: monthStart, lt: nextMonthStart },
+        },
+      }),
+      getWhatsAppNumberUsage(prismaRead, tenantId),
     ]);
 
     if (!tenant) {
       throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
     }
 
+    const previousSubscription = currentSubscription ? null : await prismaRead.subscription.findFirst({
+      where: { tenantId, status: { not: SubscriptionStatus.ACTIVE } },
+      orderBy: [{ currentPeriodEnd: "desc" }, { updatedAt: "desc" }],
+      include: { plan: true },
+    });
+
     res.json({
       success: true,
       data: {
         tenant,
+        templatesDeliveredThisMonth,
+        connectedNumbersUsed,
+        templateDeliveryFees: {
+          enabled: feeEnabled,
+          feeInPaisa: TEMPLATE_DELIVERY_FEE_IN_PAISA,
+          deliveredCount: feeTotals[0]._count._all,
+          assessedInPaisa: feeTotals[0]._sum.amountInPaisa ?? 0,
+          settledInPaisa: feeTotals[1]._sum.amountInPaisa ?? 0,
+        },
         currentSubscription: currentSubscription
           ? {
               id: currentSubscription.id,
@@ -106,6 +147,12 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
               plan: publicPlan(currentSubscription.plan),
             }
           : null,
+        previousSubscription: previousSubscription ? {
+          id: previousSubscription.id,
+          status: previousSubscription.status,
+          currentPeriodEnd: previousSubscription.currentPeriodEnd,
+          plan: publicPlan(previousSubscription.plan),
+        } : null,
         plans: plans.map(publicPlan).filter(Boolean),
       },
     });

@@ -1,16 +1,8 @@
-import { Stack } from "expo-router";
-
-// Stack wrapper for /conversations/[id]. Inherits the root stack's
-// header styling; child screen sets its own title from the contact.
+import { Redirect, Stack } from "expo-router";
+import { useAuth } from "../../src/store/auth";
 
 export default function ConversationsLayout() {
-  return (
-    <Stack
-      screenOptions={{
-        headerStyle: { backgroundColor: "#ffffff" },
-        headerTitleStyle: { fontWeight: "600", color: "#0f172a" },
-        headerTintColor: "#0f172a",
-      }}
-    />
-  );
+  const user = useAuth((state) => state.user);
+  if (!user) return <Redirect href="/login" />;
+  return <Stack screenOptions={{ headerShown: false }} />;
 }

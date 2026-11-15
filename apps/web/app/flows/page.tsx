@@ -44,6 +44,12 @@ interface FlowRun {
   error: string | null;
 }
 
+interface FlowPreview {
+  status: "COMPLETED" | "PAUSED" | "FAILED";
+  steps: Array<{ nodeId: string; label: string; detail?: string }>;
+  error?: string;
+}
+
 interface GeneratedFlowResult extends FlowSummary {
   aiUsed: boolean;
   aiFallbackReason?: string;
@@ -52,9 +58,30 @@ interface GeneratedFlowResult extends FlowSummary {
 const FLOW_TRIGGERS = [
   { value: "keyword", label: "Keyword (WhatsApp)" },
   { value: "message_received", label: "Any inbound message" },
+  { value: "ad_referral", label: "Message from Click-to-WhatsApp ad" },
+  { value: "first_message", label: "Contact’s first message to this number" },
+  { value: "outside_business_hours", label: "Message outside business hours" },
+  { value: "unmatched_message", label: "Unmatched inbound message" },
   { value: "lead_created", label: "Lead created" },
+  { value: "lead_stage_changed", label: "Lead stage changed" },
   { value: "tag_added", label: "Tag added to contact" },
+  { value: "form_submitted", label: "WhatsApp form submitted" },
+  { value: "opt_in", label: "WhatsApp opt-in restored" },
+  { value: "order_created", label: "Order created for a contact" },
+  { value: "order_status_changed", label: "Order status changed" },
+  { value: "payment_confirmed", label: "Razorpay payment confirmed" },
+  { value: "shopify_order_created", label: "Shopify order created" },
+  { value: "shopify_order_paid", label: "Shopify order paid" },
+  { value: "shopify_order_fulfilled", label: "Shopify order fulfilled" },
+  { value: "shopify_payment_failed", label: "Shopify payment failed" },
+  { value: "woo_order_created", label: "WooCommerce new order" },
+  { value: "woo_order_completed", label: "WooCommerce order completed" },
+  { value: "incoming_webhook", label: "Incoming webhook" },
+  { value: "scheduled_date", label: "Scheduled date and time" },
   { value: "appointment_booked", label: "Appointment booked" },
+  { value: "contact_date", label: "Date on a contact (birthday, renewal…)" },
+  { value: "no_reply", label: "Customer has not replied" },
+  { value: "payment_failed", label: "Razorpay payment link failed or expired" },
   { value: "manual", label: "Manual / API only" },
 ] as const;
 
@@ -85,7 +112,7 @@ const STARTER_FLOW = {
 export default function FlowsPage() {
   const { user, loading, signOut } = useAuth({
     required: true,
-    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["BUSINESS_ADMIN"],
   });
   const [flows, setFlows] = useState<FlowSummary[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -94,6 +121,9 @@ export default function FlowsPage() {
   const [runs, setRuns] = useState<FlowRun[]>([]);
   const [busy, setBusy] = useState(false);
   const [testRunStatus, setTestRunStatus] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ flowId: string; result: FlowPreview } | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [sampleMessage, setSampleMessage] = useState("");
   const [templates, setTemplates] = useState<FlowTemplate[]>([]);
   const [installing, setInstalling] = useState<string | null>(null);
   const [triggerDraft, setTriggerDraft] = useState("");
@@ -108,7 +138,6 @@ export default function FlowsPage() {
     try {
       const list = await api.get<FlowSummary[]>("/api/v1/flows");
       setFlows(list);
-      if (!selectedId && list.length > 0) setSelectedId(list[0].id);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Load failed");
     }
@@ -141,17 +170,19 @@ export default function FlowsPage() {
     }
   }
 
-  async function loadDetail(id: string) {
+  async function loadDetail(id: string, signal?: AbortSignal) {
     try {
       const [d, r] = await Promise.all([
-        api.get<FlowDetail>(`/api/v1/flows/${id}`),
-        api.get<FlowRun[]>(`/api/v1/flows/${id}/runs`),
+        api.get<FlowDetail>(`/api/v1/flows/${id}`, { signal }),
+        api.get<FlowRun[]>(`/api/v1/flows/${id}/runs`, { signal }),
       ]);
+      if (signal?.aborted) return;
       setDetail(d);
       setRuns(r);
       setTriggerDraft(d.trigger);
       setKeywordsDraft(d.triggerKeywords.join(", "));
     } catch (e) {
+      if (signal?.aborted) return;
       setErr(e instanceof ApiClientError ? e.message : "Detail load failed");
     }
   }
@@ -164,7 +195,10 @@ export default function FlowsPage() {
   }, [user]);
 
   useEffect(() => {
-    if (selectedId) loadDetail(selectedId);
+    if (!selectedId) return;
+    const controller = new AbortController();
+    void loadDetail(selectedId, controller.signal);
+    return () => controller.abort();
   }, [selectedId]);
 
   async function saveTriggerSettings() {
@@ -253,21 +287,29 @@ export default function FlowsPage() {
   }
 
   async function testRun() {
-    if (!selectedId) return;
-    setTestRunStatus("Running…");
+    const flowId = detail?.id;
+    if (!flowId || flowId !== selectedId) return;
+    setPreviewing(true);
+    setPreview(null);
+    setTestRunStatus(null);
     try {
-      const result = await api.post<FlowRun>(
-        `/api/v1/flows/${selectedId}/test-run`,
-        { triggerText: "test-run from admin" },
+      const result = await api.post<FlowPreview>(
+        `/api/v1/flows/${flowId}/test-run`,
+        { triggerText: sampleMessage },
       );
-      setTestRunStatus(`Test ${result.status} — node: ${result.currentNodeId ?? "end"}`);
-      await loadDetail(selectedId);
+      setPreview({ flowId, result });
     } catch (e) {
-      setTestRunStatus(
-        e instanceof ApiClientError ? `Failed: ${e.message}` : "Failed",
-      );
+      setPreview({ flowId, result: {
+        status: "FAILED",
+        steps: [],
+        error: e instanceof ApiClientError ? e.message : "Could not preview this flow.",
+      } });
+    } finally {
+      setPreviewing(false);
     }
   }
+
+  const selectedPreview = preview && preview.flowId === detail?.id ? preview.result : null;
 
   if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
 
@@ -471,7 +513,7 @@ export default function FlowsPage() {
 
         {/* Detail panel (selected bot) */}
         <div>
-          {detail ? (
+          {detail && detail.id === selectedId ? (
             <div className="space-y-4">
               <div className="rounded-lg border border-slate-200 bg-white p-5">
                 <div className="flex items-start justify-between">
@@ -497,12 +539,6 @@ export default function FlowsPage() {
                       {detail.isActive ? "Deactivate" : "Activate"}
                     </button>
                     <button
-                      onClick={testRun}
-                      className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50"
-                    >
-                      ✦ Test run
-                    </button>
-                    <button
                       onClick={() => remove(detail.id)}
                       className="rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
                     >
@@ -515,6 +551,43 @@ export default function FlowsPage() {
                     {testRunStatus}
                   </div>
                 )}
+
+                <div className="mt-4 rounded-md border border-slate-100 bg-slate-50 p-4">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Flow simulator</h3>
+                  <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => {
+                    event.preventDefault();
+                    void testRun();
+                  }}>
+                    <label className="min-w-40 flex-1 text-sm text-slate-600">
+                      Sample incoming message
+                      <input
+                        className="mt-1 block w-full rounded border border-slate-200 px-2 py-1.5"
+                        value={sampleMessage}
+                        maxLength={2000}
+                        onChange={(event) => setSampleMessage(event.target.value)}
+                      />
+                    </label>
+                    <button disabled={previewing} className="rounded-md border border-slate-300 px-3 py-2 text-xs font-medium hover:bg-slate-100 disabled:opacity-50">
+                      {previewing ? "Previewing…" : "Preview flow"}
+                    </button>
+                  </form>
+                  {selectedPreview && (
+                    <div className="mt-3 text-sm" aria-live="polite">
+                      <p className="font-medium text-slate-800">
+                        {selectedPreview.status === "COMPLETED" ? "Preview completed" : selectedPreview.status === "PAUSED" ? "Preview paused" : "Preview failed"}
+                      </p>
+                      {selectedPreview.error && <p className="mt-1 text-red-700">{selectedPreview.error}</p>}
+                      <ol className="mt-2 list-decimal space-y-2 pl-5">
+                        {selectedPreview.steps.map((step, index) => (
+                          <li key={`${step.nodeId}-${index}`}>
+                            <span className="font-medium text-slate-800">{step.label}</span>
+                            {step.detail && <p className="break-words text-slate-600">{step.detail}</p>}
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
+                </div>
 
                 <div className="mt-4 rounded-md border border-slate-100 bg-slate-50 p-4">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -535,6 +608,16 @@ export default function FlowsPage() {
                         ))}
                       </select>
                     </label>
+                    {triggerDraft === "outside_business_hours" && (
+                      <p className="self-end text-sm text-slate-600">
+                        {user.role === "BUSINESS_ADMIN" ? (
+                          <>
+                            Enable and set your weekly schedule in{" "}
+                            <Link className="font-medium text-emerald-700 underline" href="/settings/business-hours">Business Hours</Link>.
+                          </>
+                        ) : "This trigger uses the weekly schedule set by your account admin."}
+                      </p>
+                    )}
                     {(triggerDraft === "keyword" || triggerDraft === "tag_added") && (
                       <label className="block text-sm sm:col-span-2">
                         <span className="text-slate-600">
@@ -550,6 +633,24 @@ export default function FlowsPage() {
                         />
                       </label>
                     )}
+                    {triggerDraft === "incoming_webhook" && (
+                      <label className="block text-sm sm:col-span-2">
+                        Webhook name
+                        <input
+                          className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm"
+                          value={keywordsDraft}
+                          onChange={(e) => setKeywordsDraft(e.target.value)}
+                          placeholder="new_booking"
+                          maxLength={40}
+                        />
+                        <span className="mt-1 block text-xs text-slate-600">
+                          Use a name unique among your active flows. <Link href="/integrations/zapier" className="underline">Webhook setup</Link>
+                        </span>
+                      </label>
+                    )}
+                    {triggerDraft === "scheduled_date" ? (
+                      <p className="self-end text-sm text-slate-600">Save the trigger, then open the flow editor to schedule a WhatsApp conversation.</p>
+                    ) : null}
                   </div>
                   <button
                     type="button"
@@ -601,7 +702,7 @@ export default function FlowsPage() {
                 </h3>
                 {runs.length === 0 ? (
                   <p className="text-sm text-slate-500">
-                    No runs yet. Click "Test run" or trigger via WhatsApp.
+                    No live runs yet. Trigger the flow from its configured event.
                   </p>
                 ) : (
                   <div className="space-y-2">

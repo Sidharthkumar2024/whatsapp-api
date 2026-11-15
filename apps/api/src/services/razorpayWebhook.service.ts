@@ -24,6 +24,7 @@
 // PaymentWebhookLog.processingError for operator review.
 // ============================================================================
 
+import { accrueCustomerReferral } from "./customerReferral.service";
 import {
   prisma,
   type PaymentGateway,
@@ -38,9 +39,13 @@ import {
 } from "@nexaflow/shared";
 import { adjustWalletIdempotent } from "./wallet.service";
 import { accruePartnerCommission } from "./partnerCommission.service";
-import { assertCanTransitionStatus } from "./paymentOrder.service";
+import { assertCanTransitionStatus, AUTO_RECHARGE_ORDER_PREFIX } from "./paymentOrder.service";
 import { createInvoiceForPaymentOrder } from "./invoice.service";
 import { applyRefundReversal } from "./refund.service";
+import {
+  redeemCouponForPaymentOrder,
+  releaseCouponForPaymentOrder,
+} from "./partnerCoupon.service";
 
 export interface RazorpayWebhookContext {
   /** Raw HTTP body, byte-for-byte — needed for signature verification. */
@@ -143,15 +148,43 @@ async function findPaymentOrder(
 export async function handleRazorpayEvent(
   ctx: RazorpayWebhookContext,
 ): Promise<HandleRazorpayEventResult> {
-  const eventId = extractEventId(ctx.payload);
+  const entityId = extractEventId(ctx.payload);
+  const eventName = ctx.payload.event ?? "unknown";
 
-  // Insert PaymentWebhookLog first so we always have an audit row,
-  // even when subsequent steps blow up. Use a stable eventId
-  // fallback ("unknown_<hash>") when Razorpay didn't include one so
-  // the UNIQUE index doesn't collide on every payload.
-  const stableEventId =
-    eventId ?? `unparseable_${Buffer.from(ctx.rawBody).slice(0, 32).toString("hex")}`;
+  // Idempotency key is per-EVENT (event type + entity id), NOT per-payment.
+  // Two distinct events for one payment (e.g. payment.authorized then
+  // payment.captured) must not share a key — otherwise the second event, often
+  // the one that credits the wallet, would be dropped as a "duplicate" and the
+  // customer would never be credited. Retries of the SAME event still collide
+  // and dedupe; out-of-order/terminal events are handled by the PaymentOrder
+  // state machine + wallet idempotency below, so this can never double-credit.
+  const stableEventId = entityId
+    ? `${eventName}:${entityId}`
+    : `unparseable_${eventName}_${Buffer.from(ctx.rawBody)
+        .slice(0, 32)
+        .toString("hex")}`;
 
+  // A request that failed HMAC must NEVER write the idempotency-keyed row:
+  // otherwise a forged invalid-signature request could pre-claim a genuine
+  // event's key and make the real webhook be skipped as a duplicate (a
+  // denial-of-credit attack). Record it under a non-colliding key instead.
+  if (ctx.signatureStatus !== "VALID") {
+    const stamp = await prisma.paymentWebhookLog.create({
+      data: {
+        gateway: GATEWAY,
+        eventId: `invalid_${stableEventId}_${Date.now()}`,
+        eventType: eventName,
+        signatureStatus: ctx.signatureStatus,
+        rawPayload: ctx.rawBody,
+        duplicate: false,
+      },
+      select: { id: true },
+    });
+    return { outcome: "signature_invalid", webhookLogId: stamp.id };
+  }
+
+  // Insert PaymentWebhookLog (only for signature-VALID events) so we always
+  // have an audit row even when subsequent steps blow up.
   let webhookLogId: string;
   let duplicate = false;
   try {
@@ -159,7 +192,7 @@ export async function handleRazorpayEvent(
       data: {
         gateway: GATEWAY,
         eventId: stableEventId,
-        eventType: ctx.payload.event ?? "unknown",
+        eventType: eventName,
         signatureStatus: ctx.signatureStatus,
         rawPayload: ctx.rawBody,
         duplicate: false,
@@ -178,7 +211,7 @@ export async function handleRazorpayEvent(
         data: {
           gateway: GATEWAY,
           eventId: `${stableEventId}_dup_${Date.now()}`,
-          eventType: ctx.payload.event ?? "unknown",
+          eventType: eventName,
           signatureStatus: ctx.signatureStatus,
           rawPayload: ctx.rawBody,
           duplicate: true,
@@ -191,13 +224,6 @@ export async function handleRazorpayEvent(
     throw err;
   }
 
-  // Reject anything that didn't pass HMAC at the route layer. We still
-  // wrote a log row above so the operator can investigate.
-  if (ctx.signatureStatus !== "VALID") {
-    return { outcome: "signature_invalid", webhookLogId };
-  }
-
-  const eventName = ctx.payload.event ?? "";
   const paymentEntity = ctx.payload.payload.payment?.entity;
   if (!paymentEntity) {
     return { outcome: "unknown_event", webhookLogId };
@@ -218,14 +244,20 @@ export async function handleRazorpayEvent(
   });
 
   if (eventName === "payment.captured" || eventName === "order.paid") {
-    return creditFromCapturedPayment({
-      order,
-      paymentId: paymentEntity.id,
-      webhookLogId,
-    });
+    if (paymentEntity.status !== "captured" || paymentEntity.amount !== order.amount ||
+      typeof paymentEntity.currency !== "string" || paymentEntity.currency.toUpperCase() !== order.currency.toUpperCase()) {
+      return { outcome: "unknown_event", webhookLogId, paymentOrderId: order.id };
+    }
+    const outcome = await settleCapturedRazorpayOrder(order, paymentEntity.id);
+    return { outcome, webhookLogId, paymentOrderId: order.id };
   }
 
   if (eventName === "payment.failed") {
+    // Razorpay can follow a failed notice with late authorization and capture.
+    // The recurring order stays pending and blocks a second charge meanwhile.
+    if (order.idempotencyKey.startsWith(AUTO_RECHARGE_ORDER_PREFIX)) {
+      return { outcome: "unknown_event", webhookLogId, paymentOrderId: order.id };
+    }
     return markOrderFailed({
       order,
       reason:
@@ -243,7 +275,11 @@ export async function handleRazorpayEvent(
     // Only reverse against a SUCCEEDED order — a refund on anything
     // else means we never credited, so there's nothing to claw back.
     if (order.status !== "SUCCEEDED") {
-      return { outcome: "unknown_event", webhookLogId, paymentOrderId: order.id };
+      return {
+        outcome: "unknown_event",
+        webhookLogId,
+        paymentOrderId: order.id,
+      };
     }
     await applyRefundReversal({
       order,
@@ -264,22 +300,23 @@ export async function handleRazorpayEvent(
   return { outcome: "unknown_event", webhookLogId };
 }
 
-async function creditFromCapturedPayment(args: {
-  order: PaymentOrder;
-  paymentId: string;
-  webhookLogId: string;
-}): Promise<HandleRazorpayEventResult> {
-  const { order } = args;
+/** Settle a captured payment whose amount, currency and order were verified by the caller. */
+export async function settleCapturedRazorpayOrder(order: PaymentOrder, paymentId: string): Promise<"credited" | "duplicate_ignored"> {
   // Already terminal — assertCanTransitionStatus would throw. Treat
   // as duplicate; the wallet was already credited on the first event.
   if (order.status === "SUCCEEDED") {
-    return {
-      outcome: "duplicate_ignored",
-      webhookLogId: args.webhookLogId,
-      paymentOrderId: order.id,
-    };
+    // Repairs the narrow failure window where the order update committed but
+    // the process died before the coupon lifecycle call completed.
+    await redeemCouponForPaymentOrder(order.id);
+    return "duplicate_ignored";
   }
   assertCanTransitionStatus(order.status, "SUCCEEDED");
+  const autoRecharge = order.idempotencyKey.startsWith(AUTO_RECHARGE_ORDER_PREFIX);
+
+  // Capture is verified, so the reserved discount is now consumed. This is
+  // idempotent and deliberately happens before ledger credit: a retry can
+  // safely resume crediting if the process stops after redemption.
+  await redeemCouponForPaymentOrder(order.id);
 
   // Credit the wallet first; if this fails (network blip on the DB
   // transaction), we leave the order PENDING and let Razorpay retry.
@@ -289,16 +326,19 @@ async function creditFromCapturedPayment(args: {
     tenantId: order.tenantId,
     walletType: order.walletType as WalletType,
     actorUserId: order.createdByUserId,
-    type: WalletTransactionType.CREDIT_ALLOCATION,
+    type: autoRecharge ? WalletTransactionType.AUTO_RECHARGE : WalletTransactionType.CREDIT_ALLOCATION,
     direction: WalletTransactionDirection.CREDIT,
-    amountCredits: order.amount,
-    reason: `Razorpay recharge ${args.paymentId}`,
+    amountCredits: order.walletCreditAmount ?? order.amount,
+    reason: `Razorpay recharge ${paymentId}`,
     referenceType: "payment_order",
     referenceId: order.id,
     metadata: {
-      paymentId: args.paymentId,
+      paymentId,
       gatewayOrderId: order.gatewayOrderId,
       currency: order.currency,
+      paidAmount: order.amount,
+      discountAmount: order.discountAmount,
+      couponCode: order.couponCode,
     },
   });
 
@@ -316,7 +356,7 @@ async function creditFromCapturedPayment(args: {
   // webhook lands on the existing row instead of creating a duplicate.
   // Wrapped in try/catch so an invoice-side hiccup never blocks the
   // wallet credit (the credit is what matters; invoice can be
-  // backfilled by a future reconciliation job).
+  // recovered by the wallet reconciliation worker).
   try {
     await createInvoiceForPaymentOrder(updatedOrder);
   } catch (err) {
@@ -325,6 +365,9 @@ async function creditFromCapturedPayment(args: {
       (err as Error).message,
     );
   }
+
+  // Automatic top-ups preserve the prior fee and referral behavior.
+  if (autoRecharge) return "credited";
 
   // T-031: accrue the white-label partner's commission on this recharge.
   // Best-effort + idempotent on the order id — never blocks the credit.
@@ -342,12 +385,15 @@ async function creditFromCapturedPayment(args: {
       (err as Error).message,
     );
   }
+  // ADR-080: refer-and-earn for the business that referred this one.
+  // Best-effort + idempotent on the order id.
+  try {
+    await accrueCustomerReferral({ customerTenantId: order.tenantId, sourceType: "RECHARGE", sourceId: order.id, amount: order.amount, currency: order.currency });
+  } catch (err) {
+    console.warn("[razorpay-webhook] referral earning failed (credit still booked):", (err as Error).message);
+  }
 
-  return {
-    outcome: "credited",
-    webhookLogId: args.webhookLogId,
-    paymentOrderId: order.id,
-  };
+  return "credited";
 }
 
 async function markOrderFailed(args: {
@@ -371,6 +417,10 @@ async function markOrderFailed(args: {
       failureReason: args.reason.slice(0, 500),
     },
   });
+  await releaseCouponForPaymentOrder(
+    args.order.id,
+    `Razorpay payment failed: ${args.reason}`,
+  );
   return {
     outcome: "marked_failed",
     webhookLogId: args.webhookLogId,

@@ -1,0 +1,27 @@
+.panel {
+  --distribution-neutral: #657585;
+  --distribution-blue: #3d71a6;
+  --distribution-green: #31825e;
+  --distribution-teal: #267f7d;
+  --distribution-violet: #775fac;
+  --distribution-amber: #a86f28;
+  --distribution-red: #ae5260;
+}
+
+:global([data-portal-appearance="dark"]) .panel {
+  --distribution-neutral: #98aabb;
+  --distribution-blue: #80afe2;
+  --distribution-green: #76c49c;
+  --distribution-teal: #68c4bc;
+  --distribution-violet: #b3a0e2;
+  --distribution-amber: #e1ae63;
+  --distribution-red: #e594a0;
+}
+
+.neutral { background-color: var(--distribution-neutral); }
+.blue { background-color: var(--distribution-blue); }
+.green { background-color: var(--distribution-green); }
+.teal { background-color: var(--distribution-teal); }
+.violet { background-color: var(--distribution-violet); }
+.amber { background-color: var(--distribution-amber); }
+.red { background-color: var(--distribution-red); }

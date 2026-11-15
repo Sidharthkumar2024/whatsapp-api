@@ -31,8 +31,8 @@ visual identity. NexaFlow keeps its own components, data contracts, and brand.
 5. Redirected the duplicate partner team page to the canonical workspace and
    retired the duplicate legacy API lifecycle that lacked the same owner guard.
 6. Removed GMB-facing navigation, pages, styling, previews, labels, and public
-   design assets. Old product URLs resolve to correctly named admin destinations
-   so existing bookmarks fail safely instead of exposing a retired product.
+   design assets. The last compatibility URLs and `business.manage` API were
+   retired on 2026-08-30; old bookmarks now use the standard 404 surface.
 7. Generalized Ask for Reviews from a Google-only link to any HTTPS review
    destination while keeping WhatsApp as the delivery channel.
 

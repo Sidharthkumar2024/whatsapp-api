@@ -1,0 +1,1 @@
+ALTER TABLE "WabaNumber" ADD COLUMN "readReceiptsOnOpen" BOOLEAN NOT NULL DEFAULT false;

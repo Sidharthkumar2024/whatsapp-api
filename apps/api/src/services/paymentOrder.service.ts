@@ -26,17 +26,22 @@
 //     key".
 // ============================================================================
 
-import { prisma, type PaymentOrder, type PaymentOrderStatus } from "@nexaflow/db";
+import {
+  Prisma,
+  prisma,
+  type PaymentOrder,
+  type PaymentOrderStatus,
+} from "@nexaflow/db";
 import { ApiError, ErrorCodes, WalletType } from "@nexaflow/shared";
-import {
-  createRazorpayOrder,
-  isRazorpayConfigured,
-} from "../lib/razorpay";
-import {
-  createStripePaymentIntent,
-  isStripeConfigured,
-} from "../lib/stripe";
+import { createRazorpayOrder, isRazorpayConfigured } from "../lib/razorpay";
+import { createStripePaymentIntent, isStripeConfigured } from "../lib/stripe";
 import { ensureWallet } from "./wallet.service";
+import {
+  normalizeCouponCode,
+  quoteCustomerCoupon,
+  releaseCouponForPaymentOrder,
+  reserveCustomerCoupon,
+} from "./partnerCoupon.service";
 
 /** Bounds for amount sanitization. Currency-agnostic — caller is
  *  responsible for unit conversion (paise vs cents) before invoking. */
@@ -105,6 +110,10 @@ export function isTerminalStatus(status: PaymentOrderStatus): boolean {
 /** Default age past which a non-terminal order is considered abandoned. */
 export const STALE_ORDER_THRESHOLD_HOURS = 24;
 
+// A recurring charge can remain authorized while its gateway order settles.
+// Checkout clients cannot supply this prefix through sanitizeIdempotencyKey.
+export const AUTO_RECHARGE_ORDER_PREFIX = "auto-recharge:";
+
 /**
  * Pure predicate — exported for tests. An order is stale when it's
  * still in a non-terminal state (CREATED / PENDING) AND was created
@@ -127,9 +136,7 @@ export function isStalePaymentOrder(
  * converted to the smallest currency unit (paise for INR, cents for
  * USD). Returns the validated integer or throws.
  */
-export function sanitizeRechargeAmount(
-  raw: unknown,
-): number {
+export function sanitizeRechargeAmount(raw: unknown): number {
   const num = typeof raw === "number" ? raw : Number(raw);
   if (!Number.isFinite(num)) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Amount must be a number.");
@@ -235,8 +242,9 @@ export async function initiateRazorpayRecharge(args: {
   currency?: string;
   idempotencyKey: string;
   createdByUserId?: string;
+  couponCode?: string;
 }): Promise<InitiateRazorpayRechargeResult> {
-  const amount = sanitizeRechargeAmount(args.amount);
+  const walletCreditAmount = sanitizeRechargeAmount(args.amount);
   const idempotencyKey = sanitizeIdempotencyKey(args.idempotencyKey);
   const currency = (args.currency ?? "INR").toUpperCase();
   const walletType = args.walletType ?? WalletType.WHATSAPP_USAGE;
@@ -270,7 +278,9 @@ export async function initiateRazorpayRecharge(args: {
         `An order with this idempotency key already finished (${existing.status}). Use a fresh key for a new recharge.`,
       );
     }
-    if (existing.amount !== amount) {
+    if (
+      (existing.walletCreditAmount ?? existing.amount) !== walletCreditAmount
+    ) {
       throw new ApiError(
         ErrorCodes.CONFLICT,
         409,
@@ -282,6 +292,23 @@ export async function initiateRazorpayRecharge(args: {
         ErrorCodes.CONFLICT,
         409,
         "Idempotency key reused for a different wallet type. Use a fresh key.",
+      );
+    }
+    if (existing.gateway !== "RAZORPAY") {
+      throw new ApiError(
+        ErrorCodes.CONFLICT,
+        409,
+        "Idempotency key already used for a different gateway.",
+      );
+    }
+    const requestedCoupon = args.couponCode
+      ? normalizeCouponCode(args.couponCode)
+      : null;
+    if ((existing.couponCode ?? null) !== requestedCoupon) {
+      throw new ApiError(
+        ErrorCodes.CONFLICT,
+        409,
+        "Idempotency key reused with a different coupon. Use a fresh key.",
       );
     }
     return {
@@ -297,6 +324,16 @@ export async function initiateRazorpayRecharge(args: {
     };
   }
 
+  const quote = args.couponCode
+    ? await quoteCustomerCoupon({
+        customerTenantId: args.tenantId,
+        code: args.couponCode,
+        amountInMinor: walletCreditAmount,
+        currency,
+      })
+    : null;
+  const amount = quote?.finalAmount ?? walletCreditAmount;
+
   // Hit Razorpay first to fail fast if the gateway rejects; we don't
   // want to leave half-built PaymentOrder rows when the gateway is
   // down.
@@ -307,22 +344,51 @@ export async function initiateRazorpayRecharge(args: {
     notes: { tenantId: args.tenantId },
   });
 
-  const paymentOrder = await prisma.paymentOrder.create({
-    data: {
-      tenantId: args.tenantId,
-      walletId: wallet.id,
-      walletType,
-      gateway: "RAZORPAY",
-      amount,
-      currency,
-      // Razorpay accepted the order; from here we are waiting for the
-      // customer checkout + payment webhook.
-      status: "PENDING",
-      gatewayOrderId: gatewayOrder.id,
-      idempotencyKey,
-      createdByUserId: args.createdByUserId ?? null,
+  const paymentOrder = await prisma.$transaction(
+    async (tx) => {
+      const order = await tx.paymentOrder.create({
+        data: {
+          tenantId: args.tenantId,
+          walletId: wallet.id,
+          walletType,
+          gateway: "RAZORPAY",
+          amount,
+          walletCreditAmount,
+          discountAmount: quote?.discountAmount ?? 0,
+          couponId: quote?.couponId ?? null,
+          couponCode: quote?.code ?? null,
+          currency,
+          // Razorpay accepted the order; from here we are waiting for the
+          // customer checkout + payment webhook.
+          status: "PENDING",
+          gatewayOrderId: gatewayOrder.id,
+          idempotencyKey,
+          createdByUserId: args.createdByUserId ?? null,
+        },
+      });
+      if (quote) {
+        const reserved = await reserveCustomerCoupon(tx, {
+          paymentOrderId: order.id,
+          customerTenantId: args.tenantId,
+          code: quote.code,
+          amountInMinor: walletCreditAmount,
+          currency,
+        });
+        if (
+          reserved.finalAmount !== amount ||
+          reserved.discountAmount !== quote.discountAmount
+        ) {
+          throw new ApiError(
+            ErrorCodes.CONFLICT,
+            409,
+            "Coupon changed while checkout was opening. Please apply it again.",
+          );
+        }
+      }
+      return order;
     },
-  });
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+  );
 
   return {
     paymentOrder,
@@ -370,8 +436,9 @@ export async function initiateStripeRecharge(args: {
   currency?: string;
   idempotencyKey: string;
   createdByUserId?: string;
+  couponCode?: string;
 }): Promise<InitiateStripeRechargeResult> {
-  const amount = sanitizeRechargeAmount(args.amount);
+  const walletCreditAmount = sanitizeRechargeAmount(args.amount);
   const idempotencyKey = sanitizeIdempotencyKey(args.idempotencyKey);
   const currency = (args.currency ?? "USD").toUpperCase();
   const walletType = args.walletType ?? WalletType.WHATSAPP_USAGE;
@@ -401,7 +468,9 @@ export async function initiateStripeRecharge(args: {
         `An order with this idempotency key already finished (${existing.status}). Use a fresh key for a new recharge.`,
       );
     }
-    if (existing.amount !== amount) {
+    if (
+      (existing.walletCreditAmount ?? existing.amount) !== walletCreditAmount
+    ) {
       throw new ApiError(
         ErrorCodes.CONFLICT,
         409,
@@ -422,6 +491,16 @@ export async function initiateStripeRecharge(args: {
         "Idempotency key already used for a different gateway.",
       );
     }
+    const requestedCoupon = args.couponCode
+      ? normalizeCouponCode(args.couponCode)
+      : null;
+    if ((existing.couponCode ?? null) !== requestedCoupon) {
+      throw new ApiError(
+        ErrorCodes.CONFLICT,
+        409,
+        "Idempotency key reused with a different coupon. Use a fresh key.",
+      );
+    }
     return {
       paymentOrder: existing,
       init: {
@@ -439,6 +518,16 @@ export async function initiateStripeRecharge(args: {
     };
   }
 
+  const quote = args.couponCode
+    ? await quoteCustomerCoupon({
+        customerTenantId: args.tenantId,
+        code: args.couponCode,
+        amountInMinor: walletCreditAmount,
+        currency,
+      })
+    : null;
+  const amount = quote?.finalAmount ?? walletCreditAmount;
+
   const intent = await createStripePaymentIntent({
     amount,
     currency,
@@ -446,22 +535,51 @@ export async function initiateStripeRecharge(args: {
     metadata: { tenantId: args.tenantId, idempotencyKey },
   });
 
-  const paymentOrder = await prisma.paymentOrder.create({
-    data: {
-      tenantId: args.tenantId,
-      walletId: wallet.id,
-      walletType,
-      gateway: "STRIPE",
-      amount,
-      currency,
-      // Stripe accepts → we wait for the customer to confirm + the
-      // webhook to land.
-      status: "PENDING",
-      gatewayOrderId: intent.id,
-      idempotencyKey,
-      createdByUserId: args.createdByUserId ?? null,
+  const paymentOrder = await prisma.$transaction(
+    async (tx) => {
+      const order = await tx.paymentOrder.create({
+        data: {
+          tenantId: args.tenantId,
+          walletId: wallet.id,
+          walletType,
+          gateway: "STRIPE",
+          amount,
+          walletCreditAmount,
+          discountAmount: quote?.discountAmount ?? 0,
+          couponId: quote?.couponId ?? null,
+          couponCode: quote?.code ?? null,
+          currency,
+          // Stripe accepts → we wait for the customer to confirm + the
+          // webhook to land.
+          status: "PENDING",
+          gatewayOrderId: intent.id,
+          idempotencyKey,
+          createdByUserId: args.createdByUserId ?? null,
+        },
+      });
+      if (quote) {
+        const reserved = await reserveCustomerCoupon(tx, {
+          paymentOrderId: order.id,
+          customerTenantId: args.tenantId,
+          code: quote.code,
+          amountInMinor: walletCreditAmount,
+          currency,
+        });
+        if (
+          reserved.finalAmount !== amount ||
+          reserved.discountAmount !== quote.discountAmount
+        ) {
+          throw new ApiError(
+            ErrorCodes.CONFLICT,
+            409,
+            "Coupon changed while checkout was opening. Please apply it again.",
+          );
+        }
+      }
+      return order;
     },
-  });
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+  );
 
   return {
     paymentOrder,
@@ -511,6 +629,7 @@ export async function sweepStalePaymentOrders(
     where: {
       status: { in: ["CREATED", "PENDING"] },
       createdAt: { lt: cutoff },
+      NOT: { idempotencyKey: { startsWith: AUTO_RECHARGE_ORDER_PREFIX } },
     },
     select: { id: true, status: true, createdAt: true },
     take: 1000,
@@ -527,8 +646,17 @@ export async function sweepStalePaymentOrders(
       // (status already SUCCEEDED) is never clobbered.
       const res = await prisma.paymentOrder.updateMany({
         where: { id: order.id, status: { in: ["CREATED", "PENDING"] } },
-        data: { status: "EXPIRED", failureReason: "Expired by stale-order sweep." },
+        data: {
+          status: "EXPIRED",
+          failureReason: "Expired by stale-order sweep.",
+        },
       });
+      if (res.count === 1) {
+        await releaseCouponForPaymentOrder(
+          order.id,
+          "Payment order expired by stale-order sweep.",
+        );
+      }
       expired += res.count;
     } catch (err) {
       console.warn(

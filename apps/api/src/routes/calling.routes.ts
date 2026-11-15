@@ -36,6 +36,16 @@ import {
   setMissedCallConfig,
   maybeSendMissedCallTextBack,
 } from "../services/missedCallTextBack.service";
+import {
+  applyTwilioStatusCallback,
+  cancelTwilioCall,
+  configureTwilioNumber,
+  handleTwilioInbound,
+  handleTwilioIvr,
+  placeTwilioCall,
+  testTwilioNumber,
+  twilioNumberSetupUrls,
+} from "../services/telephony.service";
 
 // Calling — call-log routes (Complete Planning PDF §2.21). Tenant-scoped,
 // gated by CALL_MANAGE. Mutations audited.
@@ -107,6 +117,43 @@ router.post("/calls", async (req: RequestWithAuth, res: Response, next: NextFunc
     next(err);
   }
 });
+
+const placeCallSchema = z.object({
+  numberId: z.string().cuid(),
+  toNumber: z.string().trim().min(7).max(40),
+  agentNumber: z.string().trim().min(7).max(40),
+  contactId: z.string().trim().max(64).optional(),
+  idempotencyKey: z.string().trim().min(8).max(160),
+});
+
+router.post(
+  "/calls/place",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const call = await placeTwilioCall({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        ...placeCallSchema.parse(req.body),
+      });
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "CREATE",
+        resource: "LiveCall",
+        resourceId: call.id,
+        newValues: {
+          provider: call.provider,
+          providerCallId: call.providerCallId,
+          status: call.status,
+        },
+        ...extractRequestMeta(req),
+      });
+      res.status(201).json({ success: true, data: call });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 // Missed-call → WhatsApp text-back config (T-036). Declared before the
 // parameterized /calls/:id routes so "text-back-config" isn't captured as
@@ -190,6 +237,30 @@ router.post("/calls/:id/summary", async (req: RequestWithAuth, res: Response, ne
   }
 });
 
+router.post(
+  "/calls/:id/cancel",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const call = await cancelTwilioCall({
+        tenantId: req.tenantId!,
+        callLogId: req.params.id,
+      });
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "LiveCall",
+        resourceId: call.id,
+        newValues: { status: call.status, action: "cancel" },
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: call });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 router.delete("/calls/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     await deleteCall(req.tenantId!, req.params.id);
@@ -261,6 +332,42 @@ router.post("/numbers", async (req: RequestWithAuth, res: Response, next: NextFu
   }
 });
 
+const twilioConfigureSchema = z.object({
+  phoneNumber: z.string().trim().min(7).max(40),
+  label: z.string().trim().max(120).optional(),
+  accountSid: z.string().trim().min(10).max(80),
+  authToken: z.string().trim().min(8).max(500),
+});
+
+router.post(
+  "/providers/twilio/configure",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const number = await configureTwilioNumber({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        ...twilioConfigureSchema.parse(req.body),
+      });
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "CREATE",
+        resource: "TelephonyProvider",
+        resourceId: number.id,
+        newValues: {
+          provider: "TWILIO",
+          phoneNumber: number.phoneNumber,
+          credentialsStored: true,
+        },
+        ...extractRequestMeta(req),
+      });
+      res.status(201).json({ success: true, data: number });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 router.get("/numbers/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     res.json({ success: true, data: await getNumber(req.tenantId!, req.params.id) });
@@ -305,6 +412,35 @@ router.post("/numbers/:id/release", async (req: RequestWithAuth, res: Response, 
     next(err);
   }
 });
+
+router.get(
+  "/numbers/:id/provider-setup",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      await getNumber(req.tenantId!, req.params.id);
+      res.json({
+        success: true,
+        data: await twilioNumberSetupUrls(req.params.id),
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/numbers/:id/test",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      res.json({
+        success: true,
+        data: await testTwilioNumber(req.tenantId!, req.params.id),
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 // ---- Call flows / IVR ------------------------------------------------------
 
@@ -382,5 +518,78 @@ router.delete("/flows/:id", async (req: RequestWithAuth, res: Response, next: Ne
     next(err);
   }
 });
+
+// Public Twilio webhooks. High-entropy HMAC tokens bind every URL to one
+// number/call; provider SIDs are also matched before mutations.
+export const telephonyWebhookRouter = Router();
+
+telephonyWebhookRouter.post(
+  "/twilio/status/:callLogId",
+  async (req, res, next) => {
+    try {
+      await applyTwilioStatusCallback({
+        callLogId: req.params.callLogId,
+        token: typeof req.query.token === "string" ? req.query.token : undefined,
+        callSid: typeof req.body?.CallSid === "string" ? req.body.CallSid : undefined,
+        callStatus:
+          typeof req.body?.CallStatus === "string" ? req.body.CallStatus : undefined,
+        callDuration:
+          typeof req.body?.CallDuration === "string"
+            ? req.body.CallDuration
+            : undefined,
+        recordingUrl:
+          typeof req.body?.RecordingUrl === "string"
+            ? req.body.RecordingUrl
+            : undefined,
+      });
+      res.sendStatus(204);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+telephonyWebhookRouter.post(
+  "/twilio/inbound/:numberId",
+  async (req, res, next) => {
+    try {
+      const body = z
+        .object({
+          CallSid: z.string().min(1).max(100),
+          From: z.string().min(1).max(40),
+          To: z.string().min(1).max(40),
+        })
+        .parse(req.body);
+      const xml = await handleTwilioInbound({
+        numberId: req.params.numberId,
+        token: typeof req.query.token === "string" ? req.query.token : undefined,
+        callSid: body.CallSid,
+        from: body.From,
+        to: body.To,
+      });
+      res.type("text/xml").send(xml);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+telephonyWebhookRouter.post(
+  "/twilio/ivr/:callLogId/:flowId/:nodeId",
+  async (req, res, next) => {
+    try {
+      const xml = await handleTwilioIvr({
+        callLogId: req.params.callLogId,
+        flowId: req.params.flowId,
+        nodeId: req.params.nodeId,
+        token: typeof req.query.token === "string" ? req.query.token : undefined,
+        digit: typeof req.body?.Digits === "string" ? req.body.Digits : undefined,
+      });
+      res.type("text/xml").send(xml);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 export default router;

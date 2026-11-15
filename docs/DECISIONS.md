@@ -5,6 +5,7 @@ decision is superseded, write a new entry referencing the old one rather than
 editing it in place.
 
 Format:
+
 - **ADR-NNN**: short title
   - **Date**: YYYY-MM-DD
   - **Status**: Accepted / Superseded by ADR-X / Deprecated
@@ -426,7 +427,7 @@ Format:
 
 - **Date**: 2026-05-23
 - **Status**: Accepted; second slice of T-052 (blueprint §6 — AI Agent Builder)
-- **Context**: Slice 1 (ADR-025) shipped the configurable `AiAgent` row. The runtime needs to take that config + a live conversation and produce something the caller can act on. The obvious shortcut is to make `runAgent` *also* send the WhatsApp reply, update the conversation, and dispatch tool calls — one function call, fully autonomous. That hides too much logic from the caller and entangles three different concerns (LLM call, side-effect dispatch, transport). When the inbound webhook handler eventually wraps this in slice 3, it needs to apply per-conversation rules (`autoReplyEnabled`, agent-on-call, business-hours gating) BEFORE deciding whether to send. The runtime can't make that call alone.
+- **Context**: Slice 1 (ADR-025) shipped the configurable `AiAgent` row. The runtime needs to take that config + a live conversation and produce something the caller can act on. The obvious shortcut is to make `runAgent` _also_ send the WhatsApp reply, update the conversation, and dispatch tool calls — one function call, fully autonomous. That hides too much logic from the caller and entangles three different concerns (LLM call, side-effect dispatch, transport). When the inbound webhook handler eventually wraps this in slice 3, it needs to apply per-conversation rules (`autoReplyEnabled`, agent-on-call, business-hours gating) BEFORE deciding whether to send. The runtime can't make that call alone.
 - **Decision**:
   - **`runAgent` is stateless: in = `{tenantId, agentId, conversation, context?}`, out = `{reply, toolCalls, citations, escalated, escalationBehavior, reason, modelUsed, providerUsed}`.** It does the LLM call, debits the wallet, and returns the result. It never touches `Message`, `Conversation`, the WhatsApp provider, or any tool side-effect. The flow node in slice 3 owns "now actually send this reply", the inbound handler owns "should we have called the agent at all", and a future test-drive UI can reuse the same function without setting up a real conversation.
   - **Tool calls are surfaced, not executed.** If the model returns `{"tool":"CREATE_LEAD","arguments":{...}}` and the tool key is in `agent.tools`, `runAgent` returns it as a structured `AgentToolCall`. Executing the lead creation is a separate concern — slice 3 will route tool calls to existing services (`leads.service.createLead`, `appointments.service.bookAppointment`, etc.) with the right permission checks. Keeping execution out of the runtime lets us version the tool surface without touching prompts.
@@ -450,7 +451,7 @@ Format:
 - **Context**: Slice 2 (ADR-026) gave us `runAgent` — a stateless function that returns a structured result. To make agents actually do work in production, two pieces have to land: (a) something that lets operators invoke `runAgent` from inside a workflow, and (b) something that turns the runner's `toolCalls[]` into real CRM writes. The naive shape is one mega-node that does the LLM call AND sends the WhatsApp reply AND executes tools AND escalates — but that bundles four concerns whose failure modes belong to different operator decisions.
 - **Decision**:
   - **AI_AGENT writes a variable; it does NOT send WhatsApp.** The node calls `runAgent`, writes `result.reply` to `aiAgentReply` (or a configurable var name), and routes. Operators wire `AI_AGENT → MESSAGE` to actually send the reply. This keeps the existing throttle / wallet / WABA-config / opt-out checks centralized in `MESSAGE` instead of duplicating that gauntlet inside the agent node. Two-node-chain is a tiny UX cost; the architectural cleanliness is worth it.
-  - **Tools are dispatched inside the AI_AGENT node, not as a separate `EXECUTE_TOOL` node.** Tool calls are tightly coupled to the agent invocation (same conversation, same model context, same security boundary) — splitting them across nodes would make every flow that uses tools at least 3 nodes long, and would let operators forget to wire the dispatch. The trade-off: when a tool fails, the AI_AGENT trail captures `{tool, ok:false, error}` and the run *continues* rather than failing. Tool failure ≠ flow failure. Operators who want to branch on tool success can read `aiAgentToolResults` from a downstream `CONDITION` node.
+  - **Tools are dispatched inside the AI_AGENT node, not as a separate `EXECUTE_TOOL` node.** Tool calls are tightly coupled to the agent invocation (same conversation, same model context, same security boundary) — splitting them across nodes would make every flow that uses tools at least 3 nodes long, and would let operators forget to wire the dispatch. The trade-off: when a tool fails, the AI_AGENT trail captures `{tool, ok:false, error}` and the run _continues_ rather than failing. Tool failure ≠ flow failure. Operators who want to branch on tool success can read `aiAgentToolResults` from a downstream `CONDITION` node.
   - **Three branch outcomes, only one branch name.** The runner's five `reason` codes collapse to two operational outcomes:
     - **continue** (`reason: "ok"` or `"fallback_empty_user_message"`) → `node.next`. The "empty user message" case looks like an escalation but isn't actionable for the human — there's literally nothing to forward.
     - **escalate** (`reason: "fallback_no_active_agent"`, `"fallback_no_llm_configured"`, `"fallback_llm_error"`) → `node.branches.escalated` (or `node.branches.fallback` as a synonym) when set; falls back to `node.next` otherwise. Editor surfaces one branch ("escalated") to keep the visual graph readable; operators who need finer routing read `aiAgentReason` from a downstream `SWITCH` node.
@@ -469,7 +470,7 @@ Format:
 
 - **Date**: 2026-05-23
 - **Status**: Accepted; fourth slice of T-052 (blueprint §6 — AI Agent Builder). Closes the "agent answers every inbound DM" loop.
-- **Context**: Slices 1-3 let an operator configure an `AiAgent`, run it from a flow node, and dispatch tool calls. To make agents useful for tenants who *don't* want to author flows, we need a default-on-inbound path: when a customer DMs the WhatsApp number and no keyword/event-triggered flow matches, an "always-on" agent should answer. The naive design is to attach the agent at the WhatsApp-config level (`Tenant.defaultAgentId`) — but that conflates "this agent is the default" with "this agent runs every inbound", and tenants need to be able to stage the rollout (configure the agent quietly, then flip the switch).
+- **Context**: Slices 1-3 let an operator configure an `AiAgent`, run it from a flow node, and dispatch tool calls. To make agents useful for tenants who _don't_ want to author flows, we need a default-on-inbound path: when a customer DMs the WhatsApp number and no keyword/event-triggered flow matches, an "always-on" agent should answer. The naive design is to attach the agent at the WhatsApp-config level (`Tenant.defaultAgentId`) — but that conflates "this agent is the default" with "this agent runs every inbound", and tenants need to be able to stage the rollout (configure the agent quietly, then flip the switch).
 - **Decision**:
   - **Two independent toggles**, both required for auto-reply to fire:
     1. **`AiAgent.isDefault: Boolean`** — exactly one agent per tenant carries this flag. Service enforces the one-of invariant inside a `prisma.$transaction` that calls `updateMany({where: {tenantId, isDefault: true, id: {not: agentId}}, data: {isDefault: false}})` THEN `update({where: {id: agentId}, data: {isDefault: true}})`. Both writes in the same transaction means there's no observable window where two agents are default — concurrent writes serialize via the conflicting row's lock.
@@ -514,7 +515,7 @@ Format:
 - **Context**: The automation-first roadmap adds two partner-facing AI tools that turn a one-line prospect brief into something sellable: the **Demo Builder** (brief → a tailored demo workspace: contacts, templates, campaign, AI agent persona) and the **Proposal Generator** (brief → a structured sales proposal: exec summary, pain points, recommended plan + pricing, ROI, timeline). Both are tempting to build as one-shot "brief in, provisioned artifact out" calls. That couples an LLM — which is non-deterministic and occasionally unavailable — directly to irreversible writes (a live tenant, a saved proposal) and gives the partner no chance to review what the model produced before it becomes real.
 - **Decision**:
   - **Two-step generate-then-approve.** Generation endpoints (`POST /partner/demo/blueprint`, `POST /partner/proposals/generate`) are pure: they call the LLM, sanitize, and return JSON. They never touch the DB. A separate approve step (`POST /partner/demo/create-with-blueprint`, `POST /partner/proposals`) takes the partner-reviewed payload and persists/provisions. The partner is always the gate between the model and any irreversible action.
-  - **The AI output shape *is* the persisted input shape.** `generateDemoBlueprint` returns the exact `DemoSeedPlan` that `createDemoTenant({ seedPlan })` already accepts; `generateProposalDraft` returns the `GeneratedProposal` that `createProposal` accepts. No translation layer, and the partner can hand-edit any field client-side before approving.
+  - **The AI output shape _is_ the persisted input shape.** `generateDemoBlueprint` returns the exact `DemoSeedPlan` that `createDemoTenant({ seedPlan })` already accepts; `generateProposalDraft` returns the `GeneratedProposal` that `createProposal` accepts. No translation layer, and the partner can hand-edit any field client-side before approving.
   - **Deterministic fallback, never an empty state.** Every generator has an industry-aware fallback used when the LLM throws or the platform has no Anthropic key. The result is tagged `source: "ai" | "fallback"` so the UI and audit log can tell them apart. An AI response that comes back empty is treated as a failure and swapped for the fallback.
   - **Billed to the partner tenant.** Both generators bill through the existing `runTenantLlmJson` plumbing (`assertCanAffordAi` + `debitAi`) against the partner tenant — the partner is the consumer of the tool, not the (not-yet-existent) prospect.
   - **Server-side validation before any write.** Routes validate the approved payload with Zod (length caps, enum guards, E.164-ish phone limits) independently of what the model claimed, so a hand-edited or replayed blueprint can't smuggle oversized or malformed data into a tenant.
@@ -529,10 +530,10 @@ Format:
 
 - **Date**: 2026-05-30
 - **Status**: Accepted; PRD-v2 §7 Sprint 4 slice 1 (customer AI Retention Engine)
-- **Context**: The customer-facing automation layer needs a retention/win-back engine that tells a business *which of their contacts are slipping away* and what to do about it. The accurate-but-naive design scores each contact by querying their message history (last inbound, reply cadence, conversation recency). For a tenant with tens of thousands of contacts that's tens of thousands of aggregate queries per scan — the scan would either hammer the DB or never finish. The CustomerHealthScore engine (ADR-adjacent, Sprint 3) sidesteps this at the *tenant* level by reading a handful of counts; the retention engine operates at the *contact* level where fan-out is the dominant cost.
+- **Context**: The customer-facing automation layer needs a retention/win-back engine that tells a business _which of their contacts are slipping away_ and what to do about it. The accurate-but-naive design scores each contact by querying their message history (last inbound, reply cadence, conversation recency). For a tenant with tens of thousands of contacts that's tens of thousands of aggregate queries per scan — the scan would either hammer the DB or never finish. The CustomerHealthScore engine (ADR-adjacent, Sprint 3) sidesteps this at the _tenant_ level by reading a handful of counts; the retention engine operates at the _contact_ level where fan-out is the dominant cost.
 - **Decision**:
   - **Score from cheap Contact-row signals only.** `Contact.lastInteractionAt`, `optedOut`, `lifecycleStage`, and `aiScore` are already maintained by the inbound/CRM pipelines. The whole scan is a single `findMany` per tenant — no per-contact message queries — so it scales to large books. The trade-off (no fine-grained reply-cadence signal) is acceptable for a tiering engine and revisited only if accuracy demands it.
-  - **Deterministic, explainable tiers.** Recency windows map to ACTIVE (≤14d) / COOLING (≤30d) / DORMANT (≤90d) / LOST (>90d); opt-out is terminal LOST with score 0 regardless of recency. The 0-100 score is a weighted composite (recency 0.6, lifecycle 0.25, intent 0.15) with a per-signal `factors` breakdown persisted on each row so the customer sees *why* a contact landed where it did.
+  - **Deterministic, explainable tiers.** Recency windows map to ACTIVE (≤14d) / COOLING (≤30d) / DORMANT (≤90d) / LOST (>90d); opt-out is terminal LOST with score 0 regardless of recency. The 0-100 score is a weighted composite (recency 0.6, lifecycle 0.25, intent 0.15) with a per-signal `factors` breakdown persisted on each row so the customer sees _why_ a contact landed where it did.
   - **Pure scoring function, isolated and unit-tested.** `scoreContact(contact, now)` is exported and side-effect-free; the persistence/scan/serve layers wrap it. Tests pin the tier boundaries, the opt-out floor, the null-`lastInteractionAt` fallback to `createdAt`, and the lifecycle/intent weighting.
   - **Idempotent daily upsert.** One row per `(tenantId, contactId, dayKey)` UNIQUE so a repeated scan updates in place. Reads serve the latest persisted `dayKey`; `refresh=true` recomputes and persists on demand (the same pattern as the partner customer-health surface). Tier totals come from a `groupBy` over the full day so the tier filter never distorts the counts.
   - **Bounded scan worker.** A 6-hour `setInterval` worker scans the 25 most-recently-active BUSINESS tenants, ≤2000 contacts each, `unref`'d so it never holds the process open. Gated behind the new `retentionEngine` feature flag; the route requires `CONTACT_READ`.
@@ -547,7 +548,7 @@ Format:
 - **Status**: Accepted; PRD-v2 §7 Sprint 4 slice 2 (win-back autopilot)
 - **Context**: Slice 1 (ADR-031) tiers contacts but takes no action. Slice 2 closes the loop: act on DORMANT contacts. The risky shortcut is to build a bespoke win-back sender that blasts messages directly. That duplicates the drip engine's scheduling/throttle/compliance path and — worse — lets an automation send WhatsApp messages to a customer's contacts with no human gate and no re-send protection. Sending on behalf of a business is exactly the kind of irreversible, audience-expanding action that needs an explicit opt-in and strong guardrails.
 - **Decision**:
-  - **Reuse the drip engine; never build a parallel sender.** Autopilot does one thing — it *enrolls* DORMANT contacts into a partner-chosen `DripSequence` via the existing `enrollContact`. All actual sending, delay scheduling, throttle, and compliance checks stay in the one drip path that's already tested and audited. The retention engine decides *who*, the drip engine owns *how*.
+  - **Reuse the drip engine; never build a parallel sender.** Autopilot does one thing — it _enrolls_ DORMANT contacts into a partner-chosen `DripSequence` via the existing `enrollContact`. All actual sending, delay scheduling, throttle, and compliance checks stay in the one drip path that's already tested and audited. The retention engine decides _who_, the drip engine owns _how_.
   - **Manual / Assisted / Autopilot gate (the PRD-v2 cross-cutting toggle).** Stored on a per-tenant `RetentionConfig` row, default `MANUAL`. MANUAL = recommendations only, no enrollment. ASSISTED = the run surfaces a candidate count for operator approval but enrolls nothing. AUTOPILOT = candidates are enrolled, capped by `maxEnrollPerRun` (default 50, hard-capped at 500) so a first run on a large dormant book can't fan out thousands of sends.
   - **Idempotent and opt-out-safe by construction.** Candidates are filtered to non-opted-out contacts not already enrolled in the win-back sequence (any status), so a re-scan never re-spams someone who already went through win-back. `enrollContact` independently re-checks opt-out and ACTIVE-sequence status, so even a stale filter or race can't double-send. A non-ACTIVE win-back sequence short-circuits with a clear reason instead of failing per-contact.
   - **Config validated + audited.** `winbackSequenceId` is checked to belong to the tenant before persisting (no pointing at another tenant's drip) and is `SetNull` on sequence delete. Mode changes and real (non-dry-run) autopilot runs write audit rows. The route requires `DRIP_SEQUENCE_MANAGE` to change config or run; reads need `CONTACT_READ`.
@@ -561,7 +562,7 @@ Format:
 
 - **Date**: 2026-05-30
 - **Status**: Accepted; PRD-v2 §7 Sprint 4 slice 3 (LLM win-back copy)
-- **Context**: Slice 1 scored contacts and slice 2 enrolled them into a partner-chosen drip. Operators still need help with the *words*: the "what should I actually say to Priya who's been quiet 45 days?" problem. The tempting design is a one-click "draft and send" that runs the LLM, writes the message, and dispatches over WhatsApp. That couples a non-deterministic model directly to an irreversible outbound message to a customer's customer — exactly the move ADR-030 banned for partner sales tools, and the stakes are higher here because the *recipient* is a third party who hasn't opted into AI-written outreach. The right shape is the same one that worked for proposals and demos: generate-then-approve.
+- **Context**: Slice 1 scored contacts and slice 2 enrolled them into a partner-chosen drip. Operators still need help with the _words_: the "what should I actually say to Priya who's been quiet 45 days?" problem. The tempting design is a one-click "draft and send" that runs the LLM, writes the message, and dispatches over WhatsApp. That couples a non-deterministic model directly to an irreversible outbound message to a customer's customer — exactly the move ADR-030 banned for partner sales tools, and the stakes are higher here because the _recipient_ is a third party who hasn't opted into AI-written outreach. The right shape is the same one that worked for proposals and demos: generate-then-approve.
 - **Decision**:
   - **Generation-only endpoint, no send.** `POST /retention/winback-copy` returns a `{message, variants, source}` draft. The operator reviews, edits, and pastes into a template, campaign, or drip. There is no "send this now" option in this slice; if outreach is wanted, the existing drip auto-enroll (slice 2) handles delivery with all its compliance/throttle plumbing intact.
   - **Opt-out is a hard 400.** Even though the response is just text, drafting outreach to an opted-out contact normalizes a workflow where the next click sends. The service rejects with a 400 before the LLM is called, and the UI hides the suggest button on opted-out rows. Cheaper than the LLM, and the audit trail is cleaner.
@@ -597,7 +598,7 @@ Format:
 
 - **Date**: 2026-05-31
 - **Status**: Accepted; PRD-v2 §5 Sprint 5 slice 3 (white-label automation)
-- **Context**: The Sprint 5 slice 1 monitor produces machine-friendly outcomes (`DNS_DRIFT`, `SSL_FAILED`, `UNREACHABLE`) and a short deterministic `lastError`. Partners (often non-technical) still ask "OK but what do I actually click?" The tempting design is an LLM that *fixes* it — auto-trigger a registrar API call, re-issue a cert, suspend the affected tenant. That makes the LLM a decision-maker over partner infrastructure we don't own, and one model hallucination away from breaking a live customer portal. The cheap-but-empty alternative — just append generic copy like "contact your DNS provider" — doesn't justify the AI line on the bill.
+- **Context**: The Sprint 5 slice 1 monitor produces machine-friendly outcomes (`DNS_DRIFT`, `SSL_FAILED`, `UNREACHABLE`) and a short deterministic `lastError`. Partners (often non-technical) still ask "OK but what do I actually click?" The tempting design is an LLM that _fixes_ it — auto-trigger a registrar API call, re-issue a cert, suspend the affected tenant. That makes the LLM a decision-maker over partner infrastructure we don't own, and one model hallucination away from breaking a live customer portal. The cheap-but-empty alternative — just append generic copy like "contact your DNS provider" — doesn't justify the AI line on the bill.
 - **Decision**:
   - **Generate-then-approve, read-only.** `explainDomainError` returns a `{summary, steps[]}` diagnosis. No write-back, no auto-heal, no audit row, no triggered side effect. The partner reads the steps and runs them themselves — same shape as ADR-030 (sales tools), ADR-033 (win-back copy).
   - **Deterministic per-outcome playbook fallback that does the real work.** Each `DomainHealthOutcome` has a hand-written `{summary, steps[]}` that quotes the partner's actual `cnameHost / cnameValue / txtHost / txtValue` verbatim. That playbook is what runs when no API key is configured, when the LLM errors, when it returns nothing usable, AND when the latest sample is OK or absent (so we don't waste AI credits explaining a healthy domain). The LLM is a polish layer over a usable deterministic answer.
@@ -616,7 +617,7 @@ Format:
 - **Status**: Accepted; PRD-v2 §9 Sprint 6 slice 1 (SaaS reliability — first self-heal)
 - **Context**: `WEBHOOK_FAILURE_SPIKE` has been declared on the PlatformActionCode enum since Sprint 2 but had no signal source. Outbound webhooks to tenant endpoints accumulate failures silently — the dispatcher keeps trying, the tenant's endpoint stays dead, and AI credits + provider quota burn on retries until somebody notices. The tempting fix is one of (a) "ML model that predicts failure", (b) "send a Slack alert when any single failure happens", or (c) "delete dead webhooks." (a) is overkill — failure-rate windows are unambiguous; (b) drowns SuperAdmins in noise from transient blips; (c) loses the partner's configuration and means they have to re-set everything up after fixing their endpoint.
 - **Decision**:
-  - **Pure classifier, three deterministic tiers.** `classifyWebhookHealth({ total, failures })` is the only piece of logic. Below the 10-event volume gate it returns null — too small a sample to act on. 50%+ failure rate → HIGH. 80%+ → URGENT. 95%+ on ≥20 events → URGENT *and* auto-disable. No LLM, no fancy windowing — a 24h rolling count is the signal, full stop.
+  - **Pure classifier, three deterministic tiers.** `classifyWebhookHealth({ total, failures })` is the only piece of logic. Below the 10-event volume gate it returns null — too small a sample to act on. 50%+ failure rate → HIGH. 80%+ → URGENT. 95%+ on ≥20 events → URGENT _and_ auto-disable. No LLM, no fancy windowing — a 24h rolling count is the signal, full stop.
   - **One auto-heal action, and it's reversible: flip `Webhook.isActive=false`.** The dispatcher already gates on `isActive`, so flipping the bit stops retries immediately and costs nothing. The Webhook row stays — partner can re-enable manually after fixing their endpoint, and all their config (URL, events, secret, retry settings) is intact. Auto-disable runs once: if a webhook is already inactive, the scan skips the write so we don't churn `updatedAt` every 6 hours.
   - **Volume gate before rate gate.** The auto-disable specifically requires `total >= 20` so a webhook with 5 fast failures during a brief outage doesn't get disabled. Standard HIGH/URGENT items still raise at 10+ events so operators can investigate flaky endpoints before they cross the catastrophic threshold.
   - **Two `groupBy` queries + one resolve.** `WebhookLog` has no `tenantId` column, so we group by `webhookId` for totals and failures separately, then resolve `{ tenantId, url, isActive }` in a single `findMany` keyed by the candidate ids. Bounded fan-out: only webhooks crossing a threshold trigger the resolve query. Failure detection includes `statusCode >= 400`, `statusCode IS NULL` (dispatcher never got a response), and `error IS NOT NULL` — every failure mode the dispatcher records.
@@ -632,7 +633,7 @@ Format:
 
 - **Date**: 2026-05-31
 - **Status**: Accepted; PRD-v2 §9 Sprint 6 slice 2 (SaaS reliability — second monitor, deliberately no self-heal)
-- **Context**: `AI_USAGE_SPIKE` joins `WEBHOOK_FAILURE_SPIKE` as a PlatformActionCode declared in Sprint 2 but never wired. AI spend is the platform's largest variable cost and the most likely runaway-bill vector (a misconfigured Flow, an infinite loop in an AI Agent, a bot scraping endpoints). The obvious twin to the webhook auto-disable in ADR-036 would be to auto-throttle AI for the tenant — but the cost/benefit doesn't line up the same way, and the design decision is *not* to auto-act here.
+- **Context**: `AI_USAGE_SPIKE` joins `WEBHOOK_FAILURE_SPIKE` as a PlatformActionCode declared in Sprint 2 but never wired. AI spend is the platform's largest variable cost and the most likely runaway-bill vector (a misconfigured Flow, an infinite loop in an AI Agent, a bot scraping endpoints). The obvious twin to the webhook auto-disable in ADR-036 would be to auto-throttle AI for the tenant — but the cost/benefit doesn't line up the same way, and the design decision is _not_ to auto-act here.
 - **Decision**:
   - **Alert-only, deliberately no auto-throttle.** Unlike webhook outages, an AI spend "spike" is often intentional: a campaign push, a partner running a bulk classification job, a new AI Agent going live. Auto-throttling would silently break Flows, AI Agents, and Campaign Autopilot — a much wider blast radius than a single webhook. The wallet's existing `assertCanAffordAi` (with `creditLimit` for postpaid) is the real circuit breaker for runaway cost. This monitor's job is to surface the anomaly to the operator, who decides.
   - **Unit-independent baseline: 24h spend ÷ 7-day rolling daily average.** The schema has two AI cost units (`Tenant.aiCreditsPerMonth` in "credits", `AiUsage.costInCents` in actual cents). Comparing across them is awkward and breaks for tenants without a budget configured. The own-history baseline sidesteps both problems: works for every tenant, naturally skips new tenants with no history, and adapts automatically as a tenant's normal usage grows.
@@ -655,10 +656,10 @@ Format:
 
 - **Date**: 2026-05-31
 - **Status**: Accepted; PRD-v2 §9 Sprint 6 slice 3 (SaaS reliability — LLM polish on the deterministic triage queue)
-- **Context**: The platform-monitor page lists open `PlatformActionItem` rows grouped by severity, but a SuperAdmin staring at a queue of 50 mixed items still has to manually decide what to do first. The deterministic gatherers (wallet/compliance/provider/webhook/AI usage) are good at *flagging* but bad at *grouping* — e.g. three `WEBHOOK_FAILURE_SPIKE` items for the same tenant are really one customer-side outage. The tempting design is an LLM that *also acts* — auto-resolves duplicates, auto-snoozes seemingly-fixed ones, auto-pings the owning partner. Bad: items have downstream effects (e.g. an auto-disabled webhook waiting on the partner to acknowledge), and a misread by the model would let a real outage drop out of the queue silently.
+- **Context**: The platform-monitor page lists open `PlatformActionItem` rows grouped by severity, but a SuperAdmin staring at a queue of 50 mixed items still has to manually decide what to do first. The deterministic gatherers (wallet/compliance/provider/webhook/AI usage) are good at _flagging_ but bad at _grouping_ — e.g. three `WEBHOOK_FAILURE_SPIKE` items for the same tenant are really one customer-side outage. The tempting design is an LLM that _also acts_ — auto-resolves duplicates, auto-snoozes seemingly-fixed ones, auto-pings the owning partner. Bad: items have downstream effects (e.g. an auto-disabled webhook waiting on the partner to acknowledge), and a misread by the model would let a real outage drop out of the queue silently.
 - **Decision**:
   - **Generate-only prioritization. No mutations, ever.** `runPlatformMonitorSummary` returns a `{headline, actions[], worstItems[], totals, byCode, source}` envelope. The SuperAdmin reads it and decides — no item is ack'd, resolved, or snoozed by the LLM call. Same shape and rationale as ADR-030 (partner sales tools), ADR-033 (win-back copy), ADR-035 (domain error explainer).
-  - **Deterministic baseline always runs.** The totals, byCode counts, and severity-ranked worstItems are computed unconditionally from the open queue. The LLM reasons *over* that — it doesn't replace the math. If the LLM is unavailable or returns empty, the fallback is "Triage: {item.title}" per worst-by-severity item, so a SuperAdmin always has a usable action list.
+  - **Deterministic baseline always runs.** The totals, byCode counts, and severity-ranked worstItems are computed unconditionally from the open queue. The LLM reasons _over_ that — it doesn't replace the math. If the LLM is unavailable or returns empty, the fallback is "Triage: {item.title}" per worst-by-severity item, so a SuperAdmin always has a usable action list.
   - **Hard itemId validation.** Every `itemId` the model returns is filtered against the actual set of open items before being persisted in the response. A model hallucinating a "ghost_42" item id never leaks to the UI. Tested explicitly: when LLM returns `["real_1", "ghost_2", "fabricated_3"]`, the response carries only `["real_1"]`.
   - **Billed to the SuperAdmin's own tenant.** The route requires `req.tenantId` and routes to `runTenantLlmJson({ tenantId: req.tenantId, ... })` — the same `assertCanAffordAi` + `debitAi` plumbing every other LLM caller uses. SuperAdmin platform-level operations bill against the platform tenant's wallet; partners who carry their own platform pay their own bill.
   - **Worst-items budget capped at 10 in the prompt.** The model sees the 10 highest-severity items (and total counts/codes for the rest), so a 200-item queue doesn't blow the input window. Sorting is severity-asc first, then `createdAt` desc — pin URGENTs to the top, newest URGENT first.
@@ -674,9 +675,9 @@ Format:
 
 - **Date**: 2026-05-31
 - **Status**: Accepted; PRD-v2 §9 Sprint 6 slice 4 (the ADR-038 follow-up — scheduled morning briefing)
-- **Context**: ADR-038 shipped the on-demand LLM summary. To get incident response time down, the SuperAdmin needs the briefing pushed to their phone without having to remember to log in and click the button. The naive design is "schedule the summary every 24h and push the result every time." On healthy days that becomes a daily empty notification that operators learn to ignore — exactly the failure mode the wallet-risk push and the customer-health push were designed to avoid (escalation-on-change, not daily-recap). The other tempting wrong shape is "push only when something *new* lands" — but that fights with the existing per-gatherer dedupeKey logic that re-opens stale items on the next day. We want a calendar-paced briefing without the noise.
+- **Context**: ADR-038 shipped the on-demand LLM summary. To get incident response time down, the SuperAdmin needs the briefing pushed to their phone without having to remember to log in and click the button. The naive design is "schedule the summary every 24h and push the result every time." On healthy days that becomes a daily empty notification that operators learn to ignore — exactly the failure mode the wallet-risk push and the customer-health push were designed to avoid (escalation-on-change, not daily-recap). The other tempting wrong shape is "push only when something _new_ lands" — but that fights with the existing per-gatherer dedupeKey logic that re-opens stale items on the next day. We want a calendar-paced briefing without the noise.
 - **Decision**:
-  - **Schedule the *build* every 24h, but gate the *push* on URGENT/HIGH presence.** The BullMQ scheduler fires `runScheduledPlatformSummary` once a day. Inside, the summary is built (cheap, reuses slice 3's `runPlatformMonitorSummary`) and the push only goes out when `totals.URGENT > 0 || totals.HIGH > 0`. On clean mornings the operator gets no notification — exactly right; the platform is healthy. On busy mornings they get one digest with the LLM-prioritized top-3 actions in the body.
+  - **Schedule the _build_ every 24h, but gate the _push_ on URGENT/HIGH presence.** The BullMQ scheduler fires `runScheduledPlatformSummary` once a day. Inside, the summary is built (cheap, reuses slice 3's `runPlatformMonitorSummary`) and the push only goes out when `totals.URGENT > 0 || totals.HIGH > 0`. On clean mornings the operator gets no notification — exactly right; the platform is healthy. On busy mornings they get one digest with the LLM-prioritized top-3 actions in the body.
   - **Pick the platform tenant deterministically.** `findPlatformTenantId` returns the oldest active DIRECT tenant. Stable across reboots, doesn't get confused by SuperAdmin impersonation of partners, works on multi-DIRECT test envs. If there's no DIRECT tenant at all, the job returns `{pushed:false, reason:"No active DIRECT tenant found."}` and the next 24h tick tries again.
   - **One BullMQ scheduler, second job name on the same worker.** The platform-monitor worker already runs the 6h scan; the summary scheduler slots in as a second `upsertJobScheduler` with name `"summary"` and `{ every: 24h }`. Adds zero new infrastructure — same queue, same Redis connection, same `trackWorker` lifecycle. The worker fn switches on `job.name` to dispatch to `runDailyScan` or `runScheduledPlatformSummary`. Both stop together on shutdown.
   - **Every failure mode returns the same shape, never throws.** No DIRECT tenant, summary build errors, FCM dispatcher throws — each path returns `{pushed:false, reason, ...}`. Tested explicitly: 8 cases including `findFirst` rejecting, `sendToTenant` rejecting, and the LLM-build path rejecting. A flaky FCM service account or a Redis-disconnected platform doesn't take down the scheduler.
@@ -691,7 +692,7 @@ Format:
 
 - **Date**: 2026-05-31
 - **Status**: Accepted; PRD-v2 §9 Sprint 6 slice 5 (the ADR-039 follow-up — operator verification)
-- **Context**: ADR-039 ships the morning-briefing push but creates a new failure mode: a SuperAdmin who configures FCM for the first time, or returns from a long quiet stretch, has no way to tell whether "no push today" means "the platform is healthy" or "FCM is broken." They need both a *view* (did the last scheduled run happen, and what did it do?) and a *trigger* (can I force one now to verify the pipeline?). The wrong shape would be to add a new `LastScheduledRun` table or abuse the audit log — both create a parallel source of truth that can drift from what BullMQ actually did.
+- **Context**: ADR-039 ships the morning-briefing push but creates a new failure mode: a SuperAdmin who configures FCM for the first time, or returns from a long quiet stretch, has no way to tell whether "no push today" means "the platform is healthy" or "FCM is broken." They need both a _view_ (did the last scheduled run happen, and what did it do?) and a _trigger_ (can I force one now to verify the pipeline?). The wrong shape would be to add a new `LastScheduledRun` table or abuse the audit log — both create a parallel source of truth that can drift from what BullMQ actually did.
 - **Decision**:
   - **BullMQ's completed-jobs storage IS the source of truth.** `getLastSummaryRun()` calls `queue.getJobs(["completed"], 0, 50)`, filters to `summary` jobs, and picks the freshest by `finishedOn`. The job's `returnvalue` is already the `ScheduledSummaryResult` the worker returned, so the UI gets the same shape whether it came from a scheduled tick or a manual trigger. No schema change, no parallel state to keep in sync.
   - **Manual trigger enqueues a job; it does not run inline.** `triggerSummaryNow()` calls `queue.add(...)` with `kind: "summary"`. The existing worker picks it up and runs `runScheduledPlatformSummary` exactly the same way the scheduler would. The result lands in completed jobs and surfaces via the next `/last-run` poll. Two payoffs: one code path produces all summary runs (no special "manual" branch), and the manual run is visible in BullMQ's UI/queue dashboards just like the scheduled ones.
@@ -703,7 +704,7 @@ Format:
   - UI: "Last scheduled push: 3h ago · Delivered · 2 urgent · 1 high" status line under the header on `/platform-monitor`, plus a "📲 Send me one now" button next to "✦ Daily summary" and "Refresh now". After clicking send-now, the page polls last-run once after 1.5s so the timestamp updates without a manual reload.
   - 9 unit tests on the queue inspection logic with a mocked queue: empty queue → null, no summary jobs in completed → null, freshest-by-finishedOn (not list order), skips jobs without `finishedOn`, queue-throws → null, ignores "scan" jobs even when newer, enqueue with bucketed jobId, double-tap dedup within 5s window, null jobId returned cleanly.
   - This is the platform's first instance of "lean on the queue's own state instead of mirroring it." The same shape applies to anywhere else we'd want to expose "when did X last run / let me run it now" — campaign dispatchers, wallet reconciliation, retention scan, etc.
-  - **Applied to wallet reconciliation (Sprint 6 slice 6).** `getLastReconciliationRun` + `GET /api/v1/admin/wallet-reconciliation/last-run` use the identical shape: `queue.getJobs(["completed"])` → filter by job name → pick by `finishedOn` → return `returnvalue` as the typed summary. The wallet reconciliation worker was updated to *return* its summary (previously `void`) so BullMQ now stores it on `Job.returnvalue`. The existing `POST /run` route stays inline since the operator-initiated run is synchronous-by-design (operator wants the result in the response, not a job id to poll); only the *scheduled* run benefits from the queue-introspection view. No DB schema change, no new audit shape, 7 unit tests cover the same edge cases as the platform-monitor instance (empty queue, foreign jobs, still-running jobs, freshest-by-finishedOn, missing returnvalue, queue-throws, ignoring newer foreign jobs).
+  - **Applied to wallet reconciliation (Sprint 6 slice 6).** `getLastReconciliationRun` + `GET /api/v1/admin/wallet-reconciliation/last-run` use the identical shape: `queue.getJobs(["completed"])` → filter by job name → pick by `finishedOn` → return `returnvalue` as the typed summary. The wallet reconciliation worker was updated to _return_ its summary (previously `void`) so BullMQ now stores it on `Job.returnvalue`. The existing `POST /run` route stays inline since the operator-initiated run is synchronous-by-design (operator wants the result in the response, not a job id to poll); only the _scheduled_ run benefits from the queue-introspection view. No DB schema change, no new audit shape, 7 unit tests cover the same edge cases as the platform-monitor instance (empty queue, foreign jobs, still-running jobs, freshest-by-finishedOn, missing returnvalue, queue-throws, ignoring newer foreign jobs).
   - **Applied to domain health (Sprint 6 slice 7) — and the migration that enabled it.** The Sprint 5 slice 1 domain-health worker was originally a `setInterval` started from `index.ts`. That's correct for single-instance dev but wrong for the production deploy (Render scale-out, k8s): `setInterval` fires once per process, so under N replicas the scan fires N times every cadence, producing N times the writes and N times the LLM/registrar load. The slice does two things in one move: (a) migrate the worker to BullMQ — a new `DOMAIN_HEALTH` queue + `DomainHealthJobData` type, a `Worker` that returns the typed `{scanned, escalated}` summary, and a `upsertJobScheduler` that holds the 6-hour cadence in Redis so all replicas share one tick; (b) add `getLastDomainHealthScan()` + `GET /api/v1/partner/domains/health/last-run` for free off BullMQ's `Job.returnvalue`. Partner UI surfaces "Last scheduled scan: 4h ago · 32 domains scanned" under the page header, so a partner can distinguish "no drift today because all green" from "no drift today because the scheduler hasn't run since redeploy." 7 unit tests mirror the platform-monitor/wallet-reconciliation set. This is the first `setInterval → BullMQ` migration of three; customer health and retention scan are the same shape but are deferred until they're each demonstrably needed on a multi-instance deploy.
 
 ## ADR-041 — WhatsApp Template Builder + Broadcast: pure component model, dual status-sync, broadcast-as-campaign
@@ -744,14 +745,14 @@ Format:
 - **Status**: Accepted; GMB-first automation roadmap Phases A + B1 + B2 (of A → B1 → B2 → B3 → B4 → WhatsApp-automation). Connect/OAuth, multi-location import, 6h auto-sync, AI captions, generate-then-approve review replies, and AI keyword-finding already existed; this phase closes the "feels automatic" gaps.
 - **Context**: The ask was to make GMB "all automatic" — one-click connect, niche-wise branded posts (logo header / phone footer / website / buttons / color combos), professional-vs-friendly tone, auto-drafted posts + replies, multi-location. Two hard Google constraints shape the design: (1) OAuth consent is mandatory — "automatic" means one-click, and `business.manage` is a restricted scope needing Google app verification (external dependency); (2) a GBP local post accepts only ONE image + ONE native CTA button, so logo/phone/website/extra-buttons/colors cannot be native post fields — they must be composited into the post image, which GBP requires to be a hosted raster (not SVG/data-URI).
 - **Decision**:
-  - **Multi-location selection is a `localStorage`-backed module store (`useGmbLocation` via `useSyncExternalStore`), not React context.** GMB sub-pages are flat top-level routes with no shared layout, so context wouldn't survive navigation. A module singleton keeps the header switcher and the page in sync *within* a tab (plain per-component `useState` did not — the first attempt clobbered the persisted value on hydration), persists across navigation, and syncs across tabs via the `storage` event. The switcher reads the persisted value **live from localStorage** when auto-defaulting, because `useSyncExternalStore` reports `""` during hydration and a `[]`-effect would otherwise capture that stale value.
+  - **Multi-location selection is a `localStorage`-backed module store (`useGmbLocation` via `useSyncExternalStore`), not React context.** GMB sub-pages are flat top-level routes with no shared layout, so context wouldn't survive navigation. A module singleton keeps the header switcher and the page in sync _within_ a tab (plain per-component `useState` did not — the first attempt clobbered the persisted value on hydration), persists across navigation, and syncs across tabs via the `storage` event. The switcher reads the persisted value **live from localStorage** when auto-defaulting, because `useSyncExternalStore` reports `""` during hydration and a `[]`-effect would otherwise capture that stale value.
   - **Tone is unified to `professional | friendly` and made behaviorally real.** The old template treated professional/friendly identically (only "playful" changed output). `gmbNiche.ts` composes genuinely different copy per tone, and `normalizeTone` maps legacy values (warm→professional, playful→friendly) so old callers/routes keep working. The AI path gets `tone` + `niche` as prompt variables.
   - **Niche templates ship as an in-code catalog, not a super-admin DB table (yet).** `gmbNiche.ts` holds a curated 10-niche catalog (flavor clause + per-type default topics). This delivers niche-specific copy immediately and is fully unit-testable; a super-admin-editable `GmbPostTemplate` table (mirroring `AiPromptTemplate`) is a deliberate follow-up, not a blocker.
   - **Branded design is preview-first; rasterize+host is deferred.** New `BrandKit` model (one per tenant: logo/phone/website/primary+secondary colors) + `buildBrandedDesign` (pure spec) power a live client-side preview in the composer. The actual composited-image-to-Google step needs server-side rasterization + public hosting (S3/R2) — an infra choice left to a follow-up rather than built blind against placeholder storage creds. So today the branded design is visible and its spec is stored; delivery to GBP still uses the single native image/CTA.
 - **Consequences**:
   - New `gmbNiche.ts`, `brandKit.service.ts` (+ `BrandKit` model/migration), `useGmbLocation` hook, `GmbLocationSwitcher` + `GmbBrandedPreview` components. New routes: `GET /gmb/posts/niches`, `GET|PUT /gmb/brand-kit`, `GET /gmb/brand-kit/palettes`. `postCaptionVariables` gains `niche`; the `gmb.post_caption` seed is rewritten to use niche+tone. `.env.example` documents the previously-undocumented Google OAuth env fallbacks; the OAuth button is now the primary connect CTA with manual-token behind an "Advanced" toggle.
   - Verified: 42 unit tests (niche/tone/brand-kit) + live API checks (niches catalog, tone-differentiated niche captions e.g. salon friendly vs professional, brand-kit save/normalize/persist) + location switcher persistence across pages in the browser. Not yet verified end-to-end: real Google posting (needs verified OAuth app), and the branded-image rasterization/hosting (deferred by decision).
-  - **B3 (auto-draft → approve) shipped 2026-07-11.** New `GmbPostStatus.PENDING_APPROVAL` + `gmbAutopilot.service.ts`: `draftAutopilotPosts` fills an approval queue (weekly type cadence, niche/tone-aware, nothing published without approval), `approvePost` moves a pending/draft post to SCHEDULED/DRAFT (the existing publisher worker then sends scheduled ones), and `draftPendingReviewReplies` pre-drafts replies for un-answered reviews into `replyText` while keeping them `NEW` (approve = the existing `replyToReview`, which publishes to Google when connected). Routes: `POST /posts/autopilot`, `POST /posts/:id/approve`, `POST /reviews/auto-draft`. Frontend: an "Autopilot: draft a week of posts" button + Approve / Approve+schedule actions on the posts page, and an "Auto-draft replies" button on reputation. 7 autopilot unit tests + live-verified (batch draft → 3 PENDING_APPROVAL salon posts, approve → DRAFT/SCHEDULED, review auto-draft → 2 sentiment-matched drafts left NEW). The *scheduled cadence* (a cron that calls the drafting services automatically, and drafting on `gmbAutoSync`) is the thin remaining layer on top of these tested services.
+  - **B3 (auto-draft → approve) shipped 2026-07-11.** New `GmbPostStatus.PENDING_APPROVAL` + `gmbAutopilot.service.ts`: `draftAutopilotPosts` fills an approval queue (weekly type cadence, niche/tone-aware, nothing published without approval), `approvePost` moves a pending/draft post to SCHEDULED/DRAFT (the existing publisher worker then sends scheduled ones), and `draftPendingReviewReplies` pre-drafts replies for un-answered reviews into `replyText` while keeping them `NEW` (approve = the existing `replyToReview`, which publishes to Google when connected). Routes: `POST /posts/autopilot`, `POST /posts/:id/approve`, `POST /reviews/auto-draft`. Frontend: an "Autopilot: draft a week of posts" button + Approve / Approve+schedule actions on the posts page, and an "Auto-draft replies" button on reputation. 7 autopilot unit tests + live-verified (batch draft → 3 PENDING_APPROVAL salon posts, approve → DRAFT/SCHEDULED, review auto-draft → 2 sentiment-matched drafts left NEW). The _scheduled cadence_ (a cron that calls the drafting services automatically, and drafting on `gmbAutoSync`) is the thin remaining layer on top of these tested services.
   - **B4 (citation NAP scanner + directory checklist) shipped 2026-07-11.** New pure `gmbCitationScan.ts` (`recommendedDirectories(niche)` — a base set every local business needs plus niche-specific directories; `buildCitationScan` — flags present listings whose NAP mismatches the canonical profile and lists recommended directories not yet tracked) + `scanCitations` in `gmbCitation.service.ts` (recomputes consistency, stamps `lastCheckedAt`). Routes: `GET /citations/recommended?niche=`, `POST /citations/scan`. Frontend: a "Scan citations" button on the citations page with a mismatches + get-listed-on result panel. 5 unit tests + live-verified (2 listings, correctly flagged the wrong-address "Sulekha" and excluded the matching "Justdial", listed the missing salon directories). There is no universal directory-submission API, so this is detection + a to-do checklist, NOT auto-submission (explicit scope choice). The **scheduled** rank tracking half of B4 folds into the deferred cadence-worker layer: `gmbGridRank.captureGridSnapshot` already exists (manual), and a cron over it needs `GOOGLE_PLACES_API_KEY` to run live.
   - **Scheduled autopilot worker shipped 2026-07-11** (the "auto-drafting on a timer" follow-up). New `GmbAutopilotConfig` (opt-in per tenant: enabled, businessName, niche, tone, postsPerRun, cadenceHours, autoDraftReplies, replyTone, lastRunAt) + `gmbAutopilotScheduler.service.ts`: pure `isAutopilotDue`, `sweepGmbAutopilot` (drafts posts + optional review replies for tenants whose cadence elapsed, stamps `lastRunAt`), config get/save, and a worker. Routes `GET|PUT /gmb/autopilot` + `POST /gmb/autopilot/run`; a schedule toggle card on the composer. 7 unit tests + live-verified (config save/persist across restart, run-now drafted 3 posts). **Correctness note:** it uses its OWN dedicated BullMQ queue (`GMB_AUTOPILOT`), NOT the `gmb-post-publisher` piggyback that `gmbAutoSync` uses — multiple competing `Worker`s on one queue mean a job is delivered to exactly one worker, so a piggybacked autopilot sweep job could be consumed by the post-publisher/auto-sync worker (whose processor ignores or mis-handles it) and silently skipped. The dedicated queue (mirroring `gmbReportScheduler`) is the correct pattern; the existing `gmbAutoSync` piggyback carries this latent race and should be migrated the same way.
   - **`gmbAutoSync` migrated off the piggyback queue 2026-07-11** — it now runs on its own dedicated `GMB_AUTO_SYNC` queue (same fix as the autopilot worker), removing the latent competing-consumer race where an auto-sync job could be swallowed by the post-publisher worker. Startup also removes the old `gmb-auto-sync` scheduler from the shared `gmb-post-publisher` queue so a redeploy doesn't leave it firing. Full suite green (1964/1964).
@@ -764,13 +765,13 @@ Format:
 - **Status**: Accepted; Phase C of the GMB-first roadmap (the WhatsApp-automation layer).
 - **Context**: Two gaps in the broadcast pipeline. (1) `dispatchCampaign` counted failed sends but recorded nothing — a failed recipient was silently dropped, with no Message row and no retry. The ask was "failed broadcasts automatically re-schedule after 24 hours." (2) `ContactGroup` and saved `Segment` models existed but were never wired into `resolveAudience`, so a broadcast couldn't target a saved group; the route even accepted a `labels` audience field that the resolver ignored (dead).
 - **Decision**:
-  - **A failed send now records a FAILED `Message` row** (via a shared `recordCampaignMessage` helper that upserts the contact's conversation + writes the message, used for both SENT and FAILED). The FAILED row is the source of truth for *who* to retry — no separate failed-recipient list to keep in sync. This mirrors the "lean on existing rows, don't fork state" pattern from ADR-040/041.
+  - **A failed send now records a FAILED `Message` row** (via a shared `recordCampaignMessage` helper that upserts the contact's conversation + writes the message, used for both SENT and FAILED). The FAILED row is the source of truth for _who_ to retry — no separate failed-recipient list to keep in sync. This mirrors the "lean on existing rows, don't fork state" pattern from ADR-040/041.
   - **The retry audience is "failed and never later succeeded."** `findFailedRecipients` reads the campaign's outbound messages, takes contacts with a FAILED row minus any with a SENT row (a first-pass success or a recovered retry), de-duped. So a recovered contact automatically drops out and is never re-sent.
   - **One automatic pass, scheduled +24h.** After dispatch, if `failed > 0 && retryCount < MAX_AUTO_RETRIES (1)`, the campaign's `nextRetryAt` is set to now+24h. A scan on the existing campaign worker tick finds `nextRetryAt <= now` and enqueues a `kind:"retry"` job (distinct BullMQ jobId from the initial dispatch); `retryCampaign` re-sends only the failed recipients, records a SENT row on recovery, increments `retryCount`, and **always clears `nextRetryAt`** so it can't loop. Retry halts cleanly on throttle/wallet limits (same guards as dispatch). New `Campaign` columns: `failedCount`, `retryCount`, `nextRetryAt` (+ index) — additive migration.
   - **Group targeting unions `ContactGroup` members into the audience.** `resolveAudience` expands `audience.groupIds` → `ContactGroupMember.contactId`, unions with explicit `contactIds`, and applies the existing opted-out + WhatsApp-channel guards. `groupIds` is now accepted on the campaign create route.
   - **Contact auto-tagging is deliberately NOT re-implemented in automation-rules.** It already works via the flow `ADD_TAG` node (keyword → flow → tag). Duplicating it in the automation-rule engine (which today does conversation labels only) is a small follow-up, not built here to avoid two overlapping code paths.
 - **Consequences**:
-  - `campaign.service.ts`: `recordCampaignMessage`, `findFailedRecipients` (exported), `retryCampaign`, `enqueueCampaignRetry`, `scanDueRetries`; the worker scan tick now also enqueues due retries and the dispatch handler routes `kind:"retry"`. `CampaignJobData` gains an optional `kind:"retry"`. 5 campaign unit tests (incl. the failed-and-not-recovered de-dup and the distinct retry jobId). Real end-to-end retry needs a live WABA (with placeholder creds a campaign fails before the per-recipient loop), so the retry *audience + scheduling* logic is covered by unit tests rather than a live broadcast.
+  - `campaign.service.ts`: `recordCampaignMessage`, `findFailedRecipients` (exported), `retryCampaign`, `enqueueCampaignRetry`, `scanDueRetries`; the worker scan tick now also enqueues due retries and the dispatch handler routes `kind:"retry"`. `CampaignJobData` gains an optional `kind:"retry"`. 5 campaign unit tests (incl. the failed-and-not-recovered de-dup and the distinct retry jobId). Real end-to-end retry needs a live WABA (with placeholder creds a campaign fails before the per-recipient loop), so the retry _audience + scheduling_ logic is covered by unit tests rather than a live broadcast.
   - Follow-ups: surface `failedCount`/`nextRetryAt`/retry outcome in the broadcast report UI; expose `groupIds` (and the saved lead-source `Segment`) in the broadcast audience picker; the automation-rule contact-tag action above.
 
 ## ADR-045 — Object storage (S3/R2) config is SuperAdmin-managed, mirroring GoogleOAuthConfig
@@ -791,7 +792,7 @@ Format:
 
 - **Date**: 2026-07-12
 - **Status**: Accepted. Closes the long-open "suspension workflow (warn→throttle→block→suspend) + monitors" compliance gap (no prior T-ID; tracked now as T-014).
-- **Context**: `compliance.service.ts` only did per-send checks. Nothing watched a tenant's *aggregate* behaviour over time, so a number spamming its way toward a Meta ban, or a tenant whose template-rejection rate was spiking, escalated only when a human happened to notice. A banned WhatsApp number kills a tenant's business, so this is high-risk to leave manual — but *automatic suspension* is itself dangerous: a false positive that auto-suspends a paying tenant is nearly as bad as the ban it prevents.
+- **Context**: `compliance.service.ts` only did per-send checks. Nothing watched a tenant's _aggregate_ behaviour over time, so a number spamming its way toward a Meta ban, or a tenant whose template-rejection rate was spiking, escalated only when a human happened to notice. A banned WhatsApp number kills a tenant's business, so this is high-risk to leave manual — but _automatic suspension_ is itself dangerous: a false positive that auto-suspends a paying tenant is nearly as bad as the ban it prevents.
 - **Decision**:
   - **A signal-weighted ladder, not a single threshold.** New `platformMonitor.service.ts` gatherers emit severity-tagged signals — template-rejection-rate (`classifyTemplateRejectionRate`), suspicious-bulk-send velocity (`classifyBulkSendVelocity`), per-tenant provider-route health (`classifyProviderRouteHealth`). `complianceEscalation.service.ts` `computeLadderStage()` (pure, 11 tests incl. a monotonic-escalation assertion) maps the mix of URGENT/HIGH/MEDIUM counts to `NONE|WARN|THROTTLE|BLOCK|SUSPEND`.
   - **The automation stops one rung short of the hardest-to-reverse action.** THROTTLE and BLOCK are applied automatically (`setTenantThrottleOverride` in Redis; `campaign.service.dispatchCampaign` refuses to dispatch at BLOCK/SUSPEND). But reaching the SUSPEND rung does **not** flip `Tenant.status` — it raises a `COMPLIANCE_ESCALATION_SUSPEND_PENDING` PlatformActionItem into the existing SuperAdmin triage queue and leaves the throttle in place. A human confirms via `POST /admin/compliance-escalations/:tenantId/confirm-suspend`. This is the same "confirm the severe, automate the reversible" line the codebase already draws for manual suspension.
@@ -804,10 +805,10 @@ Format:
 
 - **Date**: 2026-07-12
 - **Status**: Accepted. Closes two untracked wallet gaps: auto-halt at zero balance, and compensating credits for accepted-then-failed sends.
-- **Context**: (1) A PREPAID wallet at zero with no auto-recharge kept "working" — each send failed its own affordability check, but nothing suspended the wallet, so the tenant sat in a broken-but-active state indefinitely. (2) The billing hook debits on Meta *acceptance*; when Meta later hard-fails delivery via a status webhook, the tenant had paid for a message that never arrived, with no reversal.
+- **Context**: (1) A PREPAID wallet at zero with no auto-recharge kept "working" — each send failed its own affordability check, but nothing suspended the wallet, so the tenant sat in a broken-but-active state indefinitely. (2) The billing hook debits on Meta _acceptance_; when Meta later hard-fails delivery via a status webhook, the tenant had paid for a message that never arrived, with no reversal.
 - **Decision**:
-  - **Grace-then-suspend, auto-reactivate on recovery.** `walletAlerts.service.scanZeroBalanceSuspensions()` stamps `Wallet.zeroBalanceSince` when a PREPAID balance first hits zero, auto-suspends after `WALLET_ZERO_BALANCE_SUSPEND_GRACE_HOURS` (default 72h) *only when auto-recharge is off*, and auto-reactivates the moment a top-up pushes the balance back over the low-balance threshold — clearing the stamp. Reactivation is applied in app code over a small pre-fetched set (Prisma can't compare two columns in a `where`). Runs on the existing wallet-alerts worker tick.
-  - **Compensate the exact original amount, keyed distinctly.** `billing.compensateFailedMessage()` reads the original `MESSAGE_DEBIT`'s `amountCredits` and credits back *that* value (not a freshly recomputed cost — pricing may have changed), as a `CREDIT_REVERSAL` with `referenceType:"MessageCompensation"` so it can never collide with the original debit's idempotency key nor double-fire. No-op when no original debit exists. Wired into the WhatsApp status webhook's FAILED transition.
+  - **Grace-then-suspend, auto-reactivate on recovery.** `walletAlerts.service.scanZeroBalanceSuspensions()` stamps `Wallet.zeroBalanceSince` when a PREPAID balance first hits zero, auto-suspends after `WALLET_ZERO_BALANCE_SUSPEND_GRACE_HOURS` (default 72h) _only when auto-recharge is off_, and auto-reactivates the moment a top-up pushes the balance back over the low-balance threshold — clearing the stamp. Reactivation is applied in app code over a small pre-fetched set (Prisma can't compare two columns in a `where`). Runs on the existing wallet-alerts worker tick.
+  - **Compensate the exact original amount, keyed distinctly.** `billing.compensateFailedMessage()` reads the original `MESSAGE_DEBIT`'s `amountCredits` and credits back _that_ value (not a freshly recomputed cost — pricing may have changed), as a `CREDIT_REVERSAL` with `referenceType:"MessageCompensation"` so it can never collide with the original debit's idempotency key nor double-fire. No-op when no original debit exists. Wired into the WhatsApp status webhook's FAILED transition.
 - **Consequences**: `WALLET_AUTO_SUSPENDED`/`WALLET_AUTO_REACTIVATED` audit actions; `Wallet.zeroBalanceSince` column (additive). 9 new tests. Both actions are ledger-based and idempotent, per the wallet review checklist — no balance mutation without a paired transaction.
 
 ## ADR-048 — 360dialog / Twilio / Haptik adapters: honest capability, explicit confidence
@@ -828,20 +829,20 @@ Format:
 - **Context**: `providerRouter.service.ts` recorded a `ProviderHealthSample` per send but nothing consumed it — routing was 100% static via `ProviderRoute`. A tenant whose primary BSP was mid-outage kept sending into the failure until an operator manually re-routed. This touches the hot send path for every tenant, so the bar for "don't destabilise it" is high.
 - **Decision**:
   - **A circuit breaker over the samples already recorded, not a new probe.** `providerCircuit.service.ts` exposes a pure `classifyCircuit()` (opens when failure-rate ≥ threshold over ≥ min samples in a short rolling window) and a cached, fail-safe `isCircuitOpen()`. The factory routes to a route's `fallbackProviderKey` when the primary's circuit is open.
-  - **Three guardrails because it's the send path.** (1) *Opt-in per route* — nullable `ProviderRoute.fallbackProviderKey`/`fallbackConfig`, so a tenant with no fallback configured never even consults the circuit; zero behaviour change on upgrade. (2) *Fail-safe* — any circuit-check error resolves to "closed/use primary", so a telemetry problem can never *cause* a failover. (3) *Cheap* — the verdict is cached in-process with a short TTL (`PROVIDER_CIRCUIT_CACHE_TTL_MS`), so the common case is a Map lookup; each replica computing its own verdict is acceptable because a stale verdict costs at most one extra attempt, self-correcting. Recovery is time-decay: a short window empties once the primary stops failing, and "no recent samples" is treated as healthy (bias toward the operator's configured primary). Master kill-switch `PROVIDER_FAILOVER_ENABLED`.
-  - **The fallback config is a first-class secret.** SuperAdmin CRUD encrypts/redacts `fallbackConfig` exactly like `config`, and rejects a fallback equal to the primary *before* writing (never persist an invalid state then report an error).
+  - **Three guardrails because it's the send path.** (1) _Opt-in per route_ — nullable `ProviderRoute.fallbackProviderKey`/`fallbackConfig`, so a tenant with no fallback configured never even consults the circuit; zero behaviour change on upgrade. (2) _Fail-safe_ — any circuit-check error resolves to "closed/use primary", so a telemetry problem can never _cause_ a failover. (3) _Cheap_ — the verdict is cached in-process with a short TTL (`PROVIDER_CIRCUIT_CACHE_TTL_MS`), so the common case is a Map lookup; each replica computing its own verdict is acceptable because a stale verdict costs at most one extra attempt, self-correcting. Recovery is time-decay: a short window empties once the primary stops failing, and "no recent samples" is treated as healthy (bias toward the operator's configured primary). Master kill-switch `PROVIDER_FAILOVER_ENABLED`.
+  - **The fallback config is a first-class secret.** SuperAdmin CRUD encrypts/redacts `fallbackConfig` exactly like `config`, and rejects a fallback equal to the primary _before_ writing (never persist an invalid state then report an error).
 - **Consequences**: `providerCircuit.service.ts` (+`classifyCircuit` unit tests), factory-failover tests, extended `providerRoute.service.ts`/route + 5 `PROVIDER_CIRCUIT_*`/`PROVIDER_FAILOVER_ENABLED` env vars. 30 new tests; live round-trip confirmed redaction + the self-ref 400. Natural follow-up: in-send retry (catch a live send failure and immediately re-attempt on the fallback) composes with, but is distinct from, this pre-emptive health-based selection.
 
 ## ADR-050 — In-send provider retry: retry only what provably never sent
 
 - **Date**: 2026-07-20
-- **Status**: Accepted. The follow-up ADR-049 named: failover for the send that is failing *right now*, not just the next one.
-- **Context**: ADR-049's circuit breaker is pre-emptive — it reroutes future sends once a primary has *already* accumulated failures. The send that trips it still fails, and so do all sends until the window fills. With a fallback provider already configured and credentialed, that first wave of failures is recoverable in-place.
+- **Status**: Accepted. The follow-up ADR-049 named: failover for the send that is failing _right now_, not just the next one.
+- **Context**: ADR-049's circuit breaker is pre-emptive — it reroutes future sends once a primary has _already_ accumulated failures. The send that trips it still fails, and so do all sends until the window fills. With a fallback provider already configured and credentialed, that first wave of failures is recoverable in-place.
 - **Decision**:
-  - **The retry set is defined by "the provider cannot have processed this", not by "5xx".** `whatsapp/retry.ts` exposes a pure, total `isRetryableSendError()` admitting exactly two HTTP statuses — **429** (rejected outright) and **503** (server declaring it cannot serve) — plus transport codes where the *connection was never established* (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`, `ECONNRESET`, `EPIPE`, `EHOSTUNREACH`, `ENETUNREACH`, `UND_ERR_CONNECT_TIMEOUT`). Everything else — including every unrecognized error — returns false.
-  - **502 is excluded, and that is the whole point.** *Every* adapter in `providers/` throws `502` for "no message id returned", which fires **after** the provider returned HTTP ok and therefore after it accepted the message. A naive "5xx = retry" rule would double-send on exactly that path. 500 (may be partially processed), 504 (upstream may have acted; only the response was lost), and all read/response timeouts (the request was fully sent) are excluded for the same ambiguity. 4xx other than 429 is excluded because the fallback fails identically and it would hide a config error the operator must see.
-  - **The asymmetry is the governing principle.** A failed send is recoverable — it surfaces to a caller that already has queue/retry semantics. A duplicate WhatsApp message reaches the customer, burns a conversation credit, and cannot be undone. The two outcomes are not symmetric, so every ambiguous case resolves to *do not retry*.
-  - **One resolve serves both attempts.** `resolveWhatsAppRoute()` returns `{provider, retryTarget}` from the single existing `ProviderRoute` lookup, so retry adds no query on the hot path. `retryTarget` is null when the circuit already failed over — a send is never retried back onto a primary known to be unhealthy. All 10 send wrappers funnel through one `routedSend()`, so routing, telemetry and retry are identical for every message kind (the wrappers got *shorter*).
+  - **The retry set is defined by "the provider cannot have processed this", not by "5xx".** `whatsapp/retry.ts` exposes a pure, total `isRetryableSendError()` admitting exactly two HTTP statuses — **429** (rejected outright) and **503** (server declaring it cannot serve) — plus transport codes where the _connection was never established_ (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`, `ECONNRESET`, `EPIPE`, `EHOSTUNREACH`, `ENETUNREACH`, `UND_ERR_CONNECT_TIMEOUT`). Everything else — including every unrecognized error — returns false.
+  - **502 is excluded, and that is the whole point.** _Every_ adapter in `providers/` throws `502` for "no message id returned", which fires **after** the provider returned HTTP ok and therefore after it accepted the message. A naive "5xx = retry" rule would double-send on exactly that path. 500 (may be partially processed), 504 (upstream may have acted; only the response was lost), and all read/response timeouts (the request was fully sent) are excluded for the same ambiguity. 4xx other than 429 is excluded because the fallback fails identically and it would hide a config error the operator must see.
+  - **The asymmetry is the governing principle.** A failed send is recoverable — it surfaces to a caller that already has queue/retry semantics. A duplicate WhatsApp message reaches the customer, burns a conversation credit, and cannot be undone. The two outcomes are not symmetric, so every ambiguous case resolves to _do not retry_.
+  - **One resolve serves both attempts.** `resolveWhatsAppRoute()` returns `{provider, retryTarget}` from the single existing `ProviderRoute` lookup, so retry adds no query on the hot path. `retryTarget` is null when the circuit already failed over — a send is never retried back onto a primary known to be unhealthy. All 10 send wrappers funnel through one `routedSend()`, so routing, telemetry and retry are identical for every message kind (the wrappers got _shorter_).
   - **Both attempts record their own `ProviderHealthSample`**, so a degrading primary still trips its ADR-049 circuit and stops being selected at all. When the fallback also fails, the **primary's** error is rethrown — it describes the tenant's configured path; the fallback's incidental error would mislead whoever debugs it.
 - **Consequences**: Inherits ADR-049's gating unchanged — opt-in per route (needs `fallbackProviderKey`) and the `PROVIDER_FAILOVER_ENABLED` kill switch, both covered by tests. No schema change, no new env vars. 46 new tests; the suite was mutation-checked by introducing the naive "5xx = retry" bug, which fails 5 of them including the 502 double-send guard.
 
@@ -925,3 +926,1306 @@ Format:
   agent schedule/self-performance page. Rollback is application-first, then
   drop the two indexes and three nullable columns only after confirming no new
   assignment/config/CSAT data must be retained.
+
+## ADR-053 — Shiprocket tracking is a signed integration event, not an inferred customer message
+
+- **Date**: 2026-08-22
+- **Status**: Accepted; first Shiprocket connector slice.
+- **Context**: Shiprocket tracking webhooks provide AWB, order references,
+  courier and shipment state, but do not provide a customer phone number.
+  Guessing a Contact from an order string could leak status across tenants or
+  send WhatsApp updates to the wrong person. Shiprocket supports an optional
+  security token delivered as `x-api-key`; production must fail closed when the
+  configured token is absent or mismatched.
+- **Decision**:
+  - Shiprocket extends the existing `IntegrationProvider` enum and Integration
+    Hub. Its security token is stored only in the encrypted Secret Vault.
+  - `/webhooks/integrations/shiprocket/:integrationId` resolves a CONNECTED
+    integration first, compares `x-api-key` in constant time, and never accepts
+    an unprotected production delivery.
+  - A valid event updates only that tenant's Integration row, preserving
+    non-secret config and writing a bounded `lastTrackingEvent` snapshot plus
+    `lastSyncedAt`. Replays are harmless last-value writes.
+  - No Contact lookup, flow trigger, Order mutation or WhatsApp send occurs in
+    this slice. Those require an explicit outbound order mapping with a
+    tenant-scoped unique external-order key.
+- **Consequences**: Additive enum migration only. Rollback removes the route/UI
+  and leaves the enum value in PostgreSQL; existing Shiprocket Integration rows
+  can be disabled or deleted before application rollback.
+
+## ADR-054 — Coupon management produces a quote; payment owns redemption
+
+- **Date**: 2026-08-22
+- **Status**: Accepted; authenticated partner-parity slice.
+- **Context**: The audited reseller portal exposes coupon management, but a
+  coupon UI must not be allowed to directly mutate subscription charges or
+  wallet ledgers. Coupon validation and payment settlement have different
+  failure/idempotency boundaries.
+- **Decision**:
+  - Partner coupons are owned by a WHITE_LABEL tenant and unique by normalized
+    code within that tenant. All fixed monetary values use integer minor units.
+  - Management mutations require `BILLING_MANAGE`, partner OWNER/ADMIN sub-role,
+    tenant-scoped queries, and AuditLog entries.
+  - The pure quote calculation validates activation/expiry, enabled/exhausted
+    state, currency, minimum amount, percentage bounds and optional cap; the
+    discount is capped at the original amount so the payable value cannot go
+    negative.
+  - Quote is deliberately non-mutating. A future payment-order change must
+    consume it and increment redemption under the payment's existing
+    idempotency/transaction boundary; management cannot mark a payment redeemed.
+- **Consequences**: Additive `PartnerCoupon` table migration. Application
+  rollback removes the route/page/nav first; the table can remain dormant or
+  be exported and dropped after confirming no coupon configuration is needed.
+
+## ADR-055 — Platform Meta onboarding configuration is SuperAdmin-only
+
+- **Date**: 2026-08-22
+- **Status**: Accepted; confirmed against the authenticated reference portals.
+- **Context**: The reference system names its platform control-plane host
+  `partner`, but the owner confirmed that this surface is functionally the
+  SuperAdmin portal. Copying that menu verbatim into a NexaFlow White Label
+  Admin would expose Meta App, Config, Solution, provider/system-token and
+  webhook credentials outside the platform trust boundary.
+- **Decision**:
+  - NexaFlow maps the reference `partner` control plane to `SUPER_ADMIN`, not
+    `WHITE_LABEL_ADMIN`.
+  - Platform Meta onboarding configuration remains at `/platform-settings`
+    and `/api/v1/admin/platform-settings`, guarded independently in the UI and
+    API by `SUPER_ADMIN`.
+  - White Label Admins manage their own branding, domains, customers, team,
+    wallet and enabled modules. They can see customer connection state and
+    direct a customer into Embedded Signup, but never read or change platform
+    Meta credentials.
+  - Business workspaces own their WABA/phone authorization and operational
+    WhatsApp settings without gaining access to the underlying platform app
+    secrets.
+- **Consequences**: No schema or runtime change was necessary because the
+  existing boundary already matches this decision. Live verification returns
+  `200` for SuperAdmin, `403` for White Label and Business Admin, and `401`
+  without authentication. Future menu consolidation must preserve both the
+  frontend role gate and API authorization.
+
+## ADR-056 — Routine support access requires a customer-issued, single-use PIN
+
+- **Date**: 2026-08-22
+- **Status**: Accepted and live-verified for SuperAdmin and White Label support
+  operators.
+- **Context**: Platform and partner staff sometimes need to inspect a customer's
+  WhatsApp workspace. A permanent credential, copied password, or unrestricted
+  impersonation button does not prove current customer consent and creates an
+  avoidable account-takeover path. The support flow also crosses tenant
+  boundaries, so UI-only filtering is not an acceptable authorization control.
+- **Decision**:
+  - A Business Admin generates a six-digit PIN from Security & Support. The raw
+    value is returned once; Redis stores only a tenant-bound HMAC digest and a
+    random grant id. It expires after 10 minutes, locks after five failed
+    attempts, and is deleted atomically on first successful use.
+  - SuperAdmin may target any active BUSINESS tenant. White Label operators may
+    target only an active direct child of their authenticated partner tenant.
+    The API re-resolves the target tenant and its active Business Admin before
+    consuming the grant; a caller-supplied tenant is never trusted by itself.
+  - Successful verification mints the existing short-lived impersonation JWT
+    with a `supportAccessGrantId`. The operator session is parked locally for a
+    clean return, the persistent support banner remains visible, and the
+    existing destructive-action middleware blocks high-risk mutations.
+  - PIN issue, revoke, failed verification, successful start and session exit
+    are audited without logging the raw PIN. Redis failure is fail-closed.
+- **Consequences**: No schema migration. Routine SuperAdmin and partner customer
+  entry now uses the PIN flow; the older direct SuperAdmin endpoint remains a
+  break-glass API until a separate privileged-access policy removes or further
+  gates it. Horizontal replicas share the Redis grant and atomic Lua consume
+  boundary.
+
+## ADR-057 — General API rate limit is per user for signed-in requests
+
+- **Context**: `/api/*` allowed 300 requests per 15 minutes per IP. One page
+  load makes about 10 calls and opening a chat makes 2, so a single busy agent
+  could exhaust it, and everyone in an office behind one address shared the
+  same small budget. A 429 on `auth/me` signed the user out.
+- **Decision**:
+  - The limiter key is `user:<id>` only when the access token's signature
+    verifies (expired or forged tokens stay anonymous). Impersonation counts
+    against the real actor (`actorUserId`).
+  - Signed-in budget: `API_USER_RATE_LIMIT_MAX` (default 1500 / 15 min).
+    Anonymous budget stays per IP: `API_RATE_LIMIT_MAX` (default 300).
+  - Login, booking, webchat and integration limiters are unchanged.
+- **Consequences**: Signed-in traffic no longer consumes the per-IP bucket, so
+  anonymous abuse limits stay tight. The token is verified once more per request
+  (HMAC, cached on the request). A revoked platform session still gets a
+  per-user bucket until its token expires; authentication then rejects it.
+
+## ADR-058 — Appointment availability is enforced under a per-tenant booking lock
+
+- **Context**: Appointments had no availability rules or double-booking check;
+  any time could be booked by the admin page, the public booking page or API.
+- **Decision**:
+  - `BookingSettings` (one per tenant) holds weekly hours with up to four
+    ranges a day, slot length, capacity per slot, buffer, minimum notice,
+    booking horizon, hold length, time zone and whether customers may book
+    themselves. `BookingBlock` stores blocked time; `BookingHold` stores a
+    time picked in a chat until it is confirmed or expires.
+  - Every booking path (admin create, reschedule or re-open, public page, and
+    holds) checks the slot with the pure engine in `bookingSlots.ts` inside a
+    transaction holding `pg_advisory_xact_lock(hashtextextended('booking:'||tenant))`.
+    Pending, confirmed and completed bookings plus unexpired holds count.
+  - A tenant without saved availability keeps the old unlimited behaviour, and
+    the Appointments page warns about it.
+  - Availability is per tenant for now; per-number availability is a later step.
+  - Walk-ins need a name and phone so the contact can receive messages.
+- **Consequences**: Additive migration `20261112010000_booking_availability`.
+  Bookings in one tenant are serialized briefly; other tenants are unaffected.
+
+## ADR-059 — Auto reminders claim each occurrence before sending
+
+- **Context**: Reminders (appointment, date field, monthly by tag, no reply,
+  repeat while tagged) must go out at most once per occurrence, even with more
+  than one worker, and must respect opt-out, billing and quiet hours.
+- **Decision**:
+  - `ReminderRule` holds the kind, a validated config and the template.
+    `ReminderSettings` holds quiet hours, per-contact daily cap, skip-if-late
+    and test mode. `ReminderDelivery` logs every occurrence with a unique
+    `(ruleId, occurrenceKey)`.
+  - The scan inserts the delivery row first (`createMany … skipDuplicates`);
+    only the worker that inserted it sends. Skips (late, opted out, stop tag,
+    daily limit) are logged with a reason.
+  - Sends reuse the chatbot SEND_TEMPLATE step, so opt-out, the sending number,
+    throttling and wallet debits are the same as for bots.
+  - No-reply occurrences are keyed on the customer's last inbound message, so
+    our own reminder cannot restart the timer.
+- **Consequences**: Additive migration `20261112020000_auto_reminders`. Scans
+  run every 5 minutes in worker mode. Not yet built: API events (abandoned cart),
+  the "Already paid" UTR button, and a Meta cost estimate per rule.
+
+## ADR-060 — Partner tiers charge each customer account from the partner wallet
+
+- **Context**: Partners could create customers and put them on any plan with
+  no charge. The programme needs tiers (referral, reseller, free / paid /
+  2-year white-label), yearly per-account prices, free accounts, trials and
+  volume discounts. The owner chose MeAPI's prices as editable defaults and
+  prepaid wallet billing.
+- **Decision**:
+  - `PartnerTier` holds tier fee, term, basic and full yearly account prices,
+    free basic accounts per term, concurrent trial cap, trial days, referral
+    share and volume discounts. `Tenant.partnerTierId` assigns it.
+    `Plan.partnerLevel` (BASIC/FULL; null = FULL) picks the account price.
+  - Partners with a tier: new customers start as capped trials
+    (`Subscription.isTrial`, `trialEndsAt`); activating or renewing writes a
+    `PartnerAccountCharge` and a `PARTNER_ACCOUNT_FEE` debit on the
+    PARTNER_CREDIT wallet in one serializable transaction (insufficient balance
+    rolls everything back). Plan changes keep the current trial or paid period;
+    a paid basic → full move charges the prorated difference; downgrades are not
+    refunded. Expired trials become EXPIRED every 5 minutes (worker mode).
+  - Partners without a tier keep the earlier uncharged behaviour until a tier is
+    assigned.
+- **Consequences**: Additive migration `20261112030000_partner_tiers` seeds the
+  five tiers. Not yet built: the tier fee itself, feature gating by plan level,
+  referral links, the partner application form, the 60-day domain sleep rule
+  and suspension cascading to a partner's customers.
+
+## ADR-061 — Basic-plan gating, read-only customers of a paused partner, and partner applications
+
+- **Status**: Accepted (2026-11-12)
+- **Context**: Partner tiers (ADR-060) sell customer accounts at two levels, and
+  a partner's status must flow down to the customers it sold. Partners also
+  need a way in that doesn't depend on someone emailing us.
+- **Decision**:
+  1. A partner-sold customer on a plan whose `partnerLevel` is `BASIC` has
+     chatbots, AI, CRM (leads/kanban), integrations, webhooks, appointments and
+     API keys masked off in `getTenantFeatures` (`BASIC_PLAN_DISABLED`).
+     Chatbot triggers return early and API-key auth refuses with 403. Direct
+     (non-partner) customers are never affected.
+  2. When a customer's parent partner is not `ACTIVE`, `requireAuth` refuses
+     every non-read request (403, `PARTNER_PAUSED_MESSAGE`). Reads, `/auth/*`
+     and Super Admin impersonation still work. `/auth/me` returns
+     `readOnlyReason` so the web shows a banner. The parent status rides in the
+     cached auth context (60 s TTL), so a pause takes up to a minute to apply.
+  3. A public `POST /api/v1/public/partner-applications` (5 per IP per hour,
+     honeypot, same reply for bots, one pending application per email) feeds a
+     Super Admin queue at `/partner-applications`. Approval needs
+     `TENANT_MUTATE`, is claimed atomically (`updateMany … status: PENDING`),
+     creates the WHITE_LABEL tenant with the chosen tier and model, and creates
+     the owner as `PENDING_EMAIL_VERIFICATION` with a random password plus a
+     72-hour single-use set-password link. Nobody chooses the partner's
+     password. The link is emailed and also shown once to the approving admin
+     for when email is not configured. Both outcomes are audited.
+- **Consequences**: Additive migration `20261112040000_partner_applications`.
+  `PartnerApplication` is platform data with no `tenantId`; only Super Admin
+  routes read it. Still to build: referral links, tier fee charging, the 60-day
+  domain sleep rule and partner branding extras.
+
+## ADR-062 — Partner referral links and the partner tier fee
+
+- **Status**: Accepted (2026-11-12)
+- **Context**: Referral partners earn a share of what the businesses they bring
+  in pay, for a limited time. Paid tiers carry a fee per term. Both were set in
+  `PartnerTier` (ADR-060) but nothing used them.
+- **Decision**:
+  1. **Referrals.** A partner whose tier has `referralPercent > 0` gets an
+     8-character `Tenant.referralCode` (no look-alike letters), created on first
+     view with a guarded `updateMany` so concurrent first visits agree on one code.
+     The link is `<signup origin>/signup?ref=CODE`. The signup page keeps the
+     code for 30 days. After a workspace is created, `attachReferral` tags it
+     (`referredByPartnerId`, `referredAt`), best effort, so a bad code never
+     blocks a signup. Only an untagged DIRECT/BUSINESS workspace with no parent
+     partner can be tagged, and only by an ACTIVE partner with a share. The
+     partner can't change who referred a customer afterwards.
+     `accruePartnerCommission` keeps the parent-partner path first. For a
+     direct customer it applies the referring partner's *current* tier share
+     while `paidAt` falls inside `referredAt + referralMonths`. The percent is
+     stored on the commission row, and idempotency stays on
+     `(sourceType, sourceId)`.
+  2. **Tier fee.** `Tenant.partnerTierPaidUntil` holds how far the fee is paid.
+     A new paid tier has a 7-day grace period from `partnerTierSince`. After
+     that, an unpaid fee blocks activating or renewing customers; trials,
+     existing accounts and everything else keep working. The partner pays from
+     the PARTNER_CREDIT wallet (new ledger type `PARTNER_TIER_FEE`, serializable
+     transaction). Payment is allowed when overdue or in the last 30 days, and
+     the new term starts from the paid-until date so paying early loses nothing.
+     Super Admins can set the paid-until date for bank transfers or waivers.
+     The date means the end of that day in India. Both actions are audited.
+- **Consequences**: Additive migration `20261112050000_partner_referrals_tier_fee`
+  (four Tenant columns, a unique index, an FK with ON DELETE SET NULL, one enum
+  value). Google sign-up does not carry the referral code yet. Referral
+  commissions accrue only on wallet recharges, the same events as partner
+  commissions.
+
+## ADR-063 — Partner domain sleep and the partner's public sign-in profile
+
+- **Status**: Accepted (2026-11-12)
+- **Context**: Free White-label and 2-Year White-label partners must keep at
+  least one live paid customer. Partners also need their own name, contacts
+  and legal links on their sign-in pages instead of ours.
+- **Decision**:
+  1. `PartnerTier.requiresLivePaidCustomer` (true for those two tiers) turns on
+     the rule. A *live paid customer* is a child BUSINESS subscription that is
+     ACTIVE, not a trial, and not past `currentPeriodEnd`. The 5-minute
+     partner job (`evaluatePartnerDomainSleep`) starts `noLivePaidSince` and
+     emails the owners 7 days before the 60-day mark. On the day it sets
+     `domainAsleepSince`. Updates are guarded on the values read, so they never
+     undo a concurrent wake. Activating or renewing a customer wakes the
+     domains inside the same transaction; a tier change wakes them on the next
+     run.
+  2. "Asleep" is a flag on the partner, not a `Domain.status`, so DNS and SSL
+     verification survive the sleep. Only LIVE domains map to a partner.
+  3. While asleep, login, token refresh and signup refuse requests whose
+     `Origin` is one of that partner's domains. The partner's own team can
+     still sign in. Customers on the platform's own hosts are unaffected, as
+     are numbers, chatbots, campaigns and reminders. The public
+     `GET /api/v1/public/portal-status?host=` (120/min per IP, 60 s cache)
+     returns only public brand fields and the sleep state. The sign-in and
+     sign-up pages use it to show the partner's heading, terms/privacy links,
+     or the paused page with contacts. The page can lag a wake by up to a
+     minute because of that cache; the API check applies at once.
+  4. `Branding` gains `brandName`, `logoDarkUrl`, `loginTitle`,
+     `loginSubtitle`, support email/phone/WhatsApp, `termsUrl` and `privacyUrl`,
+     edited through `PUT /partner/whitelabel/profile`. Links must be http(s),
+     and an empty string clears a field.
+- **Consequences**: Additive migration
+  `20261112060000_partner_domain_sleep_branding`. Sleep events are not in
+  `AuditLog` because its `userId` must be a real user; the partner row keeps
+  the timestamps and the owners get the email. Still to do: the auth shell
+  still shows the platform logo and footer on partner domains, and partner
+  SMTP is not built. `allowedDevOrigins: ["127.0.0.1"]` in `next.config.js`
+  (dev only) lets a custom domain be tried locally.
+
+## ADR-064 — White-labelled sign-in shell and the partner's own SMTP
+
+- **Status**: Accepted (2026-11-12)
+- **Context**: On a partner's custom domain the sign-in pages still showed our
+  logo, footer and tab title. Partners also want email to come from their own
+  mail server.
+- **Decision**:
+  1. **Sign-in shell.** `usePartnerPortal` makes one `portal-status` lookup
+     per page load. On a partner domain `AuthExperienceShell` shows the
+     partner's logo (dark logo on the dark panel) or name, the partner's name
+     and Terms/Privacy links in the footer, and a tab title ending in the
+     partner's name. Until the lookup answers, the logo and footer spots stay
+     empty, so a partner domain never flashes our brand. Platform hosts are
+     unchanged.
+  2. **Partner SMTP** (`PartnerSmtpConfig`, one per partner). Emails for the
+     partner and the customers it sold go through the partner's server when
+     it is enabled and verified. Any failure falls back to the normal platform
+     path and is recorded on the config (`lastError`, `lastFailedAt`).
+     Safety rules:
+     - Only ports 25/465/587/2525.
+     - The host must resolve to public addresses only (`ssrfGuard`). We connect
+       to the vetted IP with TLS `servername` set to the real host, so DNS
+       rebinding can't redirect it.
+     - `requireTLS` on non-SSL ports.
+     - The password is encrypted with `tokenCrypto`, shown only as its last 4
+       characters, and removed from stored errors.
+     - Enabling requires a test that succeeded after the last change to host,
+       port, security, username, password or from-address. Tests have a
+       20-second cooldown.
+     - Settings changes are audited. The routes sit behind
+       `BRANDING_MANAGE`, the partner owner capability.
+- **Consequences**: Additive migration `20261112070000_partner_smtp`.
+  `DELETE /partner/whitelabel/smtp` must be registered before the older
+  `DELETE /:field` route (covered by a test).
+  Still to do: on a partner domain, sign-up still creates a DIRECT platform
+  customer rather than a trial under that partner.
+
+## ADR-065 — Sign-ups on a partner's domain become that partner's trials
+
+- **Status**: Accepted (2026-11-12)
+- **Context**: A sign-up on a partner's custom domain created a DIRECT platform
+  customer, so the partner lost that customer to the platform.
+- **Decision**:
+  1. `/auth/signup` resolves the request `Origin` to a partner through its
+     LIVE domain. When one is found, `provisionPartnerTrialWorkspace` creates
+     a BUSINESS workspace with `parentTenantId` set to that partner, in one
+     serializable transaction:
+     - The plan is the partner's chosen `partnerSignupPlanId`, else the
+       cheapest paid plan at FULL level (a plan with no level counts as FULL).
+     - The trial uses the tier's capped trial fields
+       (`trialSubscriptionFields`).
+     - Provider ownership follows the partner's model.
+     - The owner is created as `PENDING_EMAIL_VERIFICATION`.
+     - The partner's owners are emailed about the new trial.
+     - Referral codes are ignored there, because the domain's partner already
+       owns the customer.
+  2. Sign-ups are open only when the partner is ACTIVE, its domain is awake,
+     it has a tier, and it has a free trial slot (`partnerSignupsOpen`). The
+     public portal status reports the same value, so a closed site says so
+     before anyone fills in the form. A slot filling up mid-request returns
+     "Sign-ups are full right now".
+  3. The verification email goes out in the partner's brand name, with a link
+     to the partner's domain. It goes through the partner's SMTP when that is
+     set up. "Resend verification" does the same, but only for an account
+     that belongs to that partner.
+  4. The Google sign-up button is hidden on partner domains for now, because
+     that flow can only create direct accounts.
+- **Consequences**: Additive migration `20261112080000_partner_signup_plan`.
+  Partners choose the trial plan on Partner plan → "Sign-ups on your domain".
+  Still to do: Google sign-up for partner domains.
+
+## ADR-066 — Super Admin partner health board
+
+- **Status**: Accepted (2026-11-12)
+- **Context**: The partner features from ADR-060 to ADR-065 put each partner's
+  state on separate pages (tier fee, live paid customers, trials, domain
+  sleep, SMTP, wallet). MeAPI's own admin panel is not visible to us; the
+  login we had is a customer account. So the Super Admin work is driven by
+  the controls these features need, not by copying screens.
+- **Decision**: `GET /api/v1/admin/partner-health` (platform READ) returns one
+  row per WHITE_LABEL partner. It is built from one grouped SQL count over
+  child subscriptions (live paid: ACTIVE, not a trial, period not ended;
+  open trials: trial not ended) plus batched lookups for wallets, SMTP
+  configs, LIVE domains and referred customers, never one query per partner.
+  A pure `attentionReasons` rule lists what needs a look:
+  - the partner is not active;
+  - its domain is asleep or sleeps within 14 days;
+  - its fee is overdue;
+  - its SMTP's last event was a failure;
+  - all its trial slots are taken;
+  - its wallet is empty while it has customers.
+
+  The page at `/partner-health` sorts partners by those reasons. It can
+  record a fee payment through the existing tier-fee endpoint, and offers
+  one new action, `POST /:partnerId/domain-countdown` (TENANT_MUTATE,
+  audited). That action wakes the partner's domains and starts a fresh 60-day
+  countdown; the hourly job sleeps them again only if there is still no live
+  paid customer at the end.
+- **Consequences**: No schema change. The board has no pagination; it is
+  capped at 2,000 partners.
+
+## ADR-067 — Super Admin trials board
+
+- **Status**: Accepted (2026-11-12)
+- **Context**: Partner trials now come from two places: sign-ups on a
+  partner's domain (ADR-065) and customers a partner adds. Nobody could see
+  them across partners, or how many turned into paid accounts.
+- **Decision**: `GET /api/v1/admin/trials?days=7|30|90|365` (platform READ,
+  read-only) lists partner-owned BUSINESS customers created in that period.
+  Each is classified by a pure `trialState` from its latest subscription and
+  whether it has an ACTIVATION charge:
+  - in trial;
+  - ending soon (≤ 2 days left);
+  - activated;
+  - lapsed (a trial that ended, including one the hourly job hasn't marked
+    EXPIRED yet).
+
+  Customers that never had a trial are left out. The source counts as "signed
+  up on the partner's site" when the customer has a `SIGNUP` audit row,
+  otherwise "added by partner". Conversion is activated ÷ (activated +
+  lapsed). Activation charges and sign-up audits are looked up in batches.
+  The page at `/trials` filters by state and partner and flags owners who
+  haven't verified their email.
+- **Consequences**: No schema change. Capped at 2,000 customers per period.
+  An activation is found through `PartnerAccountCharge`, so partners without
+  a tier (who are never charged) never show as "activated".
+
+## ADR-068 — Inbox Pending + timed bot pause, opt-in source tracking, webhooks v2
+
+- **Status**: Accepted (2026-11-12) — MeAPI gap tasks T-182, T-179, T-178
+- **Inbox** (T-182):
+  - **Pending** is `Conversation.pendingSince`, not a new status column, so
+    it never conflicts with `isActive` (open/closed). The inbox filter is
+    Open = active and not pending, Pending = active and pending, Done =
+    closed. A customer reply clears it in the same write that records the
+    inbound activity.
+  - A timed bot pause sets `chatbotPausedUntil` (5 minutes to 7 days; the
+    UI offers 2 hours). Every pause check treats a pause as over once that
+    time has passed (`isConversationChatbotPaused`, scheduled flows), so no
+    job is needed.
+  - `Tenant.inboxAutoAssign` (default on) is switched in the inbox header by
+    owners and team leads (`TEAM_MANAGE`, audited). Only an explicit `false`
+    skips round-robin.
+- **Opt-in** (T-179):
+  - `Contact.optedInAt` and `optInSource` are recorded in one place
+    (`optIn.service`).
+  - Explicit sources clear an earlier opt-out, start the existing `opt_in`
+    chatbot trigger and emit `CONTACT_OPTED_IN`:
+    - START keywords, English and Hindi (`replied_start`);
+    - the website widget's consent box, which adds `#optin-web` to the
+      prefilled message (`widget`);
+    - opt-in QR codes and links, which add `#optin-<ref>` (`link:<ref>`);
+    - the team's "Re-opt-in" action (`manual`);
+    - the API's `optedIn` (`api`).
+  - A first inbound message records `inbound_message` once, and never over
+    an opt-out.
+  - The opt-out keyword list is wider and includes Hindi; opt-outs emit
+    `CONTACT_OPTED_OUT`.
+  - Imports must state a source and date and tick a consent box; add and
+    edit take an optional source and date.
+  - Consent bookkeeping never throws into message handling.
+- **Webhooks v2** (T-178), compatible with existing receivers:
+  - Every attempt carries `X-NexaFlow-Event`, a stable `X-NexaFlow-Delivery`
+    (stored on `WebhookLog.deliveryId`, reused on retries) and
+    `X-NexaFlow-Timestamp`.
+  - It also carries `X-NexaFlow-Signature-256: t=<ts>,v1=<HMAC of "<ts>.<body>">`.
+    Receivers should reject timestamps more than 5 minutes off; a reference
+    `verifySignatureV2` is included. The old body-only `X-NexaFlow-Signature`
+    is still sent.
+  - Retries run at 1m, 5m, 30m, 2h, 6h and 12h (about 21 hours). New
+    subscriptions default to 7 attempts; existing ones keep their
+    `retryAttempts`.
+  - New events:
+    - `MESSAGE_STATUS` (delivered, read or failed, with Meta's error);
+    - `CONTACT_OPTED_IN` and `CONTACT_OPTED_OUT`;
+    - `REMINDER_SENT`, `REMINDER_FAILED` and `REMINDER_SKIPPED` (none in
+      reminder test mode).
+
+    `FORM_SUBMITTED` can now be subscribed to as well.
+  - `POST /webhooks/:id/test` sends one logged TEST event.
+- **Consequences**: Additive migration
+  `20261112090000_inbox_optin_webhooks_v2` (columns plus `WebhookEvent`
+  values). Not in this batch: API keys bound to a number, rate-limit
+  headers, a documented WINDOW_CLOSED error, and the message.echo event.
+
+## ADR-069 — Sales pipeline v2 (several pipelines, own stages, deal fields, reports)
+
+- **Status**: Accepted (2026-11-12) — MeAPI gap task T-170
+- **Decision**:
+  - **Tables:** `Pipeline`, `PipelineStage` (name, colour, win %, kind
+    OPEN/WON/LOST, mapped `LeadStatus`), `DealField` (TEXT/NUMBER/DATE/
+    DROPDOWN) and `LeadActivity` (deal timeline).
+  - **Deals stay Lead rows.** New columns: `pipelineId`, `stageId`,
+    `stageEnteredAt`, `expectedCloseAt`, `lostReason`, `dealTags` and
+    `dealFields`.
+  - **Old code keeps working:**
+    - each stage maps to a `LeadStatus`, and moving a deal keeps `Lead.status`
+      in step;
+    - the old `/leads` status path and the chatbot "move deal stage" step
+      call `syncStageFromStatus`, so the board follows them too.
+  - **Default pipeline:**
+    - every tenant gets a "Sales" pipeline (six stages) on first use, created
+      under a per-tenant advisory lock;
+    - leads without a stage are placed into it by status.
+  - **Stage rules:**
+    - open stages first, then exactly one Won and one Lost, last;
+    - a stage with deals can't be removed or switch kind;
+    - the default pipeline, or one with deals, can't be deleted.
+  - **Moving a deal** (`moveDeal`) is one transaction:
+    - Lost requires a reason;
+    - Won and Lost stamp the close dates;
+    - moving out of them reopens the deal;
+    - every move writes the timeline and fires `lead_stage_changed` with the
+      stage and pipeline names.
+  - **Reports** (pure `pipelineReport`): open value, weighted value (by stage
+    win %), win rate, won value, average days to win, value and time in each
+    stage (from the timeline), deals per owner, and why deals were lost, for
+    30/90/365 days.
+  - **Who can do what:**
+    - reading needs CONTACT_READ, deal edits LEAD_UPDATE, and pipeline
+      settings and deleting deals TEAM_MANAGE;
+    - agents only see and change deals they own, and can't change the owner.
+  - **Inbox:** "Create deal" adds the customer to the default pipeline's
+    first stage. `/dashboard/inbox?contact=<id>` opens that customer's chat
+    (used by a deal's "Open chat").
+- **Consequences**:
+  - Additive migration `20261112100000_sales_pipeline_v2`.
+  - The old `/leads` page still works on statuses; the menu now points to
+    `/pipelines`.
+  - Not built: cancelling reminders/drips when a deal changes stage, and
+    drag-to-reorder cards inside a stage.
+
+## ADR-070 — Campaign gaps: personal values, filtered audiences, longer repeats, limit warning
+
+- **Status**: Accepted (2026-11-12) — MeAPI gap task T-177 (partial)
+- **Decision**:
+  - **Personal values.** A template value can be fixed text, or a contact
+    token: `{{contact.name}}`, `{{contact.first_name}}`, `{{contact.phone}}`
+    or `{{contact.field:<key>}}`.
+    - A multi-column CSV can fill values per number:
+      `audience.recipientParams[<digits>]`, up to 20,000 rows. A CSV value
+      wins at its position.
+    - Values are worked out per recipient by the pure `personalizeParams` in
+      both the first-send loop and the retry loop. Names and fields are
+      loaded only when a campaign uses them.
+    - Empty results become "-", because Meta rejects blank parameters; a
+      missing name becomes "there".
+  - **Filtered audience.** `audience.filterSpec` takes tags (any or all),
+    "chatted in the last N days", "quiet for N days" and has-email. It is
+    strictly validated, so it can't target opted-out contacts. It goes
+    through the existing clamped `specToWhere` and is re-checked at every
+    send, so repeats stay live.
+  - **Live audience count.** `POST /campaigns/audience-preview` returns how
+    many people a selection reaches now and how many it leaves out (opted
+    out or not on WhatsApp).
+  - **Repeats.** Monthly and yearly repeats keep the day of the month,
+    clamped to shorter months. "Stop on a date" (`until`) is available. Up to
+    24 runs, still created ahead of time as before.
+  - **Daily-limit warning.** `/campaigns/capabilities` returns the number's
+    messaging tier as a daily limit. The wizard warns when the audience is
+    bigger than it.
+  - **Report.** The campaign report counts conversations that replied within
+    3 days of their campaign message.
+- **Consequences**:
+  - No schema change; the audience JSON just gains fields.
+  - Not built yet: a "show in inbox" toggle, a Skipped-recipients tab,
+    "forever" repeats, and per-recipient values in A/B tests (A/B keeps one
+    shared value per variant).
+
+## ADR-071 — Quick replies v2: rich messages, send mode, number scope, CSV
+
+- **Status**: Accepted (2026-11-13) — MeAPI gap task T-180
+- **Decision**:
+  - **Steps.** `CannedReply.steps` holds up to 5 messages sent in order:
+    text, image, video, document, audio, reply buttons (1–3), list (1–10
+    rows), contact card or location. Media links must be https.
+  - **Old fields stay in step.** `body` and `additionalMessages` mirror the
+    text steps, so older screens and search keep working. Replies without
+    steps are read as text steps.
+  - **Mode and scope.** `mode` is EDIT (first text goes to the composer) or
+    SEND (sent as is). `wabaNumberIds` limits a reply to some numbers; empty
+    means all.
+  - **Sending.** `POST /canned-replies/:id/send` sends the steps
+    server-side:
+    - only in a chat the agent may reply in (`conversationAssignmentScope`);
+    - only on a number the reply is set for;
+    - with `{{name}}`, `{{first_name}}`, `{{phone}}` and `{{agent_name}}`
+      filled in;
+    - it stops at the first failure and reports how many went out.
+  - **Same checks as a typed reply.** Text and media use
+    `sendConversationReply`. Buttons, lists and contact cards use the new
+    `sendConversationInteractive`, with the same checks as a typed reply:
+    opt-out, the 24-hour window, compliance, wallet, throttle, and a ledger
+    debit only after the provider accepts.
+  - **Inbox.** The picker sends a reply through this route when it has
+    non-text steps or is set to SEND; plain text replies go to the composer
+    as before.
+  - **CSV.** One row per message. Export guards against spreadsheet
+    formulas; import undoes that guard. Import checks every line first and
+    saves nothing while any line has a problem. Rows with the same shortcut
+    become one reply; "replace same shortcut" is optional.
+- **Consequences**:
+  - Additive migration `20261112110000_quick_replies_v2`.
+  - The page was rebuilt in English only; the old translated strings are no
+    longer used.
+  - Not built: file upload or a media library for media steps (a link is
+    required), and "ask for location".
+
+## ADR-072 — Per-number management: health history, WhatsApp profile, chat link
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (first slice of T-175)
+- **Context**: A business with several numbers had one shared setup page. It
+  could not see how one number's quality or daily limit had changed, edit
+  what customers see for that number in WhatsApp, or get a chat link for it.
+- **Decision**:
+  - **Pages.** `/whatsapp-numbers` lists every number, worst quality first.
+    `/whatsapp-numbers/[id]` has Overview, Profile, Links & QR and Settings.
+    Adding a number stays on WhatsApp setup.
+  - **Health history.** New table `WabaNumberHealthEvent` (tenantId,
+    wabaNumberId, kind `quality` | `limit`, previous, current). A row is
+    written only when a live health check returns a value different from the
+    stored one; the stored value is updated in the same transaction. No
+    background job: history grows when someone opens the number.
+  - **Profile.** `GET/PUT /whatsapp/numbers/:id/profile` reads and writes
+    Meta's `whatsapp_business_profile` with the number's own token (or the
+    primary's). Nothing is stored locally. A disconnected number, or one with
+    no token, never reaches Meta. Updates are audited as `WabaNumberProfile`.
+  - **Link.** `GET /whatsapp/numbers/:id/link` returns a chat link and QR
+    built on the fly; saved QR codes stay on the QR codes page.
+  - **Access.** All four routes need `WABA_CONFIGURE`; every lookup is by
+    `id` and the caller's `tenantId`.
+- **Consequences**:
+  - Additive migration `20261113000000_waba_number_health_events`.
+  - "Sent / failed (30 days)" comes from `ProviderHealthSample`, so it counts
+    provider calls for that number, not delivered messages.
+  - Not built (need live Meta testing): display-name change, two-step PIN,
+    read-receipt and typing settings, Flows encryption key, CAPI dataset,
+    and the move-to-another-provider wizard.
+
+## ADR-073 — Custom roles: trim a base role, plus privacy rules
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (first slice of T-176)
+- **Context**: Businesses need roles between the four fixed ones, for
+  example an agent who can read but not reply, or a team lead who can't send
+  campaigns, and privacy rules (see only own chats, hide customer numbers,
+  no exports). Letting a tenant grant arbitrary permissions would put tenant
+  isolation and billing at risk, so this slice only narrows.
+- **Decision**:
+  - **Model.** `CustomRole` (tenantId, name unique per tenant, baseRole
+    TEAM_LEAD | AGENT, permissions[], chatScope all | assigned, maskPhone,
+    allowExport). `User.customRoleId` links a member. Business admins manage
+    roles at `/api/v1/custom-roles` (`requireRole(BUSINESS_ADMIN)`, audited)
+    and assign them through `PATCH /teams/members/:id { customRoleId }`.
+  - **Only narrows.** `requirePermission` passes only when the base role has
+    the permission **and** the custom role kept it. Creating or editing a
+    role refuses permissions the base lacks. The base role is fixed after
+    creation; assigning a role sets the member's base role. A plain role
+    change drops the custom role. Deleting a role in use is refused, since
+    falling back to the base role would widen access.
+  - **Tenant safety.** Roles are found by `id` + `tenantId` everywhere. If a
+    member were ever linked to another tenant's role, the auth context gives
+    them no permissions, assigned-only chats, hidden numbers and no exports.
+  - **Auth context.** Rules load with the user in `loadAuthContextFromDb`,
+    are cached with the 60 s auth context, and every role change or
+    assignment clears the cache of affected members. `/auth/me` returns them
+    as `access`.
+  - **Chats.** `conversationAssignmentScope(role, userId, chatScope)`: agents
+    stay on their own chats; a team lead with `assigned` is narrowed the same
+    way. Realtime conversation events skip members limited to assigned chats
+    unless the chat is theirs.
+  - **Phone numbers.** A global `/api/v1` middleware masks phone fields
+    (`phoneNumber`, `phone`, `contactPhone`, …) in JSON for masked members,
+    keeping the last 4 digits. A masked value sent back on a contact edit is
+    ignored, so the real number is kept. Hiding numbers always blocks exports.
+  - **Exports.** `requireExportAllowed` guards contacts CSV, inbox report
+    CSV, analytics CSV/PDF and campaign report CSV.
+- **Consequences**:
+  - Additive migration `20261113010000_custom_roles`.
+  - Routes guarded only by `requireRole` (not a permission) are not trimmed.
+  - Not masked yet: realtime socket payloads, and contact search still
+    matches on a number the member types.
+  - Not built: "team chats" visibility, giving a role more than its base,
+    agent name on outgoing messages, session rules, per-agent number access,
+    and hiding menu items for removed abilities (the server still refuses).
+
+## ADR-074 — Orders from WhatsApp carts, Packed/Delivered with customer updates, template copy by language
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (first slice of T-183)
+- **Context**: Customers can send a cart from a business's WhatsApp catalog,
+  but those carts were only shown as "[order]" text. Orders stopped at
+  Shipped, and nothing told the customer when an order moved. Templates
+  could only be written one language at a time from scratch.
+- **Decision**:
+  - **Statuses.** `OrderStatus` gains `PACKED` and `DELIVERED`. Moves:
+    Placed → Confirmed / Paid / Cancelled; Confirmed → Paid / Packed /
+    Cancelled (cash on delivery); Paid → Packed / Shipped / Cancelled;
+    Packed → Shipped / Cancelled; Shipped → Delivered. Delivered and
+    Cancelled are final; nothing can be cancelled after shipping.
+  - **Carts.** An inbound `order` message becomes a PLACED order with
+    `source = WHATSAPP_CART`, after the message is saved once. Lines keep the
+    SKU (`OrderItem.retailerId`), take the title from this tenant's catalog
+    product when the SKU matches, and use the price WhatsApp showed. A unique
+    `Order.sourceMessageId` means a replayed webhook returns the same order.
+    The inbox shows "🛒 Sent a cart: N items, INR total".
+  - **Customer updates.** `PATCH /commerce/orders/:id` takes
+    `notifyCustomer` (and an optional `message` with `{ref}`). The message
+    goes through `sendConversationReply`, so opt-out, compliance, wallet,
+    throttle and debit-after-success all apply. It is sent only inside the
+    24-hour window; otherwise the response says why nothing was sent
+    (`no_contact`, `no_chat`, `opted_out`, `window_closed`, `send_failed`).
+    `Order.notifiedStatus/notifiedAt` record what the customer was last told.
+  - **Template copy.** `POST /templates/:id/clone { language, headerText?,
+    bodyText?, footerText? }` makes a DRAFT with the same name in another
+    language (Meta treats each language as its own template). Same-language
+    and existing-language copies are refused; content rules still apply.
+- **Consequences**:
+  - Additive migration `20261113020000_orders_cart_statuses` (enum values
+    added, nullable columns, one unique index).
+  - Status updates outside the 24-hour window need an approved utility
+    template; that is not built yet.
+  - Not built: limited-time-offer templates (countdown + coupon), and
+    catalog tab parity on the Orders page.
+
+## ADR-075 — Limited-time offer templates
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (second slice of T-183)
+- **Context**: Businesses want offer messages with a countdown and a coupon
+  code to copy. WhatsApp supports this as a Marketing template with a
+  "limited time offer" part, but the end time and coupon are given with each
+  send, which our template sends could not do (body values only).
+- **Decision**:
+  - **Template type** `LIMITED_TIME_OFFER`, settings in
+    `WhatsAppTemplate.offer` `{ text ≤16, hasExpiration }`. Rules
+    (`limitedTimeOffer.ts`): Marketing only; header none / image / video; no
+    footer; body ≤600; an optional copy-code button first, then exactly one
+    website button with a fixed link. Meta authoring puts
+    `limited_time_offer` right after BODY; sync maps it back.
+  - **Send parts.** `SendTemplateArgs.extraComponents` carries Meta-format
+    parts after the body values: header media link, countdown end
+    (`expiration_time_ms`) and `coupon_code`. Meta Cloud and 360dialog send
+    them; other providers refuse with a clear message rather than sending a
+    broken offer.
+  - **Campaigns only.** `Campaign.templateOffer` `{ expiresAt, couponCode }`
+    is checked on create: the end must be after the first send and within
+    90 days; repeating broadcasts and A/B tests refuse offers. Dispatch and
+    the retry pass re-check before sending and stop once the offer has
+    ended (no automatic retry after that).
+  - Every other template send path refuses offer templates through
+    `campaignTemplateIssue` (or WhatsApp's own check), instead of sending
+    without the required values.
+- **Consequences**:
+  - Additive migration `20261113030000_limited_time_offers`.
+  - Not built: sending offers from the inbox, flows or the public API, and a
+    countdown in the builder's phone preview. Real delivery needs a
+    connected number and Meta's approval of the template.
+
+## ADR-076 — Import WhatsApp Flows from Meta; more starter forms
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (T-184)
+- **Context**: Businesses that built flows in WhatsApp Manager could not
+  bring them into NexaFlow's form editor, and only four starter forms
+  existed.
+- **Decision**:
+  - **Import is a copy.** `GET /whatsapp-forms/meta-flows` lists the
+    connected account's flows; `POST /whatsapp-forms/import { metaFlowId }`
+    downloads the flow's Flow JSON and creates a new DRAFT form with no
+    `metaFlowId`. Publishing it creates its own flow on Meta with NexaFlow
+    field names, so responses map to its questions. The original flow is
+    never changed. Same permission as other form routes (`TEAM_MANAGE`);
+    audited.
+  - **Conversion** (`flowJsonToForm`, pure): text, email, number, phone and
+    password inputs, text areas, dates, radio / checkbox / dropdown with
+    fixed options, and text blocks (as captions); inputs inside the older
+    `Form` wrapper are read too. Footer labels become button labels. Screens
+    with nothing to fill in (e.g. "thank you") are dropped. Anything else
+    (images, opt-ins, conditionals, pickers, options loaded from data, data
+    from the business's own server) is left out and listed back to the user.
+    Limits: 10 screens, 50 fields; screen ids are made valid and unique.
+  - **Download safety.** The Flow JSON link Meta returns is fetched only if
+    it is https on a Meta host (fbsbx.com, fbcdn.net, facebook.com,
+    whatsapp.net), without redirects, with a 15 s timeout and a 1 MB cap.
+  - **Starters.** Eleven starters in our own wording (blank, appointment,
+    feedback, lead, event registration, quote, order, survey, recommend
+    score, callback, support), in `apps/web/src/lib/formStarters.ts` with a
+    test against the server's limits.
+- **Consequences**:
+  - No schema change.
+  - Not built: keeping an imported form linked to its original Meta flow,
+    and flows that load data from the business's server.
+
+## ADR-077 — AI limits: monthly spending limit and per-chat AI reply limit
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (first slice of T-181)
+- **Context**: A business had no way to cap what AI costs it in a month, and
+  the inbox AI bot could keep replying in one chat without end. Plans carry
+  `aiCreditsPerMonth`, but nothing enforced a spending limit.
+- **Decision**:
+  - **Settings** on `Tenant` (null = no limit): `aiMonthlyCapCents`
+    (same cents as `AiUsage.costInCents`, shown as USD) and
+    `aiChatReplyCap` (AI auto-replies per chat per 24 hours).
+    `GET/PUT /ai-usage/limits` (TEAM_MANAGE, audited). Saving clears
+    `aiCapAlertedMonth` so a raised limit can alert again.
+  - **Monthly limit.** `assertAiSpendAllowed` sums this calendar month's
+    (UTC) `AiUsage` cost and refuses with 402 once it reaches the limit,
+    before any provider call. It runs inside `assertCanAffordAi`, so both
+    AI entry points (`ai.service` and the AI agent runner) are covered
+    whether or not wallet billing is on. Business admins get one in-app
+    alert per month, claimed with a conditional update so parallel requests
+    can't alert twice. New index `AiUsage(tenantId, createdAt)`.
+  - **Per-chat limit and hand-off.** Before the inbox AI auto-reply runs,
+    it counts this chat's `aiGenerated` outbound messages in the last 24
+    hours. At the limit, or when the monthly limit is reached, the chat is
+    handed to the team: the bot pauses on that chat (until someone resumes
+    it) and admins / team leads get an alert linking to
+    `/inbox?conversation=<id>`; the inbox now opens that chat.
+  - **Usage page.** Month-to-date cost against the limit, the two settings,
+    cost per day (with a table view), and AI bots shown by name.
+- **Consequences**:
+  - Additive migration `20261113040000_ai_limits`.
+  - The spend check adds one aggregate query per AI call when a limit is set.
+  - Flow AI nodes stop at the monthly limit (the call fails) but have no
+    per-chat count yet.
+  - Not built: named providers (Groq, Mistral, OpenRouter, Azure), per-key
+    activity log, and the bot runtime using tenant keys.
+
+## ADR-078 — More AI providers, key activity log, AI bots on the business's own keys
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (second slice of T-181)
+- **Context**: Businesses can store their own AI provider keys, but the
+  inbox AI bot only used NexaFlow's keys, only six providers were listed,
+  and there was no record of when a key was used or failed.
+- **Decision**:
+  - **Providers.** `AiProviderKey` gains GROQ, MISTRAL, OPENROUTER (OpenAI
+    format, default base URLs and models) and AZURE_OPENAI (resource
+    endpoint as base URL, deployment name as model, `api-key` header,
+    API version 2024-06-01). The gateway request builder now also takes
+    system instructions, earlier turns and temperature for every provider.
+  - **Key activity log.** `AiProviderKeyEvent` records added, settings
+    changed, key changed, deleted, connection test and each use (model,
+    feature, tokens) or failure, per scope. It never stores the key:
+    failure text has the key and key-shaped strings replaced with
+    "[key]" (also applied to the test message shown to the user).
+    `configId` is plain text so history survives deletion.
+    `GET /ai-providers/activity` and `/:id/activity` read the caller's scope
+    only (same `AI_PROVIDER_MANAGE` permission).
+  - **AI bot on own keys.** `runAgent` first tries the business's
+    CUSTOMER-scope TEXT providers that have a key (in fallback order, the
+    provider's own model). Only the monthly AI limit is checked; no NexaFlow
+    AI credits are required or debited, because the business pays its
+    provider. Usage is still recorded with `AiUsage.ownKey = true` so limits
+    and reports include it. If all own keys fail, it falls back to
+    NexaFlow's keys with the normal credit check and debit.
+- **Consequences**:
+  - Additive migration `20261113050000_ai_providers_key_log`.
+  - Cost for own-key calls is estimated only for models in the price table
+    (others record 0), so the monthly limit may undercount them.
+  - Other AI features (copywriting, summaries, flow AI nodes) still use
+    NexaFlow's keys. No retention limit on the key log yet.
+
+## ADR-079 — Trusted devices for two-step sign-in, and recent sign-ins
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (first slice of T-185)
+- **Context**: Users with two-step sign-in had to enter a code every time,
+  and the security page's sign-in list called an endpoint that did not
+  exist, so it was always empty.
+- **Decision**:
+  - **Trusted device.** After a correct two-step code, the user can tick
+    "Trust this device for 30 days". The server returns a random 32-byte
+    token once; only its SHA-256 hash is stored (`TrustedDevice`, max 10
+    per user, oldest dropped). On later sign-ins the browser sends the token;
+    if it is this user's, unexpired, and no code was typed, the code step is
+    skipped. The password is always checked first. A wrong, expired or
+    another user's token simply falls back to asking for the code (the
+    browser then forgets it). Covers password sign-in; Google sign-in with
+    two-step still asks for the code.
+  - **Removal.** All of a user's trusted devices are deleted when the
+    password is reset or changed, or two-step is turned off. This is not
+    best-effort: if it fails, the request fails. Users can remove one or all
+    under Security; support staff working inside an account cannot.
+  - **Recent sign-ins.** `LoginEvent` records successful sign-ins (method:
+    password, password and code, trusted device, Google, Google and code)
+    and failures for existing accounts (wrong password / wrong code), with
+    browser and OS from the user agent, and city / country only when
+    `TRUST_GEO_HEADERS=true` (the CDN sets them; otherwise clients could fake
+    them). Addresses are shown masked. Kept 90 days. `GET /security/sign-ins`
+    and `/security/trusted-devices` return only the caller's own records.
+- **Consequences**:
+  - Additive migration `20261113060000_trusted_devices_login_events`.
+  - Trusted-device tokens live in the browser's local storage, per email.
+  - Not built yet: passkeys (needs a WebAuthn library) and the customer
+    refer-and-earn link.
+
+## ADR-080 — Customer refer-and-earn with an earnings ledger
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (second slice of T-185)
+- **Context**: Partners could refer businesses and earn, but businesses
+  themselves had no referral link.
+- **Decision**:
+  - **Link.** A direct business (not owned by a partner) gets a code in the
+    same `Tenant.referralCode` column partners use, so one
+    `/signup?ref=CODE` link works for both. At signup the partner referral is
+    tried first; otherwise `attachCustomerReferral` sets
+    `referredByCustomerId/At` on the new direct business. One referrer only;
+    a business can't refer itself; inactive or partner-owned referrers are
+    ignored.
+  - **Earning.** On a confirmed payment (Razorpay and Stripe webhooks, next
+    to partner commission accrual, best-effort), the referrer earns
+    `CUSTOMER_REFERRAL_PERCENT` (default 10, 0 = off) % for
+    `CUSTOMER_REFERRAL_MONTHS` (default 12) after signup, floored, only
+    while the referrer is active. `CustomerReferralCommission` rows are
+    idempotent on (sourceType, sourceId); amount and % are snapshots and
+    never change.
+  - **Payout (Super Admin, `FINANCE_MUTATE`, audited).** Pay all unpaid INR
+    earnings as wallet credit — claiming the rows (all-or-nothing) and
+    writing a `REFERRAL_PAYOUT` wallet ledger entry in one serializable
+    transaction, so earnings can't be paid twice — or mark them paid by
+    bank with a reference (any currency). An unpaid earning can be cancelled
+    (VOID) with a reason; paid earnings can't.
+  - **Pages.** Businesses: Refer & earn (link, referred businesses with
+    masked names, earned / paid). Super Admin: Refer & earn payouts.
+- **Consequences**:
+  - Additive migration `20261113070000_customer_referrals`
+    (+ `WalletTransactionType.REFERRAL_PAYOUT`).
+  - Refunds don't cancel earnings automatically yet; a Super Admin cancels
+    them. Self-referral through a second account isn't detected.
+  - Partner-owned businesses don't get a link (their partner sells to them).
+
+## ADR-081 — Passkeys
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (third slice of T-185)
+- **Context**: Users wanted to sign in with fingerprint / face / device PIN
+  instead of a password and code. WebAuthn verification is easy to get
+  wrong, so we use a maintained library instead of writing it.
+- **Decision**:
+  - **Library.** `@simplewebauthn/server@14.0.3` (API) and
+    `@simplewebauthn/browser@14.0.0` (web), pinned exactly, installed with
+    `--legacy-peer-deps` like CI. 14.1.0 was skipped as too new.
+  - **Sites.** `PASSKEYS_ENABLED` defaults off. On Nexadly split hosts, the
+    relying party ID is `nexadly.com` and the server verifies the exact Login
+    origin for sign-in and the workspace origin for management. A single-host
+    deployment uses its configured HTTPS origin, or localhost in development.
+  - **Adding** a passkey needs the password again, and the two-step code
+    when it is on, so a stolen session can't add one. Discoverable
+    credential, user verification required, no attestation. Max 10 per
+    user. Email alert on add and remove; audited. Support staff working
+    inside an account can't add, rename or remove passkeys.
+  - **Signing in** (`/api/v1/auth/passkeys/login/options` and `/login/verify`)
+    requires authenticator user verification. Accounts with email or TOTP
+    enabled must complete that challenge before tokens are issued. Redis
+    stores single-use challenges bound to the browser and exact origin. The
+    authenticator counter is updated with compare-and-set. Sign-in is limited
+    to active direct workspace owners and recorded as method "passkey".
+  - **Pages.** Security → Passkeys (add, rename, remove). Login → "Sign in
+    with a passkey" when the browser supports it.
+- **Consequences**:
+  - The original `20261111000000_user_passkeys` migration and the tenant-scoped
+    `UserPasskey` records stay in use through upgrades.
+  - Passkeys survive a password reset (they are a separate factor); users
+    remove them under Security.
+  - Real-device and HTTPS staging acceptance remain separate. Partner custom
+    domains continue to use their existing sign-in methods.
+
+## ADR-082 — Incoming webhook → WhatsApp template
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (first slice of T-186)
+- **Context**: Businesses use Zapier, Make, Pabbly or n8n and want any of
+  their apps to send a WhatsApp template. NexaFlow only had outgoing
+  webhooks for these tools.
+- **Decision**:
+  - **Setup** (`/api/v1/incoming-webhooks`, feature `integrations` +
+    `INTEGRATION_MANAGE`, audited): an `Integration` with provider
+    `INCOMING_WEBHOOK`, one approved template (not a limited-time offer),
+    and dot paths into the JSON for the phone, optional name, each template
+    variable (count must match), and an optional unique id. Max 25.
+  - **Token.** Random, shown once; only its SHA-256 hash (and last 4
+    characters) is stored. Sent as `X-Webhook-Token` or
+    `Authorization: Bearer`; a token in the URL is refused (URLs end up in
+    logs). Compared in constant time. Unknown webhook and wrong token get
+    the same 401. A new token replaces the old one at once.
+  - **Delivery** (`POST /webhooks/integrations/incoming/:id`, under the
+    existing integration-webhook rate limit): reads the values, then sends
+    through `sendTemplateToPhone`, so opt-out, compliance, wallet and
+    throttle checks apply and the debit happens after WhatsApp accepts.
+    `Idempotency-Key` (or the mapped id) is kept 24 h in Redis so a repeat
+    is not sent again; a failed send releases it so the tool can retry.
+    Clear status codes for tools: 401 / 403 off / 422 missing data / 409
+    template unavailable / the send error's own status.
+  - **Log.** `IncomingWebhookEvent` keeps the last 200 deliveries per
+    webhook with outcome, masked phone and reason; shown on the page.
+- **Consequences**:
+  - Additive migration `20261113090000_incoming_webhooks`.
+  - Deliveries can create a new contact for an unknown number (as the
+    public API does); getting the customer's opt-in is the business's job.
+  - Not built: Google Sheets "send per new row" (needs Google sign-in and
+    polling) and Razorpay payment-link flow branches (need live keys).
+
+## ADR-083 — Razorpay payment-link webhook (paid / cancelled / expired)
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (second slice of T-186)
+- **Context**: Payment links sent in chat settle in the business's own
+  Razorpay account. Orders only moved to PAID / CANCELLED when someone
+  pressed refresh in the chat, so "payment confirmed" / "payment failed"
+  flows started late or never.
+- **Decision**:
+  - **Setup** (`/api/v1/payment-link-webhook`, feature `integrations` +
+    `INTEGRATION_MANAGE`, audited): one `Integration` per business with
+    provider `RAZORPAY`. NexaFlow makes a random webhook secret, stores it
+    encrypted (`encryptToken`), shows it once, and gives the URL. The
+    business adds both in Razorpay with `payment_link.paid`,
+    `payment_link.cancelled` and `payment_link.expired`. A new secret
+    replaces the old one at once.
+  - **Receiver** (`POST /webhooks/integrations/razorpay/:id`, existing
+    integration-webhook rate limit): checks `X-Razorpay-Signature` (hex
+    HMAC-SHA256 of the raw body, constant time; unknown webhook and bad
+    signature both 401), ignores other events and a repeated
+    `X-Razorpay-Event-Id` (48 h), finds the order by link id inside the
+    business, then calls `syncPaymentLink`.
+  - **One source of truth.** `syncPaymentLink` was taken out of the manual
+    refresh unchanged: it re-reads the link from Razorpay with the
+    business's key (the webhook body is only a hint), checks it matches
+    the order, moves the order once (compare-and-set) and queues order /
+    payment flows in the same transaction. Paid starts "payment confirmed"
+    flows; cancelled or expired start "payment failed" flows with
+    `payment.failureReason` = `cancelled` / `expired` for branching (live
+    keys only, as before). The Razorpay read now has a 4 s timeout.
+  - **Retries.** Temporary failures answer 500 and forget the event id so
+    Razorpay retries; problems a retry can't fix (no key, mismatch) are
+    acknowledged and shown on the page.
+- **Consequences**:
+  - Additive migration `20261113100000_razorpay_payment_link_webhook`.
+  - The manual refresh still works and behaves exactly as before.
+  - Not built: Google Sheets "send per new row".
+
+## ADR-084 — Google Sheets: send a template for each new row
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (third slice of T-186)
+- **Context**: Many businesses collect leads or orders in a Google Sheet
+  (often from a form) and want each new person messaged on WhatsApp.
+- **Decision**:
+  - **Settings** live on the existing GOOGLE_SHEETS integration
+    (`config.rowSend`): approved template (not a limited-time offer), the
+    column titles for phone, optional name and each variable (count must
+    match), and for Google sign-in an optional tab. The sheet is read the
+    same way as the contact import: Google sign-in or published CSV link.
+    `/api/v1/sheet-row-send` (feature `integrations` +
+    `INTEGRATION_MANAGE`, audited).
+  - **Only appended rows send.** Activation snapshots the current rows.
+    Editing a mapping on the same tab retains progress. Switching tabs or
+    re-enabling takes a new starting snapshot. A checksum pauses sending
+    if a processed row was moved, edited, or deleted.
+  - **At most once per appended row.** The delivery claim is keyed by
+    activation and row position. Identical rows at distinct positions are
+    separate sends. A worker adopting a legacy claim checks the saved row
+    position and cell hash before continuing.
+  - **Sending** goes through `sendTemplateToPhone` (opt-out, compliance,
+    wallet, throttle; debit after WhatsApp accepts). Low wallet (402) or
+    throttle (429) stops the run and releases the row for next time.
+    Invalid values and opt-outs are logged and skipped. While a send is
+    in flight its cursor stays in place. A stale or ambiguous send is marked
+    unconfirmed. An operator can continue without resending after checking
+    the conversation. This decision is audited.
+  - **Schedule.** A BullMQ job checks every 2 minutes, up to 50 rows per
+    sheet per run; "Check now" runs one sheet immediately.
+- **Consequences**:
+  - Additive migration `20261113110000_sheet_row_sends`.
+  - Not tested against a real Google account or published sheet locally.
+  - Results aren't written back to the sheet.
+
+## ADR-085 — Flow builder gaps: loop limits, WooCommerce order triggers, two new steps
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (closes T-172 and T-174)
+- **Decision**:
+  - **Loop limits per chatbot** (`ChatbotFlow.runLimits`): steps per run
+    (≤50), times one step may run with no customer reply in between, and
+    jumps to other chatbots (≤5). Repeats are counted since the customer's
+    last reply, so a menu the customer keeps using isn't a loop; reply-wait
+    steps are exempt. New chatbots get 50 / 3 / 5. Chatbots without the
+    setting keep the old behaviour (50 steps, 5 jumps, no per-step limit),
+    so nothing that works today starts failing. A live setting, saved with
+    `PATCH /flows/:id`, not part of drafts or versions.
+  - **WooCommerce order triggers**: `woo_order_created` (order.created)
+    and `woo_order_completed` (order.updated with status completed), each
+    claimed once per order in `IntegrationObjectLink` like Shopify's, in
+    the same transaction as the tag; paused chats get no run. Tag-based
+    flows work as before.
+  - **"Save WhatsApp number" step**: the contact's number (tenant-scoped
+    lookup) into a variable, default `whatsapp_number`, optionally on the
+    contact.
+  - **"Google Sheets: add row" step**: appends one row to a sheet
+    connected with Google sign-in (tenant-scoped credential), up to 26
+    columns of `{{variables}}`, written with `valueInputOption=RAW` so a
+    customer's text can't run as a formula. Exits Added / Failed.
+- **Consequences**:
+  - Additive migration `20261113120000_flow_run_limits`.
+  - The Sheets step needs Google sign-in (a published CSV link can't be
+    written to); not tried against a real sheet locally.
+
+## ADR-086 — Campaign leftovers: hide from Inbox, Skipped list, repeat until stopped
+
+- **Date**: 2026-11-13
+- **Status**: Accepted
+- **Context**: T-177 left three campaign gaps against MeAPI: an option to keep
+  broadcast messages out of the Inbox, a list of who was skipped and why, and
+  repeating a broadcast until the business stops it. Also found: stored
+  recurrence `runNumber` was capped at 12 while a series could have 24 runs,
+  so runs 13–24 lost their series (couldn't be stopped with it).
+- **Decision**:
+  - **Show in Inbox** (`Campaign.showInInbox`, default true; `Message.hiddenInInbox`).
+    When off, the send is still recorded on a conversation (reports, delivery
+    status, replies keep working) but doesn't bump an active chat or open a
+    new one (`isActive: false`). Inbox lists hide conversations whose only
+    messages are hidden; threads and previews skip hidden messages. A
+    customer reply is a normal message and shows the chat as usual.
+  - **Skipped recipients** (`CampaignSkip`, unique per campaign+phone,
+    tenant-scoped). Recorded at dispatch from the same audience query (no
+    extra round trip): opted out, not on WhatsApp, not a WhatsApp contact,
+    repeated in the upload, opted out before the send. Best-effort (a write
+    failure never fails the send), capped at 10,000 rows per campaign.
+    `GET /campaigns/:id/report/skipped` (report permission, cursor pages of
+    50); `skippedCount` on the report.
+  - **Repeat until stopped** (`recurrence.forever`). No `totalRuns`; the
+    series stores `firstAt`, and when a run is claimed the next run is
+    created with a deterministic id (idempotent), inside the quota check.
+    Stops when any run in the series is stopped, when `until` passes, or
+    when the plan's campaign limit is hit; a skipped (missed) run still
+    books the next one. Run numbers up to 100,000 (fixes the 12 cap).
+- **Consequences**:
+  - Additive migration `20261113130000_campaign_inbox_skips`.
+  - Booking one run ahead means a series with a missing next row (e.g. quota
+    reached) ends; the business starts a new one.
+  - Real sends not tried locally (no Meta); covered by unit tests and an API
+    check of create + skip resolution.
+
+## ADR-087 — Custom roles: team chats, number access, reply signature, session length
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (second slice of T-176)
+- **Context**: MeAPI roles can limit chats to a team, limit chats by WhatsApp
+  number, show the agent's name on replies and end sessions. Reading the
+  ADR-073 code also turned up two leaks for a team lead whose role was
+  limited to assigned chats: the per-conversation guard (`router.param("id")`)
+  only ran for agents, so such a lead could open any chat by id, and the
+  inbox list's `assignment=unassigned|assigned` filter overwrote the
+  `agentId` scope.
+- **Decision**:
+  - **Still only narrows.** New fields on `CustomRole`: `chatScope` adds
+    `team`; `numberIds` (empty = all numbers); `signReplies`; `sessionHours`
+    (1–720, null = normal). Agents always stay on their own chats — `team`
+    on an agent role is stored and applied as `assigned`.
+  - **One access rule.** `conversationScopeConditions(role, userId, access)`
+    builds the conditions: own chats (agents / `assigned`); own or team's
+    chats (`team`, team from `User.assignedTeamId`, no team = own only);
+    chats on the allowed numbers, with no-number chats counted on the
+    primary number. `conversationAssignmentScope` keeps the old flat
+    `{ agentId }` for the plain case and returns `{ AND }` otherwise; the
+    inbox list and read-all append the conditions to their own `AND`, so
+    user filters can only narrow. Counts use the same rule. Realtime viewers
+    use the pure `canSeeConversation` with the same rule.
+  - **Leak fixes.** The `:id` guard now runs for anyone `isChatRestricted`
+    (agents, any non-`all` scope, any number limit).
+  - **Number access** may only name the business's own numbers (checked on
+    save). A removed number leaves the role seeing nothing on it.
+  - **Signature.** Inbox text replies from such members go out as
+    `*Name*` on the first line; the name is cleaned of formatting
+    characters. Templates, quick replies and automations are unchanged.
+  - **Session length.** Refresh tokens carry `ss` (sign-in start). Refresh
+    keeps it, and refuses (and revokes the token) once the role's hours have
+    passed; old tokens use their issue time. Access tokens live 15 minutes,
+    so the sign-out lands within 15 minutes of the limit.
+  - Rules load with the cached auth context (60 s), cleared on role edit
+    and member change, as in ADR-073.
+- **Consequences**:
+  - Additive migration `20261113140000_custom_role_extras`.
+  - Still not done: roles wider than their base (refused by design —
+    widening needs a security review), working-hours sign-in rules.
+  - Session length and number access weren't tried with a real team-lead
+    login locally (seed has no such member/numbers); covered by unit tests
+    and an API check of role create/validation.
+
+## ADR-088 — Public API: keys tied to a number, per-key limits, text replies, error codes
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (finishes T-178 after ADR-068)
+- **Context**: ADR-068 shipped the webhook half of T-178 (timestamped
+  signature, stable delivery id, ~21 h retries, status/opt-in/reminder
+  events, test event) and left: API keys tied to a number, a 120/minute
+  default with rate-limit headers, a documented WINDOW_CLOSED error, and
+  `message.echo`. Reading the code also showed that public API calls went
+  through the general `/api/` limiter keyed by IP (300 per 15 minutes), so
+  no key could ever use its own per-minute budget.
+- **Decision**:
+  - **Keys tied to a number** (`ApiKey.wabaNumberId`, null = any number).
+    Set when the key is made (dashboard select or `wabaNumberId` on
+    create/update), only to an active number of the same account, audited.
+    A tied key sends only from that number and reads only its conversations
+    (list, messages, a contact's recent chats); naming another number is
+    `403 NUMBER_NOT_ALLOWED`. If its number is removed or turned off the key
+    is refused, never moved to another number. Untied keys send from the
+    main number unless the call passes `wabaNumberId` (unknown → `404
+    NUMBER_NOT_FOUND`). Contacts, leads and flows stay account-wide.
+    `GET /api/public/v1/numbers` lists what a key can use.
+  - **Text replies**: `POST /api/public/v1/messages/text` sends free text
+    only when the contact's latest message to that number is under 24 hours
+    old (`isReplyWindowOpen`; no message at all counts as closed), else
+    `409 WINDOW_CLOSED`. Opted-out → `403 OPTED_OUT`. The send runs through
+    `sendConversationReply` (compliance heuristics on, wallet check,
+    throttle, provider send, then the ledger debit). No contact is created.
+    Template sends via the API also take `wabaNumberId`; their opted-out
+    error becomes `403 OPTED_OUT` (same message, so integrations that match
+    on it still work).
+  - **Limits**: new keys default to 120/minute (`DEFAULT_API_KEY_RATE_LIMIT`;
+    existing keys keep theirs). Calls carrying an API key skip the general
+    per-IP limiter and use the key's one-minute window, with
+    `RateLimit-Policy: <n>;w=60`, `RateLimit-Limit`, `-Remaining`, `-Reset`
+    on every response including the 429, and `Retry-After` = seconds to the
+    window reset. Wrong keys never use a key's budget; instead 30 wrong keys
+    in a minute block that IP for the minute without a database lookup,
+    except for keys that worked in the last 10 minutes (a hashed marker in
+    Redis), so a bad client can't lock out a working one on the same
+    address. Redis down = fail open, as before.
+  - **Error codes**: `PUBLIC_API_ERRORS` in `@nexaflow/shared` is the one
+    list (status, code, meaning). The API reference page renders it and the
+    OpenAPI file carries it as `x-error-codes` plus an `ErrorCode` enum. New
+    codes: `WINDOW_CLOSED`, `OPTED_OUT`, `NUMBER_NOT_ALLOWED`,
+    `NUMBER_NOT_FOUND`. Existing codes are unchanged.
+  - **Webhooks**: "New secret" (`POST /webhooks/:id/rotate-secret`, shown
+    once, audited; the old secret stops at once and queued retries are
+    signed with the new one) and "Retry now" on a logged delivery
+    (`POST /webhooks/:id/logs/:logId/retry`: same body and delivery id, one
+    attempt, drops the queued automatic retry on success). Webhook edits and
+    deletes are now audited. The API reference documents the v2 signature
+    with a 5-minute check, the retry schedule and the events.
+  - **Not built: `message.echo`.** It reports messages sent from the
+    WhatsApp Business app on a number shared with the API (coexistence).
+    NexaFlow can't connect numbers that way yet, so the event could never
+    fire; it belongs with coexistence onboarding.
+- **Consequences**:
+  - Additive migration `20261113150000_api_key_number` (column + new
+    default for new rows).
+  - Real sends weren't tried locally (no Meta); tied-key sends need a seeded
+    second number. Covered by unit tests and API checks of key creation,
+    headers, 409/404/400 answers, the wrong-key block and webhook actions.
+
+## ADR-089 — Public site: WhatsApp cost calculator, industry pages, compare page
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (finishes T-187)
+- **Context**: The landing page was rebuilt earlier; still missing were a
+  message-cost calculator, pages per industry and a comparison page. The
+  header's "Solutions by industry" pointed at an anchor that didn't exist.
+- **Decision**:
+  - **Calculator** (`/whatsapp-cost-calculator`). Rates come from the same
+    `WhatsAppRateTable` the billing engine charges from, through a public
+    read-only `GET /api/v1/public/whatsapp-rates` (META rows that are active
+    now, newest per country and category, base + provider cost, tax and
+    gateway bps; cached 60 s; no partner markups). The page math
+    (`metaCostCalculator.ts`) mirrors `rateEngine.service`: the country's
+    own row per category, else the `DEFAULT` row; tax and gateway fee on the
+    subtotal, rounded up, in micros. No rate is hard-coded: with no published
+    rates the page says so and links to Meta's pricing page. Categories
+    without a rate are listed, not guessed. The page notes that utility
+    messages inside an open 24-hour window are free under Meta's rules, so
+    real bills can be lower.
+  - **Industry pages** (`/industries`, `/industries/[slug]`, 10 static
+    pages). Original copy; every use case links to an existing feature page
+    and describes only what the product does today (checked against the
+    code: booking hours are per account with a per-slot capacity, reminders
+    go out the day before for confirmed bookings, ad attribution is in the
+    Meta ads report). Template examples are the product's own starters for
+    that industry, with sample values filled in. No made-up customer numbers
+    or results.
+  - **Compare page** (`/compare`). Compares kinds of tools — the WhatsApp
+    Business app, unofficial WhatsApp Web tools, and building on the Cloud
+    API yourself — not named competitors, so every cell holds for the whole
+    kind and nothing needs ongoing fact-checking against other companies'
+    plans. Includes an honest "stay on the app if…" guide. Phones get a
+    stacked layout instead of a wide table.
+  - **Links**: header (Industries; Product menu links to industries,
+    calculator, compare), footer Resources, landing (industry chips link to
+    their pages; `#solutions` exists again; calculator link beside Meta
+    charges; compare link), pricing page (calculator link).
+- **Consequences**:
+  - No schema change.
+  - Head-to-head pages against named products are not built; they would need
+    verified, dated facts about each competitor and a legal read.
+  - The calculator shows nothing useful until a Super Admin publishes META
+    rates on `/rates`.

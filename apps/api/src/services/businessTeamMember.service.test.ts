@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   userFindMany: vi.fn(),
   userCreate: vi.fn(),
   userUpdate: vi.fn(),
+  customRoleFind: vi.fn(),
   passwordResetCreate: vi.fn(),
   sendEmail: vi.fn(),
   invalidateAuthContext: vi.fn(),
@@ -26,12 +27,16 @@ vi.mock("@nexaflow/db", () => ({
       update: mocks.userUpdate,
     },
     passwordResetToken: { create: mocks.passwordResetCreate },
+    customRole: { findFirst: mocks.customRoleFind },
   },
 }));
 vi.mock("../lib/redis", () => ({
   invalidateAuthContext: mocks.invalidateAuthContext,
 }));
-vi.mock("./email.service", () => ({ sendEmail: mocks.sendEmail }));
+vi.mock("./email.service", () => ({
+  sendEmail: mocks.sendEmail,
+  buildPasswordResetEmail: (to: string, url: string) => ({ to, text: url }),
+}));
 vi.mock("./auth.service", () => ({
   authService: {
     hashPassword: vi.fn(async () => "hashed-password"),
@@ -43,6 +48,7 @@ import {
   canManageBusinessMember,
   inviteBusinessTeamMember,
   listBusinessTeamMembers,
+  sendBusinessMemberPasswordReset,
   toBusinessTeamMemberPublic,
   updateBusinessTeamMember,
 } from "./businessTeamMember.service";
@@ -98,6 +104,7 @@ describe("team member projection and roster", () => {
       createdAt: "2026-07-01T00:00:00.000Z",
       assignedTeamId: "team_1",
       assignedTeam: { id: "team_1", name: "Support" },
+      customRole: null,
     });
   });
 
@@ -115,6 +122,31 @@ describe("team member projection and roster", () => {
 });
 
 describe("inviteBusinessTeamMember", () => {
+  const customRoleId = "agent-support";
+  const withRole = { email: "new@example.com", name: "New", role: "AGENT" as const, customRoleId };
+
+  it("sets a same-workspace number-scoped custom role before issuing the email invite", async () => {
+    const customRole = { id: customRoleId, name: "Support inbox" };
+    mocks.customRoleFind.mockResolvedValue({ id: customRoleId, baseRole: "AGENT" });
+    mocks.userCreate.mockResolvedValue(dbMember({ status: "PENDING_EMAIL_VERIFICATION", customRole }));
+    await expect(inviteBusinessTeamMember({ tenantId: "tenant_1", actorRole: UserRole.BUSINESS_ADMIN, input: withRole }))
+      .resolves.toMatchObject({ customRole, invitationSent: true });
+    expect(mocks.customRoleFind).toHaveBeenCalledWith(expect.objectContaining({ where: { id: customRoleId, tenantId: "tenant_1" } }));
+    expect(mocks.userCreate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ tenantId: "tenant_1", customRoleId, role: "AGENT" }) }));
+    expect(mocks.userCreate.mock.invocationCallOrder[0]).toBeLessThan(mocks.sendEmail.mock.invocationCallOrder[0]);
+  });
+
+  it("refuses Team Lead role assignment, another workspace's role, or a mismatched base before any invite", async () => {
+    await expect(inviteBusinessTeamMember({ tenantId: "tenant_1", actorRole: UserRole.TEAM_LEAD, input: withRole }))
+      .rejects.toThrow(/only a business admin/i);
+    expect(mocks.customRoleFind).not.toHaveBeenCalled();
+    mocks.customRoleFind.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: customRoleId, baseRole: "TEAM_LEAD" });
+    await expect(inviteBusinessTeamMember({ tenantId: "tenant_1", actorRole: UserRole.BUSINESS_ADMIN, input: withRole })).rejects.toThrow(/role not found/i);
+    await expect(inviteBusinessTeamMember({ tenantId: "tenant_1", actorRole: UserRole.BUSINESS_ADMIN, input: withRole })).rejects.toThrow(/different base role/i);
+    expect(mocks.userCreate).not.toHaveBeenCalled();
+    expect(mocks.sendEmail).not.toHaveBeenCalled();
+  });
+
   it("prevents a team lead from inviting another team lead", async () => {
     await expect(
       inviteBusinessTeamMember({
@@ -178,5 +210,29 @@ describe("updateBusinessTeamMember", () => {
       }),
     ).rejects.toThrow(/not found/i);
     expect(mocks.userUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe("team password reset", () => {
+  it("issues a hashed reset token and emails the active member in the workspace", async () => {
+    mocks.userFindFirst.mockResolvedValueOnce(dbMember());
+    mocks.sendEmail.mockResolvedValueOnce(undefined);
+    await sendBusinessMemberPasswordReset("tenant_1", "member_1");
+    expect(mocks.userFindFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "member_1", tenantId: "tenant_1", role: { in: ["TEAM_LEAD", "AGENT"] }, status: "ACTIVE" },
+    }));
+    expect(mocks.passwordResetCreate).toHaveBeenCalledWith({ data: {
+      userId: "member_1", tenantId: "tenant_1", tokenHash: "token-hash", expiresAt: expect.any(Date),
+    } });
+    expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({
+      to: "agent@example.com", text: expect.stringContaining("/reset-password?token=raw-token"), authentication: true,
+    }));
+  });
+
+  it("does not issue a reset token for a member outside the query scope", async () => {
+    mocks.userFindFirst.mockResolvedValueOnce(null);
+    await expect(sendBusinessMemberPasswordReset("tenant_1", "foreign")).rejects.toMatchObject({ message: "Active team member not found." });
+    expect(mocks.passwordResetCreate).not.toHaveBeenCalled();
+    expect(mocks.sendEmail).not.toHaveBeenCalled();
   });
 });

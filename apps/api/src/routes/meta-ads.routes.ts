@@ -9,6 +9,7 @@ import {
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
+import { conversationAssignmentScope } from "../services/conversationAccess";
 import {
   createClickToWhatsAppDraft,
   deleteMetaAdsConnection,
@@ -61,6 +62,9 @@ router.get(
           timeZoneName: conn.timeZoneName,
           lastSyncedAt: conn.lastSyncedAt,
           lastSyncError: conn.lastSyncError,
+          authMethod: conn.authMethod,
+          tokenExpiresAt: conn.tokenExpiresAt,
+          lastAuthenticatedAt: conn.lastAuthenticatedAt,
           createdAt: conn.createdAt,
           updatedAt: conn.updatedAt,
         },
@@ -108,6 +112,8 @@ router.post(
           currency: conn.currency,
           timeZoneName: conn.timeZoneName,
           lastSyncedAt: conn.lastSyncedAt,
+          authMethod: conn.authMethod,
+          tokenExpiresAt: conn.tokenExpiresAt,
         },
       });
     } catch (err) {
@@ -521,6 +527,8 @@ router.get(
       const conversations = await prisma.conversation.findMany({
         where: {
           tenantId: req.tenantId!,
+          channel: "WHATSAPP",
+          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole),
           createdAt: { gte: since },
           OR: [{ adSourceId: { not: null } }, { ctwaClid: { not: null } }],
         },

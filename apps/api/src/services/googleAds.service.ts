@@ -255,6 +255,7 @@ export async function saveGoogleAdsConnection(args: {
   refreshToken: string;
   customerId: string;
   loginCustomerId?: string;
+  authMethod?: "MANUAL" | "OAUTH";
 }): Promise<GoogleAdsConnection> {
   const customerId = stripCustomerIdDashes(args.customerId);
   const loginCustomerId = args.loginCustomerId
@@ -295,6 +296,8 @@ export async function saveGoogleAdsConnection(args: {
       timeZoneName: meta.timeZoneName,
       lastSyncedAt: new Date(),
       lastSyncError: null,
+      authMethod: args.authMethod ?? "MANUAL",
+      lastAuthenticatedAt: new Date(),
     },
     update: {
       refreshToken: encrypted,
@@ -305,6 +308,8 @@ export async function saveGoogleAdsConnection(args: {
       timeZoneName: meta.timeZoneName,
       lastSyncedAt: new Date(),
       lastSyncError: null,
+      authMethod: args.authMethod ?? "MANUAL",
+      lastAuthenticatedAt: new Date(),
     },
   });
 }

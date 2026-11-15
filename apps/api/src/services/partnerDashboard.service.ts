@@ -1,4 +1,28 @@
+import { prisma } from "@nexaflow/db";
+
 export const DEFAULT_PARTNER_MARGIN_BPS = 1500;
+export const PARTNER_USAGE_PERIODS = ["7d", "30d", "all"] as const;
+type PartnerUsagePeriod = (typeof PARTNER_USAGE_PERIODS)[number];
+
+export async function getPartnerDashboardUsage(
+  customerIds: string[],
+  period: PartnerUsagePeriod | undefined,
+  now: Date,
+): Promise<{ messages: number; aiCostInCents: number }> {
+  if (customerIds.length === 0) return { messages: 0, aiCostInCents: 0 };
+
+  const createdAt = period === "all"
+    ? undefined
+    : period
+      ? { gte: new Date(now.getTime() - (period === "7d" ? 7 : 30) * 86_400_000), lte: now }
+      : { gte: new Date(now.getFullYear(), now.getMonth(), 1) };
+  const customerScope = { tenantId: { in: customerIds } };
+  const [messages, aiUsage] = await Promise.all([
+    prisma.message.count({ where: { createdAt, conversation: customerScope } }),
+    prisma.aiUsage.aggregate({ where: { ...customerScope, createdAt }, _sum: { costInCents: true } }),
+  ]);
+  return { messages, aiCostInCents: aiUsage._sum.costInCents ?? 0 };
+}
 
 export interface PartnerBillingSubscriptionInput {
   tenantId: string;

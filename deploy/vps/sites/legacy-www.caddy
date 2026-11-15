@@ -1,0 +1,4 @@
+www.{$DOMAIN_WEB} {
+	import common
+	redir https://{$DOMAIN_WEB}{uri} 308
+}

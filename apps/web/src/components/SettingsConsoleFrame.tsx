@@ -24,32 +24,16 @@ export interface SettingsNavItem {
 }
 
 export const ADMIN_SETTINGS_NAV: SettingsNavItem[] = [
-  { key: "general", label: "General settings", href: "/dashboard/settings" },
-  { key: "mail", label: "Mail Server", href: "/partner/whitelabel" },
-  { key: "credits", label: "Credits", href: "/credit-rules" },
-  { key: "payments", label: "Payment Gateways", href: "/payments" },
-  { key: "ai", label: "AI Settings", href: "/ai-routing" },
-  { key: "auth", label: "Authentication Rules", href: "/security" },
-  { key: "files", label: "File Manager", href: "/cms" },
-  { key: "marketplace", label: "Marketplace", href: "/products" },
-  { key: "static", label: "Static pages", href: "/cms" },
-  { key: "affiliate", label: "Affiliate", href: "/partner-overview" },
-  { key: "captcha", label: "Captcha", href: "/dashboard/settings" },
-  { key: "crons", label: "Crons", href: "/platform-monitor" },
-  { key: "cache", label: "Cache", href: "/platform-health" },
-  { key: "system", label: "System information", href: "/platform-health" },
-];
-
-export const CUSTOMER_SETTINGS_NAV: SettingsNavItem[] = [
-  { key: "general", label: "General settings", href: "/dashboard/settings" },
-  { key: "billing", label: "Plan & billing", href: "/dashboard/billing" },
-  { key: "wallet", label: "Wallet & payments", href: "/dashboard/wallet" },
-  { key: "whatsapp", label: "WhatsApp settings", href: "/whatsapp-settings" },
-  { key: "notifications", label: "WhatsApp notifications", href: "/settings/whatsapp-notifications" },
-  { key: "ai", label: "AI workspace", href: "/ai-agents" },
-  { key: "integrations", label: "Integrations", href: "/dashboard/integrations" },
-  { key: "security", label: "Security", href: "/security" },
-  { key: "support", label: "Support", href: "/dashboard/support" },
+  { key: "whatsapp", label: "WhatsApp setup", href: "/platform-settings" },
+  { key: "mail", label: "Email delivery", href: "/smtp-config" },
+  { key: "google", label: "Google sign-in", href: "/google-login-config" },
+  { key: "credits", label: "Credit rules", href: "/credit-rules" },
+  { key: "payments", label: "Payment gateways", href: "/payments" },
+  { key: "ai", label: "AI routing", href: "/ai-routing" },
+  { key: "cms", label: "Website content", href: "/cms" },
+  { key: "products", label: "Product access", href: "/products" },
+  { key: "monitor", label: "Platform monitor", href: "/platform-monitor" },
+  { key: "health", label: "Platform health", href: "/platform-health" },
 ];
 
 export function SettingsStatusPill({
@@ -79,8 +63,8 @@ export function SettingsConsoleFrame({
   children,
   title = "Settings",
   eyebrow = "Admin settings",
-  description = "Configure shared admin modules, platform defaults, and account controls from one workspace.",
-  pagesCount = 15,
+  description = "Configure shared admin modules, platform defaults, and account controls in one place.",
+  pagesCount = navItems.length,
   workspaceLabel = "Shared admin control surface",
 }: {
   activeKey: string;
@@ -130,7 +114,7 @@ export function SettingsConsoleFrame({
             <div className="rounded-lg border border-slate-100 bg-white/80 p-4 shadow-sm">
               <div className="flex items-center justify-between gap-3">
                 <p className="text-xs font-black uppercase tracking-[0.32em] text-slate-500">
-                  Workspace
+                  Portal
                 </p>
                 <LayoutGrid className="h-4 w-4 text-emerald-600" />
               </div>
@@ -142,12 +126,12 @@ export function SettingsConsoleFrame({
         </div>
       </section>
 
-      <div className="grid gap-6 xl:grid-cols-[280px_1fr]">
-        <aside className="h-fit rounded-lg border border-slate-100 bg-white p-4 shadow-sm">
+      <div className={navItems.length ? "grid gap-6 xl:grid-cols-[280px_1fr]" : undefined}>
+        {navItems.length > 0 && <aside className="h-fit rounded-lg border border-slate-100 bg-white p-4 shadow-sm">
           <div className="px-2 pb-3 text-xs font-black uppercase tracking-[0.32em] text-slate-500">
             System
           </div>
-          <nav className="space-y-1">
+          <nav aria-label="Settings pages" className="space-y-1">
             {navItems.map((item) => {
               const active =
                 item.key === activeKey ||
@@ -179,7 +163,7 @@ export function SettingsConsoleFrame({
               );
             })}
           </nav>
-        </aside>
+        </aside>}
 
         <div className="min-w-0 space-y-5">{children}</div>
       </div>

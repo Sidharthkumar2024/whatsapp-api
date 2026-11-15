@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   base32Decode,
   base32Encode,
@@ -10,10 +10,68 @@ import {
   generateSecret,
   hashOtp,
   hashRecoveryCode,
+  issueAndSendEmailOtp,
   normalizeRecoveryCode,
   totp,
   verifyTotp,
+  verifyUserToken,
 } from "./twoFactor.service";
+
+const mocks = vi.hoisted(() => ({ findUnique: vi.fn(), updateMany: vi.fn(), sendEmail: vi.fn() }));
+vi.mock("@nexaflow/db", () => ({ prisma: { user: { findUnique: mocks.findUnique, updateMany: mocks.updateMany } } }));
+vi.mock("./email.service", () => ({ sendEmail: mocks.sendEmail }));
+vi.mock("./smtpConfig.service", () => ({
+  getSafeSmtpConfig: async () => ({}),
+  renderOtpEmail: () => ({ subject: "OTP", text: "OTP", html: "OTP" }),
+}));
+
+describe("sign-in factor safety", () => {
+  it("fails closed for an enabled TOTP account with no secret", async () => {
+    mocks.findUnique.mockResolvedValueOnce({ twoFactorEnabled: true, twoFactorMethod: "TOTP", twoFactorSecret: null });
+    await expect(verifyUserToken("user", "123456")).resolves.toBe(false);
+  });
+
+  it("requires the expected enrollment for a pending challenge", async () => {
+    mocks.findUnique.mockResolvedValueOnce({ twoFactorEnabled: false });
+    await expect(verifyUserToken("user", "123456", "TOTP")).resolves.toBe(false);
+    mocks.findUnique.mockResolvedValueOnce({ twoFactorEnabled: true, twoFactorMethod: "EMAIL" });
+    await expect(verifyUserToken("user", "123456", "TOTP")).resolves.toBe(false);
+    mocks.findUnique.mockResolvedValueOnce({ twoFactorEnabled: false });
+    await expect(verifyUserToken("user", "123456")).resolves.toBe(true);
+  });
+
+  it("only dispatches a code after atomically claiming the cooldown", async () => {
+    mocks.sendEmail.mockClear();
+    mocks.findUnique.mockResolvedValueOnce({ email: "user@example.test" });
+    mocks.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(issueAndSendEmailOtp("user")).resolves.toBe(false);
+    expect(mocks.sendEmail).not.toHaveBeenCalled();
+
+    mocks.findUnique.mockResolvedValueOnce({ email: "user@example.test" });
+    mocks.updateMany.mockResolvedValueOnce({ count: 1 });
+    await expect(issueAndSendEmailOtp("user")).resolves.toBe(true);
+    expect(mocks.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { id: "user", OR: [{ emailOtpExpiresAt: null }, { emailOtpExpiresAt: { lte: expect.any(Date) } }] },
+    }));
+    expect(mocks.sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases only the matching cooldown claim after delivery fails", async () => {
+    mocks.updateMany.mockClear();
+    mocks.findUnique.mockResolvedValueOnce({ email: "user@example.test" });
+    mocks.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 1 });
+    const deliveryError = new Error("Transport unavailable");
+    mocks.sendEmail.mockRejectedValueOnce(deliveryError);
+
+    await expect(issueAndSendEmailOtp("user")).rejects.toBe(deliveryError);
+
+    const { emailOtpCodeHash, emailOtpExpiresAt } = mocks.updateMany.mock.calls[0][0].data;
+    expect(mocks.updateMany).toHaveBeenLastCalledWith({
+      where: { id: "user", emailOtpCodeHash, emailOtpExpiresAt },
+      data: { emailOtpCodeHash: null, emailOtpExpiresAt: null, emailOtpAttempts: 0 },
+    });
+  });
+});
 
 // RFC 6238 reference secret: ASCII "12345678901234567890" (20 bytes).
 const RFC_SECRET_B32 = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";

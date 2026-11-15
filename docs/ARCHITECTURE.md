@@ -6,7 +6,11 @@ Living document. Update with the same PR that changes any of these shapes.
 
 ## One-line summary
 
-NexaFlow AI is a multi-tenant SaaS on **PostgreSQL + Express + Next.js**, with **Redis** for caching, queues, throttling, and rate limiting, and **Anthropic Claude** for AI. Every request is tenant-scoped via a JWT-derived `tenantId`. Background workers handle scheduled campaigns, appointment reminders, flow execution, SLA monitoring, webhook delivery, and lead follow-ups.
+Nexa Flow by Nexadly is a multi-tenant SaaS operated by Nexadly Technologies Private Limited. It runs on **PostgreSQL + Express + Next.js**, with **Redis** for caching, queues, throttling, and rate limiting, and **Anthropic Claude** for AI. Workspace requests are tenant-scoped via a JWT-derived `tenantId`. Background workers handle scheduled campaigns, appointment reminders, flow execution, SLA monitoring, webhook delivery, and lead follow-ups.
+
+The Super Admin portal manages the platform. Business and Team Lead users operate their workspace. Partner and White Label users manage their own customer organizations, and agents use their role-scoped work queue and inbox. The Expo mobile client uses the same API. See the [phase audit](./BLUEPRINT_PHASE_AUDIT.md) and [feature comparison](./MEAPI_FEATURE_PARITY.md) for implementation and provider acceptance status.
+
+The production profile uses Cloudflare DNS and a VPS running Caddy, web, API, worker, PostgreSQL and Redis services. The landing, login, signup, inbox and API have separate origins under `nexadly.com`. A verified primary WhatsApp number uses customer-managed Meta billing. Platform subscriptions are billed separately, and legacy sender and AI usage follow their own credit rules.
 
 ---
 
@@ -14,7 +18,7 @@ NexaFlow AI is a multi-tenant SaaS on **PostgreSQL + Express + Next.js**, with *
 
 ```
                      ┌───────────────────────────────┐
-   Customer browser  │   Next.js 14 (App Router)     │
+   Customer browser  │   Next.js 16 (App Router)     │
         ─────────►   │   apps/web                    │
                      │   (SSR + client; React Flow)  │
                      └───────────┬───────────────────┘
@@ -85,8 +89,7 @@ For SuperAdmin operations that intentionally span tenants
 (e.g. `/api/v1/admin/tenants`), `requireRole(UserRole.SUPER_ADMIN)` is the
 explicit gate. There is no other way to escape tenant scoping.
 
-Tenant hierarchy: `Tenant.parentTenantId` points to the white-label parent (if any).
-Future Partner Portal work will use this same column.
+Tenant hierarchy: `Tenant.parentTenantId` links partner-managed customer workspaces to their white-label parent.
 
 ---
 
@@ -97,7 +100,7 @@ Future Partner Portal work will use this same column.
 - **JWT refresh tokens** (7-day TTL) with `jti` stored in Redis. Logout blacklists the `jti`. Refresh rotates the `jti`.
 - **Email verification** via SHA-256-hashed token (24h TTL).
 - **Password reset** via SHA-256-hashed token (30min TTL).
-- **OAuth + 2FA**: out of scope for the current phase. Schema columns exist; flows are not wired.
+- **Google sign-in and 2FA**: Google sign-in requires an OAuth client for the deployment. The password login flow supports TOTP for users with two-factor authentication enabled.
 
 ---
 
@@ -300,7 +303,7 @@ unless `status === LIVE`. The DNS check (`services/domain.service.ts`) uses real
 
 ## Frontend architecture
 
-- **Next.js 14 App Router**. Mostly client components (the app is dashboard-heavy).
+- **Next.js 16 App Router**. Dashboard screens are mostly client components.
 - **Auth state**: client-only via `tokenStore` in `localStorage` + the `useAuth` hook.
 - **Features state**: `/api/v1/auth/me` returns `{user, features}`. The `DashboardShell` hides nav items whose `feature` flag is `false`.
 - **Forms**: small inline `useState`. No global form library. Draft fields use `useAutoSave` (debounced `localStorage`).

@@ -1,16 +1,46 @@
 // Mobile API client. Mirrors the web client (apps/web/src/lib/api.ts) but
-// uses AsyncStorage for token persistence and reads the API base URL from
-// the EXPO_PUBLIC_API_URL env var (set in app.json under `expo.extra` or
-// via EAS secrets).
+// uses the native secure store and reads the API origin from the build environment.
 
-import axios, { AxiosError } from "axios";
+import { AxiosError, create as createAxiosClient, type InternalAxiosRequestConfig } from "axios";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
+import { shouldSkipAuthRefresh } from "./authRefresh";
 
 const ACCESS_KEY = "nx_access";
 const REFRESH_KEY = "nx_refresh";
 
-export const API_BASE =
-  process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:3001";
+export const API_BASE = process.env.EXPO_PUBLIC_API_URL?.trim() ||
+  (__DEV__ ? "http://localhost:3001" : "https://api.nexadly.com");
+
+async function getStored(key: string): Promise<string | null> {
+  if (Platform.OS === "web") return AsyncStorage.getItem(key);
+  const secureValue = await SecureStore.getItemAsync(key);
+  if (secureValue) return secureValue;
+  const legacyValue = await AsyncStorage.getItem(key);
+  if (legacyValue) {
+    await SecureStore.setItemAsync(key, legacyValue);
+    await AsyncStorage.removeItem(key);
+  }
+  return legacyValue;
+}
+
+async function setStored(key: string, value: string): Promise<void> {
+  if (Platform.OS === "web") {
+    await AsyncStorage.setItem(key, value);
+    return;
+  }
+  await SecureStore.setItemAsync(key, value);
+}
+
+async function removeStored(keys: string[]): Promise<void> {
+  if (Platform.OS === "web") {
+    await AsyncStorage.multiRemove(keys);
+    return;
+  }
+  await Promise.all(keys.map((key) => SecureStore.deleteItemAsync(key)));
+  await AsyncStorage.multiRemove(keys);
+}
 
 // ---------------------------------------------------------------------------
 // Token store — AsyncStorage replaces window.localStorage from the web side.
@@ -18,19 +48,19 @@ export const API_BASE =
 
 export const tokenStore = {
   async getAccess(): Promise<string | null> {
-    return AsyncStorage.getItem(ACCESS_KEY);
+    return getStored(ACCESS_KEY);
   },
   async getRefresh(): Promise<string | null> {
-    return AsyncStorage.getItem(REFRESH_KEY);
+    return getStored(REFRESH_KEY);
   },
   async set(tokens: { accessToken: string; refreshToken: string }) {
-    await AsyncStorage.multiSet([
-      [ACCESS_KEY, tokens.accessToken],
-      [REFRESH_KEY, tokens.refreshToken],
+    await Promise.all([
+      setStored(ACCESS_KEY, tokens.accessToken),
+      setStored(REFRESH_KEY, tokens.refreshToken),
     ]);
   },
   async clear() {
-    await AsyncStorage.multiRemove([ACCESS_KEY, REFRESH_KEY]);
+    await removeStored([ACCESS_KEY, REFRESH_KEY]);
   },
 };
 
@@ -55,10 +85,47 @@ export class ApiClientError extends Error {
 // ApiClientError.
 // ---------------------------------------------------------------------------
 
-const http = axios.create({
+const http = createAxiosClient({
   baseURL: API_BASE,
   timeout: 20_000,
 });
+const refreshHttp = createAxiosClient({ timeout: 20_000 });
+
+interface RetryableConfig extends InternalAxiosRequestConfig {
+  _nexaFlowRetried?: boolean;
+}
+
+interface SessionTokens {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn?: number;
+}
+
+let refreshPromise: Promise<SessionTokens | null> | null = null;
+
+export async function refreshAccessToken(): Promise<SessionTokens | null> {
+  if (refreshPromise) return refreshPromise;
+  refreshPromise = (async () => {
+    const refreshToken = await tokenStore.getRefresh();
+    if (!refreshToken) return null;
+    try {
+      const response = await refreshHttp.post<{
+        success: boolean;
+        data?: SessionTokens;
+      }>(`${API_BASE}/api/v1/auth/refresh`, { refreshToken });
+      const next = response.data.data;
+      if (!response.data.success || !next?.accessToken || !next.refreshToken) return null;
+      await tokenStore.set(next);
+      return next;
+    } catch {
+      await tokenStore.clear();
+      return null;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+  return refreshPromise;
+}
 
 http.interceptors.request.use(async (config) => {
   const token = await tokenStore.getAccess();
@@ -71,11 +138,21 @@ http.interceptors.request.use(async (config) => {
 
 http.interceptors.response.use(
   (response) => response,
-  (error: AxiosError<{ error?: { code?: string; message?: string } }>) => {
+  async (error: AxiosError<{ error?: { code?: string; message?: string } }>) => {
     const status = error.response?.status ?? 0;
     const code = error.response?.data?.error?.code ?? "UNKNOWN";
     const message =
       error.response?.data?.error?.message ?? error.message ?? "Request failed";
+    const config = error.config as RetryableConfig | undefined;
+    const skipRefresh = shouldSkipAuthRefresh(config?.url);
+    if (status === 401 && code !== "TWO_FACTOR_REQUIRED" && config && !config._nexaFlowRetried && !skipRefresh) {
+      config._nexaFlowRetried = true;
+      const refreshed = await refreshAccessToken();
+      if (refreshed) {
+        config.headers.Authorization = `Bearer ${refreshed.accessToken}`;
+        return http.request(config);
+      }
+    }
     return Promise.reject(new ApiClientError(code, status, message));
   },
 );
@@ -102,12 +179,52 @@ export const api = {
     unwrap<T>(http.delete(path, body !== undefined ? { data: body } : undefined)),
 };
 
+export async function uploadMobileMedia(input: {
+  uri: string;
+  fileName: string;
+  mimeType: string;
+  kind: "image" | "video" | "audio" | "document";
+}): Promise<{ url: string; mimeType: string }> {
+  const token = await tokenStore.getAccess();
+  const source = await fetch(input.uri);
+  const blob = await source.blob();
+  const query = `?kind=${input.kind}&fileName=${encodeURIComponent(input.fileName)}`;
+  const response = await fetch(`${API_BASE}/api/v1/media/upload${query}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": input.mimeType || "application/octet-stream",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: blob,
+  });
+  const parsed = (await response.json().catch(() => null)) as
+    | {
+        success?: boolean;
+        data?: { url: string; mimeType: string };
+        error?: { code?: string; message?: string };
+      }
+    | null;
+  if (!response.ok || !parsed?.success || !parsed.data) {
+    throw new ApiClientError(
+      parsed?.error?.code ?? "UPLOAD_FAILED",
+      response.status,
+      parsed?.error?.message ?? `Upload failed (${response.status}).`,
+    );
+  }
+  return {
+    url: parsed.data.url.startsWith("http")
+      ? parsed.data.url
+      : `${API_BASE}${parsed.data.url}`,
+    mimeType: parsed.data.mimeType,
+  };
+}
+
 export interface AuthUser {
   id: string;
   email: string;
   name: string;
   role: string;
-  tenantId: string;
+  tenantId: string | null;
 }
 
 interface LoginResult {
@@ -120,10 +237,12 @@ interface LoginResult {
 export async function login(
   email: string,
   password: string,
+  twoFactorCode?: string,
 ): Promise<LoginResult> {
   const data = await api.post<LoginResult>("/api/v1/auth/login", {
     email,
     password,
+    ...(twoFactorCode ? { twoFactorCode } : {}),
   });
   await tokenStore.set({
     accessToken: data.accessToken,

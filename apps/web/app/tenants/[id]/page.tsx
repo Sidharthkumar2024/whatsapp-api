@@ -1,12 +1,25 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
-import { startImpersonation } from "../../../src/lib/api";
 import { api, ApiClientError } from "../../../src/lib/api";
+import {
+  SupportAccessDialog,
+  type SupportAccessCustomer,
+} from "../../../src/components/SupportAccessDialog";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  CreditCard,
+  PauseCircle,
+  PlayCircle,
+  Save,
+  Trash2,
+  XCircle,
+} from "lucide-react";
 
 interface TenantDetail {
   id: string;
@@ -85,7 +98,11 @@ export default function TenantDetailPage() {
   const params = useParams<{ id: string }>();
   const id = params?.id;
 
-  const { user, loading: authLoading, signOut } = useAuth({
+  const {
+    user,
+    loading: authLoading,
+    signOut,
+  } = useAuth({
     required: true,
     roles: ["SUPER_ADMIN"],
   });
@@ -93,6 +110,8 @@ export default function TenantDetailPage() {
   const [err, setErr] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [supportCustomer, setSupportCustomer] =
+    useState<SupportAccessCustomer | null>(null);
   const [featureRegistry, setFeatureRegistry] = useState<
     Array<{ key: string; label: string }>
   >([]);
@@ -126,7 +145,7 @@ export default function TenantDetailPage() {
     partnerMarginEnabled: false,
   });
 
-  async function load() {
+  const load = useCallback(async () => {
     if (!id) return;
     setErr(null);
     try {
@@ -152,9 +171,9 @@ export default function TenantDetailPage() {
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Failed to load tenant");
     }
-  }
+  }, [id]);
 
-  async function loadFeatures() {
+  const loadFeatures = useCallback(async () => {
     if (!id) return;
     try {
       const [reg, current] = await Promise.all([
@@ -170,7 +189,7 @@ export default function TenantDetailPage() {
     } catch {
       // Non-fatal — UI just doesn't show the section
     }
-  }
+  }, [id]);
 
   async function toggleFeature(key: string) {
     const next = !features[key];
@@ -182,7 +201,9 @@ export default function TenantDetailPage() {
       );
       setFeatures(result.features);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to toggle feature");
+      setErr(
+        e instanceof ApiClientError ? e.message : "Failed to toggle feature",
+      );
     } finally {
       setFeatureSaving(false);
     }
@@ -193,7 +214,7 @@ export default function TenantDetailPage() {
    * service-layer partial UNIQUE keeps only one ACTIVE row, but
    * we want the full history for the audit panel.
    */
-  async function loadCreditLines() {
+  const loadCreditLines = useCallback(async () => {
     if (!id) return;
     try {
       const lines = await api.get<CreditLine[]>(
@@ -203,9 +224,9 @@ export default function TenantDetailPage() {
     } catch {
       setCreditLines([]);
     }
-  }
+  }, [id]);
 
-  async function loadTemplates() {
+  const loadTemplates = useCallback(async () => {
     if (!id) return;
     try {
       const data = await api.get<{ templates: AdminTemplateRow[] }>(
@@ -215,7 +236,7 @@ export default function TenantDetailPage() {
     } catch {
       setWaTemplates([]);
     }
-  }
+  }, [id]);
 
   async function openCreditLine() {
     if (!id) return;
@@ -287,10 +308,12 @@ export default function TenantDetailPage() {
       loadCreditLines();
       loadTemplates();
     }
-  }, [user, id]);
+  }, [id, load, loadCreditLines, loadFeatures, loadTemplates, user]);
 
-  if (authLoading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
-  if (!tenant && !err) return <div className="p-10 text-sm text-slate-500">Loading tenant…</div>;
+  if (authLoading || !user)
+    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (!tenant && !err)
+    return <div className="p-10 text-sm text-slate-500">Loading tenant…</div>;
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -352,7 +375,8 @@ export default function TenantDetailPage() {
 
   async function softDelete() {
     if (!id || !tenant) return;
-    if (!confirm(`Soft-delete ${tenant.name}? This sets status to DELETED.`)) return;
+    if (!confirm(`Soft-delete ${tenant.name}? This sets status to DELETED.`))
+      return;
     try {
       await api.delete(`/api/v1/tenants/${id}`);
       router.push("/tenants");
@@ -363,65 +387,64 @@ export default function TenantDetailPage() {
 
   return (
     <DashboardShell user={user} signOut={signOut}>
-      <header className="mb-6 flex items-start justify-between">
+      <header className="nx-surface mb-6 flex flex-col gap-4 bg-gradient-to-br from-white to-[#f8f7ff] p-5 lg:flex-row lg:items-start lg:justify-between">
         <div>
-          <Link href="/tenants" className="text-sm text-slate-500 hover:underline">
-            ← Tenants
+          <Link
+            href="/tenants"
+            className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-[#5c52d6]"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Customers
           </Link>
-          <h1 className="mt-1 text-2xl font-semibold">{tenant?.name ?? "Tenant"}</h1>
+          <h1 className="mt-1 text-2xl font-semibold">
+            {tenant?.name ?? "Tenant"}
+          </h1>
           <p className="text-sm text-slate-500">
-            {tenant?.type} · created {tenant && new Date(tenant.createdAt).toLocaleDateString()}
+            {tenant?.type} · created{" "}
+            {tenant && new Date(tenant.createdAt).toLocaleDateString()}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {tenant?.status === "ACTIVE" && (
             <button
-              onClick={async () => {
-                if (!tenant?.id) return;
-                const reason = window.prompt(
-                  "Reason for impersonating this tenant (audit log):",
-                  "",
-                );
-                if (reason === null) return; // cancelled
-                try {
-                  await startImpersonation({
-                    targetTenantId: tenant.id,
-                    reason: reason.trim() || undefined,
-                  });
-                  // Hard reload — every component needs to re-read the
-                  // new (impersonation) token from localStorage.
-                  window.location.href = "/dashboard";
-                } catch (e) {
-                  const msg =
-                    e instanceof Error ? e.message : "Failed to impersonate";
-                  setErr(msg);
-                }
-              }}
-              className="rounded-md border border-purple-300 bg-purple-50 px-3 py-2 text-sm font-medium text-purple-800 hover:bg-purple-100"
-              title="Step into this tenant as their BUSINESS_ADMIN to debug. All actions audited; destructive ops blocked."
+              type="button"
+              onClick={() =>
+                tenant
+                  ? setSupportCustomer({ id: tenant.id, name: tenant.name })
+                  : undefined
+              }
+              className="nx-button nx-button-brand"
+              title="Enter the one-time support PIN supplied by this customer."
             >
-              👁 Impersonate
+              <ArrowUpRight className="h-4 w-4" />
+              Open with customer PIN
             </button>
           )}
           {tenant?.status === "ACTIVE" ? (
             <button
+              type="button"
               onClick={suspend}
-              className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800 hover:bg-amber-100"
+              className="nx-button border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
             >
+              <PauseCircle className="h-4 w-4" />
               Suspend
             </button>
           ) : tenant?.status === "SUSPENDED" ? (
             <button
+              type="button"
               onClick={activate}
-              className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800 hover:bg-emerald-100"
+              className="nx-button border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
             >
+              <PlayCircle className="h-4 w-4" />
               Reactivate
             </button>
           ) : null}
           <button
+            type="button"
             onClick={softDelete}
-            className="rounded-md border border-red-300 bg-white px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+            className="nx-button nx-button-danger"
           >
+            <Trash2 className="h-4 w-4" />
             Delete
           </button>
         </div>
@@ -456,14 +479,18 @@ export default function TenantDetailPage() {
             <Field label="Tenant name">
               <input
                 value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, name: e.target.value }))
+                }
                 className="input"
               />
             </Field>
             <Field label="Status">
               <select
                 value={form.status}
-                onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, status: e.target.value }))
+                }
                 className="input"
               >
                 <option value="ACTIVE">Active</option>
@@ -474,7 +501,9 @@ export default function TenantDetailPage() {
             <Field label="Custom domain">
               <input
                 value={form.domain}
-                onChange={(e) => setForm((f) => ({ ...f, domain: e.target.value }))}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, domain: e.target.value }))
+                }
                 className="input"
                 placeholder="app.example.com"
               />
@@ -493,7 +522,9 @@ export default function TenantDetailPage() {
             <Field label="Logo URL">
               <input
                 value={form.logoUrl}
-                onChange={(e) => setForm((f) => ({ ...f, logoUrl: e.target.value }))}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, logoUrl: e.target.value }))
+                }
                 className="input"
                 placeholder="https://…/logo.png"
               />
@@ -535,7 +566,9 @@ export default function TenantDetailPage() {
                 <textarea
                   rows={4}
                   value={form.customCss}
-                  onChange={(e) => setForm((f) => ({ ...f, customCss: e.target.value }))}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, customCss: e.target.value }))
+                  }
                   className="input font-mono text-xs"
                   placeholder=".nx-sidebar { background: var(--brand-primary); }"
                 />
@@ -558,7 +591,10 @@ export default function TenantDetailPage() {
                 min={0}
                 value={form.messageQuotaPerMonth}
                 onChange={(e) =>
-                  setForm((f) => ({ ...f, messageQuotaPerMonth: Number(e.target.value) }))
+                  setForm((f) => ({
+                    ...f,
+                    messageQuotaPerMonth: Number(e.target.value),
+                  }))
                 }
                 className="input"
               />
@@ -568,7 +604,12 @@ export default function TenantDetailPage() {
                 type="number"
                 min={0}
                 value={form.contactLimit}
-                onChange={(e) => setForm((f) => ({ ...f, contactLimit: Number(e.target.value) }))}
+                onChange={(e) =>
+                  setForm((f) => ({
+                    ...f,
+                    contactLimit: Number(e.target.value),
+                  }))
+                }
                 className="input"
               />
             </Field>
@@ -577,7 +618,9 @@ export default function TenantDetailPage() {
                 type="number"
                 min={0}
                 value={form.agentLimit}
-                onChange={(e) => setForm((f) => ({ ...f, agentLimit: Number(e.target.value) }))}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, agentLimit: Number(e.target.value) }))
+                }
                 className="input"
               />
             </Field>
@@ -587,7 +630,10 @@ export default function TenantDetailPage() {
                 min={0}
                 value={form.aiCreditsPerMonth}
                 onChange={(e) =>
-                  setForm((f) => ({ ...f, aiCreditsPerMonth: Number(e.target.value) }))
+                  setForm((f) => ({
+                    ...f,
+                    aiCreditsPerMonth: Number(e.target.value),
+                  }))
                 }
                 className="input"
               />
@@ -601,8 +647,8 @@ export default function TenantDetailPage() {
               Partner commercial model
             </h2>
             <p className="mb-4 text-xs text-slate-500">
-              Controls how this white-label partner funds customers and how partner
-              margin is shown in billing reports.
+              Controls how this white-label partner funds customers and how
+              partner margin is shown in billing reports.
             </p>
             <div className="grid gap-4 md:grid-cols-2">
               <Field
@@ -620,7 +666,9 @@ export default function TenantDetailPage() {
                   className="input"
                 >
                   <option value="RESELLER">Reseller</option>
-                  <option value="BRING_YOUR_OWN_META">Bring your own Meta</option>
+                  <option value="BRING_YOUR_OWN_META">
+                    Bring your own Meta
+                  </option>
                   <option value="HYBRID">Hybrid</option>
                 </select>
               </Field>
@@ -698,7 +746,10 @@ export default function TenantDetailPage() {
             </h2>
             <ul className="divide-y divide-slate-100 text-sm">
               {tenant.subscriptions.map((s) => (
-                <li key={s.id} className="flex items-center justify-between py-2">
+                <li
+                  key={s.id}
+                  className="flex items-center justify-between py-2"
+                >
                   <div>
                     <div className="font-medium">{s.plan.displayName}</div>
                     <div className="text-xs text-slate-500">
@@ -719,10 +770,13 @@ export default function TenantDetailPage() {
             WhatsApp Templates
           </h2>
           <p className="mb-4 text-xs text-slate-500">
-            Read-only oversight of this tenant&apos;s message templates ({waTemplates.length}).
+            Read-only oversight of this tenant&apos;s message templates (
+            {waTemplates.length}).
           </p>
           {waTemplates.length === 0 ? (
-            <p className="text-sm text-slate-400">No templates for this tenant yet.</p>
+            <p className="text-sm text-slate-400">
+              No templates for this tenant yet.
+            </p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -737,9 +791,14 @@ export default function TenantDetailPage() {
                 </thead>
                 <tbody>
                   {waTemplates.map((t) => (
-                    <tr key={t.id} className="border-b border-slate-50 align-top">
+                    <tr
+                      key={t.id}
+                      className="border-b border-slate-50 align-top"
+                    >
                       <td className="py-2 pr-3">
-                        <div className="font-mono text-xs font-medium text-slate-800">{t.name}</div>
+                        <div className="font-mono text-xs font-medium text-slate-800">
+                          {t.name}
+                        </div>
                         <div className="mt-0.5 max-w-md truncate text-[11px] text-slate-400">
                           {t.bodyText}
                         </div>
@@ -747,10 +806,15 @@ export default function TenantDetailPage() {
                       <td className="py-2 pr-3 text-xs text-slate-600">
                         {t.category}
                         {t.templateType ? (
-                          <span className="text-slate-400"> · {t.templateType}</span>
+                          <span className="text-slate-400">
+                            {" "}
+                            · {t.templateType}
+                          </span>
                         ) : null}
                       </td>
-                      <td className="py-2 pr-3 font-mono text-[11px] text-slate-500">{t.language}</td>
+                      <td className="py-2 pr-3 font-mono text-[11px] text-slate-500">
+                        {t.language}
+                      </td>
                       <td className="py-2 pr-3">
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
@@ -780,17 +844,16 @@ export default function TenantDetailPage() {
         </section>
 
         <div className="flex justify-end gap-2">
-          <Link
-            href="/tenants"
-            className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50"
-          >
+          <Link href="/tenants" className="nx-button nx-button-secondary">
+            <XCircle className="h-4 w-4" />
             Cancel
           </Link>
           <button
             type="submit"
             disabled={busy}
-            className="rounded-md bg-emerald-600 px-5 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+            className="nx-button nx-button-primary"
           >
+            <Save className="h-4 w-4" />
             {busy ? "Saving…" : "Save changes"}
           </button>
         </div>
@@ -857,18 +920,24 @@ export default function TenantDetailPage() {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => void transitionCreditLine(active.id, "suspend")}
+                    onClick={() =>
+                      void transitionCreditLine(active.id, "suspend")
+                    }
                     disabled={creditLineBusy}
-                    className="rounded-md border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                    className="nx-button min-h-8 border-amber-300 bg-amber-50 px-3 py-1 text-xs text-amber-800 hover:bg-amber-100"
                   >
+                    <PauseCircle className="h-3.5 w-3.5" />
                     Suspend
                   </button>
                   <button
                     type="button"
-                    onClick={() => void transitionCreditLine(active.id, "close")}
+                    onClick={() =>
+                      void transitionCreditLine(active.id, "close")
+                    }
                     disabled={creditLineBusy}
-                    className="rounded-md border border-rose-300 bg-white px-3 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                    className="nx-button nx-button-danger min-h-8 px-3 py-1 text-xs"
                   >
+                    <XCircle className="h-3.5 w-3.5" />
                     Close
                   </button>
                 </div>
@@ -929,8 +998,9 @@ export default function TenantDetailPage() {
                 type="button"
                 onClick={() => void openCreditLine()}
                 disabled={creditLineBusy || !newLineLimit}
-                className="rounded-md bg-purple-700 px-4 py-2 text-sm font-semibold text-white hover:bg-purple-600 disabled:opacity-50"
+                className="nx-button nx-button-brand"
               >
+                <CreditCard className="h-4 w-4" />
                 {creditLineBusy ? "Working…" : "Open credit line"}
               </button>
             </div>
@@ -964,8 +1034,7 @@ export default function TenantDetailPage() {
                         {line.limitCredits.toLocaleString("en-IN")} credits
                       </span>
                       <span className="ml-2 text-slate-500">
-                        opened{" "}
-                        {new Date(line.openedAt).toLocaleDateString()}
+                        opened {new Date(line.openedAt).toLocaleDateString()}
                         {line.closedAt
                           ? ` · closed ${new Date(line.closedAt).toLocaleDateString()}`
                           : line.suspendedAt
@@ -981,8 +1050,9 @@ export default function TenantDetailPage() {
                             void transitionCreditLine(line.id, "reactivate")
                           }
                           disabled={creditLineBusy}
-                          className="rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                          className="nx-button min-h-7 border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800 hover:bg-emerald-100"
                         >
+                          <PlayCircle className="h-3 w-3" />
                           Reactivate
                         </button>
                         <button
@@ -991,8 +1061,9 @@ export default function TenantDetailPage() {
                             void transitionCreditLine(line.id, "close")
                           }
                           disabled={creditLineBusy}
-                          className="rounded-md border border-rose-300 bg-white px-2 py-0.5 text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                          className="nx-button nx-button-danger min-h-7 px-2 py-0.5 text-[11px]"
                         >
+                          <XCircle className="h-3 w-3" />
                           Close
                         </button>
                       </div>
@@ -1003,6 +1074,10 @@ export default function TenantDetailPage() {
           </div>
         )}
       </section>
+      <SupportAccessDialog
+        customer={supportCustomer}
+        onClose={() => setSupportCustomer(null)}
+      />
     </DashboardShell>
   );
 }
@@ -1010,7 +1085,9 @@ export default function TenantDetailPage() {
 function StatBox({ label, value }: { label: string; value: number }) {
   return (
     <div className="rounded-lg border border-slate-200 bg-white p-4">
-      <div className="text-xs uppercase tracking-wide text-slate-500">{label}</div>
+      <div className="text-xs uppercase tracking-wide text-slate-500">
+        {label}
+      </div>
       <div className="mt-1 text-xl font-semibold">{value}</div>
     </div>
   );
@@ -1027,7 +1104,9 @@ function Field({
 }) {
   return (
     <div>
-      <label className="block text-sm font-medium text-slate-700">{label}</label>
+      <label className="block text-sm font-medium text-slate-700">
+        {label}
+      </label>
       <div className="mt-1">{children}</div>
       {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
     </div>
@@ -1082,7 +1161,6 @@ function BrandPreview({
       >
         <div className="flex items-center gap-3">
           {logoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <img
               src={logoUrl}
               alt="logo"

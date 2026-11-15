@@ -1,13 +1,34 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { useAuth } from "../../src/hooks/useAuth";
-import { DashboardShell } from "../../src/components/DashboardShell";
-import { api, API_BASE, ApiClientError, tokenStore } from "../../src/lib/api";
 import {
-  buildInvoicePdfDownloadUrl,
-  invoicePdfFileName,
-} from "../../src/lib/invoiceDownload";
+  FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  CreditCard,
+  Globe2,
+  Landmark,
+  ShieldCheck,
+  Smartphone,
+  WalletCards,
+  type LucideIcon,
+} from "lucide-react";
+import { useAuth } from "../../src/hooks/useAuth";
+import { CustomerInvoices } from "../../src/components/CustomerInvoices";
+import { DashboardShell } from "../../src/components/DashboardShell";
+import { api, ApiClientError } from "../../src/lib/api";
+import {
+  buildRechargeBreakdown,
+  gatewayForRechargeMethod,
+  rechargePresetsForGateway,
+  RECHARGE_METHODS,
+  type RechargeGateway,
+  type RechargePaymentMethod,
+} from "../../src/lib/rechargeCheckout";
 
 interface TenantSummary {
   id: string;
@@ -33,6 +54,8 @@ interface Wallet {
   autoRechargeAmountCredits?: number;
   autoRechargePaymentProvider?: "razorpay" | "stripe" | null;
   autoRechargePaymentMethodToken?: string | null;
+  autoRechargePaymentMethodVerified?: boolean;
+  autoRechargePaymentMethodNeedsVerification?: boolean;
   autoRechargeCustomerId?: string | null;
   autoRechargeBillingEmail?: string | null;
   autoRechargeBillingContact?: string | null;
@@ -63,6 +86,18 @@ interface CustomerWalletsResponse {
   aiWallet: Wallet | null;
 }
 
+interface CustomerCouponQuote {
+  couponId: string;
+  partnerTenantId: string;
+  customerTenantId: string;
+  code: string;
+  usageType: "SINGLE_USE" | "MULTI_USE";
+  currency: string;
+  originalAmount: number;
+  discountAmount: number;
+  finalAmount: number;
+}
+
 interface WalletTransaction {
   id: string;
   type: string;
@@ -80,21 +115,6 @@ interface WalletTransaction {
 
 interface TransactionResponse {
   items: WalletTransaction[];
-}
-
-interface Invoice {
-  id: string;
-  invoiceNumber: string;
-  amountInPaisa: number;
-  subtotalInPaisa: number;
-  taxInPaisa: number;
-  currency: string;
-  status: string;
-  pdfUrl: string | null;
-  paymentOrderId: string | null;
-  rechargeRequestId: string | null;
-  paidAt: string | null;
-  createdAt: string;
 }
 
 type WalletUsageCategory = "messaging" | "ai" | "workflow" | "other";
@@ -176,10 +196,14 @@ function loadStripeJs(): Promise<void> {
   return stripeJsPromise;
 }
 
-type Gateway = "RAZORPAY" | "STRIPE";
-
-const PRESET_RECHARGE_RUPEES = [500, 1000, 2000, 5000];
 const USAGE_WINDOWS: UsageWindowDays[] = [7, 30, 90];
+const PAYMENT_METHOD_ICONS: Record<RechargePaymentMethod, LucideIcon> = {
+  UPI: Smartphone,
+  NETBANKING: Landmark,
+  CARD: CreditCard,
+  WALLET: WalletCards,
+  INTERNATIONAL_CARD: Globe2,
+};
 const CUSTOMER_WALLET_TYPES: Array<{
   key: Extract<WalletType, "WHATSAPP_USAGE" | "AI_CREDIT">;
   label: string;
@@ -191,14 +215,15 @@ const CUSTOMER_WALLET_TYPES: Array<{
     key: "WHATSAPP_USAGE",
     label: "WhatsApp Usage Wallet",
     shortLabel: "WhatsApp",
-    description: "Broadcasts, chat replies, templates, and Meta message spend.",
+    description: "NexaFlow-billed WhatsApp services. Manage direct Meta charges in WhatsApp Manager.",
     accent: "from-emerald-500 to-teal-500",
   },
   {
     key: "AI_CREDIT",
     label: "AI Credit Wallet",
     shortLabel: "AI Credit",
-    description: "AI agents, reply suggestions, scoring, and creative generation.",
+    description:
+      "AI agents, reply suggestions, scoring, and creative generation.",
     accent: "from-violet-500 to-indigo-500",
   },
 ];
@@ -279,7 +304,9 @@ export default function WalletsPage() {
   const [amountCredits, setAmountCredits] = useState("1000");
   const [reason, setReason] = useState("Manual wallet adjustment");
 
-  const [billingMode, setBillingMode] = useState<"PREPAID" | "POSTPAID">("PREPAID");
+  const [billingMode, setBillingMode] = useState<"PREPAID" | "POSTPAID">(
+    "PREPAID",
+  );
   const [status, setStatus] = useState<"ACTIVE" | "SUSPENDED">("ACTIVE");
   const [creditLimit, setCreditLimit] = useState("0");
   const [lowBalanceThreshold, setLowBalanceThreshold] = useState("100");
@@ -292,6 +319,7 @@ export default function WalletsPage() {
   const [autoRechargeProvider, setAutoRechargeProvider] =
     useState<AutoRechargeProvider>("");
   const [autoRechargeToken, setAutoRechargeToken] = useState("");
+  const [paymentMethodVerified, setPaymentMethodVerified] = useState(false);
   const [savingAutoRecharge, setSavingAutoRecharge] = useState(false);
 
   // Saved payment method (T-021 follow-up). The card/UPI handle is
@@ -324,7 +352,14 @@ export default function WalletsPage() {
   // (display units) and converted to paise before POSTing.
   const [rechargeAmount, setRechargeAmount] = useState("500");
   const [recharging, setRecharging] = useState(false);
-  const [gateway, setGateway] = useState<Gateway>("RAZORPAY");
+  const [gateway, setGateway] = useState<RechargeGateway>("RAZORPAY");
+  const [paymentMethod, setPaymentMethod] =
+    useState<RechargePaymentMethod>("UPI");
+  const [couponCode, setCouponCode] = useState("");
+  const [couponQuote, setCouponQuote] = useState<CustomerCouponQuote | null>(
+    null,
+  );
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
 
   // Manual bank transfer request (Claude FINAL §4 slice 6).
   const [manualAmount, setManualAmount] = useState("");
@@ -333,18 +368,13 @@ export default function WalletsPage() {
   const [manualNote, setManualNote] = useState("");
   const [filingManual, setFilingManual] = useState(false);
 
-  // Customer invoices (Claude FINAL §4 slice 9). Auto-issued on
-  // every successful recharge; the PDF endpoint can generate files
-  // on demand, so the UI does not depend on pdfUrl being prefilled.
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<string | null>(
-    null,
-  );
+  const [invoiceRevision, setInvoiceRevision] = useState(0);
   const [usageWindow, setUsageWindow] = useState<UsageWindowDays>(30);
   const [usage, setUsage] = useState<WalletUsageSummary | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
 
-  const canManage = user?.role === "SUPER_ADMIN" || user?.role === "WHITE_LABEL_ADMIN";
+  const canManage =
+    user?.role === "SUPER_ADMIN" || user?.role === "WHITE_LABEL_ADMIN";
   const canSelfRecharge = user?.role === "BUSINESS_ADMIN";
   const selected = useMemo(
     () => rows.find((row) => row.tenant.id === selectedTenantId) ?? rows[0],
@@ -354,15 +384,49 @@ export default function WalletsPage() {
     () => walletFor(selected, selectedWalletType) ?? selected?.wallet ?? null,
     [selected, selectedWalletType],
   );
+  const rechargePresets = rechargePresetsForGateway(gateway);
+  const rechargeValue = Number(rechargeAmount);
+  const rechargeBreakdown = buildRechargeBreakdown(
+    rechargeValue,
+    (couponQuote?.discountAmount ?? 0) / 100,
+  );
+  const rechargeCurrency = gateway === "STRIPE" ? "USD" : "INR";
+  const rechargeSymbol = gateway === "STRIPE" ? "$" : "₹";
 
-  async function loadWallets() {
+  useEffect(() => {
+    setCouponQuote(null);
+  }, [gateway, rechargeAmount]);
+
+  const syncSettings = useCallback(
+    (wallet: Wallet) => {
+      setBillingMode(wallet.billingMode);
+      setStatus(wallet.status);
+      setCreditLimit(String(wallet.creditLimit));
+      setLowBalanceThreshold(String(wallet.lowBalanceThreshold));
+      setAutoRechargeEnabled(wallet.autoRechargeEnabled && (!canSelfRecharge || Boolean(wallet.autoRechargePaymentMethodVerified)));
+      setAutoRechargeAmount(String(wallet.autoRechargeAmountCredits ?? 0));
+      setAutoRechargeProvider(
+        (wallet.autoRechargePaymentProvider ?? "") as AutoRechargeProvider,
+      );
+      setAutoRechargeToken(wallet.autoRechargePaymentMethodToken ?? "");
+      setPaymentMethodVerified(Boolean(wallet.autoRechargePaymentMethodVerified));
+      setBillingEmail(wallet.autoRechargeBillingEmail ?? user?.email ?? "");
+      setBillingContact(wallet.autoRechargeBillingContact ?? "");
+    },
+    [canSelfRecharge, user?.email],
+  );
+
+  const loadWallets = useCallback(async () => {
     setErr(null);
     try {
-      const data = await api.get<WalletListResponse>("/api/v1/wallets?limit=100");
+      const data = await api.get<WalletListResponse>(
+        "/api/v1/wallets?limit=100",
+      );
       let items = data.items;
       if (canSelfRecharge && items[0]) {
-        const customerWallets =
-          await api.get<CustomerWalletsResponse>("/api/v1/customer/wallets");
+        const customerWallets = await api.get<CustomerWalletsResponse>(
+          "/api/v1/customer/wallets",
+        );
         items = items.map((item, index) =>
           index === 0
             ? {
@@ -383,44 +447,33 @@ export default function WalletsPage() {
         syncSettings(walletFor(first, "WHATSAPP_USAGE") ?? first.wallet);
       }
     } catch (error) {
-      setErr(error instanceof ApiClientError ? error.message : "Failed to load wallets");
-    }
-  }
-
-  async function loadTransactions(
-    tenantId: string,
-    walletType: WalletType = selectedWalletType,
-  ) {
-    if (!tenantId) return;
-    try {
-      const endpoint = canSelfRecharge
-        ? `/api/v1/customer/wallets/ledger?limit=25&walletType=${walletType}`
-        : `/api/v1/wallets/${tenantId}/transactions?limit=25&walletType=${walletType}`;
-      const data = await api.get<TransactionResponse>(endpoint);
-      setTransactions(data.items);
-    } catch (error) {
-      setErr(error instanceof ApiClientError ? error.message : "Failed to load transactions");
-    }
-  }
-
-  /**
-   * Loads the customer's auto-issued invoices. Uses the customer
-   * endpoint (server enforces tenant scope) so this works even for
-   * BUSINESS_ADMIN users who can't hit the SuperAdmin /api/v1/wallets
-   * paths. Silently swallows errors — the rest of the page is more
-   * important than this list, and the UI degrades to an empty
-   * "No invoices yet" gracefully.
-   */
-  async function loadInvoices() {
-    try {
-      const data = await api.get<Invoice[]>(
-        `/api/v1/customer/wallets/invoices`,
+      setErr(
+        error instanceof ApiClientError
+          ? error.message
+          : "Failed to load wallets",
       );
-      setInvoices(data);
-    } catch {
-      setInvoices([]);
     }
-  }
+  }, [canSelfRecharge, selectedTenantId, syncSettings]);
+
+  const loadTransactions = useCallback(
+    async (tenantId: string, walletType: WalletType = selectedWalletType) => {
+      if (!tenantId) return;
+      try {
+        const endpoint = canSelfRecharge
+          ? `/api/v1/customer/wallets/ledger?limit=25&walletType=${walletType}`
+          : `/api/v1/wallets/${tenantId}/transactions?limit=25&walletType=${walletType}`;
+        const data = await api.get<TransactionResponse>(endpoint);
+        setTransactions(data.items);
+      } catch (error) {
+        setErr(
+          error instanceof ApiClientError
+            ? error.message
+            : "Failed to load transactions",
+        );
+      }
+    },
+    [canSelfRecharge, selectedWalletType],
+  );
 
   /**
    * Loads the current tenant's debit-only usage graph. This intentionally
@@ -428,110 +481,49 @@ export default function WalletsPage() {
    * Platform admins still have the full ledger through the selected
    * tenant management routes.
    */
-  async function loadUsage(days: UsageWindowDays = usageWindow) {
-    if (!canSelfRecharge) return;
-    setUsageLoading(true);
-    try {
-      const data = await api.get<WalletUsageSummary>(
-        `/api/v1/customer/wallets/usage?sinceDays=${days}&walletType=${selectedWalletType}`,
-      );
-      setUsage(data);
-    } catch {
-      setUsage(null);
-    } finally {
-      setUsageLoading(false);
-    }
-  }
-
-  async function downloadInvoicePdf(invoice: Invoice) {
-    setErr(null);
-    setNotice(null);
-    setDownloadingInvoiceId(invoice.id);
-    try {
-      const headers = new Headers();
-      const token = tokenStore.getAccess();
-      if (token) headers.set("Authorization", `Bearer ${token}`);
-
-      const response = await fetch(
-        buildInvoicePdfDownloadUrl(API_BASE, invoice.id),
-        { headers },
-      );
-      if (!response.ok) {
-        let message = `Invoice download failed (${response.status}).`;
-        try {
-          const parsed = (await response.clone().json()) as {
-            error?: { message?: string };
-          };
-          if (parsed.error?.message) message = parsed.error.message;
-        } catch {
-          // Non-JSON error responses keep the generic status message.
-        }
-        throw new Error(message);
+  const loadUsage = useCallback(
+    async (days: UsageWindowDays = usageWindow) => {
+      if (!canSelfRecharge) return;
+      setUsageLoading(true);
+      try {
+        const data = await api.get<WalletUsageSummary>(
+          `/api/v1/customer/wallets/usage?sinceDays=${days}&walletType=${selectedWalletType}`,
+        );
+        setUsage(data);
+      } catch {
+        setUsage(null);
+      } finally {
+        setUsageLoading(false);
       }
-
-      const blob = await response.blob();
-      if (blob.size === 0) {
-        throw new Error("Invoice PDF was empty.");
-      }
-
-      const objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = objectUrl;
-      link.download = invoicePdfFileName(invoice.invoiceNumber);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-      setNotice(`Invoice ${invoice.invoiceNumber} downloaded.`);
-    } catch (error) {
-      setErr(
-        error instanceof Error ? error.message : "Invoice download failed.",
-      );
-    } finally {
-      setDownloadingInvoiceId(null);
-    }
-  }
-
-  function syncSettings(wallet: Wallet) {
-    setBillingMode(wallet.billingMode);
-    setStatus(wallet.status);
-    setCreditLimit(String(wallet.creditLimit));
-    setLowBalanceThreshold(String(wallet.lowBalanceThreshold));
-    setAutoRechargeEnabled(wallet.autoRechargeEnabled);
-    setAutoRechargeAmount(String(wallet.autoRechargeAmountCredits ?? 0));
-    setAutoRechargeProvider(
-      (wallet.autoRechargePaymentProvider ?? "") as AutoRechargeProvider,
-    );
-    setAutoRechargeToken(wallet.autoRechargePaymentMethodToken ?? "");
-    setBillingEmail(wallet.autoRechargeBillingEmail ?? user?.email ?? "");
-    setBillingContact(wallet.autoRechargeBillingContact ?? "");
-  }
+    },
+    [canSelfRecharge, selectedWalletType, usageWindow],
+  );
 
   useEffect(() => {
-    if (!user) return;
+    if (!user?.id) return;
     void loadWallets();
-  }, [user]);
+  }, [user?.id, loadWallets]);
 
   useEffect(() => {
     if (!selected) return;
     setSelectedTenantId(selected.tenant.id);
     syncSettings(selectedWallet ?? selected.wallet);
     void loadTransactions(selected.tenant.id, selectedWalletType);
-    if (canSelfRecharge) void loadInvoices();
   }, [
-    selected?.tenant.id,
+    selected,
+    selectedWallet,
     selectedWalletType,
-    selectedWallet?.id,
-    canSelfRecharge,
+    loadTransactions,
+    syncSettings,
   ]);
 
   useEffect(() => {
-    if (!user || !canSelfRecharge) {
+    if (!user?.id || !canSelfRecharge) {
       setUsage(null);
       return;
     }
     void loadUsage(usageWindow);
-  }, [user?.id, canSelfRecharge, usageWindow, selectedWalletType]);
+  }, [user?.id, canSelfRecharge, usageWindow, selectedWalletType, loadUsage]);
 
   async function adjust(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -549,7 +541,9 @@ export default function WalletsPage() {
       await loadWallets();
       await loadTransactions(selected.tenant.id, selectedWalletType);
     } catch (error) {
-      setErr(error instanceof ApiClientError ? error.message : "Adjustment failed");
+      setErr(
+        error instanceof ApiClientError ? error.message : "Adjustment failed",
+      );
     }
   }
 
@@ -569,7 +563,11 @@ export default function WalletsPage() {
       setNotice("Wallet settings saved.");
       await loadWallets();
     } catch (error) {
-      setErr(error instanceof ApiClientError ? error.message : "Settings update failed");
+      setErr(
+        error instanceof ApiClientError
+          ? error.message
+          : "Settings update failed",
+      );
     }
   }
 
@@ -587,15 +585,13 @@ export default function WalletsPage() {
     if (autoRechargeEnabled) {
       const amount = Number(autoRechargeAmount);
       if (!Number.isFinite(amount) || amount <= 0) {
-        setErr("Recharge amount must be greater than 0 when auto-recharge is on.");
+        setErr(
+          "Recharge amount must be greater than 0 when auto-recharge is on.",
+        );
         return;
       }
-      if (!autoRechargeProvider) {
-        setErr("Pick a payment provider before turning auto-recharge on.");
-        return;
-      }
-      if (!autoRechargeToken.trim()) {
-        setErr("Add a saved payment method token before turning auto-recharge on.");
+      if (!autoRechargeProvider || !autoRechargeToken.trim()) {
+        setErr("Choose a provider and saved payment method before turning auto-recharge on.");
         return;
       }
     }
@@ -633,15 +629,13 @@ export default function WalletsPage() {
     if (autoRechargeEnabled) {
       const amount = Number(autoRechargeAmount);
       if (!Number.isFinite(amount) || amount <= 0) {
-        setErr("Recharge amount must be greater than 0 when auto-recharge is on.");
+        setErr(
+          "Recharge amount must be greater than 0 when auto-recharge is on.",
+        );
         return;
       }
-      if (!autoRechargeProvider) {
-        setErr("Pick a payment provider before turning auto-recharge on.");
-        return;
-      }
-      if (!autoRechargeToken.trim()) {
-        setErr("Add a saved payment method token before turning auto-recharge on.");
+      if (!paymentMethodVerified || autoRechargeProvider !== selectedWallet?.autoRechargePaymentProvider) {
+        setErr("Verify the selected payment method before turning auto-recharge on.");
         return;
       }
     }
@@ -652,8 +646,6 @@ export default function WalletsPage() {
         lowBalanceThreshold: Number(lowBalanceThreshold),
         autoRechargeEnabled,
         autoRechargeAmountCredits: Number(autoRechargeAmount),
-        autoRechargePaymentProvider: autoRechargeProvider || null,
-        autoRechargePaymentMethodToken: autoRechargeToken.trim() || null,
         autoRechargeBillingEmail: billingEmail.trim() || null,
         autoRechargeBillingContact: billingContact.trim() || null,
       });
@@ -789,7 +781,7 @@ export default function WalletsPage() {
       return;
     }
     try {
-      const result = await api.post<{ paymentMethodToken: string }>(
+      await api.post(
         "/api/v1/customer/wallets/payment-method/confirm",
         {
           provider: "razorpay",
@@ -798,7 +790,7 @@ export default function WalletsPage() {
           billingContact: billingContact.trim(),
         },
       );
-      setAutoRechargeToken(result.paymentMethodToken);
+      setPaymentMethodVerified(true);
       setNotice("Payment method saved. You can now enable auto-recharge.");
       await loadWallets();
     } catch (e) {
@@ -824,11 +816,11 @@ export default function WalletsPage() {
         setErr(error.message ?? "Card confirmation failed.");
         return;
       }
-      const result = await api.post<{ paymentMethodToken: string }>(
+      await api.post(
         "/api/v1/customer/wallets/payment-method/confirm",
         { provider: "stripe", setupIntentId: stripeSetupIntentId },
       );
-      setAutoRechargeToken(result.paymentMethodToken);
+      setPaymentMethodVerified(true);
       setStripeSetupIntentId(null);
       stripeCtxRef.current = null;
       setNotice("Card saved. You can now enable auto-recharge.");
@@ -861,7 +853,9 @@ export default function WalletsPage() {
       await loadWallets();
       await loadTransactions(selected.tenant.id, selectedWalletType);
     } catch (error) {
-      setErr(error instanceof ApiClientError ? error.message : "Transfer failed");
+      setErr(
+        error instanceof ApiClientError ? error.message : "Transfer failed",
+      );
     }
   }
 
@@ -889,7 +883,7 @@ export default function WalletsPage() {
     try {
       // Smallest currency unit. INR/USD both use 1/100 — paise + cents.
       const amountSmallest = Math.round(rupees * 100);
-      const idempotencyKey = `web_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      const idempotencyKey = `web_${window.crypto.randomUUID()}`;
       // Stripe operates in USD on the customer-portal side by default;
       // Razorpay is INR-first. Either backend service ignores currency
       // if it's the wrong shape — server-side validation handles that.
@@ -915,6 +909,7 @@ export default function WalletsPage() {
         idempotencyKey,
         gateway,
         walletType: selectedWalletType,
+        couponCode: couponQuote?.code,
       });
 
       if (result.init.stubMode) {
@@ -957,7 +952,13 @@ export default function WalletsPage() {
         amount: result.init.amount,
         currency: result.init.currency,
         name: "Wallet recharge",
-        description: `${rupees} ${result.init.currency} credit`,
+        description: `${rupees} ${result.init.currency} credit via ${RECHARGE_METHODS.find((method) => method.key === paymentMethod)?.label ?? "Razorpay"}`,
+        method: {
+          upi: paymentMethod === "UPI",
+          netbanking: paymentMethod === "NETBANKING",
+          card: paymentMethod === "CARD",
+          wallet: paymentMethod === "WALLET",
+        },
         handler: () => {
           setNotice(
             "Payment captured. Wallet will update once the webhook is processed (usually a few seconds).",
@@ -967,8 +968,9 @@ export default function WalletsPage() {
           // without forcing a page reload.
           window.setTimeout(() => {
             void loadWallets();
-            if (selected) void loadTransactions(selected.tenant.id, selectedWalletType);
-            void loadInvoices();
+            if (selected)
+              void loadTransactions(selected.tenant.id, selectedWalletType);
+            setInvoiceRevision((value) => value + 1);
             void loadUsage(usageWindow);
           }, 4000);
         },
@@ -981,10 +983,53 @@ export default function WalletsPage() {
       checkout.open();
     } catch (e) {
       setErr(
-        e instanceof ApiClientError ? e.message : "Recharge could not be initiated.",
+        e instanceof ApiClientError
+          ? e.message
+          : "Recharge could not be initiated.",
       );
     } finally {
       setRecharging(false);
+    }
+  }
+
+  async function applyCoupon() {
+    setErr(null);
+    setNotice(null);
+    const code = couponCode.trim();
+    if (!code) {
+      setErr("Enter a coupon code.");
+      return;
+    }
+    if (!Number.isFinite(rechargeValue) || rechargeValue < 1) {
+      setErr("Choose a valid recharge amount before applying a coupon.");
+      return;
+    }
+    setApplyingCoupon(true);
+    try {
+      const quote = await api.post<CustomerCouponQuote>(
+        "/api/v1/customer/wallets/coupon-quote",
+        {
+          code,
+          amount: Math.round(rechargeValue * 100),
+          currency: rechargeCurrency,
+        },
+      );
+      setCouponCode(quote.code);
+      setCouponQuote(quote);
+      setNotice(
+        `${quote.code} applied — ${rechargeSymbol}${(
+          quote.discountAmount / 100
+        ).toLocaleString("en-IN")} saved.`,
+      );
+    } catch (error) {
+      setCouponQuote(null);
+      setErr(
+        error instanceof ApiClientError
+          ? error.message
+          : "Coupon could not be applied.",
+      );
+    } finally {
+      setApplyingCoupon(false);
     }
   }
 
@@ -1012,9 +1057,7 @@ export default function WalletsPage() {
     }
     await loadStripeJs();
     const win = window as unknown as {
-      Stripe?: (
-        key: string,
-      ) => {
+      Stripe?: (key: string) => {
         confirmPayment: (opts: {
           clientSecret: string;
           confirmParams: { return_url: string };
@@ -1039,8 +1082,9 @@ export default function WalletsPage() {
     );
     window.setTimeout(() => {
       void loadWallets();
-      if (selected) void loadTransactions(selected.tenant.id, selectedWalletType);
-      void loadInvoices();
+      if (selected)
+        void loadTransactions(selected.tenant.id, selectedWalletType);
+      setInvoiceRevision((value) => value + 1);
       void loadUsage(usageWindow);
     }, 4000);
   }
@@ -1095,9 +1139,16 @@ export default function WalletsPage() {
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">Wallets</h1>
+        <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#5c52d6]">
+          {canSelfRecharge ? "Billing" : "Platform finance"}
+        </p>
+        <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-950">
+          {canSelfRecharge ? "Payment history & wallet" : "Wallets"}
+        </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Manage partner and customer credits with a complete transaction ledger.
+          {canSelfRecharge
+            ? "Review Nexa Flow wallet activity and invoices. Meta bills messaging on your directly connected number separately."
+            : "Manage partner and customer credits with a complete transaction ledger."}
         </p>
       </header>
 
@@ -1112,68 +1163,87 @@ export default function WalletsPage() {
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
-        <aside className="space-y-3">
-          {rows.map((row) => (
-            <button
-              key={row.tenant.id}
-              type="button"
-              onClick={() => {
-                setSelectedTenantId(row.tenant.id);
-                syncSettings(walletFor(row, selectedWalletType) ?? row.wallet);
-                void loadTransactions(row.tenant.id, selectedWalletType);
-              }}
-              className={`w-full rounded-lg border p-4 text-left text-sm ${
-                selected?.tenant.id === row.tenant.id
-                  ? "border-slate-900 bg-slate-50"
-                  : "border-slate-200 bg-white hover:bg-slate-50"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <div className="font-semibold text-slate-900">{row.tenant.name}</div>
-                  <div className="mt-1 text-xs text-slate-500">{row.tenant.type}</div>
-                </div>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusClass(row.wallet.status)}`}
-                >
-                  {row.wallet.status}
-                </span>
-              </div>
-              <div className="mt-4 grid gap-2">
-                {CUSTOMER_WALLET_TYPES.map((meta) => {
-                  const wallet = walletFor(row, meta.key);
-                  return (
-                    <div
-                      key={meta.key}
-                      className="flex items-center justify-between rounded-md bg-white/70 px-2 py-1.5"
-                    >
-                      <span className="text-xs text-slate-500">
-                        {meta.shortLabel}
-                      </span>
-                      <span className="font-semibold text-slate-900">
-                        {formatCredits(wallet?.balanceCredits ?? 0)}
-                      </span>
-                    </div>
+      {canSelfRecharge && (
+        <div className="mb-6">
+          <CustomerInvoices key={`${user.id}:${user.tenantId}`} refreshRevision={invoiceRevision} />
+        </div>
+      )}
+
+      <div
+        className={`grid gap-6 ${
+          canSelfRecharge ? "grid-cols-1" : "lg:grid-cols-[360px_1fr]"
+        }`}
+      >
+        {!canSelfRecharge && (
+          <aside className="space-y-3">
+            {rows.map((row) => (
+              <button
+                key={row.tenant.id}
+                type="button"
+                onClick={() => {
+                  setSelectedTenantId(row.tenant.id);
+                  syncSettings(
+                    walletFor(row, selectedWalletType) ?? row.wallet,
                   );
-                })}
+                  void loadTransactions(row.tenant.id, selectedWalletType);
+                }}
+                className={`w-full rounded-lg border p-4 text-left text-sm ${
+                  selected?.tenant.id === row.tenant.id
+                    ? "border-slate-900 bg-slate-50"
+                    : "border-slate-200 bg-white hover:bg-slate-50"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="font-semibold text-slate-900">
+                      {row.tenant.name}
+                    </div>
+                    <div className="mt-1 text-xs text-slate-500">
+                      {row.tenant.type}
+                    </div>
+                  </div>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusClass(row.wallet.status)}`}
+                  >
+                    {row.wallet.status}
+                  </span>
+                </div>
+                <div className="mt-4 grid gap-2">
+                  {CUSTOMER_WALLET_TYPES.map((meta) => {
+                    const wallet = walletFor(row, meta.key);
+                    return (
+                      <div
+                        key={meta.key}
+                        className="flex items-center justify-between rounded-md bg-white/70 px-2 py-1.5"
+                      >
+                        <span className="text-xs text-slate-500">
+                          {meta.shortLabel}
+                        </span>
+                        <span className="font-semibold text-slate-900">
+                          {formatCredits(wallet?.balanceCredits ?? 0)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 text-xs text-slate-500">
+                  {row.wallet.billingMode} · limit{" "}
+                  {formatCredits(row.wallet.creditLimit)}
+                </div>
+              </button>
+            ))}
+            {rows.length === 0 && (
+              <div className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
+                No wallets found.
               </div>
-              <div className="mt-2 text-xs text-slate-500">
-                {row.wallet.billingMode} · limit {formatCredits(row.wallet.creditLimit)}
-              </div>
-            </button>
-          ))}
-          {rows.length === 0 && (
-            <div className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
-              No wallets found.
-            </div>
-          )}
-        </aside>
+            )}
+          </aside>
+        )}
 
         <main className="space-y-6">
           {selected && (
             <>
-              <section className="grid gap-4 md:grid-cols-2">
+              {!canSelfRecharge && <section className="grid gap-4 md:grid-cols-2">
                 {CUSTOMER_WALLET_TYPES.map((meta) => {
                   const wallet = walletFor(selected, meta.key);
                   const isActive = selectedWalletType === meta.key;
@@ -1188,7 +1258,9 @@ export default function WalletsPage() {
                           : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"
                       }`}
                     >
-                      <div className={`h-1.5 bg-gradient-to-r ${meta.accent}`} />
+                      <div
+                        className={`h-1.5 bg-gradient-to-r ${meta.accent}`}
+                      />
                       <div className="p-5">
                         <div className="flex items-start justify-between gap-3">
                           <div>
@@ -1230,98 +1302,295 @@ export default function WalletsPage() {
                     </button>
                   );
                 })}
-              </section>
+              </section>}
 
               <section className="grid gap-4 md:grid-cols-4">
-                <StatCard label="Balance" value={formatCredits(selectedWallet?.balanceCredits ?? 0)} />
-                <StatCard label="Reserved" value={formatCredits(selectedWallet?.reservedCredits ?? 0)} />
-                <StatCard label="Credit line" value={formatCredits(selectedWallet?.creditLimit ?? 0)} />
-                <StatCard label="Low balance" value={formatCredits(selectedWallet?.lowBalanceThreshold ?? 0)} />
+                <StatCard
+                  label="Balance"
+                  value={formatCredits(selectedWallet?.balanceCredits ?? 0)}
+                />
+                <StatCard
+                  label="Reserved"
+                  value={formatCredits(selectedWallet?.reservedCredits ?? 0)}
+                />
+                <StatCard
+                  label="Credit line"
+                  value={formatCredits(selectedWallet?.creditLimit ?? 0)}
+                />
+                <StatCard
+                  label="Low balance"
+                  value={formatCredits(
+                    selectedWallet?.lowBalanceThreshold ?? 0,
+                  )}
+                />
               </section>
 
               {canSelfRecharge && (
-                <section className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-5">
-                  <div className="mb-3 flex items-baseline justify-between gap-3">
-                    <div>
-                      <h2 className="text-sm font-semibold text-emerald-900">
-                        Add balance to {shortWalletLabel(selectedWalletType)}
-                      </h2>
-                      <p className="mt-0.5 text-xs text-emerald-800">
-                        Recharge with Razorpay or Stripe. Funds credit to your
-                        {` ${shortWalletLabel(selectedWalletType)} wallet once the payment webhook is captured.`}
-                      </p>
+                <section className="overflow-hidden rounded-3xl border border-[#e5e2ff] bg-white shadow-soft">
+                  <div className="border-b border-slate-100 bg-gradient-to-r from-[#f6f5ff] via-white to-[#effaff] px-5 py-5 sm:px-6">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#5c52d6]">
+                          Wallet checkout
+                        </p>
+                        <h2 className="mt-1 text-xl font-bold tracking-tight text-slate-950">
+                          Add funds to {shortWalletLabel(selectedWalletType)}
+                        </h2>
+                        <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">
+                          Pick an amount and payment method. The hosted gateway
+                          handles sensitive payment details; NexaFlow credits
+                          the wallet only after a verified webhook.
+                        </p>
+                      </div>
+                      <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">
+                        <ShieldCheck className="h-4 w-4" />
+                        Secure checkout
+                      </span>
                     </div>
                   </div>
-                  <div className="mb-4 grid gap-2 sm:grid-cols-2">
-                    {(["RAZORPAY", "STRIPE"] as Gateway[]).map((item) => (
+
+                  <div className="grid gap-6 p-5 sm:p-6 xl:grid-cols-[1.3fr_.7fr]">
+                    <div className="space-y-6">
+                      <fieldset>
+                        <legend className="text-sm font-bold text-slate-900">
+                          1. Choose payment method
+                        </legend>
+                        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                          {RECHARGE_METHODS.map((method) => {
+                            const Icon = PAYMENT_METHOD_ICONS[method.key];
+                            const selectedMethod = paymentMethod === method.key;
+                            return (
+                              <label
+                                key={method.key}
+                                className={`relative flex cursor-pointer items-center gap-3 rounded-2xl border p-4 transition ${
+                                  selectedMethod
+                                    ? "border-[#6d62e4] bg-[#f4f2ff] shadow-[0_0_0_2px_rgba(92,82,214,.1)]"
+                                    : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+                                }`}
+                              >
+                                <input
+                                  type="radio"
+                                  name="recharge-payment-method"
+                                  value={method.key}
+                                  checked={selectedMethod}
+                                  onChange={() => {
+                                    setPaymentMethod(method.key);
+                                    const nextGateway =
+                                      gatewayForRechargeMethod(method.key);
+                                    setGateway(nextGateway);
+                                    setRechargeAmount(
+                                      String(
+                                        rechargePresetsForGateway(
+                                          nextGateway,
+                                        )[0],
+                                      ),
+                                    );
+                                  }}
+                                  disabled={recharging}
+                                  className="sr-only"
+                                />
+                                <span
+                                  className={`inline-flex h-11 w-11 flex-none items-center justify-center rounded-xl ${
+                                    selectedMethod
+                                      ? "bg-[#5c52d6] text-white"
+                                      : "bg-slate-100 text-slate-600"
+                                  }`}
+                                >
+                                  <Icon className="h-5 w-5" />
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="flex flex-wrap items-center gap-2 text-sm font-bold text-slate-900">
+                                    {method.label}
+                                    {method.recommended && (
+                                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
+                                        Recommended
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span className="mt-0.5 block text-xs text-slate-500">
+                                    {method.description}
+                                  </span>
+                                </span>
+                                <span
+                                  aria-hidden="true"
+                                  className={`h-4 w-4 rounded-full border-2 ${
+                                    selectedMethod
+                                      ? "border-[#5c52d6] bg-[#5c52d6] shadow-[inset_0_0_0_3px_white]"
+                                      : "border-slate-300 bg-white"
+                                  }`}
+                                />
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </fieldset>
+
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">
+                          2. Enter amount
+                        </h3>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {rechargePresets.map((amount) => (
+                            <button
+                              key={`${gateway}-${amount}`}
+                              type="button"
+                              onClick={() => setRechargeAmount(String(amount))}
+                              className={`rounded-xl px-4 py-2 text-sm font-bold transition ${
+                                rechargeValue === amount
+                                  ? "bg-[#17171f] text-white shadow-sm"
+                                  : "border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                              }`}
+                              disabled={recharging}
+                            >
+                              {rechargeSymbol}
+                              {amount.toLocaleString("en-IN")}
+                            </button>
+                          ))}
+                        </div>
+                        <label className="mt-4 block max-w-sm">
+                          <span className="text-xs font-semibold text-slate-600">
+                            Custom amount ({rechargeCurrency})
+                          </span>
+                          <div className="mt-1.5 flex h-12 items-center rounded-xl border border-slate-200 bg-white px-3 focus-within:border-[#8077e8] focus-within:ring-2 focus-within:ring-[#ebe9ff]">
+                            <span className="mr-2 text-lg font-bold text-slate-500">
+                              {rechargeSymbol}
+                            </span>
+                            <input
+                              type="number"
+                              min={1}
+                              step={1}
+                              value={rechargeAmount}
+                              onChange={(event) =>
+                                setRechargeAmount(event.target.value)
+                              }
+                              className="min-w-0 flex-1 bg-transparent text-lg font-bold text-slate-950 outline-none"
+                              disabled={recharging}
+                              aria-label={`Recharge amount in ${rechargeCurrency}`}
+                            />
+                          </div>
+                        </label>
+                      </div>
+
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">
+                          3. Apply partner coupon
+                        </h3>
+                        <div className="mt-3 flex max-w-md gap-2">
+                          <input
+                            type="text"
+                            value={couponCode}
+                            onChange={(event) => {
+                              setCouponCode(event.target.value.toUpperCase());
+                              setCouponQuote(null);
+                            }}
+                            placeholder="Enter coupon code"
+                            maxLength={32}
+                            disabled={recharging || applyingCoupon}
+                            className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold uppercase tracking-wide text-slate-950 outline-none focus:border-[#8077e8] focus:ring-2 focus:ring-[#ebe9ff]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void applyCoupon()}
+                            disabled={
+                              applyingCoupon || recharging || !couponCode.trim()
+                            }
+                            className="h-11 rounded-xl border border-[#6d62e4] bg-[#f4f2ff] px-4 text-sm font-bold text-[#5147c2] hover:bg-[#ebe9ff] disabled:opacity-50"
+                          >
+                            {applyingCoupon ? "Checking…" : "Apply"}
+                          </button>
+                        </div>
+                        {couponQuote && (
+                          <p className="mt-2 text-xs font-semibold text-emerald-700">
+                            {couponQuote.code} applied · saves {rechargeSymbol}
+                            {(couponQuote.discountAmount / 100).toLocaleString(
+                              "en-IN",
+                            )}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <aside className="self-start rounded-2xl border border-slate-200 bg-slate-50/80 p-5">
+                      <h3 className="text-sm font-bold text-slate-950">
+                        Payment summary
+                      </h3>
+                      <dl className="mt-4 space-y-3 text-sm">
+                        <div className="flex items-center justify-between gap-3">
+                          <dt className="text-slate-500">Wallet credit</dt>
+                          <dd className="font-semibold text-slate-900">
+                            {rechargeSymbol}
+                            {rechargeBreakdown.walletCredit.toLocaleString(
+                              "en-IN",
+                            )}
+                          </dd>
+                        </div>
+                        {rechargeBreakdown.discount > 0 && (
+                          <div className="flex items-center justify-between gap-3">
+                            <dt className="text-slate-500">
+                              Coupon {couponQuote?.code}
+                            </dt>
+                            <dd className="font-semibold text-emerald-700">
+                              −{rechargeSymbol}
+                              {rechargeBreakdown.discount.toLocaleString(
+                                "en-IN",
+                              )}
+                            </dd>
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between gap-3">
+                          <dt className="text-slate-500">
+                            NexaFlow platform fee
+                          </dt>
+                          <dd className="font-semibold text-emerald-700">
+                            {rechargeSymbol}0
+                          </dd>
+                        </div>
+                        <div className="flex items-center justify-between gap-3">
+                          <dt className="text-slate-500">Gateway</dt>
+                          <dd className="font-semibold text-slate-900">
+                            {gateway === "RAZORPAY" ? "Razorpay" : "Stripe"}
+                          </dd>
+                        </div>
+                        <div className="border-t border-slate-200 pt-3">
+                          <div className="flex items-end justify-between gap-3">
+                            <dt>
+                              <span className="block font-bold text-slate-950">
+                                Payable now
+                              </span>
+                              <span className="mt-0.5 block text-[11px] text-slate-500">
+                                Provider charges, if any, appear before
+                                confirmation.
+                              </span>
+                            </dt>
+                            <dd className="text-xl font-black text-slate-950">
+                              {rechargeSymbol}
+                              {rechargeBreakdown.payableNow.toLocaleString(
+                                "en-IN",
+                              )}
+                            </dd>
+                          </div>
+                        </div>
+                      </dl>
                       <button
-                        key={item}
                         type="button"
-                        onClick={() => setGateway(item)}
-                        disabled={recharging}
-                        className={`rounded-md border px-3 py-2 text-left text-sm transition ${
-                          gateway === item
-                            ? "border-emerald-700 bg-white text-emerald-900 shadow-sm"
-                            : "border-emerald-200 bg-white/70 text-emerald-800 hover:bg-white"
-                        }`}
+                        onClick={() => void recharge(rechargeValue)}
+                        disabled={
+                          recharging ||
+                          !Number.isFinite(rechargeValue) ||
+                          rechargeValue < 1
+                        }
+                        className="mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#5c52d6] px-4 text-sm font-bold text-white shadow-sm transition hover:bg-[#4d44c3] disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        <span className="block font-semibold">
-                          {item === "RAZORPAY" ? "Razorpay" : "Stripe"}
-                        </span>
-                        <span className="mt-0.5 block text-xs opacity-80">
-                          {item === "RAZORPAY"
-                            ? "INR checkout for India payments"
-                            : "USD card checkout via PaymentIntent"}
-                        </span>
+                        {recharging
+                          ? "Opening secure checkout…"
+                          : `Pay ${rechargeSymbol}${rechargeBreakdown.payableNow.toLocaleString("en-IN")}`}
                       </button>
-                    ))}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {PRESET_RECHARGE_RUPEES.map((amount) => (
-                      <button
-                        key={amount}
-                        type="button"
-                        onClick={() => setRechargeAmount(String(amount))}
-                        className={`rounded-full px-3 py-1 text-sm font-medium ${
-                          Number(rechargeAmount) === amount
-                            ? "bg-emerald-700 text-white"
-                            : "border border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-100"
-                        }`}
-                        disabled={recharging}
-                      >
-                        {gateway === "STRIPE" ? "$" : "₹"}
-                        {amount.toLocaleString("en-IN")}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-end gap-3">
-                    <label className="block">
-                      <span className="text-[10px] font-medium uppercase tracking-wide text-emerald-900">
-                        Custom amount ({gateway === "STRIPE" ? "$" : "₹"})
-                      </span>
-                      <input
-                        type="number"
-                        min={1}
-                        step={1}
-                        value={rechargeAmount}
-                        onChange={(e) => setRechargeAmount(e.target.value)}
-                        className="mt-1 w-40 rounded-md border border-emerald-200 bg-white px-3 py-2 text-sm"
-                        disabled={recharging}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => void recharge(Number(rechargeAmount))}
-                      disabled={recharging || !rechargeAmount}
-                      className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
-                    >
-                      {recharging ? "Starting…" : "Recharge"}
-                    </button>
-                    <p className="text-xs text-emerald-800">
-                      {gateway === "STRIPE"
-                        ? "Stripe amounts are sent in USD cents."
-                        : "Each ₹1 → 100 wallet credits."}
-                    </p>
+                      <p className="mt-3 text-center text-[11px] leading-5 text-slate-500">
+                        {gateway === "STRIPE"
+                          ? "International card payments are processed in USD."
+                          : "India payments are processed in INR. Each ₹1 credits 100 wallet units."}
+                      </p>
+                    </aside>
                   </div>
                 </section>
               )}
@@ -1330,12 +1599,14 @@ export default function WalletsPage() {
                 <section className="rounded-lg border border-sky-200 bg-sky-50/40 p-5">
                   <div className="mb-3">
                     <h2 className="text-sm font-semibold text-sky-900">
-                      File a manual bank transfer for {shortWalletLabel(selectedWalletType)}
+                      File a manual bank transfer for{" "}
+                      {shortWalletLabel(selectedWalletType)}
                     </h2>
                     <p className="mt-0.5 text-xs text-sky-800">
                       Already paid by NEFT/IMPS/UPI? Paste your proof and the
                       transaction reference — a SuperAdmin will credit your
-                      selected wallet after reviewing (typically within 24 hours).
+                      selected wallet after reviewing (typically within 24
+                      hours).
                     </p>
                   </div>
                   <div className="grid gap-3 md:grid-cols-2">
@@ -1449,7 +1720,9 @@ export default function WalletsPage() {
                         <input
                           type="checkbox"
                           checked={autoRechargeEnabled}
-                          onChange={(e) => setAutoRechargeEnabled(e.target.checked)}
+                          onChange={(e) =>
+                            setAutoRechargeEnabled(e.target.checked)
+                          }
                           className="h-4 w-4"
                         />
                         <span className="text-xs font-medium text-slate-700">
@@ -1506,17 +1779,11 @@ export default function WalletsPage() {
                     <div className="md:col-span-2 rounded-md border border-slate-200 bg-slate-50 p-3">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="text-xs text-slate-600">
-                          {autoRechargeToken ? (
-                            <>
-                              Saved method:{" "}
-                              <span className="font-mono">
-                                …{autoRechargeToken.slice(-8)}
-                              </span>{" "}
-                              ({autoRechargeProvider || "provider unknown"})
-                            </>
-                          ) : (
-                            "No payment method saved yet."
-                          )}
+                          {paymentMethodVerified
+                            ? `Verified payment method (${selectedWallet?.autoRechargePaymentProvider === "razorpay" ? "Razorpay" : "Stripe"})`
+                            : selectedWallet?.autoRechargePaymentMethodNeedsVerification
+                              ? "Reconnect your saved payment method to use auto-recharge."
+                              : "No payment method saved yet."}
                         </div>
                         <button
                           type="button"
@@ -1526,7 +1793,7 @@ export default function WalletsPage() {
                         >
                           {savingPaymentMethod
                             ? "Starting…"
-                            : autoRechargeToken
+                            : paymentMethodVerified
                               ? "Replace payment method"
                               : "Save payment method"}
                         </button>
@@ -1550,7 +1817,9 @@ export default function WalletsPage() {
                         disabled={savingAutoRecharge}
                         className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
                       >
-                        {savingAutoRecharge ? "Saving…" : "Save wallet settings"}
+                        {savingAutoRecharge
+                          ? "Saving…"
+                          : "Save wallet settings"}
                       </button>
                     </div>
                   </form>
@@ -1559,16 +1828,19 @@ export default function WalletsPage() {
 
               {canManage && (
                 <section className="grid gap-6 lg:grid-cols-3">
-                  <form onSubmit={adjust} className="rounded-lg border border-slate-200 bg-white p-5">
-                    <h2 className="text-sm font-semibold">
-                      Manual adjustment
-                    </h2>
+                  <form
+                    onSubmit={adjust}
+                    className="rounded-lg border border-slate-200 bg-white p-5"
+                  >
+                    <h2 className="text-sm font-semibold">Manual adjustment</h2>
                     <p className="mt-1 text-xs text-slate-500">
                       Applies to {walletLabel(selectedWalletType)}.
                     </p>
                     <select
                       value={direction}
-                      onChange={(event) => setDirection(event.target.value as "CREDIT" | "DEBIT")}
+                      onChange={(event) =>
+                        setDirection(event.target.value as "CREDIT" | "DEBIT")
+                      }
                       className="mt-4 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
                     >
                       <option value="CREDIT">Credit</option>
@@ -1591,14 +1863,19 @@ export default function WalletsPage() {
                     </button>
                   </form>
 
-                  <form onSubmit={saveSettings} className="rounded-lg border border-slate-200 bg-white p-5">
+                  <form
+                    onSubmit={saveSettings}
+                    className="rounded-lg border border-slate-200 bg-white p-5"
+                  >
                     <h2 className="text-sm font-semibold">Settings</h2>
                     <p className="mt-1 text-xs text-slate-500">
                       Applies to {walletLabel(selectedWalletType)}.
                     </p>
                     <select
                       value={status}
-                      onChange={(event) => setStatus(event.target.value as "ACTIVE" | "SUSPENDED")}
+                      onChange={(event) =>
+                        setStatus(event.target.value as "ACTIVE" | "SUSPENDED")
+                      }
                       className="mt-4 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
                     >
                       <option value="ACTIVE">Active</option>
@@ -1606,7 +1883,11 @@ export default function WalletsPage() {
                     </select>
                     <select
                       value={billingMode}
-                      onChange={(event) => setBillingMode(event.target.value as "PREPAID" | "POSTPAID")}
+                      onChange={(event) =>
+                        setBillingMode(
+                          event.target.value as "PREPAID" | "POSTPAID",
+                        )
+                      }
                       className="mt-3 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
                     >
                       <option value="PREPAID">Prepaid</option>
@@ -1622,7 +1903,9 @@ export default function WalletsPage() {
                     />
                     <input
                       value={lowBalanceThreshold}
-                      onChange={(event) => setLowBalanceThreshold(event.target.value)}
+                      onChange={(event) =>
+                        setLowBalanceThreshold(event.target.value)
+                      }
                       type="number"
                       min={0}
                       className="mt-3 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
@@ -1665,7 +1948,9 @@ export default function WalletsPage() {
                       Top-up amount (credits)
                       <input
                         value={autoRechargeAmount}
-                        onChange={(event) => setAutoRechargeAmount(event.target.value)}
+                        onChange={(event) =>
+                          setAutoRechargeAmount(event.target.value)
+                        }
                         type="number"
                         min={0}
                         disabled={!canManage}
@@ -1696,7 +1981,9 @@ export default function WalletsPage() {
                       Saved payment method token
                       <input
                         value={autoRechargeToken}
-                        onChange={(event) => setAutoRechargeToken(event.target.value)}
+                        onChange={(event) =>
+                          setAutoRechargeToken(event.target.value)
+                        }
                         type="text"
                         disabled={!canManage}
                         className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-mono text-xs"
@@ -1720,7 +2007,10 @@ export default function WalletsPage() {
                     </button>
                   </form>
 
-                  <form onSubmit={transfer} className="rounded-lg border border-slate-200 bg-white p-5">
+                  <form
+                    onSubmit={transfer}
+                    className="rounded-lg border border-slate-200 bg-white p-5"
+                  >
                     <h2 className="text-sm font-semibold">Transfer credits</h2>
                     <p className="mt-1 text-xs text-slate-500">
                       Transfers {walletLabel(selectedWalletType)} credits.
@@ -1742,14 +2032,18 @@ export default function WalletsPage() {
                     </select>
                     <input
                       value={transferAmount}
-                      onChange={(event) => setTransferAmount(event.target.value)}
+                      onChange={(event) =>
+                        setTransferAmount(event.target.value)
+                      }
                       type="number"
                       min={1}
                       className="mt-3 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
                     />
                     <textarea
                       value={transferReason}
-                      onChange={(event) => setTransferReason(event.target.value)}
+                      onChange={(event) =>
+                        setTransferReason(event.target.value)
+                      }
                       className="mt-3 h-20 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
                     />
                     <button className="mt-3 w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white">
@@ -1780,7 +2074,9 @@ export default function WalletsPage() {
                           {new Date(tx.createdAt).toLocaleString()}
                         </td>
                         <td className="px-4 py-3">
-                          <div className="font-medium">{tx.type.replace(/_/g, " ")}</div>
+                          <div className="font-medium">
+                            {tx.type.replace(/_/g, " ")}
+                          </div>
                           {tx.counterpartyWallet && (
                             <div className="text-xs text-slate-500">
                               {tx.counterpartyWallet.tenant.name}
@@ -1789,109 +2085,29 @@ export default function WalletsPage() {
                         </td>
                         <td
                           className={`px-4 py-3 font-semibold ${
-                            tx.direction === "CREDIT" ? "text-emerald-700" : "text-red-700"
+                            tx.direction === "CREDIT"
+                              ? "text-emerald-700"
+                              : "text-red-700"
                           }`}
                         >
                           {tx.direction === "CREDIT" ? "+" : "-"}
                           {formatCredits(tx.amountCredits)}
                         </td>
-                        <td className="px-4 py-3">{formatCredits(tx.balanceAfterCredits)}</td>
-                        <td className="px-4 py-3 text-slate-600">{tx.reason}</td>
+                        <td className="px-4 py-3">
+                          {formatCredits(tx.balanceAfterCredits)}
+                        </td>
+                        <td className="px-4 py-3 text-slate-600">
+                          {tx.reason}
+                        </td>
                       </tr>
                     ))}
                     {transactions.length === 0 && (
                       <tr>
-                        <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                        <td
+                          colSpan={5}
+                          className="px-4 py-8 text-center text-slate-500"
+                        >
                           No transactions yet.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </section>
-
-              <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-                <header className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
-                  <div>
-                    <h2 className="text-sm font-semibold text-slate-950">
-                      Invoices
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Auto-issued for every successful recharge. PDFs are
-                      generated on demand when you download.
-                    </p>
-                  </div>
-                </header>
-                <table className="w-full text-sm">
-                  <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-                    <tr>
-                      <th className="px-4 py-3">Number</th>
-                      <th className="px-4 py-3">Date</th>
-                      <th className="px-4 py-3">Amount</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3">PDF</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {invoices.map((inv) => {
-                      const major = inv.amountInPaisa / 100;
-                      const amountLabel = (() => {
-                        try {
-                          return new Intl.NumberFormat("en-IN", {
-                            style: "currency",
-                            currency: inv.currency,
-                            maximumFractionDigits: 0,
-                          }).format(major);
-                        } catch {
-                          return `${inv.currency} ${major.toLocaleString("en-IN")}`;
-                        }
-                      })();
-                      return (
-                        <tr key={inv.id}>
-                          <td className="px-4 py-3 font-mono text-xs text-slate-700">
-                            {inv.invoiceNumber}
-                          </td>
-                          <td className="px-4 py-3 text-xs text-slate-500">
-                            {new Date(
-                              inv.paidAt ?? inv.createdAt,
-                            ).toLocaleDateString()}
-                          </td>
-                          <td className="px-4 py-3 font-semibold text-slate-900">
-                            {amountLabel}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span
-                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide ${
-                                inv.status === "paid"
-                                  ? "bg-emerald-50 text-emerald-700"
-                                  : inv.status === "failed"
-                                    ? "bg-rose-50 text-rose-700"
-                                    : "bg-slate-100 text-slate-700"
-                              }`}
-                            >
-                              {inv.status}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-xs">
-                            <button
-                              type="button"
-                              onClick={() => void downloadInvoicePdf(inv)}
-                              disabled={downloadingInvoiceId === inv.id}
-                              className="text-sky-700 underline hover:text-sky-900 disabled:cursor-wait disabled:text-slate-400"
-                            >
-                              {downloadingInvoiceId === inv.id
-                                ? "Preparing..."
-                                : "Download"}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {invoices.length === 0 && (
-                      <tr>
-                        <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
-                          No invoices yet. They'll appear after your first
-                          recharge.
                         </td>
                       </tr>
                     )}
@@ -2057,7 +2273,9 @@ function WalletUsageCard({
 function StatCard({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg border border-slate-200 bg-white p-5">
-      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</div>
+      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
+        {label}
+      </div>
       <div className="mt-2 text-2xl font-semibold">{value}</div>
     </div>
   );

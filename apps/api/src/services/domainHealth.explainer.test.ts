@@ -70,7 +70,10 @@ describe("explainDomainError", () => {
     ).rejects.toThrow(/not found/i);
     expect(mocks.domainFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "d_other", partnerTenantId: "p1" },
+        where: {
+          id: "d_other",
+          OR: [{ tenantId: "p1" }, { partnerTenantId: "p1" }, { tenant: { parentTenantId: "p1" } }],
+        },
       }),
     );
     expect(mocks.runTenantLlmJson).not.toHaveBeenCalled();
@@ -213,7 +216,7 @@ describe("explainDomainError", () => {
     const call = mocks.domainFindFirst.mock.calls[0][0];
     expect(call.where).toEqual({
       id: "d_other_partner",
-      partnerTenantId: "p1",
+      OR: [{ tenantId: "p1" }, { partnerTenantId: "p1" }, { tenant: { parentTenantId: "p1" } }],
     });
   });
 

@@ -76,6 +76,7 @@ describe("downloadWhatsAppMedia", () => {
 
     const out = await downloadWhatsAppMedia({
       mediaId: "MID",
+      phoneNumberId: "PHONE-2",
       tenantId: "t1",
       accessToken: "TOKEN",
       apiBase: "https://api.example.com",
@@ -83,7 +84,10 @@ describe("downloadWhatsAppMedia", () => {
 
     // Both hops carry the bearer token.
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0][0]).toContain("/MID");
+    const metadataUrl = new URL(fetchMock.mock.calls[0][0]);
+    expect(metadataUrl.pathname).toMatch(/\/MID$/);
+    expect(metadataUrl.searchParams.get("phone_number_id")).toBe("PHONE-2");
+    expect(metadataUrl.searchParams.has("access_token")).toBe(false);
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer TOKEN");
     expect(fetchMock.mock.calls[1][0]).toBe("https://cdn.meta/x");
     expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe("Bearer TOKEN");
@@ -102,7 +106,7 @@ describe("downloadWhatsAppMedia", () => {
   it("throws (and never stores) when Meta's id lookup fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: false, status: 404 }));
     await expect(
-      downloadWhatsAppMedia({ mediaId: "MID", tenantId: "t1", accessToken: "TOKEN" }),
+      downloadWhatsAppMedia({ mediaId: "MID", phoneNumberId: "PHONE-2", tenantId: "t1", accessToken: "TOKEN" }),
     ).rejects.toThrow(/lookup failed \(404\)/);
     expect(mocks.storeMedia).not.toHaveBeenCalled();
   });
@@ -110,7 +114,7 @@ describe("downloadWhatsAppMedia", () => {
   it("throws when the lookup returns no download url", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ mime_type: "image/png" }) }));
     await expect(
-      downloadWhatsAppMedia({ mediaId: "MID", tenantId: "t1", accessToken: "TOKEN" }),
+      downloadWhatsAppMedia({ mediaId: "MID", phoneNumberId: "PHONE-2", tenantId: "t1", accessToken: "TOKEN" }),
     ).rejects.toThrow(/no download url/);
   });
 });

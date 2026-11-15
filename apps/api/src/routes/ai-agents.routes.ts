@@ -34,6 +34,7 @@ router.use(requirePermission(Permissions.AI_AGENT_MANAGE));
 
 const knowledgeScopeSchema = z
   .object({
+    knowledgeBaseId: z.string().cuid().optional(),
     categories: z.array(z.string()).max(16).optional(),
     tags: z.array(z.string()).max(32).optional(),
     topK: z.number().int().min(1).max(20).optional(),
@@ -325,7 +326,7 @@ router.post(
 // POST /api/v1/ai-agents/:id/test — test-drive an agent without
 // touching production conversations. Operators paste a sample
 // conversation, the runner executes against the configured agent
-// (must be ACTIVE) and returns the reply + KB citations + tool calls.
+// (including saved drafts) and returns the reply, citations, and proposed tool calls.
 // Wallet-billed exactly like a real run so prompt iteration costs are
 // visible.
 const testSchema = z.object({
@@ -350,6 +351,7 @@ router.post(
         tenantId: req.tenantId!,
         agentId: req.params.id,
         conversation: body.conversation,
+        playground: true,
         context: body.context,
       });
       // No audit log for test runs — they don't change state, and an

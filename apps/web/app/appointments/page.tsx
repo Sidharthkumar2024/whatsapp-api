@@ -1,9 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { AlertTriangle, ArrowUpRight, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, Clock3, Plus, X } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
+import {
+  AppointmentCalendar, appointmentDateAt, AvailabilityDialog, BlockTimeDialog, moveAppointmentDate, NewAppointmentDialog,
+  type Availability, type BlockedTime,
+} from "../../src/components/AppointmentTools";
 
 type Status = "PENDING" | "CONFIRMED" | "CANCELLED" | "COMPLETED" | "NO_SHOW";
 
@@ -37,12 +43,14 @@ interface TeamRoster {
 }
 
 const STATUS_STYLES: Record<Status, string> = {
-  PENDING: "bg-amber-50 text-amber-800",
-  CONFIRMED: "bg-emerald-50 text-emerald-700",
-  CANCELLED: "bg-slate-100 text-slate-600",
-  COMPLETED: "bg-blue-50 text-blue-700",
-  NO_SHOW: "bg-red-50 text-red-700",
+  PENDING: "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200",
+  CONFIRMED: "border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]",
+  CANCELLED: "border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]",
+  COMPLETED: "border-sky-500/30 bg-sky-500/10 text-sky-800 dark:text-sky-200",
+  NO_SHOW: "border-red-500/30 bg-red-500/10 text-red-800 dark:text-red-200",
 };
+const button = "nx-workspace-button min-h-10 rounded-xl gap-2 px-3";
+const rowButton = "nx-workspace-button min-h-9 rounded-lg gap-1.5 px-2.5 text-xs disabled:opacity-50";
 
 const STATUS_LABELS: Record<Status, string> = {
   PENDING: "Pending",
@@ -52,10 +60,10 @@ const STATUS_LABELS: Record<Status, string> = {
   NO_SHOW: "No show",
 };
 
-function groupByDate(items: Appointment[]): Array<[string, Appointment[]]> {
+function groupByDate(items: Appointment[], timezone: string): Array<[string, Appointment[]]> {
   const groups = new Map<string, Appointment[]>();
   for (const a of items) {
-    const key = new Date(a.scheduledAt).toDateString();
+    const key = new Date(a.scheduledAt).toLocaleDateString(undefined, { timeZone: timezone, dateStyle: "full" });
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(a);
   }
@@ -63,43 +71,63 @@ function groupByDate(items: Appointment[]): Array<[string, Appointment[]]> {
 }
 
 export default function AppointmentsPage() {
-  const { user, loading, signOut } = useAuth({
+  const { user, features, products, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
   const [items, setItems] = useState<Appointment[]>([]);
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [err, setErr] = useState<string | null>(null);
-  const [filter, setFilter] = useState<"upcoming" | "today" | "all">(
+  const [filter, setFilter] = useState<"upcoming" | "day" | "week" | "all">(
     "upcoming",
   );
+  const [dialog, setDialog] = useState<"availability" | "block" | "new" | null>(null);
+  const [services, setServices] = useState<Array<{ id: string; name: string; durationMinutes: number; isActive: boolean }>>([]);
+  const [availability, setAvailability] = useState<Availability | null>(null);
+  const [blocks, setBlocks] = useState<BlockedTime[]>([]);
+  const [calendarDate, setCalendarDate] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
-  const grouped = useMemo(() => groupByDate(items), [items]);
+  const timezone = availability?.timezone ?? "UTC";
+  const calendar = filter === "day" || filter === "week";
+  const date = calendarDate || appointmentDateAt(new Date(), timezone);
+  const days = filter === "week" ? 7 : 1;
+  const grouped = useMemo(() => groupByDate(items, timezone), [items, timezone]);
+  const activeRequest = useRef<AbortController | null>(null);
 
   const refresh = useCallback(async () => {
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
     try {
       setErr(null);
-      let qs = "?limit=100";
-      const now = new Date();
-      if (filter === "upcoming") {
-        qs += `&from=${now.toISOString()}`;
-      } else if (filter === "today") {
-        const start = new Date(now);
-        start.setHours(0, 0, 0, 0);
-        const end = new Date(now);
-        end.setHours(23, 59, 59, 999);
-        qs += `&from=${start.toISOString()}&to=${end.toISOString()}`;
-      }
-      const data = await api.get<Appointment[]>(`/api/v1/appointments${qs}`);
+      const range = calendar ? `calendarStart=${date}&calendarDays=${days}` : "";
+      const query = `limit=${calendar ? 200 : 100}${range ? `&${range}` : filter === "upcoming" ? `&from=${new Date().toISOString()}` : ""}`;
+      const [data, unavailable] = await Promise.all([
+        api.get<Appointment[]>(`/api/v1/appointments?${query}`, { signal: controller.signal }),
+        range ? api.get<BlockedTime[]>(`/api/v1/appointments/blocks?${range}`, { signal: controller.signal }) : [],
+      ]);
+      if (controller.signal.aborted) return;
       setItems(data);
+      setBlocks(unavailable);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Load failed");
+      if (!controller.signal.aborted) setErr(e instanceof ApiClientError ? e.message : "Load failed");
     }
-  }, [filter]);
+  }, [calendar, date, days, filter]);
+
+  useEffect(() => {
+    if (!user) return;
+    void api.get<typeof services>("/api/v1/services").then(setServices).catch(() => setServices([]));
+    void api.get<Availability>("/api/v1/appointments/availability").then(setAvailability).catch(() => setAvailability(null));
+  }, [user]);
 
   useEffect(() => {
     if (!user) return;
     void refresh();
+    return () => activeRequest.current?.abort();
+  }, [refresh, user]);
+
+  useEffect(() => {
+    if (!user) return;
     void api
       .get<TeamRoster>("/api/v1/teams/members")
       .then((roster) =>
@@ -118,7 +146,7 @@ export default function AppointmentsPage() {
             : "Unable to load assignees",
         );
       });
-  }, [refresh, user]);
+  }, [user]);
 
   async function setStatus(id: string, status: Status) {
     setBusyId(id);
@@ -170,88 +198,120 @@ export default function AppointmentsPage() {
     return <div className="p-10 text-sm text-slate-500">Loading…</div>;
 
   return (
-    <DashboardShell user={user} signOut={signOut}>
-      <header className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+    <DashboardShell user={user} features={features} products={products} signOut={signOut}>
+      <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Appointments</h1>
-          <p className="text-sm text-slate-500">
-            All bookings from your public page and admin creations.
+          <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Appointments</h1>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">
+            Manage bookings from your public booking page and your team.
           </p>
         </div>
-        <div className="inline-flex rounded-md border border-slate-200 bg-white text-xs">
-          {(["upcoming", "today", "all"] as const).map((f) => (
-            <button
-              key={f}
-              type="button"
-              onClick={() => setFilter(f)}
-              className={`px-3 py-1.5 ${
-                filter === f
-                  ? "bg-slate-900 text-white"
-                  : "text-slate-600 hover:bg-slate-50"
-              }`}
-            >
-              {f === "upcoming" ? "Upcoming" : f === "today" ? "Today" : "All"}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Appointment actions">
+          <button type="button" aria-haspopup="dialog" aria-expanded={dialog === "availability"} onClick={() => setDialog("availability")} className={button}>
+            <CalendarDays aria-hidden="true" className="size-4" />Availability
+          </button>
+          <button type="button" aria-haspopup="dialog" aria-expanded={dialog === "block"} onClick={() => setDialog("block")} className={button}>
+            <Clock3 aria-hidden="true" className="size-4" />Block time
+          </button>
+          <button type="button" aria-haspopup="dialog" aria-expanded={dialog === "new"} onClick={() => setDialog("new")} className={`${button} nx-workspace-button-primary`}>
+            <Plus aria-hidden="true" className="size-4" />New appointment
+          </button>
         </div>
       </header>
 
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2.5 sm:p-3">
+        <div role="group" aria-label="Appointment date range" className="nx-workspace-tabs max-w-full flex-wrap gap-0.5">
+          {(["upcoming", "day", "week", "all"] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              aria-pressed={filter === f}
+              onClick={() => setFilter(f)}
+              className="nx-workspace-tab min-h-9"
+            >
+              {f === "upcoming" ? "Upcoming" : f === "day" ? "Day" : f === "week" ? "Week" : "All"}
+            </button>
+          ))}
+        </div>
+        <span className="flex items-center gap-1.5 px-1 text-xs font-medium text-[var(--nx-muted)]"><Clock3 aria-hidden="true" className="size-3.5" />{timezone}</span>
+      </div>
+
+      {availability && !availability.configured && (
+        <section aria-label="Availability needs setup" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-[var(--nx-warning-soft)] p-3.5 text-sm text-[var(--nx-text)]">
+          <p className="flex items-start gap-2"><AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--nx-warning)]" />Availability is not set. Bookings can overlap until you set your available hours.</p>
+          <button type="button" aria-haspopup="dialog" onClick={() => setDialog("availability")} className={button}><CalendarDays aria-hidden="true" className="size-4" />Set availability</button>
+        </section>
+      )}
+      <AvailabilityDialog open={dialog === "availability"} onClose={() => setDialog(null)} services={services}
+        onSaved={(a) => setAvailability(a)} />
+      <BlockTimeDialog open={dialog === "block"} onClose={() => setDialog(null)} timezone={availability?.timezone ?? "your time zone"}
+        onSaved={() => void refresh()} />
+      <NewAppointmentDialog open={dialog === "new"} onClose={() => setDialog(null)} services={services}
+        defaultServiceId={availability?.defaultServiceId ?? null} onSaved={() => void refresh()} />
+
+      {calendar && <section aria-label="Appointment calendar" className="mb-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div role="group" aria-label="Calendar navigation" className="flex flex-wrap gap-1.5">
+            <button type="button" className={button} onClick={() => setCalendarDate(moveAppointmentDate(date, -days))}><ChevronLeft aria-hidden="true" className="size-4 rtl:rotate-180" />Previous</button>
+            <button type="button" className={button} onClick={() => setCalendarDate(appointmentDateAt(new Date(), timezone))}>Today</button>
+            <button type="button" className={button} onClick={() => setCalendarDate(moveAppointmentDate(date, days))}>Next<ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" /></button>
+          </div>
+          <label className="flex flex-wrap items-center gap-2 text-sm text-[var(--nx-muted)]">Calendar date
+            <input type="date" className="nx-workspace-field min-h-10 rounded-xl" value={date} onChange={(event) => setCalendarDate(event.target.value)} />
+          </label>
+        </div>
+        <AppointmentCalendar start={date} count={days} timezone={timezone} appointments={items} blocks={blocks} />
+      </section>}
+
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div role="alert" className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-800 dark:text-red-200">
           {err}
         </div>
       )}
 
-      {grouped.length === 0 && !err && (
-        <div className="rounded-lg border border-dashed border-slate-200 p-10 text-center text-sm text-slate-500">
-          No appointments in this view. Share your public booking link from the{" "}
-          <a className="text-emerald-700 hover:underline" href="/services">
-            Services
-          </a>{" "}
-          page.
+      {!calendar && grouped.length === 0 && !err && (
+        <div className="rounded-2xl border border-dashed border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-4 py-8 text-center">
+          <span className="mx-auto grid size-10 place-items-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"><CalendarPlus aria-hidden="true" className="size-5" /></span>
+          <h2 className="mt-2 text-base font-semibold text-[var(--nx-text)]">No appointments in this view</h2>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">Share your booking link from Services.</p>
+          <Link className={`${button} mt-3`} href="/services">Services<ArrowUpRight aria-hidden="true" className="size-4" /></Link>
         </div>
       )}
 
       <div className="space-y-6">
-        {grouped.map(([day, apps]) => (
-          <section key={day}>
-            <h2 className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-500">
-              {day}
-            </h2>
-            <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-              <table className="min-w-[1040px] w-full text-sm">
-                <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+        {!calendar && grouped.map(([day, apps]) => (
+          <section key={day} aria-label={day} className="overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] shadow-sm">
+            <h2 className="flex items-center gap-2 px-3.5 py-3 text-sm font-semibold sm:px-4"><CalendarDays aria-hidden="true" className="size-4 shrink-0 text-[var(--ag-green-strong)]" />{day}</h2>
+            <div role="region" aria-label="Appointment list" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ag-green-strong)]">
+              <table className="w-full min-w-[960px] text-sm">
+                <thead className="border-y border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-start text-xs text-[var(--nx-muted)]">
                   <tr>
-                    <th className="px-4 py-2">Time</th>
-                    <th className="px-4 py-2">Customer</th>
-                    <th className="px-4 py-2">Service</th>
-                    <th className="px-4 py-2">Assigned to</th>
-                    <th className="px-4 py-2">Status</th>
-                    <th className="px-4 py-2">Reminder</th>
-                    <th className="px-4 py-2">Post-visit</th>
-                    <th className="px-4 py-2 text-right">Actions</th>
+                    {["Time", "Customer", "Service", "Assigned to", "Status", "Reminder", "Post-visit", "Actions"].map((heading) => (
+                      <th scope="col" key={heading} className={`px-4 py-2.5 font-semibold ${heading === "Actions" ? "text-end" : "text-start"}`}>{heading}</th>
+                    ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-[var(--nx-border)]">
                   {apps.map((a) => (
-                    <tr key={a.id}>
+                    <tr key={a.id} className="transition-colors hover:bg-[var(--nx-surface-raised)]">
                       <td className="px-4 py-3">
-                        <div className="font-medium">
+                        <div className="whitespace-nowrap font-semibold tabular-nums">
                           {new Date(a.scheduledAt).toLocaleTimeString(
                             undefined,
                             {
                               hour: "numeric",
                               minute: "2-digit",
+                              timeZone: timezone,
                             },
                           )}
                         </div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-xs text-[var(--nx-muted)]">
                           {a.durationMinutes} min
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-medium">{a.contact.name}</div>
-                        <div className="font-mono text-[11px] text-slate-500">
+                        <div className="font-semibold">{a.contact.name}</div>
+                        <div className="whitespace-nowrap text-xs tabular-nums text-[var(--nx-muted)]" dir="ltr">
                           {a.contact.phoneNumber}
                         </div>
                       </td>
@@ -267,7 +327,7 @@ export default function AppointmentsPage() {
                           onChange={(event) =>
                             void setAssignee(a, event.target.value || null)
                           }
-                          className="w-40 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 disabled:opacity-50"
+                          className="nx-workspace-field nx-workspace-select min-h-9 w-40 rounded-lg px-2.5 text-xs disabled:opacity-50"
                         >
                           <option value="">Unassigned</option>
                           {members.map((member) => (
@@ -280,19 +340,20 @@ export default function AppointmentsPage() {
                       </td>
                       <td className="px-4 py-3">
                         <span
-                          className={`rounded-full px-2 py-0.5 text-xs ${STATUS_STYLES[a.status]}`}
+                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-1 text-xs font-semibold ${STATUS_STYLES[a.status]}`}
                         >
+                          <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
                           {STATUS_LABELS[a.status]}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-500">
+                      <td className="px-4 py-3 text-xs text-[var(--nx-muted)]">
                         {a.reminderSentAt
                           ? `sent ${new Date(a.reminderSentAt).toLocaleTimeString()}`
                           : a.status === "CONFIRMED"
                             ? "auto-sent 24h before"
                             : "—"}
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-500">
+                      <td className="px-4 py-3 text-xs text-[var(--nx-muted)]">
                         {a.reviewRequestCampaignId
                           ? "review request queued"
                           : !a.reviewRequestOptInAt
@@ -303,16 +364,16 @@ export default function AppointmentsPage() {
                                 ? "after visit"
                                 : "—"}
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex justify-end gap-1">
+                      <td className="px-4 py-3 text-end">
+                        <div className="flex justify-end gap-1.5">
                           {a.status === "PENDING" && (
                             <button
                               type="button"
                               disabled={busyId === a.id}
                               onClick={() => setStatus(a.id, "CONFIRMED")}
-                              className="rounded-md bg-emerald-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                              className={`${rowButton} nx-workspace-button-primary`}
                             >
-                              Confirm
+                              <Check aria-hidden="true" className="size-3.5" />Confirm
                             </button>
                           )}
                           {(a.status === "PENDING" ||
@@ -321,9 +382,9 @@ export default function AppointmentsPage() {
                               type="button"
                               disabled={busyId === a.id}
                               onClick={() => setStatus(a.id, "CANCELLED")}
-                              className="rounded-md border border-slate-300 px-2 py-1 text-[11px] hover:bg-slate-50 disabled:opacity-50"
+                              className={`${rowButton} nx-action-danger`}
                             >
-                              Cancel
+                              <X aria-hidden="true" className="size-3.5" />Cancel
                             </button>
                           )}
                           {a.status === "CONFIRMED" && (
@@ -331,9 +392,9 @@ export default function AppointmentsPage() {
                               type="button"
                               disabled={busyId === a.id}
                               onClick={() => setStatus(a.id, "COMPLETED")}
-                              className="rounded-md border border-slate-300 px-2 py-1 text-[11px] hover:bg-slate-50 disabled:opacity-50"
+                              className={`${rowButton} nx-action-positive`}
                             >
-                              Done
+                              <Check aria-hidden="true" className="size-3.5" />Done
                             </button>
                           )}
                         </div>

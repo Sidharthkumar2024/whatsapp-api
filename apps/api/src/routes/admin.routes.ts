@@ -44,6 +44,7 @@ import {
 } from "../services/features.service";
 import { summarizeAdminBillingSubscriptions } from "../services/adminBillingOverview.service";
 import { getServerSecuritySnapshot } from "../services/serverSecurity.service";
+import { queueSubscriptionLifecycleEmail } from "../services/subscriptionLifecycle.service";
 
 const router = Router();
 
@@ -57,6 +58,7 @@ const planUpdateSchema = z.object({
   agentLimit: z.number().int().positive().optional(),
   aiCreditsPerMonth: z.number().int().nonnegative().optional(),
   campaignLimit: z.number().int().positive().optional(),
+  connectedNumberLimit: z.number().int().nonnegative().max(2_147_483_647).nullable().optional(),
   chatbotEnabled: z.boolean().optional(),
   adsIntegrationEnabled: z.boolean().optional(),
   creativeStudioEnabled: z.boolean().optional(),
@@ -357,7 +359,10 @@ router.delete(
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Queue job not found.");
       }
 
-      await job.remove({ removeChildren: true });
+      if (!await job.isFailed()) {
+        throw new ApiError(ErrorCodes.CONFLICT, 409, "This job is no longer failed. Refresh the queue before trying again.");
+      }
+      await job.remove({ removeChildren: false });
 
       if (req.tenantId) {
         await logAudit({
@@ -443,7 +448,21 @@ router.post(
     try {
       const body = queueRetrySchema.parse(req.body);
       const queue = getManagedQueue(req.params.name);
-      await queue.retryJobs({ state: "failed", count: body.count });
+      // BullMQ's retryJobs count is a batch size. Retrying individual
+      // snapshots keeps the operator's requested limit.
+      const jobs = await queue.getJobs("failed", 0, body.count - 1, true);
+      let retried = 0;
+      let failed = 0;
+      for (const job of jobs) {
+        if (!job) continue;
+        try {
+          await job.retry("failed");
+          retried += 1;
+        } catch {
+          // A concurrent action may have removed or already retried this job.
+          if (await job.isFailed().catch(() => true)) failed += 1;
+        }
+      }
 
       if (req.tenantId) {
         await logAudit({
@@ -456,6 +475,8 @@ router.post(
             queue: queue.name,
             action: "retry_failed",
             count: body.count,
+            retried,
+            failed,
           },
           ...extractRequestMeta(req),
         });
@@ -466,6 +487,8 @@ router.post(
         data: {
           queue: queue.name,
           retriedUpTo: body.count,
+          retried,
+          failed,
         },
       });
     } catch (err) {
@@ -530,7 +553,10 @@ router.post(
     try {
       const summary = await reconcileAllWallets();
       await logAudit({
-        tenantId: req.tenantId ?? "platform",
+        // Platform-level action: a tenant-less SuperAdmin has no tenantId, and
+        // AuditLog.tenantId is nullable. (The old "platform" literal was an
+        // invalid FK that made this audit row silently fail to write.)
+        tenantId: req.tenantId ?? null,
         userId: req.userId!,
         action: "RUN_RECONCILIATION",
         resource: "Platform",
@@ -854,22 +880,21 @@ router.patch(
         data: body,
       });
 
-      if (req.tenantId) {
-        await logAudit({
-          tenantId: req.tenantId,
-          userId: req.userId!,
-          action: "UPDATE",
-          resource: "Plan",
-          resourceId: updated.id,
-          oldValues: {
-            name: existing.name,
-            priceInPaisa: existing.priceInPaisa,
-            messageQuota: existing.messageQuota,
-          },
-          newValues: body,
-          ...extractRequestMeta(req),
-        });
-      }
+      await logAudit({
+        tenantId: req.tenantId ?? null,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "Plan",
+        resourceId: updated.id,
+        oldValues: {
+          name: existing.name,
+          priceInPaisa: existing.priceInPaisa,
+          messageQuota: existing.messageQuota,
+          connectedNumberLimit: existing.connectedNumberLimit,
+        },
+        newValues: body,
+        ...extractRequestMeta(req),
+      });
 
       res.json({ success: true, data: updated });
     } catch (err) {
@@ -922,7 +947,7 @@ router.post(
           },
           include: {
             plan: true,
-            tenant: { select: { id: true, name: true, type: true, status: true } },
+            tenant: { select: { id: true, name: true, type: true, status: true, parentTenantId: true } },
           },
         });
 
@@ -931,6 +956,7 @@ router.post(
             where: { id: body.tenantId },
             data: tenantLimitDataFromPlan(plan),
           });
+          await queueSubscriptionLifecycleEmail(tx, created, "ACTIVATED");
         }
 
         return created;
@@ -1025,12 +1051,16 @@ router.patch(
           });
         }
 
-        const row = await tx.subscription.update({
-          where: { id: req.params.id },
+        const change = await tx.subscription.updateMany({
+          where: { id: req.params.id, updatedAt: existing.updatedAt },
           data: body,
+        });
+        if (!change.count) throw new ApiError(ErrorCodes.CONFLICT, 409, "Subscription changed. Reload it and try again.");
+        const row = await tx.subscription.findUniqueOrThrow({
+          where: { id: req.params.id },
           include: {
             plan: true,
-            tenant: { select: { id: true, name: true, type: true, status: true } },
+            tenant: { select: { id: true, name: true, type: true, status: true, parentTenantId: true } },
           },
         });
 
@@ -1039,6 +1069,12 @@ router.patch(
             where: { id: existing.tenantId },
             data: tenantLimitDataFromPlan(targetPlan),
           });
+          if (existing.status !== SubscriptionStatus.ACTIVE || existing.planId !== row.planId ||
+            existing.currentPeriodEnd.getTime() < row.currentPeriodEnd.getTime()) {
+            await queueSubscriptionLifecycleEmail(tx, row, "ACTIVATED");
+          }
+        } else if (targetStatus === SubscriptionStatus.EXPIRED && existing.status === SubscriptionStatus.ACTIVE) {
+          await queueSubscriptionLifecycleEmail(tx, row, "EXPIRED");
         }
 
         return row;

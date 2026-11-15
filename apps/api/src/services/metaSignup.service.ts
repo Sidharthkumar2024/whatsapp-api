@@ -1,32 +1,38 @@
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
-import { encryptToken } from "../lib/tokenCrypto";
+import {
+  parseVerifiedMetaBusinessId,
+  stampVerifiedMetaBusinessId,
+} from "../lib/metaDirectBilling";
+import { META_GRAPH_BASE } from "../lib/metaGraph";
+import { decryptTokenIfNeeded, encryptToken } from "../lib/tokenCrypto";
+import { verifyMetaWhatsAppPhone } from "./whatsapp/metaPhoneAccess";
+import { addNumber, resolveNumberCredentials } from "./wabaNumber.service";
+import {
+  getMetaAppCredentials,
+  isConfiguredMetaCredential,
+  isConfiguredMetaId,
+} from "./platformSettings.service";
+import {
+  claimPrimaryWhatsAppNumber,
+  rethrowWhatsAppConnectionError,
+  WHATSAPP_WEBHOOK_SYNC_ERROR,
+} from "./whatsappConfig.service";
 
 // Meta Embedded Signup orchestration (T-004).
 //
-// Flow:
-//   1. The Embedded Signup popup completes; Meta's `WA_EMBEDDED_SIGNUP`
-//      message yields { code, wabaId, phoneNumberId, businessId }.
-//   2. The browser POSTs that bundle to /api/v1/whatsapp/embedded-signup.
-//   3. We exchange the code for a long-lived access token at
-//      `oauth/access_token`, persist the encrypted token + ids on the
-//      tenant row, subscribe the WABA to our webhook URL, and return
-//      the redacted result.
-//
-// The exchange + subscribe steps each touch a real Meta endpoint, so
-// they're written behind small helpers that take the URL — easy to mock
-// in tests, easy to point at Meta's staging URL via env.
+// The browser submits the one-time Meta code and selected assets. The server
+// exchanges the code, verifies the WABA owner and phone, stores the encrypted
+// token, and subscribes our app to the WABA's webhook events.
 
-const META_GRAPH_BASE =
-  process.env.META_GRAPH_BASE_URL ?? "https://graph.facebook.com/v20.0";
 const META_OAUTH_BASE =
   process.env.META_OAUTH_BASE_URL ?? `${META_GRAPH_BASE}/oauth`;
 
 export interface ExchangeInput {
   /** Short-lived code from the FB.login Embedded Signup popup. */
   code: string;
-  /** Meta Business Manager id parent of this WABA. */
-  businessId: string;
+  /** Optional portfolio ID reported by Meta's popup. Graph remains authoritative. */
+  businessId?: string;
   /** WhatsApp Business Account id selected during signup. */
   wabaId: string;
   /** Phone number id selected during signup. */
@@ -55,7 +61,6 @@ interface OAuthTokenResponse {
 
 interface SubscribeResponse {
   success?: boolean;
-  error?: { message?: string };
 }
 
 function tokenPreview(token: string): string {
@@ -63,15 +68,25 @@ function tokenPreview(token: string): string {
   return `${token.slice(0, 6)}…${token.slice(-4)}`;
 }
 
+export async function getEmbeddedSignupConfig(): Promise<{
+  appId: string;
+  configId: string;
+} | null> {
+  const { appId, appSecret, configId } = await getMetaAppCredentials();
+  if (
+    !isConfiguredMetaId(appId) ||
+    !isConfiguredMetaCredential(appSecret) ||
+    !isConfiguredMetaId(configId)
+  ) {
+    return null;
+  }
+  return { appId, configId };
+}
+
 async function requireMetaAppCreds(): Promise<{ appId: string; appSecret: string }> {
-  // Platform Settings (admin panel) first, then env (T-050).
-  const { getMetaAppCredentials } = await import("./platformSettings.service");
   const { appId, appSecret } = await getMetaAppCredentials();
   if (
-    !appId ||
-    !appSecret ||
-    appId.startsWith("your_") ||
-    appSecret.startsWith("your_")
+    !isConfiguredMetaId(appId) || !isConfiguredMetaCredential(appSecret)
   ) {
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
@@ -104,11 +119,11 @@ export async function exchangeMetaCodeForToken(args: {
 
   const res = await fetch(
     `${META_OAUTH_BASE}/access_token?${params.toString()}`,
-    { method: "GET" },
+    { method: "GET", signal: AbortSignal.timeout(10000) },
   );
-  const data = (await res.json().catch(() => ({}))) as OAuthTokenResponse;
-  if (!res.ok || !data.access_token) {
-    const msg = data.error?.message ?? `Meta OAuth exchange failed (${res.status})`;
+  const data = (await res.json().catch(() => null)) as OAuthTokenResponse | null;
+  if (!res.ok || !data?.access_token) {
+    const msg = data?.error?.message ?? `Meta OAuth exchange failed (${res.status})`;
     throw new ApiError(ErrorCodes.BAD_REQUEST, res.status || 502, msg);
   }
   const expiresAt =
@@ -127,23 +142,54 @@ export async function subscribeWabaToApp(args: {
   wabaId: string;
   accessToken: string;
 }): Promise<boolean> {
-  const res = await fetch(
-    `${META_GRAPH_BASE}/${encodeURIComponent(args.wabaId)}/subscribed_apps`,
-    {
-      method: "POST",
-      headers: { Authorization: `Bearer ${args.accessToken}` },
-    },
-  );
-  const data = (await res.json().catch(() => ({}))) as SubscribeResponse;
-  if (!res.ok) {
-    const msg =
-      data.error?.message ?? `Webhook subscription failed (${res.status})`;
-    // Don't fail the whole onboarding — log + continue. Operator can
-    // re-trigger from the WhatsApp settings page.
-    console.warn(`[meta-signup] subscribe_apps failed: ${msg}`);
+  try {
+    const res = await fetch(
+      `${META_GRAPH_BASE}/${encodeURIComponent(args.wabaId)}/subscribed_apps`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${args.accessToken}` },
+        signal: AbortSignal.timeout(10000),
+      },
+    );
+    const data = (await res.json().catch(() => null)) as SubscribeResponse | null;
+    return res.ok && data?.success === true;
+  } catch {
     return false;
   }
-  return data.success === true || res.status === 200;
+}
+
+async function verifyEmbeddedSignupAssets(input: ExchangeInput, accessToken: string) {
+  const wabaUrl = `${META_GRAPH_BASE}/${encodeURIComponent(input.wabaId)}`;
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  const response = await fetch(`${wabaUrl}?fields=id,owner_business_info`, {
+    headers,
+    signal: AbortSignal.timeout(10000),
+  });
+  const waba = (await response.json().catch(() => null)) as {
+    id?: string;
+    owner_business_info?: { id?: string; business_id?: string };
+  } | null;
+  const businessId = waba?.owner_business_info?.id ?? waba?.owner_business_info?.business_id;
+  if (
+    !response.ok ||
+    waba?.id !== input.wabaId ||
+    typeof businessId !== "string" ||
+    !/^\d+$/.test(businessId) ||
+    (input.businessId && input.businessId !== businessId)
+  ) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Meta could not verify the selected WhatsApp Business account and its owner.",
+    );
+  }
+
+  const phone = await verifyMetaWhatsAppPhone({
+    phoneNumberId: input.phoneNumberId,
+    wabaId: input.wabaId,
+    accessToken,
+  });
+  return { businessId, phone };
 }
 
 /**
@@ -153,13 +199,29 @@ export async function subscribeWabaToApp(args: {
 export async function completeEmbeddedSignup(args: {
   tenantId: string;
   input: ExchangeInput;
+  mode?: "connect" | "reconnect";
 }): Promise<ExchangeResult> {
+  const reconnecting = args.mode === "reconnect";
   const tenant = await prisma.tenant.findUnique({
     where: { id: args.tenantId },
-    select: { id: true },
+    select: {
+      id: true,
+      wabaId: true,
+      wabaPhoneNumber: true,
+      wabaAccessToken: true,
+      wabaDisplayPhoneNumber: true,
+      metaBusinessId: true,
+    },
   });
   if (!tenant) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
+  }
+  if (reconnecting && (tenant.wabaId !== args.input.wabaId || tenant.wabaPhoneNumber !== args.input.phoneNumberId)) {
+    throw new ApiError(
+      ErrorCodes.CONFLICT,
+      409,
+      "Reconnect requires the same WhatsApp Business account and primary phone number saved in this account.",
+    );
   }
 
   const { accessToken, expiresAt } = await exchangeMetaCodeForToken({
@@ -167,46 +229,146 @@ export async function completeEmbeddedSignup(args: {
     redirectUri: args.input.redirectUri,
   });
 
-  // Subscribe before persisting so a failure leaves the tenant un-
-  // changed — the operator can retry without leaving half-state.
+  const { businessId, phone } = await verifyEmbeddedSignupAssets(args.input, accessToken);
+  const savedOwner = reconnecting ? parseVerifiedMetaBusinessId(tenant.metaBusinessId) : null;
+  if (savedOwner && savedOwner !== businessId) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "The verified Meta business owner changed. Check the account before reconnecting.");
+  }
+
+  const encryptedToken = encryptToken(accessToken);
+  const credentials = {
+    wabaAccessToken: encryptedToken,
+    wabaTokenExpiresAt: expiresAt,
+    wabaTokenExpiryWarnedAt: null,
+    wabaLastSyncError: WHATSAPP_WEBHOOK_SYNC_ERROR,
+  };
+  try {
+    await prisma.$transaction(async (tx) => {
+      if (reconnecting) {
+        // Match the connection read before the OAuth exchange. Changing the
+        // token must not overwrite a replacement, rotation, or billing change.
+        const { count } = await tx.tenant.updateMany({
+          where: {
+            id: args.tenantId,
+            wabaId: tenant.wabaId,
+            wabaPhoneNumber: tenant.wabaPhoneNumber,
+            wabaAccessToken: tenant.wabaAccessToken,
+            metaBusinessId: tenant.metaBusinessId,
+          },
+          data: credentials,
+        });
+        if (count !== 1) {
+          throw new ApiError(ErrorCodes.CONFLICT, 409, "The WhatsApp connection changed while reconnecting. Reload WhatsApp settings before retrying.");
+        }
+      }
+
+      await claimPrimaryWhatsAppNumber(tx, {
+        tenantId: args.tenantId,
+        wabaId: args.input.wabaId,
+        phoneNumberId: phone.id,
+        displayPhoneNumber: reconnecting ? tenant.wabaDisplayPhoneNumber : phone.display_phone_number ?? null,
+      });
+      if (reconnecting) return;
+
+      await tx.tenant.update({
+        where: { id: args.tenantId },
+        data: {
+          ...credentials,
+          metaBusinessId: stampVerifiedMetaBusinessId(businessId),
+          wabaId: args.input.wabaId,
+          wabaPhoneNumber: phone.id,
+          wabaDisplayPhoneNumber: phone.display_phone_number ?? null,
+          wabaQualityRating: null,
+          wabaMessagingLimitTier: null,
+          wabaAccountStatus: null,
+          wabaLastSyncedAt: null,
+          wabaBusinessName: phone.verified_name ?? null,
+          wabaBusinessVertical: null,
+          wabaBusinessAbout: null,
+          wabaBusinessProfileSyncedAt: null,
+        },
+      });
+    }, { isolationLevel: "Serializable" });
+  } catch (error) {
+    rethrowWhatsAppConnectionError(error);
+  }
+
+  // Keep the verified connection when Meta's subscription fails. The operator
+  // can retry with the saved token rather than rerunning the single-use code.
   const subscribed = await subscribeWabaToApp({
     wabaId: args.input.wabaId,
     accessToken,
   });
-
-  await prisma.tenant.update({
-    where: { id: args.tenantId },
-    data: {
-      metaBusinessId: args.input.businessId,
-      wabaId: args.input.wabaId,
-      wabaPhoneNumber: args.input.phoneNumberId,
-      wabaAccessToken: encryptToken(accessToken),
-      wabaTokenExpiresAt: expiresAt,
-      wabaTokenExpiryWarnedAt: null, // reset warn cooldown on fresh token
-      wabaLastSyncError: null,
-    },
-  });
+  if (subscribed) {
+    await prisma.tenant.updateMany({
+      where: {
+        id: args.tenantId,
+        wabaId: args.input.wabaId,
+        wabaPhoneNumber: phone.id,
+        wabaAccessToken: encryptedToken,
+        wabaLastSyncError: WHATSAPP_WEBHOOK_SYNC_ERROR,
+      },
+      data: { wabaLastSyncError: null },
+    });
+  }
 
   // Best-effort business profile sync. Failure here doesn't undo the
   // onboarding — operator can refresh manually from /whatsapp-settings.
-  void syncWhatsAppBusinessProfile({ tenantId: args.tenantId }).catch(
-    (err) => {
-      console.warn(
-        "[meta-signup] business profile sync failed (non-fatal):",
-        (err as Error).message,
-      );
-    },
-  );
+  if (!reconnecting) {
+    void syncWhatsAppBusinessProfile({ tenantId: args.tenantId }).catch((err) => {
+      console.warn("[meta-signup] business profile sync failed (non-fatal):", (err as Error).message);
+    });
+  }
 
   return {
     tenantId: args.tenantId,
-    metaBusinessId: args.input.businessId,
+    metaBusinessId: businessId,
     wabaId: args.input.wabaId,
     phoneNumberId: args.input.phoneNumberId,
     accessTokenPreview: tokenPreview(accessToken),
     tokenExpiresAt: expiresAt ? expiresAt.toISOString() : null,
     webhookSubscribed: subscribed,
   };
+}
+
+/** Connect or refresh an extra number without replacing the workspace's primary. */
+export async function completeSecondaryEmbeddedSignup(args: { tenantId: string; input: ExchangeInput; numberId?: string }) {
+  const { tenantId, input, numberId } = args;
+  const saved = numberId ? await prisma.wabaNumber.findFirst({ where: { id: numberId, tenantId, isPrimary: false } }) : null;
+  if (numberId && !saved) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Extra WhatsApp number not found.");
+  if (saved && (saved.phoneNumberId !== input.phoneNumberId || (saved.wabaId && saved.wabaId !== input.wabaId))) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "Choose the saved WhatsApp account and phone number to refresh this connection.");
+  }
+  const { accessToken } = await exchangeMetaCodeForToken(input);
+  const { phone } = await verifyEmbeddedSignupAssets(input, accessToken);
+  let id: string;
+  if (saved) {
+    const { count } = await prisma.wabaNumber.updateMany({
+      where: { id: saved.id, tenantId, isPrimary: false, phoneNumberId: saved.phoneNumberId, wabaId: saved.wabaId, accessToken: saved.accessToken },
+      data: { accessToken: encryptToken(accessToken), wabaId: input.wabaId },
+    });
+    if (count !== 1) throw new ApiError(ErrorCodes.CONFLICT, 409, "The number changed while refreshing its connection. Reload and try again.");
+    id = saved.id;
+  } else {
+    const added = await addNumber(tenantId, { phoneNumberId: phone.id, wabaId: input.wabaId, accessToken });
+    id = added.id;
+  }
+  return {
+    id,
+    phoneNumberId: phone.id,
+    wabaId: input.wabaId,
+    webhookSubscribed: await subscribeWabaToApp({ wabaId: input.wabaId, accessToken }),
+  };
+}
+
+export async function resubscribeNumberWebhook(tenantId: string, numberId: string) {
+  const number = await prisma.wabaNumber.findFirst({ where: { id: numberId, tenantId, isPrimary: false }, select: { wabaId: true, phoneNumberId: true } });
+  if (!number) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Extra WhatsApp number not found.");
+  const credentials = await resolveNumberCredentials(tenantId, numberId);
+  if (!number.wabaId || !credentials?.accessToken || credentials.phoneNumberId !== number.phoneNumberId) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Refresh this number's Meta connection first.");
+  }
+  return { subscribed: await subscribeWabaToApp({ wabaId: number.wabaId, accessToken: credentials.accessToken }) };
 }
 
 /**
@@ -227,8 +389,6 @@ export async function resubscribeTenantWebhook(args: {
       "WhatsApp must be connected (WABA + access token) before re-subscribing.",
     );
   }
-  // Lazy import to avoid a cycle with tokenCrypto in test setups.
-  const { decryptTokenIfNeeded } = await import("../lib/tokenCrypto");
   const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
   if (!accessToken) {
     throw new ApiError(
@@ -241,19 +401,142 @@ export async function resubscribeTenantWebhook(args: {
     wabaId: tenant.wabaId,
     accessToken,
   });
-  await prisma.tenant.update({
-    where: { id: args.tenantId },
-    data: subscribed
-      ? { wabaLastSyncError: null }
-      : { wabaLastSyncError: "Webhook subscribe failed. Try again." },
+  await prisma.tenant.updateMany({
+    where: { id: args.tenantId, wabaId: tenant.wabaId, wabaAccessToken: tenant.wabaAccessToken },
+    data: { wabaLastSyncError: subscribed ? null : WHATSAPP_WEBHOOK_SYNC_ERROR },
   });
   return { subscribed };
 }
 
+async function getDirectMetaConnection(tenantId: string, expectedPhoneNumberId?: string) {
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: tenantId },
+    select: { metaBusinessId: true, wabaId: true, wabaPhoneNumber: true, wabaAccessToken: true },
+  });
+  if (expectedPhoneNumberId && tenant?.wabaPhoneNumber !== expectedPhoneNumberId) {
+    throw new ApiError(
+      ErrorCodes.CONFLICT,
+      409,
+      "The connected WhatsApp number changed. Reload WhatsApp settings before registering it.",
+    );
+  }
+  const businessId = parseVerifiedMetaBusinessId(tenant?.metaBusinessId);
+  if (!businessId || !tenant?.wabaId || !tenant.wabaPhoneNumber || !tenant.wabaAccessToken) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Connect a WhatsApp account through Meta first.");
+  }
+  const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
+  if (!accessToken) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Reconnect to Meta to refresh the WhatsApp access token.");
+  }
+  return { businessId, wabaId: tenant.wabaId, phoneNumberId: tenant.wabaPhoneNumber, accessToken };
+}
+
+export async function registerTenantWhatsAppPhone(
+  tenantId: string,
+  expectedPhoneNumberId: string,
+  pin: string,
+): Promise<{ registered: true }> {
+  return registerMetaPhone(await getDirectMetaConnection(tenantId, expectedPhoneNumberId), pin);
+}
+
+export async function registerSecondaryWhatsAppPhone(tenantId: string, numberId: string, pin: string) {
+  const number = await prisma.wabaNumber.findFirst({
+    where: { id: numberId, tenantId, isPrimary: false, status: "ACTIVE" }, select: { phoneNumberId: true, wabaId: true },
+  });
+  if (!number) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Active extra WhatsApp number not found.");
+  const credentials = await resolveNumberCredentials(tenantId, numberId);
+  if (credentials?.status !== "ACTIVE" || !number.wabaId || !credentials.accessToken || credentials.phoneNumberId !== number.phoneNumberId) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Refresh this number's Meta connection before registering it.");
+  }
+  await verifyMetaWhatsAppPhone({ phoneNumberId: credentials.phoneNumberId, wabaId: number.wabaId, accessToken: credentials.accessToken });
+  return registerMetaPhone({ phoneNumberId: credentials.phoneNumberId, accessToken: credentials.accessToken }, pin);
+}
+
+async function registerMetaPhone({ phoneNumberId, accessToken }: { phoneNumberId: string; accessToken: string }, pin: string): Promise<{ registered: true }> {
+  const response = await fetch(`${META_GRAPH_BASE}/${encodeURIComponent(phoneNumberId)}/register`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", pin }),
+    redirect: "error",
+    signal: AbortSignal.timeout(10000),
+  }).catch(() => null);
+  if (!response || response.status >= 500) {
+    throw new ApiError(
+      ErrorCodes.INTERNAL_SERVER_ERROR,
+      502,
+      "Meta phone registration is unavailable. Try again shortly.",
+    );
+  }
+  if (response.status === 429) {
+    throw new ApiError(ErrorCodes.TOO_MANY_REQUESTS, 429, "Meta has limited registration attempts. Try again later.");
+  }
+  const result = (await response.json().catch(() => null)) as { success?: boolean | string } | null;
+  if (!response.ok || (result?.success !== true && result?.success !== "true")) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Meta could not register this phone. Check the two-step verification PIN and the phone's status in WhatsApp Manager.",
+    );
+  }
+  return { registered: true };
+}
+
+const META_BILLING_ERROR_CODES = new Set(["141006", "131042"]);
+
+export type MetaBillingCheck =
+  | { status: "action_required"; errorCode: string }
+  | { status: "available" | "unknown" };
+
+export async function recheckTenantMetaBilling(tenantId: string): Promise<MetaBillingCheck> {
+  const { wabaId, businessId, phoneNumberId, accessToken } = await getDirectMetaConnection(tenantId);
+  const response = await fetch(`${META_GRAPH_BASE}/${encodeURIComponent(wabaId)}?fields=id,health_status`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(10000),
+  }).catch(() => null);
+  if (!response) return { status: "unknown" };
+  const result = (await response.json().catch(() => null)) as {
+    id?: string;
+    error?: { code?: number | string };
+    health_status?: {
+      can_send_message?: string;
+      entities?: Array<{
+        id?: string;
+        entity_type?: string;
+        errors?: Array<{ error_code?: number | string }>;
+      }>;
+    };
+  } | null;
+  if (!response.ok) {
+    const errorCode = String(result?.error?.code);
+    return META_BILLING_ERROR_CODES.has(errorCode)
+      ? { status: "action_required", errorCode }
+      : { status: "unknown" };
+  }
+  const health = result?.health_status;
+  if (result?.id !== wabaId || !health) return { status: "unknown" };
+  const connectedEntities = new Map([
+    ["WABA", wabaId],
+    ["BUSINESS", businessId],
+    ["PHONE_NUMBER", phoneNumberId],
+  ]);
+  if (Array.isArray(health.entities)) {
+    for (const entity of health.entities) {
+      if (
+        !entity?.id ||
+        entity.id !== connectedEntities.get(entity.entity_type ?? "") ||
+        !Array.isArray(entity.errors)
+      ) continue;
+      const paymentError = entity.errors.find((item) => META_BILLING_ERROR_CODES.has(String(item?.error_code)));
+      if (paymentError) return { status: "action_required", errorCode: String(paymentError.error_code) };
+    }
+  }
+  return { status: health.can_send_message === "AVAILABLE" ? "available" : "unknown" };
+}
+
 // ----------------------------------------------------------------------------
 // Business profile sync (T-004 follow-up). Meta exposes two profile shapes:
-//   - /<waba_id>?fields=name,vertical,timezone_offset_min  → WABA-level
-//   - /<phone_number_id>/whatsapp_business_profile?fields=about,verified_name,vertical,description,address,websites
+//   - /<waba_id>?fields=name → WABA-level
+//   - /<phone_number_id>/whatsapp_business_profile?fields=about,vertical,description
 //
 // We pull both, prefer the phone-number profile values when populated,
 // and persist a flat name/vertical/about on the tenant row.
@@ -291,7 +574,7 @@ async function fetchPhoneProfile(args: {
   phoneNumberId: string;
   accessToken: string;
 }): Promise<PhoneProfileFields | null> {
-  const fields = encodeURIComponent("about,verified_name,vertical,description");
+  const fields = encodeURIComponent("about,vertical,description");
   const res = await fetch(
     `${META_GRAPH_BASE}/${encodeURIComponent(args.phoneNumberId)}/whatsapp_business_profile?fields=${fields}`,
     { headers: { Authorization: `Bearer ${args.accessToken}` } },
@@ -311,7 +594,7 @@ async function fetchWabaProfile(args: {
   wabaId: string;
   accessToken: string;
 }): Promise<WabaProfileResponse | null> {
-  const fields = encodeURIComponent("name,vertical,timezone_offset_min");
+  const fields = encodeURIComponent("name");
   const res = await fetch(
     `${META_GRAPH_BASE}/${encodeURIComponent(args.wabaId)}?fields=${fields}`,
     { headers: { Authorization: `Bearer ${args.accessToken}` } },
@@ -344,6 +627,7 @@ export async function syncWhatsAppBusinessProfile(args: {
       wabaId: true,
       wabaPhoneNumber: true,
       wabaAccessToken: true,
+      wabaBusinessName: true,
     },
   });
   if (!tenant?.wabaId || !tenant.wabaPhoneNumber || !tenant.wabaAccessToken) {
@@ -373,7 +657,10 @@ export async function syncWhatsAppBusinessProfile(args: {
   ]);
 
   const name =
-    phoneProfile?.verified_name?.trim() || wabaProfile?.name?.trim() || null;
+    phoneProfile?.verified_name?.trim() ||
+    tenant.wabaBusinessName?.trim() ||
+    wabaProfile?.name?.trim() ||
+    null;
   const vertical =
     phoneProfile?.vertical?.trim() || wabaProfile?.vertical?.trim() || null;
   const about =
@@ -383,7 +670,12 @@ export async function syncWhatsAppBusinessProfile(args: {
   const syncedAt = new Date();
 
   await prisma.tenant.update({
-    where: { id: args.tenantId },
+    where: {
+      id: args.tenantId,
+      wabaId: tenant.wabaId,
+      wabaPhoneNumber: tenant.wabaPhoneNumber,
+      wabaAccessToken: tenant.wabaAccessToken,
+    },
     data: {
       wabaBusinessName: name,
       wabaBusinessVertical: vertical,

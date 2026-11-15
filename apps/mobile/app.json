@@ -1,43 +1,84 @@
 {
   "expo": {
-    "name": "NexaFlow AI",
+    "name": "Nexa Flow",
     "slug": "nexaflow-ai",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "scheme": "nexaflow",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "plugins": [
+      "expo-router",
+      "@react-native-firebase/app",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Nexa Flow to attach images to WhatsApp conversations.",
+          "cameraPermission": "Allow Nexa Flow to take a photo for this WhatsApp conversation.",
+          "microphonePermission": false
+        }
+      ],
       [
         "expo-build-properties",
         {
           "ios": {
             "useFrameworks": "static"
-          },
-          "android": {
-            "useFrameworks": "static"
           }
         }
-      ]
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F6F1E7",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 184,
+          "resizeMode": "contain",
+          "dark": {
+            "backgroundColor": "#061D17",
+            "image": "./assets/splash-icon.png"
+          }
+        }
+      ],
+      "expo-secure-store"
     ],
-    "platforms": ["ios", "android", "web"],
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
     "ios": {
-      "supportsTablet": true
-    },
-    "android": {
-      "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#FFFFFF"
+      "supportsTablet": true,
+      "bundleIdentifier": "com.nexaflow.ai",
+      "buildNumber": "1",
+      "entitlements": {
+        "aps-environment": "production"
+      },
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "remote-notification"
+        ]
       }
     },
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#FFFFFF"
+    "android": {
+      "package": "com.nexaflow.ai",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#061D17"
+      },
+      "permissions": [
+        "POST_NOTIFICATIONS"
+      ]
     },
-    "assetBundlePatterns": ["**/*"],
+    "assetBundlePatterns": [
+      "**/*"
+    ],
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "experiments": {
+      "typedRoutes": true
     }
   }
 }

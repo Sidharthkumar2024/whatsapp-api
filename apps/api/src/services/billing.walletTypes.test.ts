@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   ensureWallet: vi.fn(),
 }));
 
+// The monthly AI limit (ADR-077) is covered in aiLimits.service.test.ts.
+vi.mock("./aiLimits.service", () => ({ assertAiSpendAllowed: vi.fn(async () => undefined) }));
 vi.mock("@nexaflow/db", () => ({
   prisma: {
     wallet: {

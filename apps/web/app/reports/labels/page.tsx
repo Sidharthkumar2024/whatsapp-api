@@ -1,9 +1,8 @@
 "use client";
 
-// Reports → Labels. Conversation count per label over a window, backed by
-// GET /api/v1/reports/labels?days=N.
-
+import { CalendarDays, Tag } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { ReportsTabs } from "../../../src/components/ReportsTabs";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -19,92 +18,129 @@ interface Report {
   days: number;
 }
 
+interface LabelDefinition {
+  name: string;
+  color: string;
+}
+
 const RANGES = [
   { d: 7, label: "Last 7 days" },
   { d: 30, label: "Last 30 days" },
   { d: 90, label: "Last 90 days" },
 ];
+const validColor = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+const countFormat = new Intl.NumberFormat();
 
 export default function ReportsLabelsPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const { user, access, features, products, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
   const [days, setDays] = useState(7);
   const [data, setData] = useState<Report | null>(null);
+  const [colors, setColors] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const canReadLabelDefinitions = Boolean(user && RolePermissions[user.role].includes(Permissions.TEAM_MANAGE)
+    && (!access || access.permissions.includes(Permissions.TEAM_MANAGE)));
+  const userId = user?.id;
+  const tenantId = user?.tenantId;
 
   useEffect(() => {
-    if (!user) return;
-    void (async () => {
-      try {
-        setErr(null);
-        setData(await api.get<Report>(`/api/v1/reports/labels?days=${days}`));
-      } catch (e) {
-        setErr(e instanceof ApiClientError ? e.message : "Unable to load labels report.");
-      }
-    })();
-  }, [user, days]);
+    if (!userId || !canReadLabelDefinitions) return;
+    const controller = new AbortController();
+    setColors({});
+    void api.get<LabelDefinition[]>("/api/v1/labels", { signal: controller.signal }).then((labels) => {
+      if (controller.signal.aborted) return;
+      setColors(Object.fromEntries(labels.filter(({ color }) => validColor.test(color)).map(({ name, color }) => [name, color])));
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [userId, tenantId, canReadLabelDefinitions]);
 
-  if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
-  }
+  useEffect(() => {
+    if (!userId) return;
+    const controller = new AbortController();
+    setErr(null);
+    setData(null);
+    void api.get<Report>(`/api/v1/reports/labels?days=${days}`, { signal: controller.signal }).then((report) => {
+      if (!controller.signal.aborted) setData(report);
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) setErr(error instanceof ApiClientError ? error.message : "Unable to load labels report.");
+    });
+    return () => controller.abort();
+  }, [userId, tenantId, days, retry]);
+
+  if (loading || !user) return <div className="p-8 text-sm text-[var(--nx-muted)]">Loading…</div>;
 
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
-      <div className="mb-6">
-        <p className="text-sm font-medium text-emerald-700">Reports</p>
-        <h1 className="text-2xl font-semibold text-slate-950">Labels</h1>
-      </div>
-      <ReportsTabs />
+    <DashboardShell user={user} features={features} products={products} signOut={signOut}>
+      <header className="mb-5">
+        <p className="mb-0.5 text-xs font-semibold text-[var(--ag-green-strong)]">Reports</p>
+        <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Labels</h1>
+      </header>
+      <ReportsTabs showAnalytics={products?.analytics !== false} />
 
-      {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {err}
+      <section aria-labelledby="label-counts-heading" aria-busy={!err && !data} className="overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 sm:px-5 sm:py-4">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]">
+              <Tag aria-hidden="true" className="size-4" />
+            </span>
+            <div className="min-w-0">
+              <h2 id="label-counts-heading" className="text-sm font-semibold sm:text-base">Conversations by label</h2>
+              <p className="mt-0.5 text-xs text-[var(--nx-muted)]">A conversation can have more than one label.</p>
+            </div>
+          </div>
+          <label className="relative">
+            <CalendarDays aria-hidden="true" className="pointer-events-none absolute start-2.5 top-3 size-4 text-[var(--nx-muted)]" />
+            <span className="sr-only">Report date range</span>
+            <select
+              value={days}
+              onChange={(event) => {
+                setData(null);
+                setErr(null);
+                setDays(Number(event.target.value));
+              }}
+              className="nx-workspace-select nx-workspace-field min-h-10 ps-8 text-sm"
+            >
+              {RANGES.map(({ d, label }) => <option key={d} value={d}>{label}</option>)}
+            </select>
+          </label>
         </div>
-      )}
 
-      <div className="mb-4">
-        <select
-          value={days}
-          onChange={(e) => setDays(Number(e.target.value))}
-          className="rounded-md border border-slate-300 px-3 py-2 text-sm"
-        >
-          {RANGES.map((r) => (
-            <option key={r.d} value={r.d}>
-              {r.label}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className="overflow-x-auto rounded-md border border-slate-200 bg-white shadow-sm">
-        <table className="min-w-full text-sm">
-          <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
-            <tr>
-              <th className="px-4 py-3">Label</th>
-              <th className="px-4 py-3">No. of conversations</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {data && data.labels.length > 0 ? (
-              data.labels.map((l) => (
-                <tr key={l.label}>
-                  <td className="px-4 py-3">
-                    <span className="inline-flex items-center rounded-full bg-slate-900 px-2 py-0.5 text-xs font-medium text-white">
-                      {l.label}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 font-medium text-slate-900">{l.conversations}</td>
-                </tr>
-              ))
-            ) : (
+        {err ? (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--nx-border)] bg-red-500/5 px-4 py-4 text-sm">
+            <p>{err}</p>
+            <button type="button" onClick={() => setRetry((current) => current + 1)} className="nx-workspace-button min-h-9">Retry</button>
+          </div>
+        ) : (
+          <table className="w-full table-fixed text-sm">
+            <thead className="border-y border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-start text-xs text-[var(--nx-muted)]">
               <tr>
-                <td colSpan={2} className="px-4 py-8 text-center text-slate-400">
-                  {data ? "No labelled conversations in this window." : "Loading…"}
-                </td>
+                <th scope="col" className="px-3.5 py-2.5 text-start font-semibold sm:px-5">Label</th>
+                <th scope="col" className="w-28 px-3.5 py-2.5 text-end font-semibold sm:w-40 sm:px-5">Conversations</th>
               </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody className="divide-y divide-[var(--nx-border)]">
+              {data?.labels.length ? data.labels.map(({ label, conversations }) => (
+                <tr key={label}>
+                  <th scope="row" className="px-3.5 py-2.5 text-start sm:px-5">
+                    <span className="inline-flex max-w-full items-center gap-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-2.5 py-1 text-sm font-medium text-[var(--nx-text)]">
+                      <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full border border-[var(--nx-border-strong)]"
+                        style={{ backgroundColor: canReadLabelDefinitions && Object.hasOwn(colors, label) ? colors[label] : "var(--nx-muted)" }} />
+                      <span className="min-w-0 break-words">{label}</span>
+                    </span>
+                  </th>
+                  <td className="break-words px-3.5 py-2.5 text-end font-semibold tabular-nums sm:px-5">{countFormat.format(conversations)}</td>
+                </tr>
+              )) : (
+                <tr>
+                  <td colSpan={2} className="px-4 py-9 text-center text-sm text-[var(--nx-muted)]">
+                    <span role="status">{data ? "No labelled conversations in this window." : "Loading labels…"}</span>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        )}
+      </section>
     </DashboardShell>
   );
 }

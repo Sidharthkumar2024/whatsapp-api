@@ -467,6 +467,7 @@ export default function PlatformMonitorPage() {
                   {item.status !== "OPEN" && (
                     <ActionButton
                       label="Reopen"
+                      positive
                       onClick={() => void changeStatus(item.id, "OPEN")}
                     />
                   )}
@@ -516,15 +517,17 @@ function StatCard({
 function ActionButton({
   label,
   onClick,
+  positive = false,
 }: {
   label: string;
+  positive?: boolean;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+      className={`nx-workspace-button rounded-md px-2 py-1 text-[11px] font-medium ${positive ? "nx-action-positive" : ""}`}
     >
       {label}
     </button>

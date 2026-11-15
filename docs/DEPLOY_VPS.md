@@ -1,348 +1,150 @@
-# Deploying NexaFlow on a Hostinger VPS (all-in-one)
+# Deploy NexaFlow on a dedicated VPS
 
-Everything runs on one VPS. No Vercel. No managed Postgres. No managed Redis.
+Docker Compose runs the web app, API, worker, PostgreSQL, Redis and Caddy on one host. Caddy publishes ports 80 and 443. The API, database and Redis stay on the Docker network. The web image is built with the deployment's API URL so the browser reaches the correct host.
 
-| Layer | Where | How |
-|---|---|---|
-| Next.js web | VPS Docker | Built locally so `NEXT_PUBLIC_API_URL` bakes in correctly |
-| Express API + Socket.io | VPS Docker | Built locally on the VPS from the public repo (no registry auth) |
-| 8 BullMQ workers | VPS Docker | Same image, `APP_MODE=worker` |
-| Postgres 16 | VPS Docker | Volume-persisted |
-| Redis 7 | VPS Docker | Volume-persisted, AOF on |
-| Reverse proxy + auto-SSL | VPS Docker | Caddy 2 serves both domains, Let's Encrypt |
+## Prepare the host and release
 
-The deploy is **idempotent**: re-running `bootstrap.sh` pulls latest code,
-rebuilds the web image, restarts the stack, and keeps your env file intact.
+Use a supported Ubuntu or Debian systemd VPS with SSH access and a reviewed Git commit. Confirm the host fingerprint before the first connection. Allow the configured SSH port and inbound TCP 80 and 443 in the provider firewall. UDP 443 is optional for HTTP/3. The host installer uses Docker's signed apt repository. [Ubuntu installation](https://docs.docker.com/engine/install/ubuntu/) · [Debian installation](https://docs.docker.com/engine/install/debian/)
 
----
+Stage the exact release from a clean checkout, a Git archive, or a self-contained Git bundle. A Git archive can carry a local commit without transferring Git history. On the reviewed checkout, run `git archive --format=tar.gz -o nexaflow-release.tar.gz HEAD`, calculate its SHA-256, and transfer it and `prepare-host.sh` over the verified SSH connection. The installer checks the embedded commit and checksum before installing or staging anything. Archive mode requires Python 3.
 
-## 0. Prerequisites
+```bash
+sudo bash prepare-host.sh --apply \
+  --commit <full-release-commit> \
+  --archive /root/nexaflow-release.tar.gz \
+  --archive-sha256 <sha256>
+```
 
-| | Need it for |
+For a checkout already on the server, pass `--checkout /path/to/clean-checkout` in place of the archive flags. The staged source lives at `/opt/nexaflow/releases/<full-release-commit>` and `/etc/nexaflow` is private to root. Use `--install-docker-only` to prepare the host before the release is available, or `--verify --commit <full-release-commit>` to check Docker and the staged release.
+
+## Connect DNS
+
+Point the intended web and API hostnames at the VPS public IP. Use an `A` record for IPv4 and an `AAAA` record only if IPv6 reaches this VPS. Check existing records at those exact names, including conflicting aliases and stale IPv6. For the initial direct Caddy setup in Cloudflare, use DNS only. Verify resolution before the HTTPS checks. [Caddy automatic HTTPS requirements](https://caddyserver.com/docs/automatic-https#overview)
+
+Use `no-www` for a generic web/API pair. `legacy-www` also needs the `www` alias for the web host. The `nexadly` split profile uses these five records, all pointing to the same VPS:
+
+| Record name in the `nexadly.com` zone | Service |
 |---|---|
-| **Hostinger VPS with root SSH access (or browser terminal)** | Everything below |
-| **An apex domain you control** (e.g. `medscrub.in`) | Caddy auto-SSL on both web + API |
-| **5–10 minutes** | The script asks ~10 questions |
+| `whatsapp` | Landing, Business, Super Admin, Partner and Agent workspace |
+| `login` | Sign-in and password reset |
+| `signup` | Signup and email verification |
+| `inbox` | WhatsApp Inbox, including the Agent variant |
+| `api` | Express, realtime, provider callbacks and the browser session |
 
-VM sizing — the all-in-one stack runs on:
+The corporate `nexadly.com` and `www.nexadly.com` sites stay independently hosted. Add a WhatsApp navigation link to `https://whatsapp.nexadly.com/` in the corporate site. Existing deployments on `nextedly.com` can still use the `nextedly` split profile with their original hostnames.
 
-| Spec | Suits |
-|---|---|
-| 2 vCPU / 4 GB RAM / 50 GB SSD | Dev + first ~10 paying tenants |
-| 4 vCPU / 8 GB RAM / 100 GB SSD | Production up to ~100 tenants |
-| 8 vCPU / 16 GB RAM / 200 GB SSD | Production up to ~1000 tenants; consider splitting DB off-host beyond that |
+## Initialize the stack
 
-Hostinger's KVM-2 (2 vCPU / 8 GB) is the sweet spot for getting started.
-
----
-
-## 1. DNS records (Cloudflare)
-
-You're using Cloudflare as the DNS provider for `medscrub.in`. Add or
-update these records so both domains point at the VPS:
-
-| Type | Name | Value | Proxy | TTL |
-|---|---|---|---|---|
-| **A** | `@` (apex) | `187.127.172.138` | **DNS only** (gray) | Auto |
-| **A** | `www` | `187.127.172.138` | **DNS only** (gray) | Auto |
-| **A** | `api` | `187.127.172.138` | **DNS only** (gray) | Auto |
-| *CAA* | `@` | `0 issue "letsencrypt.org"` | — | Auto |
-
-**All records pointing at the VPS must be "DNS only" (gray cloud).** The
-orange "Proxied" cloud intercepts HTTPS and breaks Caddy's Let's Encrypt
-HTTP-01 challenge — your sites won't get certs and will show SSL errors.
-
-If you previously had Vercel records (`216.150.x.x` or `cname.vercel-dns.com`),
-**replace them** with the rows above. Delete the Vercel records — they
-just confuse browsers if both are set.
-
-Verify from your laptop after saving:
+From the staged release on the VPS, generate a private environment file once. Replace `whatsapp.example.com` and `api.example.com` with the selected hostnames. For Nexadly, use `whatsapp.nexadly.com`, `api.nexadly.com` and `nexadly` as the profile.
 
 ```bash
-dig +short medscrub.in api.medscrub.in www.medscrub.in
-# All three should return 187.127.172.138
+cd /opt/nexaflow/releases/<full-release-commit>
+sudo bash deploy/vps/deploy-release.sh init-env /etc/nexaflow/production.env \
+  whatsapp.example.com api.example.com no-www
+sudo bash deploy/vps/deploy-release.sh check /etc/nexaflow/production.env
+sudo bash deploy/vps/deploy-release.sh deploy /etc/nexaflow/production.env
 ```
 
-DNS propagation is usually 30 seconds via Cloudflare. Don't continue
-until all three resolve to your VPS.
+The environment file has mode `0600` and lives outside the Docker build context. Keep its secrets when upgrading. In particular, the tenant encryption key is needed to read stored provider credentials. The [environment example](../deploy/vps/.env.production.example) lists optional SMTP, Meta, Shopify, media and monitoring settings.
 
----
+Deployment validates Caddy, builds the images, waits for PostgreSQL and Redis, takes a PostgreSQL backup and applies the production migrations. It then checks for schema drift before starting API and worker. On a fresh database the interactive prompt creates the first Super Admin and seeds the Free plan. Use the production owner's real email and a new password. The prompt hides the password and the initializer never prints it.
 
-## 2. Open the VPS terminal
-
-Easiest: Hostinger hPanel → VPS → click your server → **Browser Terminal**
-(or "Console" / "noVNC Terminal" depending on the plan). You're already
-root in the browser, no SSH client needed.
-
-Or from your Mac (after rotating the password you previously shared):
+The deploy command finishes by checking HTTPS on the web entry point, API readiness, the public plan catalog and the relevant login, signup and inbox hosts. To repeat those checks, run:
 
 ```bash
-ssh root@187.127.172.138
+sudo bash deploy/vps/deploy-release.sh verify /etc/nexaflow/production.env
 ```
 
----
+Sign in as the new owner. Configure SMTP under Super Admin and verify signup and password recovery with a test mailbox. Confirm the worker consumes a harmless test job. When Google login is enabled, register `https://<api-host>/api/v1/auth/google/callback` in Google Cloud and use the configured login origin. Verify signed Meta webhook delivery with a test number when Meta setup resumes.
 
-## 3. Run the bootstrap
+### Enable Google signup
 
-One command. It installs Docker, clones the repo, prompts for env values,
-pulls the API image, builds the web image with your domain baked in,
-runs migrations, starts the stack.
+Set up a Google OAuth Web application in the Nexadly-owned Google Cloud project. Register `https://api.nexadly.com/api/v1/auth/google/callback` as the production redirect URI. Add the client ID and secret in Super Admin → Google Sign-In and enable the configuration. Test a linked account on the canonical Login host. [Google OpenID Connect setup](https://developers.google.com/identity/openid-connect/openid-connect)
+
+On staging, set `GOOGLE_SIGNUP_ENABLED=true` in the API environment and recreate the API. Open Create an account, choose Google, complete the company name and check that the workspace opens with Free Forever. Try a paid plan from Pricing and confirm it remains an upgrade request. Verify that an existing account must use its sign-in or linking flow. Use an authoritative Google mailbox for this check. [Google email verification](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)
+
+Set `GOOGLE_SIGNUP_ENABLED=false` and recreate the API to roll back new Google registration. Workspaces created with Google can still sign in while Google login stays enabled. Keep the API release that protects their Google connection until they set a local password through Forgot password.
+
+### Enable browser passkeys
+
+Verify that `20261111000000_user_passkeys`, `20261113080000_passkeys` and `20261113180000_merge_legacy_passkeys` are applied before setting `PASSKEYS_ENABLED=true` and recreating the API. The merge carries legacy credentials into the workspace-scoped table and removes the obsolete table. Take a verified backup before upgrading. If rolling back to a release that still reads the obsolete table, keep passkeys disabled until returning to a compatible release. The Nexadly split deployment uses `nexadly.com` as the relying party ID for both the workspace and Login. The API verifies the exact workspace origin for management and the exact Login origin for sign-in. On a supported browser, the Account owner tab shows **Sign in with a passkey** when the availability endpoint enables the current Login origin.
+
+On HTTPS staging, sign in as an active direct Business Admin with an account password. Open **Security → Passkeys** and enroll a device. Sign out and verify the passkey opens the same workspace from Login. Repeat with email or authenticator two-factor enabled and verify the account still asks for its code. Verify a removed key can no longer sign in. Password sign-in and account recovery remain available.
+
+Set `PASSKEYS_ENABLED=false` and recreate the API to suspend passkey sign-in and management. Existing credential records are kept for reactivation. [WebAuthn server verification](https://simplewebauthn.dev/docs/packages/server)
+
+### Enable browser notifications
+
+In the staging API environment, set `FIREBASE_SERVICE_ACCOUNT_JSON` to the service account JSON, `FIREBASE_WEB_CONFIG_JSON` to the web app's `apiKey`, `projectId`, `messagingSenderId`, and `appId`, and `FIREBASE_WEB_VAPID_KEY` to the public web push key. Use one Firebase project for all three. Put the JSON on single lines in the private environment file. The API supplies only the web app settings and public key to the browser. Recreate the API container after changing these values. [Firebase Web setup](https://firebase.google.com/docs/cloud-messaging/web/get-started)
+
+On HTTPS staging, sign in to a test account, open Notifications, and enable notifications on this device. Send an inbound WhatsApp message to the approved test number and check that a generic notification appears on the opted-in browser. Click it to open Inbox. Turn browser notifications off and repeat the inbound check. On split hosts, sign out from Inbox and verify that the ended session stops receiving alerts and another signed-in device still receives them. The browser asks for opt-in again after a new sign-in. [Firebase Web receive behavior](https://firebase.google.com/docs/cloud-messaging/web/receive-messages)
+
+Apply the additive browser session migration before starting the API. Existing device rows remain available to the previous schema. Keep Firebase push disabled if rolling back to an API release that predates browser session enforcement.
+
+### Connect white-label customer domains
+
+Point `WHITELABEL_CUSTOMER_CNAME_TARGET` at the Cloudflare for SaaS fallback target that serves the web app. Set `CLOUDFLARE_ZONE_ID` and the zone-scoped custom-hostname token in the API and worker environment. Keep the customer hostname in the HTTP Host header at the web app. Configure the Cloudflare-to-origin route and TLS for that origin before inviting customers. Existing domain records keep their saved target. [Cloudflare fallback setup](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/start/getting-started/) · [Host and SNI behavior](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/reference/connection-details/)
+
+Partner Owners enter the hostname in White-label Setup. The portal gives them a CNAME and ownership TXT to add at their DNS provider. With a connected Cloudflare zone and automation enabled, they can add the records from the same form. Pending DNS and TLS are checked automatically. Before opening access, verify that a test hostname shows the correct brand, the partner's customer can sign in, and credentials from a different workspace are refused. Confirm a partner fee or customer renewal through the existing billing flows.
+
+### Publish the customer plans
+
+After deploying the reviewed API and web release, publish the launch catalog on the VPS during a maintenance window with signup and plan assignments paused. The operation creates missing Solo, Growth and Pro plans and audits changes. It can apply the new terms to recognized prior launch plans only when they have no linked subscriptions. Exact launch terms are safe to rerun. Customized, ambiguous, or subscribed rows that would need a change require review of their existing terms before publishing.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Sidharthkumar2024/whatsapp-api/main/deploy/vps/bootstrap.sh | bash
+sudo docker compose --project-name nexaflow --env-file /etc/nexaflow/production.env \
+  -f deploy/vps/docker-compose.prod.yml exec -T api \
+  node --import tsx apps/api/src/scripts/initialize-production.ts --publish-customer-plans
 ```
 
-The script will ask:
+Confirm the public pricing API and pricing page show Free Forever with one connected WhatsApp number, Solo at ₹3,999 per year with one, Growth at ₹5,999 per year with five, and Pro at ₹7,499 per year with ten. Signup creates a Free workspace and can carry the paid selection through email verification. Paid changes go through Super Admin review and activation. Eligible WhatsApp messaging charges go directly to Meta.
 
-| Prompt | What to enter |
-|---|---|
-| `Web domain` | `medscrub.in` |
-| `API domain` | press **Enter** (default `api.medscrub.in`) |
-| `META_APP_ID` | from developers.facebook.com, or **Enter** to skip with `placeholder` |
-| `META_APP_SECRET` | same |
-| `WHATSAPP_WEBHOOK_TOKEN` | press **Enter** (auto-generates) |
-| `META_PHONE_NUMBER_ID` / `META_BUSINESS_ACCOUNT_ID` | **Enter** to skip — fill via dashboard later |
-| `ANTHROPIC_API_KEY` | from console.anthropic.com, or **Enter** to skip (AI features disabled) |
-| `OPENAI_API_KEY` | optional |
-| `SENTRY_DSN` | optional |
+The annual launch prices follow MeAPI’s published standard prices for one, five, and ten numbers before GST, checked November 15, 2026. MeAPI published a time-limited Diwali coupon separately. Nexa Flow’s Monthly view shows plans that have a configured monthly catalog price. MeAPI’s published retail pricing only lists annual rates for these three tiers. [MeAPI pricing](https://meapi.in/#pricing) · [MeAPI subscription and Meta billing](https://meapi.in/learn/account/subscription/)
 
-Three secrets are **auto-generated** as 32 random bytes each — you never
-see or type them:
+Keep `WHATSAPP_TEMPLATE_PLATFORM_FEE_ENABLED=false` on the VPS until the Meta callback and INR settlement are accepted. The option records an 8-paise platform fee assessment once per eligible delivered template on a verified primary number. Billing displays assessed and settled totals separately. Recording a delivery does not debit the wallet. Leave the same setting on both the API and worker so campaign sends and webhook processing agree.
 
-- `POSTGRES_PASSWORD`
-- `JWT_SECRET`
-- `TENANT_TOKEN_ENCRYPTION_KEY`
+### Enable recurring broadcasts
 
-The env file (`/opt/nexaflow/whatsapp-api/deploy/vps/.env.production`)
-is chmod 600. Treat it like an SSH key.
+Deploy the web, API and every campaign worker from a release that understands recurring broadcasts before setting `CAMPAIGN_RECURRENCE_ENABLED=true` in the VPS environment file. Recreate the API after editing the environment and verify that an authorized test workspace can open Campaigns → New broadcast → Schedule → Repeat. Test delivery with an approved Meta test number and opted-in recipients before opening the feature to customers.
 
-**First-time deploy takes 5–8 minutes** because the web image is being
-built on the VPS. Subsequent runs take ~90 seconds thanks to Docker
-layer caching.
+Setting the flag to false blocks creation of new recurring broadcasts. Previously scheduled runs continue. Before rolling back to a worker or API from before recurrence support, disable creation, stop every pending series, and wait for already claimed runs to finish. Confirm no recurring run remains scheduled or running. Older workers cannot apply the recurring send window or series controls.
 
----
+## Upgrades and recovery
 
-## 4. Verify
+### Persist WhatsApp attachments
 
-When `bootstrap.sh` finishes it prints the verification URLs. From your
-laptop:
+The API downloads inbound attachments with the receiving number’s Meta credentials. Inbox and automation uploads also write to the API media directory. The production Compose file mounts that directory as `media_data` at `/tmp/nexaflow-media`. PostgreSQL retains the attachment reference. Back up both the PostgreSQL data and the media volume. Existing links under `/api/v1/media/file/` grant access to anyone holding the exact link, so treat them as confidential. The S3/R2 settings in this file serve a different upload workflow.
+
+For the first upgrade from container-local media, hold inbound webhooks and media uploads during the cutover. The deploy command checks for files on an older unmounted API container and stops before replacing it if they exist. Run the following as root from the staged release if the guard reports existing files. Keep the archive private and retain it for recovery.
 
 ```bash
-curl -i https://medscrub.in/
-# HTTP/2 200 — should redirect/render the Next.js login page
-
-curl -i https://api.medscrub.in/api/v1/ready
-# HTTP/2 200
-# {"status":"ready","mode":"api","services":[
-#   {"name":"postgres","ok":true},
-#   {"name":"redis","ok":true}
-# ]}
+compose=(docker compose --project-name nexaflow --env-file /etc/nexaflow/production.env \
+  -f deploy/vps/docker-compose.prod.yml)
+old_api=$("${compose[@]}" ps --all --quiet api)
+docker stop "$old_api"
+umask 077
+archive=$(mktemp /etc/nexaflow/legacy-media.XXXXXX)
+docker cp "$old_api:/tmp/nexaflow-media/." - > "$archive"
+tar -tf "$archive" > /dev/null
+"${compose[@]}" run --rm --no-deps -T --entrypoint sh api \
+  -ec 'tar -xf - -C /tmp/nexaflow-media' < "$archive"
 ```
 
-Open `https://medscrub.in/login` in a browser. The "Can't reach the
-server" error is gone — login form actually talks to the API. The Vercel
-deployment can be deleted.
+Verify that a saved attachment exists and is readable in the mounted volume. Then remove the stopped old API container and repeat the deploy command before resuming traffic. If the old API has no media directory or files, skip the archive step after inspecting the stopped container. Keep the volume across deployments and rollbacks.
 
----
+### Backups and recovery
 
-## 5. Common operations
+Stage the next reviewed release and run its deploy command with the same environment file and Compose project name. The release runner uses [the production migration history](../MIGRATIONS.md). An existing database without that baseline needs a reviewed adoption step. Keep the previous release and preserve PostgreSQL, Redis and Caddy volumes.
 
-Everything below runs from `cd /opt/nexaflow/whatsapp-api/deploy/vps`
-on the VPS.
+The deployment stores a verified PostgreSQL archive in a private directory next to the environment file. For a live service, back up PostgreSQL and the environment file separately to private off-host storage and rehearse a restore on a separate instance. Keep the encryption key with the recovery materials.
 
-### Tail logs
+Use Compose logs and status from the selected release and project:
 
 ```bash
-docker compose -f docker-compose.prod.yml logs -f api web worker caddy
+sudo docker compose --project-name nexaflow --env-file /etc/nexaflow/production.env \
+  -f deploy/vps/docker-compose.prod.yml ps
+sudo docker compose --project-name nexaflow --env-file /etc/nexaflow/production.env \
+  -f deploy/vps/docker-compose.prod.yml logs --tail 100 api worker caddy
 ```
 
-### Update to latest code (after pushing changes to GitHub)
-
-```bash
-git -C /opt/nexaflow/whatsapp-api pull origin main
-docker compose -f docker-compose.prod.yml --env-file .env.production pull --ignore-pull-failures
-docker compose -f docker-compose.prod.yml --env-file .env.production build api web
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d
-```
-
-Or rerun the bootstrap script — it does the same thing and re-runs
-`migrate deploy`:
-
-```bash
-bash /opt/nexaflow/whatsapp-api/deploy/vps/bootstrap.sh
-```
-
-### Run a migration after a schema change
-
-```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api \
-  node node_modules/prisma/build/index.js migrate deploy \
-  --schema packages/db/prisma/schema.prisma
-```
-
-### psql shell into Postgres
-
-```bash
-docker compose -f docker-compose.prod.yml exec postgres psql -U nexaflow -d nexaflow
-```
-
-### Backup Postgres
-
-```bash
-mkdir -p /opt/nexaflow/backups
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  pg_dump -U nexaflow -d nexaflow --no-owner --no-acl \
-  | gzip > /opt/nexaflow/backups/nexaflow-$(date +%Y%m%d-%H%M%S).sql.gz
-```
-
-Add to root's crontab for daily 03:00 backups:
-
-```cron
-0 3 * * * cd /opt/nexaflow/whatsapp-api/deploy/vps && docker compose -f docker-compose.prod.yml exec -T postgres pg_dump -U nexaflow -d nexaflow --no-owner --no-acl | gzip > /opt/nexaflow/backups/nexaflow-$(date +\%Y\%m\%d).sql.gz
-```
-
-Keep at least 7 daily backups + ship them off-host (Hostinger object
-storage, S3, Backblaze B2) — the backups directory is on the same disk
-as the database, so a disk failure loses both.
-
-### Restart a single service
-
-```bash
-docker compose -f docker-compose.prod.yml restart api
-docker compose -f docker-compose.prod.yml restart web
-docker compose -f docker-compose.prod.yml restart worker
-docker compose -f docker-compose.prod.yml restart caddy
-```
-
----
-
-## 6. Troubleshooting
-
-### `https://medscrub.in` shows "this site can't be reached"
-
-1. `dig +short medscrub.in` — must return `187.127.172.138`. If it
-   returns a Vercel IP (`216.150.x.x` or similar), DNS still points
-   at Vercel.
-2. Cloudflare → DNS → make sure the apex `A` record is the VPS IP
-   AND the proxy icon is gray (DNS only).
-3. After fixing DNS, wait 30s then `dig` again.
-
-### `https://api.medscrub.in` returns SSL error / `connection refused`
-
-Same root cause 90% of the time: DNS or proxy icon. Caddy can't issue
-a Let's Encrypt cert until DNS resolves and the proxy is OFF.
-
-Check Caddy's logs:
-
-```bash
-docker compose -f docker-compose.prod.yml logs caddy | grep -i "obtain\|error" | tail -20
-```
-
-Look for `acme: error: 403` — that's the DNS/proxy problem. Fix DNS,
-then:
-
-```bash
-docker compose -f docker-compose.prod.yml restart caddy
-```
-
-### Web shows "Can't reach the server" after deploy
-
-The web image was built with the wrong `NEXT_PUBLIC_API_URL`. Force a
-rebuild:
-
-```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production build --no-cache web
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d web
-```
-
-Hard-reload (Cmd+Shift+R) — the browser may have cached the old bundle.
-
-### CORS error in browser devtools
-
-The API's `WEB_URL` env doesn't match the origin the browser is sending.
-Check:
-
-```bash
-docker compose -f docker-compose.prod.yml exec api env | grep WEB_URL
-# should print WEB_URL=https://medscrub.in
-```
-
-If wrong, edit `/opt/nexaflow/whatsapp-api/deploy/vps/.env.production`
-and restart:
-
-```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d
-```
-
-### Out of disk
-
-`df -h /` — if `/var/lib/docker` is filling up, Postgres usually has
-the most data. Try a vacuum + reindex:
-
-```bash
-docker compose -f docker-compose.prod.yml exec postgres \
-  psql -U nexaflow -d nexaflow -c "VACUUM FULL;"
-```
-
-Or extend the volume (Hostinger has resize-disk in hPanel).
-
-### Worker stops processing jobs
-
-```bash
-docker compose -f docker-compose.prod.yml logs --tail=200 worker
-```
-
-Most common cause: Redis ran out of memory and the `noeviction` policy
-errored on enqueue. Bump Redis memory in `docker-compose.prod.yml`:
-
-```yaml
-redis:
-  command: ["redis-server", "--maxmemory", "1gb", "--maxmemory-policy", "noeviction", ...]
-```
-
----
-
-## 7. Architecture notes
-
-### Why the web image is built locally on the VPS (not pulled from GHCR)
-
-Next.js inlines `NEXT_PUBLIC_*` env vars **at build time** — they become
-string literals in the JavaScript bundle the browser downloads. A
-pre-built GHCR image would have whatever value was set in the CI runner,
-which doesn't know your domain.
-
-Two ways to handle this:
-- **Build per-tenant** (what we do) — the VPS builds with the right URL.
-  First build is slow, subsequent builds are cached.
-- **Make the URL runtime-configurable** — refactor the web client to
-  read from a `/config.json` endpoint or `window` global. More flexible
-  but adds runtime moving parts; not worth the complexity for a
-  single-tenant deploy.
-
-If you eventually move to multi-tenant white-label deployments, switch
-to runtime config.
-
-### Single host, no HA — what fails when something breaks?
-
-| Failure | Blast radius | Recovery |
-|---|---|---|
-| Postgres crash | API 503s until restart (~30 s) | Compose auto-restarts |
-| Redis crash | Workers pause; HTTP keeps serving cached auth (60 s TTL) | Compose auto-restarts; queued jobs survive (AOF) |
-| API container crash | 502 for ~10 s until health check + restart | Compose auto-restarts |
-| Web container crash | Web 502 for ~10 s; API unaffected | Compose auto-restarts |
-| Worker container crash | Campaigns pause; HTTP unaffected | Compose auto-restarts |
-| Caddy crash | Everything down (cert state preserved) | Compose auto-restarts |
-| VPS reboot | All of the above, ~60 s total | All restart on boot (`restart: unless-stopped`) |
-| Disk full | Postgres stops accepting writes | Extend disk + `VACUUM FULL` |
-| VPS hardware failure | **Total outage until restore** | Restore from off-host backup |
-
-For HA, you'd split DB + Redis off-host (managed Postgres + managed
-Redis), and run 2+ VPS behind a load balancer. The compose file is
-structured so that change is mechanical, not architectural.
-
-### Why a single `internal` Docker network
-
-Only Caddy publishes ports to the host. The API, web, workers, Postgres,
-and Redis communicate over the internal Docker network. Nothing except
-Caddy is reachable from the internet, even by IP, even if you forget to
-lock down UFW. Defense in depth.
+If the HTTPS checks fail, check the selected DNS records, provider firewall and Caddy's certificate log. If the browser reaches the wrong API host, check `DOMAIN_API` and rebuild the web image through the release runner. The legacy bootstrap and PM2 scripts describe earlier deployments and are outside this procedure.

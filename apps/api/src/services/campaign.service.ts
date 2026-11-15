@@ -1,9 +1,16 @@
+import { scheduleNextForeverRun } from "./campaignRecurrence.service";
+import { cleanOfferValues, isOfferTemplate, offerExpired, offerSendComponents, type OfferValues } from "./limitedTimeOffer";
 import { Worker } from "bullmq";
+import { z } from "zod";
 import {
   prisma,
+  CampaignType,
   ConversationChannel,
   ComplianceEscalationStage,
   TemplateStatus,
+  TenantStatus,
+  type Campaign,
+  type Prisma,
 } from "@nexaflow/db";
 import {
   CampaignStatus,
@@ -19,12 +26,24 @@ import {
 import { specToWhere, type SegmentFilterSpec } from "./segment.service";
 import { canSendNow, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
-import { ApiError } from "@nexaflow/shared";
+import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
+import { getNativeGifSender } from "./whatsapp/metaMarketingMessages";
+import { getTenantFeatures } from "./features.service";
+import {
+  CAMPAIGN_RECURRENCE_PREFIX,
+  encodeCampaignRecurrence,
+  readCampaignRecurrence,
+  recurringSeriesScope,
+  RECURRING_CAMPAIGN_GRACE_MS,
+} from "./campaignRecurrence.service";
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { variableNumbers } from "./whatsappTemplate.service";
 import {
   ComplianceScope,
   complianceStopMessage,
   runComplianceCheck,
 } from "./compliance.service";
+import { loadRecipientDetails, needsPersonalization, personalizeParams } from "./campaignPersonalize";
 import {
   getCampaignQueue,
   getQueueConnection,
@@ -34,42 +53,115 @@ import {
   type CampaignJobData,
 } from "../lib/queue";
 
-interface CampaignAudience {
+export interface CampaignAudience {
+  allContacts?: boolean;
+  requireRecordedOptIn?: boolean;
   contactIds?: string[];
   tags?: string[];
   groupIds?: string[]; // saved ContactGroups to broadcast to
   filterSpec?: SegmentFilterSpec;
   numbers?: string[]; // broadcast: raw recipient numbers (CSV upload)
-  bodyParams?: string[]; // Meta template variables (review requests)
+  bodyParams?: string[]; // Meta template body values: fixed text or {{contact.*}} tokens.
+  /** Per-recipient values from an uploaded CSV, keyed by phone digits. */
+  recipientParams?: Record<string, string[]>;
+  retryAfterHours?: number;
+  headerMediaUrl?: string;
+  headerLocation?: CampaignHeaderLocation;
   optedOut?: false;
 }
 
-function parseAudience(json: string): CampaignAudience {
+// Apply the same opt-out and WhatsApp eligibility rules at selection and send.
+const campaignRecipientEligibility = {
+  optedOut: false,
+  whatsappReachable: true,
+  channel: ConversationChannel.WHATSAPP,
+} satisfies Prisma.ContactWhereInput;
+
+export const recordedCampaignOptIn = { ...campaignRecipientEligibility, optedInAt: { not: null } } satisfies Prisma.ContactWhereInput;
+
+function findEligibleCampaignRecipient(tenantId: string, contact: { id: string; phoneNumber: string }, audience: CampaignAudience) {
+  return prisma.contact.findFirst({
+    where: { tenantId, id: contact.id, phoneNumber: contact.phoneNumber, ...(audience.allContacts || audience.requireRecordedOptIn ? recordedCampaignOptIn : campaignRecipientEligibility) },
+    select: { id: true },
+  });
+}
+
+export function campaignTemplateIssue(
+  template: { status: string; bodyText: string; templateType?: string | null; offer?: unknown; buttons?: unknown },
+  bodyParams?: string[],
+  /** Limited-time offer values (ADR-075). Undefined means this path can't send offers. */
+  offerValues?: OfferValues | null,
+  at = Date.now(),
+): string | null {
+  if (template.status !== TemplateStatus.APPROVED) return "Choose a template approved by Meta before sending.";
+  if (isOfferTemplate(template)) {
+    if (offerValues === undefined) return "Limited-time offers can only be sent as a one-time broadcast.";
+    try {
+      cleanOfferValues(template, offerValues, at);
+    } catch (error) {
+      return error instanceof Error ? error.message : "The offer details are not valid.";
+    }
+  }
+  const variables = variableNumbers(template.bodyText);
+  if ((bodyParams !== undefined && !Array.isArray(bodyParams)) || variables.length !== (bodyParams?.length ?? 0) || variables.some((number, index) => {
+    const value = bodyParams?.[index];
+    return number !== index + 1 || typeof value !== "string" || !value.trim();
+  })) {
+    return "Enter one message value for each template body variable.";
+  }
+  return null;
+}
+
+export function renderCampaignTemplateBody(bodyText: string, bodyParams?: string[]): string {
+  return bodyText.replace(/\{\{\s*(\d+)\s*\}\}/g, (placeholder, number: string) => {
+    const value = bodyParams?.[Number(number) - 1];
+    return typeof value === "string" ? value : placeholder;
+  });
+}
+
+export function parseAudience(json: string): CampaignAudience {
   try {
-    return JSON.parse(json) as CampaignAudience;
+    const parsed: unknown = JSON.parse(json);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as CampaignAudience : {};
   } catch {
     return {};
   }
 }
 
-async function resolveAudience(
+export async function resolveAudience(
   tenantId: string,
   audience: CampaignAudience,
+  /** ADR-086: when given, also collects who the audience names but can't receive it. */
+  skips?: AudienceSkip[],
 ): Promise<Array<{ id: string; phoneNumber: string }>> {
-  // Prefer rich filter spec when present.
-  if (audience.filterSpec) {
-    const where = specToWhere(tenantId, audience.filterSpec);
-    // Always exclude opted-out for sends, regardless of spec.
-    (where as Record<string, unknown>).optedOut = false;
-    (where as Record<string, unknown>).whatsappReachable = true;
-    // Omnichannel guard: only real WhatsApp contacts get WhatsApp broadcasts —
-    // webchat/IG/FB contacts carry a synthetic phone and must never be sent
-    // to Meta.
-    (where as Record<string, unknown>).channel = ConversationChannel.WHATSAPP;
+  if (audience.allContacts || audience.requireRecordedOptIn) {
+    if (!audience.allContacts && !audience.contactIds?.length) return [];
     return prisma.contact.findMany({
-      where,
+      where: {
+        tenantId,
+        ...recordedCampaignOptIn,
+        ...(!audience.allContacts && { id: { in: audience.contactIds } }),
+      },
       select: { id: true, phoneNumber: true },
     });
+  }
+  // With a skips collector, read the audience once without the eligibility
+  // filter and split it in memory (same rows, no extra query).
+  const pick = async (where: Prisma.ContactWhereInput) => {
+    if (!skips) {
+      return prisma.contact.findMany({ where: { ...where, ...campaignRecipientEligibility }, select: { id: true, phoneNumber: true } });
+    }
+    const rows = await prisma.contact.findMany({ where, select: skipSelect });
+    const eligible: Array<{ id: string; phoneNumber: string }> = [];
+    for (const row of rows ?? []) {
+      if (isEligibleRecipient(row)) eligible.push({ id: row.id, phoneNumber: row.phoneNumber });
+      else if (skips.length < MAX_SKIPS_RECORDED) skips.push(toSkip(row));
+    }
+    return eligible;
+  };
+  // Prefer rich filter spec when present.
+  if (audience.filterSpec) {
+    return pick(specToWhere(tenantId, audience.filterSpec));
   }
 
   // Broadcast to raw numbers (CSV upload): upsert a lightweight contact per
@@ -80,12 +172,33 @@ async function resolveAudience(
   // opted-out numbers are skipped by the read-back query.
   if (audience.numbers?.length) {
     const resolved: Array<{ id: string; phoneNumber: string }> = [];
-    const numbers = [...new Set(audience.numbers.map(String).map((value) => value.trim()).filter(Boolean))];
+    const numbers = [
+      ...new Set(
+        audience.numbers
+          .map(String)
+          .map((value) => value.trim())
+          .filter(Boolean),
+      ),
+    ];
+    if (skips) skips.push(...duplicateNumbers(audience.numbers).map((phone) => ({ contactId: null, phone, name: null, reason: "duplicate_number" as const })));
     const chunkSize = 1_000;
     for (let offset = 0; offset < numbers.length; offset += chunkSize) {
       const chunk = numbers.slice(offset, offset + chunkSize);
+      const alternatePhone = (phone: string) => phone.startsWith("+") ? phone.slice(1) : `+${phone}`;
+      const alternatives = await prisma.contact.findMany({
+        where: { tenantId, phoneNumber: { in: chunk.map(alternatePhone) } },
+        select: skipSelect,
+      });
+      const byPhone = new Map(alternatives.map((contact) => [contact.phoneNumber, contact]));
+      const allowed = chunk.filter((phone) => {
+        const alternate = byPhone.get(alternatePhone(phone));
+        if (!alternate || isEligibleRecipient(alternate)) return true;
+        if (skips && skips.length < MAX_SKIPS_RECORDED) skips.push(toSkip(alternate));
+        return false;
+      });
+      if (!allowed.length) continue;
       await prisma.contact.createMany({
-        data: chunk.map((phoneNumber) => ({
+        data: allowed.map((phoneNumber) => ({
           tenantId,
           phoneNumber,
           name: phoneNumber,
@@ -93,11 +206,14 @@ async function resolveAudience(
         })),
         skipDuplicates: true,
       });
-      const contacts = await prisma.contact.findMany({
-        where: { tenantId, phoneNumber: { in: chunk }, optedOut: false, whatsappReachable: true },
-        select: { id: true, phoneNumber: true },
-      });
+      const contacts = await pick({ tenantId, phoneNumber: { in: allowed } });
       resolved.push(...contacts);
+    }
+    if (skips) {
+      // A duplicate that is also ineligible is reported once, as ineligible.
+      const ineligible = new Set(skips.filter((x) => x.reason !== "duplicate_number").map((x) => x.phone));
+      const kept = skips.filter((x) => x.reason !== "duplicate_number" || !ineligible.has(x.phone));
+      skips.splice(0, skips.length, ...kept);
     }
     return resolved;
   }
@@ -112,35 +228,106 @@ async function resolveAudience(
     });
     for (const m of members) idSet.add(m.contactId);
   }
+  // A selected group can be emptied or removed before dispatch. An explicit
+  // recipient list resolving to zero must never broaden to a tenant-wide send.
+  if (!idSet.size && (audience.contactIds || audience.groupIds || audience.numbers)) return [];
 
   // Omnichannel guard: WhatsApp broadcasts target WhatsApp contacts only
   // (webchat/IG/FB contacts carry synthetic phones).
-  const where: Record<string, unknown> = {
-    tenantId,
-    optedOut: false,
-    whatsappReachable: true,
-    channel: ConversationChannel.WHATSAPP,
-  };
+  const where: Prisma.ContactWhereInput = { tenantId };
   if (idSet.size) where.id = { in: [...idSet] };
   if (audience.tags?.length) where.tags = { hasSome: audience.tags };
-  return prisma.contact.findMany({
-    where,
-    select: { id: true, phoneNumber: true },
-  });
+  return pick(where);
 }
 
-// Broadcast auto-retry: failed recipients are re-sent once, RETRY_DELAY_MS
+// Broadcast auto-retry: failed recipients are re-sent once, at the chosen delay
 // after the run. One automatic pass keeps transient failures (a bad number
 // format, a brief provider blip) from silently dropping recipients, without
 // hammering permanently-invalid numbers.
 const MAX_AUTO_RETRIES = 1;
-const RETRY_DELAY_MS = 24 * 60 * 60 * 1000;
+export const CAMPAIGN_RETRY_HOURS: readonly number[] = [0, 4, 6, 12, 24, 48];
+const retryHours = (audience: CampaignAudience) =>
+  audience.retryAfterHours !== undefined && CAMPAIGN_RETRY_HOURS.includes(audience.retryAfterHours) ? audience.retryAfterHours : 24;
+const MEDIA_HEADER_TYPES = ["IMAGE", "VIDEO", "DOCUMENT", "GIF"];
+
+export const campaignHeaderLocationSchema = z.object({
+  latitude: z.number().finite().min(-90).max(90),
+  longitude: z.number().finite().min(-180).max(180),
+  name: z.string().trim().max(200).optional(),
+  address: z.string().trim().max(500).optional(),
+});
+export type CampaignHeaderLocation = z.infer<typeof campaignHeaderLocationSchema>;
+
+export function campaignLocationHeader(
+  template: { headerType?: string | null },
+  value: unknown,
+): Record<string, unknown> | undefined {
+  if (template.headerType?.toUpperCase() !== "LOCATION") {
+    if (value !== undefined) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This template does not use a location header.");
+    return undefined;
+  }
+  const parsed = campaignHeaderLocationSchema.safeParse(value);
+  if (!parsed.success) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Enter valid latitude and longitude for the template location header.");
+  const { latitude, longitude, name, address } = parsed.data;
+  return { type: "header", parameters: [{ type: "location", location: {
+    latitude: String(latitude), longitude: String(longitude), ...(name && { name }), ...(address && { address }),
+  } }] };
+}
+
+export function campaignMediaHeader(
+  template: { headerType?: string | null; headerMediaUrl?: string | null },
+  override?: string,
+): Record<string, unknown> | undefined {
+  const type = template.headerType?.toUpperCase() ?? "";
+  if (!MEDIA_HEADER_TYPES.includes(type)) {
+    if (override) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This template does not use a media header.");
+    return undefined;
+  }
+  const link = override ?? template.headerMediaUrl;
+  let url: URL;
+  try {
+    url = new URL(link ?? "");
+  } catch {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Add a public HTTPS link for the template media header.");
+  }
+  if (url.protocol !== "https:" || url.username || url.password) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Add a public HTTPS link for the template media header.");
+  }
+  const mediaType = type.toLowerCase();
+  return { type: "header", parameters: [{ type: mediaType, [mediaType]: { link: url.href } }] };
+}
+
+export function campaignUsesNativeGif(template: { headerType?: string | null }) {
+  return template.headerType?.toUpperCase() === "GIF";
+}
+
+function broadcastTemplateComponents(
+  template: Parameters<typeof offerSendComponents>[0] & Parameters<typeof campaignMediaHeader>[0] & { category: string },
+  offer: OfferValues | null,
+  { headerMediaUrl, headerLocation }: Pick<CampaignAudience, "headerMediaUrl" | "headerLocation">,
+) {
+  if (campaignUsesNativeGif(template) && template.category !== "MARKETING") {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "GIF headers are supported on marketing templates.");
+  }
+  const parts = offer ? offerSendComponents({ ...template, headerMediaUrl: headerMediaUrl ?? template.headerMediaUrl }, offer) : [];
+  const location = campaignLocationHeader(template, headerLocation);
+  if (parts.some((part) => part.type === "header")) return parts;
+  const header = campaignMediaHeader(template, headerMediaUrl) ?? location;
+  if (header) parts.unshift(header);
+  return parts.length ? parts : undefined;
+}
+const DELIVERY_FEE_CAMPAIGN_TYPES = new Set<CampaignType>([
+  CampaignType.BROADCAST,
+  CampaignType.SCHEDULED,
+  CampaignType.A_B_TEST,
+]);
 
 interface CampaignForRecord {
   id: string;
   tenantId: string;
   templateId: string | null;
-  template: { bodyText: string };
+  /** ADR-086: false keeps the message out of inbox threads. */
+  showInInbox?: boolean;
 }
 
 /** Upsert the contact's active conversation + persist an outbound campaign
@@ -149,34 +336,120 @@ interface CampaignForRecord {
 async function recordCampaignMessage(
   campaign: CampaignForRecord,
   contactId: string,
-  opts: { status: MessageStatus; metaMessageId?: string; failureReason?: string },
+  opts: {
+    status: MessageStatus;
+    content: string;
+    metaMessageId?: string;
+    failureReason?: string;
+  },
 ): Promise<void> {
+  const hidden = campaign.showInInbox === false;
   const existing = await prisma.conversation.findFirst({
     where: { tenantId: campaign.tenantId, contactId, isActive: true },
     select: { id: true },
   });
+  // Hidden campaign messages (ADR-086) don't move a chat up the inbox and
+  // don't open a new chat: they are kept on a closed conversation the inbox
+  // leaves out because it has no visible messages.
+  const hiddenHome = hidden && !existing
+    ? await prisma.conversation.findFirst({ where: { tenantId: campaign.tenantId, contactId }, orderBy: { lastMessageAt: "desc" }, select: { id: true } })
+    : null;
   const convoId = existing
-    ? (await prisma.conversation.update({
-        where: { id: existing.id },
-        data: { lastMessageAt: new Date() },
-        select: { id: true },
-      })).id
-    : (await prisma.conversation.create({
-        data: { tenantId: campaign.tenantId, contactId, isActive: true, lastMessageAt: new Date() },
-        select: { id: true },
-      })).id;
+    ? hidden
+      ? existing.id
+      : (
+          await prisma.conversation.update({
+            where: { id: existing.id },
+            data: { lastMessageAt: new Date() },
+            select: { id: true },
+          })
+        ).id
+    : hiddenHome
+      ? hiddenHome.id
+      : (
+          await prisma.conversation.create({
+            data: {
+              tenantId: campaign.tenantId,
+              contactId,
+              isActive: !hidden,
+              lastMessageAt: new Date(),
+            },
+            select: { id: true },
+          })
+        ).id;
   await prisma.message.create({
     data: {
       conversationId: convoId,
       direction: MessageDirection.OUTBOUND,
       status: opts.status,
-      content: campaign.template.bodyText,
+      content: opts.content,
       templateId: campaign.templateId,
       campaignId: campaign.id,
       metaMessageId: opts.metaMessageId ?? null,
       failureReason: opts.failureReason ?? null,
+      hiddenInInbox: hidden,
     },
   });
+}
+
+// ---------------------------------------------------------------------------
+// Skipped recipients (ADR-086)
+// ---------------------------------------------------------------------------
+
+const MAX_SKIPS_RECORDED = 10_000;
+export type SkipReason = "opted_out" | "not_on_whatsapp" | "not_whatsapp_contact" | "duplicate_number" | "opted_out_before_send" | "personalized_compliance";
+
+/** Pure: why a contact can't receive a campaign. */
+export function skipReason(c: { optedOut: boolean; whatsappReachable: boolean; channel: string }): SkipReason {
+  if (c.optedOut) return "opted_out";
+  if (c.channel !== ConversationChannel.WHATSAPP) return "not_whatsapp_contact";
+  return "not_on_whatsapp";
+}
+
+/** Pure: numbers that appear more than once in an upload (one entry each). */
+export function duplicateNumbers(numbers: string[]): string[] {
+  const seen = new Set<string>();
+  const dups = new Set<string>();
+  for (const raw of numbers) {
+    const n = String(raw).trim();
+    if (!n) continue;
+    if (seen.has(n)) dups.add(n);
+    seen.add(n);
+  }
+  return [...dups];
+}
+
+/** Pure: the in-memory twin of campaignRecipientEligibility. */
+export function isEligibleRecipient(c: { optedOut?: boolean | null; whatsappReachable?: boolean | null; channel?: string | null }): boolean {
+  return c.optedOut !== true && c.whatsappReachable !== false && (c.channel ?? ConversationChannel.WHATSAPP) === ConversationChannel.WHATSAPP;
+}
+
+export interface AudienceSkip { contactId: string | null; phone: string; name: string | null; reason: SkipReason }
+const skipSelect = { id: true, phoneNumber: true, name: true, optedOut: true, whatsappReachable: true, channel: true } as const;
+const toSkip = (c: { id: string; phoneNumber: string; name: string | null; optedOut: boolean; whatsappReachable: boolean; channel: string }): AudienceSkip =>
+  ({ contactId: c.id, phone: c.phoneNumber, name: c.name, reason: skipReason(c) });
+
+/** Best-effort: never affects sending. */
+async function recordSkips(campaign: { id: string; tenantId: string }, skips: AudienceSkip[]) {
+  if (!skips.length) return;
+  try {
+    await prisma.campaignSkip.createMany({
+      data: skips.map((s) => ({ tenantId: campaign.tenantId, campaignId: campaign.id, contactId: s.contactId, phone: s.phone.slice(0, 40), name: s.name?.slice(0, 120) ?? null, reason: s.reason })),
+      skipDuplicates: true,
+    });
+  } catch (err) {
+    console.warn(`[campaign:${campaign.id}] skipped list not recorded`, err instanceof Error ? err.message : err);
+  }
+}
+
+async function allowPersonalizedSend(campaign: { id: string; tenantId: string }, contact: { id: string; phoneNumber: string }, body: string, sharedBody: string) {
+  if (body === sharedBody) return true;
+  const result = await runComplianceCheck({
+    tenantId: campaign.tenantId, scope: ComplianceScope.CAMPAIGN, refId: campaign.id, content: body, useAi: false,
+  });
+  if (result.decision.allowed) return true;
+  await recordSkips(campaign, [{ contactId: contact.id, phone: contact.phoneNumber, name: null, reason: "personalized_compliance" }]);
+  return false;
 }
 
 /** Contacts whose local dispatch failed before Meta accepted the message.
@@ -205,7 +478,11 @@ export async function findFailedRecipients(
   const retryIds = [...failed].filter((id) => !providerAccepted.has(id));
   if (retryIds.length === 0) return [];
   const contacts = await prisma.contact.findMany({
-    where: { tenantId, id: { in: retryIds }, optedOut: false, whatsappReachable: true, channel: ConversationChannel.WHATSAPP },
+    where: {
+      tenantId,
+      id: { in: retryIds },
+      ...campaignRecipientEligibility,
+    },
     select: { id: true, phoneNumber: true },
   });
   return contacts;
@@ -232,18 +509,21 @@ export async function findProviderAcceptedRecipientIds(
   );
 }
 
-/** Database compare-and-swap for one initial campaign execution. */
+type CampaignDispatchSnapshot = Pick<Campaign, "id" | "tenantId" | "status" | "updatedAt">;
+
+function dispatchSnapshotScope(campaign: CampaignDispatchSnapshot): Prisma.CampaignWhereInput {
+  const { id, tenantId, status, updatedAt } = campaign;
+  return { id, tenantId, status, updatedAt };
+}
+
+/** Claim an initial execution only while the preflight snapshot is current. */
 export async function claimCampaignDispatch(
-  campaignId: string,
+  campaign: CampaignDispatchSnapshot,
   totalContacts: number,
+  db: Pick<Prisma.TransactionClient, "campaign"> = prisma,
 ): Promise<boolean> {
-  const claimed = await prisma.campaign.updateMany({
-    where: {
-      id: campaignId,
-      status: {
-        in: [CampaignStatus.SCHEDULED, CampaignStatus.DRAFT, CampaignStatus.PAUSED],
-      },
-    },
+  const claimed = await db.campaign.updateMany({
+    where: dispatchSnapshotScope(campaign),
     data: {
       status: CampaignStatus.RUNNING,
       startedAt: new Date(),
@@ -251,6 +531,56 @@ export async function claimCampaignDispatch(
     },
   });
   return claimed.count === 1;
+}
+
+export async function stopCampaignSchedule(args: {
+  campaignId: string; tenantId: string; userId: string; ipAddress: string; userAgent: string;
+}): Promise<void> {
+  const { campaignId, tenantId, userId, ipAddress, userAgent } = args;
+  const scope = { id: campaignId, tenantId };
+  await prisma.$transaction(async (tx) => {
+    const current = await tx.campaign.findFirst({ where: scope, select: { runEvery: true } });
+    if (!current) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Campaign not found.");
+    const recurrence = readCampaignRecurrence(current.runEvery);
+    if (recurrence) {
+      const candidates = await tx.campaign.findMany({
+        where: { ...recurringSeriesScope(tenantId, recurrence.seriesId), status: CampaignStatus.SCHEDULED },
+        select: { id: true, runEvery: true },
+        orderBy: { id: "asc" },
+      });
+      const stoppedAt = new Date().toISOString();
+      let stoppedRuns = 0;
+      for (const candidate of candidates) {
+        const occurrence = readCampaignRecurrence(candidate.runEvery);
+        if (!occurrence) continue;
+        const result = await tx.campaign.updateMany({
+          where: { id: candidate.id, tenantId, status: CampaignStatus.SCHEDULED, runEvery: candidate.runEvery },
+          data: { status: CampaignStatus.PAUSED, runEvery: encodeCampaignRecurrence({ ...occurrence, stoppedAt }) },
+        });
+        stoppedRuns += result.count;
+      }
+      if (!stoppedRuns) throw new ApiError(ErrorCodes.CONFLICT, 409, "This broadcast has no future runs to stop.");
+      await tx.auditLog.create({ data: {
+        tenantId, userId, ipAddress, userAgent,
+        action: "UPDATE", resource: "Campaign", resourceId: campaignId,
+        newValues: JSON.stringify({ seriesId: recurrence.seriesId, stoppedAt, stoppedRuns }),
+      } });
+      return;
+    }
+    const stopped = await tx.campaign.updateMany({
+      where: { ...scope, status: CampaignStatus.SCHEDULED },
+      data: { status: CampaignStatus.PAUSED, scheduledFor: null },
+    });
+    if (!stopped.count) {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "The campaign is no longer scheduled.");
+    }
+    await tx.auditLog.create({ data: {
+      tenantId, userId, ipAddress, userAgent,
+      action: "UPDATE", resource: "Campaign", resourceId: campaignId,
+      oldValues: JSON.stringify({ status: CampaignStatus.SCHEDULED }),
+      newValues: JSON.stringify({ status: CampaignStatus.PAUSED, scheduledFor: null }),
+    } });
+  });
 }
 
 /** Database compare-and-swap for the campaign's single automatic retry. */
@@ -266,18 +596,61 @@ export async function claimCampaignRetry(
   return claimed.count === 1;
 }
 
-export async function dispatchCampaign(campaignId: string): Promise<void> {
+type DispatchIntent = { kind: "manual" | "resume" } | { kind: "scheduled"; scheduledFor: number };
+
+function runningRecurringCampaign(
+  tenantId: string, seriesId: string,
+  db: Pick<Prisma.TransactionClient, "campaign"> = prisma,
+) {
+  return db.campaign.findFirst({
+    where: { ...recurringSeriesScope(tenantId, seriesId), status: CampaignStatus.RUNNING },
+    select: { id: true },
+  });
+}
+
+export async function dispatchCampaign(campaignId: string, intent: DispatchIntent = { kind: "manual" }): Promise<void> {
   const campaign = await prisma.campaign.findUnique({
     where: { id: campaignId },
     include: { template: true, tenant: true },
   });
   if (!campaign) return;
-  if (
-    campaign.status !== CampaignStatus.SCHEDULED &&
-    campaign.status !== CampaignStatus.DRAFT &&
-    campaign.status !== CampaignStatus.PAUSED
-  ) {
-    return;
+  const recurrence = readCampaignRecurrence(campaign.runEvery);
+  if (recurrence && (intent.kind !== "scheduled" || recurrence.stoppedAt)) return;
+  switch (intent.kind) {
+    case "scheduled":
+      if (campaign.status !== CampaignStatus.SCHEDULED ||
+        campaign.scheduledFor?.getTime() !== intent.scheduledFor || intent.scheduledFor > Date.now()) return;
+      break;
+    case "resume":
+      if (campaign.status !== CampaignStatus.PAUSED) return;
+      break;
+    case "manual":
+      if (campaign.status !== CampaignStatus.DRAFT && campaign.status !== CampaignStatus.SCHEDULED) return;
+      break;
+  }
+  const setPreflightStatus = (status: typeof CampaignStatus.FAILED | typeof CampaignStatus.PAUSED) =>
+    prisma.campaign.updateMany({ where: dispatchSnapshotScope(campaign), data: { status } });
+
+  const skipMissedOccurrence = async () => {
+    if (!recurrence || intent.kind !== "scheduled" || Date.now() - intent.scheduledFor < RECURRING_CAMPAIGN_GRACE_MS) return false;
+    await prisma.campaign.updateMany({
+      where: dispatchSnapshotScope(campaign),
+      data: {
+        status: CampaignStatus.FAILED,
+        runEvery: encodeCampaignRecurrence({ ...recurrence, skippedAt: new Date().toISOString() }),
+      },
+    });
+    // A missed run of a forever series still schedules the next one (ADR-086).
+    await scheduleNextForeverRun(campaign).catch((err) => console.warn(`[campaign:${campaign.id}] next forever run not created`, err instanceof Error ? err.message : err));
+    return true;
+  };
+  if (recurrence) {
+    if (await skipMissedOccurrence()) return;
+    if (await runningRecurringCampaign(campaign.tenantId, recurrence.seriesId)) return;
+    if (campaign.tenant.status !== TenantStatus.ACTIVE || !(await getTenantFeatures(campaign.tenantId)).campaigns) {
+      await setPreflightStatus(CampaignStatus.FAILED);
+      return;
+    }
   }
 
   // Compliance escalation ladder: BLOCK and SUSPEND stages refuse new
@@ -293,10 +666,7 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
     (escalation.stage === ComplianceEscalationStage.BLOCK ||
       escalation.stage === ComplianceEscalationStage.SUSPEND)
   ) {
-    await prisma.campaign.update({
-      where: { id: campaign.id },
-      data: { status: CampaignStatus.FAILED },
-    });
+    await setPreflightStatus(CampaignStatus.FAILED);
     console.warn(
       `[campaign] tenant ${campaign.tenantId} campaign ${campaign.id} blocked by compliance escalation stage=${escalation.stage} (${escalation.reason})`,
     );
@@ -304,85 +674,145 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
   }
 
   const reviewCampaign = isReviewCampaign(campaign);
+  const deliveryFee = !reviewCampaign && DELIVERY_FEE_CAMPAIGN_TYPES.has(campaign.type)
+    ? { templateId: campaign.template.id, source: "CAMPAIGN" as const }
+    : undefined;
+  const audience = parseAudience(campaign.targetContacts);
+  // Limited-time offer: end time + coupon go with every send (ADR-075).
+  const offerValues = isOfferTemplate(campaign.template) ? (campaign.templateOffer as OfferValues | null) : null;
+  if (!reviewCampaign && campaignTemplateIssue(campaign.template, audience.bodyParams, offerValues)) {
+    await setPreflightStatus(CampaignStatus.FAILED);
+    return;
+  }
+  let offerParts: Array<Record<string, unknown>> | undefined;
+  try {
+    offerParts = reviewCampaign ? undefined : broadcastTemplateComponents(campaign.template, offerValues, audience);
+  } catch (error) {
+    await setPreflightStatus(CampaignStatus.FAILED);
+    console.warn(`[campaign:${campaign.id}] template header or offer not sendable: ${error instanceof Error ? error.message : error}`);
+    return;
+  }
   let reviewConfig = null;
   if (reviewCampaign) {
     try {
       reviewConfig = await resolveReviewSendConfig(campaign.tenantId);
     } catch (error) {
-      await prisma.campaign.update({
-        where: { id: campaign.id },
-        data: { status: CampaignStatus.FAILED },
-      });
-      console.error(`[campaign:${campaign.id}] review sender unavailable`, error);
+      await setPreflightStatus(CampaignStatus.FAILED);
+      console.error(
+        `[campaign:${campaign.id}] review sender unavailable`,
+        error,
+      );
       return;
     }
     const centrallyAllowed =
       reviewConfig.allowedTemplateIds === null ||
       reviewConfig.allowedTemplateIds.includes(campaign.templateId ?? "");
-    if (campaign.template.status !== TemplateStatus.APPROVED || !centrallyAllowed) {
-      await prisma.campaign.update({
-        where: { id: campaign.id },
-        data: { status: CampaignStatus.FAILED },
-      });
+    if (
+      campaign.template.status !== TemplateStatus.APPROVED ||
+      !centrallyAllowed
+    ) {
+      await setPreflightStatus(CampaignStatus.FAILED);
       console.error(
         `[campaign:${campaign.id}] review template is no longer approved or enabled`,
       );
       return;
     }
   }
-  const phoneNumberId = reviewConfig?.phoneNumberId ?? campaign.tenant.wabaPhoneNumber;
-  const accessToken = reviewConfig?.accessToken ??
+  const phoneNumberId =
+    reviewConfig?.phoneNumberId ?? campaign.tenant.wabaPhoneNumber;
+  const accessToken =
+    reviewConfig?.accessToken ??
     (campaign.tenant.wabaAccessToken
       ? decryptTokenIfNeeded(campaign.tenant.wabaAccessToken)
       : null);
   if (!phoneNumberId || !accessToken) {
-    await prisma.campaign.update({
-      where: { id: campaign.id },
-      data: { status: CampaignStatus.FAILED },
-    });
+    await setPreflightStatus(CampaignStatus.FAILED);
     return;
   }
 
+  const nativeGif = !reviewCampaign && campaignUsesNativeGif(campaign.template);
+  const marketingMessages = nativeGif ? await getNativeGifSender(campaign.tenantId, { phoneNumberId, accessToken }) : null;
+  if (nativeGif && !marketingMessages) {
+    await setPreflightStatus(CampaignStatus.FAILED);
+    console.warn(`[campaign:${campaign.id}] the configured sender cannot send native GIF templates.`);
+    return;
+  }
+
+  const billing = marketingMessages ? { metaBillingDirect: true } : await resolveWhatsAppMessageBilling(
+    campaign.tenantId,
+    !reviewConfig || reviewConfig.ownership === "CUSTOMER_OWNED"
+      ? { phoneNumberId, accessToken }
+      : undefined,
+  );
+
+  const renderedBody = renderCampaignTemplateBody(campaign.template.bodyText, audience.bodyParams);
   const compliance = await runComplianceCheck({
     tenantId: campaign.tenantId,
     scope: ComplianceScope.CAMPAIGN,
     refId: campaign.id,
-    content: campaign.template.bodyText,
+    content: renderedBody,
     useAi: true,
   });
   if (!compliance.decision.allowed) {
-    await prisma.campaign.update({
-      where: { id: campaign.id },
-      data: {
-        status: compliance.decision.requiresOverride
-          ? CampaignStatus.PAUSED
-          : CampaignStatus.FAILED,
-      },
-    });
+    await setPreflightStatus(compliance.decision.requiresOverride ? CampaignStatus.PAUSED : CampaignStatus.FAILED);
     console.warn(
       `[campaign:${campaign.id}] ${complianceStopMessage(compliance)}`,
     );
     return;
   }
 
-  const audience = parseAudience(campaign.targetContacts);
-  const resolvedContacts = await resolveAudience(campaign.tenantId, audience);
-  const acceptedContactIds = await findProviderAcceptedRecipientIds(campaign.id);
-  const contacts = resolvedContacts.filter((contact) => !acceptedContactIds.has(contact.id));
+  // Who the audience names but won't get this run (ADR-086).
+  const audienceSkips: AudienceSkip[] = [];
+  const resolvedContacts = await resolveAudience(campaign.tenantId, audience, audienceSkips);
+  await recordSkips(campaign, audienceSkips);
+  const acceptedContactIds = await findProviderAcceptedRecipientIds(
+    campaign.id,
+  );
+  const contacts = resolvedContacts.filter(
+    (contact) => !acceptedContactIds.has(contact.id),
+  );
 
   // Atomically claim the campaign. Queue job-id de-duplication is the first
   // guard; this compare-and-swap is the database guard when multiple worker
   // replicas receive the same job or a user double-clicks Send.
-  const totalContacts = campaign.status === CampaignStatus.PAUSED
-    ? campaign.totalContacts
-    : contacts.length;
-  if (!(await claimCampaignDispatch(campaign.id, totalContacts))) return;
+  const totalContacts =
+    campaign.status === CampaignStatus.PAUSED && campaign.startedAt
+      ? campaign.totalContacts
+      : contacts.length;
+  if (await skipMissedOccurrence()) return;
+  const claimed = recurrence
+    ? await prisma.$transaction(async (tx) => {
+        if (await runningRecurringCampaign(campaign.tenantId, recurrence.seriesId, tx)) return false;
+        return claimCampaignDispatch(campaign, totalContacts, tx);
+      }, { isolationLevel: "Serializable" })
+    : await claimCampaignDispatch(campaign, totalContacts);
+  if (!claimed) return;
+  if (recurrence?.forever) {
+    // Forever series (ADR-086): this run creates the next one.
+    const next = await scheduleNextForeverRun(campaign).catch((err) => {
+      console.warn(`[campaign:${campaign.id}] next forever run not created`, err instanceof Error ? err.message : err);
+      return "error";
+    });
+    if (next === "limit") console.warn(`[campaign:${campaign.id}] forever series ended: campaign limit reached`);
+  }
 
   let sent = 0;
   let failed = 0;
-  let throttled = 0;
+  let paused = false;
+  let offerEnded = false;
+  // Per-recipient values (contact fields / CSV columns), loaded only when used.
+  const personal = needsPersonalization(audience);
+  const details = personal ? await loadRecipientDetails(campaign.tenantId, contacts.map((c) => c.id)) : null;
   for (const contact of contacts) {
+    const params = personal ? personalizeParams(audience, details!.get(contact.id) ?? contact) : audience.bodyParams;
+    const body = personal ? renderCampaignTemplateBody(campaign.template.bodyText, params) : renderedBody;
     let acceptedMessageId: string | undefined;
+    if (offerValues && offerExpired(offerValues)) {
+      // The offer ended mid-run: the rest would see an expired countdown.
+      offerEnded = true;
+      console.warn(`[campaign:${campaign.id}] offer ended; stopping`);
+      break;
+    }
     try {
       // Throttle gate: respects per-second/provider smoothing. If the per-second
       // window is full, wait briefly and re-check (campaigns are background work
@@ -396,10 +826,8 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
       if (!gate.allowed) {
         // Provider smoothing or an explicitly enabled safety cap is exhausted:
         // stop the campaign so the rest doesn't fail.
-        throttled = contacts.length - (sent + failed);
-        console.warn(
-          `[campaign:${campaign.id}] halted: ${gate.reason}`,
-        );
+        paused = true;
+        console.warn(`[campaign:${campaign.id}] halted: ${gate.reason}`);
         break;
       }
 
@@ -407,35 +835,49 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
       // campaign (don't fail individual messages) so the remaining contacts
       // can be picked up after a top-up.
       try {
-        await assertCanAffordMessage(campaign.tenantId);
+        await assertCanAffordMessage(campaign.tenantId, billing);
       } catch (err) {
         if (err instanceof ApiError && err.statusCode === 402) {
-          throttled = contacts.length - (sent + failed);
-          console.warn(
-            `[campaign:${campaign.id}] halted: ${err.message}`,
-          );
+          paused = true;
+          console.warn(`[campaign:${campaign.id}] halted: ${err.message}`);
           break;
         }
         throw err;
       }
 
+      // Throttling and billing can wait while the contact opts out. Check the
+      // exact tenant contact and selected number again at the send boundary.
+      if (!(await findEligibleCampaignRecipient(campaign.tenantId, contact, audience))) {
+        await recordSkips(campaign, [{ contactId: contact.id, phone: contact.phoneNumber, name: null, reason: "opted_out_before_send" }]);
+        continue;
+      }
+      if (personal && !(await allowPersonalizedSend(campaign, contact, body, renderedBody))) continue;
       const metaMessageId = await sendWhatsAppTemplate({
-        tenantId: reviewConfig?.ownership === "NEXAFLOW_OWNED" ? undefined : campaign.tenantId,
+        ...billing,
+        tenantId:
+          reviewConfig?.ownership === "NEXAFLOW_OWNED"
+            ? undefined
+            : campaign.tenantId,
         phoneNumberId,
         accessToken,
         to: contact.phoneNumber.replace(/^\+/, ""),
         templateName: campaign.template.name,
         languageCode: campaign.template.language ?? "en_US",
-        bodyParams: audience.bodyParams,
+        bodyParams: params,
+        extraComponents: offerParts,
+        ...(marketingMessages && { marketingMessages }),
+        deliveryFee,
       });
       acceptedMessageId = metaMessageId;
       await recordSend(campaign.tenantId, throttleOpts);
       await debitMessage(campaign.tenantId, metaMessageId, {
+        ...billing,
         reason: reviewCampaign
           ? `Ask for Reviews ${campaign.id}`
           : `Campaign ${campaign.id}`,
       });
       await recordCampaignMessage(campaign, contact.id, {
+        content: body,
         status: MessageStatus.SENT,
         metaMessageId,
       });
@@ -444,8 +886,10 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
       failed += 1;
       // Record a FAILED message so the auto-retry knows exactly who to re-send
       // to. Best-effort: a recording hiccup must not abort the whole batch.
-      const reason = err instanceof Error ? err.message.slice(0, 500) : "send failed";
+      const reason =
+        err instanceof Error ? err.message.slice(0, 500) : "send failed";
       await recordCampaignMessage(campaign, contact.id, {
+        content: body,
         status: MessageStatus.FAILED,
         metaMessageId: acceptedMessageId,
         failureReason: reason,
@@ -455,16 +899,19 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
   }
 
   const finalStatus =
-    throttled > 0
+    paused
       ? CampaignStatus.PAUSED
-      : sent === 0 && failed > 0
-      ? CampaignStatus.FAILED
-      : CampaignStatus.COMPLETED;
+      : (sent === 0 && failed > 0) || (offerEnded && sent === 0 && acceptedContactIds.size === 0)
+        ? CampaignStatus.FAILED
+        : CampaignStatus.COMPLETED;
 
   // Schedule one automatic retry pass when some sends failed and we haven't
   // already retried. The retry scan re-dispatches only the failed recipients.
-  const shouldRetry = failed > 0 && campaign.retryCount < MAX_AUTO_RETRIES;
-  const nextRetryAt = shouldRetry ? new Date(Date.now() + RETRY_DELAY_MS) : null;
+  const delayHours = retryHours(audience);
+  const shouldRetry = !paused && !recurrence && !offerEnded && delayHours > 0 && failed > 0 && campaign.retryCount < MAX_AUTO_RETRIES;
+  const nextRetryAt = shouldRetry
+    ? new Date(Date.now() + delayHours * 60 * 60 * 1000)
+    : null;
 
   await prisma.campaign.update({
     where: { id: campaign.id },
@@ -493,50 +940,94 @@ export async function retryCampaign(campaignId: string): Promise<void> {
 
   // Clear the retry marker up-front for the guard cases so a bad campaign
   // can't be re-scanned forever.
-  const clear = () => prisma.campaign.update({ where: { id: campaign.id }, data: { nextRetryAt: null } });
-  if (campaign.retryCount >= MAX_AUTO_RETRIES) return void (await clear());
+  const clear = () =>
+    prisma.campaign.update({
+      where: { id: campaign.id },
+      data: { nextRetryAt: null },
+    });
+  if (readCampaignRecurrence(campaign.runEvery) || campaign.retryCount >= MAX_AUTO_RETRIES) return void (await clear());
   const reviewCampaign = isReviewCampaign(campaign);
+  const deliveryFee = !reviewCampaign && DELIVERY_FEE_CAMPAIGN_TYPES.has(campaign.type)
+    ? { templateId: campaign.template.id, source: "CAMPAIGN" as const }
+    : undefined;
+  const audience = parseAudience(campaign.targetContacts);
+  if (retryHours(audience) === 0 || campaign.status === CampaignStatus.PAUSED) return void (await clear());
+  const offerValues = isOfferTemplate(campaign.template) ? (campaign.templateOffer as OfferValues | null) : null;
+  if (!reviewCampaign && campaignTemplateIssue(campaign.template, audience.bodyParams, offerValues)) {
+    return void (await clear());
+  }
+  let offerParts: Array<Record<string, unknown>> | undefined;
+  try {
+    offerParts = reviewCampaign ? undefined : broadcastTemplateComponents(campaign.template, offerValues, audience);
+  } catch {
+    return void (await clear());
+  }
   let reviewConfig = null;
   if (reviewCampaign) {
     try {
       reviewConfig = await resolveReviewSendConfig(campaign.tenantId);
     } catch (error) {
-      console.error(`[campaign:${campaign.id}] review retry sender unavailable`, error);
+      console.error(
+        `[campaign:${campaign.id}] review retry sender unavailable`,
+        error,
+      );
       return void (await clear());
     }
     const centrallyAllowed =
       reviewConfig.allowedTemplateIds === null ||
       reviewConfig.allowedTemplateIds.includes(campaign.templateId ?? "");
-    if (campaign.template.status !== TemplateStatus.APPROVED || !centrallyAllowed) {
+    if (
+      campaign.template.status !== TemplateStatus.APPROVED ||
+      !centrallyAllowed
+    ) {
       console.error(
         `[campaign:${campaign.id}] review retry template is no longer approved or enabled`,
       );
       return void (await clear());
     }
   }
-  const phoneNumberId = reviewConfig?.phoneNumberId ?? campaign.tenant.wabaPhoneNumber;
-  const accessToken = reviewConfig?.accessToken ??
+  const phoneNumberId =
+    reviewConfig?.phoneNumberId ?? campaign.tenant.wabaPhoneNumber;
+  const accessToken =
+    reviewConfig?.accessToken ??
     (campaign.tenant.wabaAccessToken
       ? decryptTokenIfNeeded(campaign.tenant.wabaAccessToken)
       : null);
   if (!phoneNumberId || !accessToken) return void (await clear());
+  const nativeGif = !reviewCampaign && campaignUsesNativeGif(campaign.template);
+  const marketingMessages = nativeGif ? await getNativeGifSender(campaign.tenantId, { phoneNumberId, accessToken }) : null;
+  if (nativeGif && !marketingMessages) return void (await clear());
+  const billing = marketingMessages ? { metaBillingDirect: true } : await resolveWhatsAppMessageBilling(
+    campaign.tenantId,
+    !reviewConfig || reviewConfig.ownership === "CUSTOMER_OWNED"
+      ? { phoneNumberId, accessToken }
+      : undefined,
+  );
 
   // Claim the one allowed retry before reading recipients. Losing a retry on
   // a process crash is safer than sending duplicate review requests; an
   // operator can inspect the preserved FAILED rows and launch a new batch.
-  if (!(await claimCampaignRetry(
-    campaign.id,
-    campaign.retryCount,
-    campaign.nextRetryAt,
-  ))) return;
+  if (
+    !(await claimCampaignRetry(
+      campaign.id,
+      campaign.retryCount,
+      campaign.nextRetryAt,
+    ))
+  )
+    return;
 
   const recipients = await findFailedRecipients(campaign.tenantId, campaign.id);
   const throttleOpts = { phoneNumberId };
-  const audience = parseAudience(campaign.targetContacts);
+  const renderedBody = renderCampaignTemplateBody(campaign.template.bodyText, audience.bodyParams);
   let recovered = 0;
 
+  const personal = needsPersonalization(audience);
+  const details = personal ? await loadRecipientDetails(campaign.tenantId, recipients.map((c) => c.id)) : null;
   for (const contact of recipients) {
+    const params = personal ? personalizeParams(audience, details!.get(contact.id) ?? contact) : audience.bodyParams;
+    const body = personal ? renderCampaignTemplateBody(campaign.template.bodyText, params) : renderedBody;
     let acceptedMessageId: string | undefined;
+    if (offerValues && offerExpired(offerValues)) break; // offer ended
     let gate = await canSendNow(campaign.tenantId, throttleOpts);
     if (!gate.allowed && gate.retryAfterMs) {
       await new Promise((r) => setTimeout(r, gate.retryAfterMs));
@@ -544,29 +1035,50 @@ export async function retryCampaign(campaignId: string): Promise<void> {
     }
     if (!gate.allowed) break; // throttle exhausted — stop this pass
     try {
-      await assertCanAffordMessage(campaign.tenantId);
+      await assertCanAffordMessage(campaign.tenantId, billing);
     } catch (err) {
       if (err instanceof ApiError && err.statusCode === 402) break; // unfunded — stop
       throw err;
     }
     try {
+      if (!(await findEligibleCampaignRecipient(campaign.tenantId, contact, audience))) {
+        await recordSkips(campaign, [{ contactId: contact.id, phone: contact.phoneNumber, name: null, reason: "opted_out_before_send" }]);
+        continue;
+      }
+      if (personal && !(await allowPersonalizedSend(campaign, contact, body, renderedBody))) continue;
       const metaMessageId = await sendWhatsAppTemplate({
-        tenantId: reviewConfig?.ownership === "NEXAFLOW_OWNED" ? undefined : campaign.tenantId,
+        ...billing,
+        tenantId:
+          reviewConfig?.ownership === "NEXAFLOW_OWNED"
+            ? undefined
+            : campaign.tenantId,
         phoneNumberId,
         accessToken,
         to: contact.phoneNumber.replace(/^\+/, ""),
         templateName: campaign.template.name,
         languageCode: campaign.template.language ?? "en_US",
-        bodyParams: audience.bodyParams,
+        bodyParams: params,
+        extraComponents: offerParts,
+        ...(marketingMessages && { marketingMessages }),
+        deliveryFee,
       });
       acceptedMessageId = metaMessageId;
       await recordSend(campaign.tenantId, throttleOpts);
-      await debitMessage(campaign.tenantId, metaMessageId, { reason: `Campaign ${campaign.id} retry` });
-      await recordCampaignMessage(campaign, contact.id, { status: MessageStatus.SENT, metaMessageId });
+      await debitMessage(campaign.tenantId, metaMessageId, {
+        ...billing,
+        reason: `Campaign ${campaign.id} retry`,
+      });
+      await recordCampaignMessage(campaign, contact.id, {
+        content: body,
+        status: MessageStatus.SENT,
+        metaMessageId,
+      });
       recovered += 1;
     } catch (err) {
-      const reason = err instanceof Error ? err.message.slice(0, 500) : "retry failed";
+      const reason =
+        err instanceof Error ? err.message.slice(0, 500) : "retry failed";
       await recordCampaignMessage(campaign, contact.id, {
+        content: body,
         status: MessageStatus.FAILED,
         metaMessageId: acceptedMessageId,
         failureReason: reason,
@@ -585,10 +1097,8 @@ export async function retryCampaign(campaignId: string): Promise<void> {
 
 // ----------------------------------------------------------------------------
 // Producer API — both the API route ("send now") and the scan scheduler
-// call enqueueCampaign. `jobId` deduplicates: if the same campaign is
-// enqueued twice (e.g. scheduler tick + manual send), BullMQ silently drops
-// the second add. The worker is the single mover of state for SCHEDULED →
-// RUNNING / COMPLETED / FAILED / PAUSED.
+// enqueue distinct intent. BullMQ deduplicates jobs for the same intent,
+// and the database claim arbitrates when a manual send and a schedule race.
 // ----------------------------------------------------------------------------
 
 export async function enqueueCampaign(campaignId: string): Promise<void> {
@@ -610,22 +1120,38 @@ export async function enqueueCampaignResume(campaignId: string): Promise<void> {
   const q = getCampaignQueue();
   await q.add(
     "dispatch",
-    { campaignId },
+    { campaignId, kind: "resume" },
     { jobId: makeBullJobId("resume", campaignId, Date.now()) },
   );
 }
 
-async function scanScheduledCampaigns(): Promise<number> {
-  const due = await prisma.campaign.findMany({
-    where: {
-      status: CampaignStatus.SCHEDULED,
-      scheduledFor: { lte: new Date() },
-    },
-    select: { id: true },
+export async function scanScheduledCampaigns(): Promise<number> {
+  const now = new Date();
+  const scan = (filter: Prisma.CampaignWhereInput) => prisma.campaign.findMany({
+    where: { status: CampaignStatus.SCHEDULED, scheduledFor: { lte: now }, ...filter },
+    select: { id: true, scheduledFor: true, runEvery: true },
+    orderBy: [{ scheduledFor: "asc" }, { id: "asc" }],
     take: 100,
   });
+  // A retained failed one-time BullMQ job can occupy its own scan batch.
+  // Give recoverable series their own batch so they can still get queued.
+  const recurring = { runEvery: { startsWith: CAMPAIGN_RECURRENCE_PREFIX } };
+  const batches = await Promise.all([
+    scan(recurring),
+    scan({ OR: [{ runEvery: null }, { NOT: recurring }] }),
+  ]);
+  const due = batches.flat();
+  const queue = getCampaignQueue();
   for (const c of due) {
-    await enqueueCampaign(c.id);
+    if (!c.scheduledFor) continue;
+    const scheduledFor = c.scheduledFor.getTime();
+    const occurrence = readCampaignRecurrence(c.runEvery);
+    await queue.add("dispatch", { campaignId: c.id, kind: "scheduled", scheduledFor }, {
+      jobId: makeBullJobId("scheduled", c.id, scheduledFor),
+      // A scan can recover pre-claim failures or waiting occurrences. After a
+      // claim, the database state prevents a stalled job from sending again.
+      ...(occurrence && { attempts: 1, removeOnComplete: true, removeOnFail: true }),
+    });
   }
   return due.length;
 }
@@ -711,12 +1237,18 @@ export async function startCampaignWorker(): Promise<void> {
         const retries = await scanDueRetries();
         return { enqueued, retries };
       }
-      const data = job.data as { campaignId: string; kind?: string };
+      const data = job.data;
+      if (!("campaignId" in data)) return;
       if (data.kind === "retry") {
         await retryCampaign(data.campaignId);
         return { retried: data.campaignId };
       }
-      await dispatchCampaign(data.campaignId);
+      const intent = data.kind === "scheduled" ? data : {
+        // Old resume jobs remain executable after deploy. Unmarked dispatch
+        // jobs were also emitted by the old scanner, so they cannot resume.
+        kind: data.kind === "resume" || job.id?.startsWith("resume-") ? "resume" as const : "manual" as const,
+      };
+      await dispatchCampaign(data.campaignId, intent);
       return { dispatched: data.campaignId };
     },
     {

@@ -51,6 +51,11 @@ export const DANGEROUS_ACTION_PATTERNS: ReadonlyArray<string> = [
   // /exit is intentionally NOT here — an impersonator must always be
   // able to leave a session.
   "POST /api/v1/admin/impersonate/start",
+  // A support operator must never generate or stack a customer-consent PIN
+  // while already acting inside the customer's workspace.
+  "POST /api/v1/support-access/pin",
+  "DELETE /api/v1/support-access/pin",
+  "POST /api/v1/support-access/verify",
 ];
 
 /**
@@ -59,7 +64,7 @@ export const DANGEROUS_ACTION_PATTERNS: ReadonlyArray<string> = [
  * prefix (not a full regex — kept intentionally cheap).
  */
 export function isDangerousAction(method: string, path: string): boolean {
-  const probe = `${method.toUpperCase()} ${path}`;
+  const probe = `${method.toUpperCase()} ${path.toLowerCase()}`;
   return DANGEROUS_ACTION_PATTERNS.some((pattern) => probe.startsWith(pattern));
 }
 

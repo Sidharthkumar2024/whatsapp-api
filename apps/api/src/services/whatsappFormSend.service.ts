@@ -4,8 +4,11 @@ import { ApiError, ErrorCodes, MessageDirection, MessageStatus } from "@nexaflow
 import { sendWhatsAppFlow } from "./whatsapp.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
+import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import { resolveSendIdentity } from "./wabaNumber.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
+import { assertWhatsAppReplyWindow } from "../lib/whatsappReplyWindow";
+import { readFormScreens } from "./whatsappForm.service";
 
 // Resolve + decrypt a tenant's primary WhatsApp Cloud credentials. Inlined
 // (rather than importing conversationSend.service) so this module — reachable
@@ -56,6 +59,8 @@ export interface SendFormMessageInput {
   flowRunId?: string;
   /** Attributed actor for the wallet-debit audit trail. */
   actorUserId?: string;
+  /** An authenticated operator deliberately sent this form from the Inbox. */
+  isHumanInboxReply?: boolean;
   /** Debit reason; defaults to `WhatsApp form <id>`. */
   reason?: string;
 }
@@ -65,13 +70,14 @@ async function resolveTarget(input: SendFormMessageInput): Promise<{
   contact: { id: string; phoneNumber: string; optedOut: boolean };
   conversationId: string;
   wabaNumberId: string | null;
+  lastInboundAt: Date | null;
 }> {
   const { tenantId } = input;
 
   // Inbox path: an existing conversation pins both contact and sending number.
   if (input.conversationId) {
     const conversation = await prisma.conversation.findFirst({
-      where: { id: input.conversationId, tenantId },
+      where: { id: input.conversationId, tenantId, channel: "WHATSAPP" },
       include: {
         contact: { select: { id: true, phoneNumber: true, optedOut: true } },
       },
@@ -83,6 +89,7 @@ async function resolveTarget(input: SendFormMessageInput): Promise<{
       contact: conversation.contact,
       conversationId: conversation.id,
       wabaNumberId: conversation.wabaNumberId,
+      lastInboundAt: conversation.lastInboundAt,
     };
   }
 
@@ -122,17 +129,17 @@ async function resolveTarget(input: SendFormMessageInput): Promise<{
   }
 
   const existing = await prisma.conversation.findFirst({
-    where: { tenantId, contactId: contact.id, isActive: true },
-    select: { id: true, wabaNumberId: true },
+    where: { tenantId, contactId: contact.id, channel: "WHATSAPP", isActive: true },
+    select: { id: true, wabaNumberId: true, lastInboundAt: true },
   });
   if (existing) {
-    return { contact, conversationId: existing.id, wabaNumberId: existing.wabaNumberId };
+    return { contact, conversationId: existing.id, wabaNumberId: existing.wabaNumberId, lastInboundAt: existing.lastInboundAt };
   }
   const created = await prisma.conversation.create({
     data: { tenantId, contactId: contact.id, isActive: true, lastMessageAt: new Date() },
     select: { id: true, wabaNumberId: true },
   });
-  return { contact, conversationId: created.id, wabaNumberId: created.wabaNumberId };
+  return { contact, conversationId: created.id, wabaNumberId: created.wabaNumberId, lastInboundAt: null };
 }
 
 export interface SendFormMessageResult {
@@ -156,16 +163,22 @@ export async function sendFormMessage(
       "Form is not published to WhatsApp yet (publish it, and connect the WhatsApp Business API).",
     );
   }
+  const firstScreen = readFormScreens(form.questions)?.[0];
 
-  const { contact, conversationId, wabaNumberId } = await resolveTarget(input);
+  const { contact, conversationId, wabaNumberId, lastInboundAt } = await resolveTarget(input);
   if (contact.optedOut) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Contact has opted out; cannot send.");
   }
+  assertWhatsAppReplyWindow(lastInboundAt);
 
   // Gate checks before we mutate Meta state.
-  await assertCanAffordMessage(tenantId);
   const boundIdentity = await resolveSendIdentity(tenantId, wabaNumberId);
+  if (wabaNumberId && !boundIdentity) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Reconnect the WhatsApp number for this conversation before sending a form.");
+  }
   const config = boundIdentity ?? (await getTenantWabaConfig(tenantId));
+  const billing = await resolveWhatsAppMessageBilling(tenantId, config);
+  await assertCanAffordMessage(tenantId, billing);
   await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
 
   // Create the correlation row BEFORE sending: a webhook racing the response
@@ -186,7 +199,9 @@ export async function sendFormMessage(
   const to = contact.phoneNumber.replace(/^\+/, "");
   let metaMessageId: string;
   try {
+    assertWhatsAppReplyWindow(lastInboundAt);
     metaMessageId = await sendWhatsAppFlow({
+      ...billing,
       tenantId,
       phoneNumberId: config.phoneNumberId,
       accessToken: config.accessToken,
@@ -194,6 +209,7 @@ export async function sendFormMessage(
       body: input.bodyText?.trim() || form.description?.trim() || form.name,
       flowId: form.metaFlowId,
       flowToken,
+      screenId: firstScreen?.id ?? "FORM",
       ctaLabel: (input.ctaLabel?.trim() || DEFAULT_CTA).slice(0, 20),
     });
   } catch (err) {
@@ -205,6 +221,7 @@ export async function sendFormMessage(
 
   await recordSend(tenantId, { phoneNumberId: config.phoneNumberId });
   await debitMessage(tenantId, metaMessageId, {
+    ...billing,
     actorUserId: input.actorUserId,
     reason: input.reason ?? `WhatsApp form ${formId}`,
   });
@@ -216,6 +233,7 @@ export async function sendFormMessage(
       status: MessageStatus.SENT,
       content: `[form] ${form.name}`,
       metaMessageId,
+      inboxHumanReply: input.isHumanInboxReply && input.actorUserId ? true : undefined,
     },
   });
 

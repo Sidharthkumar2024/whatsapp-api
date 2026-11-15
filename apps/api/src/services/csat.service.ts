@@ -14,9 +14,7 @@ export interface CsatSummary {
 }
 
 /** Pure: CSAT score (% satisfied) + response rate. Exported for tests. */
-export function computeCsatSummary(ratings: number[], surveyable: number): CsatSummary {
-  const totalResponses = ratings.length;
-  const satisfied = ratings.filter((r) => r >= 4).length;
+export function computeCsatSummary(totalResponses: number, satisfied: number, surveyable: number): CsatSummary {
   const satisfactionScorePct =
     totalResponses === 0 ? 0 : Math.round((satisfied / totalResponses) * 100);
   // A response rate can never exceed 100% — clamp the denominator up to the
@@ -75,22 +73,27 @@ export async function getCsatReport(
   tenantId: string,
   since: Date,
 ): Promise<CsatSummary & { rows: CsatRow[] }> {
-  const [responses, surveyable] = await Promise.all([
+  const where = { tenantId, createdAt: { gte: since } };
+  const [responses, ratings, surveyable] = await Promise.all([
     prisma.csatResponse.findMany({
-      where: { tenantId, createdAt: { gte: since } },
-      orderBy: { createdAt: "desc" },
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 100,
+      select: { contactName: true, agentName: true, rating: true, comment: true, createdAt: true },
     }),
+    prisma.csatResponse.groupBy({ by: ["rating"], where, _count: { _all: true } }),
     prisma.conversation.count({
       where: { tenantId, isActive: false, updatedAt: { gte: since } },
     }),
   ]);
-  const summary = computeCsatSummary(
-    responses.map((r) => r.rating),
-    surveyable,
-  );
+  let totalResponses = 0;
+  let satisfied = 0;
+  for (const { rating, _count } of ratings) {
+    totalResponses += _count._all;
+    if (rating >= 4) satisfied += _count._all;
+  }
   return {
-    ...summary,
+    ...computeCsatSummary(totalResponses, satisfied, surveyable),
     rows: responses.map((r) => ({
       contactName: r.contactName,
       agentName: r.agentName,

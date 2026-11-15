@@ -3,20 +3,17 @@
 //
 // Auto-creates an Invoice row when a wallet recharge succeeds, so
 // customers have something to download / hand to their finance team.
-// PDF generation lives in a separate worker (next slice); for now
-// pdfUrl stays null and the customer sees the row + totals only.
-//
-// Invoice numbers are tenant-local + month-stable: INV-YYMM-{seq},
-// where seq is the order of recharge invoices for that tenant in
-// that calendar month. Format is human-readable and orderable,
-// matches typical SaaS conventions.
+// Invoice numbers use a platform-wide monthly sequence. The render template
+// is snapshotted when issued, so later styling changes only affect new invoices.
 // ============================================================================
 
 import fs from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import {
   prisma,
   type Invoice,
+  type Prisma,
   type PaymentOrder,
   type RechargeRequest,
 } from "@nexaflow/db";
@@ -26,6 +23,7 @@ import {
   invoicePdfPublicUrl,
 } from "../lib/invoiceStorage";
 import { renderInvoicePdf } from "./invoicePdfRenderer.service";
+import { logAudit, type AuditInput } from "./audit.service";
 
 // ---- Pure helpers (unit-tested) -------------------------------------------
 
@@ -64,9 +62,7 @@ export function buildInvoiceNumber(monthPrefix: string, seq: number): string {
 }
 
 /**
- * Computes the next sequence number given a list of existing invoice
- * numbers in the same tenant+month window. Used by the DB layer to
- * pick a starting candidate before retrying on UNIQUE conflict.
+ * Computes the next sequence number given existing invoice numbers in a month.
  *
  * Robust to weird existing numbers: only "INV-YYMM-NNNN"-shaped
  * numbers contribute; anything else is ignored.
@@ -88,232 +84,212 @@ export function nextInvoiceSequence(args: {
 
 // ---- DB layer -------------------------------------------------------------
 
-/**
- * Allocates the next invoice number for (tenantId, current month).
- * Retries up to 3 times on UNIQUE conflict (concurrent invoice
- * creation for the same tenant + month).
- */
-async function allocateInvoiceNumber(args: {
-  tenantId: string;
-  now?: Date;
-  client?: typeof prisma | Parameters<typeof prisma.$transaction>[0] extends (tx: infer T) => unknown ? T : never;
-}): Promise<string> {
-  const now = args.now ?? new Date();
-  const monthPrefix = formatInvoiceMonthPrefix(now);
+const PLATFORM_SETTING_ID = "platform";
+const INVOICE_TEMPLATE_DEFAULTS = {
+  issuerName: "Nexadly Technologies Private Limited",
+  footerText: "Questions about this invoice? Contact Nexa Flow support.",
+};
 
-  // Existing same-month invoice numbers for this tenant. Read inside
-  // the caller's transaction when possible so we hold the row-set
-  // visibility window.
-  const existing = await prisma.invoice.findMany({
-    where: {
-      tenantId: args.tenantId,
-      invoiceNumber: { startsWith: `INV-${monthPrefix}-` },
-    },
-    select: { invoiceNumber: true },
-  });
-  const seq = nextInvoiceSequence({
-    monthPrefix,
-    existingNumbers: existing.map((e) => e.invoiceNumber),
-  });
-  return buildInvoiceNumber(monthPrefix, seq);
+export interface InvoiceTemplate {
+  issuerName: string;
+  footerText: string;
 }
 
-interface BaseInvoiceInputs {
-  tenantId: string;
-  amountInPaisa: number;
-  currency: string;
-  paidAt?: Date;
-  /** When to stamp dueAt — for recharge invoices, "now" since it's
-   *  already paid. Subscription invoices set this differently. */
-  dueAt?: Date;
+async function readInvoiceTemplate(client: Pick<Prisma.TransactionClient, "platformSetting"> = prisma): Promise<InvoiceTemplate> {
+  const settings = await client.platformSetting.findUnique({
+    where: { id: PLATFORM_SETTING_ID }, select: { invoiceIssuerName: true, invoiceFooterText: true },
+  });
+  return {
+    issuerName: settings?.invoiceIssuerName ?? INVOICE_TEMPLATE_DEFAULTS.issuerName,
+    footerText: settings?.invoiceFooterText ?? INVOICE_TEMPLATE_DEFAULTS.footerText,
+  };
 }
 
-/**
- * Reservation-loop-style create: pick a number, try to insert; on
- * P2002 (unique conflict), recompute and retry up to 3 times.
- */
-async function createInvoiceWithRetry(args: BaseInvoiceInputs & {
-  paymentOrderId?: string | null;
-  rechargeRequestId?: string | null;
-  status: "paid" | "draft" | "failed";
-}): Promise<Invoice> {
-  const now = new Date();
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const invoiceNumber = await allocateInvoiceNumber({
-      tenantId: args.tenantId,
-      now,
+export async function getInvoiceTemplate(): Promise<InvoiceTemplate> {
+  return readInvoiceTemplate();
+}
+
+export async function updateInvoiceTemplate(input: Partial<InvoiceTemplate>, actor: Pick<AuditInput, "tenantId" | "userId" | "ipAddress" | "userAgent">): Promise<InvoiceTemplate> {
+  const settings = {
+    ...(input.issuerName !== undefined ? { invoiceIssuerName: input.issuerName } : {}),
+    ...(input.footerText !== undefined ? { invoiceFooterText: input.footerText } : {}),
+  };
+  return prisma.$transaction(async (tx) => {
+    const saved = await tx.platformSetting.upsert({
+      where: { id: PLATFORM_SETTING_ID },
+      create: { id: PLATFORM_SETTING_ID, ...settings },
+      update: settings,
+      select: { invoiceIssuerName: true, invoiceFooterText: true },
     });
-    try {
-      return await prisma.$transaction(async (tx) => {
-        const invoice = await tx.invoice.create({
-          data: {
-            tenantId: args.tenantId,
-            invoiceNumber,
-            amountInPaisa: args.amountInPaisa,
-            subtotalInPaisa: args.amountInPaisa,
-            taxInPaisa: 0,
-            currency: args.currency,
-            status: args.status,
-            paymentOrderId: args.paymentOrderId ?? null,
-            rechargeRequestId: args.rechargeRequestId ?? null,
-            dueAt: args.dueAt ?? now,
-            paidAt: args.paidAt ?? null,
-          },
-        });
-        await tx.invoiceCurrency.create({
-          data: {
-            invoiceId: invoice.id,
-            tenantId: args.tenantId,
-            invoiceCurrency: args.currency,
-            amountMinor: args.amountInPaisa,
-            subtotalMinor: args.amountInPaisa,
-            taxMinor: 0,
-            displayCurrency: args.currency,
-            exchangeRateMicros: 1_000_000n,
-            displayAmountMinor: args.amountInPaisa,
-            source: args.paymentOrderId
-              ? "payment_order"
-              : args.rechargeRequestId
-                ? "recharge_request"
-                : "invoice",
-            snapshotJson: {
-              paymentOrderId: args.paymentOrderId ?? null,
-              rechargeRequestId: args.rechargeRequestId ?? null,
-            },
-          },
-        });
-        return invoice;
-      });
-    } catch (err) {
-      // Retry only on a unique-violation; bubble everything else.
-      const code = (err as { code?: string }).code;
-      if (code !== "P2002") throw err;
-    }
+    await logAudit({ ...actor, action: "UPDATE", resource: "InvoiceTemplate", resourceId: PLATFORM_SETTING_ID, newValues: input }, tx);
+    return {
+      issuerName: saved.invoiceIssuerName ?? INVOICE_TEMPLATE_DEFAULTS.issuerName,
+      footerText: saved.invoiceFooterText ?? INVOICE_TEMPLATE_DEFAULTS.footerText,
+    };
+  });
+}
+
+export async function renderInvoiceTemplatePreview(): Promise<Buffer> {
+  const template = await getInvoiceTemplate();
+  const now = new Date();
+  return renderInvoicePdf({
+    ...template,
+    tenantName: "Example workspace",
+    preview: true,
+    invoice: {
+      tenantId: "sample", invoiceNumber: "PREVIEW", createdAt: now, paidAt: now,
+      paymentOrderId: "sample-payment", rechargeRequestId: null, autoRechargeTransactionId: null, subscriptionId: null,
+      amountInPaisa: 50000, subtotalInPaisa: 50000, taxInPaisa: 0, currency: "INR",
+    },
+  });
+}
+
+type InvoiceSource = { paymentOrderId: string } | { rechargeRequestId: string } | { autoRechargeTransactionId: string };
+
+async function createPaidInvoice(input: {
+  tenantId: string;
+  amount: number;
+  currency: string;
+  paidAt: Date;
+  source: InvoiceSource;
+}): Promise<Invoice> {
+  const { tenantId, amount, currency, paidAt, source } = input;
+  const monthPrefix = formatInvoiceMonthPrefix(new Date());
+  const { invoice, created } = await prisma.$transaction(async (tx) => {
+    // Invoice numbers are globally unique. A transaction lock protects allocation
+    // across workspaces, and a source lock protects replays across month boundaries.
+    const [sourceField, sourceId] = Object.entries(source)[0];
+    const sourceKey = `${sourceField}:${sourceId}`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`invoice-source:${sourceKey}`}, 0))`;
+    const existing = await tx.invoice.findFirst({ where: { tenantId, ...source } });
+    if (existing) return { invoice: existing, created: false };
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`invoice-month:${monthPrefix}`}, 0))`;
+    const pattern = `^INV-${monthPrefix}-([0-9]{1,12})$`;
+    const [row] = await tx.$queryRaw<Array<{ seq: bigint }>>`
+      SELECT COALESCE(MAX(SUBSTRING("invoiceNumber" FROM ${pattern})::bigint), 0) AS seq
+      FROM "Invoice"
+      WHERE "invoiceNumber" LIKE ${`INV-${monthPrefix}-%`}
+    `;
+    const invoiceNumber = buildInvoiceNumber(monthPrefix, Number(row?.seq ?? 0) + 1);
+    const [template, tenant, billingProfile] = await Promise.all([
+      readInvoiceTemplate(tx),
+      tx.tenant.findUnique({ where: { id: tenantId }, select: { name: true } }),
+      tx.customerInvoiceProfile.findUnique({ where: { tenantId }, select: { gstin: true } }),
+    ]);
+
+    const invoice = await tx.invoice.create({
+      data: {
+        tenantId, invoiceNumber, amountInPaisa: amount, subtotalInPaisa: amount, taxInPaisa: 0,
+        currency, status: "paid", ...source, dueAt: paidAt, paidAt,
+        renderSnapshot: { ...template, tenantName: tenant?.name ?? null, gstin: billingProfile?.gstin ?? null },
+      },
+    });
+    await tx.invoiceCurrency.create({
+      data: {
+        invoiceId: invoice.id, tenantId, invoiceCurrency: currency, amountMinor: amount,
+        subtotalMinor: amount, taxMinor: 0, displayCurrency: currency,
+        exchangeRateMicros: 1_000_000n, displayAmountMinor: amount,
+        source: "paymentOrderId" in source ? "payment_order" : "rechargeRequestId" in source ? "recharge_request" : "auto_recharge",
+        snapshotJson: {
+          paymentOrderId: "paymentOrderId" in source ? source.paymentOrderId : null,
+          rechargeRequestId: "rechargeRequestId" in source ? source.rechargeRequestId : null,
+          autoRechargeTransactionId: "autoRechargeTransactionId" in source ? source.autoRechargeTransactionId : null,
+        },
+      },
+    });
+    return { invoice, created: true };
+  });
+  if (created) {
+    void generateAndStoreInvoicePdf(invoice).catch((error) => {
+      console.warn("[invoice] could not store PDF", invoice.id, error instanceof Error ? error.name : "UnknownError");
+    });
   }
-  throw new ApiError(
-    ErrorCodes.INTERNAL_SERVER_ERROR,
-    500,
-    "Could not allocate an invoice number after 3 retries.",
-  );
+  return invoice;
 }
 
-/**
- * Idempotent: a re-trigger for the same PaymentOrder returns the
- * existing invoice rather than creating a duplicate. Callers (e.g.
- * the Razorpay webhook on a delayed retry) are protected from
- * double-billing the audit log.
- */
 export async function createInvoiceForPaymentOrder(
-  order: Pick<
-    PaymentOrder,
-    "id" | "tenantId" | "amount" | "currency" | "paidAt"
-  >,
+  order: Pick<PaymentOrder, "id" | "tenantId" | "amount" | "currency" | "paidAt" | "status" | "ledgerTransactionId">,
 ): Promise<Invoice> {
-  const existing = await prisma.invoice.findFirst({
-    where: { paymentOrderId: order.id },
-  });
-  if (existing) return existing;
-
-  const created = await createInvoiceWithRetry({
-    tenantId: order.tenantId,
-    amountInPaisa: order.amount,
-    currency: order.currency,
-    paymentOrderId: order.id,
-    status: "paid",
-    paidAt: order.paidAt ?? new Date(),
-  });
-
-  // Fire-and-forget PDF generation. Wrapped in catch so a renderer
-  // hiccup never bubbles back to the wallet credit path; the
-  // customer's download route will regenerate on demand if the
-  // pdfUrl never got stamped here.
-  generateAndStoreInvoicePdf(created).catch((err) => {
-    console.warn(
-      `[invoice] PDF generation failed for ${created.id}:`,
-      (err as Error).message,
-    );
-  });
-  return created;
+  if (order.status !== "SUCCEEDED" || !order.ledgerTransactionId || !order.paidAt || order.amount <= 0) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "A captured, credited payment is required to issue an invoice.");
+  }
+  return createPaidInvoice({ ...order, paidAt: order.paidAt, source: { paymentOrderId: order.id } });
 }
 
-/**
- * Same idempotency pattern for manual bank transfer approval.
- */
 export async function createInvoiceForRechargeRequest(
-  request: Pick<
-    RechargeRequest,
-    "id" | "tenantId" | "amount" | "currency" | "approvedAt"
-  >,
+  request: Pick<RechargeRequest, "id" | "tenantId" | "amount" | "currency" | "approvedAt" | "status" | "ledgerTransactionId">,
 ): Promise<Invoice> {
-  const existing = await prisma.invoice.findFirst({
-    where: { rechargeRequestId: request.id },
-  });
-  if (existing) return existing;
-
-  const created = await createInvoiceWithRetry({
-    tenantId: request.tenantId,
-    amountInPaisa: request.amount,
-    currency: request.currency,
-    rechargeRequestId: request.id,
-    status: "paid",
-    paidAt: request.approvedAt ?? new Date(),
-  });
-
-  generateAndStoreInvoicePdf(created).catch((err) => {
-    console.warn(
-      `[invoice] PDF generation failed for ${created.id}:`,
-      (err as Error).message,
-    );
-  });
-  return created;
+  if (request.status !== "APPROVED" || !request.ledgerTransactionId || !request.approvedAt || request.amount <= 0) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "An approved, credited bank transfer is required to issue an invoice.");
+  }
+  return createPaidInvoice({ ...request, paidAt: request.approvedAt, source: { rechargeRequestId: request.id } });
 }
 
-/**
- * Render the invoice PDF + write to disk + stamp pdfUrl on the row.
- * Fire-and-forget from the caller — failures here must not propagate
- * back to the wallet credit path.
- */
-export async function generateAndStoreInvoicePdf(
-  invoice: Invoice,
-  args: { tenantName?: string | null } = {},
-): Promise<Invoice> {
-  const filePath = invoicePdfPath({
-    tenantId: invoice.tenantId,
-    invoiceId: invoice.id,
+export async function createInvoiceForAutoRecharge(tenantId: string, transactionId: string): Promise<Invoice> {
+  const transaction = await prisma.walletTransaction.findFirst({
+    where: {
+      id: transactionId, tenantId, type: "AUTO_RECHARGE", direction: "CREDIT", referenceType: "AutoRecharge",
+      referenceId: { not: null }, amountCredits: { gt: 0 },
+    },
+    select: { metadata: true, createdAt: true },
   });
+  const details = readAutoRechargeInvoiceMetadata(transaction?.metadata ?? null);
+  if (!transaction || !details) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "A credited automatic recharge with recorded capture details is required to issue an invoice.");
+  }
+  return createPaidInvoice({ ...details, tenantId, paidAt: transaction.createdAt, source: { autoRechargeTransactionId: transactionId } });
+}
+
+function readAutoRechargeInvoiceMetadata(metadata: string | null): { amount: number; currency: string } | null {
+  try {
+    const details = metadata ? JSON.parse(metadata)?.autoRechargeInvoice : null;
+    const amount = details?.amount;
+    const currency = details?.currency;
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 2_147_483_647 || typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)) return null;
+    if (!["razorpay", "stripe"].includes(details?.provider)) return null;
+    return { amount, currency };
+  } catch { return null; }
+}
+
+function invoiceRenderOptions(invoice: Invoice) {
+  const snapshot = invoice.renderSnapshot;
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return {};
+  return {
+    issuerName: typeof snapshot.issuerName === "string" ? snapshot.issuerName : undefined,
+    footerText: typeof snapshot.footerText === "string" ? snapshot.footerText : undefined,
+    tenantName: typeof snapshot.tenantName === "string" ? snapshot.tenantName : undefined,
+    gstin: typeof snapshot.gstin === "string" ? snapshot.gstin : undefined,
+  };
+}
+
+async function storeInvoicePdf(filePath: string, bytes: Buffer) {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
+  const temporary = `${filePath}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(temporary, bytes);
+    await fs.rename(temporary, filePath);
+  } finally {
+    await fs.rm(temporary, { force: true }).catch(() => undefined);
+  }
+}
 
-  const buffer = await renderInvoicePdf({
-    invoice,
-    tenantName: args.tenantName ?? null,
-  });
-  await fs.writeFile(filePath, buffer);
-
+export async function generateAndStoreInvoicePdf(invoice: Invoice): Promise<Invoice> {
+  const filePath = invoicePdfPath({ tenantId: invoice.tenantId, invoiceId: invoice.id });
+  await storeInvoicePdf(filePath, await renderInvoicePdf({ invoice, ...invoiceRenderOptions(invoice) }));
   return prisma.invoice.update({
     where: { id: invoice.id },
     data: { pdfUrl: invoicePdfPublicUrl(invoice.id) },
   });
 }
 
-/**
- * Re-renders an existing invoice on demand — used when the customer
- * hits the download route and pdfUrl was never stamped (PDF
- * generation failed during the original credit path). Caller has
- * already verified tenant scope.
- */
+/** Load the original file, or re-render from the immutable issuance snapshot. */
 export async function loadInvoicePdfBytes(invoice: Invoice): Promise<Buffer> {
-  const filePath = invoicePdfPath({
-    tenantId: invoice.tenantId,
-    invoiceId: invoice.id,
-  });
+  const filePath = invoicePdfPath({ tenantId: invoice.tenantId, invoiceId: invoice.id });
   try {
     return await fs.readFile(filePath);
   } catch {
-    // File doesn't exist yet — generate on demand. Write-through so
-    // the next request is fast.
-    await fs.mkdir(path.dirname(filePath), { recursive: true });
-    const buffer = await renderInvoicePdf({ invoice });
-    await fs.writeFile(filePath, buffer);
+    const buffer = await renderInvoicePdf({ invoice, ...invoiceRenderOptions(invoice) });
+    await storeInvoicePdf(filePath, buffer).catch(() => undefined);
     return buffer;
   }
 }
@@ -327,4 +303,41 @@ export async function listInvoicesForTenant(args: {
     orderBy: { createdAt: "desc" },
     take: Math.min(args.limit ?? 100, 200),
   });
+}
+
+/** Recover invoice writes that failed after the paid source and wallet credit committed. */
+export async function reconcilePaidPurchaseInvoices(): Promise<number> {
+  type SourceRow = { id: string; tenantId: string; amount: number; currency: string; paidAt: Date; source: "payment" | "recharge" | "auto" };
+  const sources = await prisma.$queryRaw<SourceRow[]>`
+    SELECT purchases.* FROM (
+      SELECT p.id, p."tenantId", p.amount, p.currency, p."paidAt", 'payment' AS source
+      FROM "PaymentOrder" p JOIN "WalletTransaction" w ON w.id = p."ledgerTransactionId"
+        AND w."tenantId" = p."tenantId" AND w."walletId" = p."walletId"
+        AND w."referenceType" = 'payment_order' AND w."referenceId" = p.id AND w.direction = 'CREDIT'
+      WHERE p.status = 'SUCCEEDED' AND p."paidAt" IS NOT NULL AND p.amount > 0
+        AND NOT EXISTS (SELECT 1 FROM "Invoice" i WHERE i."paymentOrderId" = p.id AND i."tenantId" = p."tenantId")
+      UNION ALL
+      SELECT r.id, r."tenantId", r.amount, r.currency, r."approvedAt" AS "paidAt", 'recharge' AS source
+      FROM "RechargeRequest" r JOIN "WalletTransaction" w ON w.id = r."ledgerTransactionId"
+        AND w."tenantId" = r."tenantId" AND w."referenceType" = 'recharge_request' AND w."referenceId" = r.id AND w.direction = 'CREDIT'
+      WHERE r.status = 'APPROVED' AND r."approvedAt" IS NOT NULL AND r.amount > 0
+        AND NOT EXISTS (SELECT 1 FROM "Invoice" i WHERE i."rechargeRequestId" = r.id AND i."tenantId" = r."tenantId")
+      UNION ALL
+      SELECT w.id, w."tenantId", 0, '', w."createdAt", 'auto' AS source FROM "WalletTransaction" w
+      WHERE w.type = 'AUTO_RECHARGE' AND w.direction = 'CREDIT' AND w."referenceType" = 'AutoRecharge'
+        AND w."referenceId" IS NOT NULL AND w."amountCredits" > 0 AND w.metadata LIKE '%"autoRechargeInvoice"%'
+        AND NOT EXISTS (SELECT 1 FROM "Invoice" i WHERE i."autoRechargeTransactionId" = w.id AND i."tenantId" = w."tenantId")
+    ) purchases ORDER BY purchases."paidAt", purchases.id LIMIT 100
+  `;
+  let reconciled = 0;
+  for (const row of sources) {
+    try {
+      if (row.source === "auto") await createInvoiceForAutoRecharge(row.tenantId, row.id);
+      else await createPaidInvoice({ ...row, source: row.source === "payment" ? { paymentOrderId: row.id } : { rechargeRequestId: row.id } });
+      reconciled++;
+    } catch (error) {
+      console.warn("[invoice] could not recover purchase invoice", row.id, error instanceof Error ? error.name : "UnknownError");
+    }
+  }
+  return reconciled;
 }

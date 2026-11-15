@@ -1,30 +1,79 @@
 "use client";
 
-import Link from "next/link";
-import {
-  Bot,
-  CreditCard,
-  ExternalLink,
-  Globe,
-  ShieldCheck,
-  BellRing,
-  WalletCards,
-} from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
-import {
-  CUSTOMER_SETTINGS_NAV,
-  SettingsConsoleFrame,
-  SettingsStatusPill,
-} from "../../../src/components/SettingsConsoleFrame";
 import { useAuth } from "../../../src/hooks/useAuth";
+import { api, ApiClientError } from "../../../src/lib/api";
+
+interface ProfileFields {
+  firstName: string;
+  lastName: string;
+  mobileNumber: string;
+  whatsappNumber: string;
+  contactEmail: string;
+  gstin: string;
+  signInEmail: string;
+  canManageBilling: boolean;
+}
+
+const profilePath = "/api/v1/customer/account-profile";
+const fieldClass = "nx-workspace-field block min-h-12 w-full text-base";
 
 export default function DashboardSettingsPage() {
   const { user, features, products, loading, signOut } = useAuth({
     required: true,
+    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
+  const [profile, setProfile] = useState<ProfileFields | null>(null);
+  const [savedGstin, setSavedGstin] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [reload, setReload] = useState(0);
+  const userId = user?.id;
+
+  useEffect(() => {
+    if (!userId) return;
+    const controller = new AbortController();
+    api.get<ProfileFields>(profilePath, { signal: controller.signal })
+      .then(result => {
+        if (controller.signal.aborted) return;
+        setProfile(result);
+        setSavedGstin(result.gstin);
+      })
+      .catch(failure => {
+        if (!controller.signal.aborted) setError(failure instanceof ApiClientError ? failure.message : "Could not load your profile.");
+      });
+    return () => controller.abort();
+  }, [reload, userId]);
+
+  function edit(field: keyof ProfileFields, value: string) {
+    setSaved(false);
+    setProfile(current => current ? { ...current, [field]: value } : current);
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!profile || saving) return;
+    const { firstName, lastName, mobileNumber, whatsappNumber, contactEmail, gstin, canManageBilling } = profile;
+    setSaving(true);
+    setError("");
+    setSaved(false);
+    try {
+      const result = await api.put<ProfileFields>(profilePath, {
+        firstName, lastName, mobileNumber, whatsappNumber, contactEmail,
+        ...(canManageBilling && gstin !== savedGstin ? { gstin } : {}),
+      });
+      setProfile(result);
+      setSavedGstin(result.gstin);
+      setSaved(true);
+    } catch (failure) {
+      setError(failure instanceof ApiClientError ? failure.message : "Could not save your profile.");
+    } finally { setSaving(false); }
+  }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+    return <p className="p-10 text-sm text-[var(--nx-muted)]">Loading…</p>;
   }
 
   return (
@@ -34,164 +83,49 @@ export default function DashboardSettingsPage() {
       products={products}
       signOut={signOut}
     >
-      <SettingsConsoleFrame
-        activeKey="general"
-        navItems={CUSTOMER_SETTINGS_NAV}
-        eyebrow="Workspace settings"
-        title="Settings"
-        description="Manage business defaults, billing links, AI access, WhatsApp configuration, integrations, and security from one workspace."
-        pagesCount={CUSTOMER_SETTINGS_NAV.length}
-        workspaceLabel={user.role === "SUPER_ADMIN" ? "Platform workspace" : "Customer workspace"}
-      >
-        <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 p-5">
-            <div>
-              <h2 className="text-base font-semibold text-slate-950">
-                Workspace profile
-              </h2>
-              <p className="mt-1 text-sm leading-6 text-slate-500">
-                Your account, active role, and tenant access in this workspace.
-              </p>
-            </div>
-            <SettingsStatusPill enabled label={user.role} />
-          </div>
-          <div className="grid gap-4 p-5 md:grid-cols-3">
-            <InfoCard label="User" value={user.name} hint={user.email} />
-            <InfoCard label="Role" value={user.role.replace(/_/g, " ")} hint="Access is controlled by RBAC." />
-            <InfoCard label="Tenant" value={user.tenantId ?? "Platform"} hint="All business data stays tenant-scoped." />
-          </div>
-        </section>
-
-        <section className="grid gap-4 lg:grid-cols-2">
-          <SettingsLinkCard
-            icon={CreditCard}
-            title="Plan & billing"
-            description="Review the active plan, request plan changes, and compare account limits."
-            href="/dashboard/billing"
-            status="Open"
-          />
-          <SettingsLinkCard
-            icon={WalletCards}
-            title="Wallet & payments"
-            description="Recharge wallet credits, configure auto-recharge, and inspect ledger activity."
-            href="/dashboard/wallet"
-            status="Open"
-          />
-          <SettingsLinkCard
-            icon={Globe}
-            title="WhatsApp & integrations"
-            description="Connect WhatsApp, webhooks, API keys, and other customer-side integrations."
-            href="/dashboard/integrations"
-            status="Open"
-          />
-          <SettingsLinkCard
-            icon={Bot}
-            title="AI workspace"
-            description="Manage AI agents, knowledge base, AI Studio access, and automation behavior."
-            href="/ai-agents"
-            status={features?.aiAgents === false ? "Disabled" : "Enabled"}
-          />
-          <SettingsLinkCard
-            icon={BellRing}
-            title="WhatsApp notifications"
-            description="Opt into paid login, customer-reply, and PDF report alerts."
-            href="/settings/whatsapp-notifications"
-            status="Configurable"
-          />
-          <SettingsLinkCard
-            icon={ShieldCheck}
-            title="Security"
-            description="Manage two-factor authentication and account protection controls."
-            href="/security"
-            status="Open"
-          />
-        </section>
-
-        <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-base font-semibold text-slate-950">
-            Module access
-          </h2>
-          <p className="mt-1 text-sm leading-6 text-slate-500">
-            Feature flags and product access are enforced server-side. This view
-            mirrors what the current tenant can see.
-          </p>
-          <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {Object.entries({
-              "AI Studio": features?.aiStudio,
-              Campaigns: features?.campaigns,
-              Flows: features?.flows,
-              Webhooks: features?.webhooks,
-              Appointments: features?.appointments,
-              Inbox: products?.inbox,
-            }).map(([label, value]) => (
-              <div
-                key={label}
-                className="flex items-center justify-between rounded-lg border border-slate-200 p-3"
-              >
-                <span className="text-sm font-semibold text-slate-700">{label}</span>
-                <SettingsStatusPill enabled={value !== false} />
-              </div>
-            ))}
-          </div>
-        </section>
-      </SettingsConsoleFrame>
-    </DashboardShell>
-  );
-}
-
-function InfoCard({
-  label,
-  value,
-  hint,
-}: {
-  label: string;
-  value: string;
-  hint: string;
-}) {
-  return (
-    <div className="rounded-lg border border-slate-200 p-4">
-      <p className="text-xs font-black uppercase tracking-[0.24em] text-slate-400">
-        {label}
-      </p>
-      <p className="mt-3 truncate text-sm font-semibold text-slate-950">
-        {value}
-      </p>
-      <p className="mt-2 text-xs leading-5 text-slate-500">{hint}</p>
-    </div>
-  );
-}
-
-function SettingsLinkCard({
-  icon: Icon,
-  title,
-  description,
-  href,
-  status,
-}: {
-  icon: typeof CreditCard;
-  title: string;
-  description: string;
-  href: string;
-  status: string;
-}) {
-  const enabled = status !== "Disabled";
-  return (
-    <Link
-      href={href}
-      className="group rounded-lg border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
-    >
-      <div className="flex items-start justify-between gap-4">
-        <span className="inline-flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
-          <Icon className="h-5 w-5" />
-        </span>
-        <SettingsStatusPill enabled={enabled} label={status} />
+      <div className="w-full min-w-0 space-y-5">
+        <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Account &amp; profile</h1>
+        {error && <p role="alert" className="rounded-xl border border-red-300 p-4 text-sm text-red-800 dark:border-red-800 dark:text-red-300">{error}</p>}
+        {saved && <p role="status" className="rounded-xl border border-emerald-300 p-4 text-sm text-emerald-800 dark:border-emerald-800 dark:text-emerald-300">Profile saved.</p>}
+        {!profile ? (
+          error ? <button type="button" className="nx-workspace-button min-h-11" onClick={() => { setError(""); setReload(count => count + 1); }}>Retry loading profile</button>
+            : <p role="status" className="text-sm text-[var(--nx-muted)]">Loading profile…</p>
+        ) : (
+          <form onSubmit={save} className="space-y-5">
+            <fieldset disabled={saving} className="nx-surface grid min-w-0 gap-5 p-5 sm:grid-cols-2 sm:p-7">
+              <h2 className="text-lg font-semibold sm:col-span-2">Profile details</h2>
+              <label className="grid gap-2 text-sm font-medium">First name
+                <input required maxLength={80} autoComplete="given-name" className={fieldClass} value={profile.firstName} onChange={event => edit("firstName", event.target.value)} />
+              </label>
+              <label className="grid gap-2 text-sm font-medium">Last name
+                <input maxLength={80} autoComplete="family-name" className={fieldClass} value={profile.lastName} onChange={event => edit("lastName", event.target.value)} />
+              </label>
+              <label className="grid gap-2 text-sm font-medium">Mobile number
+                <input type="tel" maxLength={32} autoComplete="tel" placeholder="+91 98765 43210" className={fieldClass} value={profile.mobileNumber} onChange={event => edit("mobileNumber", event.target.value)} />
+              </label>
+              <label className="grid gap-2 text-sm font-medium">WhatsApp number
+                <input type="tel" maxLength={32} placeholder="+91 98765 43210" className={fieldClass} value={profile.whatsappNumber} onChange={event => edit("whatsappNumber", event.target.value)} />
+              </label>
+              <label className="grid gap-2 text-sm font-medium">Sign-in email
+                <input readOnly type="email" className={`${fieldClass} bg-[var(--nx-surface-raised)]`} value={profile.signInEmail} />
+              </label>
+              <label className="grid gap-2 text-sm font-medium">Contact email <span className="sr-only">(optional)</span>
+                <input type="email" maxLength={254} placeholder={profile.signInEmail} className={fieldClass} value={profile.contactEmail} onChange={event => edit("contactEmail", event.target.value)} />
+              </label>
+            </fieldset>
+            {profile.canManageBilling && (
+              <section aria-labelledby="invoice-details" className="nx-surface space-y-3 p-5 sm:p-7">
+                <h2 id="invoice-details" className="text-lg font-semibold">Invoice details</h2>
+                <p className="text-sm text-[var(--nx-muted)]">Add a GSTIN to include it on future invoices for this workspace.</p>
+                <label className="grid max-w-md gap-2 text-sm font-medium">GST number (optional)
+                  <input disabled={saving} maxLength={15} autoCapitalize="characters" spellCheck={false} className={`${fieldClass} uppercase`} value={profile.gstin} onChange={event => edit("gstin", event.target.value)} />
+                </label>
+              </section>
+            )}
+            <button type="submit" disabled={saving} className="nx-workspace-button nx-workspace-button-primary min-h-12">{saving ? "Saving…" : "Save changes"}</button>
+          </form>
+        )}
       </div>
-      <h3 className="mt-4 text-base font-semibold text-slate-950">{title}</h3>
-      <p className="mt-2 text-sm leading-6 text-slate-500">{description}</p>
-      <span className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-emerald-700">
-        Open settings
-        <ExternalLink className="h-4 w-4" />
-      </span>
-    </Link>
+    </DashboardShell>
   );
 }

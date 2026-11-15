@@ -13,6 +13,7 @@ import {
   defaultSchedule,
   getBusinessHours,
   isWithinBusinessHours,
+  normalizeHolidays,
   normalizeSchedule,
   upsertBusinessHours,
 } from "./businessHours.service";
@@ -70,6 +71,14 @@ describe("isWithinBusinessHours", () => {
     expect(isWithinBusinessHours(cfg({ timezone: "Asia/Kolkata" }), instant)).toBe(true);
   });
 
+  it("keeps an overnight shift open into the next local day until its end", () => {
+    const config = cfg({ timezone: "Asia/Kolkata" });
+    config.schedule[6] = { open: true, start: "22:00", end: "02:00" };
+    expect(isWithinBusinessHours(config, new Date("2026-06-20T17:00:00Z"))).toBe(true);
+    expect(isWithinBusinessHours(config, new Date("2026-06-20T20:00:00Z"))).toBe(true);
+    expect(isWithinBusinessHours(config, new Date("2026-06-20T20:30:00Z"))).toBe(false);
+  });
+
   it("does not enforce when the timezone is invalid", () => {
     expect(isWithinBusinessHours(cfg({ timezone: "Mars/Phobos" }), new Date("2026-06-21T10:00:00Z"))).toBe(
       true,
@@ -95,5 +104,40 @@ describe("getBusinessHours / upsertBusinessHours", () => {
     expect(c.timezone).toBe("UTC");
     expect(c.enabled).toBe(true);
     expect(c.schedule).toHaveLength(7);
+  });
+});
+
+describe("split shifts and holidays", () => {
+  const base = defaultSchedule();
+  // 2026-11-16 is a Monday.
+  const at = (hhmm: string, date = "2026-11-16") => new Date(`${date}T${hhmm}:00Z`);
+
+  it("opens in the second shift and closes in the break", () => {
+    const schedule = normalizeSchedule(base.map((d, i) => (i === 1
+      ? { open: true, start: "09:00", end: "13:00", split: { start: "17:00", end: "21:00" } }
+      : d)));
+    const config = { timezone: "UTC", enabled: true, schedule };
+    expect(isWithinBusinessHours(config, at("10:00"))).toBe(true);
+    expect(isWithinBusinessHours(config, at("15:00"))).toBe(false);
+    expect(isWithinBusinessHours(config, at("18:30"))).toBe(true);
+    expect(isWithinBusinessHours(config, at("21:00"))).toBe(false);
+  });
+
+  it("drops invalid second shifts", () => {
+    const schedule = normalizeSchedule(base.map((d, i) => (i === 1 ? { ...d, split: { start: "20:00", end: "18:00" } } : d)));
+    expect(schedule[1].split).toBeUndefined();
+  });
+
+  it("is closed all day on a holiday in the business time zone", () => {
+    const config = { timezone: "Asia/Kolkata", enabled: true, schedule: base, holidays: normalizeHolidays([{ date: "2026-11-16", name: "Holiday" }]) };
+    // 05:00 UTC = 10:30 IST on Monday 16 Nov, normally open.
+    expect(isWithinBusinessHours(config, at("05:00"))).toBe(false);
+    expect(isWithinBusinessHours({ ...config, holidays: [] }, at("05:00"))).toBe(true);
+  });
+
+  it("normalizes holidays", () => {
+    expect(normalizeHolidays([{ date: "2026-12-25" }, { date: "bad" }, { date: "2026-01-26", name: " Republic Day " }, { date: "2026-12-25", name: "dup" }]))
+      .toEqual([{ date: "2026-01-26", name: "Republic Day" }, { date: "2026-12-25", name: "dup" }]);
+    expect(normalizeHolidays("nope")).toEqual([]);
   });
 });

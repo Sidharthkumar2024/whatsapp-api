@@ -48,7 +48,7 @@ beforeEach(() => {
   mocks.transaction.mockImplementation(async (cb: (tx: unknown) => unknown) =>
     cb({
       supportTicketMessage: { create: mocks.msgCreate },
-      supportTicket: { update: mocks.ticketUpdate },
+      supportTicket: { updateMany: mocks.ticketUpdate },
     }),
   );
 });
@@ -127,14 +127,23 @@ describe("customerReplyToTicket", () => {
   it("writes a CUSTOMER (non-internal) message and re-opens the ticket", async () => {
     mocks.findUnique.mockResolvedValueOnce({ id: "t1", tenantId: "tenantA" });
     mocks.msgCreate.mockResolvedValue({ id: "m1" });
-    mocks.ticketUpdate.mockResolvedValue({ id: "t1" });
+    mocks.ticketUpdate.mockResolvedValueOnce({ count: 1 });
     await customerReplyToTicket({ tenantId: "tenantA", userId: "user1", ticketId: "t1", content: "Any update?" });
     const msg = mocks.msgCreate.mock.calls[0][0].data;
     expect(msg.senderType).toBe("CUSTOMER");
     expect(msg.internalNote).toBe(false);
     expect(msg.content).toBe("Any update?");
     const upd = mocks.ticketUpdate.mock.calls[0][0];
-    expect(upd.where).toEqual({ id: "t1" });
+    expect(upd.where).toEqual({ id: "t1", tenantId: "tenantA", status: { not: "CLOSED" } });
     expect(upd.data.status).toBe("OPEN");
+  });
+
+  it("rejects a reply after staff close the ticket without appending a message", async () => {
+    mocks.findUnique.mockResolvedValueOnce({ id: "t1", tenantId: "tenantA" });
+    mocks.ticketUpdate.mockResolvedValueOnce({ count: 0 });
+    await expect(
+      customerReplyToTicket({ tenantId: "tenantA", userId: "u", ticketId: "t1", content: "Any update?" }),
+    ).rejects.toMatchObject({ statusCode: 409 });
+    expect(mocks.msgCreate).not.toHaveBeenCalled();
   });
 });
