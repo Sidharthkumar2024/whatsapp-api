@@ -7,9 +7,11 @@ import {
   UserRole,
   LeadStatus,
 } from "@nexaflow/shared";
+import { loginWebOrigin } from "../lib/webOrigins";
 import { authService } from "./auth.service";
 
 const hashPassword = (pw: string) => authService.hashPassword(pw);
+const demoLoginUrl = () => `${loginWebOrigin()}/login`;
 
 /**
  * Demo Service - Create, manage, and cleanup demo/sandbox tenants
@@ -177,7 +179,7 @@ export async function createDemoTenant(
     return {
       tenantId: result.tenantId,
       demoTenantId: result.demoTenantId,
-      demoUrl: `https://demo-${result.tenantId.slice(0, 8)}.nexaflow.local/login`,
+      demoUrl: demoLoginUrl(),
       expiresAt: result.expiresAt,
       credentials: {
         email: result.demoEmail,
@@ -329,8 +331,9 @@ export async function listPartnerDemos(
     }),
   ]);
 
+  const demoUrl = demoLoginUrl();
   return {
-    demos,
+    demos: demos.map((demo) => ({ ...demo, demoUrl })),
     pagination: {
       page,
       limit,

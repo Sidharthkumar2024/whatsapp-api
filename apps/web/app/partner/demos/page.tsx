@@ -1,6 +1,6 @@
 "use client";
 
-import { Copy, Plus, RefreshCcw, Sparkles, Trash2 } from "lucide-react";
+import { ArrowUpRight, Copy, Plus, RefreshCcw, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
@@ -9,6 +9,7 @@ import { ApiClientError, api } from "../../../src/lib/api";
 interface DemoTenantRow {
   id: string;
   tenantId: string;
+  demoUrl?: string;
   expiresAt: string;
   renewalCount: number;
   createdAt: string;
@@ -437,9 +438,13 @@ export default function PartnerDemosPage() {
         <div className="mb-6 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-5 text-sm text-emerald-800">
           <div className="mb-2 font-semibold">Demo created. Save these one-time credentials.</div>
           <div className="grid gap-2 md:grid-cols-3">
-            <Copyable label="URL" value={created.demoUrl} />
+            <Copyable label="Sign-in URL" value={created.demoUrl} />
             <Copyable label="Email" value={created.credentials.email} />
             <Copyable label="Password" value={created.credentials.password} />
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <DemoSignInLink demoUrl={created.demoUrl} />
+            <p className="text-xs">Use a private window to sign in with the demo credentials.</p>
           </div>
         </div>
       )}
@@ -496,6 +501,13 @@ export default function PartnerDemosPage() {
                 </div>
               </div>
 
+              {demo.demoUrl && demo.tenant.status === "ACTIVE" && new Date(demo.expiresAt).getTime() > renderedAt && (
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <DemoSignInLink demoUrl={demo.demoUrl} />
+                  <Copyable label="Sign-in URL" value={demo.demoUrl} compact />
+                </div>
+              )}
+
               {rec && (
                 <div className="mt-5 grid gap-4 border-t border-[var(--nx-border)] pt-5 lg:grid-cols-[220px_1fr]">
                   <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
@@ -543,7 +555,15 @@ export default function PartnerDemosPage() {
   );
 }
 
-function Copyable({ label, value }: { label: string; value: string }) {
+function DemoSignInLink({ demoUrl }: { demoUrl: string }) {
+  return (
+    <a href={demoUrl} target="_blank" rel="noopener noreferrer" className="nx-workspace-button min-h-11 px-3">
+      Open demo sign-in <ArrowUpRight aria-hidden="true" className="size-4" />
+    </a>
+  );
+}
+
+function Copyable({ label, value, compact = false }: { label: string; value: string; compact?: boolean }) {
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "error">("idle");
   async function copyValue() {
     try {
@@ -552,6 +572,18 @@ function Copyable({ label, value }: { label: string; value: string }) {
     } catch {
       setCopyStatus("error");
     }
+  }
+  if (compact) {
+    return (
+      <>
+        <button type="button" onClick={() => void copyValue()} className="nx-workspace-button min-h-11 px-3">
+          <Copy aria-hidden="true" className="size-4" /> Copy sign-in link
+        </button>
+        {copyStatus !== "idle" && <span role="status" className="text-xs text-[var(--nx-muted)]">
+          {copyStatus === "copied" ? "Link copied" : "Copy failed. Open the link to copy its address."}
+        </span>}
+      </>
+    );
   }
   return (
     <button

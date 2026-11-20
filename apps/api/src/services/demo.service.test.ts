@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TenantStatus, TenantType } from "@nexaflow/shared";
 
 const mocks = vi.hoisted(() => ({
+  transaction: vi.fn(),
   tenantFindUnique: vi.fn(),
   tenantDelete: vi.fn(),
   demoFindUnique: vi.fn(),
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@nexaflow/db", () => ({
   prisma: {
+    $transaction: mocks.transaction,
     tenant: { findUnique: mocks.tenantFindUnique, delete: mocks.tenantDelete },
     demoTenant: {
       findUnique: mocks.demoFindUnique,
@@ -33,11 +35,38 @@ import {
   createDemoTenant,
   deleteDemoTenant,
   getDemoTenant,
+  listPartnerDemos,
   renewDemoTenant,
 } from "./demo.service";
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("demo sign-in links", () => {
+  it.each([
+    { split: "true", expectedUrl: "https://login.nexadly.com/login" },
+    { split: "false", expectedUrl: "https://app.example.test/login" },
+  ])("uses the configured login URL for creation and existing demos with split origins set to $split", async ({ split, expectedUrl }) => {
+    vi.stubEnv("NEXTEDLY_SPLIT_ORIGINS", split);
+    vi.stubEnv("API_URL", "https://api.nexadly.com");
+    vi.stubEnv("WEB_URL", "https://app.example.test/");
+
+    const expiresAt = new Date("2026-12-01T00:00:00.000Z");
+    const demo = { id: "demo-1", tenantId: "tenant-1", expiresAt, renewalCount: 0 };
+    mocks.tenantFindUnique.mockResolvedValue({ id: "partner-1", type: TenantType.WHITE_LABEL, status: TenantStatus.ACTIVE });
+    mocks.transaction.mockResolvedValue({ demoTenantId: demo.id, tenantId: demo.tenantId, expiresAt });
+    mocks.demoFindMany.mockResolvedValue([demo]);
+    mocks.demoCount.mockResolvedValue(1);
+
+    await expect(createDemoTenant({ partnerTenantId: "partner-1" })).resolves.toMatchObject({ demoUrl: expectedUrl });
+    await expect(listPartnerDemos("partner-1")).resolves.toMatchObject({ demos: [{ ...demo, demoUrl: expectedUrl }] });
+    expect(mocks.demoFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { createdByPartnerId: "partner-1" } }));
+  });
 });
 
 describe("createDemoTenant guards", () => {

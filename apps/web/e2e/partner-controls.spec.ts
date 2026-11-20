@@ -29,6 +29,49 @@ async function partnerFixture(page: Page, baseURL: string, handle: (path: string
   await page.setViewportSize({ width: 390, height: 840 });
 }
 
+test("saved and newly created demos use the public sign-in link", async ({ page, baseURL }) => {
+  const demoUrl = "https://login.nexadly.com/login";
+  const demo = {
+    id: "saved-demo", tenantId: "saved-tenant", demoUrl, renewalCount: 0,
+    createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+    tenant: { name: "Saved demo", status: "ACTIVE", _count: { contacts: 5, users: 1 } },
+  };
+  const credentials = { email: "demo@example.test", password: "fixture-only-password" };
+  let createRequests = 0;
+  await partnerFixture(page, baseURL!, (path, request) => {
+    if (path === "/api/v1/partner/demo") return { data: [demo] };
+    if (path === "/api/v1/partner/demo/create" && request.method() === "POST") {
+      createRequests += 1;
+      return { data: { demoUrl, credentials } };
+    }
+    return {};
+  });
+
+  await page.goto("/partner/demos");
+  await expect(page.getByRole("heading", { name: "Saved demo", exact: true })).toBeVisible();
+  const links = page.getByRole("link", { name: "Open demo sign-in", exact: true });
+  await expect(links).toHaveCount(1);
+  await expect(links).toHaveAttribute("href", demoUrl);
+  await expect(links).toHaveAttribute("target", "_blank");
+  await expect(page.getByText(credentials.email, { exact: true })).toHaveCount(0);
+
+  await page.getByRole("textbox", { name: "Demo account name" }).fill("New demo");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByText("Sign-in URL", { exact: true })).toBeVisible();
+  await expect(page.getByText(credentials.email, { exact: true })).toBeVisible();
+  await expect(links).toHaveCount(2);
+  for (const link of await links.all()) {
+    await expect(link).toHaveAttribute("href", demoUrl);
+    await expect(link).toHaveAttribute("target", "_blank");
+  }
+  expect(createRequests).toBe(1);
+
+  await page.reload();
+  await expect(links).toHaveCount(1);
+  await expect(page.getByText(credentials.email, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(credentials.password, { exact: true })).toHaveCount(0);
+});
+
 test("customer connections support business search and health filters without technical setup controls", async ({ page, baseURL }) => {
   await partnerFixture(page, baseURL!, (path) => path === "/api/v1/partner/channels" ? { data: [
     { id: "salon", name: "Salon customer", status: "ACTIVE", wabaPhoneNumber: "+919800000001", wabaBusinessName: "Salon", isConnected: true, tokenExpired: false, tokenExpiringSoon: false, _count: { conversations: 8, contacts: 12 } },
