@@ -113,7 +113,7 @@ test.describe("public pages render without auth", () => {
     await expect(page).toHaveURL(/\/#how-it-works$/);
 
     const tabs = page.getByRole("tablist", { name: "Customer journey" }).getByRole("tab");
-    const panel = page.getByRole("tabpanel");
+    const panel = page.locator("#how-it-works").getByRole("tabpanel");
     const examples = ["Book appointment", "assigned to Priya", "Quote sent", "1 day before", "30+ days since last visit"];
     await expect(tabs).toHaveCount(examples.length);
     for (const [index, example] of examples.entries()) {

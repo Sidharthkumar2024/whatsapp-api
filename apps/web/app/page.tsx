@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import {
   ArrowRight,
   BarChart3,
@@ -25,6 +26,8 @@ import {
   Workflow,
 } from "lucide-react";
 import { MarketingPageShell, SectionHeader } from "../src/components/marketing/MarketingShell";
+import { LandingExperience } from "../src/components/marketing/home/LandingExperience";
+import styles from "../src/components/marketing/home/LandingExperience.module.css";
 import { HeroProductMockup } from "../src/components/marketing/ProductMockup";
 import { PricingPlans } from "../src/components/marketing/PricingPlans";
 import { PublicPricingCatalog } from "../src/components/marketing/PublicPricingCatalog";
@@ -96,6 +99,15 @@ const onboarding = [
   { title: "Go live", text: "Reply from the inbox, send your first campaign and invite your team." },
 ];
 
+const connectedTools = [
+  { name: "Shopify", logo: "/integrations/shopify.svg" },
+  { name: "WooCommerce", logo: "/integrations/woocommerce.png", wordmark: true },
+  { name: "Shiprocket", logo: "/integrations/shiprocket.png" },
+  { name: "Google Sheets", logo: "/integrations/google-sheets.svg" },
+  { name: "Razorpay", logo: "/integrations/razorpay.svg" },
+  { name: "Meta", logo: null },
+];
+
 const faqs = [
   { q: `What is ${PRODUCT_NAME}?`, a: `${PRODUCT_NAME} connects your WhatsApp number to Meta's official Cloud API and gives your team one panel for a shared inbox, chatbots, reminders, campaigns, a sales pipeline, appointments and AI answers.` },
   { q: "Do I need a card to start?", a: "No. Create an account and start on the free plan. Upgrade from Billing when you need more numbers, agents or messages." },
@@ -121,22 +133,24 @@ export default function LandingPage() {
 
   return (
     <MarketingPageShell>
+      <LandingExperience>
       {/* Hero */}
-      <section className="relative isolate overflow-hidden border-b border-[#e4e4eb] bg-[radial-gradient(ellipse_at_top_right,#e3efcc,transparent_58%),linear-gradient(145deg,#f9fbf4_40%,#f3faf6)]">
+      <section className={`${styles.hero} relative isolate overflow-hidden border-b border-[#e4e4eb] bg-[radial-gradient(ellipse_at_top_right,#e3efcc,transparent_58%),linear-gradient(145deg,#f9fbf4_40%,#f3faf6)]`}>
         <div className="nx-grid-bg pointer-events-none absolute inset-0" />
         <div className="relative mx-auto max-w-7xl px-4 pb-12 pt-12 sm:px-6 sm:pt-16 lg:px-8 lg:pb-16 lg:pt-20">
           <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-12">
-            <div>
+            <div className={styles.heroCopy}>
               <p className="inline-flex items-center gap-2 rounded-full border border-[#d7e6ca] bg-white/90 px-3 py-1.5 text-xs font-bold text-[#34571b]">
                 <ShieldCheck aria-hidden="true" className="h-4 w-4" />
                 Official WhatsApp Cloud API · {PUBLIC_BRAND}
               </p>
-              <h1 className="nx-display mt-5 max-w-xl text-pretty text-[clamp(2.4rem,4.6vw,4.125rem)] leading-[1.05] text-[#17171f]">
+              <h1 className={`${styles.heroTitle} nx-display mt-5 max-w-xl text-pretty text-[clamp(2.4rem,4.6vw,4.125rem)] leading-[1.05] text-[#17171f]`}>
                 Turn WhatsApp chats into <span className="text-[#34571b]">bookings, sales and repeat customers</span>
               </h1>
               <p className="mt-5 max-w-lg text-base leading-7 text-[#565663] sm:text-lg sm:leading-8">
                 A shared inbox for your team, chatbots that answer first, reminders that send themselves, campaigns and a sales pipeline — on the official API, priced in rupees.
               </p>
+              <div className={styles.heroProof}><span><CheckCircle2 aria-hidden="true" size={14} /> Shared team inbox</span><span><Workflow aria-hidden="true" size={14} /> No-code automation</span><span><ShieldCheck aria-hidden="true" size={14} /> Your number, your business</span></div>
               <div className="mt-7 flex flex-col gap-3 sm:flex-row">
                 <a href={signupHref} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#34571b] px-5 py-3 text-sm font-bold text-white shadow-[0_12px_28px_rgba(52,87,27,.21)] transition hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b]">
                   Create free account <ArrowRight aria-hidden="true" className="h-4 w-4" />
@@ -156,7 +170,7 @@ export default function LandingPage() {
             <HeroProductMockup />
           </div>
 
-          <dl className="mt-10 grid grid-cols-2 gap-x-4 gap-y-6 border-t border-[#dedee7] pt-7 sm:grid-cols-4 lg:mt-14">
+          <dl className={`${styles.statGrid} mt-10 grid grid-cols-2 gap-x-4 gap-y-6 px-3 py-7 sm:grid-cols-4 lg:mt-14`}>
             {stats.map((s) => (
               <div key={s.label} className="text-center">
                 <dd className="nx-display text-2xl text-[#17171f]">{s.value}</dd>
@@ -167,12 +181,24 @@ export default function LandingPage() {
         </div>
       </section>
 
+      <section data-reveal aria-labelledby="connected-tools-heading" className={styles.integrationsRibbon}>
+        <div className="mx-auto max-w-7xl">
+          <div className={styles.ribbonHeading}><div><p className={styles.ribbonEyebrow}>Fits into your everyday tools</p><h2 id="connected-tools-heading">Works with your stack</h2></div><Link href="/features/integrations">Explore integrations <ArrowRight aria-hidden="true" size={15} /></Link></div>
+          <ul aria-label="Available integrations" className={styles.integrationLogos}>
+            {connectedTools.map((tool) => <li key={tool.name}><Link href="/features/integrations" aria-label={`Learn about ${tool.name} integrations`}>
+              {tool.logo ? <Image src={tool.logo} alt="" width={tool.wordmark ? 108 : 27} height={28} className={tool.wordmark ? styles.wordmark : styles.integrationIcon} unoptimized /> : <MessageCircle aria-hidden="true" size={26} className={styles.metaIcon} />}
+              <span className={tool.wordmark ? "sr-only" : ""}>{tool.name}</span>
+            </Link></li>)}
+          </ul>
+        </div>
+      </section>
+
       {/* Quick answers */}
-      <section aria-labelledby="quick-answers" className="border-b border-[#e4e4eb] bg-white px-4 py-12 sm:px-6 lg:px-8">
+      <section data-reveal aria-labelledby="quick-answers" className="border-b border-[#e4e4eb] bg-white px-4 py-12 sm:px-6 lg:px-8">
         <h2 id="quick-answers" className="sr-only">Quick answers</h2>
         <div className="mx-auto grid max-w-7xl gap-6 sm:grid-cols-2 lg:grid-cols-4">
           {quickAnswers.map((x) => (
-            <div key={x.q}>
+            <div key={x.q} className={styles.answerCard}>
               <p className="flex items-start gap-2 font-bold text-[#17171f]"><CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#34571b]" />{x.q}</p>
               <p className="mt-2 text-sm leading-6 text-[#565663]">{x.a}</p>
             </div>
@@ -181,7 +207,7 @@ export default function LandingPage() {
       </section>
 
       {/* Journey */}
-      <section id="how-it-works" aria-labelledby="journey-heading" className="scroll-mt-24 bg-[#fbfcf8] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+      <section data-reveal id="how-it-works" aria-labelledby="journey-heading" className="scroll-mt-24 bg-[#fbfcf8] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
         <div className="mx-auto max-w-7xl">
           <Eyebrow>How it works</Eyebrow>
           <h2 id="journey-heading" className="nx-display mt-3 max-w-2xl text-3xl text-[#17171f] md:text-4xl">From a first “hi” to a repeat order</h2>
@@ -191,7 +217,7 @@ export default function LandingPage() {
       </section>
 
       {/* Chatbots */}
-      <section aria-labelledby="chatbots-heading" className="border-y border-[#e4e4eb] bg-white px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+      <section data-reveal aria-labelledby="chatbots-heading" className="border-y border-[#e4e4eb] bg-white px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
         <div className="mx-auto grid max-w-7xl gap-10 lg:grid-cols-2 lg:items-center">
           <div>
             <Eyebrow>Chatbots</Eyebrow>
@@ -219,7 +245,7 @@ export default function LandingPage() {
       </section>
 
       {/* AI */}
-      <section aria-labelledby="ai-heading" className="relative overflow-hidden bg-[#12121a] px-4 py-16 text-white sm:px-6 lg:px-8 lg:py-24">
+      <section data-reveal aria-labelledby="ai-heading" className="relative overflow-hidden bg-[#12121a] px-4 py-16 text-white sm:px-6 lg:px-8 lg:py-24">
         <div className="mx-auto grid max-w-7xl gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
           <div>
             <Eyebrow dark>AI on your own key</Eyebrow>
@@ -244,7 +270,7 @@ export default function LandingPage() {
       </section>
 
       {/* Reminders */}
-      <section aria-labelledby="reminders-heading" className="bg-white px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+      <section data-reveal aria-labelledby="reminders-heading" className="bg-white px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
         <div className="mx-auto grid max-w-7xl gap-10 lg:grid-cols-2 lg:items-center">
           <div>
             <Eyebrow>Auto reminders</Eyebrow>
@@ -274,10 +300,10 @@ export default function LandingPage() {
       </section>
 
       {/* Everything */}
-      <section id="product" aria-labelledby="everything-heading" className="scroll-mt-24 border-y border-[#e4e4eb] bg-[#f7f7fa] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+      <section data-reveal id="product" aria-labelledby="everything-heading" className="scroll-mt-24 border-y border-[#e4e4eb] bg-[#f7f7fa] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
         <div className="mx-auto max-w-7xl">
           <SectionHeader align="center" title="Everything else your WhatsApp needs" description="One panel for the inbox, numbers, commerce, data and developers." />
-          <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <ul className={`${styles.featureGrid} mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4`}>
             {everything.map(({ title, text, Icon }) => (
               <li key={title} className="rounded-2xl border border-[#e4e4eb] bg-white p-5">
                 <Icon aria-hidden="true" className="h-5 w-5 text-[#34571b]" />
@@ -295,7 +321,7 @@ export default function LandingPage() {
       </section>
 
       {/* Mobile + partners */}
-      <section id="mobile" className="scroll-mt-24 bg-white px-4 py-16 sm:px-6 lg:px-8">
+      <section data-reveal id="mobile" className="scroll-mt-24 bg-white px-4 py-16 sm:px-6 lg:px-8">
         <div className="mx-auto grid max-w-7xl gap-6 md:grid-cols-2">
           <div className="rounded-[24px] border border-[#e4e4eb] p-7">
             <Smartphone aria-hidden="true" className="h-6 w-6 text-[#34571b]" />
@@ -325,7 +351,7 @@ export default function LandingPage() {
       </section>
 
       {/* Onboarding */}
-      <section aria-labelledby="onboarding-heading" className="border-y border-[#e4e4eb] bg-[#fbfcf8] px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+      <section data-reveal aria-labelledby="onboarding-heading" className="border-y border-[#e4e4eb] bg-[#fbfcf8] px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
         <div className="mx-auto max-w-7xl">
           <Eyebrow>Getting started</Eyebrow>
           <h2 id="onboarding-heading" className="nx-display mt-3 text-3xl text-[#17171f] md:text-4xl">Live on the official API in four steps</h2>
@@ -343,7 +369,7 @@ export default function LandingPage() {
       </section>
 
       {/* Pricing */}
-      <section id="pricing" aria-labelledby="pricing-heading" className="scroll-mt-24 bg-white px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+      <section data-reveal id="pricing" aria-labelledby="pricing-heading" className="scroll-mt-24 bg-white px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
         <div className="mx-auto max-w-7xl">
           <div className="text-center">
             <Eyebrow>Pricing</Eyebrow>
@@ -377,7 +403,7 @@ export default function LandingPage() {
       </section>
 
       {/* FAQ */}
-      <section id="faq" aria-labelledby="faq-heading" className="scroll-mt-24 border-t border-[#e4e4eb] bg-[#f7f7fa] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+      <section data-reveal id="faq" aria-labelledby="faq-heading" className="scroll-mt-24 border-t border-[#e4e4eb] bg-[#f7f7fa] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
         <div className="mx-auto max-w-4xl">
           <h2 id="faq-heading" className="nx-display text-center text-3xl text-[#17171f] md:text-4xl">Questions, answered</h2>
           <div className="mt-10 divide-y divide-[#e8e8ee] overflow-hidden rounded-[18px] border border-[#e4e4eb] bg-white">
@@ -409,6 +435,7 @@ export default function LandingPage() {
           </a>
         </div>
       </section>
+      </LandingExperience>
     </MarketingPageShell>
   );
 }

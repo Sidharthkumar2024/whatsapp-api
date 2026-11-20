@@ -5,6 +5,7 @@
 
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { Bot, CalendarClock, Inbox, KanbanSquare, Repeat } from "lucide-react";
+import styles from "./LandingExperience.module.css";
 
 const STEPS = [
   {
@@ -121,6 +122,7 @@ export function JourneyTabs() {
 
       <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${step.key}`} tabIndex={0}
         className="rounded-[24px] border border-[#e0e7d9] bg-[#eef3e6] p-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b] sm:p-6">
+        <div key={step.key} className={styles.panelTransition}>
         <p className="mx-auto mb-4 max-w-md text-sm leading-6 text-[#37462c]">{step.body}</p>
         <div className="mx-auto max-w-md rounded-[20px] bg-[#e9e2d7] p-4 shadow-inner sm:p-5">
           <p className="mb-3 flex items-center gap-2 text-xs font-semibold text-[#4d5a43]">
@@ -140,6 +142,7 @@ export function JourneyTabs() {
           </ul>
         </div>
         <p className="mt-3 text-center text-xs text-[#5d6b55]">Example chat. Names and numbers are made up.</p>
+        </div>
       </div>
     </div>
   );
