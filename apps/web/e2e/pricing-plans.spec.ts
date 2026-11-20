@@ -163,6 +163,10 @@ test("Buy Now displays the approved total and activates only after server confir
   await page.goto("/dashboard/billing?plan=solo");
   await expect(page.getByText("Pay ₹4,478.88 once for one year. Includes ₹479.88 tax.")).toBeVisible();
   await page.getByRole("button", { name: "Buy Now" }).click();
+  const review = page.getByRole("region", { name: "Selected plan", exact: true });
+  await expect(review).toBeFocused();
+  expect(checkoutRequests).toEqual([]);
+  await review.getByRole("button", { name: "Continue to payment" }).click();
   await expect(page.getByRole("heading", { name: "Hosted payment test" })).toBeVisible();
   expect(checkoutRequests).toEqual([{ planId: solo.id, expectedAmountInPaisa: 447_888, idempotencyKey: expect.stringMatching(/^[\da-f-]{36}$/) }]);
   expect(requests).toEqual([]);
@@ -179,9 +183,10 @@ test("Billing opens the selected SwiftUPI checkout for the approved total", asyn
   });
   await page.setViewportSize({ width: 390, height: 840 });
   await page.goto("/dashboard/billing?plan=solo");
+  await page.getByRole("button", { name: "Buy Now" }).click();
   await page.getByLabel("Payment provider", { exact: true }).selectOption("SWIFTUPI");
   await expect(page.getByText("Pay ₹4,478.88 once for one year. Includes ₹479.88 tax.")).toBeVisible();
-  await page.getByRole("button", { name: "Buy Now" }).click();
+  await page.getByRole("button", { name: "Continue to payment" }).click();
   await expect(page).toHaveURL("https://app.swiftupi.com/pay/localFixture123");
   await expect(page.getByRole("heading", { name: "Hosted payment test" })).toBeVisible();
   expect(checkoutRequests).toEqual([{ planId: solo.id, expectedAmountInPaisa: 447_888,
@@ -229,16 +234,18 @@ test("Billing keeps the requested tier selected and locks the other tier during 
   await expect(capacity.first().locator("..")).toContainText("1 / 1");
   await expect(capacity.last().locator("..")).toContainText("5");
 
-  await proCard.getByRole("button", { name: "Select", exact: true }).click();
+  await proCard.getByRole("button", { name: "Review plan", exact: true }).click();
+  await expect(page.getByText("Online payment is currently unavailable for this plan. You can request it for review.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Buy Now", exact: true })).toHaveCount(0);
   await expect(capacity.last().locator("..")).toContainText("10");
   await page.getByRole("button", { name: "Request this plan" }).click();
-  await expect(growthCard.getByRole("button", { name: "Select", exact: true })).toBeDisabled();
+  await expect(growthCard.getByRole("button", { name: "Review plan", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Sending..." })).toBeDisabled();
   await expect.poll(() => requests).toEqual([{ planId: pro.id }]);
   submit();
 
   await expect(page.getByRole("status").filter({ hasText: "Plan change requested for Pro." })).toBeVisible();
-  await expect(growthCard.getByRole("button", { name: "Select", exact: true })).toBeEnabled();
+  await expect(growthCard.getByRole("button", { name: "Review plan", exact: true })).toBeEnabled();
   await expect(proCard.getByRole("button", { name: "Selected", exact: true })).toBeVisible();
   await expect(capacity.first().locator("..")).toContainText("1 / 1");
   await expect(capacity.last().locator("..")).toContainText("10");
@@ -394,7 +401,7 @@ test("Billing shows a previous paid subscription's expiry without treating it as
   await expect(page.getByText(/^Period ended/).locator("time")).toHaveAttribute("datetime", "2025-01-01T12:00:00.000Z");
   await expect(page.getByRole("link", { name: "Ask about renewal" })).toHaveAttribute("href", "/dashboard/support");
   await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Growth", exact: true }) })
-    .getByRole("button", { name: "Select", exact: true })).toBeVisible();
+    .getByRole("button", { name: "Review plan", exact: true })).toBeVisible();
 });
 
 

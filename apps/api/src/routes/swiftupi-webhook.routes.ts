@@ -30,14 +30,16 @@ router.post("/", async (req, res, next) => {
     const event = eventSchema.safeParse(req.body);
     if (!event.success) throw rejected();
     const { event: type, mode, data } = event.data;
+    // SwiftUPI sends this diagnostic in test mode even for a live merchant.
+    const dashboardTest = type === "webhook.test" && mode === "test";
     const reference = checkoutReference.safeParse(data?.client_order_id);
-    const checkout = reference.success ? await prisma.customerPlanCheckout.findFirst({
+    const checkout = !dashboardTest && reference.success ? await prisma.customerPlanCheckout.findFirst({
       where: { gateway: "SWIFTUPI", id: reference.data }, select: { id: true, gatewayCredentialId: true },
     }) : null;
     const expectedCredentialId = checkout?.gatewayCredentialId;
     const credential = await loadPlatformSwiftUpiCredentials(expectedCredentialId
       ? { credentialId: expectedCredentialId } : { forExistingOrder: true });
-    if (!credential || credential.value.mode !== mode ||
+    if (!credential || (!dashboardTest && credential.value.mode !== mode) ||
       !verifySwiftMerchantWebhook(raw, credential.value.webhookSecret, timestamp, signature)) throw rejected();
 
     if (type === "payment.success" && checkout && expectedCredentialId && data?.order_id) {

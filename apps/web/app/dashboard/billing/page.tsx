@@ -187,6 +187,7 @@ export default function DashboardBillingPage() {
   const [requesting, setRequesting] = useState(false);
   const [billingLoading, setBillingLoading] = useState(true);
   const requestInFlight = useRef(false);
+  const planReview = useRef<HTMLElement>(null);
   const [err, setErr] = useState<{ message?: string; fallback: "billing.loadFailed" | "billing.requestFailed" } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [checkout, setCheckout] = useState<PlanCheckout | null>(null);
@@ -322,7 +323,8 @@ export default function DashboardBillingPage() {
   const checkoutGateways = billing?.catalogSource === "PARTNER" ? [] :
     billing?.planCheckoutGateways ?? (billing?.planCheckoutOffers?.length ? ["RAZORPAY"] as const : []);
   const selectedGateway = checkoutGateways.includes(preferredGateway) ? preferredGateway : checkoutGateways[0];
-  const selectedOffer = selectedGateway && billing?.planCheckoutOffers?.find(offer => offer.planId === selectedPlan?.id);
+  const checkoutOffers = selectedGateway ? billing?.planCheckoutOffers ?? [] : [];
+  const selectedOffer = checkoutOffers.find(offer => offer.planId === selectedPlan?.id);
   const openCheckout = checkout && ["CREATED", "PENDING", "REVIEW"].includes(checkout.status) ? checkout : null;
   const openCheckoutUrl = openCheckout && hostedPlanPaymentUrl(openCheckout);
   const currentPlan = billing?.currentSubscription?.plan;
@@ -466,17 +468,23 @@ export default function DashboardBillingPage() {
               </div>
             </div>
 
-            <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
+            <section
+              id="billing-plan-review"
+              ref={planReview}
+              aria-labelledby="billing-plan-review-heading"
+              tabIndex={-1}
+              className="scroll-mt-24 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-control-selected-border)]"
+            >
               <div className="flex items-center gap-3">
                 <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
                   <Sparkles className="h-5 w-5" />
                 </span>
                 <div>
-                  <h2 className="text-base font-semibold text-[var(--nx-text)]">
+                  <h2 id="billing-plan-review-heading" className="text-base font-semibold text-[var(--nx-text)]">
                     {t("billing.selectedPlan")}
                   </h2>
                   <p className="text-sm text-[var(--nx-muted)]">
-                    {t("billing.selectedPlanHint")}
+                    {selectedOffer ? "Review the total and payment provider before continuing." : t("billing.selectedPlanHint")}
                   </p>
                 </div>
               </div>
@@ -497,6 +505,13 @@ export default function DashboardBillingPage() {
                     <p className="mt-3 text-sm text-[var(--nx-muted)]">
                       Pay {feeCurrency.format(selectedOffer.amountInPaisa / 100)} once for {selectedOffer.periodMonths === 12 ? "one year" : "one month"}.
                       {selectedOffer.taxInPaisa > 0 && ` Includes ${feeCurrency.format(selectedOffer.taxInPaisa / 100)} tax.`}
+                    </p>
+                  )}
+                  {!selectedOffer && selectedPlan.priceInPaisa > 0 && billing.catalogSource !== "PARTNER" && (
+                    <p className="mt-3 text-sm text-[var(--nx-muted)]">
+                      {currentPlanId === selectedPlan.id
+                        ? "Online renewal is currently unavailable for this plan. Contact Support about renewal."
+                        : "Online payment is currently unavailable for this plan. You can request it for review."}
                     </p>
                   )}
                   {selectedOffer && checkoutGateways.length > 1 && (
@@ -531,7 +546,7 @@ export default function DashboardBillingPage() {
                     {requesting
                       ? selectedOffer ? "Opening checkout…" : t("billing.sending")
                       : selectedOffer
-                        ? currentPlanId === selectedPlan.id ? "Renew plan" : "Buy Now"
+                        ? "Continue to payment"
                       : currentPlanId === selectedPlan.id
                         ? t("billing.current")
                         : t("billing.requestThis")}
@@ -540,7 +555,7 @@ export default function DashboardBillingPage() {
               ) : (
                 <div className="mt-5 text-sm text-[var(--nx-muted)]">Choose another billing period to see its plans.</div>
               )}
-            </div>
+            </section>
           </section>
 
           <div className="mb-4 mt-6 flex flex-wrap items-center justify-between gap-3">
@@ -560,6 +575,8 @@ export default function DashboardBillingPage() {
             {visiblePlans.map((plan) => {
               const isCurrent = currentPlanId === plan.id;
               const isSelected = selectedPlan?.id === plan.id;
+              const hasCheckout = checkoutOffers.some(offer => offer.planId === plan.id);
+              const action = hasCheckout ? (isCurrent ? "Renew plan" : "Buy Now") : (isSelected ? "Selected" : "Review plan");
               return (
                 <article
                   key={plan.id}
@@ -588,16 +605,19 @@ export default function DashboardBillingPage() {
                   </p>
                   <button
                     type="button"
-                    onClick={() => setSelectedPlanId(plan.id)}
+                    onClick={() => {
+                      setSelectedPlanId(plan.id);
+                      planReview.current?.focus();
+                    }}
                     disabled={requesting}
-                    aria-pressed={isSelected}
+                    aria-controls="billing-plan-review"
                     className={`nx-workspace-button mt-5 min-h-11 w-full px-4 font-semibold ${
                       isSelected
                         ? "nx-workspace-button-primary"
                         : ""
                     }`}
                   >
-                    {isSelected ? "Selected" : "Select"}
+                    {action}
                   </button>
                   <ul className="mt-5 space-y-2 text-sm text-[var(--nx-muted)]">
                     {plan.features.slice(0, 6).map((feature) => (

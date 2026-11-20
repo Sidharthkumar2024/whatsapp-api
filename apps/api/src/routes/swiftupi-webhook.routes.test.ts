@@ -60,7 +60,29 @@ describe("platform SwiftUPI payment callback", () => {
     expect(mocks.settle).not.toHaveBeenCalled();
   });
 
-  it("accepts signed dashboard test and unrelated events without settling a plan", async () => {
+  it("acknowledges the provider's test-mode dashboard event using the active live secret", async () => {
+    const dashboardTest = {
+      event: "webhook.test", mode: "test",
+      data: { message: "Webhook is working", at: Math.floor(Date.now() / 1000) },
+    };
+    const response = await send(dashboardTest);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(mocks.credential).toHaveBeenCalledExactlyOnceWith({ forExistingOrder: true });
+    expect(mocks.checkout).not.toHaveBeenCalled();
+    expect(mocks.settle).not.toHaveBeenCalled();
+  });
+
+  it("requires a valid signature for a dashboard diagnostic and never looks up its order fields", async () => {
+    const dashboardTest = { ...success, event: "webhook.test", mode: "test" };
+    expect((await send(dashboardTest, "incorrect-webhook-secret")).status).toBe(403);
+    expect((await send(dashboardTest, webhookSecret, Math.floor(Date.now() / 1000) - 301)).status).toBe(403);
+    expect((await send(dashboardTest)).status).toBe(200);
+    expect(mocks.checkout).not.toHaveBeenCalled();
+    expect(mocks.settle).not.toHaveBeenCalled();
+  });
+
+  it("accepts signed documented test and unrelated events without settling a plan", async () => {
     expect((await send({ event: "test", mode: "live" })).status).toBe(200);
     expect(mocks.credential).toHaveBeenLastCalledWith({ forExistingOrder: true });
     expect((await send({ ...success, event: "payment.refunded" })).status).toBe(200);
