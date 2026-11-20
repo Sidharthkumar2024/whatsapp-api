@@ -120,7 +120,8 @@ jobs:
       # crash-prone instrumentation red the pipeline.
       - name: Coverage summary (informational)
         continue-on-error: true
-        run: npm run test:coverage --workspace=@nexaflow/api
+        timeout-minutes: 10
+        run: npm run test:coverage --workspace=@nexaflow/api -- --pool=forks --maxWorkers=2 --minWorkers=1 --testTimeout=60000
 
   audit:
     name: Dependency audit (informational)
