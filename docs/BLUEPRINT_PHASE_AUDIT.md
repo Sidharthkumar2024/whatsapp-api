@@ -5,7 +5,7 @@
 - Hosting/data/DNS migration and the Partner/Agent/native-access UI release are
   verified on the dedicated Nexadly VPS. Android remains a downloadable preview;
   Apple signing/distribution and physical-device push acceptance remain open.
-- The next combined source implements separate partner retail pricing,
+- The deployed commerce baseline implements separate partner retail pricing,
   owner-managed Razorpay/Stripe/SwiftUPI checkout, immutable partner invoices,
   wholesale settlement, prepaid account bundles and an opt-in unpaid-account
   policy. No example price is activated. Merchant/tax/provider acceptance and
@@ -16,9 +16,14 @@
   review/send/status controls. A same-graph Razorpay payment-and-wait node and a
   verified WooCommerce abandoned-checkout source remain separate gaps.
 - Learn guides have prerequisites, roles, numbered instructions, troubleshooting
-  and original screenshots. Actual signed-in MeAPI calling controls were
-  reviewed; production WhatsApp audio answering is not implemented by the
-  existing settings switch or demo. Real incoming calling is a separate release.
+  and original screenshots. The reviewed Calling release adds signed durable
+  call events, first-answer ownership, browser audio, hours/timezone, local
+  closed dates, team/member routing, personal ringing and a standalone Android
+  0.2.1 foreground preview. Calling stays off until eligible Meta setup and real
+  provider/device acceptance; the settings switch and no-audio demo alone are
+  not proof of incoming audio. Locked/background Android ringing and native
+  iPhone calling/distribution remain outside this release. See
+  [Calling](WHATSAPP_CALLING.md) and [mobile evidence](MOBILE_RELEASE_REVIEW_2026-11-20.md).
 - Formal Security diff startup was rejected by its runtime before a scan ID was
   created. Scoped source, payment, tenant and concurrency reviews/tests are
   recorded separately; the older unfinished scan is not a current clearance.

@@ -1,5 +1,6 @@
 import type { ApiResponse, AuthTokens, AuthUserPublic } from "@nexaflow/shared";
 import { resolveApiBase } from "./apiBase";
+import { decodeJwtPayload, isImpersonating } from "./jwtDecode";
 import { platformWebHost } from "@nexaflow/shared";
 import { currentWebOrigin, isPlatformSessionOrigin } from "./platformOrigins";
 
@@ -14,6 +15,72 @@ const STASHED_ACCESS_KEY = "nx_admin_access";
 const STASHED_REFRESH_KEY = "nx_admin_refresh";
 export const AUTH_TOKEN_CHANGED_EVENT = "nexaflow:auth-token-changed";
 
+// This identity is a client-side race guard; the API still verifies every JWT.
+function tokenIdentity(token: string | null): string | null {
+  if (!token) return null;
+  try {
+    const payload = decodeJwtPayload(token);
+    if (typeof payload?.userId !== "string") return token;
+    return JSON.stringify([payload.userId, payload.tenantId, payload.role, payload.platformSessionId,
+      payload.authSessionVersion ?? 0, payload.actorUserId, payload.actorRole, payload.supportAccessGrantId]);
+  } catch { return token; }
+}
+let sessionGeneration = 0;
+let storageWindow: Window | undefined;
+export interface BrowserSessionSnapshot { generation: number; access: string | null; refresh: string | null; identity: string | null }
+export function captureBrowserSession(): BrowserSessionSnapshot {
+  if (typeof window !== "undefined" && window !== storageWindow && typeof window.addEventListener === "function") {
+    storageWindow = window;
+    window.addEventListener("storage", event => {
+      if (event.key === null || (event.key === ACCESS_KEY && tokenIdentity(event.oldValue) !== tokenIdentity(event.newValue))) sessionGeneration += 1;
+    });
+  }
+  const access = tokenStore.getAccess();
+  return { generation: sessionGeneration, access, refresh: tokenStore.getRefresh(), identity: tokenIdentity(access) };
+}
+function sameBrowserSession(left: BrowserSessionSnapshot, right: BrowserSessionSnapshot): boolean {
+  if (left.generation !== right.generation || left.identity !== right.identity) return false;
+  // Unknown/anonymous identities cannot prove rotation. Compare the entire pair,
+  // including raw changes made by another tab before its storage event arrives.
+  return left.identity !== null || (left.access === right.access && left.refresh === right.refresh);
+}
+export function browserSessionIsCurrent(session: BrowserSessionSnapshot): boolean {
+  return sameBrowserSession(session, captureBrowserSession());
+}
+export function assertBrowserSessionCurrent(session: BrowserSessionSnapshot): void {
+  if (!browserSessionIsCurrent(session)) throw new ApiClientError("SESSION_CHANGED", 409, "The browser account changed. Please try again.");
+}
+function bindInstalledSession(session: BrowserSessionSnapshot, access: string, refresh: string | null): void {
+  const installed = { generation: sessionGeneration, access, refresh, identity: tokenIdentity(access) };
+  assertBrowserSessionCurrent(installed);
+  Object.assign(session, installed);
+}
+function sessionMatchesExactly(session: BrowserSessionSnapshot): boolean {
+  return session.generation === sessionGeneration && session.access === tokenStore.getAccess() && session.refresh === tokenStore.getRefresh();
+}
+function restoreMatchingOperator(session: BrowserSessionSnapshot, accessToken: string): boolean {
+  if (typeof window === "undefined" || !sessionMatchesExactly(session) || !isImpersonating(session.access)) return false;
+  const parked = window.localStorage.getItem(STASHED_ACCESS_KEY);
+  if (!parked || tokenIdentity(parked) !== tokenIdentity(accessToken)) return false;
+  return tokenStore.restoreOperatorFromStash();
+}
+function noteTokenMutation(nextAccess: string | null): void {
+  if (tokenIdentity(tokenStore.getAccess()) !== tokenIdentity(nextAccess)) {
+    sessionGeneration += 1;
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(STASHED_ACCESS_KEY);
+      window.localStorage.removeItem(STASHED_REFRESH_KEY);
+    }
+  }
+}
+function installPlatformAccess(accessToken: string, bootstrap = false): void {
+  if (typeof window === "undefined") return;
+  if (!bootstrap) noteTokenMutation(accessToken);
+  window.localStorage.setItem(ACCESS_KEY, accessToken);
+  window.localStorage.removeItem(REFRESH_KEY);
+  window.dispatchEvent(new Event(AUTH_TOKEN_CHANGED_EVENT));
+}
+
 export const tokenStore = {
   getAccess(): string | null {
     if (typeof window === "undefined") return null;
@@ -25,20 +92,19 @@ export const tokenStore = {
   },
   set(tokens: AuthTokens): void {
     if (typeof window === "undefined") return;
+    noteTokenMutation(tokens.accessToken);
     window.localStorage.setItem(ACCESS_KEY, tokens.accessToken);
     window.localStorage.setItem(REFRESH_KEY, tokens.refreshToken);
     window.dispatchEvent(new Event(AUTH_TOKEN_CHANGED_EVENT));
   },
-  setPlatformAccess(accessToken: string): void {
-    if (typeof window === "undefined") return;
-    window.localStorage.setItem(ACCESS_KEY, accessToken);
-    window.localStorage.removeItem(REFRESH_KEY);
-    window.dispatchEvent(new Event(AUTH_TOKEN_CHANGED_EVENT));
-  },
+  setPlatformAccess(accessToken: string): void { installPlatformAccess(accessToken); },
   clear(): void {
     if (typeof window === "undefined") return;
+    sessionGeneration += 1;
     window.localStorage.removeItem(ACCESS_KEY);
     window.localStorage.removeItem(REFRESH_KEY);
+    window.localStorage.removeItem(STASHED_ACCESS_KEY);
+    window.localStorage.removeItem(STASHED_REFRESH_KEY);
     window.dispatchEvent(new Event(AUTH_TOKEN_CHANGED_EVENT));
   },
   /**
@@ -49,6 +115,9 @@ export const tokenStore = {
    */
   stashOperatorAndSetImpersonation(impersonationAccessToken: string): void {
     if (typeof window === "undefined") return;
+    sessionGeneration += 1;
+    window.localStorage.removeItem(STASHED_ACCESS_KEY);
+    window.localStorage.removeItem(STASHED_REFRESH_KEY);
     const currentAccess = window.localStorage.getItem(ACCESS_KEY);
     const currentRefresh = window.localStorage.getItem(REFRESH_KEY);
     if (currentAccess) {
@@ -72,6 +141,9 @@ export const tokenStore = {
     const stashedAccess = window.localStorage.getItem(STASHED_ACCESS_KEY);
     const stashedRefresh = window.localStorage.getItem(STASHED_REFRESH_KEY);
     if (!stashedAccess && !stashedRefresh) return false;
+    sessionGeneration += 1;
+    if (!stashedAccess) window.localStorage.removeItem(ACCESS_KEY);
+    if (!stashedRefresh) window.localStorage.removeItem(REFRESH_KEY);
     if (stashedAccess) {
       window.localStorage.setItem(ACCESS_KEY, stashedAccess);
       window.localStorage.removeItem(STASHED_ACCESS_KEY);
@@ -101,16 +173,18 @@ interface FetchOpts extends RequestInit {
   json?: unknown;
 }
 
-async function request<T>(path: string, opts: FetchOpts = {}, retried = false): Promise<T> {
+async function request<T>(path: string, opts: FetchOpts = {}, retried = false, session = captureBrowserSession()): Promise<T> {
   const headers = new Headers(opts.headers ?? {});
   if (opts.json !== undefined) {
     headers.set("Content-Type", "application/json");
   }
   if (opts.auth !== false) {
-    const token = await getBrowserAccessToken();
+    const token = await getBrowserAccessToken(false, session);
+    assertBrowserSessionCurrent(session);
     if (token) headers.set("Authorization", `Bearer ${token}`);
   }
 
+  assertBrowserSessionCurrent(session);
   const res = await fetch(`${API_BASE}${path}`, {
     ...opts,
     headers,
@@ -118,6 +192,7 @@ async function request<T>(path: string, opts: FetchOpts = {}, retried = false): 
   });
 
   const text = await res.text();
+  assertBrowserSessionCurrent(session);
   const parsed = text ? (JSON.parse(text) as ApiResponse<T>) : null;
 
   const hasData = parsed !== null && Object.prototype.hasOwnProperty.call(parsed, "data");
@@ -125,7 +200,8 @@ async function request<T>(path: string, opts: FetchOpts = {}, retried = false): 
   // Renew it once with the refresh token and replay the request.
   if (res.status === 401 && parsed?.error?.code === "TOKEN_EXPIRED" && opts.auth !== false && !retried &&
       !isPlatformSessionOrigin() && await refreshLocalAccessToken()) {
-    return request<T>(path, opts, true);
+    assertBrowserSessionCurrent(session);
+    return request<T>(path, opts, true, session);
   }
   if (!res.ok || !parsed?.success || !hasData) {
     const code = parsed?.error?.code ?? "UNKNOWN";
@@ -149,7 +225,8 @@ export const api = {
     request<T>(path, { ...opts, method: "DELETE" }),
 };
 
-let browserAccessRequest: Promise<string | null> | undefined;
+type PendingAccess = { session: BrowserSessionSnapshot; bootstrap?: BrowserSessionSnapshot; promise: Promise<string | null> };
+let browserAccessRequest: PendingAccess | undefined;
 
 function accessTokenIsFresh(token: string): boolean {
   try {
@@ -172,7 +249,7 @@ function secondsLeft(token: string): number | null {
   }
 }
 
-let localRefreshRequest: Promise<string | null> | undefined;
+let localRefreshRequest: PendingAccess | undefined;
 
 /**
  * Renew the access token with the stored refresh token (origins without the
@@ -182,51 +259,86 @@ let localRefreshRequest: Promise<string | null> | undefined;
  * tokens. Returns the new access token or null.
  */
 export async function refreshLocalAccessToken(): Promise<string | null> {
-  const refreshToken = tokenStore.getRefresh();
+  const session = captureBrowserSession(), refreshToken = session.refresh;
   if (!refreshToken) return null;
-  localRefreshRequest ??= fetch(`${API_BASE}/api/v1/auth/refresh`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refreshToken }),
-    cache: "no-store",
-  }).then(async (res) => {
+  if (localRefreshRequest && sessionMatchesExactly(localRefreshRequest.session)) return localRefreshRequest.promise;
+  const request: PendingAccess = { session, promise: Promise.resolve(null) };
+  request.promise = fetch(`${API_BASE}/api/v1/auth/refresh`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refreshToken }), cache: "no-store",
+  }).then(async res => {
     const body = (await res.json().catch(() => null)) as ApiResponse<AuthTokens> | null;
-    if (res.ok && body?.success && body.data?.accessToken && body.data.refreshToken) {
-      // Another tab may have rotated the pair while this request was in flight.
-      if (tokenStore.getRefresh() === refreshToken) tokenStore.set(body.data);
-      return tokenStore.getAccess();
+    if (!browserSessionIsCurrent(session)) return null;
+    const validTokens = res.ok && body?.success && typeof body.data?.accessToken === "string" && typeof body.data.refreshToken === "string" && Boolean(body.data.accessToken && body.data.refreshToken);
+    if (validTokens && sessionMatchesExactly(session)) {
+      if (tokenIdentity(body!.data!.accessToken) !== session.identity && !restoreMatchingOperator(session, body!.data!.accessToken)) return null;
+      tokenStore.set(body!.data!);
     }
-    const latest = tokenStore.getRefresh();
-    return latest && latest !== refreshToken ? tokenStore.getAccess() : null;
-  }).catch(() => null).finally(() => { localRefreshRequest = undefined; });
-  return localRefreshRequest;
+    if (!browserSessionIsCurrent(session)) return null;
+    // A same-account rotation in another tab may already have replaced this pair.
+    return tokenStore.getRefresh() !== refreshToken || validTokens ? tokenStore.getAccess() : null;
+  }).catch(() => null).finally(() => { if (localRefreshRequest === request) localRefreshRequest = undefined; });
+  localRefreshRequest = request;
+  return request.promise;
 }
 
-export async function getBrowserAccessToken(force = false): Promise<string | null> {
-  const local = tokenStore.getAccess();
+export async function getBrowserAccessToken(force = false, origin?: BrowserSessionSnapshot): Promise<string | null> {
+  const session = captureBrowserSession(), local = session.access;
+  if (origin && !sameBrowserSession(origin, session)) return null;
   if (!isPlatformSessionOrigin()) {
     if (!local) return null;
     const left = secondsLeft(local);
-    // Renew shortly before expiry; tokens without a refresh token (support sessions) are left as they are.
-    if ((force || (left !== null && left < 30)) && tokenStore.getRefresh()) return (await refreshLocalAccessToken()) ?? local;
+    if ((force || (left !== null && left < 30)) && session.refresh) {
+      const renewed = await refreshLocalAccessToken();
+      return browserSessionIsCurrent(session) ? renewed ?? tokenStore.getAccess() : null;
+    }
     return local;
   }
-  if (!force && local && accessTokenIsFresh(local)) return local;
-  browserAccessRequest ??= api.post<{ accessToken: string }>("/api/v1/auth/platform-session/access", {}, {
+  if (!force && local && (accessTokenIsFresh(local) || (isImpersonating(local) && (secondsLeft(local) ?? 0) > 10))) return local;
+  if (browserAccessRequest && sessionMatchesExactly(browserAccessRequest.session)) return finishBrowserAccess(browserAccessRequest, origin);
+  const request: PendingAccess = { session, promise: Promise.resolve(null) };
+  request.promise = api.post<{ accessToken: string }>("/api/v1/auth/platform-session/access", {}, {
     auth: false, credentials: "include", cache: "no-store",
   }).then(({ accessToken }) => {
-    tokenStore.setPlatformAccess(accessToken);
-    return accessToken;
+    if (!browserSessionIsCurrent(session)) return null;
+    if (typeof accessToken !== "string" || !accessToken) return null;
+    if (sessionMatchesExactly(session)) {
+      const bootstrap = session.access === null && session.refresh === null;
+      if (!bootstrap && tokenIdentity(accessToken) !== session.identity) {
+        // A cookie may have changed in another split-origin tab. Never silently
+        // adopt its principal/session; only an explicit parked-operator return is safe.
+        if (!restoreMatchingOperator(session, accessToken)) return null;
+        installPlatformAccess(accessToken);
+        return null;
+      }
+      installPlatformAccess(accessToken, bootstrap);
+      if (bootstrap) request.bootstrap = { generation: session.generation, access: accessToken, refresh: null, identity: tokenIdentity(accessToken) };
+    }
+    return browserSessionIsCurrent(request.bootstrap ?? session) ? tokenStore.getAccess() : null;
   }).catch(() => {
-    tokenStore.clear();
-    return null;
-  }).finally(() => { browserAccessRequest = undefined; });
-  return browserAccessRequest;
+    if (sessionMatchesExactly(session)) tokenStore.clear();
+    return browserSessionIsCurrent(session) ? tokenStore.getAccess() : null;
+  }).finally(() => { if (browserAccessRequest === request) browserAccessRequest = undefined; });
+  browserAccessRequest = request;
+  return finishBrowserAccess(request, origin);
 }
 
-export async function saveSignInTokens(tokens: AuthTokens): Promise<void> {
+/** Only a caller that joined this successful empty-storage CAS may adopt it. */
+async function finishBrowserAccess(request: PendingAccess, origin?: BrowserSessionSnapshot): Promise<string | null> {
+  const token = await request.promise;
+  if (!origin || browserSessionIsCurrent(origin)) return token;
+  const proof = request.bootstrap;
+  if (!token || !proof || !sameBrowserSession(origin, request.session) ||
+      !browserSessionIsCurrent(proof) || tokenIdentity(token) !== proof.identity) return null;
+  Object.assign(origin, proof);
+  return token;
+}
+
+export async function saveSignInTokens(tokens: AuthTokens, session = captureBrowserSession()): Promise<void> {
+  assertBrowserSessionCurrent(session);
   if (platformWebHost(currentWebOrigin()) !== "login") {
     tokenStore.set(tokens);
+    bindInstalledSession(session, tokens.accessToken, tokens.refreshToken);
     return;
   }
   const { accessToken } = await api.post<{ accessToken: string }>("/api/v1/auth/platform-session/establish", {
@@ -236,7 +348,9 @@ export async function saveSignInTokens(tokens: AuthTokens): Promise<void> {
     credentials: "include",
     headers: { Authorization: `Bearer ${tokens.accessToken}` },
   });
+  assertBrowserSessionCurrent(session);
   tokenStore.setPlatformAccess(accessToken);
+  bindInstalledSession(session, accessToken, null);
 }
 
 /**
@@ -281,7 +395,9 @@ async function uploadWhatsAppMedia(
   kind: "image" | "video" | "audio" | "document" | "sticker" | "gif",
   path: "upload" | "flow-upload" | "campaign-upload" | "catalog-upload",
 ): Promise<{ url: string; mimeType: string }> {
-  const token = await getBrowserAccessToken();
+  const session = captureBrowserSession();
+  const token = await getBrowserAccessToken(false, session);
+  assertBrowserSessionCurrent(session);
   const qs = `?kind=${kind}&fileName=${encodeURIComponent(file.name || "file")}`;
   const res = await fetch(`${API_BASE}/api/v1/media/${path}${qs}`, {
     method: "POST",
@@ -292,6 +408,7 @@ async function uploadWhatsAppMedia(
     body: file,
   });
   const parsed = await res.json().catch(() => null) as ApiResponse<{ url: string; mimeType: string }> | null;
+  assertBrowserSessionCurrent(session);
   if (!res.ok || !parsed?.success || !parsed.data) {
     throw new ApiClientError(
       parsed?.error?.code ?? "UNKNOWN",
@@ -347,8 +464,10 @@ export async function login(
   email: string,
   password: string,
   twoFactorCode?: string,
-  options: { rememberDevice?: boolean } = {},
+  options: { rememberDevice?: boolean; session?: BrowserSessionSnapshot } = {},
 ): Promise<LoginResult> {
+  const session = options.session ?? captureBrowserSession();
+  assertBrowserSessionCurrent(session);
   const key = email.trim().toLowerCase();
   const trustedDeviceToken = twoFactorCode ? undefined : readTrustedDevices()[key];
   let data: LoginResult & { trustedDevice?: { token: string } };
@@ -366,12 +485,14 @@ export async function login(
     );
   } catch (err) {
     // The stored token was refused (expired or removed): forget it.
-    if (trustedDeviceToken && err instanceof ApiClientError && err.code === "TWO_FACTOR_REQUIRED") writeTrustedDevice(key, null);
+    if (browserSessionIsCurrent(session) && trustedDeviceToken && err instanceof ApiClientError && err.code === "TWO_FACTOR_REQUIRED") writeTrustedDevice(key, null);
     throw err;
   }
+  assertBrowserSessionCurrent(session);
   if (data.trustedDevice?.token) writeTrustedDevice(key, data.trustedDevice.token);
   const { trustedDevice: _device, ...result } = data;
-  await saveSignInTokens(result);
+  assertBrowserSessionCurrent(session);
+  await saveSignInTokens(result, session);
   return result;
 }
 
@@ -404,29 +525,29 @@ export async function signup(payload: {
 }
 
 export async function logout(): Promise<void> {
+  // Invalidate pending renewals immediately and start revoking the captured session
+  // before asynchronous push cleanup can let another account replace the cookie.
+  sessionGeneration += 1;
+  const session = captureBrowserSession();
+  const platform = isPlatformSessionOrigin();
+  const revocation = (platform
+    ? api.post("/api/v1/auth/platform-session/logout", {}, { auth: false, credentials: "include" })
+    : api.post("/api/v1/auth/logout", { refreshToken: session.refresh }, { auth: false }))
+    .then(() => undefined, error => error as unknown);
   if (typeof window !== "undefined" && "serviceWorker" in navigator && "caches" in window) {
-    await import("./browserPush")
-      .then(({ disableBrowserPushForSignOut }) => disableBrowserPushForSignOut())
-      .catch(() => undefined);
+    await import("./browserPush").then(({ disableBrowserPushForSignOut }) => {
+      if (browserSessionIsCurrent(session)) return disableBrowserPushForSignOut(session);
+    }).catch(() => undefined);
   }
-  if (isPlatformSessionOrigin()) {
-    await api.post("/api/v1/auth/platform-session/logout", {}, { auth: false, credentials: "include" });
-  } else {
-    const refreshToken = tokenStore.getRefresh();
-    try {
-      await api.post("/api/v1/auth/logout", { refreshToken });
-    } catch {
-      // Local sign-out still clears this browser when the API is unreachable.
-    }
-  }
+  const error = await revocation;
+  if (!browserSessionIsCurrent(session)) return;
   tokenStore.clear();
-  // Defensive: wipe per-user draft autosaves so the next user doesn't see them.
+  const cleared = captureBrowserSession();
   try {
     const { clearAllAutoSave } = await import("../hooks/useAutoSave");
-    clearAllAutoSave();
-  } catch {
-    // ignore
-  }
+    if (browserSessionIsCurrent(cleared)) clearAllAutoSave();
+  } catch { /* Draft cleanup is best effort. */ }
+  if (platform && error) throw error;
 }
 
 export interface MeResponse {
@@ -652,10 +773,12 @@ export async function startImpersonation(args: {
   targetUserId?: string;
   reason?: string;
 }): Promise<ImpersonationStartResult> {
+  const session = captureBrowserSession();
   const result = await api.post<ImpersonationStartResult>(
     "/api/v1/admin/impersonate/start",
     args,
   );
+  assertBrowserSessionCurrent(session);
   tokenStore.stashOperatorAndSetImpersonation(result.accessToken);
   return result;
 }
@@ -665,10 +788,12 @@ export async function startCustomerPinSupportAccess(args: {
   pin: string;
   reason: string;
 }): Promise<ImpersonationStartResult> {
+  const session = captureBrowserSession();
   const result = await api.post<ImpersonationStartResult>(
     "/api/v1/support-access/verify",
     args,
   );
+  assertBrowserSessionCurrent(session);
   tokenStore.stashOperatorAndSetImpersonation(result.accessToken);
   return result;
 }
@@ -681,11 +806,13 @@ export async function startCustomerPinSupportAccess(args: {
  * their admin context.
  */
 export async function exitImpersonation(): Promise<void> {
+  const session = captureBrowserSession();
+  if (!isImpersonating(session.access)) return;
   try {
     await api.post("/api/v1/admin/impersonate/exit");
   } catch {
     // Swallow — audit row is best-effort; the swap below is what
     // matters for the operator.
   }
-  tokenStore.restoreOperatorFromStash();
+  if (browserSessionIsCurrent(session) && isImpersonating(tokenStore.getAccess())) tokenStore.restoreOperatorFromStash();
 }

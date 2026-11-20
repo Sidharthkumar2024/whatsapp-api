@@ -3,9 +3,9 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthTokens } from "@nexaflow/shared";
-import { api } from "../../../../src/lib/api";
+import { api, captureBrowserSession, assertBrowserSessionCurrent } from "../../../../src/lib/api";
 import { navigatePlatform } from "../../../../src/lib/platformOrigins";
-import { clearGoogleTwoFactor, completeGoogleSession, readGoogleTwoFactor } from "../../../../src/lib/googleLogin";
+import { assertGoogleTwoFactorSession, clearGoogleTwoFactor, completeGoogleSession, readGoogleTwoFactor } from "../../../../src/lib/googleLogin";
 
 export default function SsoTwoFactorPage() {
   const router = useRouter();
@@ -26,12 +26,15 @@ export default function SsoTwoFactorPage() {
     if (!challenge) return;
     setBusy(true);
     setErr(null);
+    const session = captureBrowserSession();
     try {
+      await assertGoogleTwoFactorSession(challenge, session);
       const tokens = await api.post<AuthTokens>("/api/v1/auth/google/2fa-verify", {
         pendingToken: challenge.pendingToken, code: code.trim(),
       }, { auth: false });
-      clearGoogleTwoFactor();
-      navigatePlatform(await completeGoogleSession(tokens, challenge.billingIntent, challenge.inboxRequested), router.replace);
+      assertBrowserSessionCurrent(session);
+      clearGoogleTwoFactor(challenge.pendingToken);
+      navigatePlatform(await completeGoogleSession(tokens, challenge.billingIntent, challenge.inboxRequested, session), router.replace);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Invalid verification code.");
     } finally {
@@ -44,10 +47,13 @@ export default function SsoTwoFactorPage() {
     setBusy(true);
     setErr(null);
     setNotice(null);
+    const session = captureBrowserSession();
     try {
+      await assertGoogleTwoFactorSession(challenge, session);
       await api.post("/api/v1/auth/google/2fa-resend", {
         pendingToken: challenge.pendingToken,
       }, { auth: false });
+      assertBrowserSessionCurrent(session);
       setNotice("A new code has been emailed.");
     } catch {
       setErr("Unable to resend code.");

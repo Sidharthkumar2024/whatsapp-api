@@ -38,9 +38,12 @@ it("pins auth for exactly one text command and rejects auth errors without refre
 });
 it("checks the account after asynchronous token retrieval before dispatch", async () => {
   let release!: (value: string) => void;
-  const read = jest.spyOn(SecureStore, "getItemAsync").mockImplementationOnce(() => new Promise<string>(resolve => { release = resolve; }));
+  let started!: () => void;
+  const reading = new Promise<void>(resolve => { started = resolve; });
+  const read = jest.spyOn(SecureStore, "getItemAsync").mockImplementationOnce(() => new Promise<string>(resolve => { release = resolve; started(); }));
   let current = true;
   const request = api.postOnce("/api/v1/conversations/chat/messages", { body: "Old account" }, () => current);
+  await reading;
   current = false; release("old-account-token");
   await expect(request).rejects.toMatchObject({ code: "ACCOUNT_CHANGED" });
   expect(clients[0].post).not.toHaveBeenCalled(); read.mockRestore();

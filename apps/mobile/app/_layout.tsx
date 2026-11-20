@@ -13,6 +13,7 @@ import { registerThisDevice, wirePushHandlers } from "../src/lib/push";
 import { useAuth } from "../src/store/auth";
 import { useNotification } from "../src/store/notification";
 import { radius, shadow, usePalette } from "../src/theme";
+import { ForegroundCalling } from "../src/components/ForegroundCalling";
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -138,6 +139,7 @@ function Navigation() {
         <Stack.Screen name="conversations" options={{ headerShown: false }} />
       </Stack>
       <ForegroundNotification />
+      <ForegroundCalling />
     </>
   );
 }

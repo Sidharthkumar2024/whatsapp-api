@@ -12,12 +12,12 @@ export function callTokenAccount(token: string | null): CallAccount | null {
 }
 export function callAccountIsCurrent(account: CallAccount): boolean { return callTokenAccount(tokenStore.getAccess())?.key === account.key; }
 /** Fresh same-account bearer, with auth replay explicitly disabled for every signalling operation. */
-export async function callAccountRequest<T>(account: CallAccount, valid: () => boolean, method: "get" | "post", path: string, body?: unknown): Promise<T> {
+export async function callAccountRequest<T>(account: CallAccount, valid: () => boolean, method: "get" | "post" | "put", path: string, body?: unknown): Promise<T> {
   const token = await getBrowserAccessToken();
   const current = () => valid() && callAccountIsCurrent(account);
   if (!current() || callTokenAccount(token)?.key !== account.key) throw new Error("The call account changed.");
   const options = { auth: false, cache: "no-store" as const, headers: { Authorization: `Bearer ${token}` } };
-  const result = method === "get" ? await api.get<T>(path, options) : await api.post<T>(path, body, options);
+  const result = method === "get" ? await api.get<T>(path, options) : method === "post" ? await api.post<T>(path, body, options) : await api.put<T>(path, body, options);
   if (!current()) throw new Error("The call account changed.");
   return result;
 }

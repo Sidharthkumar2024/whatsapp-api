@@ -75,7 +75,8 @@ router.post("/logout", async (req: Request, res: Response, next: NextFunction) =
       await endPlatformSession(id);
       disconnectPlatformSession(id);
     }
-    res.clearCookie(platformSessionCookieName(), cookieOptions);
+    // Revocation invalidates the captured cookie. A delayed Set-Cookie deletion
+    // could instead erase a replacement session established by another request.
     res.json({ success: true, data: { loggedOut: true } });
   } catch (err) {
     next(err);

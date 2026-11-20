@@ -8,6 +8,7 @@ vi.mock("../middleware/auth", () => ({
 }));
 vi.mock("../services/whatsappCalling.service", () => ({ whatsAppCallingEnabled: () => process.env.WHATSAPP_CALLING_ENABLED === "true", currentCallActor: m.fresh, listWhatsAppCalls:m.list, readWhatsAppCall:m.read, claimWhatsAppCall:m.claim, preAcceptWhatsAppCall:m.pre, acceptWhatsAppCall:m.accept, endWhatsAppCall:m.end, heartbeatWhatsAppCall:m.heartbeat }));
 vi.mock("../services/numberManagement.service", () => ({ numberCallingSettings:m.status }));
+vi.mock("../services/whatsappCallingPolicy.service",()=>({assertFreshCallingNumberScope:(req:unknown)=>m.fresh(req),getCallingPolicy:vi.fn(),recheckCallingPolicy:vi.fn(),saveCallingPolicy:vi.fn(),setOwnCallRing:vi.fn(),writeCallingPanelPresence:vi.fn()}));
 import router from "./whatsapp-calls.routes";
 let server: Server, origin: string;
 async function request(path: string, body?: unknown, headers: Record<string,string> = {}) { return fetch(origin+path,{method:body === undefined ? "GET":"POST",headers:{Authorization:"Bearer route-test","Content-Type":"application/json",...headers},...(body === undefined ? {} : {body:JSON.stringify(body)})}); }
@@ -21,4 +22,6 @@ describe("WhatsApp Calling HTTP boundaries", () => {
   it("does not expose call/SDP responses to caches",async()=>{const response=await request("/call/claim",{});expect(response.status).toBe(200);expect(response.headers.get("cache-control")).toBe("no-store");expect(m.claim.mock.calls[0][1]).toBe("call");});
   it("rejects invalid claim tokens or client supplied identity fields",async()=>{expect((await request("/call/accept",{claimToken:"invalid"})).status).toBe(400);expect((await request("/call/accept",{claimToken:"a".repeat(43),phoneNumberId:"other-number"})).status).toBe(400);expect(m.accept).not.toHaveBeenCalled();});
   it("allows only WABA_CONFIGURE roles to check number state",async()=>{expect((await request("/numbers/n/status")).status).toBe(403);m.status.mockResolvedValue({enabled:true});expect((await request("/numbers/n/status",undefined,{"x-role":"BUSINESS_ADMIN"})).status).toBe(200);expect(m.status).toHaveBeenCalledWith("tenant","n");});
+  it("rechecks fresh authority before checking Meta number status",async()=>{m.fresh.mockRejectedValue(Object.assign(Error("Revoked"),{statusCode:403}));expect((await request("/numbers/n/status",undefined,{"x-role":"BUSINESS_ADMIN"})).status).toBe(403);expect(m.status).not.toHaveBeenCalled();});
+
 });

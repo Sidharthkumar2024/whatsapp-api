@@ -146,3 +146,11 @@ request replay. The server still checks the JWT, conversation assignment,
 number access, consent and WhatsApp reply window. Sign out immediately clears the
 active in-memory account before network cleanup and never deletes another
 account's drafts.
+
+### Account lifecycle and native calling safety
+
+Token storage operations are serialized separately from network calls. Login/logout intent increments a session generation; refresh joins only the same generation and refresh token, then compares that token again before saving. Late refresh/login/hydrate results and earlier HTTP responses cannot overwrite a later account. Every started native storage write/delete settles before the queue advances, including partial failures; a partial pair is cleared within the same boundary and unsafe reads stay blocked if native cleanup also fails. A complete later sign-in can recover.
+
+Logout clears local credentials first and immediately attempts to revoke only its captured refresh token. That request never reads a replacement account or replays with its bearer. Shared device cleanup remains guarded and uses the captured old-account bearer. Pending socket reads/reconnects and media uploads also check the generation before dispatch and after asynchronous results. Calling refreshes an expiring bearer before a command; signalling never uses automatic401 replay. These controls do not make an unconfirmed provider operation exactly once.
+
+A pre-dispatch account change is known not to have sent a queued text. A post-dispatch account/response change has a different error code and remains held for conversation review; it cannot silently requeue and resend when the original account returns. Queued logout snapshots follow storage order so they still revoke the captured old refresh session while later-account writes remain behind their clear.

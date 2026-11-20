@@ -187,4 +187,11 @@ suite("WhatsApp Calls real isolated Postgres lifecycle", () => {
     expect(data.calls).toHaveLength(56);expect(data.historyLimit).toBe(50);expect(data.ongoingLimit).toBe(10);
   });
 
+  it("reconciles a known signed termination after disable/suspension without accepting new connects",async()=>{
+    const session=await ring();await prisma.whatsAppCallSession.update({where:{id:session.id},data:{status:"CONNECTED",connectedAt:new Date()}});
+    await prisma.wabaNumber.update({where:{id:numberId},data:{status:"DISABLED"}});await prisma.tenant.update({where:{id:tenantId},data:{status:"SUSPENDED"}});
+    try{expect(await ingestWhatsAppCalls(wabaId,event())).toEqual([]);await ingestWhatsAppCalls(wabaId,event(session.providerCallId,"terminate"));const saved=await prisma.whatsAppCallSession.findUniqueOrThrow({where:{id:session.id}});expect(saved.status).toBe("ENDED");expect(saved.offerEncrypted).toBeNull();expect(await prisma.whatsAppCallSession.count({where:{tenantId}})).toBe(1);}
+    finally{await prisma.tenant.update({where:{id:tenantId},data:{status:"ACTIVE"}});await prisma.wabaNumber.update({where:{id:numberId},data:{status:"ACTIVE"}});}
+  });
+
 });

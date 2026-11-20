@@ -10,6 +10,7 @@ import {
   logout as apiLogout,
   tokenStore,
   type AuthUser,
+  authSession,
 } from "../lib/api";
 import { disconnectSocket } from "../lib/socket";
 
@@ -24,6 +25,7 @@ interface AuthState {
   signOut: () => Promise<void>;
 }
 
+let authIntent = 0;
 export const useAuth = create<AuthState>((set) => ({
   user: null,
   hydrating: true,
@@ -35,30 +37,38 @@ export const useAuth = create<AuthState>((set) => ({
   // token, hit /me to validate it and pull the user record; otherwise we
   // stay unauthenticated and the index screen will redirect to /login.
   hydrate: async () => {
+    const intent = ++authIntent, generation = authSession.generation();
+    const current = () => intent === authIntent && generation === authSession.generation();
     set({ hydrating: true, error: null });
     try {
       const token = await tokenStore.getAccess();
+      if (!current()) return;
       if (!token) {
         set({ user: null });
         return;
       }
       const me = await fetchMe();
+      if (!current()) return;
       set({ user: me });
       if (!me) await tokenStore.clear();
     } catch {
-      set({ user: null });
+      if (current()) set({ user: null });
     } finally {
-      set({ hydrating: false });
+      if (intent === authIntent) set({ hydrating: false });
     }
   },
 
   signIn: async (email, password, twoFactorCode) => {
-    set({ signingIn: true, error: null });
+    const intent = ++authIntent;
+    disconnectSocket();
+    set({ user: null, hydrating: false, signingIn: true, error: null });
     try {
       const result = await apiLogin(email, password, twoFactorCode);
+      if (intent !== authIntent || result.sessionGeneration !== authSession.generation()) return false;
       set({ user: result.user, twoFactorRequired: false });
       return true;
     } catch (err) {
+      if (intent !== authIntent) return false;
       const twoFactorRequired =
         err instanceof ApiClientError && err.code === "TWO_FACTOR_REQUIRED";
       set({
@@ -67,13 +77,14 @@ export const useAuth = create<AuthState>((set) => ({
       });
       return false;
     } finally {
-      set({ signingIn: false });
+      if (intent === authIntent) set({ signingIn: false });
     }
   },
 
   signOut: async () => {
+    ++authIntent;
     disconnectSocket();
-    set({ user: null, twoFactorRequired: false, error: null });
+    set({ user: null, hydrating: false, signingIn: false, twoFactorRequired: false, error: null });
     await apiLogout();
   },
 }));

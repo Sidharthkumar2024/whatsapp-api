@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { Fingerprint } from "lucide-react";
-import { ApiClientError } from "../../../src/lib/api";
+import { ApiClientError, assertBrowserSessionCurrent, type BrowserSessionSnapshot } from "../../../src/lib/api";
 import {
   beginPasskeySignIn, passkeyError, passkeysAvailable, resendPasskeyFactor, verifyPasskeyFactor,
   type PasskeyFactor,
@@ -15,7 +15,7 @@ export function PasskeyLogin({
   disabled: boolean;
   showDivider: boolean;
   onBusy: (busy: boolean) => void;
-  onSignIn: (tokens: AuthTokens) => Promise<void>;
+  onSignIn: (tokens: AuthTokens, session: BrowserSessionSnapshot) => Promise<void>;
 }) {
   const [available, setAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -52,7 +52,8 @@ export function PasskeyLogin({
   function signIn() {
     return run(async () => {
       const result = await beginPasskeySignIn();
-      if ("tokens" in result) await onSignIn(result.tokens);
+      assertBrowserSessionCurrent(result.session);
+      if ("tokens" in result) await onSignIn(result.tokens, result.session);
       else {
         setCode("");
         setFactor(result);
@@ -64,7 +65,9 @@ export function PasskeyLogin({
     e.preventDefault();
     if (!factor) return;
     void run(async () => {
-      await onSignIn(await verifyPasskeyFactor(factor, code.trim()));
+      const tokens = await verifyPasskeyFactor(factor, code.trim());
+      assertBrowserSessionCurrent(factor.session);
+      await onSignIn(tokens, factor.session);
     });
   }
 

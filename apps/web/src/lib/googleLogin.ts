@@ -1,5 +1,5 @@
 import { platformOriginsFor, type AuthTokens } from "@nexaflow/shared";
-import { API_BASE, api, fetchMeFull, saveSignInTokens, tokenStore } from "./api";
+import { API_BASE, api, fetchMeFull, saveSignInTokens, tokenStore, captureBrowserSession, assertBrowserSessionCurrent, type BrowserSessionSnapshot } from "./api";
 import type { BillingIntent } from "./billingIntent";
 import { PRODUCT_NAME } from "./brand";
 import { signInDestination } from "../hooks/useAuth";
@@ -103,10 +103,13 @@ export function consumeGoogleBrowserFlow(mode: BrowserFlow["mode"]): BrowserFlow
 }
 
 export async function beginGoogleLink(password: string): Promise<void> {
+  const session = captureBrowserSession();
   const challenge = await beginGoogleBrowserFlow("link");
+  assertBrowserSessionCurrent(session);
   const { ticket, startUrl } = await api.post<{ ticket: string; startUrl: string }>(
     "/api/v1/auth/google/link", { password, challenge },
   );
+  assertBrowserSessionCurrent(session);
   const form = document.createElement("form");
   form.method = "POST";
   form.action = startUrl;
@@ -119,16 +122,45 @@ export async function beginGoogleLink(password: string): Promise<void> {
   form.submit();
 }
 
-export function saveGoogleTwoFactor(challenge: GoogleTwoFactor, billingIntent: BillingIntent, inboxRequested?: boolean) {
-  window.sessionStorage.setItem(TWO_FACTOR_KEY, JSON.stringify({ ...challenge, billingIntent, inboxRequested }));
+type StoredGoogleTwoFactor = GoogleTwoFactor & {
+  billingIntent: BillingIntent; inboxRequested?: boolean; sessionStamp: string;
+};
+
+// Persist only a digest of the originating context, never another copy of its
+// access/refresh credentials. Identified sessions may rotate their tokens.
+async function googleSessionStamp(session: BrowserSessionSnapshot): Promise<string> {
+  const value = session.identity === null ? [null, session.access, session.refresh] : [session.identity];
+  const digest = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export function readGoogleTwoFactor(): (GoogleTwoFactor & { billingIntent: BillingIntent; inboxRequested?: boolean }) | null {
-  const raw = window.sessionStorage.getItem(TWO_FACTOR_KEY);
-  return raw ? JSON.parse(raw) : null;
+export async function saveGoogleTwoFactor(
+  challenge: GoogleTwoFactor, billingIntent: BillingIntent, inboxRequested?: boolean,
+  session = captureBrowserSession(),
+) {
+  assertBrowserSessionCurrent(session);
+  const sessionStamp = await googleSessionStamp(session);
+  assertBrowserSessionCurrent(session);
+  window.sessionStorage.setItem(TWO_FACTOR_KEY, JSON.stringify({ ...challenge, billingIntent, inboxRequested, sessionStamp }));
 }
 
-export function clearGoogleTwoFactor() {
+export function readGoogleTwoFactor(): StoredGoogleTwoFactor | null {
+  try {
+    const raw = window.sessionStorage.getItem(TWO_FACTOR_KEY);
+    const challenge = raw ? JSON.parse(raw) as StoredGoogleTwoFactor : null;
+    return challenge && typeof challenge.sessionStamp === "string" ? challenge : null;
+  } catch { return null; }
+}
+
+export async function assertGoogleTwoFactorSession(challenge: StoredGoogleTwoFactor, session: BrowserSessionSnapshot) {
+  assertBrowserSessionCurrent(session);
+  const stamp = await googleSessionStamp(session);
+  assertBrowserSessionCurrent(session);
+  if (stamp !== challenge.sessionStamp) throw new Error("Your sign-in session changed. Please sign in again.");
+}
+
+export function clearGoogleTwoFactor(pendingToken?: string) {
+  if (pendingToken && readGoogleTwoFactor()?.pendingToken !== pendingToken) return;
   window.sessionStorage.removeItem(TWO_FACTOR_KEY);
 }
 
@@ -136,9 +168,11 @@ export async function completeGoogleSession(
   tokens: AuthTokens,
   billingIntent: BillingIntent,
   inboxRequested?: boolean,
+  session = captureBrowserSession(),
 ): Promise<string> {
-  await saveSignInTokens(tokens);
+  await saveSignInTokens(tokens, session);
   const me = await fetchMeFull();
+  assertBrowserSessionCurrent(session);
   if (!me) {
     tokenStore.clear();
     throw new Error(`Your ${PRODUCT_NAME} session could not be loaded.`);

@@ -84,6 +84,8 @@ enum DomainStatus {
 }
 
 model Tenant {
+  whatsAppCallingPolicies WhatsAppCallingPolicy[]
+  whatsAppCallRingPreferences WhatsAppCallRingPreference[]
   whatsAppCallSessions WhatsAppCallSession[]
   id             String       @id @default(cuid())
   name           String
@@ -373,6 +375,8 @@ model Tenant {
 // numbers. Inbound routing and conversation-scoped replies resolve
 // through here so each thread stays on the number it arrived on.
 model WabaNumber {
+  whatsAppCallingPolicy WhatsAppCallingPolicy?
+  whatsAppCallRingPreferences WhatsAppCallRingPreference[]
   whatsAppCallSessions WhatsAppCallSession[]
   id       String @id @default(cuid())
   tenantId String
@@ -1317,6 +1321,7 @@ model TwoFactorRecoveryCode {
 }
 
 model User {
+  whatsAppCallRingPreferences WhatsAppCallRingPreference[]
   whatsAppCallSessions WhatsAppCallSession[]
   id                     String                  @id @default(cuid())
   email                  String
@@ -6805,4 +6810,45 @@ model WhatsAppCallSession {
   @@index([tenantId, status])
   @@index([status, heartbeatAt])
   @@index([sdpExpiresAt])
+}
+
+/// Explicit local routing plus provider-verified icon/hours configuration.
+/// A pending provider mutation is never allowed to broaden the active answer policy.
+model WhatsAppCallingPolicy {
+  id String @id @default(cuid())
+  tenantId String
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  wabaNumberId String @unique
+  wabaNumber WabaNumber @relation(fields: [wabaNumberId], references: [id], onDelete: Cascade)
+  phoneNumberId String
+  wabaId String
+  version Int @default(0)
+  activeConfig Json?
+  pendingConfig Json?
+  pendingMetaBaseline Json?
+  syncState String @default("DRAFT")
+  operationId String?
+  operationStartedAt DateTime?
+  metaSnapshot Json?
+  metaCheckedAt DateTime?
+  updatedById String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([tenantId])
+}
+
+/// Member-owned ring preference; it changes notification behavior, not chat access.
+model WhatsAppCallRingPreference {
+  id String @id @default(cuid())
+  tenantId String
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  wabaNumberId String
+  wabaNumber WabaNumber @relation(fields: [wabaNumberId], references: [id], onDelete: Cascade)
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ringEnabled Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([wabaNumberId, userId])
+  @@index([tenantId, userId])
 }

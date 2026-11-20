@@ -91,6 +91,7 @@ import { confirmTemplateDeliveryFee } from "../services/templateDeliveryFee.serv
 import { handleInboundOptIn, isOptOutKeyword } from "../services/optIn.service";
 import { checkNumberConversionsDataset, createNumberConversionsDataset, deregisterNumberAtMeta, getNumberLink, getNumberOverview, getNumberProfile, numberCallingSettings, PROFILE_VERTICALS, requestNumberDisplayName, updateNumberPin, updateNumberPhoto, updateNumberProfile, uploadNumberFlowsPublicKey } from "../services/numberManagement.service";
 
+import { assertFreshCallingNumberScope } from "../services/whatsappCallingPolicy.service";
 import { ingestWhatsAppCalls, refreshCallViewers, validCallingSignature, whatsAppCallingEnabled } from "../services/whatsappCalling.service";
 
 const router = Router();
@@ -1364,12 +1365,14 @@ router.put("/numbers/:id/two-step-pin", requirePermission(Permissions.WABA_CONFI
 
 router.get("/numbers/:id/calling", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
   try {
+    await assertFreshCallingNumberScope(req,req.params.id);
     res.set("Cache-Control", "no-store").json({ success: true, data: await numberCallingSettings(req.tenantId!, req.params.id) });
   } catch (error) { next(error); }
 });
 
 router.put("/numbers/:id/calling", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
   try {
+    await assertFreshCallingNumberScope(req,req.params.id);
     const { enabled } = z.object({ enabled: z.boolean() }).strict().parse(req.body);
     const data = await numberCallingSettings(req.tenantId!, req.params.id, enabled);
     await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "WabaNumberCalling",

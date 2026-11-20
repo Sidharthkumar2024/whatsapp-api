@@ -56,12 +56,15 @@ export async function registerThisDevice(): Promise<void> {
   }
 }
 
-export async function unregisterThisDevice(): Promise<void> {
+export async function unregisterThisDevice(bound?: { accessToken: string; isCurrent: () => boolean }): Promise<void> {
   const native = getNativeMessaging();
   if (!native) return;
   try {
     const fcmToken = await native.sdk.getToken(native.messaging);
-    if (fcmToken) await api.delete("/api/v1/devices", { fcmToken });
+    if (fcmToken && (!bound || bound.isCurrent())) {
+      if (bound) await api.requestOnce("delete", "/api/v1/devices", { fcmToken }, bound.accessToken, bound.isCurrent);
+      else await api.delete("/api/v1/devices", { fcmToken });
+    }
   } catch {
     // Server deregistration is best-effort and local sign-out continues.
   }

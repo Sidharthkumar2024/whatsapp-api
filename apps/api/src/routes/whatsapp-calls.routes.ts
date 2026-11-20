@@ -4,6 +4,7 @@ import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, type RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { acceptWhatsAppCall, currentCallActor, claimWhatsAppCall, endWhatsAppCall, heartbeatWhatsAppCall, listWhatsAppCalls, preAcceptWhatsAppCall, readWhatsAppCall, whatsAppCallingEnabled } from "../services/whatsappCalling.service";
+import { assertFreshCallingNumberScope, getCallingPolicy, recheckCallingPolicy, saveCallingPolicy, setOwnCallRing, writeCallingPanelPresence } from "../services/whatsappCallingPolicy.service";
 import { numberCallingSettings } from "../services/numberManagement.service";
 
 const router = Router();
@@ -28,8 +29,13 @@ router.use((_req, _res, next) => {
   return next();
 });
 router.use((req: RequestWithAuth, _res, next) => { if (req.actorUserId || req.impersonating) return next(new ApiError(ErrorCodes.FORBIDDEN, 403, "Support sessions cannot access WhatsApp calls.")); return next(); });
-router.get("/numbers/:id/status", requirePermission(Permissions.WABA_CONFIGURE), wrap(async (req, res) => res.json({ success: true, data: await numberCallingSettings(req.tenantId!, req.params.id) })));
+router.get("/numbers/:id/status", requirePermission(Permissions.WABA_CONFIGURE), wrap(async (req, res) => {const actor=await assertFreshCallingNumberScope(req,req.params.id);return res.json({ success: true, data: await numberCallingSettings(actor.tenantId!, req.params.id) });}));
+router.get("/numbers/:id/policy", requirePermission(Permissions.WABA_CONFIGURE), wrap(async (req,res) => res.json({success:true,data:await getCallingPolicy(req,req.params.id)})));
+router.put("/numbers/:id/policy", requirePermission(Permissions.WABA_CONFIGURE), wrap(async (req,res) => { const body=z.object({version:z.number().int().min(0),config:z.unknown()}).strict().parse(req.body);return res.json({success:true,data:await saveCallingPolicy(req,req.params.id,body.version,body.config)}); }));
+router.post("/numbers/:id/policy/recheck", requirePermission(Permissions.WABA_CONFIGURE), wrap(async (req,res) => { const body=z.object({retry:z.boolean().default(false)}).strict().parse(req.body);return res.json({success:true,data:await recheckCallingPolicy(req,req.params.id,body.retry)}); }));
 router.use(requirePermission(Permissions.WHATSAPP_CALL_ANSWER, Permissions.CONVERSATION_READ, Permissions.CONVERSATION_REPLY));
+router.post("/panel-presence", wrap(async (req,res) => {const body=z.object({panelId:z.string().uuid(),ready:z.boolean()}).strict().parse(req.body);return res.json({success:true,data:await writeCallingPanelPresence(req,body.panelId,body.ready)});}));
+router.post("/numbers/:id/ring-preference", wrap(async (req,res) => {const body=z.object({enabled:z.boolean()}).strict().parse(req.body);return res.json({success:true,data:await setOwnCallRing(req,req.params.id,body.enabled)});}));
 router.get("/", wrap(async (req, res) => res.json({ success: true, data: await listWhatsAppCalls(req) })));
 router.get("/:id", wrap(async (req, res) => res.json({ success: true, data: await readWhatsAppCall(req, req.params.id) })));
 router.post("/:id/claim", wrap(async (req, res) => res.json({ success: true, data: await claimWhatsAppCall(req, req.params.id) })));

@@ -107,6 +107,8 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
   const [demoCall, setDemoCall] = useState<"idle" | "incoming" | "active" | "ended">("idle");
   const [demoMuted, setDemoMuted] = useState(false);
   const [calling, setCalling] = useState<boolean | null>(null);
+  const [browserCalling,setBrowserCalling] = useState<boolean|null>(null);
+  useEffect(()=>{if(!user||tab!=="calling")return;let cancelled=false;void api.get<{enabled:boolean}>("/api/v1/whatsapp-calls/discovery").then(result=>{if(!cancelled)setBrowserCalling(result.enabled);}).catch(()=>{if(!cancelled)setBrowserCalling(false);});return()=>{cancelled=true;};},[user,tab]);
   async function loadCalling(enabled?: boolean) {
     setBusy(true);
     setErr(null);
@@ -843,6 +845,8 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
       {tab === "calling" && <section className="nx-surface max-w-2xl p-5">
         <h2 className="text-lg font-semibold">WhatsApp Calling · Beta</h2>
         <p className="mt-2 text-sm text-[var(--nx-muted)]">Manage Meta calling settings for this number.</p>
+        <p className="mt-2 text-sm text-[var(--nx-muted)]">{browserCalling===null?"Checking portal answering availability…":browserCalling?"Browser answering is activated for eligible numbers and permitted members. Meta number status remains separate.":"Browser answering is not activated for this portal. These controls change Meta settings only; confirm your calling setup before enabling."}</p>
+        {browserCalling&&<button type="button" className="nx-workspace-button mt-3 min-h-12" onClick={()=>window.dispatchEvent(new CustomEvent("nexaflow:open-calling-settings",{detail:{numberId:id}}))}>Hours, routing and call button</button>}
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <button type="button" disabled={busy} className="nx-workspace-button min-h-11" onClick={() => void loadCalling()}>Check calling status</button>
           {calling !== null && <>

@@ -13,6 +13,7 @@ const fixture = vi.hoisted(() => ({
   refreshIds: new Set<string>(),
   disconnected: vi.fn(),
   revokedAt: null as number | null,
+  revokeGate: null as { id: string; entered: () => void; wait: Promise<void> } | null,
   devices: [] as DeviceBinding[],
   deleteDevices: vi.fn(),
   user: {
@@ -24,7 +25,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock("@nexaflow/db", () => ({
   DevicePlatform: { WEB: "WEB" },
   prisma: {
-    user: { findUnique: async ({ where }: { where: { id: string } }) => where.id === fixture.user.id ? fixture.user : null },
+    user: { findUnique: async ({ where }: { where: { id: string } }) => where.id === fixture.user.id ? fixture.user : where.id === "user-b" ? { ...fixture.user, id: "user-b", tenantId: "tenant-b" } : null },
     userDevice: { deleteMany: fixture.deleteDevices },
   },
 }));
@@ -43,7 +44,10 @@ vi.mock("../lib/redis", () => ({
     : null,
   setAuthContext: async () => {},
   isRefreshTokenActive: async (id: string) => fixture.refreshIds.has(id),
-  revokeRefreshToken: async (id: string) => fixture.refreshIds.delete(id),
+  revokeRefreshToken: async (id: string) => {
+    fixture.refreshIds.delete(id);
+    if (fixture.revokeGate?.id === id) { fixture.revokeGate.entered(); await fixture.revokeGate.wait; }
+  },
 }));
 vi.mock("../lib/realtime", () => ({ disconnectPlatformSession: fixture.disconnected }));
 
@@ -80,6 +84,7 @@ beforeEach(() => {
   fixture.values.clear();
   fixture.refreshIds.clear();
   fixture.revokedAt = null;
+  fixture.revokeGate = null;
   fixture.disconnected.mockReset();
   fixture.devices = [];
   fixture.deleteDevices.mockReset().mockImplementation(async ({ where }: { where: Omit<DeviceBinding, "id"> }) => {
@@ -201,6 +206,30 @@ describe("split platform session", () => {
     expect(fixture.disconnected).toHaveBeenCalledTimes(1);
     expect((await post("access", NEXTEDLY_ORIGINS.inbox, { Cookie })).status).toBe(401);
     expect((await privateResource()).status).toBe(401);
+  });
+
+  it("a late A logout cannot delete B's replacement cookie, and A remains revoked", async () => {
+    const first = activeTokens();
+    const a = await post("establish", NEXTEDLY_ORIGINS.login, { Authorization: first.Authorization }, { refreshToken: first.refreshToken });
+    const cookieA = a.headers.get("set-cookie")!.split(";")[0];
+    const { data: accessA } = await a.json();
+    let release!: () => void, entered!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    fixture.revokeGate = { id: first.jti, entered, wait: waiting };
+    const pendingLogout = post("logout", NEXTEDLY_ORIGINS.inbox, { Cookie: cookieA });
+    await started;
+    const b = authService.generateRefreshToken("user-b"); fixture.refreshIds.add(b.jti);
+    const bearerB = authService.generateAccessToken("user-b", UserRole.BUSINESS_ADMIN, "tenant-b");
+    const signInB = await post("establish", NEXTEDLY_ORIGINS.login, { Authorization: "Bearer " + bearerB, Cookie: cookieA }, { refreshToken: b.token });
+    const cookieB = signInB.headers.get("set-cookie")!.split(";")[0];
+    release(); const endedA = await pendingLogout;
+    expect(signInB.status).toBe(200); expect(endedA.status).toBe(200);
+    expect(endedA.headers.get("set-cookie")).toBeNull();
+    expect((await post("access", NEXTEDLY_ORIGINS.inbox, { Cookie: cookieB })).status).toBe(200);
+    expect((await post("access", NEXTEDLY_ORIGINS.inbox, { Cookie: cookieA })).status).toBe(401);
+    expect((await getPrivate("/private", accessA.accessToken)).status).toBe(401);
+    expect(fixture.refreshIds.has(first.jti)).toBe(false); expect(fixture.refreshIds.has(b.jti)).toBe(true);
   });
 
   it("clears the replaced browser session's device binding at the next login", async () => {

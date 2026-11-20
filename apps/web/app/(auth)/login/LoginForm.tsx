@@ -8,6 +8,8 @@ import {
   fetchMe,
   resendVerification,
   saveSignInTokens,
+  captureBrowserSession,
+  assertBrowserSessionCurrent,
   tokenStore,
   ApiClientError,
 } from "../../../src/lib/api";
@@ -129,8 +131,10 @@ export function LoginForm({
     setError(null);
     setResendDone(null);
     setBusy(true);
+    const session = captureBrowserSession();
     try {
-      const { user } = await login(email.trim(), password, twoFactorCode.trim() || undefined, { rememberDevice });
+      const { user } = await login(email.trim(), password, twoFactorCode.trim() || undefined, { rememberDevice, session });
+      assertBrowserSessionCurrent(session);
       navigatePlatform(signInDestination(user, billingIntent, openInbox), router.push);
     } catch (err) {
       if (err instanceof ApiClientError && err.retryAfterSeconds) setRetrySeconds(err.retryAfterSeconds);
@@ -326,9 +330,10 @@ export function LoginForm({
       )}
 
       {signInMode === "workspace" && (
-        <PasskeyLogin disabled={busy || resendBusy || googleBusy} showDivider={!googleStart} onBusy={setPasskeyBusy} onSignIn={async (tokens) => {
-          await saveSignInTokens(tokens);
+        <PasskeyLogin disabled={busy || resendBusy || googleBusy} showDivider={!googleStart} onBusy={setPasskeyBusy} onSignIn={async (tokens, session) => {
+          await saveSignInTokens(tokens, session);
           const user = await fetchMe();
+          assertBrowserSessionCurrent(session);
           if (!user) {
             tokenStore.clear();
             throw new Error("Your Nexa Flow session could not be loaded.");

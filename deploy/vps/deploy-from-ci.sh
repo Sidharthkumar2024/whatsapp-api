@@ -12,7 +12,17 @@ port=${VPS_SSH_PORT:-22}
 [[ "$host" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || fail 'VPS_HOST must be an IPv4 address or DNS hostname.'
 [[ "$port" =~ ^[0-9]{1,5}$ ]] && (( 10#$port > 0 && 10#$port <= 65535 )) || fail 'VPS_SSH_PORT must be between 1 and 65535.'
 [[ -n ${VPS_SSH_PRIVATE_KEY:-} ]] || fail 'Configure the production VPS_SSH_PRIVATE_KEY secret.'
-[[ -n ${VPS_SSH_KNOWN_HOSTS:-} ]] || fail 'Configure the trusted production VPS_SSH_KNOWN_HOSTS secret.'
+# The checked-in pin is the previously verified public key for this one host.
+# Custom hosts/ports and host-key rotations still require an explicit trusted value.
+if [[ -n ${VPS_SSH_KNOWN_HOSTS:-} ]]; then
+  known_hosts_source=secret
+elif [[ "$host" == 129.121.171.118 && "$port" == 22 ]]; then
+  known_hosts_source=$source_dir/deploy/vps/known_hosts.nexadly
+  [[ -f "$known_hosts_source" && ! -L "$known_hosts_source" && -s "$known_hosts_source" ]] ||
+    fail 'The verified Nexadly public host pin is missing.'
+else
+  fail 'Configure trusted VPS_SSH_KNOWN_HOSTS for a custom VPS host or SSH port.'
+fi
 
 commit=${RELEASE_COMMIT:-${GITHUB_SHA:-}}
 [[ "$commit" =~ ^[a-f0-9]{40}$ ]] || fail 'RELEASE_COMMIT must contain the full verified Git commit.'
@@ -24,7 +34,11 @@ cleanup() {
 }
 trap cleanup EXIT
 printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$scratch/key"
-printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > "$scratch/known_hosts"
+if [[ "$known_hosts_source" == secret ]]; then
+  printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > "$scratch/known_hosts"
+else
+  cp -- "$known_hosts_source" "$scratch/known_hosts"
+fi
 unset VPS_SSH_PRIVATE_KEY VPS_SSH_KNOWN_HOSTS
 chmod 600 "$scratch/key" "$scratch/known_hosts"
 ssh-keygen -y -f "$scratch/key" </dev/null >/dev/null || fail 'The deployment key must be a usable, non-interactive SSH private key.'
@@ -61,5 +75,15 @@ bash "$stage/prepare-host.sh" --apply --commit "$commit" \
   --archive "$stage/release.tar.gz" --archive-sha256 "$checksum" </dev/null
 cd "/opt/nexaflow/releases/$commit"
 bash deploy/vps/deploy-release.sh deploy /etc/nexaflow/production.env </dev/null
+# deploy-release returns only after its health/HTTPS checks succeed. Keep the
+# old marker on every earlier failure, and rename on the same filesystem.
+[[ ! -e /opt/nexaflow/current || -L /opt/nexaflow/current ]] || {
+  printf 'The current release marker must be a symlink.\n' >&2
+  exit 1
+}
+link_stage=$(mktemp -d /opt/nexaflow/.current.XXXXXXXX)
+trap 'rm -f -- "$link_stage/current"; rmdir -- "$link_stage"' EXIT
+ln -s -- "/opt/nexaflow/releases/$commit" "$link_stage/current"
+mv -Tf -- "$link_stage/current" /opt/nexaflow/current
 printf 'Deployed and verified Nexa Flow commit %s.\n' "$commit"
 REMOTE

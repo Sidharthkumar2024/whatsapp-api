@@ -3,12 +3,13 @@ import { prisma, type WhatsAppCallSession, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, Permissions, RolePermissions, UserRole } from "@nexaflow/shared";
 import type { RequestWithAuth } from "../middleware/auth";
 import { customRoleRules } from "../middleware/auth";
-import { conversationAssignmentScope } from "./conversationAccess";
+import { conversationAssignmentScope, canSeeConversation } from "./conversationAccess";
 import { decryptToken, decryptTokenIfNeeded, encryptToken } from "../lib/tokenCrypto";
 import { META_GRAPH_BASE } from "../lib/metaGraph";
 import { resolveNumberCredentials } from "./wabaNumber.service";
 import { emitWhatsAppCallRefresh } from "../lib/realtime";
 import { logAudit } from "./audit.service";
+import { memberCallingFlags, queueUnattendedCall } from "./whatsappCallingPolicy.service";
 
 export const CALL_RING_SECONDS = 60;
 const SDP_LIMIT = 64 * 1024;
@@ -17,7 +18,7 @@ const SETUP = ["RINGING", "CLAIMED", "PRE_ACCEPTING", "PRE_ACCEPTED", "ACCEPTING
 const TERMINAL = ["ENDED", "MISSED", "REJECTED", "FAILED"];
 function terminalStatus(call: Pick<WhatsAppCallSession,"status" | "connectedAt" | "endReason"> | null, providerFailed = false): string {
   if (call && TERMINAL.includes(call.status)) return call.status;
-  if (call?.endReason === "operator_declined") return "REJECTED";
+  if (call?.endReason === "operator_declined" || call?.endReason === "policy_unavailable") return "REJECTED";
   if (providerFailed) return "FAILED";
   return call?.connectedAt ? "ENDED" : "MISSED";
 }
@@ -80,14 +81,23 @@ function summary(call: WhatsAppCallSession, actor: CallActor) {
 }
 
 /** Realtime contains only a refresh hint, never identity/SDP. Support sockets have no call room. */
-async function notify(call: WhatsAppCallSession): Promise<void> {
+async function callViewerActors(call: WhatsAppCallSession) {
+  const number = await prisma.wabaNumber.findFirst({ where: { id: call.wabaNumberId ?? "", tenantId: call.tenantId, phoneNumberId: call.phoneNumberId, wabaId: call.wabaId, status: "ACTIVE", tenant: { status: "ACTIVE", OR: [{ parentTenantId: null }, { parentTenant: { status: "ACTIVE" } }] } }, select: { isPrimary: true } });
+  if (!number) return [];
+  const conversation = call.conversationId ? await prisma.conversation.findFirst({ where: { id: call.conversationId, tenantId: call.tenantId, channel: "WHATSAPP" }, select: { agentId: true, teamId: true, wabaNumberId: true } }) : null;
   const users = await prisma.user.findMany({ where: { tenantId: call.tenantId, status: "ACTIVE", role: { in: ["BUSINESS_ADMIN", "TEAM_LEAD", "AGENT"] } },
-    select: { id: true, role: true, tenantId: true, assignedTeamId: true, customRole: { select: { tenantId: true, permissions: true, chatScope: true, numberIds: true, maskPhone: true, allowExport: true, signReplies: true, sessionHours: true } } } });
-  await Promise.all(users.map(async user => {
-    const actor: CallActor = { tenantId: user.tenantId!, userId: user.id, userRole: user.role as UserRole,
-      customRole: customRoleRules(user.role, user.tenantId, user.customRole, user.assignedTeamId) };
-    try { await visibleCall(actor, call.id); emitWhatsAppCallRefresh(call.tenantId, user.id); } catch { /* no call visibility */ }
-  }));
+    select: { id: true, role: true, tenantId: true, assignedTeamId: true, agentWorkforceConfig: true, customRole: { select: { tenantId: true, permissions: true, chatScope: true, numberIds: true, maskPhone: true, allowExport: true, signReplies: true, sessionHours: true } } } });
+  return users.flatMap(user => {
+    const actor: CallActor = { tenantId: user.tenantId!, userId: user.id, userRole: user.role as UserRole, customRole: customRoleRules(user.role, user.tenantId, user.customRole, user.assignedTeamId) };
+    try { assertCallActor(actor); } catch { return []; }
+    if (!conversation && user.role !== "BUSINESS_ADMIN") return [];
+    if (conversation && !canSeeConversation({ id: user.id, role: user.role, access: actor.customRole ?? null }, conversation, number.isPrimary ? call.wabaNumberId : null)) return [];
+    if (!conversation && actor.customRole?.numberIds?.length && !(actor.customRole.numberIds ?? []).includes(call.wabaNumberId ?? "")) return [];
+    return [{ actor, userId: user.id, teamId: user.assignedTeamId, workforce: user.agentWorkforceConfig }];
+  });
+}
+async function notify(call: WhatsAppCallSession): Promise<void> {
+  for (const member of await callViewerActors(call)) emitWhatsAppCallRefresh(call.tenantId, member.userId);
 }
 export async function refreshCallViewers(call: WhatsAppCallSession) {
   // Persistence is already committed. Polling is the fallback when realtime is unavailable.
@@ -100,7 +110,9 @@ export async function listWhatsAppCalls(actor: CallActor) {
   const ongoing = await prisma.whatsAppCallSession.findMany({ where: { ...visibleScope(actor), claimedById: actor.userId!, status: { in: LIVE } }, orderBy: { createdAt: "desc" }, take: 10 });
   calls = [...new Map([...calls, ...ongoing].map(call => [call.id, call])).values()];
   const numbers = await prisma.wabaNumber.findMany({ where: numberScope(actor), select: { id: true, label: true, displayPhoneNumber: true } });
-  return { historyLimit: 50, ongoingLimit: 10, calls: calls.map(call => summary(call, actor)), numbers: numbers.map(n => ({ id: n.id, label: n.label || "WhatsApp number", phone: actor.customRole?.maskPhone ? undefined : n.displayPhoneNumber })) };
+  const preferences = await prisma.whatsAppCallRingPreference.findMany({ where: { tenantId: actor.tenantId!, userId: actor.userId!, wabaNumberId: { in: numbers.map(number => number.id) } } });
+  const flags = await memberCallingFlags(actor, calls);
+  return { historyLimit: 50, ongoingLimit: 10, calls: calls.map(call => ({ ...summary(call, actor), ...flags.get(call.id) })), numbers: numbers.map(n => ({ id: n.id, ringEnabled: preferences.find(pref => pref.wabaNumberId === n.id)?.ringEnabled ?? true, label: n.label || "WhatsApp number", phone: actor.customRole?.maskPhone ? undefined : n.displayPhoneNumber })) };
 }
 export async function readWhatsAppCall(actor: CallActor, id: string) { actor = await currentCallActor(actor); return summary(await visibleCall(actor, id), actor); }
 
@@ -124,8 +136,8 @@ export async function ingestWhatsAppCalls(wabaId: string, rawValue: unknown, now
   const value = rawValue as CallValue;
   const phoneNumberId = value?.metadata?.phone_number_id;
   if (value?.messaging_product !== "whatsapp" || typeof phoneNumberId !== "string" || !Array.isArray(value.calls) || value.calls.length > 100) return [];
-  const number = await prisma.wabaNumber.findFirst({ where: { phoneNumberId, wabaId, status: "ACTIVE", tenant: { status: "ACTIVE", OR: [{ parentTenantId: null }, { parentTenant: { status: "ACTIVE" } }] } } });
-  if (!number) return [];
+  const number = await prisma.wabaNumber.findFirst({ where: { phoneNumberId, wabaId }, include: { tenant: { select: { status: true, parentTenant: { select: { status: true } } } } } });
+  const available = number?.status === "ACTIVE" && number.tenant.status === "ACTIVE" && (!number.tenant.parentTenant || number.tenant.parentTenant.status === "ACTIVE");
   const changed: WhatsAppCallSession[] = [];
   for (const input of value.calls) {
     const event = parseCallEvent(input);
@@ -133,19 +145,22 @@ export async function ingestWhatsAppCalls(wabaId: string, rawValue: unknown, now
     const eventAt = new Date(Number(event.timestamp) * 1000);
     if (!Number.isFinite(eventAt.getTime()) || eventAt.getTime() > now.getTime() + 60_000) continue;
     const current = await prisma.whatsAppCallSession.findUnique({ where: { providerCallId: event.id } });
-    if (current && (current.tenantId !== number.tenantId || current.phoneNumberId !== phoneNumberId || current.wabaId !== wabaId)) continue;
+    if (current && (current.phoneNumberId !== phoneNumberId || current.wabaId !== wabaId)) continue;
     if (event.event === "terminate") {
+      // A known session retains its original signed resource binding after disable/removal.
+      if (!current && !available) continue;
+      const tenantId = current?.tenantId ?? number!.tenantId;
       const data = { status: terminalStatus(current,event.status?.toLowerCase() === "failed"), endedAt: eventAt, providerEventAt: eventAt,
         endReason: current && TERMINAL.includes(current.status) && current.endReason !== "termination_unconfirmed" ? current.endReason : "provider_terminated", durationSeconds: typeof event.duration === "number" && Number.isSafeInteger(event.duration) && event.duration >= 0 ? event.duration : current?.durationSeconds ?? null,
         offerEncrypted: null, answerEncrypted: null, claimTokenHash: null };
       // A tombstone prevents a late connect from resurrecting an already ended call.
       await prisma.whatsAppCallSession.upsert({ where: { providerCallId: event.id },
-        create: { tenantId: number.tenantId, wabaNumberId: number.id, phoneNumberId, wabaId, providerCallId: event.id, sdpExpiresAt: now, ...data }, update: {} });
-      await prisma.whatsAppCallSession.updateMany({ where: { providerCallId: event.id, tenantId: number.tenantId, phoneNumberId, wabaId, providerEventAt: { lte: eventAt } }, data });
+        create: { tenantId, wabaNumberId: current ? current.wabaNumberId : number?.id, phoneNumberId, wabaId, providerCallId: event.id, sdpExpiresAt: now, ...data }, update: {} });
+      await prisma.whatsAppCallSession.updateMany({ where: { providerCallId: event.id, tenantId, phoneNumberId, wabaId, providerEventAt: { lte: eventAt } }, data });
       const call = await prisma.whatsAppCallSession.findUniqueOrThrow({ where: { providerCallId: event.id } });
       changed.push(call); continue;
     }
-    if (current || eventAt.getTime() + CALL_RING_SECONDS * 1000 <= now.getTime()) continue;
+    if (current || !available || !number || eventAt.getTime() + CALL_RING_SECONDS * 1000 <= now.getTime()) continue;
     const phone = typeof event.from === "string" && /^\+?\d{7,15}$/.test(event.from) ? event.from.replace(/^\+/, "") : null;
     const conversation = phone ? await prisma.conversation.findFirst({ where: { tenantId: number.tenantId, channel: "WHATSAPP", isActive: true,
       OR: [{ wabaNumberId: number.id }, ...(number.isPrimary ? [{ wabaNumberId: null }] : [])],
@@ -163,8 +178,14 @@ export async function ingestWhatsAppCalls(wabaId: string, rawValue: unknown, now
   return changed;
 }
 
+async function assertAnswerPolicy(actor: CallActor, call: WhatsAppCallSession) {
+  actor = await currentCallActor(actor);
+  const flags = await memberCallingFlags(actor, [call]);
+  if (!flags.get(call.id)?.answerAvailable) throw failure(403, "Current calling hours, routing or member availability do not permit answering.");
+}
 export async function claimWhatsAppCall(actor: CallActor, id: string) {
   const call = await visibleCall(actor, id);
+  await assertAnswerPolicy(actor, call);
   await currentReceivingNumber(call);
   const token = randomBytes(32).toString("base64url");
   const now = new Date();
@@ -214,6 +235,7 @@ async function providerAction(call: WhatsAppCallSession, action: "pre_accept" | 
 
 export async function preAcceptWhatsAppCall(actor: CallActor, id: string, token: string, answer: string) {
   const call = await ownedCall(actor, id, token);
+  await assertAnswerPolicy(actor, call);
   if (!validSdp(answer)) throw failure(400, "An audio-only SDP answer is required.");
   const now = new Date();
   const reserved = await prisma.whatsAppCallSession.updateMany({ where: { id, tenantId: actor.tenantId!, status: "CLAIMED", claimTokenHash: hash(token), sdpExpiresAt: { gt: now } },
@@ -228,6 +250,7 @@ export async function preAcceptWhatsAppCall(actor: CallActor, id: string, token:
 }
 export async function acceptWhatsAppCall(actor: CallActor, id: string, token: string) {
   const call = await ownedCall(actor, id, token);
+  await assertAnswerPolicy(actor, call);
   if (!call.answerEncrypted) throw failure(409, "No pre-accepted answer is available.");
   const reserved = await prisma.whatsAppCallSession.updateMany({ where: { id, tenantId: actor.tenantId!, status: "PRE_ACCEPTED", claimTokenHash: hash(token), sdpExpiresAt: { gt: new Date() } }, data: { status: "ACCEPTING", operationAt: new Date() } });
   if (!reserved.count) throw failure(409, "Call setup expired or has already started.");
@@ -279,12 +302,16 @@ export async function pruneWhatsAppCallState(now = new Date()) {
 }
 
 async function cleanUpProviderCalls(now = new Date()) {
+  if (whatsAppCallingEnabled()) {
+    const ringing = await prisma.whatsAppCallSession.findMany({ where: { status: "RINGING", sdpExpiresAt: { gt: now } }, take: 20, orderBy: { createdAt: "asc" } });
+    for (const call of ringing) await queueUnattendedCall(call, () => callViewerActors(call), now).catch(() => undefined);
+  }
   const calls = await prisma.whatsAppCallSession.findMany({ where: { status: "ENDING", OR: [{ operationAt: null }, { operationAt: { lt: new Date(now.getTime() - 15_000) } }] }, take: 50, orderBy: { createdAt: "asc" } });
   for (const call of calls) {
     const reserved = await prisma.whatsAppCallSession.updateMany({ where: { id: call.id, status: "ENDING", operationAt: call.operationAt }, data: { operationAt: now } });
     if (!reserved.count) continue;
     try {
-      await providerAction(call, "terminate");
+      await providerAction(call, call.endReason === "policy_unavailable" && !call.operationAt ? "reject" : "terminate");
       await prisma.whatsAppCallSession.updateMany({ where: { id: call.id, status: "ENDING" }, data: { status: terminalStatus(call), endedAt: now, claimTokenHash: null } });
       await refreshCallViewers(call);
     } catch { /* Remain non-answerable; retry from durable state on the next sweep. */ }

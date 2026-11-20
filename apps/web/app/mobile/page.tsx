@@ -45,7 +45,7 @@ export default function MobilePage() {
                 Open team inbox <ArrowRight aria-hidden="true" className="h-4 w-4" />
               </a>
             </div>
-            <p className="mt-4 text-xs leading-5 text-[#565663]">Android preview 0.2.0 · Native push notifications are disabled in this preview.</p>
+            <p className="mt-4 text-xs leading-5 text-[#565663]">Android preview 0.2.1 · Calling works only while the app is open and your workspace has enabled it. Background push notifications are disabled in this preview.</p>
             <p className="mt-5 text-sm leading-6 text-[#565663]">Explore the interactive sample alongside. Sample replies stay on this page.</p>
           </div>
           <MobileInboxPreview />

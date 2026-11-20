@@ -2,7 +2,7 @@
   "expo": {
     "name": "Nexa Flow",
     "slug": "nexaflow-ai",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "scheme": "nexaflow",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -15,7 +15,7 @@
         {
           "photosPermission": "Allow Nexa Flow to attach images to WhatsApp conversations.",
           "cameraPermission": "Allow Nexa Flow to take a photo for this WhatsApp conversation.",
-          "microphonePermission": false
+          "microphonePermission": "Allow Nexa Flow to use your microphone only when you answer a WhatsApp audio call."
         }
       ],
       [
@@ -39,7 +39,14 @@
           }
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-font",
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "microphonePermission": "Allow Nexa Flow to use your microphone only when you answer a WhatsApp audio call."
+        }
+      ]
     ],
     "platforms": [
       "ios",
@@ -61,13 +68,19 @@
     },
     "android": {
       "package": "com.nexaflow.ai",
-      "versionCode": 1,
+      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#061D17"
       },
       "permissions": [
-        "POST_NOTIFICATIONS"
+        "POST_NOTIFICATIONS",
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS"
+      ],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.BLUETOOTH"
       ]
     },
     "assetBundlePatterns": [

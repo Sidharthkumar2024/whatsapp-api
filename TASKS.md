@@ -607,4 +607,5 @@ Collapsed at the end of each calendar month.
 - [x] Encrypted expiring SDP, fresh member/tenant/custom-role guards, support-session exclusion, provider-confirmed acceptance, cleanup and truthful missed/declined/unconfirmed outcomes.
 - [x] Local focused API/database and real browser WebRTC tests; see `docs/WHATSAPP_CALLING.md` for evidence and activation limits.
 - [ ] Independent source integration/release review, live Meta eligibility/subscription/audio acceptance and native Android/iPhone physical-device acceptance.
-- [ ] Full calling-hours/holidays/team-routing parity (separate follow-up).
+- [x] Separate default-off number-policy follow-up: hours/timezone, local closed dates, scoped team/member routing, verified Meta settings save/recheck, personal ring preference and explicit tab ringtone.
+- [ ] Live provider acceptance for remote holiday-closure semantics and full calling reports; native physical-device calling remains separate.
