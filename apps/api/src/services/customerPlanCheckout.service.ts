@@ -7,6 +7,9 @@ import {
   isRazorpayConfigured,
   type RazorpayPaymentLink,
 } from "../lib/razorpay";
+import { checkMerchantIntent, createMerchantIntent, findSwiftUpiIntent, type MerchantResult } from "./partnerMerchantClient";
+import type { MerchantCredentials } from "./partnerMerchantGateway.service";
+import { loadPlatformSwiftUpiCredentials } from "./platformSwiftUpiSettings.service";
 import { logAudit } from "./audit.service";
 import { createInvoiceForPlanCheckout } from "./invoice.service";
 import { getWebUrl } from "./platformSettings.service";
@@ -15,7 +18,9 @@ import { queueSubscriptionLifecycleEmail } from "./subscriptionLifecycle.service
 const openStates = ["CREATED", "PENDING"] as const;
 const checkoutPlans = new Set<string>([PlanName.SOLO, PlanName.GROWTH, PlanName.PRO]);
 const linkLifetimeMs = 60 * 60_000;
-const providerMinimumLifetimeMs = 16 * 60_000;
+export const customerPlanCheckoutGateways = ["RAZORPAY", "SWIFTUPI"] as const;
+type CheckoutGateway = typeof customerPlanCheckoutGateways[number];
+const providerMinimumLifetimeMs = { RAZORPAY: 16 * 60_000, SWIFTUPI: 3 * 60_000 };
 const reconciliationDelayMs = 5 * 60_000;
 const statusCheckDelayMs = 5_000;
 const maximumPrismaInt = 2_147_483_647;
@@ -23,6 +28,10 @@ const maximumPrismaInt = 2_147_483_647;
 type CheckoutTenant = { type: string; parentTenantId: string | null; status: string };
 type CheckoutPlan = { id: string; name: string; priceInPaisa: number; billingCycle: string };
 type CurrentPlan = { planId: string; currentPeriodEnd: Date; plan: { priceInPaisa: number } };
+type VerifiedCheckoutPayment = {
+  id: string; referenceId: string; amountInPaisa: number; currency: string;
+  paymentUrl: string | null; paid: boolean; closed: boolean; paidAtSeconds?: number;
+};
 
 function allowsPlanCheckout(tenant: CheckoutTenant | null) {
   return tenant?.type === TenantType.DIRECT && tenant.status === "ACTIVE" && !tenant.parentTenantId;
@@ -32,11 +41,20 @@ function configuredPlatformRazorpay() {
   return isRazorpayConfigured() && (process.env.NODE_ENV !== "production" || process.env.RAZORPAY_KEY_ID?.startsWith("rzp_live_"));
 }
 
+function canStartRazorpayCheckout() {
+  return Boolean(configuredPlatformRazorpay() && process.env.RAZORPAY_WEBHOOK_SECRET?.trim());
+}
+
 function planCheckoutTaxRate() {
   const value = process.env.CUSTOMER_PLAN_CHECKOUT_TAX_BPS?.trim();
-  if (!configuredPlatformRazorpay() || !process.env.RAZORPAY_WEBHOOK_SECRET?.trim() || !value ||
-    !/^\d{1,5}$/.test(value) || Number(value) > 10_000) return null;
+  if (!value || !/^\d{1,5}$/.test(value) || Number(value) > 10_000) return null;
   return Number(value);
+}
+
+export async function availableCustomerPlanCheckoutGateways(tenant: CheckoutTenant): Promise<CheckoutGateway[]> {
+  if (!allowsPlanCheckout(tenant) || planCheckoutTaxRate() === null) return [];
+  const swiftUpi = await loadPlatformSwiftUpiCredentials();
+  return customerPlanCheckoutGateways.filter(gateway => gateway === "RAZORPAY" ? canStartRazorpayCheckout() : swiftUpi !== null);
 }
 
 function periodMonths(cycle: string) {
@@ -72,9 +90,10 @@ export function availableCustomerPlanCheckouts(
   plans: CheckoutPlan[],
   current: CurrentPlan | null,
   now = new Date(),
+  gateways: readonly CheckoutGateway[] = canStartRazorpayCheckout() ? ["RAZORPAY"] : [],
 ) {
   const taxRate = planCheckoutTaxRate();
-  if (taxRate === null || !allowsPlanCheckout(tenant)) return [];
+  if (taxRate === null || !allowsPlanCheckout(tenant) || !gateways.length) return [];
   return plans.flatMap(plan => {
     const terms = planTerms(plan, current, taxRate, now);
     return terms ? [terms] : [];
@@ -106,11 +125,12 @@ function readCurrentSubscription(tx: Prisma.TransactionClient, tenantId: string)
 
 function publicStatus(checkout: CustomerPlanCheckout) {
   return {
-    id: checkout.id, planId: checkout.planId, planName: checkout.planName, status: checkout.status,
+    id: checkout.id, planId: checkout.planId, planName: checkout.planName, status: checkout.status, gateway: checkout.gateway,
     subtotalInPaisa: checkout.subtotalInPaisa, taxInPaisa: checkout.taxInPaisa,
     amountInPaisa: checkout.amountInPaisa, currency: checkout.currency,
     periodMonths: checkout.periodMonths, expiresAt: checkout.expiresAt,
-    paymentUrl: checkout.status === "PENDING" && checkout.expiresAt > new Date() ? checkout.paymentUrl : null,
+    paymentUrl: checkout.status === "PENDING" && checkout.expiresAt > new Date()
+      ? checkout.paymentUrl : null,
   };
 }
 
@@ -118,23 +138,41 @@ function checkoutUnavailable() {
   return new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 503, "Plan checkout is temporarily unavailable. Please try again or request the plan from Support.");
 }
 
-function trustedPaymentUrl(raw: string) {
+function trustedRazorpayPaymentUrl(raw: string) {
   const url = new URL(raw);
   if (url.protocol !== "https:" || !["rzp.io", "pages.razorpay.com"].includes(url.hostname) ||
     url.port || url.username || url.password) throw checkoutUnavailable();
   return url.toString();
 }
 
-function assertMatchingLink(checkout: CustomerPlanCheckout, link: RazorpayPaymentLink) {
-  if (!/^plink_[A-Za-z0-9]+$/.test(link.id) || link.reference_id !== checkout.id ||
-    (checkout.gatewayLinkId && link.id !== checkout.gatewayLinkId) ||
-    link.amount !== checkout.amountInPaisa || link.currency !== checkout.currency) throw checkoutUnavailable();
+function normalizeRazorpayPayment(link: RazorpayPaymentLink): VerifiedCheckoutPayment {
+  const paid = link.status === "paid";
+  const closed = link.status === "expired" || link.status === "cancelled";
+  if (!/^plink_[A-Za-z0-9]+$/.test(link.id) || !link.reference_id || (paid && link.amount_paid !== link.amount) ||
+    (!paid && !closed && link.status !== "created")) throw checkoutUnavailable();
+  return {
+    id: link.id, referenceId: link.reference_id, amountInPaisa: link.amount, currency: link.currency,
+    paid, closed, paidAtSeconds: link.updated_at,
+    paymentUrl: !paid && !closed ? trustedRazorpayPaymentUrl(link.short_url) : null,
+  };
 }
 
-async function recordVerifiedLink(checkout: CustomerPlanCheckout, link: RazorpayPaymentLink, now: Date) {
-  assertMatchingLink(checkout, link);
-  if (link.status === "paid" && link.amount_paid !== checkout.amountInPaisa) throw checkoutUnavailable();
-  if (link.status === "paid") {
+function normalizeSwiftUpiPayment(order: MerchantResult, credentials: MerchantCredentials): VerifiedCheckoutPayment {
+  if (order.live !== (credentials.mode === "live")) throw checkoutUnavailable();
+  return {
+    id: order.id, referenceId: order.reference, amountInPaisa: order.amountInPaisa, currency: order.currency,
+    paid: order.paid, closed: order.failed, paymentUrl: order.paymentUrl,
+  };
+}
+
+function assertMatchingPayment(checkout: CustomerPlanCheckout, payment: VerifiedCheckoutPayment) {
+  if (payment.referenceId !== checkout.id || (checkout.gatewayLinkId && payment.id !== checkout.gatewayLinkId) ||
+    payment.amountInPaisa !== checkout.amountInPaisa || payment.currency !== checkout.currency) throw checkoutUnavailable();
+}
+
+async function recordVerifiedPayment(checkout: CustomerPlanCheckout, payment: VerifiedCheckoutPayment, now: Date) {
+  assertMatchingPayment(checkout, payment);
+  if (payment.paid) {
     return prisma.$transaction(async tx => {
       await lockTenantPlans(tx, checkout.tenantId);
       const [stored, tenant, active] = await Promise.all([
@@ -142,10 +180,11 @@ async function recordVerifiedLink(checkout: CustomerPlanCheckout, link: Razorpay
         tx.tenant.findUnique({ where: { id: checkout.tenantId }, select: { type: true, parentTenantId: true, status: true } }),
         readCurrentSubscription(tx, checkout.tenantId),
       ]);
+      assertMatchingPayment(stored, payment);
       if (stored.status === "PAID" || stored.status === "REVIEW") return stored;
-      assertMatchingLink(stored, link);
-      const paidAt = Number.isInteger(link.updated_at) && link.updated_at! * 1000 >= stored.createdAt.getTime() - 1_000 &&
-        link.updated_at! * 1000 <= now.getTime() ? new Date(link.updated_at! * 1000) : now;
+      const timestamp = payment.paidAtSeconds === undefined ? Number.NaN : payment.paidAtSeconds * 1000;
+      const paidAt = Number.isInteger(timestamp) && timestamp >= stored.createdAt.getTime() - 1_000 &&
+        timestamp <= now.getTime() ? new Date(timestamp) : now;
       let subscriptionId: string | null = null;
       if (allowsPlanCheckout(tenant) && !conflictingPaidPlan(active, stored.planId, now)) {
         const renewal = active?.planId === stored.planId && active.currentPeriodEnd > now;
@@ -178,32 +217,49 @@ async function recordVerifiedLink(checkout: CustomerPlanCheckout, link: Razorpay
       await createInvoiceForPlanCheckout(tx, { ...stored, planCheckoutId: stored.id, subscriptionId, paidAt });
       await logAudit({
         tenantId: stored.tenantId, userId: stored.createdByUserId, action: "UPDATE", resource: "CustomerPlanCheckout",
-        resourceId: stored.id, newValues: { subscriptionId, paidAt, amountInPaisa: stored.amountInPaisa },
+        resourceId: stored.id, newValues: { subscriptionId, paidAt, gateway: stored.gateway, amountInPaisa: stored.amountInPaisa },
       }, tx);
       return tx.customerPlanCheckout.update({
         where: { id: stored.id }, data: {
-          status: subscriptionId ? "PAID" : "REVIEW", gatewayLinkId: link.id, subscriptionId, paidAt, paymentUrl: null,
+          status: subscriptionId ? "PAID" : "REVIEW", gatewayLinkId: payment.id, subscriptionId, paidAt, paymentUrl: null,
         },
       });
     });
   }
-  const closed = link.status === "expired" || link.status === "cancelled";
-  if (!closed && link.status !== "created") throw checkoutUnavailable();
+  const paymentUrl = payment.closed ? null : payment.paymentUrl ?? checkout.paymentUrl;
+  if (!payment.closed && !paymentUrl) throw checkoutUnavailable();
   await prisma.customerPlanCheckout.updateMany({
-    where: { id: checkout.id, status: { in: [...openStates] } },
+    where: {
+      id: checkout.id, status: { in: [...openStates] },
+      OR: [{ gatewayLinkId: null }, { gatewayLinkId: payment.id }],
+    },
     data: {
-      status: closed ? "EXPIRED" : "PENDING", gatewayLinkId: link.id,
-      paymentUrl: closed ? null : trustedPaymentUrl(link.short_url),
+      status: payment.closed ? "EXPIRED" : "PENDING", gatewayLinkId: payment.id, paymentUrl,
       nextCheckAt: new Date(now.getTime() + reconciliationDelayMs),
     },
   });
-  return prisma.customerPlanCheckout.findUniqueOrThrow({ where: { id: checkout.id } });
+  const stored = await prisma.customerPlanCheckout.findUniqueOrThrow({ where: { id: checkout.id } });
+  assertMatchingPayment(stored, payment);
+  return stored;
 }
 
-async function reconcilePlanCheckout(checkout: CustomerPlanCheckout, now: Date, webhookLinkId?: string) {
-  const linkId = webhookLinkId ?? checkout.gatewayLinkId;
-  const link = linkId ? await getPlatformPaymentLink(linkId) : await findPlatformPaymentLink(checkout.id);
-  if (link) return recordVerifiedLink(checkout, link, now);
+async function lookupPlanPayment(checkout: CustomerPlanCheckout, orderId: string | null) {
+  if (checkout.gateway === "SWIFTUPI") {
+    if (!checkout.gatewayCredentialId) throw checkoutUnavailable();
+    const credentials = await loadPlatformSwiftUpiCredentials({ credentialId: checkout.gatewayCredentialId });
+    if (!credentials) throw checkoutUnavailable();
+    const order = orderId
+      ? await checkMerchantIntent(credentials.value, orderId)
+      : await findSwiftUpiIntent(credentials.value, checkout.id);
+    return order ? normalizeSwiftUpiPayment(order, credentials.value) : null;
+  }
+  const link = orderId ? await getPlatformPaymentLink(orderId) : await findPlatformPaymentLink(checkout.id);
+  return link ? normalizeRazorpayPayment(link) : null;
+}
+
+async function reconcilePlanCheckout(checkout: CustomerPlanCheckout, now: Date) {
+  const payment = await lookupPlanPayment(checkout, checkout.gatewayLinkId);
+  if (payment) return recordVerifiedPayment(checkout, payment, now);
   if (checkout.expiresAt <= now) {
     await prisma.customerPlanCheckout.updateMany({
       where: { id: checkout.id, status: "CREATED", gatewayLinkId: null }, data: { status: "EXPIRED" },
@@ -214,10 +270,28 @@ async function reconcilePlanCheckout(checkout: CustomerPlanCheckout, now: Date, 
 
 async function openPlanCheckoutLink(checkout: CustomerPlanCheckout, now: Date) {
   const current = await reconcilePlanCheckout(checkout, now);
-  if (current.status !== "CREATED" || current.expiresAt.getTime() - now.getTime() < providerMinimumLifetimeMs) return current;
+  if (current.status !== "CREATED" ||
+    current.expiresAt.getTime() - now.getTime() < providerMinimumLifetimeMs[current.gateway]) return current;
   const returnUrl = new URL("/dashboard/billing", await getWebUrl());
   if (process.env.NODE_ENV === "production" && returnUrl.protocol !== "https:") throw checkoutUnavailable();
   returnUrl.searchParams.set("checkout", current.id);
+  if (current.gateway === "SWIFTUPI") {
+    const credentials = await loadPlatformSwiftUpiCredentials();
+    if (!credentials || credentials.credentialId !== current.gatewayCredentialId) throw checkoutUnavailable();
+    let order: MerchantResult;
+    try {
+      order = await createMerchantIntent(credentials.value, {
+        id: current.id, amountInPaisa: current.amountInPaisa, currency: current.currency,
+        returnUrl: returnUrl.toString(), expiresAt: current.expiresAt,
+      });
+    } catch (error) {
+      const recovered = await findSwiftUpiIntent(credentials.value, current.id);
+      if (!recovered) throw error;
+      order = recovered;
+    }
+    return recordVerifiedPayment(current, normalizeSwiftUpiPayment(order, credentials.value), now);
+  }
+  if (!canStartRazorpayCheckout()) throw checkoutUnavailable();
   let link: RazorpayPaymentLink;
   try {
     link = await createPlatformPlanPaymentLink({
@@ -230,14 +304,18 @@ async function openPlanCheckoutLink(checkout: CustomerPlanCheckout, now: Date) {
     if (!recovered) throw error;
     link = recovered;
   }
-  return recordVerifiedLink(current, link, now);
+  return recordVerifiedPayment(current, normalizeRazorpayPayment(link), now);
 }
 
 export async function beginCustomerPlanCheckout(input: {
   tenantId: string; userId: string; planId: string; expectedAmountInPaisa: number; idempotencyKey: string;
+  gateway?: CheckoutGateway;
 }) {
+  const gateway = input.gateway ?? "RAZORPAY";
   const taxRate = planCheckoutTaxRate();
   if (taxRate === null) throw checkoutUnavailable();
+  const swiftUpi = gateway === "SWIFTUPI" ? await loadPlatformSwiftUpiCredentials() : null;
+  if (gateway === "RAZORPAY" && !canStartRazorpayCheckout()) throw checkoutUnavailable();
   const now = new Date();
   const checkout = await prisma.$transaction(async tx => {
     await lockTenantPlans(tx, input.tenantId);
@@ -254,11 +332,12 @@ export async function beginCustomerPlanCheckout(input: {
     ]);
     if (!allowsPlanCheckout(tenant)) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "This workspace uses a managed billing arrangement.");
     if (prior) {
-      if (prior.planId !== input.planId || prior.amountInPaisa !== input.expectedAmountInPaisa) {
+      if (prior.planId !== input.planId || prior.amountInPaisa !== input.expectedAmountInPaisa || prior.gateway !== gateway) {
         throw new ApiError(ErrorCodes.CONFLICT, 409, "This checkout key already belongs to a different offer.");
       }
       return prior;
     }
+    if (gateway === "SWIFTUPI" && !swiftUpi) throw checkoutUnavailable();
     if (existing?.status === "REVIEW") throw new ApiError(ErrorCodes.CONFLICT, 409, "Your last payment is being reviewed. Contact Support before making another purchase.");
     if (existing) {
       throw new ApiError(ErrorCodes.CONFLICT, 409, "Another plan checkout is open. Finish that payment or wait for its link to expire.");
@@ -269,7 +348,7 @@ export async function beginCustomerPlanCheckout(input: {
       throw new ApiError(ErrorCodes.CONFLICT, 409, "The plan total has changed. Reload Billing and review the new amount.");
     }
     return tx.customerPlanCheckout.create({
-      data: { ...terms, tenantId: input.tenantId, createdByUserId: input.userId, idempotencyKey: input.idempotencyKey,
+      data: { ...terms, gateway, gatewayCredentialId: swiftUpi?.credentialId, tenantId: input.tenantId, createdByUserId: input.userId, idempotencyKey: input.idempotencyKey,
         planName: plan.displayName, expiresAt: new Date(now.getTime() + linkLifetimeMs) },
     });
   });
@@ -284,7 +363,6 @@ export async function beginCustomerPlanCheckout(input: {
 }
 
 export async function getOpenCustomerPlanCheckout(tenantId: string) {
-  if (!configuredPlatformRazorpay()) return null;
   const checkout = await prisma.customerPlanCheckout.findFirst({
     where: { tenantId, status: { in: [...openStates, "REVIEW"] } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
@@ -295,7 +373,7 @@ export async function getCustomerPlanCheckout(tenantId: string, id: string) {
   const checkout = await prisma.customerPlanCheckout.findFirst({ where: { id, tenantId } });
   if (!checkout) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Plan checkout not found.");
   if (checkout.status !== "CREATED" && checkout.status !== "PENDING") return publicStatus(checkout);
-  if (!configuredPlatformRazorpay()) return publicStatus(checkout);
+  if (checkout.gateway === "RAZORPAY" && !configuredPlatformRazorpay()) return publicStatus(checkout);
   const now = new Date();
   const claim = await prisma.customerPlanCheckout.updateMany({
     where: { id, status: { in: [...openStates] }, nextCheckAt: { lte: new Date(now.getTime() + reconciliationDelayMs - statusCheckDelayMs) } },
@@ -314,18 +392,31 @@ export async function getCustomerPlanCheckout(tenantId: string, id: string) {
 
 export async function handlePaidCustomerPlanLink(referenceId: string, linkId: string) {
   if (!/^c[a-z0-9]{24}$/.test(referenceId) || !/^plink_[A-Za-z0-9]+$/.test(linkId)) return false;
+  return handlePaidPlanCheckout("RAZORPAY", referenceId, linkId);
+}
+
+export async function handlePaidCustomerPlanSwiftUpiOrder(referenceId: string, orderId: string, credentialId: string) {
+  if (!/^c[a-z0-9]{24}$/.test(referenceId) || !/^[\w-]{1,64}$/.test(orderId)) return false;
+  return handlePaidPlanCheckout("SWIFTUPI", referenceId, orderId, credentialId);
+}
+
+async function handlePaidPlanCheckout(gateway: CheckoutGateway, referenceId: string, orderId: string, credentialId?: string) {
   const checkout = await prisma.customerPlanCheckout.findUnique({ where: { id: referenceId } });
-  if (!checkout) return false;
-  if (!configuredPlatformRazorpay() || (checkout.gatewayLinkId && checkout.gatewayLinkId !== linkId)) throw checkoutUnavailable();
+  if (!checkout || checkout.gateway !== gateway ||
+    (gateway === "SWIFTUPI" && (!credentialId || checkout.gatewayCredentialId !== credentialId))) return false;
+  if ((gateway === "RAZORPAY" && !configuredPlatformRazorpay()) ||
+    (checkout.gatewayLinkId && checkout.gatewayLinkId !== orderId)) throw checkoutUnavailable();
   if (checkout.status !== "PAID" && checkout.status !== "REVIEW") {
-    await reconcilePlanCheckout(checkout, new Date(), linkId);
+    const payment = await lookupPlanPayment(checkout, orderId);
+    if (!payment || payment.id !== orderId || (gateway === "SWIFTUPI" && !payment.paid)) throw checkoutUnavailable();
+    await recordVerifiedPayment(checkout, payment, new Date());
   }
   return true;
 }
 
 export async function reconcileOpenPlanCheckouts(now = new Date()) {
-  if (!configuredPlatformRazorpay()) return;
-  const due = { status: { in: [...openStates] }, nextCheckAt: { lte: now } };
+  const gateways = customerPlanCheckoutGateways.filter(gateway => gateway === "SWIFTUPI" || configuredPlatformRazorpay());
+  const due = { gateway: { in: gateways }, status: { in: [...openStates] }, nextCheckAt: { lte: now } };
   const candidates = await prisma.customerPlanCheckout.findMany({ where: due, orderBy: { nextCheckAt: "asc" }, take: 25 });
   await Promise.all(candidates.map(async checkout => {
     const claim = await prisma.customerPlanCheckout.updateMany({

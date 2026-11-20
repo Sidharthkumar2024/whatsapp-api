@@ -23,6 +23,10 @@ const invoice = { id: "invoice-1", invoiceNumber: "INV-2611-0042", currency: "IN
 const freeSubscription = { id: "subscription", status: "ACTIVE", currentPeriodStart: "2026-11-01", currentPeriodEnd: "2026-12-01", plan: free };
 const checkoutId = "c123456789012345678901234";
 const checkoutOffer = { planId: solo.id, subtotalInPaisa: solo.priceInPaisa, taxInPaisa: 47_988, amountInPaisa: 447_888, currency: "INR", periodMonths: 12 };
+const partnerPlan = { ...growth, priceInPaisa: 123_400, checkoutAvailable: true };
+const partnerCheckoutId = "c234567890123456789012345";
+const partnerSwiftCredential = "c345678901234567890123456";
+const partnerSwiftUrl = "https://app.swiftupi.com/pay/localPartnerFixture123";
 
 async function mockPlans(page: Page, baseURL: string, options: {
   catalog?: Promise<void>;
@@ -34,22 +38,31 @@ async function mockPlans(page: Page, baseURL: string, options: {
   previousSubscription?: typeof freeSubscription | null;
   invoices?: Array<Omit<typeof invoice, "paymentOrderId"> & { paymentOrderId?: string; autoRechargeTransactionId?: string }>;
   checkoutEnabled?: boolean;
+  checkoutGateways?: Array<"RAZORPAY" | "SWIFTUPI">;
   catalogSource?: "DIRECT" | "PARTNER";
+  partnerCheckout?: { confirmation: Promise<void> };
 } = {}) {
   const origin = new URL(baseURL).origin;
   const billingPlans = options.billingPlans ?? plans;
   const requests: Array<{ planId: string }> = [];
   const supportRequests: Array<{ subject: string; initialMessage: string }> = [];
   const invoiceDownloads: Array<string | undefined> = [];
-  const checkoutRequests: Array<{ planId: string; expectedAmountInPaisa: number; idempotencyKey: string }> = [];
+  const checkoutRequests: Array<{ planId: string; expectedAmountInPaisa: number; idempotencyKey: string; gateway?: string }> = [];
+  const partnerCheckoutRequests: Array<{ planId: string; credentialId: string; expectedAmountInPaisa: number; idempotencyKey: string }> = [];
+  const partnerStatusChecks: string[] = [];
+  const razorpayUrl = "https://rzp.io/i/localFixture123";
+  const swiftUpiUrl = "https://app.swiftupi.com/pay/localFixture123";
   let checkoutPaid = false;
+  let partnerPayment: { id: string; planId: string; gateway: string; status: string; amountInPaisa: number; paymentUrl: string | null; createdAt: string } | null = null;
   await page.addInitScript(() => localStorage.setItem("nx_access", "mock-billing-access"));
   await page.route("**/*", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (!url.pathname.startsWith("/api/v1/")) {
-      if (options.checkoutEnabled && url.href === "https://rzp.io/i/localFixture123") {
+      if (options.checkoutEnabled && [razorpayUrl, swiftUpiUrl].includes(url.href)) {
         await route.fulfill({ contentType: "text/html", body: "<h1>Hosted payment test</h1>" });
+      } else if (options.partnerCheckout && url.href === partnerSwiftUrl) {
+        await route.fulfill({ contentType: "text/html", body: `<h1>SwiftUPI hosted payment test</h1><a href="${origin}/billing/partner-payments?checkout=${partnerCheckoutId}&amp;status=paid">Return to provider payments</a>` });
       } else if (url.origin === origin) await route.continue();
       else await route.abort();
       return;
@@ -61,6 +74,16 @@ async function mockPlans(page: Page, baseURL: string, options: {
     };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
+    const partnerStatusId = url.pathname.match(/^\/api\/v1\/partner-retail-checkouts\/([^/]+)\/check-status$/)?.[1];
+    if (options.partnerCheckout && partnerStatusId) {
+      partnerStatusChecks.push(partnerStatusId);
+      if (partnerStatusId !== partnerPayment?.id) {
+        return route.fulfill({ headers, status: 404, json: { success: false, error: { message: "Payment not found." } } });
+      }
+      await options.partnerCheckout.confirmation;
+      partnerPayment = { ...partnerPayment, status: "PAID", paymentUrl: null };
+      return success(partnerPayment);
+    }
     switch (url.pathname) {
       case "/api/v1/pricing/plans":
         await options.catalog;
@@ -80,14 +103,28 @@ async function mockPlans(page: Page, baseURL: string, options: {
           templatesDeliveredThisMonth: 24,
           templateDeliveryFees: options.fees,
           planCheckoutOffers: options.checkoutEnabled ? [checkoutOffer] : [],
+          planCheckoutGateways: options.checkoutGateways,
         });
       case "/api/v1/billing/plan-checkouts": {
-        checkoutRequests.push(request.postDataJSON());
-        return success({ ...checkoutOffer, id: checkoutId, planName: solo.displayName, status: "PENDING", paymentUrl: "https://rzp.io/i/localFixture123" });
+        const checkout = request.postDataJSON();
+        checkoutRequests.push(checkout);
+        return success({ ...checkoutOffer, id: checkoutId, planName: solo.displayName, status: "PENDING",
+          gateway: checkout.gateway, paymentUrl: checkout.gateway === "SWIFTUPI" ? swiftUpiUrl : razorpayUrl });
       }
       case `/api/v1/billing/plan-checkouts/${checkoutId}/check-status`:
         checkoutPaid = true;
         return success({ ...checkoutOffer, id: checkoutId, planName: solo.displayName, status: "PAID", paymentUrl: null });
+      case "/api/v1/partner-retail-checkouts":
+        if (request.method() === "POST") {
+          partnerCheckoutRequests.push(request.postDataJSON());
+          partnerPayment = { id: partnerCheckoutId, planId: partnerPlan.id, gateway: "SWIFTUPI", status: "PENDING",
+            amountInPaisa: 145_612, paymentUrl: partnerSwiftUrl, createdAt: "2026-11-20T00:00:00Z" };
+          return success(partnerPayment);
+        }
+        return success({ enabled: Boolean(options.partnerCheckout), plans: [partnerPlan], gateways: [
+          { id: "c456789012345678901234567", gateway: "RAZORPAY", taxBps: 0 },
+          { id: partnerSwiftCredential, gateway: "SWIFTUPI", taxBps: 1800 },
+        ], checkouts: partnerPayment ? [partnerPayment] : [] });
       case "/api/v1/billing/plan-change-requests": {
         const body = request.postDataJSON();
         requests.push(body);
@@ -118,7 +155,7 @@ async function mockPlans(page: Page, baseURL: string, options: {
         return route.fulfill({ headers, status: 404, json: { success: false, error: { message: "Outside this fixture." } } });
     }
   });
-  return { requests, supportRequests, invoiceDownloads, checkoutRequests };
+  return { requests, supportRequests, invoiceDownloads, checkoutRequests, partnerCheckoutRequests, partnerStatusChecks };
 }
 
 test("Buy Now displays the approved total and activates only after server confirmation", async ({ page, baseURL }) => {
@@ -133,6 +170,23 @@ test("Buy Now displays the approved total and activates only after server confir
   await expect(page.getByText("Payment confirmed. Your plan is active and its invoice is available below.")).toBeVisible();
   await expect(page).toHaveURL(/\/dashboard\/billing$/);
   await expect(page.getByRole("button", { name: "Renew plan" })).toBeVisible();
+});
+
+test("Billing opens the selected SwiftUPI checkout for the approved total", async ({ page, baseURL }) => {
+  const { checkoutRequests, requests } = await mockPlans(page, baseURL!, {
+    checkoutEnabled: true,
+    checkoutGateways: ["RAZORPAY", "SWIFTUPI"],
+  });
+  await page.setViewportSize({ width: 390, height: 840 });
+  await page.goto("/dashboard/billing?plan=solo");
+  await page.getByLabel("Payment provider", { exact: true }).selectOption("SWIFTUPI");
+  await expect(page.getByText("Pay ₹4,478.88 once for one year. Includes ₹479.88 tax.")).toBeVisible();
+  await page.getByRole("button", { name: "Buy Now" }).click();
+  await expect(page).toHaveURL("https://app.swiftupi.com/pay/localFixture123");
+  await expect(page.getByRole("heading", { name: "Hosted payment test" })).toBeVisible();
+  expect(checkoutRequests).toEqual([{ planId: solo.id, expectedAmountInPaisa: 447_888,
+    gateway: "SWIFTUPI", idempotencyKey: expect.stringMatching(/^[\da-f-]{36}$/) }]);
+  expect(requests).toEqual([]);
 });
 
 test("public pricing uses live annual tiers and compares the configured WhatsApp capacity", async ({ page, baseURL }) => {
@@ -356,4 +410,47 @@ test("Managed customer Billing shows only the partner catalog and one partner pa
   await expect(available).toContainText("₹1,234");
   await expect(available).not.toContainText("₹5,999");
   await expect(page.getByRole("button", { name: "Buy Now", exact: true })).toHaveCount(0);
+});
+
+test("Managed customer checks SwiftUPI status only after returning to their own payment", async ({ page, baseURL }) => {
+  let confirmPayment!: () => void;
+  const confirmation = new Promise<void>((resolve) => { confirmPayment = resolve; });
+  const { checkoutRequests, partnerCheckoutRequests, partnerStatusChecks } = await mockPlans(page, baseURL!, {
+    catalogSource: "PARTNER", billingPlans: [partnerPlan], partnerCheckout: { confirmation },
+  });
+  await page.setViewportSize({ width: 390, height: 840 });
+  await page.goto("/dashboard/billing");
+  await page.getByRole("link", { name: "Partner payment options", exact: true }).click();
+  await expect(page).toHaveURL(/\/billing\/partner-payments$/);
+  await page.getByLabel("Payment gateway", { exact: true }).selectOption({ label: "SwiftUPI" });
+  const planCard = page.getByRole("article").filter({ has: page.getByRole("heading", { name: partnerPlan.displayName, exact: true }) });
+  await expect(planCard).toContainText("₹1,456.12");
+  await planCard.getByRole("button", { name: "Buy now", exact: true }).click();
+  await expect(page).toHaveURL(partnerSwiftUrl);
+  await expect(page.getByRole("heading", { name: "SwiftUPI hosted payment test" })).toBeVisible();
+  expect(partnerCheckoutRequests).toEqual([{ planId: partnerPlan.id, credentialId: partnerSwiftCredential,
+    expectedAmountInPaisa: 145_612, idempotencyKey: expect.stringMatching(/^[\da-f-]{36}$/) }]);
+  expect(checkoutRequests).toEqual([]);
+
+  // A return flag for a foreign ID cannot cause a check or mark our checkout paid.
+  await page.goto(`/billing/partner-payments?checkout=${checkoutId}&status=paid`);
+  const continuePayment = page.getByRole("link", { name: "Continue payment", exact: true });
+  await expect(continuePayment).toHaveAttribute("href", partnerSwiftUrl);
+  await expect(planCard.getByRole("button", { name: "Buy now", exact: true })).toBeDisabled();
+  const success = page.getByText("Payment confirmed and plan activated.", { exact: true });
+  await expect(success).toHaveCount(0);
+  expect(partnerStatusChecks).toEqual([]);
+
+  await continuePayment.click();
+  await page.getByRole("link", { name: "Return to provider payments", exact: true }).click();
+  try {
+    await expect.poll(() => partnerStatusChecks).toEqual([partnerCheckoutId]);
+    await expect(success).toHaveCount(0);
+  } finally {
+    confirmPayment();
+  }
+  await expect(success).toBeVisible();
+  await expect(page.getByText("₹1,456.12 · SwiftUPI", { exact: true })).toBeVisible();
+  await expect(continuePayment).toHaveCount(0);
+  expect(partnerCheckoutRequests).toHaveLength(1);
 });

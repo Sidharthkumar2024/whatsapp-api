@@ -49,8 +49,21 @@ interface TenantBillingResponse {
   templatesDeliveredThisMonth?: number;
   templateDeliveryFees?: TemplateDeliveryFees;
   planCheckoutOffers?: CheckoutOffer[];
+  planCheckoutGateways?: CheckoutGateway[];
   pendingPlanCheckout?: PlanCheckout | null;
 }
+
+type CheckoutGateway = "RAZORPAY" | "SWIFTUPI";
+
+const checkoutGatewayLabels: Record<CheckoutGateway, string> = {
+  RAZORPAY: "Razorpay",
+  SWIFTUPI: "SwiftUPI",
+};
+
+const checkoutGatewayHosts: Record<CheckoutGateway, readonly string[]> = {
+  RAZORPAY: ["rzp.io", "pages.razorpay.com"],
+  SWIFTUPI: ["app.swiftupi.com"],
+};
 
 interface CheckoutOffer {
   planId: string;
@@ -67,6 +80,7 @@ interface PlanCheckout extends CheckoutOffer {
   status: "CREATED" | "PENDING" | "PAID" | "REVIEW" | "EXPIRED";
   expiresAt: string;
   paymentUrl: string | null;
+  gateway?: CheckoutGateway;
 }
 
 interface PlanRequestResult {
@@ -106,6 +120,18 @@ function planCheckoutNotice(checkout: PlanCheckout) {
     case "REVIEW": return "Your payment was received. Contact Support to confirm how it should be applied to your plan.";
     case "EXPIRED": return "Your checkout link expired. You can start a new checkout below.";
     default: return "Your checkout is waiting for payment confirmation.";
+  }
+}
+
+function hostedPlanPaymentUrl(checkout: PlanCheckout) {
+  if (checkout.status !== "PENDING" || !checkout.paymentUrl) return null;
+  try {
+    const url = new URL(checkout.paymentUrl);
+    const allowedHosts = checkoutGatewayHosts[checkout.gateway ?? "RAZORPAY"];
+    return url.protocol === "https:" && allowedHosts?.includes(url.hostname) &&
+      !url.port && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
   }
 }
 
@@ -164,7 +190,8 @@ export default function DashboardBillingPage() {
   const [err, setErr] = useState<{ message?: string; fallback: "billing.loadFailed" | "billing.requestFailed" } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [checkout, setCheckout] = useState<PlanCheckout | null>(null);
-  const checkoutKey = useRef<{ planId: string; amountInPaisa: number; id: string } | null>(null);
+  const [preferredGateway, setPreferredGateway] = useState<CheckoutGateway>("RAZORPAY");
+  const checkoutKey = useRef<{ planId: string; amountInPaisa: number; gateway: CheckoutGateway; id: string } | null>(null);
 
   const loadBilling = useCallback(async (preferredPlan: string | null) => {
     setErr(null);
@@ -209,23 +236,30 @@ export default function DashboardBillingPage() {
     }
   }, [loadBilling]);
 
-  async function buyPlan(offer: CheckoutOffer) {
+  async function buyPlan(offer: CheckoutOffer, gateway: CheckoutGateway) {
     if (requestInFlight.current) return;
     requestInFlight.current = true;
     setRequesting(true);
     setErr(null);
     setNotice(null);
     try {
-      const key = checkoutKey.current && checkoutKey.current.planId === offer.planId && checkoutKey.current.amountInPaisa === offer.amountInPaisa
+      const key = checkoutKey.current && checkoutKey.current.planId === offer.planId &&
+        checkoutKey.current.amountInPaisa === offer.amountInPaisa && checkoutKey.current.gateway === gateway
         ? checkoutKey.current
-        : { planId: offer.planId, amountInPaisa: offer.amountInPaisa, id: window.crypto.randomUUID() };
+        : { planId: offer.planId, amountInPaisa: offer.amountInPaisa, gateway, id: window.crypto.randomUUID() };
       checkoutKey.current = key;
       const data = await api.post<PlanCheckout>("/api/v1/billing/plan-checkouts", {
         planId: offer.planId, expectedAmountInPaisa: offer.amountInPaisa, idempotencyKey: key.id,
+        ...(billing?.planCheckoutGateways ? { gateway } : {}),
       });
       setCheckout(data);
-      if (data.paymentUrl) {
-        window.location.assign(data.paymentUrl);
+      const paymentUrl = hostedPlanPaymentUrl(data);
+      if (paymentUrl) {
+        window.location.assign(paymentUrl);
+        return;
+      }
+      if (data.status === "PENDING" && data.paymentUrl) {
+        setErr({ message: "The checkout returned an invalid payment link. Check the payment status or contact Support.", fallback: "billing.requestFailed" });
         return;
       }
       if (data.status === "PAID" || data.status === "EXPIRED") {
@@ -285,8 +319,12 @@ export default function DashboardBillingPage() {
     plan => plan.priceInPaisa === 0 || billingLabel(plan.billingCycle) === cycle,
   ), [billing?.plans, cycle]);
   const selectedPlan = visiblePlans.find(plan => plan.id === selectedPlanId) ?? visiblePlans[0] ?? null;
-  const selectedOffer = billing?.planCheckoutOffers?.find(offer => offer.planId === selectedPlan?.id);
+  const checkoutGateways = billing?.catalogSource === "PARTNER" ? [] :
+    billing?.planCheckoutGateways ?? (billing?.planCheckoutOffers?.length ? ["RAZORPAY"] as const : []);
+  const selectedGateway = checkoutGateways.includes(preferredGateway) ? preferredGateway : checkoutGateways[0];
+  const selectedOffer = selectedGateway && billing?.planCheckoutOffers?.find(offer => offer.planId === selectedPlan?.id);
   const openCheckout = checkout && ["CREATED", "PENDING", "REVIEW"].includes(checkout.status) ? checkout : null;
+  const openCheckoutUrl = openCheckout && hostedPlanPaymentUrl(openCheckout);
   const currentPlan = billing?.currentSubscription?.plan;
   const displayedSubscription = billing?.currentSubscription ?? billing?.previousSubscription;
   const term = displayedSubscription ? subscriptionTerm(displayedSubscription) : null;
@@ -349,12 +387,13 @@ export default function DashboardBillingPage() {
       {openCheckout && (
         <section aria-label="Plan checkout" className="nx-surface mb-5 p-4 sm:p-5">
           <h2 className="font-semibold text-[var(--nx-text)]">{openCheckout.planName} checkout</h2>
+          {openCheckout.gateway && <p className="mt-1 text-sm text-[var(--nx-muted)]">Payment via {checkoutGatewayLabels[openCheckout.gateway]}</p>}
           <p className="mt-1 text-sm text-[var(--nx-muted)]">
             {feeCurrency.format(openCheckout.amountInPaisa / 100)}. {planCheckoutNotice(openCheckout)}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
-            {openCheckout.paymentUrl && (
-              <a href={openCheckout.paymentUrl} className="nx-workspace-button nx-workspace-button-primary min-h-11">Continue payment</a>
+            {openCheckoutUrl && (
+              <a href={openCheckoutUrl} className="nx-workspace-button nx-workspace-button-primary min-h-11">Continue payment</a>
             )}
             {openCheckout.status !== "REVIEW" && (
               <button type="button" className="nx-workspace-button min-h-11" disabled={requesting} onClick={() => void checkCheckoutStatus(openCheckout.id)}>
@@ -460,9 +499,31 @@ export default function DashboardBillingPage() {
                       {selectedOffer.taxInPaisa > 0 && ` Includes ${feeCurrency.format(selectedOffer.taxInPaisa / 100)} tax.`}
                     </p>
                   )}
+                  {selectedOffer && checkoutGateways.length > 1 && (
+                    <div className="mt-4 grid gap-1 text-sm font-medium text-[var(--nx-text)]">
+                      <label htmlFor="plan-payment-provider">Payment provider</label>
+                      <select
+                        id="plan-payment-provider"
+                        className="nx-workspace-select min-h-11 w-full"
+                        disabled={requesting || Boolean(openCheckout)}
+                        value={selectedGateway}
+                        onChange={(event) => {
+                          const gateway = checkoutGateways.find(option => option === event.target.value);
+                          if (gateway) setPreferredGateway(gateway);
+                        }}
+                      >
+                        {checkoutGateways.map(gateway => (
+                          <option key={gateway} value={gateway}>{checkoutGatewayLabels[gateway]}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {selectedOffer && checkoutGateways.length === 1 && billing.planCheckoutGateways && (
+                    <p className="mt-2 text-sm text-[var(--nx-muted)]">Payment via {checkoutGatewayLabels[checkoutGateways[0]]}</p>
+                  )}
                   <button
                     type="button"
-                    onClick={() => selectedOffer ? void buyPlan(selectedOffer) : void requestPlan(selectedPlan)}
+                    onClick={() => selectedOffer && selectedGateway ? void buyPlan(selectedOffer, selectedGateway) : void requestPlan(selectedPlan)}
                     disabled={requesting || (selectedOffer ? Boolean(openCheckout) : currentPlanId === selectedPlan.id)}
                     className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-11 w-full gap-2 px-4 font-semibold"
                   >

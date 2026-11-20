@@ -23,7 +23,7 @@ export function merchantPaymentUrl(raw: string | null | undefined, value: Mercha
   return url.toString();
 }
 
-async function providerRequest(url: string, credentials: MerchantCredentials, method: "GET" | "POST", body?: string, idempotencyKey?: string) {
+async function providerRequest(url: string, credentials: MerchantCredentials, method: "GET" | "POST", body?: string, idempotencyKey?: string, allowNotFound = false) {
   const authorization = credentials.gateway === "RAZORPAY"
     ? `Basic ${Buffer.from(`${credentials.keyId}:${credentials.apiSecret}`).toString("base64")}`
     : `Bearer ${credentials.apiSecret}`;
@@ -32,6 +32,7 @@ async function providerRequest(url: string, credentials: MerchantCredentials, me
     headers: { Authorization: authorization, "Content-Type": credentials.gateway === "STRIPE" ? "application/x-www-form-urlencoded" : "application/json",
       ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}) }, body,
   });
+  if (allowNotFound && response.status === 404) return null;
   if (response.status < 200 || response.status >= 300 || !response.body) throw unavailable();
   try { return JSON.parse(response.body) as unknown; } catch { throw unavailable(); }
 }
@@ -52,10 +53,11 @@ export function parseMerchantResult(raw: unknown, value: MerchantCredentials): M
   const row = swiftResult.parse(raw);
   // Exact-amount checkout only. SwiftUPI phone-unique-paise, cash/COD and
   // refunds must be reconciled separately rather than granting extra access.
-  const exact = rupeesToPaise(row.amount) === rupeesToPaise(row.requested_amount);
+  const exactUpi = row.method === "upi" && rupeesToPaise(row.amount) === rupeesToPaise(row.requested_amount);
   return { id: row.order_id, reference: row.client_order_id, amountInPaisa: rupeesToPaise(row.requested_amount), currency: row.currency,
-    paid: row.status === "paid" && row.method === "upi" && exact && rupeesToPaise(row.refunded_amount) === 0,
-    failed: ["failed", "cancelled", "expired"].includes(row.status), live: row.mode === "live", paymentUrl: merchantPaymentUrl(row.payment_url, value) };
+    paid: row.status === "paid" && exactUpi && rupeesToPaise(row.refunded_amount) === 0,
+    failed: ["failed", "cancelled", "expired"].includes(row.status), live: row.mode === "live",
+    paymentUrl: exactUpi ? merchantPaymentUrl(row.payment_url, value) : null };
 }
 
 export async function createMerchantIntent(value: MerchantCredentials, intent: MerchantIntent) {
@@ -87,6 +89,13 @@ export async function checkMerchantIntent(value: MerchantCredentials, orderId: s
     : value.gateway === "RAZORPAY" ? `https://api.razorpay.com/v1/payment_links/${orderId}`
     : `${value.baseUrl!.replace(/\/$/, "")}/api/orders/${orderId}`;
   return parseMerchantResult(await providerRequest(endpoint, value, "GET"), value);
+}
+
+export async function findSwiftUpiIntent(credentials: MerchantCredentials, referenceId: string) {
+  if (credentials.gateway !== "SWIFTUPI" || !/^[\w-]{1,64}$/.test(referenceId)) throw unavailable();
+  const origin = new URL(credentials.baseUrl!).origin;
+  const raw = await providerRequest(`${origin}/api/orders/${referenceId}`, credentials, "GET", undefined, undefined, true);
+  return raw === null ? null : parseMerchantResult(raw, credentials);
 }
 
 export function verifySwiftMerchantWebhook(body: Buffer, secret: string, timestamp: string, signature: string, now = Date.now()) {

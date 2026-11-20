@@ -21,7 +21,9 @@ import { resolveCustomerPlanCatalog, resolvePartnerRetailOfferForCustomer } from
 import { TEMPLATE_DELIVERY_FEE_IN_PAISA, templateDeliveryFeeEnabled } from "../services/templateDeliveryFee.service";
 import { getWhatsAppNumberUsage } from "../services/whatsappNumberEntitlement.service";
 import {
+  availableCustomerPlanCheckoutGateways,
   availableCustomerPlanCheckouts,
+  customerPlanCheckoutGateways,
   beginCustomerPlanCheckout,
   getCustomerPlanCheckout,
   getOpenCustomerPlanCheckout,
@@ -72,7 +74,7 @@ router.use(requireAuth, requireTenantScope, requirePermission(Permissions.BILLIN
 
 const checkoutRequest = z.object({
   planId: z.string().cuid(), expectedAmountInPaisa: z.number().int().positive().max(2_147_483_647),
-  idempotencyKey: z.string().uuid(),
+  idempotencyKey: z.string().uuid(), gateway: z.enum(customerPlanCheckoutGateways).optional(),
 }).strict();
 
 function canCheckOut(req: RequestWithAuth) {
@@ -169,7 +171,8 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
       orderBy: [{ currentPeriodEnd: "desc" }, { updatedAt: "desc" }],
       include: { plan: true },
     });
-    const checkoutAccess = canCheckOut(req);
+    const checkoutAccess = canCheckOut(req) && catalog.source === "DIRECT";
+    const planCheckoutGateways = checkoutAccess ? await availableCustomerPlanCheckoutGateways(tenant) : [];
 
     res.json({
       success: true,
@@ -201,8 +204,9 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
           plan: publicPlan(previousSubscription.plan),
         } : null,
         plans: catalog.plans,
-        planCheckoutOffers: checkoutAccess && catalog.source === "DIRECT" ? availableCustomerPlanCheckouts(tenant, plans, currentSubscription, now) : [],
-        pendingPlanCheckout: checkoutAccess && catalog.source === "DIRECT" ? await getOpenCustomerPlanCheckout(tenantId) : null,
+        planCheckoutGateways,
+        planCheckoutOffers: availableCustomerPlanCheckouts(tenant, plans, currentSubscription, now, planCheckoutGateways),
+        pendingPlanCheckout: checkoutAccess ? await getOpenCustomerPlanCheckout(tenantId) : null,
       },
     });
   } catch (err) {

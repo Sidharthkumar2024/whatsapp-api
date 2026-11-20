@@ -13,6 +13,7 @@ import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { authService } from "../services/auth.service";
+import { platformCustomerWhatsAppConnectionRouter } from "./customer-whatsapp-connection.routes";
 
 const router = Router();
 
@@ -61,6 +62,7 @@ const updateSchema = z.object({
 });
 
 router.use(requireAuth, requireRole(UserRole.SUPER_ADMIN));
+router.use("/:id/whatsapp-connection", platformCustomerWhatsAppConnectionRouter);
 
 // GET /api/v1/tenants
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {

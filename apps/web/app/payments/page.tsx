@@ -15,9 +15,10 @@ import {
 } from "../../src/components/SettingsConsoleFrame";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { SwiftUpiGatewayCard, type SwiftUpiSettings } from "./SwiftUpiGatewayCard";
 
 type Tab = "orders" | "webhooks";
-type Gateway = "RAZORPAY" | "STRIPE";
+type Gateway = "RAZORPAY" | "STRIPE" | "SWIFTUPI";
 type OrderStatus =
   | "CREATED"
   | "PENDING"
@@ -120,6 +121,7 @@ export default function PaymentsPage() {
   });
 
   const [settings, setSettings] = useState<PaymentSettingsResponse | null>(null);
+  const [swiftUpi, setSwiftUpi] = useState<SwiftUpiSettings | null>(null);
   const [expandedGateway, setExpandedGateway] = useState("RAZORPAY");
   const [expandedNotification, setExpandedNotification] = useState("PAYMENT_SUCCESS");
   const [tab, setTab] = useState<Tab>("orders");
@@ -131,8 +133,8 @@ export default function PaymentsPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const enabledGatewayCount = useMemo(
-    () => settings?.gateways.filter((item) => item.enabled).length ?? 0,
-    [settings],
+    () => (settings?.gateways.filter((item) => item.gateway !== "SWIFTUPI" && item.enabled).length ?? 0) + Number(Boolean(swiftUpi?.enabled && swiftUpi.configured)),
+    [settings, swiftUpi],
   );
   const notificationsEnabled = useMemo(
     () => settings?.notifications.some((item) => item.enabled) ?? false,
@@ -245,7 +247,8 @@ export default function PaymentsPage() {
       products={products}
       signOut={signOut}
     >
-      <SettingsConsoleFrame activeKey="payments" navItems={ADMIN_SETTINGS_NAV}>
+      <SettingsConsoleFrame activeKey="payments" navItems={ADMIN_SETTINGS_NAV} title="Payment gateways"
+        description="Manage checkout providers, payment notifications and recent payment activity.">
         {err && (
           <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
             {err}
@@ -313,8 +316,7 @@ export default function PaymentsPage() {
                 Payment Gateways
               </h2>
               <p className="mt-1 text-sm leading-6 text-slate-500">
-                Enable checkout options and keep gateway credentials routed through
-                the existing Secret Vault and Razorpay/Stripe payment pipeline.
+                Configure checkout providers and review their payment settings.
               </p>
             </div>
             <SettingsStatusPill
@@ -324,7 +326,7 @@ export default function PaymentsPage() {
           </div>
 
           <div className="divide-y divide-slate-100">
-            {(settings?.gateways ?? []).map((item) => {
+            {(settings?.gateways ?? []).filter((item) => item.gateway !== "SWIFTUPI").map((item) => {
               const open = expandedGateway === item.gateway;
               const saving = busyKey === `gateway:${item.gateway}`;
               return (
@@ -338,6 +340,12 @@ export default function PaymentsPage() {
                 />
               );
             })}
+            <SwiftUpiGatewayCard
+              settings={swiftUpi}
+              onSettings={setSwiftUpi}
+              open={expandedGateway === "SWIFTUPI"}
+              onToggle={() => setExpandedGateway(expandedGateway === "SWIFTUPI" ? "" : "SWIFTUPI")}
+            />
           </div>
         </section>
 

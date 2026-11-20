@@ -3,8 +3,6 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import type { AuthUserPublic } from "@nexaflow/shared";
-import { showPlatformLink } from "../../src/lib/platformNavigation";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { HomeNumberHealth, useHomeNumbers } from "../../src/components/HomeNumberHealth";
@@ -15,20 +13,14 @@ import {
   readBillingIntentFromWindow,
   type BillingIntent,
 } from "../../src/lib/billingIntent";
-import { PUBLIC_BRAND } from "../../src/lib/brand";
 import { platformAppHref } from "../../src/lib/platformOrigins";
-import { ModernActionCard } from "../../src/components/ui/ModernUI";
+import { PlatformDashboard } from "./PlatformDashboard";
 import {
   Users,
   Megaphone,
   MessageSquare,
   Bot,
   FileText,
-  Building2,
-  CreditCard,
-  HeartPulse,
-  LifeBuoy,
-  Workflow,
   Smartphone,
   ArrowRight,
   AlertTriangle,
@@ -143,6 +135,19 @@ function DashboardContent() {
     return <div className="p-10 text-sm text-slate-500">{t("common.loading")}</div>;
   }
 
+  if (user.role === "SUPER_ADMIN") {
+    return (
+      <DashboardShell user={user} features={features} products={products} signOut={signOut}>
+        <PlatformDashboard
+          totals={summary?.scope === "platform" ? summary.totals : null}
+          platformRole={user.platformRole}
+          failed={summaryFailed || (summary !== null && summary.scope !== "platform")}
+          retry={() => setSummaryRetry((value) => value + 1)}
+        />
+      </DashboardShell>
+    );
+  }
+
   const businessWorkspace = user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD";
   const canManageWorkspace = user.role === "BUSINESS_ADMIN";
   const numberId = canManageWorkspace ? params?.get("number")?.trim() || "" : "";
@@ -158,20 +163,18 @@ function DashboardContent() {
         <header className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <div>
             <p className="nx-mono mb-2 text-[9px] font-semibold text-[#5c52d6]">
-              {user.role === "SUPER_ADMIN" ? PUBLIC_BRAND : "WhatsApp customer operations"}
+              WhatsApp customer operations
             </p>
             <h1 className="nx-display text-3xl text-[#17171f]">
               {t("dashboard.welcome", { name: user.name.split(" ")[0] })}
             </h1>
             <p className="mt-2 text-sm text-[#6c6c78]">
-              {user.role === "SUPER_ADMIN"
-                ? t("dashboard.subtitleSuperAdmin")
-                : t("dashboard.subtitleBusiness")}
+              {t("dashboard.subtitleBusiness")}
             </p>
           </div>
           <div className="inline-flex w-fit items-center gap-2 rounded-full border border-[#ccecdf] bg-[#e9f8f1] px-3 py-2 text-xs font-semibold text-[#0f7a57]">
             <span className="h-2 w-2 rounded-full bg-[#159669]" />
-            {user.role === "SUPER_ADMIN" ? "Super Admin" : "Portal"}
+            Portal
           </div>
         </header>
       )}
@@ -196,9 +199,6 @@ function DashboardContent() {
         </div>
       )}
 
-      {user.role === "SUPER_ADMIN" && (
-        <SuperAdminCards summary={summary} platformRole={user.platformRole} failed={summaryFailed} onRetry={() => setSummaryRetry((value) => value + 1)} />
-      )}
       {businessWorkspace && (
         <BusinessCards
           name={user.name.trim().split(/\s+/)[0]}
@@ -226,104 +226,6 @@ function DashboardContent() {
         </p>
       )}
     </DashboardShell>
-  );
-}
-
-function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <div className="rounded-[18px] border border-[#e4e4eb] bg-white p-5 shadow-[0_1px_2px_rgba(18,18,26,.03)]">
-      <div className="nx-mono text-[9px] font-semibold text-[#8b8b97]">{label}</div>
-      <div className="nx-display mt-2 text-3xl text-[#17171f]">{value}</div>
-      {hint && <div className="mt-1 text-xs text-[#6c6c78]">{hint}</div>}
-    </div>
-  );
-}
-
-function formatCurrencyFromPaisa(value?: number) {
-  if (typeof value !== "number") return "—";
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(value / 100);
-}
-
-const platformActions = [
-  { title: "Customers", description: "Manage business accounts and their access.", href: "/tenants", icon: Building2 },
-  { title: "Partners", description: "Review agencies and their customer accounts.", href: "/partner-overview", icon: Users },
-  { title: "WhatsApp setup", description: "Configure Meta onboarding and verify webhook readiness.", href: "/platform-settings", icon: Smartphone },
-  { title: "Plans & billing", description: "Set software plans and manage subscriptions.", href: "/billing", icon: CreditCard },
-  { title: "Customer support", description: "Respond to support tickets across accounts.", href: "/platform-support", icon: LifeBuoy },
-  { title: "Platform health", description: "Check service availability and job queues.", href: "/platform-health", icon: HeartPulse },
-  { title: "Partner health", description: "Review domain, email and billing status across partner accounts.", href: "/partner-health", icon: HeartPulse },
-  { title: "Backup & releases", description: "Review backup status, release history and operational controls.", href: "/platform-operations", icon: Workflow },
-] as const;
-
-function SuperAdminCards({
-  summary,
-  platformRole,
-  failed,
-  onRetry,
-}: {
-  summary: DashboardSummary | null;
-  platformRole: AuthUserPublic["platformRole"];
-  failed: boolean;
-  onRetry: () => void;
-}) {
-  const { t } = useI18n();
-  const totals = summary?.totals;
-  const actions = platformActions.filter(({ href }) => showPlatformLink(platformRole, href));
-  const workflows = actions.filter(({ href }) => ["/tenants", "/partner-overview", "/platform-settings", "/billing"].includes(href));
-  const operations = actions.filter(action => !workflows.includes(action));
-  return (
-    <>
-      {failed ? (
-        <div className="nx-surface flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
-          <p role="status">Platform activity could not be loaded.</p>
-          <button type="button" className="nx-workspace-button min-h-9" onClick={onRetry}>Retry platform activity</button>
-        </div>
-      ) : <div aria-busy={!summary} className="grid gap-4 md:grid-cols-3">
-        <StatCard
-          label={t("dashboard.tenants")}
-          value={totals?.tenants?.toString() ?? "—"}
-          hint={t("dashboard.nActive", { n: totals?.activeTenants ?? "—" })}
-        />
-        <StatCard
-          label={t("dashboard.messagesToday")}
-          value={totals?.messagesToday?.toString() ?? "—"}
-          hint={t("dashboard.nThisMonth", { n: totals?.messagesMonth ?? "—" })}
-        />
-        <StatCard
-          label={t("dashboard.mrr")}
-          value={formatCurrencyFromPaisa(totals?.mrrInPaisa)}
-          hint={t("dashboard.fromActiveSubs")}
-        />
-      </div>}
-      <div className="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(17rem,23rem)]">
-        {workflows.length > 0 && <section aria-labelledby="platform-actions-heading">
-          <h2 id="platform-actions-heading" className="mb-3 text-lg font-semibold text-[var(--nx-text)]">Manage the platform</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {workflows.map(({ icon: Icon, ...action }) => (
-              <ModernActionCard key={action.href} {...action} icon={<Icon className="h-6 w-6" />} />
-            ))}
-          </div>
-        </section>}
-        {operations.length > 0 && <aside aria-labelledby="platform-operations-heading" className="nx-surface p-4 xl:col-start-2">
-          <h2 id="platform-operations-heading" className="mb-3 text-lg font-semibold text-[var(--nx-text)]">Operations</h2>
-          <div className="grid gap-2">
-            {operations.map(({ icon: Icon, href, title, description }) => (
-              <Link key={href} href={href} className="nx-workspace-button min-h-14 justify-start gap-3 whitespace-normal text-left">
-                <Icon aria-hidden="true" className="size-5 shrink-0 text-[var(--ag-green-strong)]" />
-                <span className="py-1">
-                  <span className="block font-semibold">{title}</span>
-                  <span className="block text-xs font-normal text-[var(--nx-muted)]">{description}</span>
-                </span>
-              </Link>
-            ))}
-          </div>
-        </aside>}
-      </div>
-    </>
   );
 }
 

@@ -29,6 +29,7 @@ import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { invalidateAuthContext } from "../lib/redis";
 import { authService } from "../services/auth.service";
 import { sendEmail } from "../services/email.service";
+import { partnerCustomerWhatsAppConnectionRouter } from "./customer-whatsapp-connection.routes";
 import {
   getPartnerTicket,
   listPartnerTickets,
@@ -109,6 +110,7 @@ router.use(
   requireRole(UserRole.WHITE_LABEL_ADMIN),
 );
 router.use("/retail-prices", partnerRetailPricingRoutes);
+router.use("/customers/:customerId/whatsapp-connection", partnerCustomerWhatsAppConnectionRouter);
 
 async function assertPartnerTenant(tenantId: string) {
   const tenant = await prisma.tenant.findFirst({

@@ -12,7 +12,7 @@ export default function PartnerPaymentGatewaysPage() {
   const owner = user?.partnerRole == null || user.partnerRole === "OWNER";
   const [rows, setRows] = useState<Saved[]>([]); const [gateway, setGateway] = useState<Gateway>("RAZORPAY");
   const [mode, setMode] = useState<"test" | "live">("test"); const [keyId, setKeyId] = useState("");
-  const [apiSecret, setSecret] = useState(""); const [webhookSecret, setWebhook] = useState(""); const [baseUrl, setBase] = useState("");
+  const [apiSecret, setSecret] = useState(""); const [webhookSecret, setWebhook] = useState(""); const [baseUrl, setBase] = useState("https://app.swiftupi.com");
   const [issuerName, setIssuer] = useState(""); const [tax, setTax] = useState(""); const [enabled, setEnabled] = useState(false);
   const [autoChargeWholesale, setAutoChargeWholesale] = useState(false);
   const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null); const [notice, setNotice] = useState<string | null>(null);
@@ -43,7 +43,16 @@ export default function PartnerPaymentGatewaysPage() {
         <label className="block text-sm">Gateway<select className="nx-workspace-select mt-2 min-h-12 w-full" value={gateway} onChange={e => setGateway(e.target.value as Gateway)}><option value="RAZORPAY">Razorpay</option><option value="STRIPE">Stripe</option><option value="SWIFTUPI">SwiftUPI</option></select></label>
         <label className="block text-sm">Mode<select className="nx-workspace-select mt-2 min-h-12 w-full" value={mode} onChange={e => setMode(e.target.value as "test" | "live")}><option value="test">Test</option><option value="live">Live</option></select></label>
         {gateway === "RAZORPAY" && <label className="block text-sm">Key ID<input required className="nx-workspace-field mt-2 min-h-12 w-full" value={keyId} onChange={e => setKeyId(e.target.value)} autoComplete="off" /></label>}
-        {gateway === "SWIFTUPI" && <label className="block text-sm">SwiftUPI server address<input required type="url" placeholder="https://payments.your-domain.com" className="nx-workspace-field mt-2 min-h-12 w-full" value={baseUrl} onChange={e => setBase(e.target.value)} /></label>}
+        {gateway === "SWIFTUPI" && (
+          <div>
+            <label htmlFor="swiftupi-origin" className="block text-sm">SwiftUPI server address</label>
+            <input id="swiftupi-origin" required type="url" aria-describedby="swiftupi-help"
+              className="nx-workspace-field mt-2 min-h-12 w-full" value={baseUrl} onChange={e => setBase(e.target.value)} />
+            <p id="swiftupi-help" className="mt-2 text-sm text-[var(--nx-muted)]">Use the SwiftUPI account that receives your customer payments and set it to collect the exact order amount.</p>
+            <a href="https://swiftupi.com/docs" target="_blank" rel="noopener noreferrer"
+              className="nx-workspace-button mt-2 min-h-11">Open SwiftUPI setup guide</a>
+          </div>
+        )}
         <label className="block text-sm">{gateway === "RAZORPAY" ? "Key secret" : "Secret API key"}<input required type="password" autoComplete="new-password" className="nx-workspace-field mt-2 min-h-12 w-full" value={apiSecret} onChange={e => setSecret(e.target.value)} /></label>
         <label className="block text-sm">Webhook signing secret<input required type="password" autoComplete="new-password" minLength={16} className="nx-workspace-field mt-2 min-h-12 w-full" value={webhookSecret} onChange={e => setWebhook(e.target.value)} /></label>
         <label className="block text-sm">Invoice issuer legal name<input required className="nx-workspace-field mt-2 min-h-12 w-full" value={issuerName} onChange={e => setIssuer(e.target.value)} /></label>

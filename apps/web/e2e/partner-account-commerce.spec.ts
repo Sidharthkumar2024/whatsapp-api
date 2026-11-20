@@ -14,6 +14,36 @@ async function fixture(page: Page, baseURL: string, role: "SUPER_ADMIN" | "WHITE
   });
 }
 
+test("Super Admin opens the customer's WhatsApp connection and confirms the loaded revision", async ({ page, baseURL }) => {
+  const tenant = { id: "customer", name: "Example Business", type: "BUSINESS", status: "ACTIVE", createdAt: "2026-11-20T00:00:00Z", subscriptions: [] };
+  const endpoint = `/api/v1/tenants/${tenant.id}/whatsapp-connection`;
+  const revision = "a".repeat(64);
+  const writes: Array<Record<string, unknown>> = [];
+  await fixture(page, baseURL!, "SUPER_ADMIN", (path, request) => {
+    if (path === `/api/v1/tenants/${tenant.id}`) return { data: tenant };
+    if (path === `/api/v1/admin/tenants/${tenant.id}/templates`) return { data: { templates: [] } };
+    if (path === endpoint) return { data: { connected: true, phoneNumber: "+910000000000", status: "CONNECTED", revision, canReset: true } };
+    if (path === `${endpoint}/reset`) {
+      writes.push(request.postDataJSON());
+      return { data: { connected: false, phoneNumber: null, status: null, revision: null, canReset: false } };
+    }
+    return { status: 404, error: "Fixture endpoint not configured" };
+  });
+  await page.setViewportSize({ width: 390, height: 840 });
+  await page.goto(`/tenants/${tenant.id}`);
+  await page.getByRole("button", { name: "WhatsApp connection", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Primary WhatsApp connection" });
+  await expect(dialog).toContainText(tenant.name);
+  const reset = dialog.getByRole("button", { name: "Reset WhatsApp connection", exact: true });
+  await expect(reset).toBeDisabled();
+  await dialog.getByLabel("Type RESET to confirm").fill("RESET");
+  await reset.click();
+  await expect(dialog.getByRole("status")).toContainText("Connection reset");
+  expect(writes).toEqual([{ revision, confirmation: "RESET" }]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
 test("partner bundle purchase confirms terms and reuses its key after an uncertain response", async ({ page, baseURL }) => {
   const requests: Record<string, unknown>[] = [];
   let purchased = false;

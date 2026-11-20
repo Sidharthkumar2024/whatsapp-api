@@ -2552,6 +2552,11 @@ enum CustomerPlanCheckoutStatus {
   EXPIRED
 }
 
+enum CustomerPlanCheckoutGateway {
+  RAZORPAY
+  SWIFTUPI
+}
+
 model CustomerPlanCheckout {
   id               String @id @default(cuid())
   tenantId         String
@@ -2562,6 +2567,8 @@ model CustomerPlanCheckout {
   createdByUserId  String
   idempotencyKey   String
   status           CustomerPlanCheckoutStatus @default(CREATED)
+  gateway          CustomerPlanCheckoutGateway @default(RAZORPAY)
+  gatewayCredentialId String?
   subtotalInPaisa  Int
   taxInPaisa       Int
   amountInPaisa    Int

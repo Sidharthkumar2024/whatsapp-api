@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   KeyRound,
+  MessageCircle,
   PauseCircle,
   Plus,
   RefreshCw,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
+import { CustomerWhatsAppConnectionDialog } from "../../../src/components/CustomerWhatsAppConnectionDialog";
 import { api, ApiClientError } from "../../../src/lib/api";
 import {
   SupportAccessDialog,
@@ -213,6 +215,7 @@ export default function PartnerCustomersPage() {
   const [adminResetResult, setAdminResetResult] =
     useState<AdminResetResult | null>(null);
   const [createdCustomer, setCreatedCustomer] = useState<CustomerProvisionResult | null>(null);
+  const [whatsAppCustomer, setWhatsAppCustomer] = useState<Pick<CustomerTenant, "id" | "name"> | null>(null);
   const [supportCustomer, setSupportCustomer] =
     useState<SupportAccessCustomer | null>(null);
 
@@ -1179,6 +1182,10 @@ export default function PartnerCustomersPage() {
                             <ArrowUpRight className="h-3.5 w-3.5" />
                             Open account
                           </button>
+                          <button type="button" onClick={() => setWhatsAppCustomer({ id: c.id, name: c.name })} className="nx-workspace-button min-h-11 w-full px-3 text-xs">
+                            <MessageCircle aria-hidden="true" className="h-3.5 w-3.5" />
+                            WhatsApp connection
+                          </button>
                           <button
                             type="button"
                             disabled={changingStatusCustomerId === c.id}
@@ -1235,6 +1242,14 @@ export default function PartnerCustomersPage() {
           </tbody>
         </table>
       </div>
+      {whatsAppCustomer && (
+        <CustomerWhatsAppConnectionDialog
+          key={whatsAppCustomer.id}
+          name={whatsAppCustomer.name}
+          endpoint={`/api/v1/partner/customers/${encodeURIComponent(whatsAppCustomer.id)}/whatsapp-connection`}
+          onClose={() => setWhatsAppCustomer(null)}
+        />
+      )}
       <SupportAccessDialog
         customer={supportCustomer}
         onClose={() => setSupportCustomer(null)}

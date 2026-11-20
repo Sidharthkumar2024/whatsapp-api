@@ -1,0 +1,74 @@
+import { createHmac } from "node:crypto";
+import type { Server } from "node:http";
+import express, { type NextFunction, type Request, type Response } from "express";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import router from "./swiftupi-webhook.routes";
+
+const mocks = vi.hoisted(() => ({ checkout: vi.fn(), credential: vi.fn(), settle: vi.fn() }));
+vi.mock("@nexaflow/db", () => ({ prisma: { customerPlanCheckout: { findFirst: mocks.checkout } } }));
+vi.mock("../services/platformSwiftUpiSettings.service", () => ({ loadPlatformSwiftUpiCredentials: mocks.credential }));
+vi.mock("../services/customerPlanCheckout.service", () => ({ handlePaidCustomerPlanSwiftUpiOrder: mocks.settle }));
+
+const reference = `c${"a".repeat(24)}`;
+const credentialId = "old-credential-version";
+const webhookSecret = "fixture-old-webhook-secret";
+const providerOrderId = "ORD_fictional1234";
+const success = { event: "payment.success", mode: "live", data: { client_order_id: reference, order_id: providerOrderId, amount: "123.45" } };
+let server: Server;
+let url: string;
+
+function send(payload: unknown, secret = webhookSecret, seconds = Math.floor(Date.now() / 1000)) {
+  const raw = JSON.stringify(payload);
+  const signature = createHmac("sha256", secret).update(`${seconds}.`).update(raw).digest("hex");
+  return fetch(url, { method: "POST", headers: {
+    "Content-Type": "application/json", "X-Gateway-Timestamp": String(seconds), "X-Gateway-Signature": signature,
+  }, body: raw });
+}
+
+beforeAll(async () => {
+  const app = express();
+  app.use(express.json({ verify: (req, _res, raw) => { (req as Request & { rawBody?: Buffer }).rawBody = raw; } }));
+  app.use("/api/v1/webhooks/swiftupi", router);
+  app.use((error: { statusCode?: number }, _req: Request, res: Response, _next: NextFunction) => {
+    res.status(error.statusCode ?? 500).json({ success: false });
+  });
+  await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", resolve); });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Webhook test listener unavailable.");
+  url = `http://127.0.0.1:${address.port}/api/v1/webhooks/swiftupi`;
+});
+afterAll(async () => { await new Promise<void>(resolve => server.close(() => resolve())); });
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.checkout.mockResolvedValue({ id: reference, gatewayCredentialId: credentialId });
+  mocks.credential.mockResolvedValue({ credentialId, value: { webhookSecret, mode: "live" } });
+});
+
+describe("platform SwiftUPI payment callback", () => {
+  it("authenticates with the checkout's historical key and sends only the verified references to settlement", async () => {
+    expect((await send(success)).status).toBe(200);
+    expect(mocks.checkout).toHaveBeenCalledWith({ where: { gateway: "SWIFTUPI", id: reference }, select: { id: true, gatewayCredentialId: true } });
+    expect(mocks.credential).toHaveBeenCalledExactlyOnceWith({ credentialId });
+    expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(reference, providerOrderId, credentialId);
+  });
+
+  it("rejects a stale timestamp and incorrect signing secret or mode", async () => {
+    expect((await send(success, webhookSecret, Math.floor(Date.now() / 1000) - 301)).status).toBe(403);
+    expect(mocks.checkout).not.toHaveBeenCalled();
+    expect((await send(success, "other-key-always-fails")).status).toBe(403);
+    expect((await send({ ...success, mode: "test" })).status).toBe(403);
+    expect(mocks.settle).not.toHaveBeenCalled();
+  });
+
+  it("accepts signed dashboard test and unrelated events without settling a plan", async () => {
+    expect((await send({ event: "test", mode: "live" })).status).toBe(200);
+    expect(mocks.credential).toHaveBeenLastCalledWith({ forExistingOrder: true });
+    expect((await send({ ...success, event: "payment.refunded" })).status).toBe(200);
+    expect(mocks.settle).not.toHaveBeenCalled();
+  });
+
+  it("allows retry when authenticated server-side settlement fails", async () => {
+    mocks.settle.mockRejectedValueOnce(new Error("provider unavailable"));
+    expect((await send(success)).status).toBe(500);
+  });
+});

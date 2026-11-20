@@ -30,9 +30,11 @@ export interface SecretContext {
 
 const merchantSecretPrefix = "partner merchant checkout:";
 function reservedMerchantSecret(label: string, metadata?: unknown) {
-  if (label.trim().toLowerCase().startsWith(merchantSecretPrefix)) return true;
+  const normalized = label.trim().toLowerCase();
+  if (normalized.startsWith(merchantSecretPrefix) || normalized === "platform swiftupi checkout") return true;
   const parsed = typeof metadata === "string" ? safeParseMetadata(metadata) : metadata;
-  return !!parsed && typeof parsed === "object" && "purpose" in parsed && parsed.purpose === "PARTNER_MERCHANT_CHECKOUT";
+  return !!parsed && typeof parsed === "object" && "purpose" in parsed &&
+    (parsed.purpose === "PARTNER_MERCHANT_CHECKOUT" || parsed.purpose === "PLATFORM_SWIFTUPI_CHECKOUT");
 }
 function assertGenericSecret(label: string, metadata?: unknown) {
   if (reservedMerchantSecret(label, metadata)) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Manage merchant payment credentials from Payment gateways. Existing payment credential versions cannot be edited or revealed.");

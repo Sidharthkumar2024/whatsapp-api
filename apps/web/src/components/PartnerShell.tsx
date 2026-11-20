@@ -73,6 +73,12 @@ interface ServerMenuConfig {
   items: Array<{ key: string; label: string; icon: string; enabled: boolean }>;
 }
 
+type PartnerTierSummary = { code: string; name: string; whiteLabel: boolean; isActive: boolean };
+
+const WHITE_LABEL_MENU_KEYS = new Set<keyof MenuConfig>([
+  "Whitelabel", "Domains", "Theme", "Menu",
+]);
+
 const ADMIN_MENU_KEYS = new Set<keyof MenuConfig>([
   "Dashboard",
   "Customers",
@@ -156,6 +162,24 @@ export function PartnerShell({
   const [brandName, setBrandName] = useState<string>("");
   const [mobileOpen, setMobileOpen] = useState(false);
   const mobileNavigation = useRef<HTMLElement>(null);
+  const effectivePartnerRole = user.partnerRole ?? "OWNER";
+  const workspaceKey = `${user.id}:${user.tenantId}`;
+  const [tierProfile, setTierProfile] = useState<{ workspaceKey: string; tier: PartnerTierSummary | null } | null>(null);
+  const currentProfile = effectivePartnerRole === "OWNER" && tierProfile?.workspaceKey === workspaceKey ? tierProfile : null;
+  const tier = currentProfile?.tier ?? null;
+  const whiteLabelUnavailable = Boolean(tier && (!tier.whiteLabel || tier.isActive === false));
+  const retailUnavailable = whiteLabelUnavailable || Boolean(currentProfile && !tier);
+
+  useEffect(() => {
+    if (effectivePartnerRole !== "OWNER") return;
+    const controller = new AbortController();
+    void api.get<{ tier: PartnerTierSummary | null }>("/api/v1/partner/program", { signal: controller.signal })
+      .then((program) => {
+        if (!controller.signal.aborted) setTierProfile(program && "tier" in program ? { workspaceKey, tier: program.tier } : null);
+      })
+      .catch(() => { if (!controller.signal.aborted) setTierProfile(null); });
+    return () => controller.abort();
+  }, [effectivePartnerRole, workspaceKey]);
 
   const loadMenuConfig = useCallback(async () => {
     try {
@@ -202,164 +226,162 @@ export function PartnerShell({
     label: string;
     icon: LucideIcon;
     group:
-      | "Overview"
-      | "Commerce"
-      | "Customer operations"
-      | "Management"
-      | "White label";
+      | "Workspace"
+      | "Sales & billing"
+      | "Customer tools"
+      | "Team & support"
+      | "White-label workspace";
   }> = [
     {
       key: "Dashboard",
       href: "/partner/dashboard",
       label: "Dashboard",
       icon: BarChart3,
-      group: "Overview",
+      group: "Workspace",
     },
     {
       key: "Customers",
       href: "/partner/customers",
       label: "Customers",
       icon: Users,
-      group: "Overview",
+      group: "Workspace",
     },
     {
       key: "Demos",
       href: "/partner/demos",
-      label: "Demo-to-Paid",
+      label: "Demo workspaces",
       icon: Sparkles,
-      group: "Overview",
+      group: "Workspace",
     },
     {
       key: "Commissions",
       href: "/partner/commissions",
       label: "Commissions",
       icon: Coins,
-      group: "Commerce",
+      group: "Sales & billing",
     },
     {
       key: "Invoices",
       href: "/partner/invoices",
       label: "Invoices",
       icon: CreditCard,
-      group: "Commerce",
+      group: "Sales & billing",
     },
     {
       key: "Coupons",
       href: "/partner/coupons",
       label: "Coupons",
       icon: Tag,
-      group: "Commerce",
+      group: "Sales & billing",
     },
     {
       key: "Proposals",
       href: "/partner/proposals",
       label: "Proposals",
       icon: FileText,
-      group: "Commerce",
+      group: "Sales & billing",
     },
     {
       key: "PartnerPlan",
       href: "/partner/plan",
-      label: "Partner plan",
+      label: tier?.code === "REFERRAL" ? "Referral program" : tier?.code === "RESELLER" ? "Plan & sign-in address" : "Partner plan",
       icon: Coins,
-      group: "Commerce",
+      group: "Sales & billing",
     },
     {
       key: "Wallet",
       href: "/partner/wallet",
-      label: "Wallet & Recharge",
+      label: "Partner wallet",
       icon: WalletCards,
-      group: "Commerce",
+      group: "Sales & billing",
     },
-    { key: "CustomerPricing", href: "/partner/pricing", label: "Customer pricing", icon: Tag, group: "Commerce" },
-    { key: "PaymentGateways", href: "/partner/payment-gateways", label: "Payment gateways", icon: CreditCard, group: "Commerce" },
+    { key: "CustomerPricing", href: "/partner/pricing", label: retailUnavailable ? "Messaging rates" : "Customer pricing", icon: Tag, group: "Sales & billing" },
+    { key: "PaymentGateways", href: "/partner/payment-gateways", label: "Payment gateways", icon: CreditCard, group: "Sales & billing" },
     {
       key: "Channels",
       href: "/partner/channels",
       label: "Customer connections",
       icon: MessageSquare,
-      group: "Customer operations",
+      group: "Customer tools",
     },
     {
       key: "AI",
       href: "/partner/ai",
       label: "Customer insights",
       icon: Bot,
-      group: "Customer operations",
+      group: "Customer tools",
     },
     {
       key: "Team",
       href: "/partner/team-members",
       label: "Teams",
       icon: Building2,
-      group: "Management",
+      group: "Team & support",
     },
     {
       key: "Tickets",
       href: "/partner/tickets",
       label: "Support Tickets",
       icon: LifeBuoy,
-      group: "Management",
+      group: "Team & support",
     },
     {
       key: "Account",
       href: "/partner/account",
       label: "Partner Profile",
       icon: Settings,
-      group: "Management",
+      group: "Team & support",
     },
     {
       key: "Support",
       href: "/partner/support",
       label: "Notifications & Support",
       icon: LifeBuoy,
-      group: "Management",
+      group: "Team & support",
     },
     {
       key: "Whitelabel",
       href: "/partner/whitelabel",
-      label: "White-label Setup",
+      label: "Brand & portal setup",
       icon: Tag,
-      group: "White label",
+      group: "White-label workspace",
     },
     {
       key: "Domains",
       href: "/partner/domains",
-      label: "Domain Health",
+      label: "Domain health",
       icon: Globe,
-      group: "White label",
+      group: "White-label workspace",
     },
     {
       key: "Theme",
       href: "/partner/theme",
-      label: "Theme Builder",
+      label: "Portal theme",
       icon: Palette,
-      group: "White label",
+      group: "White-label workspace",
     },
     {
       key: "Menu",
       href: "/partner/menu",
-      label: "UI/Menu Manager",
+      label: "Portal navigation",
       icon: Settings,
-      group: "White label",
+      group: "White-label workspace",
     },
     {
       key: "Products",
       href: "/partner/products",
       label: "Product Access",
       icon: Package,
-      group: "White label",
+      group: "Customer tools",
     },
     {
       key: "Audit",
       href: "/partner/audit",
       label: "Audit Log",
       icon: ClipboardList,
-      group: "Management",
+      group: "Team & support",
     },
   ];
-
-  const effectivePartnerRole = user.partnerRole ?? "OWNER";
 
   useEffect(() => {
     if (!partnerPathAllowed(effectivePartnerRole, pathname)) {
@@ -378,6 +400,8 @@ export function PartnerShell({
     if (effectivePartnerRole === "STAFF" && !STAFF_MENU_KEYS.has(item.key)) {
       return false;
     }
+    if (whiteLabelUnavailable && WHITE_LABEL_MENU_KEYS.has(item.key)) return false;
+    if (retailUnavailable && item.key === "PaymentGateways") return false;
     const override = menuConfig[item.key];
     return override?.enabled !== false; // undefined => keep default-enabled
   }).map((item) => {
@@ -453,6 +477,48 @@ export function PartnerShell({
     header: "bg-[var(--nx-surface)] border-[var(--nx-border)]",
   };
 
+  const tierDescription = tier?.code === "REFERRAL" ? "Referral links and sign-ups"
+    : tier?.code === "RESELLER" ? "Customer workspaces and your sign-in address"
+      : tier?.whiteLabel && tier.isActive ? "Branded customer portal and retail plans" : null;
+  const priorityGroup = tier?.whiteLabel && tier.isActive ? "White-label workspace" : tierDescription ? "Sales & billing" : null;
+  const navigation = (
+    <>
+      {tier && (
+        <div className="mb-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3.5 py-3">
+          <p className="truncate text-sm font-semibold text-[var(--nx-text)]" title={tier.name}>{tier.name}</p>
+          {tierDescription && <p className="mt-1 text-xs leading-5 text-[var(--nx-muted)]">{tierDescription}</p>}
+        </div>
+      )}
+      <nav aria-label="Partner pages" className="space-y-2">
+        {navGroups.map(([group, items], groupIndex) => {
+          const groupActive = items.some(({ href }) => pathMatches(pathname, href));
+          const open = groupActive || groupIndex === 0 || (pathname === "/partner/dashboard" && priorityGroup === group);
+          return (
+            <details key={`${group}-${groupActive}`} open={open} className="group">
+              <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 text-xs font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] focus-visible:outline-2 focus-visible:outline-[var(--nx-brand)]">
+                {group}
+                <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-[var(--nx-muted)] transition group-open:rotate-180" />
+              </summary>
+              <div className="mt-1 space-y-1">
+                {items.map(({ href, label, Icon, customIcon }) => {
+                  const active = pathMatches(pathname, href);
+                  return (
+                    <Link key={href} href={href} aria-current={active ? "page" : undefined}
+                      className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-[var(--nx-brand)] ${active ? style.navActive : `text-[var(--nx-muted)] ${style.navHover}`}`}>
+                      {customIcon ? <span aria-hidden="true" className="w-4 shrink-0 text-center text-sm">{customIcon}</span>
+                        : <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />}
+                      <span>{label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </details>
+          );
+        })}
+      </nav>
+    </>
+  );
+
   return (
     <div
       data-portal-appearance={theme === "light" ? "light" : "dark"}
@@ -525,59 +591,7 @@ export function PartnerShell({
             </div>
 
             <div className="flex-1 overflow-y-auto px-3 py-4">
-              <div className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--nx-muted)]">
-                Agency Controls
-              </div>
-              <nav aria-label="Partner pages" className="space-y-2">
-                {navGroups.map(([group, items], groupIndex) => {
-                  const groupActive = items.some(
-                    (item) =>
-                      pathname === item.href ||
-                      pathname.startsWith(`${item.href}/`),
-                  );
-                  return (
-                    <details
-                      key={`${group}-${groupActive}`}
-                      open={groupActive || groupIndex === 0}
-                      className="group"
-                    >
-                      <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)]">
-                        {group}
-                        <ChevronDown className="h-3.5 w-3.5 transition group-open:rotate-180" />
-                      </summary>
-                      <div className="mt-1 space-y-1">
-                        {items.map((item) => {
-                          const active =
-                            pathname === item.href ||
-                            pathname.startsWith(`${item.href}/`);
-                          const Icon = item.Icon;
-                          return (
-                            <Link
-                              key={item.href}
-                              href={item.href}
-                              aria-current={active ? "page" : undefined}
-                              className={`flex items-center gap-3 min-h-11 rounded-lg px-3 py-2.5 text-sm transition-all duration-200 ${
-                                active
-                                  ? style.navActive
-                                  : `text-[var(--nx-muted)] ${style.navHover}`
-                              }`}
-                            >
-                              {item.customIcon ? (
-                                <span className="w-4 text-center text-sm">
-                                  {item.customIcon}
-                                </span>
-                              ) : (
-                                <Icon className="h-4 w-4 shrink-0" />
-                              )}
-                              <span>{item.label}</span>
-                            </Link>
-                          );
-                        })}
-                      </div>
-                    </details>
-                  );
-                })}
-              </nav>
+              {navigation}
             </div>
 
             <div
@@ -608,59 +622,7 @@ export function PartnerShell({
           className={`hidden w-64 shrink-0 flex-col justify-between border-r transition-colors duration-300 md:flex ${style.sidebar}`}
         >
           <div className="flex-1 overflow-y-auto py-4 px-3">
-            <div className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--nx-muted)]">
-              Agency Controls
-            </div>
-            <nav aria-label="Partner pages" className="space-y-2">
-              {navGroups.map(([group, items], groupIndex) => {
-                const groupActive = items.some(
-                  (item) =>
-                    pathname === item.href ||
-                    pathname.startsWith(`${item.href}/`),
-                );
-                return (
-                  <details
-                    key={`${group}-${groupActive}`}
-                    open={groupActive || groupIndex === 0}
-                    className="group"
-                  >
-                    <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)]">
-                      {group}
-                      <ChevronDown className="h-3.5 w-3.5 transition group-open:rotate-180" />
-                    </summary>
-                    <div className="mt-1 space-y-1">
-                      {items.map((item) => {
-                        const active =
-                          pathname === item.href ||
-                          pathname.startsWith(`${item.href}/`);
-                        const Icon = item.Icon;
-                        return (
-                          <Link
-                            key={item.href}
-                            href={item.href}
-                            aria-current={active ? "page" : undefined}
-                            className={`flex items-center gap-3 min-h-11 rounded-lg px-3 py-2 text-sm transition-all duration-200 ${
-                              active
-                                ? style.navActive
-                                : `text-[var(--nx-muted)] ${style.navHover}`
-                            }`}
-                          >
-                            {item.customIcon ? (
-                              <span className="w-4 text-center text-sm">
-                                {item.customIcon}
-                              </span>
-                            ) : (
-                              <Icon className="h-4 w-4 shrink-0" />
-                            )}
-                            <span>{item.label}</span>
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  </details>
-                );
-              })}
-            </nav>
+            {navigation}
           </div>
 
           {/* Sidebar Footer Details */}

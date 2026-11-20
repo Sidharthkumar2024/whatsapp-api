@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, Save, Tag } from "lucide-react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
+import { MessagingRateEstimates } from "../../../src/components/partner/MessagingRateEstimates";
 import { api, ApiClientError } from "../../../src/lib/api";
 
 type RetailPrice = { id: string; priceInPaisa: number; currency: "INR"; isActive: boolean; updatedAt: string };
@@ -25,6 +26,7 @@ export default function PartnerRetailPricingPage() {
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [retailUnavailable, setRetailUnavailable] = useState(false);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setFetching(true);
@@ -32,13 +34,21 @@ export default function PartnerRetailPricingPage() {
     try {
       const result = await api.get<Catalog>("/api/v1/partner/retail-prices", { signal });
       if (signal?.aborted) return;
+      setRetailUnavailable(false);
       setCatalog(result);
       setDrafts(Object.fromEntries(result.plans.map((plan) => [plan.id, {
         price: plan.retailPrice ? (plan.retailPrice.priceInPaisa / 100).toFixed(2) : "",
         isActive: plan.retailPrice?.isActive ?? false,
       }])));
     } catch (cause) {
-      if (!signal?.aborted) setError(cause instanceof ApiClientError ? cause.message : "Unable to load customer prices.");
+      if (signal?.aborted) return;
+      if (cause instanceof ApiClientError && cause.status === 403) {
+        setRetailUnavailable(true);
+        setCatalog(null);
+        setDrafts({});
+      } else {
+        setError(cause instanceof ApiClientError ? cause.message : "Unable to load customer prices.");
+      }
     } finally {
       if (!signal?.aborted) setFetching(false);
     }
@@ -83,16 +93,22 @@ export default function PartnerRetailPricingPage() {
     <PartnerShell user={user} signOut={signOut}>
       <div className="mb-7 flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--nx-text)]">Customer pricing</h1>
-          <p className="mt-1 max-w-3xl text-sm text-[var(--nx-muted)]">Set the prices shown to customers in your white-label workspace. Your partner plan and wholesale account charges stay separate.</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-[var(--nx-text)]">{retailUnavailable ? "Messaging rates" : "Customer pricing"}</h1>
+          <p className="mt-1 max-w-3xl text-sm text-[var(--nx-muted)]">
+            {retailUnavailable ? "Compare estimated WhatsApp template charges by recipient country." : "Manage your white-label subscription prices and review WhatsApp messaging estimates."}
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href="/partner/plan" className="nx-workspace-button min-h-12 px-4">Partner plan</Link>
-          {canManage && <button type="button" disabled={fetching || saving !== null} onClick={() => void load()} className="nx-workspace-button min-h-12 px-4"><RefreshCw className={`h-4 w-4 ${fetching ? "animate-spin" : ""}`} />Refresh</button>}
+          {canManage && <Link href="/partner/plan" className="nx-workspace-button min-h-12 px-4">Partner plan</Link>}
+          {canManage && !retailUnavailable && <button type="button" disabled={fetching || saving !== null} onClick={() => void load()} className="nx-workspace-button min-h-12 px-4"><RefreshCw aria-hidden="true" className={`h-4 w-4 ${fetching ? "animate-spin" : ""}`} />Refresh</button>}
         </div>
       </div>
 
-      {!canManage ? <div className="nx-surface p-6 text-sm text-[var(--nx-muted)]">Only the partner owner can manage customer prices.</div> : <>
+      {canManage && <MessagingRateEstimates />}
+      {!canManage ? <div className="nx-surface p-6 text-sm text-[var(--nx-muted)]">Only the partner owner can manage customer prices.</div> : retailUnavailable ? (
+        <div className="nx-surface p-5 text-sm text-[var(--nx-muted)]">An active white-label plan includes customer subscription price editing. Review your tier in Partner plan.</div>
+      ) : <>
+        <h2 className="mb-3 text-lg font-semibold text-[var(--nx-text)]">Customer subscriptions</h2>
         <div className="nx-surface mb-6 flex gap-3 p-5">
           <Tag className="mt-0.5 h-5 w-5 shrink-0 text-[var(--nx-brand)]" />
           <p className="text-sm leading-6 text-[var(--nx-muted)]">Prices start unpublished. Publish a price to make it available in your customers’ Billing. Online payment also requires your configured payment provider. Saved invoices and existing payment offers keep their original amounts.</p>
@@ -107,7 +123,7 @@ export default function PartnerRetailPricingPage() {
             const name = `${plan.displayName} (${cycleLabel(plan.billingCycle)})`;
             return <form key={plan.id} onSubmit={(event) => { event.preventDefault(); void save(plan); }} className="nx-surface min-w-0 space-y-5 p-5 sm:p-6">
               <div className="flex items-start justify-between gap-3">
-                <div><h2 className="text-lg font-semibold text-[var(--nx-text)]">{plan.displayName}</h2><p className="mt-1 text-sm text-[var(--nx-muted)]">Billed per {cycleLabel(plan.billingCycle)}</p></div>
+                <div><h3 className="text-lg font-semibold text-[var(--nx-text)]">{plan.displayName}</h3><p className="mt-1 text-sm text-[var(--nx-muted)]">Billed per {cycleLabel(plan.billingCycle)}</p></div>
                 <span className={`rounded-full px-3 py-1 text-xs font-medium ${plan.retailPrice?.isActive ? "bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]" : "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]"}`}>{plan.retailPrice?.isActive ? "Published" : "Unpublished"}</span>
               </div>
               <p className="text-sm leading-6 text-[var(--nx-muted)]">{plan.description}</p>

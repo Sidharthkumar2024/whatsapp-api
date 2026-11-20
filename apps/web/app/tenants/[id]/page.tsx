@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
+import { CustomerWhatsAppConnectionDialog } from "../../../src/components/CustomerWhatsAppConnectionDialog";
 import { api, ApiClientError } from "../../../src/lib/api";
 import {
   SupportAccessDialog,
@@ -14,6 +15,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   CreditCard,
+  MessageCircle,
   PauseCircle,
   PlayCircle,
   Save,
@@ -112,6 +114,7 @@ export default function TenantDetailPage() {
   const [busy, setBusy] = useState(false);
   const [supportCustomer, setSupportCustomer] =
     useState<SupportAccessCustomer | null>(null);
+  const [showWhatsAppConnection, setShowWhatsAppConnection] = useState(false);
   const [featureRegistry, setFeatureRegistry] = useState<
     Array<{ key: string; label: string }>
   >([]);
@@ -405,7 +408,12 @@ export default function TenantDetailPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {tenant?.status === "ACTIVE" && (
+          {tenant && ["BUSINESS", "DIRECT"].includes(tenant.type) && tenant.status !== "DELETED" && (
+            <button type="button" onClick={() => setShowWhatsAppConnection(true)} className="nx-workspace-button min-h-11">
+              <MessageCircle aria-hidden="true" className="h-4 w-4" /> WhatsApp connection
+            </button>
+          )}
+          {tenant?.status === "ACTIVE" && tenant.type === "BUSINESS" && (
             <button
               type="button"
               onClick={() =>
@@ -449,6 +457,15 @@ export default function TenantDetailPage() {
           </button>
         </div>
       </header>
+
+      {tenant && showWhatsAppConnection && (
+        <CustomerWhatsAppConnectionDialog
+          key={tenant.id}
+          name={tenant.name}
+          endpoint={`/api/v1/tenants/${encodeURIComponent(tenant.id)}/whatsapp-connection`}
+          onClose={() => setShowWhatsAppConnection(false)}
+        />
+      )}
 
       {tenant?._count && (
         <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">

@@ -1,13 +1,15 @@
 import { prisma, type PartnerRetailCheckout, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { getSplitWebOrigins } from "../lib/webOrigins";
 import { resolveCustomerPlanCatalog, resolvePartnerRetailOfferForCustomer } from "./partnerRetailPricing.service";
 import { listMerchantGateways, loadMerchantCredentials, merchantWholesaleAutopayAllowed, type MerchantCredentials } from "./partnerMerchantGateway.service";
-import { checkMerchantIntent, createMerchantIntent, type MerchantResult } from "./partnerMerchantClient";
+import { checkMerchantIntent, createMerchantIntent, findSwiftUpiIntent, type MerchantResult } from "./partnerMerchantClient";
 import { lockTenantPlans } from "./customerPlanCheckout.service";
 import { activateCustomerAccountInTransaction, renewCustomerAccountInTransaction } from "./partnerProgram.service";
 import { createInvoiceForPartnerRetailCheckout } from "./invoice.service";
 import { logAudit } from "./audit.service";
 import { getWebUrl } from "./platformSettings.service";
+import { normalizeDomain } from "./domain.service";
 import { invalidatePartnerCustomerAuth } from "./partnerAccountLifecycle.service";
 import { partnerCommerceTransaction } from "./partnerCommerceTransaction";
 import { lockPartnerAccountEntitlements } from "./partnerAccountBundles.service";
@@ -101,9 +103,74 @@ async function recordResult(row: PartnerRetailCheckout, result: MerchantResult, 
   return partnerCommerceTransaction(async tx => {
     await lockTenantPlans(tx, row.tenantId);
     const stored = await tx.partnerRetailCheckout.findFirstOrThrow({ where: { id: row.id, tenantId: row.tenantId } });
+    assertMerchantPaymentMatches(stored, result, value);
     if (stored.paidAt || stored.status === "PAID") return stored;
     return tx.partnerRetailCheckout.update({ where: { id: stored.id }, data: { gatewayOrderId: result.id, status: result.failed ? "FAILED" : "PENDING", paymentUrl: result.failed ? null : result.paymentUrl } });
   });
+}
+
+async function checkoutReturnUrl(row: Pick<PartnerRetailCheckout, "id" | "tenantId" | "partnerTenantId">) {
+  const partner = { type: "WHITE_LABEL", status: "ACTIVE", domainAsleepSince: null } as const;
+  const customer = { id: row.tenantId, type: "BUSINESS", status: "ACTIVE" } as const;
+  const domains = await prisma.domain.findMany({
+    where: {
+      portalType: "CUSTOMER", status: "LIVE", dnsStatus: "TXT_VERIFIED", sslStatus: "ACTIVE",
+      OR: [
+        { tenantId: row.tenantId, partnerTenantId: row.partnerTenantId,
+          tenant: { ...customer, parentTenantId: row.partnerTenantId, parentTenant: partner } },
+        { tenantId: row.partnerTenantId, tenant: { ...partner, resellChildren: { some: customer } } },
+      ],
+    },
+    orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }, { id: "asc" }],
+    select: { tenantId: true, domain: true },
+  });
+
+  // Prefer the customer's domain even if the partner has another primary
+  // domain. The route and checkout reference never come from the browser.
+  const usable = domains.filter(({ domain }) => {
+    try { return normalizeDomain(domain) === domain; } catch { return false; }
+  });
+  const portal = usable.find(domain => domain.tenantId === row.tenantId) ?? usable[0];
+  const base = portal ? `https://${portal.domain}` : getSplitWebOrigins()?.whatsapp ?? await getWebUrl();
+  const target = new URL("/billing/partner-payments", base);
+  if (target.username || target.password ||
+    (target.protocol !== "https:" && (process.env.NODE_ENV === "production" || target.protocol !== "http:"))) {
+    throw failure("The payment return portal is unavailable. Contact your provider before paying.");
+  }
+  target.searchParams.set("checkout", row.id);
+  return target.toString();
+}
+
+async function openOrRecoverCheckout(row: PartnerRetailCheckout) {
+  const { value, active } = await loadMerchantCredentials(row.partnerTenantId, row.credentialId);
+  const swiftUpi = value.gateway === "SWIFTUPI";
+  if (swiftUpi) {
+    // An earlier request may have opened an order without saving the
+    // provider ID. Recover it using the immutable merchant and reference.
+    const recovered = await findSwiftUpiIntent(value, row.id);
+    if (recovered) return recordResult(row, recovered, value);
+  }
+
+  const minimumLifetimeMs = swiftUpi ? 2 * 60_000 : 0;
+  if (row.expiresAt.getTime() <= Date.now() + minimumLifetimeMs) {
+    throw failure("This payment request has expired. Ask your provider to reconcile it before paying again.");
+  }
+  if (!active || !value.enabled || !partnerRetailCheckoutEnabled() || (process.env.NODE_ENV === "production" && value.mode !== "live")) {
+    throw failure("This merchant gateway changed or payments are off. Ask your provider to reconcile the existing request.");
+  }
+
+  const returnUrl = await checkoutReturnUrl(row);
+  let result;
+  try {
+    result = await createMerchantIntent(value, {
+      id: row.id, amountInPaisa: row.amountInPaisa, currency: row.currency, expiresAt: row.expiresAt, returnUrl,
+    });
+  } catch (error) {
+    const recovered = swiftUpi ? await findSwiftUpiIntent(value, row.id) : null;
+    if (!recovered) throw error;
+    result = recovered;
+  }
+  return recordResult(row, result, value);
 }
 
 export async function beginPartnerRetailCheckout(input: { tenantId: string; userId: string; planId: string; credentialId: string; expectedAmountInPaisa: number; idempotencyKey: string }) {
@@ -136,12 +203,7 @@ export async function beginPartnerRetailCheckout(input: { tenantId: string; user
     return saved;
   });
   if (row.status !== "CREATED" || row.gatewayOrderId) return publicCheckout(row);
-  if (row.expiresAt <= new Date()) throw failure("This payment request expired. Contact your provider to review it before starting another payment.");
-  const { value, active } = await loadMerchantCredentials(row.partnerTenantId, row.credentialId);
-  if (!active || !value.enabled || !partnerRetailCheckoutEnabled()) throw failure("This merchant gateway changed or payments are off. Ask your provider to reconcile the existing request.");
-  const returnUrl = new URL("/billing/partner-payments", await getWebUrl()).toString();
-  const result = await createMerchantIntent(value, { id: row.id, amountInPaisa: row.amountInPaisa, currency: row.currency, expiresAt: row.expiresAt, returnUrl });
-  return publicCheckout(await recordResult(row, result, value));
+  return publicCheckout(await openOrRecoverCheckout(row));
 }
 
 export async function checkPartnerRetailCheckout(tenantId: string, id: string) {
@@ -149,13 +211,9 @@ export async function checkPartnerRetailCheckout(tenantId: string, id: string) {
   if (!row) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Payment not found.");
   if (row.status === "PAID") return publicCheckout(row);
   if (row.paidAt) return publicCheckout((await fulfilCapturedCheckout(row.id, row.tenantId)) ?? row);
-  if (!row.gatewayOrderId && row.expiresAt <= new Date()) throw failure("This payment request has expired. Ask your provider to reconcile it before paying again.");
-  const { value, active } = await loadMerchantCredentials(row.partnerTenantId, row.credentialId);
-  if (!row.gatewayOrderId && (!active || !value.enabled || !partnerRetailCheckoutEnabled())) throw failure("This merchant gateway changed or payments are off. Ask your provider to reconcile the existing request.");
-  const result = row.gatewayOrderId ? await checkMerchantIntent(value, row.gatewayOrderId)
-    : await createMerchantIntent(value, { id: row.id, amountInPaisa: row.amountInPaisa, currency: row.currency, expiresAt: row.expiresAt,
-      returnUrl: new URL("/billing/partner-payments", await getWebUrl()).toString() });
-  return publicCheckout(await recordResult(row, result, value));
+  if (!row.gatewayOrderId) return publicCheckout(await openOrRecoverCheckout(row));
+  const { value } = await loadMerchantCredentials(row.partnerTenantId, row.credentialId);
+  return publicCheckout(await recordResult(row, await checkMerchantIntent(value, row.gatewayOrderId), value));
 }
 
 /** Recover an uncertain create only from an authenticated provider lookup. */

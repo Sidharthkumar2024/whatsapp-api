@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { useAuth } from "../../src/hooks/useAuth";
+import { ArrowRight, Plus, Search } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
 
 interface Tenant {
@@ -13,105 +14,255 @@ interface Tenant {
   status: string;
   domain: string | null;
   createdAt: string;
-  _count?: { users: number; contacts: number; campaigns: number };
+  _count?: { users: number; contacts: number };
+}
+
+type DirectoryResult =
+  | { key: string; tenants: Tenant[]; hasNext: boolean }
+  | { key: string; error: string };
+
+const PAGE_SIZE = 25;
+const tenantTypes: Record<string, string> = { DIRECT: "Direct customer", BUSINESS: "Partner customer", WHITE_LABEL: "Partner workspace" };
+const tenantStatuses: Record<string, string> = { ACTIVE: "Active", SUSPENDED: "Suspended", DELETED: "Deleted" };
+const statusStyles: Record<string, string> = {
+  ACTIVE: "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
+  SUSPENDED: "bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-300",
+  DELETED: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
+};
+const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const filterControl = "min-h-11 w-full rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 text-sm text-[var(--nx-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-control-selected-border)]";
+
+function CustomerName({ tenant }: { tenant: Tenant }) {
+  return (
+    <div className="min-w-0">
+      <p className="break-words font-semibold text-[var(--nx-text)]">{tenant.name}</p>
+      {tenant.domain && <p className="mt-1 break-all text-xs text-[var(--nx-muted)]">{tenant.domain}</p>}
+    </div>
+  );
+}
+
+function CustomerStatus({ status }: { status: string }) {
+  return (
+    <span className={`inline-flex shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[status] ?? "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]"}`}>
+      {tenantStatuses[status] ?? status}
+    </span>
+  );
+}
+
+function OpenWorkspace({ tenant }: { tenant: Tenant }) {
+  return (
+    <Link
+      href={`/tenants/${encodeURIComponent(tenant.id)}`}
+      aria-label={`Open workspace: ${tenant.name}`}
+      className="nx-workspace-button inline-flex min-h-11 items-center gap-2 whitespace-nowrap px-3"
+    >
+      Open workspace
+      <ArrowRight aria-hidden="true" className="h-4 w-4" />
+    </Link>
+  );
+}
+
+function workspaceFields(tenant: Tenant) {
+  const date = new Date(tenant.createdAt);
+  return [
+    ["Type", tenantTypes[tenant.type] ?? tenant.type],
+    ["Users", tenant._count?.users ?? 0],
+    ["Contacts", tenant._count?.contacts ?? 0],
+    ["Created", Number.isNaN(date.getTime()) ? "—" : dateFormatter.format(date)],
+  ] as const;
 }
 
 export default function TenantsPage() {
-  const { user, loading, signOut } = useAuth({
-    required: true,
-    roles: ["SUPER_ADMIN"],
-  });
-  const [tenants, setTenants] = useState<Tenant[]>([]);
-  const [err, setErr] = useState<string | null>(null);
+  const { user, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("");
+  const [type, setType] = useState("");
+  const [page, setPage] = useState(1);
+  const [result, setResult] = useState<DirectoryResult | null>(null);
+  const [revision, setRevision] = useState(0);
+
+  const filters = new URLSearchParams();
+  if (search) filters.set("search", search);
+  if (status) filters.set("status", status);
+  if (type) filters.set("type", type);
+  const filterQuery = filters.toString();
+  const userId = user?.id;
+  const requestKey = `${userId}:${revision}:${page}:${filterQuery}`;
+  const currentResult = result?.key === requestKey ? result : null;
+  const rows = currentResult && "tenants" in currentResult ? currentResult : null;
+  const error = currentResult && "error" in currentResult ? currentResult.error : null;
 
   useEffect(() => {
-    if (!user) return;
-    api
-      .get<Tenant[]>("/api/v1/tenants?limit=50")
-      .then(setTenants)
-      .catch((e) => setErr(e instanceof ApiClientError ? e.message : "Failed to load"));
-  }, [user]);
+    if (!userId) return;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    async function loadDirectory() {
+      const query = new URLSearchParams(filterQuery);
+      query.set("page", String(page));
+      query.set("limit", String(PAGE_SIZE));
+      try {
+        const tenants = await api.get<Tenant[]>(`/api/v1/tenants?${query}`, options);
+        let hasNext = tenants.length === PAGE_SIZE;
+        if (hasNext && !controller.signal.aborted) {
+          // The API client returns the rows without pagination metadata.
+          query.set("page", String(page * PAGE_SIZE + 1));
+          query.set("limit", "1");
+          try {
+            hasNext = (await api.get<Tenant[]>(`/api/v1/tenants?${query}`, options)).length > 0;
+          } catch {
+            // Keep this page available if the next-row check fails.
+          }
+        }
+        if (!controller.signal.aborted) setResult({ key: requestKey, tenants, hasNext });
+      } catch (cause) {
+        if (!controller.signal.aborted) {
+          setResult({ key: requestKey, error: cause instanceof ApiClientError ? cause.message : "Unable to load workspaces." });
+        }
+      }
+    }
+
+    void loadDirectory();
+    return () => controller.abort();
+  }, [filterQuery, page, requestKey, userId]);
+
+  function applySearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPage(1);
+    setSearch(searchInput.trim());
+  }
+
+  function clearFilters() {
+    setSearchInput("");
+    setSearch("");
+    setStatus("");
+    setType("");
+    setPage(1);
+  }
+
+  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
 
   return (
     <DashboardShell user={user} signOut={signOut}>
-      <header className="mb-6 flex items-center justify-between">
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Customers</h1>
-          <p className="text-sm text-slate-500">{tenants.length} accounts</p>
+          <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Customers</h1>
+          <p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">Find a workspace to manage its access, plan and WhatsApp setup.</p>
         </div>
-        <Link
-          href="/tenants/new"
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
-        >
-          + New tenant
+        <Link href="/tenants/new" className="nx-workspace-button nx-workspace-button-primary inline-flex min-h-11 items-center gap-2 px-4">
+          <Plus aria-hidden="true" className="h-4 w-4" />
+          New workspace
         </Link>
       </header>
 
-      {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {err}
+      <section aria-label="Customer directory" className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)]">
+        <div className="grid gap-4 border-b border-[var(--nx-border)] p-4 sm:grid-cols-2 xl:grid-cols-[minmax(14rem,1fr)_minmax(9rem,auto)_minmax(10rem,auto)_auto] xl:items-end">
+          <form role="search" onSubmit={applySearch} className="min-w-0 sm:col-span-2 xl:col-span-1">
+            <label htmlFor="customer-search" className="mb-1 block text-sm font-medium text-[var(--nx-text)]">Search workspaces</label>
+            <div className="flex gap-2">
+              <input id="customer-search" type="search" value={searchInput} onChange={(event) => setSearchInput(event.target.value)}
+                maxLength={80} placeholder="Name or domain" className={`${filterControl} min-w-0`} />
+              <button type="submit" className="nx-workspace-button inline-flex min-h-11 items-center gap-2 px-3">
+                <Search aria-hidden="true" className="h-4 w-4" />
+                Search
+              </button>
+            </div>
+          </form>
+          <div className="grid gap-1 text-sm font-medium text-[var(--nx-text)]">
+            <label htmlFor="customer-status">Status</label>
+            <select id="customer-status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }} className={filterControl}>
+              <option value="">All statuses</option>
+              {Object.entries(tenantStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </div>
+          <div className="grid gap-1 text-sm font-medium text-[var(--nx-text)]">
+            <label htmlFor="customer-type">Workspace type</label>
+            <select id="customer-type" value={type} onChange={(event) => { setType(event.target.value); setPage(1); }} className={filterControl}>
+              <option value="">All workspace types</option>
+              {Object.entries(tenantTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </div>
+          <button type="button" onClick={clearFilters} disabled={!filterQuery && !searchInput} className="nx-workspace-button min-h-11 justify-self-start px-3 disabled:opacity-50">
+            Clear filters
+          </button>
         </div>
-      )}
 
-      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-        <table className="w-full text-sm">
-          <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-            <tr>
-              <th className="px-4 py-3">Name</th>
-              <th className="px-4 py-3">Type</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Domain</th>
-              <th className="px-4 py-3">Users</th>
-              <th className="px-4 py-3">Contacts</th>
-              <th className="px-4 py-3">Created</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {tenants.map((t) => (
-              <tr
-                key={t.id}
-                className="cursor-pointer hover:bg-slate-50"
-                onClick={() => {
-                  window.location.href = `/tenants/${t.id}`;
-                }}
-              >
-                <td className="px-4 py-3 font-medium">
-                  <Link href={`/tenants/${t.id}`} className="hover:underline">
-                    {t.name}
-                  </Link>
-                </td>
-                <td className="px-4 py-3">{t.type}</td>
-                <td className="px-4 py-3">
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs ${
-                      t.status === "ACTIVE"
-                        ? "bg-emerald-50 text-emerald-700"
-                        : "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    {t.status}
-                  </span>
-                </td>
-                <td className="px-4 py-3 text-slate-600">{t.domain ?? "—"}</td>
-                <td className="px-4 py-3">{t._count?.users ?? 0}</td>
-                <td className="px-4 py-3">{t._count?.contacts ?? 0}</td>
-                <td className="px-4 py-3 text-slate-500">
-                  {new Date(t.createdAt).toLocaleDateString()}
-                </td>
-              </tr>
-            ))}
-            {tenants.length === 0 && !err && (
-              <tr>
-                <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-500">
-                  No tenants yet.
-                </td>
-              </tr>
+        {error && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-b border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
+            <span>{error}</span>
+            <button type="button" onClick={() => setRevision((value) => value + 1)} className="nx-workspace-button min-h-11 px-3">Retry</button>
+          </div>
+        )}
+        {!currentResult && <p role="status" className="p-6 text-sm text-[var(--nx-muted)]">Loading workspaces…</p>}
+        {rows && rows.tenants.length === 0 && (
+          <p role="status" className="p-6 text-sm text-[var(--nx-muted)]">
+            {page > 1 ? "No more workspaces. Return to the previous page." : filterQuery ? "No workspaces match these filters." : "No workspaces yet."}
+          </p>
+        )}
+        {rows && rows.tenants.length > 0 && (
+          <>
+            <div className="hidden overflow-x-auto xl:block">
+              <table className="w-full text-left text-sm">
+                <caption className="sr-only">Customer workspaces</caption>
+                <thead className="border-b border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-xs font-semibold text-[var(--nx-muted)]">
+                  <tr>
+                    <th scope="col" className="w-1/3 px-4 py-3">Workspace</th>
+                    {["Status", "Type", "Users", "Contacts", "Created"].map((label) => <th key={label} scope="col" className="px-4 py-3">{label}</th>)}
+                    <th scope="col" className="px-4 py-3"><span className="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--nx-border)] text-[var(--nx-muted)]">
+                  {rows.tenants.map((tenant) => (
+                    <tr key={tenant.id} className="hover:bg-[var(--nx-surface-raised)]">
+                      <th scope="row" className="px-4 py-3 font-normal"><CustomerName tenant={tenant} /></th>
+                      <td className="px-4 py-3"><CustomerStatus status={tenant.status} /></td>
+                      {workspaceFields(tenant).map(([label, value]) => <td key={label} className="px-4 py-3">{value}</td>)}
+                      <td className="px-4 py-3"><OpenWorkspace tenant={tenant} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <ul className="divide-y divide-[var(--nx-border)] xl:hidden">
+              {rows.tenants.map((tenant) => (
+                <li key={tenant.id} className="p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <CustomerName tenant={tenant} />
+                    <CustomerStatus status={tenant.status} />
+                  </div>
+                  <dl className="mt-3 grid grid-cols-2 gap-3 text-sm text-[var(--nx-text)] sm:grid-cols-4">
+                    {workspaceFields(tenant).map(([label, value]) => (
+                      <div key={label}>
+                        <dt className="text-xs text-[var(--nx-muted)]">{label}</dt>
+                        <dd className="mt-0.5">{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <div className="mt-4"><OpenWorkspace tenant={tenant} /></div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {rows && (rows.tenants.length > 0 || page > 1) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--nx-border)] p-4">
+            <p role="status" className="text-sm text-[var(--nx-muted)]">
+              {rows.tenants.length > 0 ? `Showing ${(page - 1) * PAGE_SIZE + 1}–${(page - 1) * PAGE_SIZE + rows.tenants.length}` : `Page ${page}`}
+            </p>
+            {(page > 1 || rows.hasNext) && (
+              <nav aria-label="Customer directory pagination" className="flex gap-2">
+                <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="nx-workspace-button min-h-11 px-3 disabled:opacity-50">
+                  Previous
+                </button>
+                <button type="button" disabled={!rows.hasNext} onClick={() => setPage(page + 1)} className="nx-workspace-button min-h-11 px-3 disabled:opacity-50">
+                  Next
+                </button>
+              </nav>
             )}
-          </tbody>
-        </table>
-      </div>
+          </div>
+        )}
+      </section>
     </DashboardShell>
   );
 }

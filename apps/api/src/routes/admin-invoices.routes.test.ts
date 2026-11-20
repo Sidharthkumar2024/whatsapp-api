@@ -5,7 +5,8 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 import payments from "./admin-payments.routes";
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), lookup: vi.fn(), pdf: vi.fn(), template: vi.fn(), update: vi.fn(), preview: vi.fn(), audit: vi.fn() }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), lookup: vi.fn(), pdf: vi.fn(), template: vi.fn(), update: vi.fn(), preview: vi.fn(), audit: vi.fn(),
+  swiftRead: vi.fn(), swiftUpdate: vi.fn() }));
 vi.mock("@nexaflow/db", () => ({
   prisma: { invoice: { findUnique: mocks.lookup } }, prismaRead: { invoice: { findMany: mocks.list } },
 }));
@@ -14,6 +15,9 @@ vi.mock("../services/audit.service", () => ({ extractRequestMeta: () => ({}), lo
 vi.mock("../services/invoice.service", () => ({
   getInvoiceTemplate: mocks.template, updateInvoiceTemplate: mocks.update, renderInvoiceTemplatePreview: mocks.preview, loadInvoicePdfBytes: mocks.pdf,
 }));
+vi.mock("../services/platformSwiftUpiSettings.service", () => ({
+  getPlatformSwiftUpiSettings: mocks.swiftRead, updatePlatformSwiftUpiSettings: mocks.swiftUpdate,
+}));
 
 let api: string;
 let server: Server;
@@ -21,7 +25,8 @@ let server: Server;
 beforeAll(async () => {
   const app = express();
   app.use(express.json(), (req, _res, next) => {
-    Object.assign(req, { userId: "test-finance", userRole: req.get("x-role") ?? UserRole.SUPER_ADMIN, platformRole: req.get("x-platform-role") });
+    Object.assign(req, { userId: "test-finance", userRole: req.get("x-role") ?? UserRole.SUPER_ADMIN, platformRole: req.get("x-platform-role"),
+      actorUserId: req.get("x-support-actor") });
     next();
   });
   app.use("/api/v1/admin/payments", payments);
@@ -78,4 +83,29 @@ it("allows finance to edit the future invoice template and auditors to preview i
   expect(mocks.update).toHaveBeenCalledWith(template, { userId: "test-finance", tenantId: null });
   mocks.preview.mockResolvedValue(Buffer.from("%PDF-preview"));
   expect(await fetch(`${api}/invoice-template/pdf`, { headers: { "x-platform-role": "AUDITOR" } }).then(response => response.text())).toBe("%PDF-preview");
+});
+
+it("allows platform finance to configure SwiftUPI and rejects partner and support-session access", async () => {
+  const url = `${api}/settings/swiftupi`;
+  const view = { enabled: false, mode: "test", configured: false, apiKeyLast4: null, hasWebhookSecret: false, webhookPath: "/api/v1/webhooks/swiftupi" };
+  mocks.swiftRead.mockResolvedValue(view);
+  const auditor = await fetch(url, { headers: { "x-platform-role": "AUDITOR" } });
+  expect(auditor.status).toBe(200);
+  expect(auditor.headers.get("cache-control")).toBe("no-store");
+  expect(await auditor.json()).toEqual({ success: true, data: { ...view, canManage: false } });
+  expect((await fetch(url, { headers: { "x-role": UserRole.WHITE_LABEL_ADMIN } })).status).toBe(403);
+  expect((await fetch(url, { headers: { "x-support-actor": "user" } })).status).toBe(403);
+
+  const body = { enabled: false, mode: "test", apiKey: "sk_test_fixture", webhookSecret: "fixture-webhook-key" };
+  const patch = (role: string) => fetch(url, {
+    method: "PATCH", headers: { "Content-Type": "application/json", "x-platform-role": role }, body: JSON.stringify(body),
+  });
+  expect((await patch("AUDITOR")).status).toBe(403);
+  expect(mocks.swiftUpdate).not.toHaveBeenCalled();
+  const configured = { ...view, configured: true, hasWebhookSecret: true, apiKeyLast4: "ture" };
+  mocks.swiftUpdate.mockResolvedValue(configured);
+  const saved = await patch("FINANCE");
+  expect(saved.status).toBe(200);
+  expect(await saved.json()).toEqual({ success: true, data: { ...configured, canManage: true } });
+  expect(mocks.swiftUpdate).toHaveBeenCalledExactlyOnceWith(body, { userId: "test-finance" });
 });

@@ -227,10 +227,16 @@ export default function TemplateStartersPage() {
       <div className="mx-auto max-w-6xl space-y-5">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-950">Template starters</h1>
-            <p className="mt-1 text-sm text-slate-600">Publish reusable WhatsApp drafts to every customer template library.</p>
+            <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">Shared WhatsApp starters</h1>
+            <p className="mt-1 max-w-xl text-sm leading-6 text-[var(--nx-muted)]">
+              Customers can copy a published starter into their workspace as a draft, then submit their own template to Meta for approval.
+            </p>
           </div>
-          {canManage && catalogReady && <button type="button" onClick={() => open()} disabled={busy} className={primary}><Plus size={16} aria-hidden="true" /> New starter</button>}
+          {canManage && catalogReady && (
+            <button type="button" aria-haspopup="dialog" onClick={() => open()} disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-12 justify-center">
+              <Plus size={16} aria-hidden="true" /> New starter
+            </button>
+          )}
         </header>
 
         {!canManage && <p className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">Your role can view the catalog. An owner or operations admin can make changes.</p>}

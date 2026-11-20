@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Activity, ArrowDown, ChevronDown, CreditCard, ExternalLink, MessageCircle, Settings2, ShieldCheck, Smartphone } from "lucide-react";
+import { Activity, ArrowDown, ChevronDown, CreditCard, ExternalLink, LifeBuoy, MessageCircle, Settings2, ShieldCheck, Smartphone } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { WabaNumbersPanel } from "../../src/components/WabaNumbersPanel";
@@ -45,11 +45,11 @@ interface MetaBillingResult {
   errorCode?: string;
 }
 
-const actionButton = "nx-workspace-button min-h-10 px-3";
-const primaryButton = "nx-workspace-button nx-workspace-button-primary min-h-10 px-4";
-const setupJumpLink = "nx-workspace-button min-h-10 justify-start px-3";
-const panelClass = "rounded-xl border p-4 sm:p-5";
-const disclosureClass = `${panelClass} border-slate-200 bg-white`;
+const actionButton = "nx-workspace-button min-h-11 px-3";
+const primaryButton = "nx-workspace-button nx-workspace-button-primary min-h-11 px-4";
+const setupJumpLink = "nx-workspace-button min-h-11 justify-start px-3";
+const panelClass = "rounded-2xl border p-4 sm:p-5";
+const disclosureClass = `${panelClass} border-[var(--nx-border)] bg-[var(--nx-surface)]`;
 
 function whatsAppManagerUrl(businessId: string | null): string {
   const url = new URL("https://business.facebook.com/wa/manage/");
@@ -396,7 +396,7 @@ export default function WhatsAppSettingsPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading...</div>;
   }
 
   const billingStatus = billingCheck?.connection === directConnection ? billingCheck : null;
@@ -407,10 +407,14 @@ export default function WhatsAppSettingsPage() {
     : reconnectNeeded ? "Reconnect needed"
     : connected ? config.metaBillingDirect ? "Connected" : "Credentials saved"
     : config.phoneNumberId ? "Setup incomplete" : "Not connected";
+  const paymentStatus = checkingBilling ? "Checking with Meta"
+    : billingStatus?.status === "action_required" ? "Action required"
+    : billingStatus?.status === "available" ? "Messaging available" : "Awaiting Meta confirmation";
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-5 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 sm:p-6">
+      <div className="mx-auto max-w-6xl">
+      <header className="mb-5 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 sm:p-7">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-800">
@@ -418,12 +422,10 @@ export default function WhatsAppSettingsPage() {
             </span>
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">WhatsApp Settings</h1>
-              <p className="mt-1 max-w-xl text-sm text-[var(--nx-muted)]">Connect your business account, manage numbers, and check Meta messaging status.</p>
+              <p className="mt-1 max-w-xl text-sm leading-6 text-[var(--nx-muted)]">Set up WhatsApp for your workspace and check whether your primary number can send and receive messages.</p>
             </div>
           </div>
-          <span className="rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-1 text-xs font-semibold text-[var(--nx-muted)]">
-            Official WhatsApp Cloud API
-          </span>
+          <a href="/dashboard/support" className={actionButton}><LifeBuoy aria-hidden="true" size={16} /> Setup help</a>
         </div>
         <nav aria-label="WhatsApp settings sections" className="mt-5 flex flex-wrap gap-2 border-t border-[var(--nx-border)] pt-4">
           <a href="#primary-connection" className={setupJumpLink}><MessageCircle aria-hidden="true" size={16} /> Connection</a>
@@ -434,9 +436,27 @@ export default function WhatsAppSettingsPage() {
             </>
           )}
           <a href="#whatsapp-numbers" className={setupJumpLink}><Smartphone aria-hidden="true" size={16} /> Manage numbers</a>
+          {savedPrimary && <a href="#connection-diagnostics" className={setupJumpLink}><Activity aria-hidden="true" size={16} /> Connection health</a>}
           <a href="#advanced-whatsapp-heading" className={setupJumpLink}><Settings2 aria-hidden="true" size={16} /> Advanced settings</a>
         </nav>
       </header>
+
+      {savedPrimary && <dl className={`mb-5 grid gap-3 sm:grid-cols-2 ${directConnection ? "lg:grid-cols-3" : ""}`} aria-label="WhatsApp setup status">
+        <div className="nx-surface min-w-0 p-4">
+          <dt className="text-sm text-[var(--nx-muted)]">Primary connection</dt>
+          <dd className="mt-1 break-words text-lg font-semibold">{config?.displayPhoneNumber ?? connectionStatus}</dd>
+        </div>
+        <div className="nx-surface min-w-0 p-4">
+          <dt className="text-sm text-[var(--nx-muted)]">Incoming messages</dt>
+          <dd className="mt-1 text-lg font-semibold">{webhookNeedsAttention ? "Webhook retry required" : "Review connection health"}</dd>
+          <dd><a href="#connection-diagnostics" className="mt-1 inline-flex min-h-9 items-center text-sm font-medium underline underline-offset-4">View webhook controls</a></dd>
+        </div>
+        {directConnection && <div className="nx-surface min-w-0 p-4">
+          <dt className="text-sm text-[var(--nx-muted)]">Meta messaging</dt>
+          <dd className="mt-1 text-lg font-semibold" aria-live="polite">{paymentStatus}</dd>
+          <dd><a href="#meta-payment" className="mt-1 inline-flex min-h-9 items-center text-sm font-medium underline underline-offset-4">Review Meta payment</a></dd>
+        </div>}
+      </dl>}
 
       {err && (
         <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -449,7 +469,7 @@ export default function WhatsAppSettingsPage() {
         </div>
       )}
 
-      <section id="primary-connection" aria-labelledby="primary-connection-heading" className="mb-5 scroll-mt-20 rounded-2xl border border-[#dce8d3] bg-[#f5f8ef] p-4 sm:p-6">
+      <section id="primary-connection" aria-labelledby="primary-connection-heading" className="mb-5 scroll-mt-24 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 max-w-xl items-start gap-3">
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-800"><MessageCircle aria-hidden="true" className="h-5 w-5" /></span>
@@ -499,34 +519,34 @@ export default function WhatsAppSettingsPage() {
           </div>
         )}
         {config && (
-          <section aria-labelledby="number-setup-options" className="mt-4 border-t border-[#dce8d3] pt-4">
+          <section aria-labelledby="number-setup-options" className="mt-4 border-t border-[var(--nx-border)] pt-5">
             <h3 id="number-setup-options" className="mb-3 text-sm font-semibold text-[var(--nx-text)]">
               {savedPrimary ? "Other number setup options" : "Choose how to connect"}
             </h3>
             <div className={`grid items-start gap-2 ${savedPrimary ? "sm:grid-cols-2" : "xl:grid-cols-3"}`}>
               {!savedPrimary && (
-                <div className="rounded-xl border border-[#dce8d3] bg-white p-3">
-                  <h4 className="text-sm font-semibold text-slate-950">Connect a new number</h4>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-600">Use a number you control with no active WhatsApp connection. Meta will guide you through choosing your business account and verifying the number.</p>
+                <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+                  <h4 className="text-sm font-semibold text-[var(--nx-text)]">Connect a new number</h4>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--nx-muted)]">Use a number you control with no active WhatsApp connection. Meta will guide you through choosing your business account and verifying the number.</p>
                   <button type="button" disabled={!signupReady} onClick={() => void startEmbeddedSignup("connect")} className={`${primaryButton} mt-3`}>
                     {signupAction === "connect" ? "Connecting…" : "Connect with Meta"}
                   </button>
                 </div>
               )}
-              <details className="group rounded-xl border border-[#dce8d3] bg-white p-3">
-                <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-slate-950">
+              <details className="group rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+                <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-[var(--nx-text)]">
                   Keep using the WhatsApp Business app
                   <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 transition group-open:rotate-180" />
                 </summary>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">Meta calls this Coexistence. Eligible businesses confirm the connection from the WhatsApp Business app. Self-serve setup is pending for this account.</p>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--nx-muted)]">Meta calls this Coexistence. Eligible businesses confirm the connection from the WhatsApp Business app. Self-serve setup is pending for this account.</p>
                 <a href="/dashboard/support" className={`${actionButton} mt-3`}>Ask about Coexistence</a>
               </details>
-              <details className="group rounded-xl border border-[#dce8d3] bg-white p-3">
-                <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-slate-950">
+              <details className="group rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+                <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-[var(--nx-text)]">
                   Move a number from another provider
                   <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 transition group-open:rotate-180" />
                 </summary>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">Keep your current connection active while you plan the move. Review your access to the Meta business and WhatsApp account, export records you need from your provider, and agree how you will verify messaging and billing after the move.</p>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--nx-muted)]">Keep your current connection active while you plan the move. Review your access to the Meta business and WhatsApp account, export records you need from your provider, and agree how you will verify messaging and billing after the move.</p>
                 <p className="mt-2 text-xs font-medium text-slate-700">Provider moves require coordination with support.</p>
                 <a href="/dashboard/support" className={`${actionButton} mt-3`}>Ask about a provider move</a>
               </details>
@@ -538,14 +558,14 @@ export default function WhatsAppSettingsPage() {
       {directConnection && config && (
         <div className="mb-5 grid gap-4 lg:grid-cols-2">
           <section id="number-registration" className={`${disclosureClass} scroll-mt-20`}>
-            <h2 className="flex items-center gap-2 font-semibold text-slate-950"><ShieldCheck aria-hidden="true" className="h-4 w-4 text-[#34571b]" /> Register your number</h2>
+            <h2 className="flex items-center gap-2 font-semibold text-[var(--nx-text)]"><ShieldCheck aria-hidden="true" className="h-4 w-4 text-[#34571b]" /> Register your number</h2>
             {registeredPhone === config.phoneNumberId ? (
               <p role="status" className="mt-2 text-xs font-semibold text-emerald-800">Meta confirmed phone registration.</p>
             ) : (
               <details className="mt-2" open={signupPhone === config.phoneNumberId}>
                 <summary className="cursor-pointer text-xs font-medium text-slate-700">Set up or retry registration</summary>
                 <form className="mt-2 space-y-3" onSubmit={registerPhone}>
-                  <p className="text-xs leading-relaxed text-slate-600">
+                  <p className="text-xs leading-relaxed text-[var(--nx-muted)]">
                     Register the verified number for Cloud API. Enter a six-digit two-step verification PIN.
                     If this number already has a PIN, use the existing one.
                   </p>
@@ -561,7 +581,7 @@ export default function WhatsAppSettingsPage() {
                         required
                         value={registrationPin}
                         onChange={(event) => setRegistrationPin(event.target.value.replace(/\D/g, ""))}
-                        className="mt-1 block w-32 rounded-md border border-slate-300 px-3 py-2 text-sm"
+                        className="nx-workspace-field mt-1 block min-h-11 w-32"
                       />
                     </label>
                     <button className={actionButton} disabled={registering || registrationPin.length !== 6}>
@@ -573,9 +593,9 @@ export default function WhatsAppSettingsPage() {
             )}
           </section>
 
-          <section id="meta-payment" className={`${panelClass} scroll-mt-20 ${billingStatus?.status === "action_required" ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-white"}`}>
-            <h2 className="font-semibold text-slate-950">Meta payment setup</h2>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">Meta bills your business directly for WhatsApp messages. Add or update your payment method in <strong>Payment settings</strong> in WhatsApp Manager.</p>
+          <section id="meta-payment" className={`${panelClass} scroll-mt-20 ${billingStatus?.status === "action_required" ? "border-amber-300 bg-amber-50" : "border-[var(--nx-border)] bg-[var(--nx-surface)]"}`}>
+            <h2 className="font-semibold text-[var(--nx-text)]">Meta payment setup</h2>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--nx-muted)]">Meta bills your business directly for WhatsApp messages. Add or update your payment method in <strong>Payment settings</strong> in WhatsApp Manager.</p>
             <div aria-live="polite" className="mt-2 text-xs">
               {billingStatus?.status === "action_required" ? (
                 <p className="font-semibold text-amber-800">
@@ -584,7 +604,7 @@ export default function WhatsAppSettingsPage() {
               ) : billingStatus?.status === "available" ? (
                 <p className="font-semibold text-emerald-800">Meta reports messaging is available for this account.</p>
               ) : (
-                <p className="text-slate-600">Payment status {checkingBilling ? "is being checked…" : "has not been confirmed by Meta."}</p>
+                <p className="text-[var(--nx-muted)]">Payment status {checkingBilling ? "is being checked…" : "has not been confirmed by Meta."}</p>
               )}
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -601,41 +621,94 @@ export default function WhatsAppSettingsPage() {
 
       <WabaNumbersPanel key={connectionRevision} />
 
+      {savedPrimary && (
+        <section id="connection-diagnostics" aria-labelledby="connection-diagnostics-title" className={`${disclosureClass} mt-5 scroll-mt-24`}>
+          <h2 id="connection-diagnostics-title" className="text-base font-semibold">Meta connection diagnostics</h2>
+          <p className="text-sm leading-6 text-[var(--nx-muted)]">Review what Meta last reported and retry incoming message setup.</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button type="button" className={actionButton} disabled={syncing || !config?.hasAccessToken || !config.phoneNumberId} onClick={() => void syncStatus()}>
+              <Activity aria-hidden="true" className="h-4 w-4" /> {syncing ? "Syncing…" : "Sync Meta status"}
+            </button>
+            {connected && !webhookNeedsAttention && <button type="button" className={actionButton} disabled={resubscribing} onClick={() => void resubscribeWebhook()}>
+              {resubscribing ? "Re-subscribing…" : "Re-subscribe webhook"}
+            </button>}
+          </div>
+          <dl className="mt-4 grid gap-x-5 gap-y-3 text-sm lg:grid-cols-2">
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-[var(--nx-muted)]">Quality rating</dt>
+              <dd>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${qualityClass(config?.qualityRating ?? null)}`}>
+                  {config?.qualityRating ?? "Unknown"}
+                </span>
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-[var(--nx-muted)]">Messaging tier</dt>
+              <dd className="text-right font-medium text-[var(--nx-text)]">
+                {config?.messagingLimitTier ?? "Unknown"}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-[var(--nx-muted)]">Account status</dt>
+              <dd className="text-right font-medium text-[var(--nx-text)]">
+                {config?.accountStatus ?? "Unknown"}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-[var(--nx-muted)]">Token expiry</dt>
+              <dd className="text-right font-medium text-[var(--nx-text)]">
+                {config?.tokenExpiresAt ? formatExpiry(config.tokenExpiresAt) : "Not reported"}
+              </dd>
+            </div>
+          </dl>
+          <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-[var(--nx-muted)]">
+            {config?.lastSyncedAt
+              ? `Last synced ${new Date(config.lastSyncedAt).toLocaleString()}`
+              : "Not synced yet."}
+          </div>
+          {config?.lastSyncError && (
+            <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+              {config.lastSyncError}
+            </div>
+          )}
+        </section>
+      )}
+
       <section aria-labelledby="advanced-whatsapp-heading" className="mt-6 space-y-3">
-        <h2 id="advanced-whatsapp-heading" className="scroll-mt-20 text-lg font-semibold text-slate-950">Advanced settings</h2>
+        <h2 id="advanced-whatsapp-heading" className="scroll-mt-20 text-lg font-semibold text-[var(--nx-text)]">Advanced settings</h2>
         <details className={disclosureClass}>
           <summary className="cursor-pointer text-sm font-semibold">Advanced manual connection</summary>
           <form onSubmit={save} className="mt-3">
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-[var(--nx-muted)]">
               Enter the credentials for a WhatsApp Business Account you already manage. Use the phone number ID from Meta.
             </p>
 
             <label className="mt-5 block text-sm">
-              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
+              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">
                 WABA ID
               </span>
               <input
                 value={wabaId}
                 onChange={(event) => setWabaId(event.target.value)}
                 placeholder="123456789012345"
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="nx-workspace-field min-h-11 w-full"
               />
             </label>
 
             <label className="mt-4 block text-sm">
-              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
+              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">
                 Phone Number ID
               </span>
               <input
                 value={phoneNumberId}
                 onChange={(event) => setPhoneNumberId(event.target.value)}
                 placeholder="123456789012345"
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="nx-workspace-field min-h-11 w-full"
               />
             </label>
 
             <label className="mt-4 block text-sm">
-              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
+              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">
                 Access Token
               </span>
               <input
@@ -647,7 +720,7 @@ export default function WhatsAppSettingsPage() {
                     : "Paste a permanent Meta system-user token"
                 }
                 type="password"
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="nx-workspace-field min-h-11 w-full"
               />
             </label>
 
@@ -660,7 +733,7 @@ export default function WhatsAppSettingsPage() {
               />
               <span>
                 <span className="block font-medium text-slate-700">Clear stored token</span>
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-[var(--nx-muted)]">
                   This disables outbound sends, templates, appointments, campaigns, and flow message nodes.
                 </span>
               </span>
@@ -669,7 +742,7 @@ export default function WhatsAppSettingsPage() {
             <div className="mt-5 flex flex-wrap gap-2">
               <button
                 disabled={busy || signupAction !== null}
-                className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+                className={primaryButton}
               >
                 {busy ? "Saving..." : "Save settings"}
               </button>
@@ -680,7 +753,7 @@ export default function WhatsAppSettingsPage() {
         {savedPrimary && (
           <details className={disclosureClass}>
             <summary className="cursor-pointer text-sm font-semibold">Full Meta setup and primary replacement</summary>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">Choosing a different number in Meta replaces the primary sender. Review registration and billing after setup.</p>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--nx-muted)]">Choosing a different number in Meta replaces the primary sender. Review registration and billing after setup.</p>
             <button type="button" className={`${actionButton} mt-3`} disabled={!signupReady} onClick={() => void startEmbeddedSignup("connect")}>
               {signupAction === "connect" ? "Connecting…" : "Open full Meta setup"}
             </button>
@@ -690,7 +763,7 @@ export default function WhatsAppSettingsPage() {
         <details className={disclosureClass}>
           <summary className="cursor-pointer text-sm font-semibold">Business profile</summary>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-slate-600">Display name <b>{config?.businessName ?? "Not reported"}</b></p>
+            <p className="text-sm text-[var(--nx-muted)]">Display name <b>{config?.businessName ?? "Not reported"}</b></p>
             <button
               type="button"
               onClick={() => void syncBusinessProfile()}
@@ -702,18 +775,18 @@ export default function WhatsAppSettingsPage() {
           </div>
           <form onSubmit={saveBusinessProfile} className="mt-4 space-y-3">
             <label className="block text-sm">
-              <span className="text-slate-600">Vertical</span>
+              <span className="text-[var(--nx-muted)]">Vertical</span>
               <input
-                className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm"
+                className="nx-workspace-field mt-1 min-h-11 w-full"
                 value={profileVertical}
                 onChange={(e) => setProfileVertical(e.target.value)}
                 disabled={!config?.hasAccessToken}
               />
             </label>
             <label className="block text-sm">
-              <span className="text-slate-600">About</span>
+              <span className="text-[var(--nx-muted)]">About</span>
               <textarea
-                className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm"
+                className="nx-workspace-field mt-1 min-h-11 w-full"
                 rows={3}
                 value={profileAbout}
                 onChange={(e) => setProfileAbout(e.target.value)}
@@ -723,12 +796,12 @@ export default function WhatsAppSettingsPage() {
             <button
               type="submit"
               disabled={savingProfile || !config?.hasAccessToken}
-              className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+              className={primaryButton}
             >
               {savingProfile ? "Saving…" : "Save to Meta"}
             </button>
           </form>
-          <p className="mt-3 text-xs text-slate-500">
+          <p className="mt-3 text-xs text-[var(--nx-muted)]">
             Last synced:{" "}
             {config?.businessProfileSyncedAt
               ? new Date(config.businessProfileSyncedAt).toLocaleString()
@@ -736,56 +809,9 @@ export default function WhatsAppSettingsPage() {
           </p>
         </details>
 
-        <details className={disclosureClass}>
-          <summary className="cursor-pointer text-sm font-semibold">Meta connection diagnostics</summary>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button type="button" className={actionButton} disabled={syncing || !config?.hasAccessToken || !config.phoneNumberId} onClick={() => void syncStatus()}>
-              <Activity aria-hidden="true" className="h-4 w-4" /> {syncing ? "Syncing…" : "Sync Meta status"}
-            </button>
-            {connected && !webhookNeedsAttention && <button type="button" className={actionButton} disabled={resubscribing} onClick={() => void resubscribeWebhook()}>
-              {resubscribing ? "Re-subscribing…" : "Re-subscribe webhook"}
-            </button>}
-          </div>
-          <dl className="mt-4 grid gap-x-5 gap-y-3 text-sm lg:grid-cols-2">
-            <div className="flex items-center justify-between gap-4">
-              <dt className="text-slate-500">Quality rating</dt>
-              <dd>
-                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${qualityClass(config?.qualityRating ?? null)}`}>
-                  {config?.qualityRating ?? "Unknown"}
-                </span>
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <dt className="text-slate-500">Messaging tier</dt>
-              <dd className="text-right font-medium text-slate-700">
-                {config?.messagingLimitTier ?? "Unknown"}
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <dt className="text-slate-500">Account status</dt>
-              <dd className="text-right font-medium text-slate-700">
-                {config?.accountStatus ?? "Unknown"}
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <dt className="text-slate-500">Token expiry</dt>
-              <dd className="text-right font-medium text-slate-700">
-                {config?.tokenExpiresAt ? formatExpiry(config.tokenExpiresAt) : "Not reported"}
-              </dd>
-            </div>
-          </dl>
-          <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500">
-            {config?.lastSyncedAt
-              ? `Last synced ${new Date(config.lastSyncedAt).toLocaleString()}`
-              : "Not synced yet."}
-          </div>
-          {config?.lastSyncError && (
-            <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-              {config.lastSyncError}
-            </div>
-          )}
-        </details>
+
       </section>
+      </div>
     </DashboardShell>
   );
 }

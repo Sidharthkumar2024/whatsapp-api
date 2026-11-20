@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
-import { showPlatformLink } from "../lib/platformNavigation";
+import { platformNavigationFor } from "../lib/platformNavigation";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -24,17 +24,13 @@ import {
 } from "../lib/api";
 import {
   BarChart3,
-  BadgeCheck,
   Bell,
   KeyRound,
   ShieldCheck,
   BookOpen,
   Bot,
-  GitBranch,
   Share2,
   ShoppingBag,
-  Building2,
-  ArrowRightLeft,
   Calendar,
   CalendarDays,
   ChevronDown,
@@ -45,11 +41,9 @@ import {
   CreditCard,
   FileBarChart2,
   FileText,
-  Globe,
   Headphones,
   Inbox,
   KanbanSquare,
-  Languages,
   LayoutDashboard,
   LayoutGrid,
   LifeBuoy,
@@ -186,49 +180,6 @@ const BUSINESS_NAV_GROUPS = [
       { href: "/security", label: "Security" },
       { href: "/settings/support-access", label: "Support access" },
       { href: "/dashboard/support", label: "Support" },
-    ],
-  },
-] as const;
-
-const SUPER_ADMIN_NAV_GROUPS = [
-  {
-    label: "Overview",
-    items: [
-      { href: "/dashboard", label: "Dashboard" },
-      { href: "/tenants", label: "Customers" },
-      { href: "/partner-overview", label: "Partners" },
-      { href: "/partner-health", label: "Partner health" },
-      { href: "/trials", label: "Trials" },
-      { href: "/customer-referrals", label: "Refer & earn payouts" },
-      { href: "/partner-tiers", label: "Partner tiers" },
-      { href: "/partner-applications", label: "Partner applications" },
-    ],
-  },
-  {
-    label: "Business setup",
-    items: [
-      { href: "/platform-settings", label: "WhatsApp setup" },
-      { href: "/template-starters", label: "Template library" },
-      { href: "/storage-config", label: "Media storage" },
-      { href: "/billing", label: "Plans & billing" },
-      { href: "/invoices", label: "Invoices" },
-    ],
-  },
-  {
-    label: "Operations",
-    items: [
-      { href: "/platform-health", label: "Platform health" },
-      { href: "/platform-operations", label: "Backup & releases" },
-      { href: "/platform-support", label: "Customer support" },
-      { href: "/audit-logs", label: "Audit logs" },
-    ],
-  },
-  {
-    label: "Account setup",
-    items: [
-      { href: "/platform-staff", label: "Platform staff" },
-      { href: "/smtp-config", label: "Email delivery" },
-      { href: "/google-login-config", label: "Google sign-in" },
     ],
   },
 ] as const;
@@ -704,228 +655,6 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
     ],
   },
   {
-    label: "Platform",
-    items: [
-      {
-        href: "/tenants",
-        label: "Tenants",
-        icon: Users,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/partner-overview",
-        label: "Partners",
-        icon: Building2,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/partner-health",
-        label: "Partner health",
-        icon: BarChart3,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/partner-commissions",
-        label: "Commissions",
-        icon: Coins,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/plan-pricing",
-        label: "Pricing Defaults",
-        icon: CreditCard,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/partner-tiers",
-        label: "Partner tiers",
-        icon: CreditCard,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/billing",
-        label: "Plans & Billing",
-        icon: CreditCard,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/invoices",
-        label: "Invoices",
-        icon: FileText,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/products",
-        label: "Products",
-        icon: Package,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/platform-health",
-        label: "Health",
-        icon: BarChart3,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/platform-monitor",
-        label: "Monitor",
-        icon: Bell,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/provider-routes",
-        label: "Provider Incidents",
-        icon: GitBranch,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/platform-operations",
-        label: "Backup & Releases",
-        icon: Workflow,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/platform-settings",
-        label: "WhatsApp setup",
-        icon: Settings,
-        roles: ["SUPER_ADMIN"],
-        activeRoutes: ["/whatsapp-api"],
-      },
-      {
-        href: "/display-name-status",
-        label: "Display Name Status",
-        icon: BadgeCheck,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/admin-review-requests",
-        label: "Review Requests",
-        icon: Star,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/recharge-requests",
-        label: "Recharge requests",
-        icon: WalletCards,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/payments",
-        label: "Payments",
-        icon: CreditCard,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/wallets",
-        label: "Transactions",
-        icon: WalletCards,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/rates",
-        label: "WhatsApp rates",
-        icon: ClipboardList,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/currency-rates",
-        label: "Currency rates",
-        icon: Coins,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/languages",
-        label: "Languages",
-        icon: Languages,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/number-migrations",
-        label: "Number migrations",
-        icon: ArrowRightLeft,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/cms",
-        label: "Website & Auth",
-        icon: FileText,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/ai-prompts",
-        label: "AI Prompts",
-        icon: Sparkles,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/ai-template-categories",
-        label: "AI Categories",
-        icon: ClipboardList,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/template-starters",
-        label: "Template library",
-        icon: FileText,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/ai-routing",
-        label: "AI Routing",
-        icon: Workflow,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/credit-rules",
-        label: "Credit Engine",
-        icon: Coins,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/secret-vault",
-        label: "API Keys",
-        icon: Settings,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/storage-config",
-        label: "Object Storage (S3/R2)",
-        icon: Settings,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/google-login-config",
-        label: "Google Login (SSO)",
-        icon: Globe,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/smtp-config",
-        label: "Email / SMTP",
-        icon: Inbox,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/platform-staff",
-        label: "Platform Staff",
-        icon: Users,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/platform-support",
-        label: "Support Console",
-        icon: LifeBuoy,
-        roles: ["SUPER_ADMIN"],
-      },
-      {
-        href: "/managed-services",
-        label: "Managed Services",
-        icon: Package,
-        roles: ["SUPER_ADMIN"],
-      },
-    ],
-  },
-  {
     label: "Partner",
     items: [
       {
@@ -1086,10 +815,12 @@ function filterSections(
     return materialize(BUSINESS_NAV_GROUPS);
   }
   if (user.role === "SUPER_ADMIN") {
-    return materialize(SUPER_ADMIN_NAV_GROUPS.map((group) => ({
-      ...group,
-      items: group.items.filter(({ href }) => showPlatformLink(user.platformRole, href)),
-    })));
+    return platformNavigationFor(user.platformRole).map(({ label, items }) => ({
+      label,
+      items: items.map(({ href, label, icon, activeRoutes }) => ({
+        href, label, icon, activeRoutes, roles: ["SUPER_ADMIN" as const],
+      })),
+    }));
   }
   return user.role === "AGENT"
     ? filtered.map((section) => section.label === "Portal" ? { ...section, label: "Agent Portal" } : section)
@@ -1123,12 +854,14 @@ export function NavItem({
   active,
   collapsed,
   workspace,
+  platform,
   onNavigate,
 }: {
   item: AppNavItem;
   active: boolean;
   collapsed?: boolean;
   workspace?: boolean;
+  platform?: boolean;
   onNavigate?: () => void;
 }) {
   const { t } = useI18n();
@@ -1145,9 +878,13 @@ export function NavItem({
       onClick={onNavigate}
       className={cn(
         "group flex items-center font-medium",
-        workspace ? "h-8 gap-2.5 rounded-[10px] text-[13px] transition-colors" : "h-10 gap-3 rounded-xl text-sm transition-all duration-150",
+        platform
+          ? "min-h-11 gap-2.5 rounded-lg text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#247750] md:min-h-9"
+          : workspace ? "h-8 gap-2.5 rounded-[10px] text-[13px] transition-colors" : "h-10 gap-3 rounded-xl text-sm transition-all duration-150",
         collapsed ? "justify-center" : "px-3",
-        workspace
+        platform
+          ? active ? "bg-[#e3f1e8] font-semibold text-[#185437]" : "text-[#405650] hover:bg-[#eff5f0] hover:text-[#173d2a]"
+          : workspace
           ? active
             ? "bg-[#244438] text-[#e1f8ed]"
             : "text-[#b8cbc2] hover:bg-[#20382e] hover:text-white"
@@ -1157,9 +894,12 @@ export function NavItem({
       )}
     >
       <Icon
+        aria-hidden="true"
         className={cn(
           "h-4 w-4 flex-none",
-          workspace
+          platform
+            ? active ? "text-[#247750]" : "text-[#627c71] group-hover:text-[#247750]"
+            : workspace
             ? active ? "text-[#98e2bf]" : "text-[#8fa99d] group-hover:text-[#c6ecdb]"
             : active
             ? "text-[#126248]"
@@ -1258,6 +998,51 @@ function NavigationGroup({
   );
 }
 
+function PlatformNavigationList({
+  sections,
+  activeHref,
+  collapsed,
+  onNavigate,
+}: {
+  sections: AppNavSection[];
+  activeHref: string | null;
+  collapsed?: boolean;
+  onNavigate?: () => void;
+}) {
+  const navigation = useRef<HTMLElement>(null);
+  const { t } = useI18n();
+
+  useEffect(() => {
+    navigation.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  }, [activeHref]);
+
+  return (
+    <nav
+      ref={navigation}
+      aria-label="Super Admin navigation"
+      className={cn("nx-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain py-2", collapsed ? "px-2" : "px-3")}
+    >
+      {sections.map(({ label, items }) => (
+        <section key={label} aria-label={label} className="border-b border-[#e5ede7] py-2 last:border-b-0">
+          {!collapsed && (
+            <h2 className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-[#5c7368]">
+              {translatedNavLabel(t, label ?? "Overview")}
+            </h2>
+          )}
+          <div className="space-y-0.5">
+            {items.map((item) => (
+              <NavItem key={item.href} item={item} active={item.href === activeHref}
+                platform collapsed={collapsed} onNavigate={onNavigate} />
+            ))}
+          </div>
+        </section>
+      ))}
+    </nav>
+  );
+}
+
+const PLATFORM_SIDEBAR_ACTION = "inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-[#587267] transition-colors hover:bg-[#eaf3ed] hover:text-[#185437] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#247750]";
+
 export function Sidebar({
   sections,
   activeHref,
@@ -1274,18 +1059,20 @@ export function Sidebar({
   signOut: () => void;
 }) {
   const workspace = BUSINESS_ROLES.includes(user.role);
+  const platform = user.role === "SUPER_ADMIN";
+  const sidebarAction = platform ? PLATFORM_SIDEBAR_ACTION : workspace ? WORKSPACE_SIDEBAR_ACTION : "inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]";
   return (
     <aside
       className={cn(
         "hidden border-r md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:flex-col",
-        workspace ? "border-[#25382f] bg-[#101f1a]" : "border-[#e3eaf2] bg-white",
+        platform ? "border-[#dce8df] bg-[#fafcfb]" : workspace ? "border-[#25382f] bg-[#101f1a]" : "border-[#e3eaf2] bg-white",
         workspace ? collapsed ? "md:w-16" : "md:w-[228px]" : collapsed ? "md:w-20" : "md:w-72",
       )}
     >
       <div
         className={cn(
           "flex shrink-0 items-center border-b px-4",
-          workspace ? "h-14 border-[#25382f] bg-[#11221d]" : "h-16 border-[#e3eaf2]",
+          platform ? "h-16 border-[#dce8df] bg-white" : workspace ? "h-14 border-[#25382f] bg-[#11221d]" : "h-16 border-[#e3eaf2]",
           collapsed ? "justify-center" : "justify-between gap-3",
         )}
       >
@@ -1298,7 +1085,7 @@ export function Sidebar({
               </span>
               <span className={cn("truncate font-semibold", workspace ? "text-[10px] text-[#9bb8ac]" : "nx-mono text-[8px] text-[#8090a2]")}>
                 {user.role === "SUPER_ADMIN"
-                  ? `Super Admin · ${COMPANY_BRAND}`
+                  ? "Super Admin"
                   : `by ${COMPANY_BRAND}`}
               </span>
             </span>
@@ -1310,7 +1097,7 @@ export function Sidebar({
             onClick={onToggleCollapsed}
             aria-label="Collapse sidebar"
             title="Collapse sidebar"
-            className={workspace ? WORKSPACE_SIDEBAR_ACTION : "inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"}
+            className={sidebarAction}
           >
             <ChevronLeft aria-hidden="true" strokeWidth={2.25} className="size-4 rtl:rotate-180" />
           </button>
@@ -1323,13 +1110,14 @@ export function Sidebar({
           onClick={onToggleCollapsed}
           aria-label="Expand sidebar"
           title="Expand sidebar"
-          className={cn("mx-auto mt-3", workspace ? WORKSPACE_SIDEBAR_ACTION : "inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]")}
+          className={cn("mx-auto mt-3", sidebarAction)}
         >
           <ChevronRight aria-hidden="true" strokeWidth={2.25} className="size-4 rtl:rotate-180" />
         </button>
       )}
 
-      <nav aria-label={user.role === "SUPER_ADMIN" ? "Super Admin navigation" : "Portal navigation"} className={cn("nx-scroll flex-1 overflow-y-auto", workspace ? "space-y-2 px-2 py-3" : "space-y-2 px-3 py-4")}>
+      {platform ? <PlatformNavigationList sections={sections} activeHref={activeHref} collapsed={collapsed} /> : (
+      <nav aria-label="Portal navigation" className={cn("nx-scroll flex-1 overflow-y-auto", workspace ? "space-y-2 px-2 py-3" : "space-y-2 px-3 py-4")}>
         {sections.map((section, sectionIndex) => {
           if (collapsed) {
             return (
@@ -1359,6 +1147,7 @@ export function Sidebar({
           );
         })}
       </nav>
+      )}
 
       {!collapsed && user.role === "WHITE_LABEL_ADMIN" && (
         <div className="px-3 pb-2">
@@ -1380,8 +1169,8 @@ export function Sidebar({
         </div>
       )}
 
-      <div className={cn("border-t", workspace ? "border-[#25382f] p-2.5" : "border-[#e3eaf2] p-3")}>
-        <SidebarUserCard collapsed={collapsed} user={user} signOut={signOut} workspace={workspace} />
+      <div className={cn("border-t", platform ? "border-[#dce8df] bg-white p-3" : workspace ? "border-[#25382f] p-2.5" : "border-[#e3eaf2] p-3")}>
+        <SidebarUserCard collapsed={collapsed} user={user} signOut={signOut} workspace={workspace} platform={platform} />
       </div>
     </aside>
   );
@@ -1392,12 +1181,35 @@ function SidebarUserCard({
   user,
   signOut,
   workspace,
+  platform,
 }: {
   collapsed: boolean;
   user: AuthUserPublic;
   signOut: () => void;
   workspace: boolean;
+  platform: boolean;
 }) {
+  if (platform) {
+    const role = (user.platformRole ?? "OWNER").toLowerCase();
+    return (
+      <div className={cn("flex items-center gap-2", collapsed && "justify-center")}>
+        {!collapsed && (
+          <>
+            <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#e3f1e8] text-sm font-semibold text-[#185437]">
+              {user.name.slice(0, 1).toUpperCase()}
+            </span>
+            <div className="min-w-0 flex-1 leading-tight">
+              <p title={user.email} className="truncate text-sm font-semibold text-[#233d30]">{user.name}</p>
+              <p className="truncate text-xs capitalize text-[#5c7368]">{role}</p>
+            </div>
+          </>
+        )}
+        <button type="button" onClick={signOut} aria-label="Log out" title="Log out" className={PLATFORM_SIDEBAR_ACTION}>
+          <LogOut aria-hidden="true" className="size-4" />
+        </button>
+      </div>
+    );
+  }
   if (collapsed) {
     return (
       <button
@@ -1463,6 +1275,16 @@ export function MobileDrawer({
 }) {
   const { t } = useI18n();
   const workspace = BUSINESS_ROLES.includes(user.role);
+  const platform = user.role === "SUPER_ADMIN";
+  const closeButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!platform || !open) return;
+    const opener = document.activeElement;
+    closeButton.current?.focus();
+    return () => { if (opener instanceof HTMLElement) opener.focus(); };
+  }, [open, platform]);
+
   const preferenceRow = cn(
     "mb-3 flex items-center justify-between gap-3 rounded-[10px] border px-3 py-2",
     workspace ? "border-[#2c4438] bg-[#172c24] text-[#c1d7cc]" : "border-[#e3eaf2] bg-[#f8fafc] text-[#536273]",
@@ -1479,6 +1301,7 @@ export function MobileDrawer({
       <button
         type="button"
         aria-label="Close navigation overlay"
+        tabIndex={platform ? -1 : undefined}
         onClick={onClose}
         className={cn(
           "absolute inset-0 bg-slate-950/45 transition-opacity",
@@ -1486,13 +1309,35 @@ export function MobileDrawer({
         )}
       />
       <aside
+        role={platform ? "dialog" : undefined}
+        aria-modal={platform && open ? true : undefined}
+        aria-label={platform ? "Platform menu" : undefined}
+        onKeyDown={platform ? (event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            onClose();
+          }
+          if (event.key !== "Tab") return;
+          const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+            "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled])",
+          )).filter((element) => element.tabIndex >= 0 && element.getClientRects().length > 0);
+          const first = focusable[0];
+          const last = focusable.at(-1);
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last?.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first?.focus();
+          }
+        } : undefined}
         className={cn(
-          "absolute left-0 top-0 flex h-full flex-col shadow-2xl transition-transform duration-200",
-          workspace ? "w-[min(88vw,286px)] bg-[#101f1a] text-[#eff9f2]" : "w-[min(88vw,22rem)] bg-white text-[#182333]",
+          "absolute left-0 top-0 flex h-full flex-col shadow-2xl transition-transform duration-200 motion-reduce:transition-none",
+          platform ? "w-[min(90vw,21rem)] bg-[#fafcfb] text-[#233d30]" : workspace ? "w-[min(88vw,286px)] bg-[#101f1a] text-[#eff9f2]" : "w-[min(88vw,22rem)] bg-white text-[#182333]",
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        <div className={cn("flex shrink-0 items-center justify-between border-b px-4", workspace ? "h-14 border-[#25382f] bg-[#11221d]" : "h-16 border-[#e3eaf2]")}>
+        <div className={cn("flex shrink-0 items-center justify-between border-b px-4", platform ? "h-16 border-[#dce8df] bg-white" : workspace ? "h-14 border-[#25382f] bg-[#11221d]" : "h-16 border-[#e3eaf2]")}>
           <Link
             href={platformAppHref("/dashboard")}
             onClick={onClose}
@@ -1501,20 +1346,24 @@ export function MobileDrawer({
             <Image src="/brand/nexadly-mark.png" alt="" width={workspace ? 30 : 36} height={workspace ? 30 : 36} />
             <span className="flex flex-col leading-tight">
               <span className={cn("text-sm font-black", workspace ? "text-[#eff9f2]" : "text-[#182333]")}>{PRODUCT_NAME}</span>
-              <span className={workspace ? "text-[10px] text-[#9bb8ac]" : "text-xs text-[#526274]"}>by {COMPANY_BRAND}</span>
+              <span className={workspace ? "text-[10px] text-[#9bb8ac]" : "text-xs text-[#526274]"}>{platform ? "Super Admin" : `by ${COMPANY_BRAND}`}</span>
             </span>
           </Link>
           <button
+            ref={closeButton}
             type="button"
             onClick={onClose}
             aria-label="Close menu"
-            className={workspace ? WORKSPACE_SIDEBAR_ACTION : "inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"}
+            className={platform ? PLATFORM_SIDEBAR_ACTION : workspace ? WORKSPACE_SIDEBAR_ACTION : "inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"}
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <nav aria-label={user.role === "SUPER_ADMIN" ? "Super Admin navigation" : "Portal navigation"} className={cn("flex-1 space-y-2 overflow-y-auto", workspace ? "px-2 py-3" : "px-3 py-4")}>
+        {platform ? (
+          <PlatformNavigationList sections={sections} activeHref={activeHref} onNavigate={onClose} />
+        ) : (
+        <nav aria-label="Portal navigation" className={cn("flex-1 space-y-2 overflow-y-auto", workspace ? "px-2 py-3" : "px-3 py-4")}>
           {sections.map((section, sectionIndex) => (
             <NavigationGroup
               key={section.label ?? sectionIndex}
@@ -1528,6 +1377,7 @@ export function MobileDrawer({
             />
           ))}
         </nav>
+        )}
 
         <div className={cn("border-t p-4", workspace ? "border-[#25382f]" : "border-[#e3eaf2]")}>
           <div className={preferenceRow}>
@@ -1598,6 +1448,7 @@ export function Topbar({
 }) {
   const { t } = useI18n();
   const workspace = BUSINESS_ROLES.includes(user.role);
+  const platform = user.role === "SUPER_ADMIN";
   const pathname = usePathname() ?? "/";
   const inbox = inboxDestination(user.role, true);
   const canOpenSupport = user.role === "BUSINESS_ADMIN" && navItems.some(({ href }) => href === "/dashboard/support");
@@ -1641,7 +1492,7 @@ export function Topbar({
   };
 
   return (
-    <header className={cn("sticky top-0 z-20 shrink-0 border-b", workspace ? "h-14 border-[#dce6e1] bg-white" : "border-[#e4e4eb] bg-white/88 backdrop-blur-xl")}>
+    <header className={cn("sticky top-0 z-20 shrink-0 border-b", platform ? "border-[#dce8df] bg-white" : workspace ? "h-14 border-[#dce6e1] bg-white" : "border-[#e4e4eb] bg-white/88 backdrop-blur-xl")}>
       <div className={cn("flex items-center", workspace ? "h-full gap-1 px-3 sm:gap-2 sm:px-5" : "h-16 gap-3 px-4 sm:px-6 lg:px-8")}>
         <button
           type="button"
@@ -1658,7 +1509,7 @@ export function Topbar({
           </div>
           {!workspace && (
             <div className="hidden text-[11px] capitalize text-[#8b8b97] sm:block">
-              {user.role.replaceAll("_", " ").toLowerCase()}
+              {platform ? user.platformRole?.toLowerCase() ?? "Owner" : user.role.replaceAll("_", " ").toLowerCase()}
             </div>
           )}
         </div>
@@ -1874,6 +1725,7 @@ export function AppShell({
 }) {
   const { t, configureLanguages } = useI18n();
   const workspace = BUSINESS_ROLES.includes(user.role);
+  const platform = user.role === "SUPER_ADMIN";
   const customerAppearance = INBOX_ROLES.includes(user.role);
   const appearance = usePortalAppearance();
   const pathname = usePathname() ?? "/";
@@ -2040,7 +1892,7 @@ export function AppShell({
 
   return (
     <div
-      className={cn(inboxLayout ? "flex h-dvh flex-col overflow-hidden" : builderLayout ? "min-h-dvh xl:flex xl:h-dvh xl:flex-col xl:overflow-hidden" : "min-h-screen", workspace ? "bg-[#f6f8f7]" : "bg-[#f7f7fa]", customerAppearance && appearance.dark && "dark")}
+      className={cn(inboxLayout ? "flex h-dvh flex-col overflow-hidden" : builderLayout ? "min-h-dvh xl:flex xl:h-dvh xl:flex-col xl:overflow-hidden" : "min-h-screen", platform ? "bg-[#f5f8f6]" : workspace ? "bg-[#f6f8f7]" : "bg-[#f7f7fa]", customerAppearance && appearance.dark && "dark")}
       data-portal-appearance={customerAppearance ? (appearance.dark ? "dark" : "light") : undefined}
       data-active-href={activeHref ?? ""}
     >
@@ -2098,7 +1950,7 @@ export function AppShell({
             inboxLayout
               ? "flex min-h-0 flex-1 flex-col"
               : builderLayout ? "min-w-0 px-2 pb-24 pt-2 xl:flex xl:min-h-0 xl:flex-1 xl:flex-col xl:pb-2"
-              : cn("mx-auto px-4 pb-28", workspace ? "pt-4 sm:px-5 md:pb-6 lg:px-6" : "max-w-7xl pt-6 sm:px-6 md:pb-10 lg:px-8"),
+              : cn("mx-auto px-4", platform ? "pb-10 pt-6 sm:px-6 lg:px-8" : workspace ? "pb-28 pt-4 sm:px-5 md:pb-6 lg:px-6" : "max-w-7xl pb-28 pt-6 sm:px-6 md:pb-10 lg:px-8"),
           )}
         >
           <ReadOnlyBanner />
@@ -2107,7 +1959,7 @@ export function AppShell({
         </main>
       </div>
 
-      {!builderLayout && <BottomNav items={bottomItems} activeHref={activeHref} inFlow={viewportLayout} />}
+      {!builderLayout && !platform && <BottomNav items={bottomItems} activeHref={activeHref} inFlow={viewportLayout} />}
     </div>
   );
 }
