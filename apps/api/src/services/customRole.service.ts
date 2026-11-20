@@ -19,6 +19,7 @@ export const MAX_CUSTOM_ROLES = 30;
 export const PERMISSION_LABELS: Partial<Record<Permission, { group: string; label: string }>> = {
   [Permissions.CONVERSATION_READ]: { group: "Inbox", label: "Read chats" },
   [Permissions.CONVERSATION_REPLY]: { group: "Inbox", label: "Reply to chats" },
+  [Permissions.WHATSAPP_CALL_ANSWER]: { group: "Inbox", label: "Answer WhatsApp calls" },
   [Permissions.CONTACT_READ]: { group: "Contacts", label: "View contacts" },
   [Permissions.CONTACT_CREATE]: { group: "Contacts", label: "Add and edit contacts" },
   [Permissions.CONTACT_IMPORT]: { group: "Contacts", label: "Import contacts" },

@@ -21,12 +21,20 @@ describe("Learn content integrity", () => {
     }
   });
 
-  it("describes the current Calling switch and simulation without promising live audio", () => {
+  it("distinguishes activated inbound browser calling from settings, demo and live acceptance", () => {
     const guide = LEARN_GUIDES.find((item) => item.id === "whatsapp-calling")!;
-    expect(guide.details?.availability?.description).toContain("Live browser audio is not implemented");
+    expect(guide.details?.availability?.description).toContain("off by default");
+    expect(guide.details?.availability?.description).toContain("Live Meta call delivery and audio have not been verified");
+    expect(guide.details?.availability?.description).toContain("does not establish native Android or iPhone calling support");
     expect(guide.steps[1]).toContain("Check calling status");
-    expect(guide.steps[3]).toContain("The demo uses no audio or WhatsApp connection.");
+    expect(guide.steps[2]).toContain("server confirms Meta’s acceptance");
+    expect(guide.steps[3]).toContain("Hang up stops local audio immediately");
+    expect(guide.steps[4]).toContain("latest 50 calls visible to your role");
+    expect(guide.steps[4]).toContain("End unconfirmed");
+    expect(guide.steps[5]).toContain("The demo uses no audio or WhatsApp connection.");
+    expect(guide.details?.roles).toEqual(["Business administrator", "Team lead", "Agent"]);
     expect(guide.details?.visuals).toHaveLength(2);
+    expect(guide.details?.visuals?.[1].afterStep).toBe(6);
     expect(guide.links[0].href).toBe("/whatsapp-numbers");
   });
 });

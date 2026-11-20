@@ -27,16 +27,19 @@ export const tokenStore = {
     if (typeof window === "undefined") return;
     window.localStorage.setItem(ACCESS_KEY, tokens.accessToken);
     window.localStorage.setItem(REFRESH_KEY, tokens.refreshToken);
+    window.dispatchEvent(new Event(AUTH_TOKEN_CHANGED_EVENT));
   },
   setPlatformAccess(accessToken: string): void {
     if (typeof window === "undefined") return;
     window.localStorage.setItem(ACCESS_KEY, accessToken);
     window.localStorage.removeItem(REFRESH_KEY);
+    window.dispatchEvent(new Event(AUTH_TOKEN_CHANGED_EVENT));
   },
   clear(): void {
     if (typeof window === "undefined") return;
     window.localStorage.removeItem(ACCESS_KEY);
     window.localStorage.removeItem(REFRESH_KEY);
+    window.dispatchEvent(new Event(AUTH_TOKEN_CHANGED_EVENT));
   },
   /**
    * Park the current access/refresh pair under "admin" slots and load

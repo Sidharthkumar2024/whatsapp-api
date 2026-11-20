@@ -308,3 +308,12 @@ describe("Conversions dataset", () => {
     } finally { provider.mockRestore(); }
   });
 });
+
+describe("calling settings contract", () => {
+  it("uses Meta uppercase status and reads back the authoritative result", async () => {
+    m.creds.mockResolvedValue({phoneNumberId:"pn1",accessToken:"number-token",status:"ACTIVE"});
+    const spy=vi.spyOn(globalThis,"fetch").mockResolvedValueOnce(Response.json({success:true})).mockResolvedValueOnce(Response.json({calling:{status:"ENABLED"}}));
+    try { expect(await numberCallingSettings("t1","n1",true)).toEqual({enabled:true}); expect(JSON.parse(String(spy.mock.calls[0][1]?.body))).toEqual({calling:{status:"ENABLED"}}); }
+    finally {spy.mockRestore();}
+  });
+});

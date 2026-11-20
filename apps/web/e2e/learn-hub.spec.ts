@@ -44,7 +44,12 @@ test("Calling guide exposes current availability, original UI examples and usefu
   await page.getByRole("link", { name: "Open step-by-step guide", exact: true }).click();
   await expect(page).toHaveURL(/\/learn\/guide\/whatsapp-calling$/);
   await expect(page.getByRole("heading", { name: "Before you start", exact: true })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Feature availability" })).toContainText("Live browser audio is not implemented");
+  const availability = page.getByRole("region", { name: "Feature availability" });
+  await expect(availability).toContainText("off by default");
+  await expect(availability).toContainText("Live Meta call delivery and audio have not been verified");
+  await expect(availability).toContainText("does not establish native Android or iPhone calling support");
+  await expect(page.getByRole("heading", { name: "Answer the intended incoming call", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Use audio controls and hang up", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open WhatsApp Numbers", exact: true })).toHaveAttribute("href", "/whatsapp-numbers");
   await page.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "Step 2", exact: true }).click();
   await expect(page).toHaveURL(/#step-2$/);

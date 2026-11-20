@@ -84,6 +84,7 @@ enum DomainStatus {
 }
 
 model Tenant {
+  whatsAppCallSessions WhatsAppCallSession[]
   id             String       @id @default(cuid())
   name           String
   type           TenantType   @default(DIRECT)
@@ -372,6 +373,7 @@ model Tenant {
 // numbers. Inbound routing and conversation-scoped replies resolve
 // through here so each thread stays on the number it arrived on.
 model WabaNumber {
+  whatsAppCallSessions WhatsAppCallSession[]
   id       String @id @default(cuid())
   tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -1315,6 +1317,7 @@ model TwoFactorRecoveryCode {
 }
 
 model User {
+  whatsAppCallSessions WhatsAppCallSession[]
   id                     String                  @id @default(cuid())
   email                  String
   name                   String
@@ -2053,6 +2056,7 @@ enum ConversationChannel {
 }
 
 model Conversation {
+  whatsAppCallSessions WhatsAppCallSession[]
   id        String  @id @default(cuid())
   tenantId  String
   tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -6762,4 +6766,43 @@ model Notification {
   @@index([userId, readAt])
   @@index([tenantId])
   @@index([createdAt])
+}
+
+/// Inbound WhatsApp Cloud API audio calls. Separate from legacy Twilio CallLog.
+/// SDP is envelope-encrypted and expires quickly; neither recordings nor audio are stored.
+model WhatsAppCallSession {
+  id                String @id @default(cuid())
+  tenantId          String
+  tenant            Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  wabaNumberId      String?
+  wabaNumber        WabaNumber? @relation(fields: [wabaNumberId], references: [id], onDelete: SetNull)
+  phoneNumberId     String
+  wabaId            String
+  providerCallId    String @unique
+  conversationId    String?
+  conversation      Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  callerPhone       String?
+  callerIdentity    String?
+  callerName        String?
+  status            String @default("RINGING")
+  connectedAt       DateTime?
+  endedAt           DateTime?
+  endReason         String?
+  durationSeconds   Int?
+  providerEventAt   DateTime
+  offerEncrypted    String?
+  answerEncrypted   String?
+  sdpExpiresAt      DateTime
+  claimedById       String?
+  claimedBy         User? @relation(fields: [claimedById], references: [id], onDelete: SetNull)
+  claimTokenHash    String?
+  heartbeatAt       DateTime?
+  operationAt       DateTime?
+  endRequestedAt    DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  @@index([tenantId, createdAt])
+  @@index([tenantId, status])
+  @@index([status, heartbeatAt])
+  @@index([sdpExpiresAt])
 }

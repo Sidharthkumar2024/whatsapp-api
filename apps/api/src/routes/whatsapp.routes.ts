@@ -91,6 +91,8 @@ import { confirmTemplateDeliveryFee } from "../services/templateDeliveryFee.serv
 import { handleInboundOptIn, isOptOutKeyword } from "../services/optIn.service";
 import { checkNumberConversionsDataset, createNumberConversionsDataset, deregisterNumberAtMeta, getNumberLink, getNumberOverview, getNumberProfile, numberCallingSettings, PROFILE_VERTICALS, requestNumberDisplayName, updateNumberPin, updateNumberPhoto, updateNumberProfile, uploadNumberFlowsPublicKey } from "../services/numberManagement.service";
 
+import { ingestWhatsAppCalls, refreshCallViewers, validCallingSignature, whatsAppCallingEnabled } from "../services/whatsappCalling.service";
+
 const router = Router();
 
 interface MetaDeliveryStatusEvent {
@@ -321,6 +323,19 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
   }
 
   const body = req.body as MetaWebhookBody;
+  // Calls never inherit the development bypass used by legacy message fixtures.
+  const callChanges = (body?.entry ?? []).flatMap(entry => (entry.changes ?? []).filter(change => change.field === "calls").map(change => ({ wabaId: entry.id, value: change.value })));
+  if (whatsAppCallingEnabled() && callChanges.length && !validCallingSignature(rawBody, sig, configuredSecret ?? process.env.META_APP_SECRET)) {
+    res.status(403).send("Forbidden"); return;
+  }
+  const persistedCalls = [];
+  try {
+    // Persist the complete batch before ACK. A failed write causes Meta to retry.
+    for (const change of callChanges) persistedCalls.push(...await ingestWhatsAppCalls(change.wabaId, change.value));
+  } catch {
+    // Deliberately avoid logging provider payloads/SDP or database error details.
+    res.status(503).send("Temporarily unavailable"); return;
+  }
   try {
     for (const entry of body?.entry ?? []) {
       for (const change of entry.changes ?? []) {
@@ -378,6 +393,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
     // Delivery receipts and form submissions are persisted. Continue ordinary
     // inbound processing after acknowledgement.
     res.status(200).send("EVENT_RECEIVED");
+    for (const call of persistedCalls) await refreshCallViewers(call);
   } catch (error) {
     console.error("[whatsapp:webhook] form persistence failed", error);
     // Ordinary messages keep their existing persistence and dedupe path even

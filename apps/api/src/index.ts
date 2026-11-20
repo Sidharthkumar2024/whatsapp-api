@@ -36,6 +36,8 @@ import publicHelpRoutes from "./routes/public-help.routes";
 import adminRoutes from "./routes/admin.routes";
 import impersonationRoutes from "./routes/impersonation.routes";
 import supportAccessRoutes from "./routes/support-access.routes";
+import whatsAppCallsRoutes from "./routes/whatsapp-calls.routes";
+import { startWhatsAppCallWorker, stopWhatsAppCallWorker } from "./services/whatsappCalling.service";
 import whatsappRoutes, { webhookRouter } from "./routes/whatsapp.routes";
 import cannedRepliesRoutes from "./routes/canned-replies.routes";
 import supportTicketsRoutes from "./routes/support-tickets.routes";
@@ -482,6 +484,7 @@ app.use("/api/v1/inbox-settings", inboxSettingsRoutes);
 app.use("/api/v1/pipelines", pipelinesRouter);
 app.use("/api/v1/deals", dealsRouter);
 app.use("/api/v1/whatsapp", whatsappRoutes);
+app.use("/api/v1/whatsapp-calls", whatsAppCallsRoutes);
 app.use("/api/v1/ai", aiRoutes);
 app.use("/api/v1/analytics", analyticsRoutes);
 app.use("/api/v1/reports", reportsRoutes);
@@ -655,6 +658,7 @@ let server: ReturnType<Express["listen"]> | null = null;
 let shuttingDown = false;
 
 async function startWorkers(): Promise<void> {
+  startWhatsAppCallWorker();
   await startCampaignWorker();
   await startAppointmentWorker();
   startBusinessWhatsAppAlertWorker();
@@ -688,6 +692,7 @@ async function startWorkers(): Promise<void> {
 }
 
 function stopWorkers(): void {
+  stopWhatsAppCallWorker();
   stopSheetRowSendWorker();
   stopCampaignWorker();
   stopAppointmentWorker();

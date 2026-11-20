@@ -24,15 +24,32 @@ private customer information and production records out of examples.
 
 ## WhatsApp Calling guide
 
-`/learn/guide/whatsapp-calling` documents the current number details → Calling
-screen. A Business Admin can check the status reported by Meta and request a
-settings change. The separate Calling demo simulates incoming, answered,
-muted and ended states; it does not connect audio or WhatsApp calls.
+`/learn/guide/whatsapp-calling` distinguishes three surfaces:
 
-The guide therefore carries a prominent availability note. It does not tell
-customers to answer real browser calls, inspect a real call log or use native
-call audio while those integrations are pending. Update the availability note,
-steps, troubleshooting, screenshots and tests together when calling ships.
+1. Number details → Calling lets a Business Admin check the status reported by
+   Meta and request a settings change. A successful settings check does not
+   establish that browser audio works.
+2. The implemented inbound browser slice adds the root-mounted WhatsApp calls
+   panel for authorized Business Admins, Team Leads and Agents. It is behind
+   `WHATSAPP_CALLING_ENABLED=false` by default. An operator must configure the
+   eligible Meta number, signed callbacks and audio/ICE transport, then verify a
+   controlled live call before activation. HTTPS, browser microphone permission,
+   explicit call-answer permission, conversation assignment and number scope
+   remain required. Existing custom roles do not implicitly gain that permission.
+3. Calling demo is a separate simulation. It does not request a microphone,
+   connect audio or answer a customer call.
+
+The walkthrough covers Answer, the muted setup phase, server-confirmed
+Connected, Mute/Unmute, Play call audio, Open chat, Hang up and the latest 50
+role-visible call records. Local audio stops immediately on hangup; the server
+may still be waiting for Meta. Pending or unconfirmed end states are explained
+explicitly instead of being presented as confirmed remote termination.
+
+Live Meta call delivery and bidirectional audio are not established by the
+controlled source/browser tests. The guide makes no native Android/iPhone
+calling, working-hours controls, call-team routing or full Reports claim. Keep
+those separate from the delivered incoming browser slice. Update the guide and
+its tests when the corresponding feature actually ships and is verified.
 
 The two images in `apps/web/public/learn/` are original screenshots of Nexa
 Flow's current UI, captured locally using an intercepted API and controlled

@@ -599,3 +599,12 @@ Collapsed at the end of each calendar month.
 3. **Codex picks from "Next up" only.** If a task isn't there with a plan, ping Claude.
 4. **Mark done with the date** in the May 2026 / June 2026 section.
 5. **Move items between sections** in the same PR that ships the work.
+
+
+### Inbound WhatsApp browser calling — isolated preview (20 Nov 2026)
+
+- [x] Flag-off API/browser inbound audio slice, signed durable webhook ingestion, exact number/WABA binding, explicit answer permission and per-tab atomic ownership.
+- [x] Encrypted expiring SDP, fresh member/tenant/custom-role guards, support-session exclusion, provider-confirmed acceptance, cleanup and truthful missed/declined/unconfirmed outcomes.
+- [x] Local focused API/database and real browser WebRTC tests; see `docs/WHATSAPP_CALLING.md` for evidence and activation limits.
+- [ ] Independent source integration/release review, live Meta eligibility/subscription/audio acceptance and native Android/iPhone physical-device acceptance.
+- [ ] Full calling-hours/holidays/team-routing parity (separate follow-up).

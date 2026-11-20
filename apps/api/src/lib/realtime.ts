@@ -34,7 +34,8 @@ export type RealtimeEvent =
   | "conversation:updated"
   | "lead:created"
   | "appointment:booked"
-  | "form:submitted";
+  | "form:submitted"
+  | "whatsapp-call:refresh";
 
 interface AuthedSocketData extends AccessSessionIdentity {
   role: string;
@@ -188,6 +189,7 @@ export async function attachRealtime(server: HttpServer): Promise<void> {
       if (data.tenantId) {
         await socket.join(`tenant:${data.tenantId}`);
         await socket.join(tenantUserRoom(data.tenantId, data.userId));
+        if (!data.actorUserId) await socket.join(`whatsapp-call:${data.tenantId}:${data.userId}`);
       }
       await socket.join(`user:${data.userId}`);
       if (process.env.REALTIME_LOG_CONNECTIONS === "true") {
@@ -266,4 +268,9 @@ export function isRealtimeAttached(): boolean {
 
 export function realtimeConnectionCount(): number {
   return io?.engine.clientsCount ?? 0;
+}
+
+/** Dedicated direct-session room: impersonated Support sockets never join. No SDP or PII. */
+export function emitWhatsAppCallRefresh(tenantId: string, userId: string): void {
+  io?.to(`whatsapp-call:${tenantId}:${userId}`).emit("whatsapp-call:refresh", {});
 }
