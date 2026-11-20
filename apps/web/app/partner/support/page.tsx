@@ -3,6 +3,7 @@
 import { Mail, Book, MessageSquare, FileText } from "lucide-react";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { useAuth } from "../../../src/hooks/useAuth";
+import { PLATFORM_SUPPORT_EMAIL } from "../../../src/lib/brand";
 
 const RESOURCES = [
   {
@@ -38,16 +39,16 @@ const RESOURCES = [
 const SUPPORT_CHANNELS = [
   {
     title: "Platform Support",
-    description: "Get help from our support team",
-    contact: "Create a support ticket for the platform team",
-    hours: "Follow updates and replies in your support ticket",
+    description: "Email our team for help with your partner account or the platform",
+    actionLabel: PLATFORM_SUPPORT_EMAIL,
+    actionHref: `mailto:${PLATFORM_SUPPORT_EMAIL}`,
     icon: Mail,
   },
   {
     title: "Support Tickets",
-    description: "Track your support requests in the portal",
-    contact: "Create a ticket in Support Tickets section",
-    hours: "Your conversation history stays in one place",
+    description: "Create a ticket and follow replies in the portal",
+    actionLabel: "Open support tickets",
+    actionHref: "/partner/tickets",
     icon: MessageSquare,
   },
 ];
@@ -108,10 +109,12 @@ export default function SupportPage() {
                   <div className="min-w-0 flex-1">
                     <h3 className="font-semibold text-[var(--nx-text)]">{channel.title}</h3>
                     <p className="mt-1 text-sm text-[var(--nx-muted)]">{channel.description}</p>
-                    <div className="mt-3 space-y-1">
-                      <a href="/partner/tickets" className="nx-button nx-button-secondary min-h-12">Open support tickets</a>
-                      <p className="text-xs text-[var(--nx-muted)]">{channel.hours}</p>
-                    </div>
+                    <a
+                      href={channel.actionHref}
+                      className="nx-button nx-button-secondary mt-3 min-h-12 max-w-full [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"
+                    >
+                      {channel.actionLabel}
+                    </a>
                   </div>
                 </div>
               </div>

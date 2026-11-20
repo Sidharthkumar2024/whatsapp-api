@@ -8,6 +8,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { PLATFORM_SUPPORT_EMAIL } from "../../src/lib/brand";
 
 const TYPES = ["PAGE", "BLOG", "FAQ", "TESTIMONIAL", "LEGAL", "SEO_META"] as const;
 const STATUSES = ["DRAFT", "PUBLISHED", "ARCHIVED"] as const;
@@ -102,7 +103,7 @@ export default function CmsPage() {
         title: "Contact Us",
         slug: "contact-us",
         excerpt: "Contact the NexaFlow sales, onboarding, and support teams.",
-        body: "Sales: sales@example.com\nSupport: support@example.com\n\nAdd your registered office, support hours, phone number, and escalation process here.",
+        body: `Email ${PLATFORM_SUPPORT_EMAIL} for sales, onboarding, and technical support. For help with your workspace, sign in and open Support.`,
         metaTitle: "Contact Us | NexaFlow AI",
         metaDescription: "Contact NexaFlow AI sales and support.",
       },

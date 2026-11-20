@@ -16,7 +16,6 @@
 .ribbonHeading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .ribbonEyebrow { color: #839175; font-size: .63rem; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; }
 .ribbonHeading h2 { color: #2d4023; font-size: 1.15rem; font-weight: 700; letter-spacing: -.03em; margin-top: .35rem; }
-.ribbonHeading > a { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; border-radius: .4rem; color: #54703e; font-size: .72rem; font-weight: 650; }
 .ribbonHeading a:focus-visible, .integrationLogos a:focus-visible { outline: 2px solid #34571b; outline-offset: 3px; }
 .integrationLogos { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .75rem; margin-top: 1.4rem; }
 .integrationLogos a { display: flex; align-items: center; justify-content: center; gap: .6rem; min-height: 4.5rem; padding: .8rem; border: 1px solid #e9ede3; border-radius: .8rem; background: #fcfdfb; color: #35412d; font-size: .86rem; font-weight: 650; transition: border-color 180ms, transform 180ms, box-shadow 180ms; }

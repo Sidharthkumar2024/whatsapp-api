@@ -29,6 +29,13 @@ async function partnerFixture(page: Page, baseURL: string, handle: (path: string
   await page.setViewportSize({ width: 390, height: 840 });
 }
 
+test("Partner Support offers the platform email and keeps support tickets available", async ({ page, baseURL }) => {
+  await partnerFixture(page, baseURL!, () => ({}));
+  await page.goto("/partner/support");
+  await expect(page.getByRole("link", { name: "hello@nexadly.com", exact: true })).toHaveAttribute("href", "mailto:hello@nexadly.com");
+  await expect(page.getByRole("link", { name: "Open support tickets", exact: true })).toHaveAttribute("href", "/partner/tickets");
+});
+
 test("saved and newly created demos use the public sign-in link", async ({ page, baseURL }) => {
   const demoUrl = "https://login.nexadly.com/login";
   const demo = {

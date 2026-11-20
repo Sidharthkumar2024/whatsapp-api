@@ -1,10 +1,12 @@
 "use client";
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { LifeBuoy, MessageCircle, Send } from "lucide-react";
+import { LifeBuoy, Mail, MessageCircle, Send } from "lucide-react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
+import { PLATFORM_SUPPORT_EMAIL } from "../../../src/lib/brand";
+import { isPlatformSessionOrigin } from "../../../src/lib/platformOrigins";
 import { CUSTOMER_ADD_ON_REQUEST_PARAM, CUSTOMER_ADD_ONS_ENDPOINT, type CustomerAddOn } from "../../../src/lib/customerAddOns";
 import { isWorkspaceNumberId, numberHealthReportParam } from "../../../src/lib/whatsappNumberSupport";
 import { SupportGuides } from "./SupportGuides";
@@ -248,14 +250,21 @@ export default function SupportPage() {
               : "Raise a help request and follow the conversation with your provider."}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => startCompose()}
-          disabled={contactDisabled}
-          className="nx-workspace-button nx-workspace-button-primary min-h-11 shrink-0"
-        >
-          <MessageCircle aria-hidden="true" className="h-4 w-4" /> {businessSupport ? "Talk to a person" : "New ticket"}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {businessSupport && isPlatformSessionOrigin() && (
+            <a href={`mailto:${PLATFORM_SUPPORT_EMAIL}`} className="nx-workspace-button min-h-11">
+              <Mail aria-hidden="true" className="h-4 w-4" /> Email Nexadly support
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={() => startCompose()}
+            disabled={contactDisabled}
+            className="nx-workspace-button nx-workspace-button-primary min-h-11 shrink-0"
+          >
+            <MessageCircle aria-hidden="true" className="h-4 w-4" /> {businessSupport ? "Talk to a person" : "New ticket"}
+          </button>
+        </div>
       </div>
 
       {businessSupport && <SupportGuides onContact={startCompose} contactDisabled={contactDisabled} />}

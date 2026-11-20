@@ -19,12 +19,14 @@ export function PublicCmsPage({
   fallbackTitle,
   fallbackExcerpt,
   fallbackBody,
+  supportEmail,
 }: {
   type: "PAGE" | "LEGAL";
   slug: string;
   fallbackTitle: string;
   fallbackExcerpt: string;
   fallbackBody: string;
+  supportEmail?: string;
 }) {
   const [content, setContent] = useState<PublicContent | null>(null);
 
@@ -59,6 +61,12 @@ export function PublicCmsPage({
           <p className="nx-mono mt-7 text-[9px] font-semibold text-[#5c52d6]">{PUBLIC_BRAND}</p>
           <h1 className="nx-display mt-3 max-w-3xl text-4xl text-[#17171f] sm:text-5xl">{title}</h1>
           <p className="mt-5 max-w-2xl text-base leading-7 text-[#6c6c78]">{excerpt}</p>
+          {supportEmail && (
+            <a href={`mailto:${supportEmail}`} className="mt-6 inline-flex min-h-12 max-w-full items-center gap-2 rounded-xl bg-[#34571b] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b]">
+              <Mail aria-hidden="true" className="h-4 w-4 shrink-0" />
+              <span className="break-all">{supportEmail}</span>
+            </a>
+          )}
         </div>
       </section>
       <section className="px-4 py-12 sm:px-6 lg:px-8">

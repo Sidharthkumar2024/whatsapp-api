@@ -12,6 +12,41 @@ const publicRoutes = [
 ];
 
 test.describe("public pages render without auth", () => {
+  test("Contact Us keeps the platform support email with published CMS content", async ({ page }) => {
+    await page.route("**/api/v1/public/cms/PAGE/contact-us", (route) => route.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      json: { success: true, data: { title: "Contact Nexadly", body: "Our published contact details." } },
+    }));
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto("/contact-us");
+    await expect(page.getByRole("heading", { level: 1, name: "Contact Nexadly" })).toBeVisible();
+    const email = page.getByRole("link", { name: "hello@nexadly.com", exact: true });
+    await expect(email).toHaveAttribute("href", "mailto:hello@nexadly.com");
+    expect((await email.boundingBox())?.height).toBeGreaterThanOrEqual(48);
+    await expect(page.getByRole("link", { name: "Email support", exact: true })).toHaveAttribute("href", "mailto:hello@nexadly.com");
+  });
+
+  test("standalone public navigation actions have usable button styling on mobile", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const routes = [
+      { from: "/", actions: [["Mobile setup", "/mobile"], ["Read the connection guide", "/docs"], ["Estimate your monthly charges", "/whatsapp-cost-calculator"], ["See how each industry uses it", "/industries"]] },
+      { from: "/pricing", actions: [["Estimate your monthly WhatsApp charges", "/whatsapp-cost-calculator"], ["View partner program", "/partners"]] },
+      { from: "/industries", actions: [["Tell us what you need", "/contact-us"]] },
+    ];
+    for (const { from, actions } of routes) {
+      await page.goto(from);
+      for (const [name, href] of actions) {
+        const link = page.getByRole("link", { name, exact: true });
+        await expect(link).toHaveAttribute("href", href);
+        await link.scrollIntoViewIfNeeded();
+        const box = await link.boundingBox();
+        expect(box?.height).toBeGreaterThanOrEqual(44);
+        expect((box?.x ?? -1) + (box?.width ?? 1000)).toBeLessThanOrEqual(375);
+        await expect(link).toHaveCSS("border-radius", /^[1-9]\d*px$/);
+      }
+    }
+  });
+
   for (const path of publicRoutes) {
     test(`GET ${path} returns a 200 page`, async ({ page }) => {
       const response = await page.goto(path);

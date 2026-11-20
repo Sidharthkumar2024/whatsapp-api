@@ -2,11 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowDown, ArrowRight, Building2, Check, Layers, Mail, Users } from "lucide-react";
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
-import { PRODUCT_NAME, PUBLIC_BRAND } from "../../src/lib/brand";
+import { PLATFORM_SUPPORT_EMAIL, PRODUCT_NAME, PUBLIC_BRAND } from "../../src/lib/brand";
 import { partnerPortalHref } from "../../src/lib/portalLinks";
 import { PartnerApplyForm } from "../../src/components/marketing/PartnerApplyForm";
-
-const PARTNER_EMAIL = "hello@nexadly.com";
 
 const rupees = new Intl.NumberFormat("en-IN", {
   style: "currency",
@@ -121,7 +119,7 @@ function enquiryHref(plan?: string) {
     "",
     "Thank you.",
   ].join("\n");
-  return `mailto:${PARTNER_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  return `mailto:${PLATFORM_SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
 function PartnerPlanCard({ plan }: { plan: PartnerPlan }) {
@@ -262,7 +260,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
             <a href={enquiryHref()} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#34571b] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]">
               <Mail aria-hidden="true" className="h-4 w-4" /> Email partner enquiries
             </a>
-            <p className="mt-2 text-sm text-[#5f5f6b]">{PARTNER_EMAIL}</p>
+            <p className="mt-2 text-sm text-[#5f5f6b]">{PLATFORM_SUPPORT_EMAIL}</p>
           </div>
           <div className="divide-y divide-[#e4e4eb] rounded-3xl border border-[#e4e4eb] bg-white px-5 sm:px-6">
             {questions.map(({ question, answer }) => (

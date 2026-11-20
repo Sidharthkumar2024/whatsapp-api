@@ -1,4 +1,5 @@
 import { PublicCmsPage } from "../../src/components/marketing/PublicCmsPage";
+import { PLATFORM_SUPPORT_EMAIL } from "../../src/lib/brand";
 
 export default function ContactUsPage() {
   return (
@@ -6,8 +7,9 @@ export default function ContactUsPage() {
       type="PAGE"
       slug="contact-us"
       fallbackTitle="Contact Us"
-      fallbackExcerpt="Talk to sales, onboarding, or technical support."
-      fallbackBody={"Sales and demos\nUse the Book a demo option to discuss plans, onboarding, and white-label requirements.\n\nCustomer support\nSign in to your account and open Support for account-specific assistance.\n\nSecurity and privacy\nReport privacy or security concerns through the support channel. A SuperAdmin can publish the company email, phone number, office address, and support hours from Website & legal pages."}
+      fallbackExcerpt="Contact Nexadly for product questions, onboarding, and technical support."
+      fallbackBody="For help with a specific workspace, sign in and open Support to create a ticket and follow replies."
+      supportEmail={PLATFORM_SUPPORT_EMAIL}
     />
   );
 }

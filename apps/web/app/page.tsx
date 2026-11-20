@@ -25,7 +25,7 @@ import {
   Users,
   Workflow,
 } from "lucide-react";
-import { MarketingPageShell, SectionHeader } from "../src/components/marketing/MarketingShell";
+import { MarketingPageShell, SectionHeader, marketingSecondaryAction } from "../src/components/marketing/MarketingShell";
 import { LandingExperience } from "../src/components/marketing/home/LandingExperience";
 import styles from "../src/components/marketing/home/LandingExperience.module.css";
 import { HeroProductMockup } from "../src/components/marketing/ProductMockup";
@@ -183,7 +183,7 @@ export default function LandingPage() {
 
       <section data-reveal aria-labelledby="connected-tools-heading" className={styles.integrationsRibbon}>
         <div className="mx-auto max-w-7xl">
-          <div className={styles.ribbonHeading}><div><p className={styles.ribbonEyebrow}>Fits into your everyday tools</p><h2 id="connected-tools-heading">Works with your stack</h2></div><Link href="/features/integrations">Explore integrations <ArrowRight aria-hidden="true" size={15} /></Link></div>
+          <div className={styles.ribbonHeading}><div><p className={styles.ribbonEyebrow}>Fits into your everyday tools</p><h2 id="connected-tools-heading">Works with your stack</h2></div><Link href="/features/integrations" className={marketingSecondaryAction}>Explore integrations <ArrowRight aria-hidden="true" size={15} /></Link></div>
           <ul aria-label="Available integrations" className={styles.integrationLogos}>
             {connectedTools.map((tool) => <li key={tool.name}><Link href="/features/integrations" aria-label={`Learn about ${tool.name} integrations`}>
               {tool.logo ? <Image src={tool.logo} alt="" width={tool.wordmark ? 108 : 27} height={28} className={tool.wordmark ? styles.wordmark : styles.integrationIcon} unoptimized /> : <MessageCircle aria-hidden="true" size={26} className={styles.metaIcon} />}
@@ -239,7 +239,7 @@ export default function LandingPage() {
                 </li>
               ))}
             </ul>
-            <Link href="/industries" className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-[#34571b] hover:underline">See how each industry uses it <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
+            <Link href="/industries" className={`mt-4 ${marketingSecondaryAction}`}>See how each industry uses it <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
           </div>
         </div>
       </section>
@@ -312,10 +312,9 @@ export default function LandingPage() {
               </li>
             ))}
           </ul>
-          <div className="mt-8 text-center">
-            <Link href="/pricing" className="inline-flex items-center gap-2 text-sm font-semibold text-[#34571b] hover:underline">Compare plans and features <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
-            <span aria-hidden="true" className="mx-3 text-[#c4c4cf]">·</span>
-            <Link href="/compare" className="inline-flex items-center gap-2 text-sm font-semibold text-[#34571b] hover:underline">How it compares with the WhatsApp Business app <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
+          <div className="mt-8 flex flex-wrap justify-center gap-3">
+            <Link href="/pricing" className={marketingSecondaryAction}>Compare plans and features <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
+            <Link href="/compare" className={marketingSecondaryAction}>How it compares with the WhatsApp Business app <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
           </div>
         </div>
       </section>
@@ -335,7 +334,7 @@ export default function LandingPage() {
               <a href={ANDROID_PREVIEW_APK_URL} className="inline-flex min-h-11 items-center rounded-xl bg-[#34571b] px-4 text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]">
                 Download Android preview
               </a>
-              <Link href="/mobile" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[#34571b] hover:underline">Mobile setup <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
+              <Link href="/mobile" className={marketingSecondaryAction}>Mobile setup <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
             </div>
           </div>
           <div className="rounded-[24px] bg-[#222043] p-7 text-white">
@@ -364,7 +363,7 @@ export default function LandingPage() {
               </li>
             ))}
           </ol>
-          <Link href="/docs" className="mt-8 inline-flex items-center gap-2 text-sm font-semibold text-[#34571b] hover:underline">Read the connection guide <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
+          <Link href="/docs" className={`mt-8 ${marketingSecondaryAction}`}>Read the connection guide <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
         </div>
       </section>
 
@@ -378,7 +377,7 @@ export default function LandingPage() {
           </div>
           <div className="mt-10"><PublicPricingCatalog><PricingPlans /></PublicPricingCatalog></div>
           <div className="mt-6 text-center">
-            <Link href="/pricing" className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold text-[#34571b] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]">
+            <Link href="/pricing" className={marketingSecondaryAction}>
               Compare plan limits <ArrowRight aria-hidden="true" className="h-4 w-4" />
             </Link>
           </div>
@@ -393,7 +392,7 @@ export default function LandingPage() {
               <p className="text-xs font-bold uppercase tracking-wide text-[#5147c3]">Charged by Meta</p>
               <h3 className="mt-2 text-lg font-bold text-[#17171f]">WhatsApp message charges</h3>
               <p className="mt-1 text-sm leading-6 text-[#565663]">Per delivered message, by category and country. Replies inside the 24-hour window are free under Meta's current rules.</p>
-              <Link href="/whatsapp-cost-calculator" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-[#5147c3] hover:underline">Estimate your monthly charges <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
+              <Link href="/whatsapp-cost-calculator" className={`mt-3 ${marketingSecondaryAction}`}>Estimate your monthly charges <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
             </div>
           </div>
 
@@ -417,9 +416,10 @@ export default function LandingPage() {
               </details>
             ))}
           </div>
-          <p className="mt-6 text-center text-sm text-[#565663]">
-            Still unsure? <Link href="/contact-us" className="font-semibold text-[#34571b] underline underline-offset-4">Talk to us</Link>
-          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-sm text-[#565663]">
+            <span>Still unsure?</span>
+            <Link href="/contact-us" className={marketingSecondaryAction}>Talk to us <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
+          </div>
         </div>
       </section>
 

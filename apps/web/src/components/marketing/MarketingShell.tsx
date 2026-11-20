@@ -6,7 +6,7 @@ import {
   Menu,
   Users,
 } from "lucide-react";
-import { COMPANY_BRAND, LEGAL_OPERATOR, PUBLIC_BRAND } from "../../lib/brand";
+import { COMPANY_BRAND, LEGAL_OPERATOR, PLATFORM_SUPPORT_EMAIL, PUBLIC_BRAND } from "../../lib/brand";
 import { customerPortalHref, partnerPortalHref } from "../../lib/portalLinks";
 import { MarketingMenu } from "./MarketingMenu";
 import { PublicBrandLockup } from "./PublicBrandLockup";
@@ -22,6 +22,7 @@ const resourceItems = [
 ] as const;
 
 const navigationLink = "rounded-xl px-3 py-2.5 transition hover:bg-[#eef4e9] hover:text-[#233c15] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]";
+export const marketingSecondaryAction = "inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-xl border border-[#d5e2cc] bg-white px-4 py-2.5 text-center text-sm font-semibold text-[#34571b] transition-colors hover:border-[#a8c495] hover:bg-[#eef4e9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b] [&>svg]:shrink-0";
 
 const featureItems = [
   ["Shared inbox", "/features/inbox", "Route and resolve every conversation"],
@@ -61,9 +62,9 @@ export function MarketingHeader() {
                   <span className="mt-1 block text-xs font-normal leading-5 text-[#5f5f6b]">{description}</span>
                 </Link>
               ))}
-              <div className="col-span-3 flex flex-wrap gap-4 border-t border-[#ececf2] px-3 py-2 text-xs text-[#5147c3]">
-                <Link href="/#product" className="hover:underline">Product overview</Link>
-                <Link href="/industries" className="hover:underline">Solutions by industry</Link>
+              <div className="col-span-3 flex flex-wrap gap-2 border-t border-[#ececf2] px-3 py-2">
+                <Link href="/#product" className={marketingSecondaryAction}>Product overview</Link>
+                <Link href="/industries" className={marketingSecondaryAction}>Solutions by industry</Link>
               </div>
             </div>
           </MarketingMenu>
@@ -186,6 +187,7 @@ export function MarketingFooter() {
             title="Company"
             links={[
               ["Contact us", "/contact-us"],
+              ["Email support", `mailto:${PLATFORM_SUPPORT_EMAIL}`],
               ["Privacy policy", "/privacy-policy"],
               ["Partner program", "/partners"],
               ["Become a partner", "/partners#apply"],

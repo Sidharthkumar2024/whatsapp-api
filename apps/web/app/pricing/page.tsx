@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Calculator } from "lucide-react";
 import {
   MarketingPageShell,
   SectionHeader,
+  marketingSecondaryAction,
 } from "../../src/components/marketing/MarketingShell";
 import { PricingComparison } from "../../src/components/marketing/PricingComparison";
 import { PricingPlans } from "../../src/components/marketing/PricingPlans";
@@ -66,10 +67,13 @@ export default function PricingPage() {
               </article>
             ))}
           </div>
-          <p className="mt-4 text-sm text-slate-600">
-            Want a number for Meta&apos;s side?{" "}
-            <Link href="/whatsapp-cost-calculator" className="font-semibold text-[#34571b] underline underline-offset-4">Estimate your monthly WhatsApp charges</Link>.
-          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <p className="text-sm text-slate-600">Want a number for Meta&apos;s side?</p>
+            <Link href="/whatsapp-cost-calculator" className={marketingSecondaryAction}>
+              <Calculator aria-hidden="true" className="h-4 w-4 shrink-0" />
+              Estimate your monthly WhatsApp charges
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -140,7 +144,10 @@ export default function PricingPage() {
               </div>
             ))}
           </div>
-          <Link href="/partners" className="mt-5 inline-block text-sm font-semibold text-[#5147c3] underline">View partner program</Link>
+          <Link href="/partners" className={`mt-5 ${marketingSecondaryAction}`}>
+            View partner program
+            <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
+          </Link>
         </div>
       </section>
     </MarketingPageShell>
