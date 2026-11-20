@@ -4,7 +4,7 @@
 
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { Permissions } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import {
@@ -19,6 +19,12 @@ import {
   setStatus,
   updateAssistant,
 } from "../services/callAssistant.service";
+import {
+  getVoicePreview,
+  MAX_PREVIEW_AUDIO_BASE64,
+  runVoicePreview,
+  VOICE_PREVIEW_LANGUAGES,
+} from "../services/callAssistantVoice.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requirePermission(Permissions.CALL_MANAGE));
@@ -37,6 +43,19 @@ const bodySchema = z.object({
 });
 const updateBodySchema = bodySchema.partial();
 const statusSchema = z.object({ status: z.enum(ASSISTANT_STATUSES) });
+const voicePreviewBodySchema = z.object({
+  audioBase64: z.string().min(1).max(MAX_PREVIEW_AUDIO_BASE64),
+  reasoningProviderId: z.string().trim().min(1).max(120),
+  language: z.enum(VOICE_PREVIEW_LANGUAGES),
+}).strict();
+
+function requireVoicePreviewAccess(req: RequestWithAuth, res: Response, next: NextFunction) {
+  res.set("Cache-Control", "no-store");
+  if (req.actorUserId || req.impersonating) {
+    return next(new ApiError(ErrorCodes.IMPERSONATION_BLOCKED, 403, "Voice preview is unavailable in support sessions."));
+  }
+  next();
+}
 
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
@@ -51,6 +70,39 @@ router.get("/stats", async (req: RequestWithAuth, res: Response, next: NextFunct
     res.json({ success: true, data: await getStats(req.tenantId!) });
   } catch (err) {
     next(err);
+  }
+});
+
+router.get("/:id/voice-preview", requireVoicePreviewAccess, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: await getVoicePreview(req.tenantId!, req.params.id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/:id/voice-preview", requireVoicePreviewAccess, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  if (!req.is("application/json")) {
+    return next(new ApiError(ErrorCodes.BAD_REQUEST, 400, "Send a JSON voice preview request."));
+  }
+  const body = voicePreviewBodySchema.safeParse(req.body);
+  if (!body.success) {
+    return next(new ApiError(ErrorCodes.BAD_REQUEST, 400, "Provide the recorded audio, reasoning provider and preview language."));
+  }
+
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  req.once("aborted", cancel);
+  res.once("close", cancel);
+  if (req.aborted || res.destroyed) cancel();
+  try {
+    const data = await runVoicePreview(req.tenantId!, req.params.id, body.data, controller.signal);
+    if (!controller.signal.aborted) res.json({ success: true, data });
+  } catch (err) {
+    if (!controller.signal.aborted) next(err);
+  } finally {
+    req.off("aborted", cancel);
+    res.off("close", cancel);
   }
 });
 

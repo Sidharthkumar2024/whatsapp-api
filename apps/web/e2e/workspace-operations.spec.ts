@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
 
+test.use({ launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } });
+
 type Role = "BUSINESS_ADMIN" | "TEAM_LEAD" | "AGENT" | "SUPER_ADMIN";
 type Fixture = (request: Request, url: URL, reply: (data: unknown, status?: number) => Promise<void>) => Promise<void> | undefined;
 
@@ -76,6 +78,152 @@ test("The business owner keeps the account, integration, and support access cont
   await expect(page.getByRole("combobox", { name: "Configuration status for Example assistant" }).locator("option:checked")).toHaveText("Configured");
 });
 
+test.describe("AI assistant voice preview", () => {
+  test.use({ permissions: ["microphone"] });
+
+  const assistants = [
+    { id: "preview-assistant", name: "Preview assistant", role: null, voiceProvider: "ELEVENLABS", voiceId: null, tools: [], status: "DRAFT" },
+    { id: "other-assistant", name: "Other assistant", role: null, voiceProvider: "GEMINI", voiceId: null, tools: [], status: "DRAFT" },
+  ];
+
+  async function voiceFixture(page: Page, baseURL: string | undefined, handlePreview: Fixture) {
+    await page.addInitScript(() => {
+      const state = { tracks: [] as MediaStreamTrack[], chunkCount: 0, revoked: [] as string[] };
+      Object.assign(window, { voicePreviewTest: state });
+      const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async (constraints) => {
+        const stream = await getUserMedia(constraints);
+        state.tracks.push(...stream.getTracks());
+        return stream;
+      };
+      const revoke = URL.revokeObjectURL.bind(URL);
+      URL.revokeObjectURL = (url) => { state.revoked.push(url); revoke(url); };
+      window.MediaRecorder = class extends window.MediaRecorder {
+        start() {
+          this.addEventListener("dataavailable", ({ data }) => { if (data.size) state.chunkCount += 1; });
+          super.start(100);
+        }
+      };
+    });
+    await workspaceFixture(page, baseURL, "BUSINESS_ADMIN", (request, url, reply) => {
+      if (url.pathname === "/api/v1/call-assistants") return reply(assistants);
+      if (url.pathname === "/api/v1/call-assistants/stats") return reply({ total: 2, live: 0, draft: 2, paused: 0 });
+      if (url.pathname === "/api/v1/call-assistants/other-assistant/voice-preview") {
+        return reply({ ready: false, reason: "Voice preview is disabled in this environment.", reasoningProviders: [] });
+      }
+      if (url.pathname === "/api/v1/call-assistants/preview-assistant/voice-preview" && request.method() === "GET") {
+        return reply({ ready: true, reasoningProviders: [
+          { id: "openai-fixture", label: "OpenAI", provider: "OPENAI", model: "test-model" },
+          { id: "gemini-fixture", label: "Gemini", provider: "GEMINI", model: "test-model" },
+        ] });
+      }
+      return handlePreview(request, url, reply);
+    });
+    await page.goto("/call-assistants");
+  }
+
+  function browserAudio(page: Page) {
+    return page.evaluate(() => {
+      const state = (window as unknown as { voicePreviewTest: { tracks: MediaStreamTrack[]; chunkCount: number; revoked: string[] } }).voicePreviewTest;
+      return { tracks: state.tracks.map((track) => track.readyState), chunkCount: state.chunkCount, revoked: state.revoked };
+    });
+  }
+
+  test("requires both microphone and Send actions, submits mono PCM16, and keeps playback user-controlled", async ({ page, baseURL }) => {
+    let submitted: { audioBase64: string; language: string; reasoningProviderId: string } | undefined;
+    await voiceFixture(page, baseURL, (request, { pathname }, reply) => {
+      if (pathname !== "/api/v1/call-assistants/preview-assistant/voice-preview" || request.method() !== "POST") return;
+      submitted = request.postDataJSON();
+      return reply({ transcript: "Test customer words", reply: "Test assistant answer", audioMimeType: "audio/wav", audioBase64: submitted?.audioBase64 });
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Test voice for Other assistant" }).click();
+    await expect(page.getByText("Voice preview is disabled in this environment.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Record voice" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Test voice for Preview assistant" }).click();
+    await expect(page.getByRole("heading", { name: "Voice preview" })).toBeFocused();
+    const voicePreview = page.getByRole("region", { name: "Voice preview" });
+    await expect(voicePreview.getByRole("link", { name: "Voice preview guide" })).toHaveAttribute("href", "/learn/guide/ai-voice-preview");
+    await voicePreview.getByLabel("Language", { exact: true }).selectOption("hi-IN");
+    await voicePreview.getByLabel("AI model", { exact: true }).selectOption("gemini-fixture");
+    expect((await browserAudio(page)).tracks).toEqual([]);
+    await page.getByRole("button", { name: "Record voice" }).click();
+    await expect.poll(async () => (await browserAudio(page)).chunkCount).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "Stop recording" }).click();
+    await expect(page.getByText("Clip ready to send.")).toBeVisible();
+    expect((await browserAudio(page)).tracks).toEqual(["ended"]);
+    expect(submitted).toBeUndefined();
+
+    await page.getByRole("button", { name: "Send for preview" }).click();
+    await expect(page.getByText("Test customer words")).toBeVisible();
+    await expect(page.getByText("Test assistant answer")).toBeVisible();
+    expect(submitted).toMatchObject({ language: "hi-IN", reasoningProviderId: "gemini-fixture" });
+    const wav = Buffer.from(submitted!.audioBase64, "base64");
+    expect(wav.toString("ascii", 0, 4)).toBe("RIFF");
+    expect(wav.toString("ascii", 8, 16)).toBe("WAVEfmt ");
+    expect(wav.readUInt16LE(20)).toBe(1);
+    expect(wav.readUInt16LE(22)).toBe(1);
+    expect(wav.readUInt32LE(24)).toBe(16000);
+    expect(wav.readUInt16LE(34)).toBe(16);
+    expect(wav.readUInt32LE(40)).toBe(wav.length - 44);
+    expect(wav.length).toBeGreaterThan(44);
+    expect(wav.length).toBeLessThanOrEqual(384044);
+    const player = page.locator("audio[aria-label='Play assistant reply']");
+    const playback = await player.evaluate((element: HTMLAudioElement) => ({ url: element.src, paused: element.paused, looping: element.loop, autoplay: element.autoplay }));
+    expect(playback.url).toMatch(/^blob:/);
+    expect(playback).toMatchObject({ paused: true, looping: false, autoplay: false });
+    await page.getByRole("button", { name: "Close voice preview" }).click();
+    await expect(page.getByRole("button", { name: "Test voice for Preview assistant" })).toBeFocused();
+    expect((await browserAudio(page)).revoked).toContain(playback.url);
+  });
+
+  test("stops the microphone on assistant and browser account changes", async ({ page, baseURL }) => {
+    await voiceFixture(page, baseURL, () => undefined);
+    const preview = page.getByRole("button", { name: "Test voice for Preview assistant" });
+    const record = page.getByRole("button", { name: "Record voice" });
+    await preview.click();
+    await record.click();
+    await expect(page.getByRole("button", { name: "Stop recording" })).toBeVisible();
+    await page.getByRole("button", { name: "Test voice for Other assistant" }).click();
+    await expect.poll(async () => (await browserAudio(page)).tracks).toEqual(["ended"]);
+    await preview.click();
+    await record.click();
+    await expect(page.getByRole("button", { name: "Stop recording" })).toBeVisible();
+    await page.evaluate(() => {
+      localStorage.setItem("nx_access", "different-browser-account");
+      window.dispatchEvent(new Event("nexaflow:auth-token-changed"));
+    });
+    await expect(page.getByText("The browser account changed. Reopen the page to start a new preview.")).toBeVisible();
+    await expect.poll(async () => (await browserAudio(page)).tracks).toEqual(["ended", "ended"]);
+    await expect(page.getByRole("button", { name: "Send for preview" })).toHaveCount(0);
+  });
+
+  test("discards a delayed voice reply when changing assistants", async ({ page, baseURL }) => {
+    let finishReply!: () => void;
+    const pendingReply = new Promise<void>((resolve) => { finishReply = resolve; });
+    let submitted = false;
+    await voiceFixture(page, baseURL, (request, { pathname }, reply) => {
+      if (pathname !== "/api/v1/call-assistants/preview-assistant/voice-preview" || request.method() !== "POST") return;
+      submitted = true;
+      return pendingReply.then(() => reply({ transcript: "Previous private transcript", reply: "Previous private answer", audioMimeType: "audio/wav", audioBase64: request.postDataJSON().audioBase64 }));
+    });
+    await page.getByRole("button", { name: "Test voice for Preview assistant" }).click();
+    await page.getByRole("button", { name: "Record voice" }).click();
+    await expect.poll(async () => (await browserAudio(page)).chunkCount).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "Stop recording" }).click();
+    await page.getByRole("button", { name: "Send for preview" }).click();
+    try {
+      await expect.poll(() => submitted).toBe(true);
+      await page.getByRole("button", { name: "Test voice for Other assistant" }).click();
+    } finally {
+      finishReply();
+    }
+    await expect(page.getByText("Voice preview is disabled in this environment.")).toBeVisible();
+    await expect(page.getByText("Previous private transcript")).toHaveCount(0);
+    await expect(page.locator("audio[aria-label='Play assistant reply']")).toHaveCount(0);
+  });
+});
+
 test("Shopify setup shows supported order triggers and opens a credential-free OAuth dialog", async ({ page, baseURL }) => {
   let oauthRequests = 0;
   await workspaceFixture(page, baseURL, "BUSINESS_ADMIN", (request, { pathname }, reply) => {
@@ -99,6 +247,7 @@ test("Shopify setup shows supported order triggers and opens a credential-free O
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/dashboard/integrations");
+  await expect(page.getByRole("link", { name: "AI providers", exact: true })).toHaveAttribute("href", "/ai-providers");
   await expect(page.getByText("Order created", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Order paid", { exact: true })).toBeVisible();
   const shopify = page.getByRole("heading", { name: "Shopify", exact: true }).locator("xpath=ancestor::section[1]");

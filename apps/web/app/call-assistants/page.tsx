@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import { api, ApiClientError } from "../../src/lib/api";
+import { api, ApiClientError, browserSessionIsCurrent, captureBrowserSession, type BrowserSessionSnapshot } from "../../src/lib/api";
+import { VoicePreview } from "./voice-preview";
 
 const STATUSES = ["DRAFT", "LIVE", "PAUSED"];
 const STATUS_LABELS: Record<string, string> = { DRAFT: "Draft", LIVE: "Configured", PAUSED: "Paused" };
@@ -40,6 +41,7 @@ interface Stats {
   draft: number;
   paused: number;
 }
+type AssistantListScope = { ownerId: string; tenantId: string | null; session: BrowserSessionSnapshot };
 
 const BLANK = {
   name: "",
@@ -63,23 +65,35 @@ export default function CallAssistantsPage() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<typeof BLANK | null>(null);
+  const [preview, setPreview] = useState<(AssistantListScope & { assistantId: string }) | null>(null);
+  const listScope = useRef<AssistantListScope | null>(null);
+  const previewButton = useRef<HTMLButtonElement | null>(null);
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
+    if (!user) return;
+    if (listScope.current?.ownerId !== user.id || listScope.current.tenantId !== user.tenantId) {
+      listScope.current = { ownerId: user.id, tenantId: user.tenantId, session: captureBrowserSession() };
+    }
+    const scope = listScope.current;
+    if (!browserSessionIsCurrent(scope.session)) return;
     try {
       setErr(null);
       const [list, s] = await Promise.all([
         api.get<Assistant[]>("/api/v1/call-assistants"),
         api.get<Stats>("/api/v1/call-assistants/stats"),
       ]);
+      if (!browserSessionIsCurrent(scope.session) || listScope.current !== scope) return;
       setAssistants(list);
       setStats(s);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to load assistants.");
+      if (browserSessionIsCurrent(scope.session) && listScope.current === scope) {
+        setErr(e instanceof ApiClientError ? e.message : "Unable to load assistants.");
+      }
     }
-  }
-  useEffect(() => {
-    if (user) void refresh();
   }, [user]);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
   function patch(p: Partial<typeof BLANK>) {
     setForm((f) => (f ? { ...f, ...p } : f));
@@ -142,6 +156,10 @@ export default function CallAssistantsPage() {
 
   if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
 
+  const previewAssistant = preview && preview.ownerId === user.id && preview.tenantId === user.tenantId
+    ? assistants.find((assistant) => assistant.id === preview.assistantId)
+    : undefined;
+
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
@@ -151,7 +169,7 @@ export default function CallAssistantsPage() {
         </div>
         {!form && (
           <button
-            onClick={() => setForm({ ...BLANK })}
+            onClick={() => { setPreview(null); setForm({ ...BLANK }); }}
             className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4"
           >
             + New assistant
@@ -160,7 +178,7 @@ export default function CallAssistantsPage() {
       </header>
 
       <p className="mb-6 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm text-[var(--nx-text)]">
-        <strong>Setup preview.</strong> Live AI calling and recording are currently unavailable.
+        <strong>Browser voice preview.</strong> Live AI calling and recording are currently unavailable.
       </p>
 
       {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>}
@@ -251,6 +269,19 @@ export default function CallAssistantsPage() {
         </div>
       )}
 
+      {preview && previewAssistant && (
+        <VoicePreview
+          key={`${preview.ownerId}:${preview.tenantId}:${preview.assistantId}`}
+          assistantId={previewAssistant.id}
+          name={previewAssistant.name}
+          session={preview.session}
+          onClose={() => {
+            setPreview(null);
+            previewButton.current?.focus();
+          }}
+        />
+      )}
+
       <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
@@ -268,6 +299,28 @@ export default function CallAssistantsPage() {
                 <td className="px-4 py-3">
                   <p className="font-medium text-slate-900">{a.name}</p>
                   {a.role && <p className="text-xs text-slate-500">{a.role}</p>}
+                  <button
+                    type="button"
+                    aria-label={`Test voice for ${a.name}`}
+                    aria-expanded={previewAssistant?.id === a.id}
+                    aria-controls={previewAssistant?.id === a.id ? "assistant-voice-preview" : undefined}
+                    className="nx-workspace-button mt-2 min-h-11 whitespace-nowrap px-3"
+                    onClick={(event) => {
+                      if (previewAssistant?.id === a.id) {
+                        setPreview(null);
+                        return;
+                      }
+                      const scope = listScope.current;
+                      if (!scope || scope.ownerId !== user.id || scope.tenantId !== user.tenantId || !browserSessionIsCurrent(scope.session)) {
+                        setErr("The browser account changed. Reopen the page to start a new preview.");
+                        return;
+                      }
+                      previewButton.current = event.currentTarget;
+                      setPreview({ ...scope, assistantId: a.id });
+                    }}
+                  >
+                    Test voice
+                  </button>
                 </td>
                 <td className="px-4 py-3 text-xs text-slate-600">
                   {a.voiceProvider}

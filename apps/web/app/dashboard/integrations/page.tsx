@@ -428,6 +428,9 @@ export default function IntegrationsPage() {
             <Link href="/incoming-webhooks" className="nx-workspace-button min-h-11">Incoming webhooks <ArrowUpRight size={14} aria-hidden="true" /></Link>
             <Link href="/razorpay-payment-links" className="nx-workspace-button min-h-11">Razorpay payment links <ArrowUpRight size={14} aria-hidden="true" /></Link>
             <Link href="/sheet-rows" className="nx-workspace-button min-h-11">Google Sheets row messages <ArrowUpRight size={14} aria-hidden="true" /></Link>
+            {can(Permissions.AI_PROVIDER_MANAGE) && (
+              <Link href="/ai-providers" className="nx-workspace-button min-h-11">AI providers <ArrowUpRight size={14} aria-hidden="true" /></Link>
+            )}
           </div>
         </div>
       </header>

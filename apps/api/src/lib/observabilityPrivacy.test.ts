@@ -17,5 +17,17 @@ describe("telemetry request privacy", () => {
     const event={extra:{key_secret:"merchant-secret",webhookSecret:"hook-secret",client_secret:"client-secret",rawBody:'{"keySecret":"merchant-secret"}'},breadcrumbs:[{data:{url:"https://u:p@provider.example.test/path?api_key=secret",body:{keySecret:"secret"}}}],tags:{route:"/api/v1/partner-merchant/config",status:"502"}};
     const safe=scrubObservabilityEvent(event); expect(JSON.stringify(safe)).not.toMatch(/merchant-secret|hook-secret|client-secret|u:p|api_key=/);expect(safe.tags).toEqual(event.tags);
   });
+  it("redacts voice preview audio and text in structured and serialized extras", () => {
+    const safe = scrubObservabilityEvent({
+      extra: {
+        audio_base64: "private-audio",
+        turn: { transcript: "private-transcript", reply: "private-reply" },
+        providerExcerpt: '{"audioBase64":"private-response"}',
+      },
+      tags: { route: "voice-preview" },
+    });
+    expect(JSON.stringify(safe)).not.toContain("private-");
+    expect(safe.tags.route).toBe("voice-preview");
+  });
   it("does not accidentally export cyclic or deep payloads", () => { const value:any={};value.next=value;expect(()=>JSON.stringify(scrubObservabilityEvent(value))).not.toThrow(); });
 });

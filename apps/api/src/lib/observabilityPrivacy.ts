@@ -1,12 +1,12 @@
-/** Shared telemetry boundary. Request bodies, auth material and WebRTC signalling never leave the API. */
-const privateKey = /^(?:body|rawbody|requestbody|sdp|offer|answer|claimtoken|claimtokenhash|password|authorization|cookie|cookies|secret|apisecret|apikey|keysecret|webhooksecret|clientsecret|accesstoken|refreshtoken|token|credentials?)$/i;
+/** Shared telemetry boundary for request bodies, auth, call signalling and voice preview content. */
+const privateKey = /^(?:body|rawbody|requestbody|sdp|offer|answer|audio|audiobase64|transcript|reply|claimtoken|claimtokenhash|password|authorization|cookie|cookies|secret|apisecret|apikey|keysecret|webhooksecret|clientsecret|accesstoken|refreshtoken|token|credentials?)$/i;
 export const SENTRY_REQUEST_DATA_POLICY = { include: { data: false, cookies: false, headers: false, ip: false, query_string: false, user: false, url: true } } as const;
 export function scrubObservabilityEvent<T>(event: T): T {
   const seen = new WeakSet<object>();
   function clean(value: unknown, key = "", depth = 0): unknown {
     if (privateKey.test(key.replace(/[_-]/g,""))) return "[REDACTED]";
     if (typeof value === "string") {
-      if (/v=0\r?\n[\s\S]*m=audio /.test(value) || /"(?:sdp|claimToken|keySecret|webhookSecret|accessToken)"\s*:/.test(value)) return "[REDACTED]";
+      if (/v=0\r?\n[\s\S]*m=audio /.test(value) || /"(?:sdp|claimToken|keySecret|webhookSecret|accessToken|audio(?:[_-]?base64)?|transcript|reply)"\s*:/i.test(value)) return "[REDACTED]";
       if (/^https?:\/\//i.test(value)) { try { const url = new URL(value); url.search = ""; url.hash = ""; url.username = ""; url.password = ""; return url.href; } catch { return "[REDACTED]"; } }
       return value;
     }
