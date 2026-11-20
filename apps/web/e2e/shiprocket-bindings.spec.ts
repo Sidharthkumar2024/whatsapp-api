@@ -52,7 +52,7 @@ test("Shiprocket safely links a selected customer order and number, preserves dr
   await expect(dialog.getByRole("status")).toContainText("Shipment linked.");
   expect(saved).toEqual([{ orderId: "local-order-42", conversationId: "chat-sales", providerOrderId: "store-42", awb: "awb42" }]);
   await expect(dialog.getByRole("region", { name: "Linked shipments" })).toContainText("AWB42");
-  await page.screenshot({ path: "/private/tmp/nexa-shiprocket-shipment-bindings.png", fullPage: false });
+  await page.screenshot({ path: test.info().outputPath("nexa-shiprocket-shipment-bindings.png"), fullPage: false });
   await dialog.getByRole("button", { name: "Unlink", exact: true }).click();
   await expect(dialog.getByRole("status")).toContainText("Shipment unlinked.");
   await dialog.getByRole("button", { name: "Close shipment bindings" }).click();

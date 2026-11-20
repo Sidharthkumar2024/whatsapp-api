@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/node";
+import { SENTRY_REQUEST_DATA_POLICY, scrubObservabilityEvent } from "./observabilityPrivacy";
 import {
   collectDefaultMetrics,
   Counter,
@@ -48,6 +49,12 @@ export function initSentry(): void {
       : 0.1,
     // Don't ship request bodies — they may contain PII / tokens.
     sendDefaultPii: false,
+    integrations: defaults => [
+      ...defaults.filter(integration => integration.name !== "RequestData"),
+      Sentry.requestDataIntegration(SENTRY_REQUEST_DATA_POLICY),
+    ],
+    beforeSend: event => scrubObservabilityEvent(event),
+    beforeSendTransaction: event => scrubObservabilityEvent(event),
   });
   sentryInitialized = true;
 }

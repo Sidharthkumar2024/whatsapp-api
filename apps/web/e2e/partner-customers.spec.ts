@@ -38,7 +38,7 @@ test("Partner customer cards keep provisioning, filtering and status actions usa
   await expect(page.getByRole("heading", { name: "Customers", exact: true })).toBeVisible();
   await expect(page.getByText("Studio Bloom", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add customer", exact: true })).toHaveCSS("min-height", "48px");
-  await page.screenshot({ path: "/private/tmp/nexa-partner-customers-light.png", fullPage: true, animations: "disabled" });
+  await page.screenshot({ path: test.info().outputPath("nexa-partner-customers-light.png"), fullPage: true, animations: "disabled" });
   await page.getByRole("combobox", { name: "Filter customers by status" }).selectOption("SUSPENDED");
   await expect(page.getByText("Studio Bloom", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Care Clinic", { exact: true })).toBeVisible();
@@ -64,11 +64,11 @@ test("Partner customer cards keep provisioning, filtering and status actions usa
   await expect(page.getByRole("heading", { name: "Customers", exact: true })).toHaveCSS("color", "rgb(232, 241, 236)");
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toHaveCSS("color", "rgb(232, 241, 236)");
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({ path: "/private/tmp/nexa-partner-customers-dark.png", fullPage: true, animations: "disabled" });
+  await page.screenshot({ path: test.info().outputPath("nexa-partner-customers-dark.png"), fullPage: true, animations: "disabled" });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await expect(page.getByRole("combobox", { name: "Filter customers by status" })).toBeVisible();
-  await page.screenshot({ path: "/private/tmp/nexa-partner-customers-mobile.png", fullPage: true, animations: "disabled" });
+  await page.screenshot({ path: test.info().outputPath("nexa-partner-customers-mobile.png"), fullPage: true, animations: "disabled" });
   await page.getByText("Studio Bloom", { exact: true }).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "/private/tmp/nexa-partner-customers-mobile-account.png", animations: "disabled" });
+  await page.screenshot({ path: test.info().outputPath("nexa-partner-customers-mobile-account.png"), animations: "disabled" });
 });

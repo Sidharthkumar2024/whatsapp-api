@@ -71,7 +71,7 @@ test("Inbox payment requires explicit review/send and uses provider refresh for 
   await dialog.getByRole("button", { name: "Review payment request", exact: true }).click();
   await expect(dialog.getByRole("region", { name: "Review payment request" })).toContainText("₹499.50");
   expect(fixture.creates).toHaveLength(0);
-  await dialog.screenshot({ path: "/private/tmp/nexa-inbox-payment-review-dark.png", animations: "disabled" });
+  await dialog.screenshot({ path: test.info().outputPath("nexa-inbox-payment-review-dark.png"), animations: "disabled" });
   await dialog.getByRole("button", { name: "Send payment request", exact: true }).dblclick();
   await expect(dialog.getByRole("heading", { name: "Payment link submitted", exact: true })).toBeVisible();
   expect(fixture.creates).toEqual([{ conversationId: "a", body: { amount: 49950, currency: "INR", description: "Service balance" } }]);
@@ -104,7 +104,7 @@ test("Expired WhatsApp window blocks a new request while allowing an existing or
   expect(fixture.creates).toHaveLength(0);
   expect(fixture.refreshes).toEqual([{ conversationId: "a", orderId: "existing-order" }]);
   await expect.poll(() => dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await dialog.screenshot({ path: "/private/tmp/nexa-inbox-payment-mobile.png", animations: "disabled" });
+  await dialog.screenshot({ path: test.info().outputPath("nexa-inbox-payment-mobile.png"), animations: "disabled" });
 });
 
 test("An unconfirmed create is not replayed and stays check-required after reopening", async ({ page, baseURL }) => {

@@ -86,7 +86,7 @@ test("partner owner saves without enabling wallet charges and secrets clear afte
   await expect(page.locator("code")).toContainText(`/api/v1/merchant-payment-hooks/${credentialId}`);
   await readableButton(page.getByRole("button", { name: "Save gateway" }));
   await page.getByRole("heading", { name: "Payment gateways", exact: true }).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "/private/tmp/nexa-partner-merchant-gateways.png", fullPage: true });
+  await page.screenshot({ path: test.info().outputPath("nexa-partner-merchant-gateways.png"), fullPage: true });
 });
 
 test("partner admin sees the owner boundary without credential inputs", async ({ page, baseURL }) => {
@@ -129,5 +129,5 @@ test("uncertain creation reloads history and check-status retries without anothe
   await readableButton(history.getByRole("button", { name: "Check status" }));
   expect(writes).toHaveLength(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
-  await page.screenshot({ path: "/private/tmp/nexa-partner-retail-checkout-mobile.png", fullPage: true });
+  await page.screenshot({ path: test.info().outputPath("nexa-partner-retail-checkout-mobile.png"), fullPage: true });
 });

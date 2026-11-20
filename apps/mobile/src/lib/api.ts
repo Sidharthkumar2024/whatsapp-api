@@ -1,7 +1,7 @@
 // Mobile API client. Mirrors the web client (apps/web/src/lib/api.ts) but
 // uses the native secure store and reads the API origin from the build environment.
 
-import { AxiosError, create as createAxiosClient, type InternalAxiosRequestConfig } from "axios";
+import { AxiosError, create as createAxiosClient, type AxiosRequestConfig, type InternalAxiosRequestConfig } from "axios";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
@@ -93,6 +93,8 @@ const refreshHttp = createAxiosClient({ timeout: 20_000 });
 
 interface RetryableConfig extends InternalAxiosRequestConfig {
   _nexaFlowRetried?: boolean;
+  _nexaFlowNoReplay?: boolean;
+  _nexaFlowIsCurrent?: () => boolean;
 }
 
 interface SessionTokens {
@@ -128,7 +130,10 @@ export async function refreshAccessToken(): Promise<SessionTokens | null> {
 }
 
 http.interceptors.request.use(async (config) => {
-  const token = await tokenStore.getAccess();
+  const once = config as RetryableConfig;
+  if (once._nexaFlowIsCurrent && !once._nexaFlowIsCurrent()) throw new ApiClientError("ACCOUNT_CHANGED", 0, "Account changed before submission.");
+  const token = once._nexaFlowNoReplay ? null : await tokenStore.getAccess();
+  if (once._nexaFlowIsCurrent && !once._nexaFlowIsCurrent()) throw new ApiClientError("ACCOUNT_CHANGED", 0, "Account changed before submission.");
   if (token) {
     config.headers = config.headers ?? {};
     config.headers.Authorization = `Bearer ${token}`;
@@ -139,13 +144,14 @@ http.interceptors.request.use(async (config) => {
 http.interceptors.response.use(
   (response) => response,
   async (error: AxiosError<{ error?: { code?: string; message?: string } }>) => {
+    if (error instanceof ApiClientError) return Promise.reject(error);
     const status = error.response?.status ?? 0;
     const code = error.response?.data?.error?.code ?? "UNKNOWN";
     const message =
       error.response?.data?.error?.message ?? error.message ?? "Request failed";
     const config = error.config as RetryableConfig | undefined;
     const skipRefresh = shouldSkipAuthRefresh(config?.url);
-    if (status === 401 && code !== "TWO_FACTOR_REQUIRED" && config && !config._nexaFlowRetried && !skipRefresh) {
+    if (status === 401 && code !== "TWO_FACTOR_REQUIRED" && config && !config._nexaFlowRetried && !config._nexaFlowNoReplay && !skipRefresh) {
       config._nexaFlowRetried = true;
       const refreshed = await refreshAccessToken();
       if (refreshed) {
@@ -172,6 +178,16 @@ async function unwrap<T>(p: Promise<{ data: { success?: boolean; data?: T } }>):
 export const api = {
   get: <T>(path: string) => unwrap<T>(http.get(path)),
   post: <T>(path: string, body?: unknown) => unwrap<T>(http.post(path, body)),
+  // No interceptor refresh/replay for a non-idempotent text submission.
+  postOnce: async <T>(path: string, body: unknown, isCurrent: () => boolean): Promise<T> => {
+    const token = await tokenStore.getAccess();
+    if (!isCurrent()) throw new ApiClientError("ACCOUNT_CHANGED", 0, "Account changed before submission.");
+    if (!token) throw new ApiClientError("UNAUTHENTICATED", 401, "Sign in again before submitting this message.");
+    const config: AxiosRequestConfig & { _nexaFlowNoReplay: boolean; _nexaFlowIsCurrent: () => boolean } = {
+      headers: { Authorization: `Bearer ${token}` }, _nexaFlowNoReplay: true, _nexaFlowIsCurrent: isCurrent,
+    };
+    return unwrap<T>(http.post(path, body, config));
+  },
   patch: <T>(path: string, body?: unknown) => unwrap<T>(http.patch(path, body)),
   // axios accepts a body on DELETE via the `data` config field — required
   // for endpoints like /devices that take fcmToken in the body.

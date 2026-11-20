@@ -16,8 +16,9 @@ JWT/RBAC boundary.
   actions and AI reply suggestions.
 - Gallery, camera, image preview, video and document sharing through the
   tenant-scoped media API.
-- Automatically retried tenant-isolated offline text outbox, including reply
-  context.
+- User- and tenant-scoped offline text outbox with reply context. Unattempted
+  drafts can send after reconnection; interrupted or unconfirmed attempts stay
+  held for explicit conversation review, retry or local cancellation.
 - Foreground message banners plus background/cold-start notification deep links.
 - Shared light/dark NexaFlow visual system with loading, empty and error states.
 
@@ -115,3 +116,33 @@ also covers access through the iPhone Home Screen.
 TypeScript, ESLint, Jest, Expo Doctor and Metro export check the source and
 bundles. Run the focused production dependency audit before the store build
 and record any approved release exception for upstream advisories.
+
+## Offline draft safety
+
+Text is saved before its HTTP submission. The outbox holds up to 100 drafts per
+signed-in user and workspace; a full queue rejects new text and leaves it in the
+composer instead of deleting an older draft. Queue edits are serialized while
+network calls run outside the storage lock.
+
+A response can be lost after the server accepted a message. The text endpoint
+does not support a client idempotency key, so the app does **not** promise exactly
+once delivery. Interrupted and failed submissions stay **Needs review** and do
+not automatically resend. Later queued texts in that conversation also wait.
+Open the conversation's outbox, refresh and compare the latest messages, then
+explicitly retry only when appropriate. A retry may duplicate an earlier send.
+Removing a local draft cannot recall a server-accepted message.
+
+Draft bodies remain in this device's AsyncStorage after sign-out so the owner
+can recover them; they are not shown or sent by another signed-in user or
+workspace. This is local persistence, not encrypted message storage. Remove
+local drafts before handing a shared device to another person. Old drafts with
+no recorded user owner are preserved but hidden and never adopted by a new
+sign-in; automated recovery cannot safely establish their owner. Device backups
+need the same privacy treatment as other local app data.
+
+`postOnce` pins the authorization for one text command, rechecks the account
+after asynchronous token access and prevents automatic interceptor refresh or
+request replay. The server still checks the JWT, conversation assignment,
+number access, consent and WhatsApp reply window. Sign out immediately clears the
+active in-memory account before network cleanup and never deletes another
+account's drafts.

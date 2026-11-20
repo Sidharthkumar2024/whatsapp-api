@@ -23,12 +23,14 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { OutboxReview } from "../../src/components/OutboxReview";
 import { Avatar } from "../../src/components/ui";
 import { API_BASE, api, ApiClientError, uploadMobileMedia } from "../../src/lib/api";
 import { appendEmoji, messageDayLabel } from "../../src/lib/chatFormat";
 import { mergeConversationMessages } from "../../src/lib/conversationMessages";
-import { flushQueuedMessages, listQueuedMessages, queueTextMessage } from "../../src/lib/outbox";
+import { flushQueuedMessages, listQueuedMessages, queueTextMessage, subscribeOutbox } from "../../src/lib/outbox";
 import { subscribe } from "../../src/lib/socket";
+import { isOutboxAccountCurrent, sendOutboxText } from "../../src/lib/outboxTransport";
 import { useAuth } from "../../src/store/auth";
 import { radius, shadow, usePalette } from "../../src/theme";
 
@@ -99,6 +101,7 @@ function quotedPreview(message?: ReplySnippet | null): string {
 }
 
 function DeliveryStatus({ status, color }: { status?: string | null; color: string }) {
+  if (status === "HELD" || status === "SUBMITTING") return <Ionicons color={color} name="alert-circle-outline" size={13} />;
   if (status === "QUEUED") return <Ionicons color={color} name="time-outline" size={13} />;
   if (status === "FAILED") return <Ionicons color={color} name="alert-circle-outline" size={13} />;
   if (status === "READ") return <Ionicons color="#34B7F1" name="checkmark-done" size={15} />;
@@ -127,12 +130,19 @@ function EmojiTray({ onPick }: { onPick: (emoji: string) => void }) {
   );
 }
 
-export default function ConversationDetailScreen() {
+export default function ConversationRoute() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const user = useAuth(state => state.user);
+  return <ConversationDetailScreen key={JSON.stringify([user?.tenantId, user?.id, id])} />;
+}
+
+function ConversationDetailScreen() {
   const colors = usePalette();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const conversationId = typeof id === "string" ? id : "";
   const tenantId = useAuth((state) => state.user?.tenantId) ?? "";
+  const userId = useAuth((state) => state.user?.id) ?? "";
   const [conversation, setConversation] = useState<ConversationDetail | null>(null);
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(true);
@@ -149,19 +159,24 @@ export default function ConversationDetailScreen() {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const listRef = useRef<FlatList<MessageRow>>(null);
   const inputRef = useRef<TextInput>(null);
+  const sendingText = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   const load = useCallback(async () => {
-    if (!conversationId || !tenantId) return;
+    if (!conversationId || !tenantId || !userId) return false;
+    const stillHere = () => mounted.current && isOutboxAccountCurrent({ tenantId, userId });
     setError(null);
     try {
       const [data, queued] = await Promise.all([
         api.get<ConversationDetail>(`/api/v1/conversations/${conversationId}`),
-        listQueuedMessages(tenantId, conversationId),
+        listQueuedMessages({ tenantId, userId }, conversationId),
       ]);
+      if (!stillHere()) return false;
       const queuedRows: MessageRow[] = queued.map((item) => ({
         id: `queued:${item.id}`,
         direction: "OUTBOUND",
-        status: "QUEUED",
+        status: item.state === "held" ? "HELD" : item.state === "sending" ? "SUBMITTING" : "QUEUED",
         content: item.body,
         createdAt: item.createdAt,
       }));
@@ -175,12 +190,32 @@ export default function ConversationDetailScreen() {
       void api
         .post(`/api/v1/conversations/${conversationId}/read`)
         .catch(() => undefined);
+      return true;
     } catch (caught) {
-      setError(errorMessage(caught, "Unable to load this conversation."));
+      if (stillHere()) setError(errorMessage(caught, "Unable to load this conversation."));
+      return false;
     } finally {
-      setLoading(false);
+      if (stillHere()) setLoading(false);
     }
-  }, [conversationId, tenantId]);
+  }, [conversationId, tenantId, userId]);
+
+
+  useEffect(() => {
+    if (!tenantId || !userId || !conversationId) return;
+    let active = true;
+    const unsubscribe = subscribeOutbox(() => {
+      void listQueuedMessages({ tenantId, userId }, conversationId).then(items => {
+        if (!active || !isOutboxAccountCurrent({ tenantId, userId })) return;
+        setConversation(current => current?.id === conversationId ? { ...current, messages: mergeConversationMessages(
+          current.messages.filter(row => !row.id.startsWith("queued:")),
+          items.map(item => ({ id: `queued:${item.id}`, direction: "OUTBOUND" as const,
+            status: item.state === "held" ? "HELD" : item.state === "sending" ? "SUBMITTING" : "QUEUED",
+            content: item.body, createdAt: item.createdAt })),
+        ) } : current);
+      }).catch(() => undefined);
+    });
+    return () => { active = false; unsubscribe(); };
+  }, [tenantId, userId, conversationId]);
 
   useEffect(() => {
     const timer = setTimeout(() => void load(), 0);
@@ -222,24 +257,17 @@ export default function ConversationDetailScreen() {
   }, [conversationId, tenantId]));
 
   useEffect(() => {
-    if (!tenantId) return;
+    if (!tenantId || !userId) return;
+    const account = { tenantId, userId };
     return NetInfo.addEventListener((state) => {
       const connected = Boolean(state.isConnected && state.isInternetReachable !== false);
       setOnline(connected);
       if (!connected) return;
-      void flushQueuedMessages({
-        tenantId,
-        send: async (item) => {
-          await api.post(`/api/v1/conversations/${item.conversationId}/messages`, {
-            body: item.body,
-            ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
-          });
-        },
-      }).then((result) => {
-        if (result.sent > 0) void load();
-      });
+      void flushQueuedMessages({ ...account, isCurrent: () => isOutboxAccountCurrent(account), send: sendOutboxText })
+        .then(() => { if (isOutboxAccountCurrent(account)) void load(); })
+        .catch(cause => { if (isOutboxAccountCurrent(account)) setError(cause instanceof Error ? cause.message : "Could not read the outbox."); });
     });
-  }, [load, tenantId]);
+  }, [load, tenantId, userId]);
 
   useEffect(() => {
     if (!conversation?.messages.length) return;
@@ -255,38 +283,26 @@ export default function ConversationDetailScreen() {
 
   async function sendText() {
     const body = draft.trim();
-    if (!body || !conversation || !tenantId) return;
+    const account = { tenantId, userId };
+    if (!body || !conversation || !tenantId || !userId || sendingText.current || !isOutboxAccountCurrent(account)) return;
+    const stillHere = () => mounted.current && isOutboxAccountCurrent(account);
     const replyToMessageId = replyingTo?.id;
-    setSending(true);
-    setError(null);
-    setDraft("");
-    setReplyingTo(null);
-    setSuggestions(null);
-    setEmojiOpen(false);
+    sendingText.current = true; setSending(true); setError(null);
     try {
+      // Persist before attempting HTTP; a lost response is held, never requeued as a fresh send.
+      await queueTextMessage({ ...account, conversationId: conversation.id, body, replyToMessageId });
+      if (!stillHere()) return;
+      setDraft(""); setReplyingTo(null); setSuggestions(null); setEmojiOpen(false);
       const connection = await NetInfo.fetch();
-      const connected = Boolean(connection.isConnected && connection.isInternetReachable !== false);
-      if (!connected) {
-        const queued = await queueTextMessage({ tenantId, conversationId: conversation.id, body, replyToMessageId });
-        appendMessage({ id: `queued:${queued.id}`, direction: "OUTBOUND", status: "QUEUED", content: queued.body, createdAt: queued.createdAt });
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-        return;
-      }
-      const message = await api.post<MessageRow>(`/api/v1/conversations/${conversation.id}/messages`, {
-        body,
-        ...(replyToMessageId ? { replyToMessageId } : {}),
-      });
-      appendMessage(message);
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      if (!isOutboxAccountCurrent(account)) return;
+      if (connection.isConnected && connection.isInternetReachable !== false) {
+        await flushQueuedMessages({ ...account, isCurrent: () => isOutboxAccountCurrent(account), send: sendOutboxText });
+        if (stillHere()) await load();
+      } else void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
     } catch (caught) {
-      if (caught instanceof ApiClientError && caught.status === 0) {
-        const queued = await queueTextMessage({ tenantId, conversationId: conversation.id, body, replyToMessageId });
-        appendMessage({ id: `queued:${queued.id}`, direction: "OUTBOUND", status: "QUEUED", content: queued.body, createdAt: queued.createdAt });
-      } else {
-        setDraft(body);
-        setError(errorMessage(caught, "Message could not be sent."));
-      }
+      if (stillHere()) setError(caught instanceof Error ? caught.message : "Message could not be saved. Your text is still in the composer.");
     } finally {
+      sendingText.current = false;
       setSending(false);
     }
   }
@@ -443,7 +459,7 @@ export default function ConversationDetailScreen() {
         {!online ? (
           <View style={[styles.offline, { backgroundColor: colors.warningSoft }]}>
             <Ionicons color={colors.warning} name="cloud-offline-outline" size={16} />
-            <Text style={[styles.offlineText, { color: colors.warning }]}>Offline · text messages will send automatically</Text>
+            <Text style={[styles.offlineText, { color: colors.warning }]}>Offline · unattempted drafts wait for connection; held drafts need review</Text>
           </View>
         ) : null}
         {error ? (
@@ -454,6 +470,8 @@ export default function ConversationDetailScreen() {
             </Pressable>
           </View>
         ) : null}
+
+        {tenantId && userId && conversation && <OutboxReview key={`${tenantId}:${userId}:${conversationId}`} account={{ tenantId, userId }} conversationId={conversationId} online={online} onReview={load} />}
 
         {loading ? (
           <View style={styles.center}>
@@ -520,6 +538,8 @@ export default function ConversationDetailScreen() {
                           </View>
                         </Pressable>
                       ) : null}
+                      {item.status === "HELD" && <Text style={{ color: colors.warning, fontWeight: "700" }}>Needs review · send unconfirmed</Text>}
+                      {item.status === "SUBMITTING" && <Text style={{ color: colors.warning }}>Submitting · not yet confirmed</Text>}
                       {item.content ? <Text selectable style={[styles.message, { color: colors.text }]}>{item.content}</Text> : null}
                       <View style={styles.messageMeta}>
                         <Text style={[styles.time, { color: statusColor }]}>{formatTime(item.createdAt)}</Text>
@@ -547,7 +567,7 @@ export default function ConversationDetailScreen() {
           />
         ) : null}
 
-        {suggestions ? (
+        {suggestions && conversation ? (
           <View style={[styles.suggestionPanel, { backgroundColor: colors.elevated, borderTopColor: colors.border }]}>
             <View style={styles.suggestionHeader}>
               <View style={styles.aiLabel}>
@@ -596,7 +616,7 @@ export default function ConversationDetailScreen() {
 
         {emojiOpen ? <EmojiTray onPick={(emoji) => setDraft((current) => appendEmoji(current, emoji))} /> : null}
 
-        {replyingTo ? (
+        {replyingTo && conversation ? (
           <View style={[styles.replyBar, { backgroundColor: colors.elevated, borderLeftColor: colors.primary }]}>
             <View style={styles.replyCopy}>
               <Text style={[styles.replyAuthor, { color: colors.primary }]}>{replyingTo.direction === "OUTBOUND" ? "You" : contact?.name}</Text>
@@ -627,7 +647,7 @@ export default function ConversationDetailScreen() {
               placeholder="Message"
               placeholderTextColor={colors.textMuted}
               style={[styles.input, { color: colors.text }]}
-              value={draft}
+              value={conversation ? draft : ""}
             />
             <Pressable accessibilityLabel="AI reply suggestions" disabled={suggesting || !conversation || !online} onPress={() => void getSuggestions()} style={styles.inputAction}>
               {suggesting ? <ActivityIndicator color={colors.primary} size="small" /> : <Ionicons color={colors.primary} name="sparkles-outline" size={19} />}
@@ -652,7 +672,7 @@ export default function ConversationDetailScreen() {
         </View>
       </KeyboardAvoidingView>
 
-      <Modal animationType="fade" onRequestClose={() => setActionMessage(null)} transparent visible={Boolean(actionMessage)}>
+      <Modal animationType="fade" onRequestClose={() => setActionMessage(null)} transparent visible={Boolean(actionMessage && conversation)}>
         <Pressable onPress={() => setActionMessage(null)} style={[styles.actionBackdrop, { backgroundColor: colors.overlay }]}>
           <Pressable onPress={(event) => event.stopPropagation()} style={[styles.actionSheet, { backgroundColor: colors.elevated }]}>
             <View style={styles.reactionRow}>
@@ -677,7 +697,7 @@ export default function ConversationDetailScreen() {
         </Pressable>
       </Modal>
 
-      <Modal animationType="fade" onRequestClose={() => setPreviewImage(null)} transparent visible={Boolean(previewImage)}>
+      <Modal animationType="fade" onRequestClose={() => setPreviewImage(null)} transparent visible={Boolean(previewImage && conversation)}>
         <View style={styles.imagePreview}>
           <Pressable accessibilityLabel="Close photo" onPress={() => setPreviewImage(null)} style={styles.imageClose}>
             <Ionicons color="#FFFFFF" name="close" size={28} />

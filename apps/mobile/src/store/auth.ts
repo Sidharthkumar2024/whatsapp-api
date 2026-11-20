@@ -73,7 +73,7 @@ export const useAuth = create<AuthState>((set) => ({
 
   signOut: async () => {
     disconnectSocket();
-    await apiLogout();
     set({ user: null, twoFactorRequired: false, error: null });
+    await apiLogout();
   },
 }));

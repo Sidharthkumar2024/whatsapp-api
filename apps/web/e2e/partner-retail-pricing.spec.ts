@@ -45,7 +45,7 @@ test("White-label owner publishes a distinct retail price and can reload it with
   await page.getByRole("button", { name: "Appearance", exact: true }).click();
   await page.getByRole("button", { name: "Dark", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Customer pricing", exact: true })).toHaveCSS("color", "rgb(232, 241, 236)");
-  await page.screenshot({ path: "/private/tmp/nexa-partner-retail-pricing-dark.png", animations: "disabled" });
+  await page.screenshot({ path: test.info().outputPath("nexa-partner-retail-pricing-dark.png"), animations: "disabled" });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await expect(page.getByRole("button", { name: "Save Growth price", exact: true })).toHaveCSS("min-height", "48px");

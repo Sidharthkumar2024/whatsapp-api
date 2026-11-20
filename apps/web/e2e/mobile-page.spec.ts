@@ -29,7 +29,7 @@ test("mobile page presents native availability and keeps browser guides secondar
   await page.getByRole("textbox", { name: "Preview reply" }).fill("Native app preview");
   await page.getByRole("button", { name: "Send preview reply" }).click();
   await expect(page.getByRole("log", { name: "Preview replies" })).toContainText("Native app preview");
-  await page.screenshot({ path: "/private/tmp/nexa-mobile-page-native-desktop.png", fullPage: true });
+  await page.screenshot({ path: test.info().outputPath("nexa-mobile-page-native-desktop.png"), fullPage: true });
 });
 
 test("native download and browser guide buttons fit a narrow phone", async ({ page }) => {
@@ -50,5 +50,5 @@ test("native download and browser guide buttons fit a narrow phone", async ({ pa
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(download).toBeInViewport();
-  await page.screenshot({ path: "/private/tmp/nexa-mobile-page-native-phone.png", fullPage: true });
+  await page.screenshot({ path: test.info().outputPath("nexa-mobile-page-native-phone.png"), fullPage: true });
 });

@@ -50,7 +50,7 @@ test("Partner dashboard uses real fixture totals and readable theme controls", a
   await expect(page.getByText("13", { exact: true })).toBeVisible();
   expect(periods).toContain("7d");
 
-  await page.screenshot({ path: "/private/tmp/nexa-partner-dashboard-light.png", fullPage: true, animations: "disabled" });
+  await page.screenshot({ path: test.info().outputPath("nexa-partner-dashboard-light.png"), fullPage: true, animations: "disabled" });
   await page.getByRole("button", { name: "Appearance", exact: true }).click();
   await page.getByRole("button", { name: "Dark", exact: true }).click();
   await expect(page.locator(".nx-partner-shell")).toHaveAttribute("data-portal-appearance", "dark");
@@ -62,12 +62,12 @@ test("Partner dashboard uses real fixture totals and readable theme controls", a
     return channels.reduce((total, channel) => total + channel, 0);
   });
   expect(lightness).toBeGreaterThan(600);
-  await page.screenshot({ path: "/private/tmp/nexa-partner-dashboard-dark.png", fullPage: true, animations: "disabled" });
-  await page.locator(".nx-surface").filter({ has: page.getByRole("heading", { name: "Customer Health Radar" }) }).screenshot({ path: "/private/tmp/nexa-partner-health-dark.png", animations: "disabled" });
+  await page.screenshot({ path: test.info().outputPath("nexa-partner-dashboard-dark.png"), fullPage: true, animations: "disabled" });
+  await page.locator(".nx-surface").filter({ has: page.getByRole("heading", { name: "Customer Health Radar" }) }).screenshot({ path: test.info().outputPath("nexa-partner-health-dark.png"), animations: "disabled" });
   await page.locator("main").evaluate((element) => { element.scrollTop = 0; });
   await page.setViewportSize({ width: 390, height: 840 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: "/private/tmp/nexa-partner-dashboard-mobile.png", fullPage: true, animations: "disabled" });
+  await page.screenshot({ path: test.info().outputPath("nexa-partner-dashboard-mobile.png"), fullPage: true, animations: "disabled" });
   const menu = page.getByRole("button", { name: "Open partner navigation" });
   await menu.click();
   await expect(menu).toHaveAttribute("aria-expanded", "true");

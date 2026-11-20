@@ -54,12 +54,12 @@ test("Calling guide exposes current availability, original UI examples and usefu
   await page.getByRole("button", { name: "Appearance", exact: true }).click();
   await page.getByRole("button", { name: "Dark", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Step 2", exact: true })).toHaveCSS("color", "rgb(141, 217, 183)");
-  await page.screenshot({ path: "/private/tmp/nexa-learn-calling-desktop-dark.png", animations: "disabled" });
+  await page.screenshot({ path: test.info().outputPath("nexa-learn-calling-desktop-dark.png"), animations: "disabled" });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("summary").filter({ hasText: "On this page" }).click();
   await page.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "Troubleshooting", exact: true }).click();
   await page.getByText("The demo answers but there is no sound", { exact: true }).click();
   await expect(page.getByText("That is expected. The demo changes UI states only", { exact: false })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: "/private/tmp/nexa-learn-calling-mobile-dark.png", animations: "disabled" });
+  await page.screenshot({ path: test.info().outputPath("nexa-learn-calling-mobile-dark.png"), animations: "disabled" });
 });

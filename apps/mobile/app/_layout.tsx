@@ -7,8 +7,8 @@ import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
-import { api } from "../src/lib/api";
 import { flushQueuedMessages } from "../src/lib/outbox";
+import { isOutboxAccountCurrent, sendOutboxText } from "../src/lib/outboxTransport";
 import { registerThisDevice, wirePushHandlers } from "../src/lib/push";
 import { useAuth } from "../src/store/auth";
 import { useNotification } from "../src/store/notification";
@@ -64,6 +64,7 @@ function Navigation() {
   const hydrating = useAuth((state) => state.hydrating);
   const hydrate = useAuth((state) => state.hydrate);
   const user = useAuth((state) => state.user);
+  const signingIn = useAuth((state) => state.signingIn);
 
   useEffect(() => {
     void hydrate();
@@ -79,20 +80,15 @@ function Navigation() {
 
   useEffect(() => {
     const tenantId = user?.tenantId;
-    if (!tenantId) return;
+    const userId = user?.id;
+    if (!tenantId || !userId || hydrating || signingIn) return;
+    const account = { tenantId, userId };
     return NetInfo.addEventListener((state) => {
       if (!state.isConnected || state.isInternetReachable === false) return;
-      void flushQueuedMessages({
-        tenantId,
-        send: async (item) => {
-          await api.post(`/api/v1/conversations/${item.conversationId}/messages`, {
-            body: item.body,
-            ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
-          });
-        },
-      });
+      void flushQueuedMessages({ ...account, isCurrent: () => isOutboxAccountCurrent(account), send: sendOutboxText })
+        .catch(() => undefined); // Local drafts remain available for explicit review.
     });
-  }, [user?.tenantId]);
+  }, [user?.tenantId, user?.id, hydrating, signingIn]);
 
   useEffect(() => {
     if (!user) return;

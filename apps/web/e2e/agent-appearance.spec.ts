@@ -52,7 +52,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.locator("aside").getByRole("link", { name: "Inbox", exact: true })).toHaveAttribute("href", "/agent/inbox");
     await expect(card.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
     await expect.poll(() => heartbeats).toBeGreaterThan(0);
-    await page.screenshot({ path: `/private/tmp/nexa-agent-sidebar-${theme}.png` });
+    await page.screenshot({ path: test.info().outputPath(`nexa-agent-sidebar-${theme}.png`) });
 
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(card).not.toBeVisible();
