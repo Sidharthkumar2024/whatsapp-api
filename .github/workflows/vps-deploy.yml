@@ -3,13 +3,15 @@ name: Deploy Nexa Flow to VPS
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: nexaflow-production-vps
+  group: ${{ github.ref == 'refs/heads/main' && 'nexaflow-production-vps' || format('nexaflow-verify-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
@@ -53,6 +55,8 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: Verify worker option isolation
+        run: node --test scripts/tests/tinypool-security.test.mjs
       - name: Build shared packages
         run: npm run build --workspace=@nexaflow/shared --workspace=@nexaflow/db --workspace=@nexaflow/ui
       - name: Validate schema
@@ -69,7 +73,7 @@ jobs:
       - name: Type-check API
         run: npx tsc --noEmit -p apps/api
       - name: Test API
-        run: npm run test --workspace=@nexaflow/api -- --maxWorkers=2 --minWorkers=1 --testTimeout=60000
+        run: npm run test --workspace=@nexaflow/api -- --pool=forks --maxWorkers=2 --minWorkers=1 --testTimeout=60000
       - name: Build production Web
         run: npm run build --workspace=@nexaflow/web
         env:

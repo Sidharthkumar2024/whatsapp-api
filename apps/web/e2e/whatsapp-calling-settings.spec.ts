@@ -42,7 +42,7 @@ test("calling settings save timezone, two shifts, closed date and chosen agent w
  const save=dialog.getByRole("button",{name:"Save calling settings",exact:true});expect((await save.boundingBox())!.height).toBeGreaterThanOrEqual(48);await save.click();await expect(dialog.getByRole("status")).toHaveText("Saved and rechecked at Meta.");
  expect(f.writes[0].body.version).toBe(0);expect(f.writes[0].body.config).toMatchObject({mode:"CUSTOM",timezone:"Asia/Kolkata",closedDates:["2026-12-25"],routing:"AGENTS",agentIds:["sales-agent"],unattended:"DECLINE"});expect(f.writes[0].body.config.weekly).toHaveLength(2);
  await dialog.evaluate(element=>{element.scrollTop=0;});
- await dialog.screenshot({path:"/private/tmp/nexa-calling-settings-dark.png",animations:"disabled"});
+ await dialog.screenshot({path:test.info().outputPath("nexa-calling-settings-dark.png"),animations:"disabled"});
 });
 test("an unconfirmed save retains the draft and disablesnewsaveuntilrecheck",async({page,baseURL})=>{
  await fixture(page,new URL(baseURL!).origin,{unknown:true});await page.getByRole("button",{name:"Calling settings",exact:true}).click();const dialog=page.getByRole("dialog",{name:"Calling settings",exact:true});
@@ -54,7 +54,7 @@ test("mobile settings and ownpanelringpreference work without an implicit ringto
  expect(await page.evaluate(()=>(window as any).ringtoneContexts)).toBe(0);
  await page.getByRole("checkbox",{name:"Ring my panel for Sales",exact:true}).uncheck();await expect.poll(()=>f.writes.some(write=>write.path.endsWith("ring-preference"))).toBe(true);expect(f.writes.find(write=>write.path.endsWith("ring-preference"))!.body).toEqual({enabled:false});
  await page.getByRole("button",{name:"Calling settings",exact:true}).click();const dialog=page.getByRole("dialog",{name:"Calling settings",exact:true});await dialog.getByLabel("Calling hours",{exact:true}).selectOption("BUSINESS_HOURS");await expect(dialog.getByRole("combobox",{name:"Time zone",exact:true})).toHaveValue("Asia/Kolkata");await expect(dialog.getByRole("combobox",{name:"Time zone",exact:true})).toBeDisabled();
- expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);await dialog.screenshot({path:"/private/tmp/nexa-calling-settings-mobile.png",animations:"disabled"});await dialog.getByRole("button",{name:"Close calling settings",exact:true}).click();
+ expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);await dialog.screenshot({path:test.info().outputPath("nexa-calling-settings-mobile.png"),animations:"disabled"});await dialog.getByRole("button",{name:"Close calling settings",exact:true}).click();
  await page.getByRole("button",{name:"Enable ringtone in this tab",exact:true}).click();await expect(page.getByRole("button",{name:"Ringtone on — mute",exact:true})).toBeVisible();expect(await page.evaluate(()=>(window as any).ringtoneContexts)).toBe(1);
  f.setIncoming(true);await page.getByRole("checkbox",{name:"Ring my panel for Sales",exact:true}).check();await expect.poll(()=>page.evaluate(()=>(window as any).ringtoneOscillators),{timeout:6000}).toBeGreaterThan(0);
 });
