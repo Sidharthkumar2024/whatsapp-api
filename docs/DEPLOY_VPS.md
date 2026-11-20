@@ -17,11 +17,19 @@ sudo bash prepare-host.sh --apply \
 
 For a checkout already on the server, pass `--checkout /path/to/clean-checkout` in place of the archive flags. The staged source lives at `/opt/nexaflow/releases/<full-release-commit>` and `/etc/nexaflow` is private to root. Use `--install-docker-only` to prepare the host before the release is available, or `--verify --commit <full-release-commit>` to check Docker and the staged release.
 
+## Automatic GitHub deployments
+
+The `Deploy Nexa Flow to VPS` workflow verifies pushes to `main` and deploys the exact commit to `129.121.171.118`. It also supports a manual run from Actions; only `main` can deploy. Verification includes the API tests, fresh production migrations, schema drift, API types and the production Web build. A shared concurrency group lets an active deployment finish before the next one starts. The legacy `Deploy to Vercel and Docker` workflow keeps Vercel deployment manual, so a push cannot invoke that Vercel job.
+
+Configure these secrets in the repository's `production` environment. `VPS_SSH_PRIVATE_KEY` holds the dedicated deployment private key whose public key is authorized for root on the VPS. `VPS_SSH_KNOWN_HOSTS` holds the trusted complete SSH host-key entry, verified through the hosting console. For a custom SSH port, the entry uses `[129.121.171.118]:PORT`. The optional environment variables `VPS_HOST` and `VPS_SSH_PORT` override the default host and port 22.
+
+The SSH runner uploads a Git archive and verifies its commit and checksum with `prepare-host.sh`, then calls the existing release runner. The VPS must already have `/etc/nexaflow/production.env` and its existing database, media and queue state. Deployment uses that private configuration. Keep the encryption key with the database when moving hosts.
+
 ## Connect DNS
 
 Point the intended web and API hostnames at the VPS public IP. Use an `A` record for IPv4 and an `AAAA` record only if IPv6 reaches this VPS. Check existing records at those exact names, including conflicting aliases and stale IPv6. For the initial direct Caddy setup in Cloudflare, use DNS only. Verify resolution before the HTTPS checks. [Caddy automatic HTTPS requirements](https://caddyserver.com/docs/automatic-https#overview)
 
-Use `no-www` for a generic web/API pair. `legacy-www` also needs the `www` alias for the web host. The `nexadly` split profile uses these five records, all pointing to the same VPS:
+Use `no-www` for a generic web/API pair. `legacy-www` also needs the `www` alias for the web host. The `nexadly` profile uses these records, all pointing to the dedicated Nexadly VPS:
 
 | Record name in the `nexadly.com` zone | Service |
 |---|---|
@@ -30,8 +38,10 @@ Use `no-www` for a generic web/API pair. `legacy-www` also needs the `www` alias
 | `signup` | Signup and email verification |
 | `inbox` | WhatsApp Inbox, including the Agent variant |
 | `api` | Express, realtime, provider callbacks and the browser session |
+| `@` | Nexadly corporate static website |
+| `www` | Redirect to the Nexadly corporate website |
 
-The corporate `nexadly.com` and `www.nexadly.com` sites stay independently hosted. Add a WhatsApp navigation link to `https://whatsapp.nexadly.com/` in the corporate site. Existing deployments on `nextedly.com` can still use the `nextedly` split profile with their original hostnames.
+The corporate website is mounted read-only from `${NEXADLY_CORPORATE_PATH:-/opt/nexadly/www}` and served from its `current` directory. Preserve those static files separately from the WhatsApp Git release when replacing the host. The Products navigation links to `https://whatsapp.nexadly.com/`. Existing deployments on `nextedly.com` can still use the `nextedly` split profile with their original hostnames.
 
 ## Initialize the stack
 

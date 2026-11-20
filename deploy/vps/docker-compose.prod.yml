@@ -43,6 +43,7 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./sites:/etc/caddy/sites:ro
+      - ${NEXADLY_CORPORATE_PATH:-/opt/nexadly/www}:/srv/nexadly:ro
       - caddy_data:/data       # ACME certs + state — DO NOT lose this volume
       - caddy_config:/config
     environment:

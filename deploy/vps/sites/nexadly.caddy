@@ -1,4 +1,21 @@
-# The Nexadly corporate apex and its www site are independently hosted.
+# Nexadly corporate site and WhatsApp workspaces share the dedicated VPS.
+www.nexadly.com {
+	import common
+	redir https://nexadly.com{uri} permanent
+}
+
+nexadly.com {
+	import common
+	root * /srv/nexadly/current
+	file_server {
+		hide deployment-manifest.json
+	}
+	handle_errors {
+		rewrite * /404.html
+		file_server
+	}
+}
+
 login.nexadly.com, signup.nexadly.com, inbox.nexadly.com {
 	import split-web
 }

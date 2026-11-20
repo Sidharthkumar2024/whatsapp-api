@@ -1,0 +1,97 @@
+name: Deploy Nexa Flow to VPS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexaflow-production-vps
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nexaflow_test
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-test-secret-for-release-verification
+      NEXT_PUBLIC_API_URL: https://api.nexadly.com
+      NEXT_TELEMETRY_DISABLED: "1"
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: nexaflow_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nexaflow_test"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - name: Check out release
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.11.1"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: Build shared packages
+        run: npm run build --workspace=@nexaflow/shared --workspace=@nexaflow/db --workspace=@nexaflow/ui
+      - name: Validate schema
+        run: npx prisma validate --schema packages/db/prisma/schema.prisma
+      - name: Verify fresh production migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          migration_dir=$(mktemp -d)
+          cp packages/db/prisma/schema.prisma "$migration_dir/schema.prisma"
+          ln -s "$GITHUB_WORKSPACE/packages/db/prisma/production-migrations" "$migration_dir/migrations"
+          npx prisma migrate deploy --schema "$migration_dir/schema.prisma"
+          npx prisma migrate diff --from-schema-datasource "$migration_dir/schema.prisma" --to-schema-datamodel "$migration_dir/schema.prisma" --exit-code
+      - name: Type-check API
+        run: npx tsc --noEmit -p apps/api
+      - name: Test API
+        run: npm run test --workspace=@nexaflow/api -- --maxWorkers=2 --minWorkers=1 --testTimeout=60000
+      - name: Build production Web
+        run: npm run build --workspace=@nexaflow/web
+        env:
+          NODE_ENV: production
+
+  deploy:
+    name: Deploy verified release
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: production
+    steps:
+      - name: Check out verified release
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Upload and deploy exact commit
+        env:
+          RELEASE_COMMIT: ${{ github.sha }}
+          VPS_HOST: ${{ vars.VPS_HOST || '129.121.171.118' }}
+          VPS_SSH_PORT: ${{ vars.VPS_SSH_PORT || '22' }}
+          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+        run: bash deploy/vps/deploy-from-ci.sh
