@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { AiProviderKey, AiProviderKind, prisma, SecretScope, SecretStatus } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { type VoiceReasoningVendor, voiceReasoningVendor } from "../lib/aiProviderModules";
 import { getRedis } from "../lib/redis";
 import { buildProviderRequest, parseProviderResponse } from "./aiGateway.service";
 import { type ProviderChainEntry, resolveProviderChain } from "./aiProviderHub.service";
@@ -25,13 +26,11 @@ const LEASE_TTL_MS = 30_000;
 const MAX_REPLY_LENGTH = 480;
 const MAX_TTS_JSON_BYTES = 2 * 1024 * 1024;
 
-const reasoningVendors = [AiProviderKey.OPENAI, AiProviderKey.ANTHROPIC, AiProviderKey.GEMINI] as const;
-type ReasoningVendor = (typeof reasoningVendors)[number];
 
 interface ReasoningProvider {
   id: string;
   label: string;
-  provider: ReasoningVendor;
+  provider: VoiceReasoningVendor;
   model: string;
 }
 
@@ -66,9 +65,9 @@ function previewGate(tenantId: string): { reason: string; sarvamKey: null } | { 
 }
 
 function reasoningCandidate(entry: ProviderChainEntry): PreviewProvider | undefined {
-  const provider = reasoningVendors.find((vendor) => vendor === entry.provider);
+  const provider = voiceReasoningVendor(entry.provider, entry.baseUrl);
   const model = entry.defaultModel?.trim();
-  if (!provider || !entry.secretId || entry.baseUrl?.trim() || !model ||
+  if (!provider || !entry.secretId || !model ||
       model.length > MAX_VOICE_MODEL_LENGTH || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/.test(model)) {
     return undefined;
   }
@@ -76,7 +75,7 @@ function reasoningCandidate(entry: ProviderChainEntry): PreviewProvider | undefi
 }
 
 async function reasoningProviders(ctx: SecretContext): Promise<PreviewProvider[]> {
-  const chain = await resolveProviderChain(ctx, AiProviderKind.TEXT);
+  const chain = await resolveProviderChain(ctx, AiProviderKind.TEXT, "VOICE_PREVIEW");
   const candidates = chain.map(reasoningCandidate).filter((entry): entry is PreviewProvider => Boolean(entry));
   if (candidates.length === 0) return [];
 

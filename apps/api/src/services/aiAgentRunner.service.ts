@@ -373,7 +373,7 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
   const ownCtx = { scope: SecretScope.CUSTOMER, tenantId: input.tenantId };
   // Loaded on use so modules that only import the runner don't load the gateway.
   const { resolveProviderChain } = await import("./aiProviderHub.service");
-  const ownChain = (await resolveProviderChain(ownCtx, AiProviderKind.TEXT)).filter((entry) => entry.hasKey);
+  const ownChain = (await resolveProviderChain(ownCtx, AiProviderKind.TEXT, "AI_AGENTS")).filter((entry) => entry.hasKey);
   const picked = pickProvider(agent);
   if (!picked && ownChain.length === 0) {
     return escalation(agent.fallbackBehavior, "fallback_no_llm_configured");
@@ -457,6 +457,7 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
         maxTokens: agent.maxTokens,
         temperature: agent.temperature,
         feature,
+        module: "AI_AGENTS",
       });
       llmResult = { reply: r.text, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
       used = { provider: r.provider.toLowerCase(), model: r.model, ownKey: true };

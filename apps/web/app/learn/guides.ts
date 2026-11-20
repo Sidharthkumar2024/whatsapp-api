@@ -65,7 +65,7 @@ export const LEARN_TOPICS = [
       keywords: "ai calling voice preview microphone sarvam shubh hindi english openai chatgpt claude gemini speech text transcript",
       level: "beginner", tutorial: true,
       steps: [
-        "Ask your platform administrator for Voice Preview access. In Integrations → AI providers, connect OpenAI, Claude or Gemini with an active workspace API key and a chat model.",
+        "Ask your platform administrator for Voice Preview access. In Integrations → AI providers, choose OpenAI, Claude or Gemini. Save your workspace API key, choose a chat model and select Voice Preview under Modules.",
         "Open Account → AI Call Assistants → New assistant. Choose a role and a connected AI model, or leave the model at Choose later to save a draft. Add the instructions you want to try, save, then choose Test voice for that assistant.",
         "Select Hindi or English and the AI model. Choose Record voice, grant microphone access and speak a short sample. Stop recording when you finish. Choose Send for preview to share the clip, or Discard clip to clear it.",
         "Read the transcript and the assistant’s reply, then play the audio. Voice Preview uses Sarvam Shubh for speech and your selected model for the reply. Customer calls and actions are outside this browser test.",

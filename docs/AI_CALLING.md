@@ -4,10 +4,10 @@ Business Admins open **Account → AI Call Assistants** to configure an assistan
 
 ## Configure a preview workspace
 
-1. Open **Integrations → AI providers** and add an active text provider with a selected model and linked vault key for the same workspace. The preview supports OpenAI, Anthropic Claude and Google Gemini for generating text replies.
+1. Open **Integrations → AI providers** and choose OpenAI, Claude or Google Gemini. Save a workspace API key and select a chat model. In **Modules**, select **Voice Preview** for that connection. Select **AI Agents** if the same connection should also serve AI bots and AI Agent chatbot steps. Existing connections use their compatible modules until you customize the selection.
 2. Set the server-side `SARVAM_API_KEY` for speech transcription and synthesis. Use only the private API environment on the deployment host. The browser receives provider labels and model names.
 3. Add the test workspace ID to `AI_CALL_VOICE_PREVIEW_TENANT_IDS` and set `AI_CALL_VOICE_PREVIEW_ENABLED=true` when the approved test workspace can use the provider budget. An empty list keeps preview unavailable. No settings are needed on the worker.
-4. In **New assistant**, choose a role or enter a custom role. The AI model list shows the default chat model of each eligible workspace connection. Leave the model at **Choose later** to save a draft. In **Test voice**, the saved model is selected when it is available. You can change the model and language for that test. Preview turns support Hindi and English. Use sample speech without customer information for testing.
+4. In **New assistant**, choose a role or enter a custom role. The AI model list shows each eligible Voice Preview connection’s configured chat model. Leave the model at **Choose later** to save a draft. In **Test voice**, the saved model is selected when it is available. You can change the model and language for that test. Preview turns support Hindi and English. Use sample speech without customer information for testing.
 
 Readiness checks use local configuration. The preview shows a readiness message if the workspace or providers are unconfigured. Each workspace can run one preview at a time, start up to six per minute and start up to 30 in each 24-hour window. The service keeps the preview turn out of call history, media storage and telemetry. Processing by the configured vendors remains subject to their settings and terms.
 

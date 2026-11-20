@@ -68,6 +68,11 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 const CATEGORY_ORDER = ["ecommerce", "crm", "productivity", "automation", "payments", "custom"];
+const AI_PROVIDERS = [
+  { id: "GEMINI", name: "Google Gemini", icon: "gemini" },
+  { id: "OPENAI", name: "OpenAI", icon: "openai" },
+  { id: "ANTHROPIC", name: "Claude", icon: "claude" },
+];
 const STARTER_PROVIDERS: Partial<Record<string, CommerceStarterProvider>> = {
   SHOPIFY: "shopify",
   WOOCOMMERCE: "woocommerce",
@@ -422,7 +427,7 @@ export default function IntegrationsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">Integrations</h1>
           <p className="mt-1 max-w-2xl text-sm text-[var(--nx-muted)]">
-            Connect your store, spreadsheets, calendars and automation tools. Manage each connection and its sync history here.
+            Connect AI providers, stores, spreadsheets, calendars and automation tools. Manage your connections and check sync history here.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Link href="/incoming-webhooks" className="nx-workspace-button min-h-11">Incoming webhooks <ArrowUpRight size={14} aria-hidden="true" /></Link>
@@ -444,6 +449,29 @@ export default function IntegrationsPage() {
         <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
           {error}
         </div>
+      )}
+
+      {can(Permissions.AI_PROVIDER_MANAGE) && (
+        <section aria-labelledby="integrations-ai-providers" className="mb-8">
+          <h2 id="integrations-ai-providers" className="text-lg font-semibold text-[var(--nx-text)]">AI providers</h2>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">Connect a workspace API key and choose which modules can use the model.</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {AI_PROVIDERS.map(({ id, name, icon }) => (
+              <article key={id} className="nx-surface flex min-w-0 flex-wrap items-center justify-between gap-3 p-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-[var(--nx-border)] bg-white">
+                    <Image src={`/ai-providers/${icon}.svg`} alt="" width={23} height={23} unoptimized />
+                  </span>
+                  <h3 className="break-words text-sm font-semibold text-[var(--nx-text)]">{name}</h3>
+                </div>
+                <Link href={`/ai-providers?provider=${id}`} aria-label={`Set up ${name}`} className="nx-workspace-button min-h-11 gap-2">
+                  Set up <ArrowUpRight size={14} aria-hidden="true" />
+                </Link>
+              </article>
+            ))}
+          </div>
+          <p className="mt-3 text-xs text-[var(--nx-muted)]">Sarvam handles speech in Voice Preview. Speech access is managed by the platform.</p>
+        </section>
       )}
 
       {connectors === null ? (

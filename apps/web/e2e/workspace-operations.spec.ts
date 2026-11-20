@@ -40,7 +40,8 @@ async function workspaceFixture(page: Page, baseURL: string | undefined, role: R
 test("Customer Settings reflects the current role and blocks owner-only integration and platform routes", async ({ page, baseURL }) => {
   const blockedReads: string[] = [];
   await workspaceFixture(page, baseURL, "TEAM_LEAD", (_request, { pathname }) => {
-    if (pathname.startsWith("/api/v1/integrations") || pathname.startsWith("/api/v1/admin/google-login-config") || pathname.startsWith("/api/v1/call-assistants")) {
+    if (pathname.startsWith("/api/v1/integrations") || pathname.startsWith("/api/v1/admin/google-login-config") || pathname.startsWith("/api/v1/call-assistants") ||
+      pathname.startsWith("/api/v1/ai-providers") || pathname.startsWith("/api/v1/secret-vault")) {
       blockedReads.push(pathname);
     }
     return undefined;
@@ -57,6 +58,9 @@ test("Customer Settings reflects the current role and blocks owner-only integrat
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(settingsNav).toBeVisible();
   }
+  await page.goto("/ai-providers?provider=GEMINI");
+  await expect(page.getByText("AI provider setup requires permission to manage AI providers.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: /Google Gemini/ })).toHaveCount(0);
   expect(blockedReads).toEqual([]);
 });
 
@@ -334,6 +338,70 @@ test("Shopify setup shows supported order triggers and opens a credential-free O
   await page.goto("/flows");
   await expect(page.getByRole("heading", { name: "Flows", exact: true })).toBeVisible();
   expect(oauthRequests).toBe(0);
+});
+
+test("Integrations opens Gemini setup and saves module choices without replacing the saved key", async ({ page, baseURL }) => {
+  const writes: Array<{ path: string; method: string; body: unknown }> = [];
+  let provider = {
+    id: "fixture-gemini", provider: "GEMINI", kind: "TEXT", label: "Workspace Gemini",
+    defaultModel: "fixture-gemini-model", baseUrl: null, priority: 100, isDefault: true,
+    status: "DISABLED", hasKey: true, modules: ["AI_AGENTS", "VOICE_PREVIEW"],
+  };
+  const providerPath = `/api/v1/ai-providers/${provider.id}`;
+  await workspaceFixture(page, baseURL, "BUSINESS_ADMIN", (request, { pathname, searchParams }, reply) => {
+    if (pathname === "/api/v1/integrations/catalog" || pathname === "/api/v1/integrations") return reply([]);
+    if (pathname === "/api/v1/integrations/oauth/readiness") return reply({});
+    if (pathname === "/api/v1/ai-providers/usage") return reply({ sinceDays: 30, totalEvents: 0, totalCostCents: 0, byModel: [] });
+    if (pathname === "/api/v1/ai-providers/activity" || pathname === `${providerPath}/activity`) return reply([]);
+    if (request.method() === "GET" && pathname === "/api/v1/ai-providers") {
+      return reply(searchParams.get("includeDisabled") === "true" ? [provider] : []);
+    }
+    if ((pathname.startsWith("/api/v1/ai-providers") || pathname.startsWith("/api/v1/secret-vault")) && request.method() !== "GET") {
+      const body = request.postDataJSON();
+      writes.push({ path: pathname, method: request.method(), body });
+      if (pathname === providerPath && request.method() === "PATCH") {
+        provider = { ...provider, modules: body.modules };
+        return reply(provider);
+      }
+      return reply("Unexpected provider or credential request.", 400);
+    }
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/dashboard/integrations");
+  const gemini = page.getByRole("link", { name: "Set up Google Gemini", exact: true });
+  await expect(gemini).toHaveAttribute("href", "/ai-providers?provider=GEMINI");
+  await expect(page.getByRole("link", { name: "Set up OpenAI", exact: true })).toHaveAttribute("href", "/ai-providers?provider=OPENAI");
+  await expect(page.getByRole("link", { name: "Set up Claude", exact: true })).toHaveAttribute("href", "/ai-providers?provider=ANTHROPIC");
+  await gemini.click();
+
+  const dialog = page.getByRole("dialog", { name: /Google Gemini/ });
+  const agents = dialog.getByRole("checkbox", { name: /^AI Agents/i });
+  const voice = dialog.getByRole("checkbox", { name: /^Voice Preview/i });
+  await expect(dialog.getByLabel("API key", { exact: true })).toHaveValue("");
+  await expect(dialog.getByLabel("Default model", { exact: true })).toHaveValue("fixture-gemini-model");
+  await expect(dialog.getByRole("switch", { name: "Enabled" })).not.toBeChecked();
+  await expect(agents).toBeChecked();
+  await expect(voice).toBeChecked();
+  expect(writes).toEqual([]);
+
+  await voice.uncheck();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({
+    path: providerPath, method: "PATCH", body: {
+      label: "Workspace Gemini", defaultModel: "fixture-gemini-model", priority: 100,
+      status: "DISABLED", modules: ["AI_AGENTS"],
+    },
+  });
+  expect(writes[0].body).not.toHaveProperty("apiKey");
+  expect(writes[0].body).not.toHaveProperty("secretId");
+
+  await page.goto("/ai-providers?provider=GEMINI");
+  await expect(agents).toBeChecked();
+  await expect(voice).not.toBeChecked();
+  expect(writes).toHaveLength(1);
 });
 
 test("Quick replies insert variables at the caret and save the unexpanded text", async ({ page, baseURL }) => {

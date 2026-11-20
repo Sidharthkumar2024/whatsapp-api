@@ -86,7 +86,7 @@ describe("voice preview permission boundaries", () => {
     expect(await listVoiceModels(tenantId)).toEqual([
       { id: openAi.id, label: openAi.label, provider: openAi.provider, model: openAi.defaultModel },
     ]);
-    expect(mocks.providers).toHaveBeenCalledExactlyOnceWith(ctx, "TEXT");
+    expect(mocks.providers).toHaveBeenCalledExactlyOnceWith(ctx, "TEXT", "VOICE_PREVIEW");
     expect(mocks.assistant).not.toHaveBeenCalled();
     expect(mocks.secretValue).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
@@ -129,7 +129,7 @@ describe("voice preview permission boundaries", () => {
     ]);
     const ready = await getVoicePreview(tenantId, assistantId);
     expect(ready).toEqual({ ready: true, reasoningProviders: [{ id: openAi.id, label: openAi.label, provider: openAi.provider, model: openAi.defaultModel }] });
-    expect(mocks.providers).toHaveBeenCalledWith(ctx, "TEXT");
+    expect(mocks.providers).toHaveBeenCalledWith(ctx, "TEXT", "VOICE_PREVIEW");
     expect(mocks.secretMetadata).toHaveBeenCalledWith({
       where: { id: { in: [openAi.secretId, gemini.secretId] }, ...ctx, status: "ACTIVE" },
       select: { id: true, provider: true },
@@ -139,6 +139,7 @@ describe("voice preview permission boundaries", () => {
 
   it("rejects another workspace's provider or a secret revoked since discovery", async () => {
     await expect(run(previewInput({ reasoningProviderId: "other-workspace-provider" }))).rejects.toMatchObject({ statusCode: 400 });
+    expect(mocks.providers).toHaveBeenCalledWith(ctx, "TEXT", "VOICE_PREVIEW");
     mocks.secretValue.mockResolvedValue(null);
     await expect(run()).rejects.toMatchObject({ statusCode: 400 });
     expect(mocks.secretValue).toHaveBeenCalledExactlyOnceWith(ctx, openAi.secretId);
