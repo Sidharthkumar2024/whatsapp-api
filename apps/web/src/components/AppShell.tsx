@@ -175,6 +175,7 @@ const BUSINESS_NAV_GROUPS = [
     items: [
       { href: "/whatsapp-numbers", label: "WhatsApp numbers" },
       { href: "/whatsapp-settings", label: "WhatsApp setup" },
+      { href: "/call-assistants", label: "AI Call Assistants" },
       { href: "/settings/teams", label: "Agents & roles" },
       { href: "/dashboard/billing", label: "Billing" },
       { href: "/refer", label: "Refer & earn" },
@@ -450,7 +451,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/call-assistants",
         label: "AI Call Assistants",
         icon: Headphones,
-        roles: BUSINESS_ROLES,
+        roles: ["BUSINESS_ADMIN"],
         activeRoutes: ["/call-assistants"],
       },
       {
@@ -1081,9 +1082,7 @@ function filterSections(
       .filter((section) => section.items.length > 0);
 
   if (BUSINESS_ROLES.includes(user.role as RoleName)) {
-    // Customer navigation intentionally exposes the WhatsApp product only.
-    // Omnichannel experiments remain routable for existing tenants, but they
-    // no longer compete with the reference WhatsApp information architecture.
+    // Use the curated customer menu while keeping existing routes available.
     return materialize(BUSINESS_NAV_GROUPS);
   }
   if (user.role === "SUPER_ADMIN") {

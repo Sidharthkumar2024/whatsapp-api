@@ -38,7 +38,7 @@ async function workspaceFixture(page: Page, baseURL: string | undefined, role: R
 test("Customer Settings reflects the current role and blocks owner-only integration and platform routes", async ({ page, baseURL }) => {
   const blockedReads: string[] = [];
   await workspaceFixture(page, baseURL, "TEAM_LEAD", (_request, { pathname }) => {
-    if (pathname.startsWith("/api/v1/integrations") || pathname.startsWith("/api/v1/admin/google-login-config")) {
+    if (pathname.startsWith("/api/v1/integrations") || pathname.startsWith("/api/v1/admin/google-login-config") || pathname.startsWith("/api/v1/call-assistants")) {
       blockedReads.push(pathname);
     }
     return undefined;
@@ -47,10 +47,10 @@ test("Customer Settings reflects the current role and blocks owner-only integrat
   const settingsNav = page.getByRole("navigation", { name: "Portal navigation" });
   await expect(settingsNav.getByRole("link", { name: "Account profile", exact: true })).toBeVisible();
   await expect(settingsNav.getByRole("link", { name: "Security", exact: true })).toBeVisible();
-  for (const href of ["/dashboard/billing", "/dashboard/wallet", "/whatsapp-settings", "/dashboard/integrations", "/settings/support-access"]) {
+  for (const href of ["/dashboard/billing", "/dashboard/wallet", "/whatsapp-settings", "/dashboard/integrations", "/settings/support-access", "/call-assistants"]) {
     await expect(page.locator(`a[href="${href}"]`)).toHaveCount(0);
   }
-  for (const path of ["/dashboard/integrations", "/google-login-config"]) {
+  for (const path of ["/dashboard/integrations", "/google-login-config", "/call-assistants"]) {
     await page.goto(path, { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(settingsNav).toBeVisible();
@@ -59,13 +59,21 @@ test("Customer Settings reflects the current role and blocks owner-only integrat
 });
 
 test("The business owner keeps the account, integration, and support access controls", async ({ page, baseURL }) => {
-  await workspaceFixture(page, baseURL, "BUSINESS_ADMIN", () => undefined);
+  await workspaceFixture(page, baseURL, "BUSINESS_ADMIN", (_request, { pathname }, reply) => {
+    if (pathname === "/api/v1/call-assistants") return reply([{ id: "example", name: "Example assistant", role: null, voiceProvider: "ELEVENLABS", voiceId: null, tools: [], status: "LIVE" }]);
+    if (pathname === "/api/v1/call-assistants/stats") return reply({ total: 1, live: 1, draft: 0, paused: 0 });
+  });
   await page.goto("/dashboard/settings");
   const nav = page.getByRole("navigation", { name: "Portal navigation" });
   await expect(nav.getByRole("link", { name: "WhatsApp numbers", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Billing", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Integrations", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Support access", exact: true })).toBeVisible();
+  await nav.getByRole("link", { name: "AI Call Assistants", exact: true }).click();
+  await expect(page).toHaveURL(/\/call-assistants$/);
+  await expect(page.getByRole("heading", { name: "AI Call Assistants", exact: true })).toBeVisible();
+  await expect(page.getByText("Live AI calling and recording are currently unavailable.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Configuration status for Example assistant" }).locator("option:checked")).toHaveText("Configured");
 });
 
 test("Shopify setup shows supported order triggers and opens a credential-free OAuth dialog", async ({ page, baseURL }) => {
