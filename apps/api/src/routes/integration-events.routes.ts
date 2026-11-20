@@ -166,8 +166,8 @@ router.post(
     } catch (err) {
       console.error("[integration-events] shiprocket handler failed:", err);
       res
-        .status(200)
-        .json({ success: true, data: { outcome: "handler_error" } });
+        .status(503)
+        .json({ success: false, error: "Unable to process shipment delivery. Retry shortly." });
     }
   },
 );

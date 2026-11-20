@@ -9,10 +9,12 @@ import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { api, ApiClientError } from "../../../src/lib/api";
 import { SignupPlanPicker } from "../../../src/components/partner/SignupPlanPicker";
+import { AccountBundleCapacity, type AccountBundleCapacityStatus } from "../../../src/components/partner/AccountBundleCapacity";
 
 interface Tier {
   name: string; description: string | null; feePaise: number; termMonths: number; whiteLabel: boolean;
   basicPricePaise: number; fullPricePaise: number; freeAccounts: number; maxTrials: number; trialDays: number;
+  includedFullAccounts?: number;
   referralPercent: number; referralMonths: number; volumeDiscounts: Array<{ minPaidCustomers: number; percent: number }>; conditions: string | null;
 }
 interface Quote { chargedPaise: number; discountPercent: number }
@@ -21,6 +23,7 @@ interface Status {
   wallet: { balanceCredits: number; creditLimit: number; billingMode: string } | null;
   paidCustomers?: number; activeTrials?: number; trialsLeft?: number; freeAccountsUsed?: number; freeAccountsLeft?: number;
   renewalsDueIn30Days?: number; prices?: { BASIC: Quote; FULL: Quote };
+  includedFullAccountsLeft?: number; accountBundles?: AccountBundleCapacityStatus; activationPolicy?: { enabled: boolean; graceDays: number };
   domainSleep?: { requiresLivePaidCustomer: boolean; livePaidCustomers: number; asleep: boolean; asleepSince: string | null; sleepsAt: string | null } | null;
   tierFee?: { feePaise: number; paidUntil: string | null; dueBy: string | null; overdue: boolean; canPay: boolean; nextPaidUntil: string | null };
 }
@@ -28,7 +31,7 @@ interface Referrals {
   eligible: boolean; code: string | null; link: string | null; referralPercent: number; referralMonths: number;
   customers: Array<{ id: string; name: string; status: string; referredAt: string | null; earningUntil: string | null; earning: boolean; commissionEarned: number }>;
 }
-interface Charge { id: string; kind: string; level: string; chargedPaise: number; listPricePaise: number; discountPercent: number; free: boolean; periodEnd: string; createdAt: string; customerTenantId: string }
+interface Charge { id: string; kind: string; level: string; chargedPaise: number; listPricePaise: number; discountPercent: number; free: boolean; periodEnd: string; createdAt: string; customerTenantId: string; bundlePurchaseId?: string | null }
 
 const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—");
 const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -153,6 +156,7 @@ export default function PartnerPlanPage() {
                 <div><dt className="text-[var(--nx-muted)]">Basic account (inbox + bulk)</dt><dd className="font-medium">{rupees(tier.basicPricePaise)} / year</dd></div>
                 <div><dt className="text-[var(--nx-muted)]">Full account (everything + API)</dt><dd className="font-medium">{rupees(tier.fullPricePaise)} / year</dd></div>
                 <div><dt className="text-[var(--nx-muted)]">Free basic accounts per term</dt><dd className="font-medium">{tier.freeAccounts}</dd></div>
+                <div><dt className="text-[var(--nx-muted)]">Included full accounts per term</dt><dd className="font-medium">{tier.includedFullAccounts ?? 0} ({status.includedFullAccountsLeft ?? 0} remaining)</dd></div>
                 {tier.referralPercent > 0 && <div><dt className="text-[var(--nx-muted)]">Referral share</dt><dd className="font-medium">{tier.referralPercent}% for {tier.referralMonths} months</dd></div>}
                 {tier.volumeDiscounts.length > 0 && (
                   <div className="col-span-2"><dt className="text-[var(--nx-muted)]">Volume discounts</dt><dd className="font-medium">{tier.volumeDiscounts.map((d) => `${d.percent}% from ${d.minPaidCustomers} paid customers`).join(" · ")}</dd></div>
@@ -182,15 +186,18 @@ export default function PartnerPlanPage() {
             ))}
           </section>
 
+          {status.accountBundles && <AccountBundleCapacity value={status.accountBundles} onPurchased={loadStatus} />}
+          {status.activationPolicy?.enabled && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">New customer accounts must be activated within {status.activationPolicy.graceDays} days. An unpaid account pauses at its saved deadline; funded activation restores an automatic payment pause. Paid accounts and saved customer data are preserved.</p>}
+
           {status.prices && (
             <p className="text-sm text-[var(--nx-muted)]">
               Your next account costs {rupees(status.prices.BASIC.chargedPaise)} (basic) or {rupees(status.prices.FULL.chargedPaise)} (full) for a year
               {status.prices.FULL.discountPercent > 0 ? `, including your ${status.prices.FULL.discountPercent}% volume discount` : ""}.
-              New customers start with a {tier.trialDays}-day trial; activate them from <Link href="/partner/customers" className="font-semibold text-emerald-700 underline">Customers</Link>.
+              New customers start with a {status.activationPolicy?.enabled ? status.activationPolicy.graceDays : tier.trialDays}-day trial; activate them from <Link href="/partner/customers" className="font-semibold text-emerald-700 underline">Customers</Link>.
             </p>
           )}
 
-          <SignupPlanPicker trialDays={tier.trialDays} />
+          <SignupPlanPicker trialDays={status.activationPolicy?.enabled ? status.activationPolicy.graceDays : tier.trialDays} />
 
           {referrals?.eligible && referrals.link && (
             <section aria-labelledby="referrals-heading" className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
@@ -249,7 +256,7 @@ export default function PartnerPlanPage() {
                       <td className="px-3 py-2">{new Date(c.createdAt).toLocaleDateString("en-IN")}</td>
                       <td className="px-3 py-2">{c.kind === "ACTIVATION" ? "Activation" : c.kind === "RENEWAL" ? "Renewal" : "Upgrade"}</td>
                       <td className="px-3 py-2">{c.level === "BASIC" ? "Basic" : "Full"}</td>
-                      <td className="px-3 py-2">{c.free ? "Free account" : `${rupees(c.chargedPaise)}${c.discountPercent ? ` (${c.discountPercent}% off ${rupees(c.listPricePaise)})` : ""}`}</td>
+                      <td className="px-3 py-2">{c.bundlePurchaseId ? "Prepaid bundle account" : c.free ? "Included account" : `${rupees(c.chargedPaise)}${c.discountPercent ? ` (${c.discountPercent}% off ${rupees(c.listPricePaise)})` : ""}`}</td>
                       <td className="px-3 py-2">{new Date(c.periodEnd).toLocaleDateString("en-IN")}</td>
                     </tr>
                   ))}

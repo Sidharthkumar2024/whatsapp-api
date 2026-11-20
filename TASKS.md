@@ -1,5 +1,24 @@
 # TASKS.md
 
+## Authorized release work — 20 November 2026
+
+1. **Partner/Agent/mobile UI:** published and deployed; production Web build and
+   274 browser checks passed (one credential-dependent skip).
+2. **Partner account commerce and integrations:** source implemented with
+   isolated database, role/tenant and browser checks; combined release build and
+   deployment pending. Includes retail/wholesale isolation, owner merchant
+   settings, immutable invoices, prepaid account bundles, opt-in unpaid-account
+   lifecycle, exact Shiprocket bindings and Inbox payment actions. All new money
+   and suspension rollout switches remain off until configured and accepted.
+3. **Learn and calling:** Learn content/layout complete locally. Signed-in
+   calling comparison complete for observed controls; actual WebRTC/native
+   incoming calling is separate implementation and live-provider acceptance.
+   AI Meta Ads is deferred, and Meta onboarding remains paused.
+
+Current evidence and external gates: [remaining-work record](docs/PENDING_WORK_2026-11-20.md).
+
+---
+
 The single, ordered backlog. Edit this file as work moves.
 
 - **Active** = currently being implemented or in PR. Limit: 3.

@@ -163,6 +163,7 @@ interface PaidInvoiceInput {
   subscriptionId?: string | null;
   subtotal?: number;
   tax?: number;
+  template?: InvoiceTemplate;
 }
 
 async function writePaidInvoice(tx: Prisma.TransactionClient, input: PaidInvoiceInput): Promise<{ invoice: Invoice; created: boolean }> {
@@ -184,7 +185,7 @@ async function writePaidInvoice(tx: Prisma.TransactionClient, input: PaidInvoice
   `;
   const invoiceNumber = buildInvoiceNumber(monthPrefix, Number(row?.seq ?? 0) + 1);
   const [template, tenant, billingProfile] = await Promise.all([
-    readInvoiceTemplate(tx),
+    input.template ?? readInvoiceTemplate(tx),
     tx.tenant.findUnique({ where: { id: tenantId }, select: { name: true } }),
     tx.customerInvoiceProfile.findUnique({ where: { tenantId }, select: { gstin: true } }),
   ]);
@@ -243,6 +244,27 @@ export async function createInvoiceForPlanCheckout(tx: Prisma.TransactionClient,
   const { invoice } = await writePaidInvoice(tx, {
     tenantId, subscriptionId, amount: amountInPaisa, subtotal: subtotalInPaisa, tax: taxInPaisa,
     currency, paidAt, source: { planCheckoutId },
+  });
+  return invoice;
+}
+
+/** Retail invoices belong to the collecting partner, never to the platform. */
+export async function createInvoiceForPartnerRetailCheckout(tx: Prisma.TransactionClient, input: {
+  id: string; tenantId: string; partnerTenantId: string; subscriptionId: string | null;
+  amountInPaisa: number; subtotalInPaisa: number; taxInPaisa: number; currency: string;
+  paidAt: Date; issuerName: string;
+}): Promise<Invoice> {
+  if (input.currency !== "INR" || !input.issuerName.trim() ||
+      ![input.amountInPaisa, input.subtotalInPaisa, input.taxInPaisa].every(Number.isInteger) ||
+      input.subtotalInPaisa <= 0 || input.taxInPaisa < 0 || input.amountInPaisa > 2_147_483_647 ||
+      input.amountInPaisa !== input.subtotalInPaisa + input.taxInPaisa) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "The verified merchant payment totals are invalid.");
+  }
+  const { invoice } = await writePaidInvoice(tx, {
+    tenantId: input.tenantId, subscriptionId: input.subscriptionId, amount: input.amountInPaisa,
+    subtotal: input.subtotalInPaisa, tax: input.taxInPaisa, currency: input.currency, paidAt: input.paidAt,
+    source: { planCheckoutId: `partner-retail:${input.id}` },
+    template: { issuerName: input.issuerName.trim(), footerText: "Payment collected by your service provider. Contact the issuer for payment and tax enquiries." },
   });
   return invoice;
 }

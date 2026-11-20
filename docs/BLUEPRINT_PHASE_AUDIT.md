@@ -1,5 +1,37 @@
 # NexaFlow AI Blueprint Phase Audit
 
+## 20 November 2026 release review
+
+- Hosting/data/DNS migration and the Partner/Agent/native-access UI release are
+  verified on the dedicated Nexadly VPS. Android remains a downloadable preview;
+  Apple signing/distribution and physical-device push acceptance remain open.
+- The next combined source implements separate partner retail pricing,
+  owner-managed Razorpay/Stripe/SwiftUPI checkout, immutable partner invoices,
+  wholesale settlement, prepaid account bundles and an opt-in unpaid-account
+  policy. No example price is activated. Merchant/tax/provider acceptance and
+  explicit rollout configuration remain gates.
+- Shopify/WooCommerce signed triggers were rechecked. Shiprocket now has exact
+  order/conversation bindings and status-triggered drafts; imports remain
+  inactive until configured and published. Inbox gains explicit Razorpay link
+  review/send/status controls. A same-graph Razorpay payment-and-wait node and a
+  verified WooCommerce abandoned-checkout source remain separate gaps.
+- Learn guides have prerequisites, roles, numbered instructions, troubleshooting
+  and original screenshots. Actual signed-in MeAPI calling controls were
+  reviewed; production WhatsApp audio answering is not implemented by the
+  existing settings switch or demo. Real incoming calling is a separate release.
+- Formal Security diff startup was rejected by its runtime before a scan ID was
+  created. Scoped source, payment, tenant and concurrency reviews/tests are
+  recorded separately; the older unfinished scan is not a current clearance.
+- AI-assisted Meta Ads remains explicitly future scope. Meta Tech Provider
+  verification is paused at the user's request.
+
+See [remaining scope](PENDING_WORK_2026-11-20.md),
+[merchant billing](PARTNER_MERCHANT_PAYMENTS.md),
+[account commerce](PARTNER_ACCOUNT_COMMERCE.md), and
+[calling/commerce comparison](MEAPI_CALLING_COMMERCE_REVIEW_2026-11-20.md).
+
+---
+
 Source of truth: `/Users/sidharthkumar/Downloads/NexaFlow_Codex_FINAL_Full_Implementation_Blueprint_and_Features.pdf`  
 Companion gap matrix (Claude FINAL PDF): [`CLAUDE_FINAL_PDF_GAP_MATRIX.md`](CLAUDE_FINAL_PDF_GAP_MATRIX.md)
 

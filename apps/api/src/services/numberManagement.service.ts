@@ -304,7 +304,7 @@ export async function numberCallingSettings(tenantId: string, id: string, enable
   if (enabled !== undefined) {
     const response = await fetch(url, {
       method: "POST", headers, redirect: "error", signal: AbortSignal.timeout(15_000),
-      body: JSON.stringify({ calling: { status: enabled ? "enabled" : "disabled" } }),
+      body: JSON.stringify({ calling: { status: enabled ? "ENABLED" : "DISABLED" } }),
     });
     if (!response.ok) throw new ApiError(ErrorCodes.BAD_REQUEST, 502, "Meta could not update calling settings.");
   }

@@ -95,6 +95,37 @@ When the Partner Portal ships, partner staff get their own role split
 
 ## Secrets
 
+### Partner account commerce (20 November 2026)
+
+- Partner retail offers are parent-tenant scoped and do not rewrite direct
+  customer prices or historical invoices. Wholesale allowances and purchases use
+  the existing PARTNER_CREDIT ledger with immutable snapshots and bounded
+  serializable retries.
+- Merchant checkout credentials are reserved, encrypted versions. Generic vault
+  create/update cannot spoof their label/purpose, and list/reveal/rotate/delete/
+  internal generic resolution cannot expose or mutate them. Only the owner
+  finance route can create a new version or turn off new payments; support
+  sessions cannot operate it.
+- Customer checkout and status reads require that customer's authenticated
+  workspace. Signed callbacks trigger a fresh lookup using the exact merchant
+  credential and verify reference, amount, currency, mode and provider order.
+  Retail capture never credits a platform wallet. Production rejects test-mode
+  capture; new collection defaults off.
+- Confirmed capture and one partner-issued invoice survive an unfulfilled
+  wholesale entitlement as REVIEW. Final activation and its wholesale charge
+  commit together. Current merchant spending authority is checked under shared
+  merchant and row locks; raw SQL serialization/deadlock errors receive only
+  bounded retries. Revocation and duplicate-capture race tests use isolated PG.
+- Unpaid suspension is per-tier opt-in, applies only to saved new-customer due
+  dates, and never deletes data or suspends the parent. A valid paid account,
+  manual suspension or compliance suspension cannot be overwritten by the
+  recovery path.
+- Shipment automation requires a verified integration callback plus an explicit
+  tenant order, exact provider order/AWB and accessible conversation binding.
+  It cannot choose a customer from a callback phone field. Receipt and flow
+  enqueue are transactional and still require consent and no chatbot pause.
+
+
 - **Never** commit `.env` or any file containing real tokens.
 - `.env.example` carries safe placeholders; new env vars go here in the same PR.
 - Tenant WABA tokens and provider-route credentials are encrypted at rest. The

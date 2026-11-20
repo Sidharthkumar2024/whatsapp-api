@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   members: vi.fn(),
   invalidate: vi.fn(),
   invite: vi.fn(),
+  paidSubscription: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", async (importOriginal) => ({
@@ -103,9 +104,12 @@ beforeEach(() => {
   mocks.memberUpdate.mockResolvedValue({ id: "member-1", role: "WHITE_LABEL_ADMIN", partnerRole: "STAFF", status: "ACTIVE" });
   mocks.memberDelete.mockResolvedValue({ id: "member-1" });
   mocks.members.mockResolvedValue([{ id: "customer-admin" }, { id: "customer-agent" }]);
+  mocks.paidSubscription.mockResolvedValue(null);
   mocks.customerList.mockResolvedValue([{ ...customer, users: [{ id: "admin-1" }] }]);
   mocks.transaction.mockImplementation((work) => Array.isArray(work) ? Promise.all(work) : work({
+    $executeRaw: vi.fn(),
     tenant: { findFirst: mocks.customerLookup, create: mocks.tenantCreate, update: mocks.tenantUpdate },
+    subscription: { findFirst: mocks.paidSubscription },
     user: { findFirst: mocks.adminLookup, create: mocks.adminCreate, findMany: mocks.members,
       count: mocks.ownerCount, update: mocks.memberUpdate, delete: mocks.memberDelete },
   }));
@@ -116,6 +120,27 @@ function write(url: string, method: "POST" | "PATCH" | "DELETE", data: unknown, 
 }
 
 describe("partner customer provisioning", () => {
+  it("requires finance capability before an account bundle purchase", async () => {
+    const response = await write(base.replace("/customers", "/program/account-bundles"), "POST", {}, "STAFF");
+    expect(response.status).toBe(403);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it("requires funded activation before reopening an automatic unpaid pause", async () => {
+    mocks.customerLookup.mockResolvedValueOnce({ ...customer, status: "SUSPENDED", partnerActivationSuspendedAt: new Date() }).mockResolvedValueOnce({ id: "partner-1" });
+    const response = await write(`${base}/customer-1/status`, "PATCH", { status: "ACTIVE" });
+    expect(response.status).toBe(409);
+    expect(mocks.tenantUpdate).not.toHaveBeenCalled();
+    expect(mocks.invalidate).not.toHaveBeenCalled();
+  });
+
+  it("lets an explicit manual suspension take ownership of an automatic unpaid pause", async () => {
+    mocks.customerLookup.mockResolvedValueOnce({ ...customer, status: "SUSPENDED", partnerActivationSuspendedAt: new Date() });
+    expect((await write(`${base}/customer-1/status`, "PATCH", { status: "SUSPENDED" })).status).toBe(200);
+    expect(mocks.tenantUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: { status: "SUSPENDED", partnerActivationSuspendedAt: null } }));
+    expect(mocks.invalidate).toHaveBeenCalledTimes(2);
+  });
+
   it("checks the normalized login in the transaction and returns only selected admin fields", async () => {
     const response = await write(base, "POST", payload);
     expect(response.status).toBe(201);

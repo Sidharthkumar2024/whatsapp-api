@@ -19,7 +19,7 @@ vi.mock("@nexaflow/db", () => {
     },
   };
 });
-vi.mock("./partnerProgram.service", () => ({ trialSlotsLeft: m.slots, trialSubscriptionFields: m.trial }));
+vi.mock("./partnerProgram.service", () => ({ trialSlotsLeft: m.slots, trialSubscriptionFields: m.trial, recordPartnerActivationDeadline: vi.fn() }));
 vi.mock("./partnerDomainSleep.service", () => ({ notifyPartnerOwners: m.notify }));
 
 import { partnerSignupsOpen, provisionPartnerTrialWorkspace, signupPlanFor, SIGNUPS_CLOSED, SIGNUPS_FULL } from "./partnerSignup.service";

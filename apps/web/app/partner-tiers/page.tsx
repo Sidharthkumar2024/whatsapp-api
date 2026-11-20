@@ -7,10 +7,12 @@ import { useCallback, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { AccountBundleEditor, type AccountBundleOffer } from "../../src/components/partner/AccountBundleEditor";
 
 interface Tier {
   id: string; code: string; name: string; description: string | null; feePaise: number; termMonths: number; whiteLabel: boolean;
   basicPricePaise: number; fullPricePaise: number; freeAccounts: number; maxTrials: number; trialDays: number;
+  includedFullAccounts: number; accountBundlesEnabled: boolean; unpaidActivationEnabled: boolean; activationGraceDays: number; accountBundles: AccountBundleOffer[];
   referralPercent: number; referralMonths: number; volumeDiscounts: Array<{ minPaidCustomers: number; percent: number }>;
   conditions: string | null; isActive: boolean; _count: { partners: number };
 }
@@ -50,6 +52,8 @@ export default function PartnerTiersPage() {
       await api.patch(`/api/v1/admin/partner-tiers/tiers/${id}`, {
         name: t.name, description: t.description, feePaise: t.feePaise, termMonths: t.termMonths, whiteLabel: t.whiteLabel,
         basicPricePaise: t.basicPricePaise, fullPricePaise: t.fullPricePaise, freeAccounts: t.freeAccounts, maxTrials: t.maxTrials,
+        includedFullAccounts: t.includedFullAccounts, accountBundlesEnabled: t.accountBundlesEnabled,
+        unpaidActivationEnabled: t.unpaidActivationEnabled, activationGraceDays: t.activationGraceDays,
         trialDays: t.trialDays, referralPercent: t.referralPercent, referralMonths: t.referralMonths,
         volumeDiscounts: t.volumeDiscounts, conditions: t.conditions, isActive: t.isActive,
       });
@@ -132,8 +136,10 @@ export default function PartnerTiersPage() {
                     <label>Basic account / year (₹)<input type="number" min={0} value={toRupees(t.basicPricePaise)} onChange={(e) => patch(tier.id, { basicPricePaise: toPaise(e.target.value) })} className={input} /></label>
                     <label>Full account / year (₹)<input type="number" min={0} value={toRupees(t.fullPricePaise)} onChange={(e) => patch(tier.id, { fullPricePaise: toPaise(e.target.value) })} className={input} /></label>
                     <label>Free basic accounts<input type="number" min={0} value={t.freeAccounts} onChange={num("freeAccounts")} className={input} /></label>
+                    <label>Included full accounts<input type="number" min={0} max={1000} value={t.includedFullAccounts} onChange={num("includedFullAccounts")} className={input} /></label>
                     <label>Trials at a time<input type="number" min={0} value={t.maxTrials} onChange={num("maxTrials")} className={input} /></label>
                     <label>Trial days<input type="number" min={1} value={t.trialDays} onChange={num("trialDays")} className={input} /></label>
+                    <label>Unpaid activation grace days<input type="number" min={1} max={60} value={t.activationGraceDays} onChange={num("activationGraceDays")} className={input} /></label>
                     <label>Referral share (%)<input type="number" min={0} max={90} value={t.referralPercent} onChange={num("referralPercent")} className={input} /></label>
                     <label>Referral months<input type="number" min={1} value={t.referralMonths} onChange={num("referralMonths")} className={input} /></label>
                     <label className="sm:col-span-3">Volume discounts (paid customers:percent, comma-separated)
@@ -145,6 +151,12 @@ export default function PartnerTiersPage() {
                       <input value={t.conditions ?? ""} onChange={(e) => patch(tier.id, { conditions: e.target.value || null })} className={input} />
                     </label>
                   </div>
+                  <div className="mt-4 space-y-2 text-sm text-slate-700">
+                    <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={t.accountBundlesEnabled} onChange={e => patch(tier.id, { accountBundlesEnabled: e.target.checked })} /><span>Enable prepaid account bundle purchases for this tier</span></label>
+                    <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={t.unpaidActivationEnabled} onChange={e => patch(tier.id, { unpaidActivationEnabled: e.target.checked })} /><span>Suspend newly created unpaid customer accounts after the saved grace period. Paid customers and existing accounts without a deadline keep their access; customer data is retained.</span></label>
+                    <p className="text-xs text-slate-500">Both controls are off until enabled and saved. The grace period replaces trial days for newly enrolled customers. Disabling the policy stops future automatic suspensions.</p>
+                  </div>
+                  <AccountBundleEditor tierId={tier.id} offers={tier.accountBundles ?? []} onSaved={load} />
                 </div>
               );
             })}

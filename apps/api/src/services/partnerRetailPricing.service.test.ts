@@ -1,0 +1,132 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const m = vi.hoisted(() => ({
+  tenant: vi.fn(), plans: vi.fn(), plan: vi.fn(), prices: vi.fn(), price: vi.fn(), save: vi.fn(), audit: vi.fn(), transaction: vi.fn(),
+}));
+vi.mock("@nexaflow/db", () => {
+  const db = {
+    tenant: { findUnique: m.tenant }, plan: { findMany: m.plans, findUnique: m.plan },
+    partnerRetailPrice: { findMany: m.prices, findUnique: m.price, upsert: m.save }, auditLog: { create: m.audit },
+  };
+  return { prisma: { ...db, $transaction: m.transaction }, Prisma: {
+    PrismaClientKnownRequestError: class extends Error { code = "test"; },
+  } };
+});
+
+import { listPartnerRetailPrices, partnerRetailPriceInput, resolveCustomerPlanCatalog, resolvePartnerRetailOfferForCustomer, savePartnerRetailPrice } from "./partnerRetailPricing.service";
+
+const plan = {
+  id: "plan-a", name: "GROWTH", displayName: "Growth", description: "Configured entitlement plan", priceInPaisa: 123_400,
+  billingCycle: "annual", messageQuota: 100, contactLimit: 100, agentLimit: 2, aiCreditsPerMonth: 0, campaignLimit: 10,
+  connectedNumberLimit: 5, chatbotEnabled: true, adsIntegrationEnabled: false, creativeStudioEnabled: false, apiAccessEnabled: true,
+};
+const date = new Date("2026-11-20T12:00:00Z");
+const partner = { id: "partner-a", name: "Partner A", type: "WHITE_LABEL", status: "ACTIVE", partnerTier: { whiteLabel: true, isActive: true } };
+const retail = { id: "retail-a", partnerTenantId: partner.id, planId: plan.id, priceInPaisa: 456_700, currency: "INR", isActive: true, updatedAt: date, createdAt: date, updatedByUserId: "owner" };
+const input = { partnerTenantId: partner.id, planId: plan.id, updatedByUserId: "owner", priceInPaisa: retail.priceInPaisa, currency: "INR" as const, isActive: true, expectedUpdatedAt: null };
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  m.tenant.mockImplementation(async ({ where }) => where.id === "customer-a"
+    ? { id: "customer-a", type: "BUSINESS", status: "ACTIVE", parentTenantId: partner.id }
+    : partner);
+  m.plans.mockResolvedValue([plan]);
+  m.plan.mockResolvedValue(plan);
+  m.prices.mockResolvedValue([{ ...retail, plan }]);
+  m.price.mockResolvedValue(null);
+  m.save.mockResolvedValue(retail);
+  m.audit.mockResolvedValue({ id: "audit-a" });
+  m.transaction.mockImplementation(async (fn) => fn({
+    tenant: { findUnique: m.tenant }, plan: { findMany: m.plans, findUnique: m.plan },
+    partnerRetailPrice: { findMany: m.prices, findUnique: m.price, upsert: m.save }, auditLog: { create: m.audit },
+  }));
+});
+
+describe("effective software catalogs", () => {
+  it("keeps direct Plan prices independent of partner overrides", async () => {
+    m.tenant.mockResolvedValueOnce({ id: "direct-a", type: "DIRECT", status: "ACTIVE", parentTenantId: null });
+    const result = await resolveCustomerPlanCatalog("direct-a");
+    expect(result).toMatchObject({ source: "DIRECT", partnerTenantId: null, plans: [{ id: plan.id, priceInPaisa: plan.priceInPaisa, retailPriceId: null }] });
+    expect(m.prices).not.toHaveBeenCalled();
+  });
+
+  it("derives managed ownership from the customer and overlays only its parent's price", async () => {
+    const result = await resolveCustomerPlanCatalog("customer-a");
+    expect(result).toMatchObject({ source: "PARTNER", partnerTenantId: partner.id, plans: [{ id: plan.id, priceInPaisa: retail.priceInPaisa, retailPriceId: retail.id, billingCycle: "annual", connectedNumberLimit: 5 }] });
+    expect(m.prices).toHaveBeenCalledWith(expect.objectContaining({ where: { partnerTenantId: partner.id, isActive: true, currency: "INR" } }));
+    expect(plan.priceInPaisa).toBe(123_400);
+    expect(m.plans).not.toHaveBeenCalled();
+  });
+
+  it("does not substitute platform direct prices when the partner has no published retail offer", async () => {
+    m.prices.mockResolvedValue([]);
+    expect(await resolveCustomerPlanCatalog("customer-a")).toEqual({ source: "PARTNER", partnerTenantId: partner.id, plans: [] });
+    await expect(resolvePartnerRetailOfferForCustomer("customer-a", plan.id)).rejects.toMatchObject({ statusCode: 404 });
+    expect(m.plans).not.toHaveBeenCalled();
+  });
+
+  it("fails closed for a suspended parent or a tier without white-label rights", async () => {
+    m.tenant.mockResolvedValueOnce({ type: "BUSINESS", status: "ACTIVE", parentTenantId: partner.id }).mockResolvedValueOnce({ ...partner, status: "SUSPENDED" });
+    expect((await resolveCustomerPlanCatalog("customer-a")).plans).toEqual([]);
+    m.tenant.mockResolvedValueOnce({ type: "BUSINESS", status: "ACTIVE", parentTenantId: partner.id }).mockResolvedValueOnce({ ...partner, partnerTier: { whiteLabel: false, isActive: true } });
+    expect((await resolveCustomerPlanCatalog("customer-a")).plans).toEqual([]);
+    expect(m.prices).not.toHaveBeenCalled();
+  });
+
+  it("returns a complete offer version for immutable checkout snapshots", async () => {
+    expect(await resolvePartnerRetailOfferForCustomer("customer-a", plan.id)).toMatchObject({ partnerTenantId: partner.id, retailPriceId: retail.id, retailPriceUpdatedAt: date, priceInPaisa: retail.priceInPaisa, currency: "INR", billingCycle: "annual" });
+    await expect(resolvePartnerRetailOfferForCustomer("customer-a", "other-plan")).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it("rejects non-customer workspaces and does not offer unsupported billing cycles", async () => {
+    m.tenant.mockResolvedValueOnce(partner);
+    await expect(resolveCustomerPlanCatalog(partner.id)).rejects.toMatchObject({ statusCode: 403 });
+    m.prices.mockResolvedValue([{ ...retail, plan: { ...plan, billingCycle: "quarterly" } }]);
+    expect((await resolveCustomerPlanCatalog("customer-a")).plans).toEqual([]);
+  });
+});
+
+describe("partner retail configuration", () => {
+  it("reads saved drafts only within the authenticated partner scope", async () => {
+    const result = await listPartnerRetailPrices(partner.id);
+    expect(result.plans[0].retailPrice).toMatchObject({ id: retail.id });
+    expect(m.prices).toHaveBeenCalledWith(expect.objectContaining({ where: { partnerTenantId: partner.id } }));
+  });
+
+  it("saves a price and audit atomically without modifying the shared Plan or historical documents", async () => {
+    const result = await savePartnerRetailPrice(input);
+    expect(result.id).toBe(retail.id);
+    expect(m.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
+    expect(m.save).toHaveBeenCalledWith({ where: { partnerTenantId_planId: { partnerTenantId: partner.id, planId: plan.id } }, create: { partnerTenantId: partner.id, planId: plan.id, priceInPaisa: retail.priceInPaisa, currency: "INR", isActive: true, updatedByUserId: "owner" }, update: { priceInPaisa: retail.priceInPaisa, currency: "INR", isActive: true, updatedByUserId: "owner" } });
+    expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ tenantId: partner.id, userId: "owner", resource: "PartnerRetailPrice", action: "CREATE" }) }));
+  });
+
+  it("refuses stale edits and treats an identical retried save as idempotent", async () => {
+    m.price.mockResolvedValue(retail);
+    await expect(savePartnerRetailPrice({ ...input, priceInPaisa: 100, expectedUpdatedAt: null })).rejects.toMatchObject({ statusCode: 409 });
+    expect(m.save).not.toHaveBeenCalled();
+    expect(await savePartnerRetailPrice(input)).toEqual(retail);
+    expect(m.audit).not.toHaveBeenCalled();
+  });
+
+  it("requires a current white-label tier and an existing supported Plan", async () => {
+    m.tenant.mockResolvedValueOnce({ ...partner, partnerTier: { whiteLabel: false, isActive: true } });
+    await expect(savePartnerRetailPrice(input)).rejects.toMatchObject({ statusCode: 403 });
+    m.plan.mockResolvedValueOnce(null);
+    await expect(savePartnerRetailPrice(input)).rejects.toMatchObject({ statusCode: 404 });
+    expect(m.save).not.toHaveBeenCalled();
+  });
+
+  it("rolls a config save back when transactional auditing fails", async () => {
+    m.audit.mockRejectedValueOnce(new Error("audit unavailable"));
+    await expect(savePartnerRetailPrice(input)).rejects.toThrow("audit unavailable");
+  });
+
+  it("rejects negative, fractional, excessive, foreign-currency and cross-tenant payloads", () => {
+    const valid = { priceInPaisa: 10_000, currency: "INR", isActive: false, expectedUpdatedAt: null };
+    for (const patch of [{ priceInPaisa: -1 }, { priceInPaisa: 0.1 }, { priceInPaisa: 1_000_000_001 }, { currency: "USD" }, { partnerTenantId: "foreign" }]) {
+      expect(partnerRetailPriceInput.safeParse({ ...valid, ...patch }).success).toBe(false);
+    }
+    expect(partnerRetailPriceInput.parse(valid).isActive).toBe(false);
+  });
+});

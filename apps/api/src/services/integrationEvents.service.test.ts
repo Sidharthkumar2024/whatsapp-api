@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   flowRunCreateMany: vi.fn(),
   recordStoreEvent: vi.fn(),
   enqueueBusinessAlert: vi.fn(),
+  queueShipmentStatus: vi.fn(),
   reminderRuleFindMany: vi.fn(),
   reminderEventCreateMany: vi.fn(),
   reminderEventUpdateMany: vi.fn(),
@@ -54,6 +55,7 @@ vi.mock("./reminderEvents.service", async (original) => ({
   ...await original<typeof import("./reminderEvents.service")>(), recordStoreEvent: mocks.recordStoreEvent,
 }));
 vi.mock("./businessWhatsAppAlerts.service", () => ({ enqueueBusinessWhatsAppAlert: mocks.enqueueBusinessAlert }));
+vi.mock("./shiprocketShipment.service", () => ({ queueShiprocketShipmentStatus: mocks.queueShipmentStatus }));
 
 import {
   verifyBase64Hmac,
@@ -81,6 +83,7 @@ beforeEach(() => {
   mocks.flowFindMany.mockImplementation(({ where }) => Promise.resolve([{ id: where.trigger }]));
   mocks.flowRunCreateMany.mockResolvedValue({ count: 1 });
   mocks.dispatchFlowTriggers.mockResolvedValue(undefined);
+  mocks.queueShipmentStatus.mockResolvedValue({ outcome: "unbound_shipment", scheduled: 0 });
 });
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
@@ -553,6 +556,11 @@ describe("handleShiprocketTrackingEvent", () => {
     expect(result.outcome).toBe("skipped_invalid_payload");
     expect(mocks.integrationFindFirst).not.toHaveBeenCalled();
     expect(mocks.integrationUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it.each(["a".repeat(181), Number.MAX_SAFE_INTEGER + 1, "AWB\nforged"])("does not truncate or round a shipment identity (%s)", async awb => {
+    expect((await handleShiprocketTrackingEvent({ ...base, payload: { awb, order_id: "order-1", shipment_status: "DELIVERED" }, verified: true })).outcome).toBe("skipped_invalid_payload");
+    expect(mocks.queueShipmentStatus).not.toHaveBeenCalled();
   });
 
   it("keeps inactive or cross-tenant integrations untouched", async () => {

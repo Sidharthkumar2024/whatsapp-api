@@ -16,12 +16,26 @@ vi.mock("@nexaflow/db", () => ({
 }));
 vi.mock("./wabaNumber.service", () => ({ checkNumberHealth: m.health, resolveNumberCredentials: m.creds }));
 
-import { checkNumberConversionsDataset, createNumberConversionsDataset, deregisterNumberAtMeta, getNumberLink, getNumberOverview, getNumberProfile, healthChanges, qualityRank, updateNumberPin, updateNumberProfile, uploadNumberFlowsPublicKey } from "./numberManagement.service";
+import { checkNumberConversionsDataset, createNumberConversionsDataset, deregisterNumberAtMeta, getNumberLink, getNumberOverview, getNumberProfile, healthChanges, qualityRank, numberCallingSettings, updateNumberPin, updateNumberProfile, uploadNumberFlowsPublicKey } from "./numberManagement.service";
 
 const number = {
   id: "n1", tenantId: "t1", label: "Sales", displayPhoneNumber: "+91 98765 43210", phoneNumberId: "pn1", wabaId: "w1",
   isPrimary: false, status: "ACTIVE", createdAt: new Date(), qualityRating: "GREEN", messagingLimitTier: "TIER_1K",
 };
+
+describe("Meta calling status contract", () => {
+  it.each([true, false])("uses documented status values and rereads number credentials (%s)", async enabled => {
+    m.creds.mockResolvedValue({ status: "ACTIVE", phoneNumberId: "123456", accessToken: "test-number-token" });
+    const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ success: true }))
+      .mockResolvedValueOnce(Response.json({ calling: { status: enabled ? "ENABLED" : "DISABLED" } }));
+    try {
+      expect(await numberCallingSettings("tenant", "number", enabled)).toEqual({ enabled });
+      expect(m.creds).toHaveBeenCalledWith("tenant", "number");
+      expect(JSON.parse(fetcher.mock.calls[0][1]!.body as string)).toEqual({ calling: { status: enabled ? "ENABLED" : "DISABLED" } });
+      expect(fetcher.mock.calls[0][1]!.headers).toMatchObject({ Authorization: "Bearer test-number-token" });
+    } finally { fetcher.mockRestore(); }
+  });
+});
 
 beforeEach(() => {
   vi.clearAllMocks();

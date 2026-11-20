@@ -10,7 +10,7 @@
 import { prisma, PartnerModel } from "@nexaflow/db";
 import { ApiError, ErrorCodes, SubscriptionStatus, TenantStatus, TenantType, UserRole, UserStatus } from "@nexaflow/shared";
 import { defaultCustomerConfigFor } from "./partnerModel.service";
-import { trialSlotsLeft, trialSubscriptionFields } from "./partnerProgram.service";
+import { trialSlotsLeft, trialSubscriptionFields, recordPartnerActivationDeadline } from "./partnerProgram.service";
 import { notifyPartnerOwners } from "./partnerDomainSleep.service";
 
 export const SIGNUPS_CLOSED = "Sign-ups are closed on this site for now.";
@@ -103,10 +103,12 @@ export async function provisionPartnerTrialWorkspace(input: {
         const subscription = await tx.subscription.create({
           data: { tenantId: tenant.id, planId: plan.id, status: SubscriptionStatus.ACTIVE, ...trial },
         });
+        const activationDueAt = await recordPartnerActivationDeadline(tx, partner.id, tenant.id, now);
         await tx.auditLog.create({
           data: {
             ...meta, tenantId: tenant.id, userId: user.id, action: "SIGNUP", resource: "User", resourceId: user.id,
             newValues: JSON.stringify({
+              activationDueAt,
               email, role: user.role, method: "password", partnerTenantId: partner.id,
               plan: { id: plan.id, name: plan.name }, trialEndsAt: trial.trialEndsAt, subscriptionId: subscription.id,
             }),

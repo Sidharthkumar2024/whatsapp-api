@@ -17,6 +17,7 @@ import {
 import { requirePermission } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import { publicPlan } from "../services/planCatalog.service";
+import { resolveCustomerPlanCatalog, resolvePartnerRetailOfferForCustomer } from "../services/partnerRetailPricing.service";
 import { TEMPLATE_DELIVERY_FEE_IN_PAISA, templateDeliveryFeeEnabled } from "../services/templateDeliveryFee.service";
 import { getWhatsAppNumberUsage } from "../services/whatsappNumberEntitlement.service";
 import {
@@ -102,8 +103,7 @@ router.post("/plan-checkouts/:id/check-status", requirePlanCheckoutAccess, async
 });
 
 // GET /api/v1/billing
-// Tenant-scoped billing snapshot for business users. Plan rows are the same
-// SuperAdmin-managed catalog shown publicly, so pricing edits reflect here too.
+// Direct workspaces use Plan; managed workspaces see their own parent's retail offers.
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const tenantId = req.tenantId!;
@@ -160,6 +160,9 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
     if (!tenant) {
       throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
     }
+    const catalog = tenant.parentTenantId
+      ? await resolveCustomerPlanCatalog(tenantId, prismaRead)
+      : { source: "DIRECT" as const, plans: plans.map(publicPlan).filter(Boolean) };
 
     const previousSubscription = currentSubscription ? null : await prismaRead.subscription.findFirst({
       where: { tenantId, status: { not: SubscriptionStatus.ACTIVE } },
@@ -172,6 +175,7 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
       success: true,
       data: {
         tenant,
+        catalogSource: catalog.source,
         templatesDeliveredThisMonth,
         connectedNumbersUsed,
         templateDeliveryFees: {
@@ -196,9 +200,9 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
           currentPeriodEnd: previousSubscription.currentPeriodEnd,
           plan: publicPlan(previousSubscription.plan),
         } : null,
-        plans: plans.map(publicPlan).filter(Boolean),
-        planCheckoutOffers: checkoutAccess ? availableCustomerPlanCheckouts(tenant, plans, currentSubscription, now) : [],
-        pendingPlanCheckout: checkoutAccess ? await getOpenCustomerPlanCheckout(tenantId) : null,
+        plans: catalog.plans,
+        planCheckoutOffers: checkoutAccess && catalog.source === "DIRECT" ? availableCustomerPlanCheckouts(tenant, plans, currentSubscription, now) : [],
+        pendingPlanCheckout: checkoutAccess && catalog.source === "DIRECT" ? await getOpenCustomerPlanCheckout(tenantId) : null,
       },
     });
   } catch (err) {
@@ -219,6 +223,11 @@ router.post(
       if (!requestedPlan) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Requested plan not found.");
       }
+      const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { parentTenantId: true } });
+      if (!tenant) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
+      const retailOffer = tenant.parentTenantId
+        ? await resolvePartnerRetailOfferForCustomer(tenantId, requestedPlan.id)
+        : null;
 
       const currentSubscription = await prisma.subscription.findFirst({
         where: { tenantId, status: SubscriptionStatus.ACTIVE },
@@ -245,8 +254,9 @@ router.post(
             requestedPlanId: requestedPlan.id,
             requestedPlanName: requestedPlan.name,
             requestedDisplayName: requestedPlan.displayName,
-            priceInPaisa: requestedPlan.priceInPaisa,
+            priceInPaisa: retailOffer?.priceInPaisa ?? requestedPlan.priceInPaisa,
             billingCycle: requestedPlan.billingCycle,
+            ...(retailOffer ? { catalogSource: "PARTNER", partnerTenantId: retailOffer.partnerTenantId, retailPriceId: retailOffer.retailPriceId, retailPriceUpdatedAt: retailOffer.retailPriceUpdatedAt } : {}),
           },
           ...extractRequestMeta(req),
         });
@@ -256,7 +266,7 @@ router.post(
         success: true,
         data: {
           status: alreadyActive ? "already_active" : "requested",
-          requestedPlan: publicPlan(requestedPlan),
+          requestedPlan: retailOffer ?? publicPlan(requestedPlan),
           currentSubscription: currentSubscription
             ? {
                 id: currentSubscription.id,
@@ -267,6 +277,7 @@ router.post(
             : null,
           message: alreadyActive
             ? `${requestedPlan.displayName} is already active for this tenant.`
+            : retailOffer ? `Plan change requested for ${requestedPlan.displayName}. Contact your partner to review this change.`
             : `Plan change requested for ${requestedPlan.displayName}. The platform admin can activate it from Billing.`,
         },
       });

@@ -687,6 +687,8 @@ export async function startReminderWorker(): Promise<void> {
     // Same 5-minute cadence: partner-sold trials past their end date expire.
     const { expirePartnerTrials } = await import("./partnerProgram.service");
     await expirePartnerTrials();
+    const { suspendUnpaidPartnerCustomers } = await import("./partnerAccountLifecycle.service");
+    await suspendUnpaidPartnerCustomers();
     const { expireDirectSubscriptions, dispatchSubscriptionLifecycleEmails } = await import("./subscriptionLifecycle.service");
     try {
       await expireDirectSubscriptions();

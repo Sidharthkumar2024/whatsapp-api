@@ -129,4 +129,11 @@ describe("Shiprocket tracking callback", () => {
     expect(mocks.handleShiprocket).toHaveBeenCalledTimes(1);
     expect(mocks.handleShiprocket).toHaveBeenCalledWith({ tenantId: "test-tenant", integrationId: "test-store", payload: tracking, verified: true, secretId: "secret-1" });
   });
+
+  it("returns a retryable error for a temporary tracking/automation write failure", async () => {
+    mocks.handleShiprocket.mockRejectedValueOnce(new Error("database temporarily unavailable"))
+      .mockResolvedValueOnce({ outcome: "processed_tracking" });
+    expect((await deliverTracking("tracking", secret)).status).toBe(503);
+    expect((await deliverTracking("tracking", secret)).status).toBe(200);
+  });
 });

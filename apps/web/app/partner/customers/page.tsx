@@ -41,6 +41,8 @@ interface CustomerTenant {
   status: string;
   createdAt: string;
   loginUrl: string;
+  partnerActivationDueAt?: string | null;
+  partnerActivationSuspendedAt?: string | null;
   primaryAdmin?: {
     id: string;
     email: string;
@@ -304,12 +306,12 @@ export default function PartnerCustomersPage() {
   // Partner tiers: turn a trial into a paid year, or renew one, charged to the partner wallet.
   async function chargeCustomerAccount(customer: CustomerTenant, action: "activate" | "renew") {
     const verb = action === "activate" ? "Activate" : "Renew";
-    if (!window.confirm(`${verb} ${customer.name} for one year? The yearly account price is debited from your partner wallet (free accounts are used first).`)) return;
+    if (!window.confirm(`${verb} ${customer.name} for one year? Included accounts are used first, then prepaid bundle capacity, then the configured yearly account price from your partner wallet.`)) return;
     setErr(null);
     setChargingCustomerId(customer.id);
     try {
-      const result = await api.post<{ charge: { chargedPaise: number; free: boolean } }>(`/api/v1/partner/customers/${customer.id}/${action}`, {});
-      window.alert(result.charge.free ? `${verb}d using a free account.` : `${verb}d. ₹${(result.charge.chargedPaise / 100).toLocaleString("en-IN")} was debited from your partner wallet.`);
+      const result = await api.post<{ charge: { chargedPaise: number; free: boolean; bundlePurchaseId?: string | null } }>(`/api/v1/partner/customers/${customer.id}/${action}`, {});
+      window.alert(result.charge.bundlePurchaseId ? `${verb}d using a prepaid bundle account.` : result.charge.free ? `${verb}d using an included account.` : `${verb}d. ₹${(result.charge.chargedPaise / 100).toLocaleString("en-IN")} was debited from your partner wallet.`);
       await refresh(search);
     } catch (error) {
       setErr(error instanceof ApiClientError ? error.message : `Unable to ${action} this customer.`);
@@ -1076,6 +1078,7 @@ export default function PartnerCustomersPage() {
                                 : activeSubscription.currentPeriodEnd,
                             ).toLocaleDateString("en-IN")}
                           </p>
+                          {c.partnerActivationDueAt && <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">{c.partnerActivationSuspendedAt ? "Paused: unpaid activation deadline passed." : `Activation due ${formatDateTime(c.partnerActivationDueAt)}`}</p>}
                           <button
                             type="button"
                             disabled={chargingCustomerId === c.id}

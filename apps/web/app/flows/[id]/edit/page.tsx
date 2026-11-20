@@ -57,6 +57,7 @@ const FLOW_TRIGGERS = [
   { value: "shopify_payment_failed", label: "Shopify payment failed" },
   { value: "woo_order_created", label: "WooCommerce new order" },
   { value: "woo_order_completed", label: "WooCommerce order completed" },
+  { value: "shiprocket_shipment_status", label: "Shiprocket shipment status changed" },
   { value: "incoming_webhook", label: "Incoming webhook" },
   { value: "scheduled_date", label: "Scheduled date and time" },
   { value: "appointment_booked", label: "Appointment booked" },

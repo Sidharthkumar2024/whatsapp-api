@@ -1,6 +1,7 @@
 import { SUPPORT_GUIDES } from "@nexaflow/shared";
+import { GUIDE_DETAILS, type LearnGuideDetails } from "./guideDetails";
 
-type Guide = {
+export type Guide = {
   id: string;
   title: string;
   summary: string;
@@ -9,6 +10,7 @@ type Guide = {
   tutorial?: boolean;
   steps: readonly string[];
   links: readonly { label: string; href: string }[];
+  details?: LearnGuideDetails;
 };
 
 const [account, subscription, team, numbers, mobile, api] = SUPPORT_GUIDES;
@@ -36,6 +38,24 @@ export const LEARN_TOPICS = [
       },
       numbers, account, team, subscription, mobile,
     ],
+  },
+  {
+    id: "inbox-team",
+    title: "Inbox & team",
+    description: "Understand number settings and the tools available to your team.",
+    guides: [{
+      id: "whatsapp-calling", title: "WhatsApp Calling (Beta)",
+      summary: "Check a number’s Meta calling settings and try the simulated call controls.",
+      keywords: "calling call audio voice answer microphone mute demo beta phone enabled disabled status",
+      level: "beginner", tutorial: true,
+      steps: [
+        "Open WhatsApp Numbers as a Business Admin, choose the intended number and open Calling. Check the number label before changing its settings.",
+        "Press Check calling status. Wait for Meta to return Enabled or Disabled. If the check fails, review the connection and the reported error before trying again.",
+        "When a status is available and you are authorized to change it, choose Enable calling or Disable calling. Wait for Meta’s confirmation and run Check calling status again to verify the saved state.",
+        "In Calling demo, choose Simulate incoming call. Try Answer, Mute, Unmute and End call, or Decline while it is ringing. The demo uses no audio or WhatsApp connection.",
+      ],
+      links: [{ label: "Open WhatsApp Numbers", href: "/whatsapp-numbers" }, { label: "Review WhatsApp connection", href: "/whatsapp-settings" }],
+    }],
   },
   {
     id: "advanced-workflows",
@@ -174,12 +194,13 @@ export const LEARN_TOPICS = [
   },
 ] satisfies readonly { id: string; title: string; description: string; guides: readonly Guide[] }[];
 
-export const LEARN_GUIDES = LEARN_TOPICS.flatMap(({ guides }) => guides as readonly Guide[]);
+export const LEARN_GUIDES: readonly Guide[] = LEARN_TOPICS.flatMap(({ guides }) => guides as readonly Guide[])
+  .map((guide) => ({ ...guide, details: GUIDE_DETAILS[guide.id] }));
 
 export const LEARN_CATEGORIES = [
   { id: "getting-started", title: "Getting started", guideIds: ["first-conversation", "account", "subscription", "mobile"] },
   { id: "connect-number", title: "Connect your number", guideIds: ["numbers"] },
-  { id: "inbox-team", title: "Inbox & team", guideIds: ["team", "first-conversation"] },
+  { id: "inbox-team", title: "Inbox & team", guideIds: ["team", "first-conversation", "whatsapp-calling"] },
   { id: "contacts-audience", title: "Contacts & audience", guideIds: ["contacts-and-audience"] },
   { id: "templates", title: "Templates", guideIds: ["campaigns"] },
   { id: "campaigns-analytics", title: "Campaigns & analytics", guideIds: ["campaigns"] },

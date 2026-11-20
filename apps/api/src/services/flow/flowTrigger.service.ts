@@ -29,6 +29,7 @@ export type FlowTriggerType =
   | "shopify_payment_failed"
   | "woo_order_created"
   | "woo_order_completed"
+  | "shiprocket_shipment_status"
   | "appointment_booked"
   | "contact_date"
   | "no_reply"

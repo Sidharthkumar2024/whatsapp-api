@@ -56,6 +56,7 @@ export const createFlowSchema = z.object({
       "shopify_payment_failed",
       "woo_order_created",
       "woo_order_completed",
+      "shiprocket_shipment_status",
       "incoming_webhook",
       scheduledDateTrigger,
       "appointment_booked",

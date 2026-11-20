@@ -7,6 +7,7 @@ import { PublicBrandLockup } from "../../src/components/marketing/PublicBrandLoc
 import { PortalAppearance, usePortalAppearance } from "../../src/components/PortalAppearance";
 import { platformAppHref } from "../../src/lib/platformOrigins";
 import { LEARN_CATEGORIES, LEARN_GUIDES, LEARN_TOPICS } from "./guides";
+import { GUIDE_DETAILS } from "./guideDetails";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#168562]";
 const topicLink = `rounded-lg px-3 py-2 text-sm font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-live-soft)] ${focus}`;
@@ -18,19 +19,20 @@ const resources = [
 ];
 
 function GuideCard({ guide }: { guide: (typeof LEARN_GUIDES)[number] }) {
+  const details = guide.details ?? GUIDE_DETAILS[guide.id];
   return (
     <details id={guide.id} className="group scroll-mt-24 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)]">
       <summary className={`flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 hover:bg-[var(--nx-live-soft)] [&::-webkit-details-marker]:hidden ${focus}`}>
         <span>
           <span className="block font-semibold text-[var(--nx-text)]">{guide.title}</span>
+          {details?.availability && <span className="mt-1 inline-block rounded-full bg-[var(--nx-warning-soft)] px-2 py-1 text-xs font-medium text-[var(--nx-warning)]">{details.availability.title.replace(/^Current availability:\s*/i, "")}</span>}
           <span className="mt-1 block text-sm leading-5 text-[var(--nx-muted)]">{guide.summary}</span>
         </span>
         <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-[var(--ag-green-strong)] transition-transform group-open:rotate-180 motion-reduce:transition-none" />
       </summary>
       <div className="border-t border-[var(--nx-border)] px-4 py-4">
-        <ol className="list-decimal space-y-2 ps-5 text-sm leading-6 text-[var(--nx-text)]">
-          {guide.steps.map((step) => <li key={step}>{step}</li>)}
-        </ol>
+        <p className="text-sm leading-6 text-[var(--nx-muted)]">{details?.goal ?? guide.summary}</p>
+        <p className="mt-2 text-xs font-medium text-[var(--nx-muted)]">{guide.steps.length} steps · {guide.level ?? "beginner"}{details?.roles?.length ? ` · ${details.roles[0]}` : ""}</p>
         <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2">
           <Link href={`/learn/guide/${guide.id}`} className="nx-workspace-button nx-workspace-button-primary min-h-11">Open step-by-step guide <ArrowRight aria-hidden="true" className="size-4" /></Link>
           {guide.links.map(({ href, label }) => (
@@ -168,9 +170,9 @@ export function LearnHub({ searchOnly = false }: { searchOnly?: boolean }) {
             </section>
           ) : (
             <>
-              <nav aria-label="Browse by topic" className="mt-6 grid gap-2 sm:grid-cols-3">
-                {LEARN_TOPICS.map((topic, index) => {
-                  const Icon = index === 2 ? Braces : BookOpen;
+              <nav aria-label="Browse by topic" className="mt-6 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                {LEARN_TOPICS.map((topic) => {
+                  const Icon = topic.id === "developer-api" ? Braces : BookOpen;
                   return <Link key={topic.id} href={`#${topic.id}`} className={`flex min-h-14 items-center gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-3 font-semibold hover:bg-[var(--nx-live-soft)] ${focus}`}><Icon aria-hidden="true" className="size-5 shrink-0 text-[var(--ag-green-strong)]" />{topic.title}<ArrowRight aria-hidden="true" className="ms-auto size-4 shrink-0" /></Link>;
                 })}
               </nav>

@@ -326,6 +326,14 @@ model Tenant {
   partnerTierSince      DateTime?
   /// Tier fee is paid up to this date (null = never paid). Paid tiers can't activate customers once it passes.
   partnerTierPaidUntil  DateTime?
+  partnerRetailPrices   PartnerRetailPrice[]
+  retailPlanCheckouts   PartnerRetailCheckout[] @relation("RetailCheckoutCustomer")
+  partnerRetailCheckouts PartnerRetailCheckout[] @relation("RetailCheckoutPartner")
+  partnerAccountBundlePurchases PartnerAccountBundlePurchase[]
+  /// Set only for newly provisioned customers under an explicitly enabled tier policy.
+  partnerActivationDueAt DateTime?
+  /// Distinguishes this automatic suspension from an operator's manual suspension.
+  partnerActivationSuspendedAt DateTime?
   /// Partner's public referral code for /register?ref=CODE.
   referralCode          String?                @unique
   /// Direct customer that signed up through a partner's referral link.
@@ -353,6 +361,7 @@ model Tenant {
   @@index([status])
   @@index([referredByPartnerId])
   @@index([referredByCustomerId])
+  @@index([type, status, partnerActivationDueAt])
 }
 
 // Multi-number inbox (DoubleTick-style): a tenant can run several WABA
@@ -2510,6 +2519,8 @@ model Plan {
 
   subscriptions Subscription[]
   planCheckouts CustomerPlanCheckout[]
+  partnerRetailPrices PartnerRetailPrice[]
+  partnerRetailCheckouts PartnerRetailCheckout[]
 
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -2560,6 +2571,61 @@ model CustomerPlanCheckout {
   @@index([tenantId, status])
   @@index([planId])
   @@index([status, nextCheckAt])
+}
+
+/// A partner's customer-facing price. Plan entitlements and billing cycle remain on Plan.
+model PartnerRetailPrice {
+  id                String   @id @default(cuid())
+  partnerTenantId   String
+  partner           Tenant   @relation(fields: [partnerTenantId], references: [id], onDelete: Cascade)
+  planId            String
+  plan              Plan     @relation(fields: [planId], references: [id], onDelete: Restrict)
+  priceInPaisa      Int
+  currency          String   @default("INR")
+  isActive          Boolean  @default(false)
+  updatedByUserId   String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([partnerTenantId, planId])
+  @@index([planId])
+}
+
+/// Immutable price/provider snapshots for a customer payment to its owning partner.
+/// This payment never credits the platform wallet.
+model PartnerRetailCheckout {
+  id                String   @id @default(cuid())
+  tenantId          String
+  tenant            Tenant   @relation("RetailCheckoutCustomer", fields: [tenantId], references: [id], onDelete: Cascade)
+  partnerTenantId   String
+  partner           Tenant   @relation("RetailCheckoutPartner", fields: [partnerTenantId], references: [id], onDelete: Restrict)
+  planId            String
+  plan              Plan     @relation(fields: [planId], references: [id], onDelete: Restrict)
+  retailPriceId     String
+  gateway           String
+  credentialId      String
+  idempotencyKey    String
+  gatewayOrderId    String?
+  status            String   @default("CREATED")
+  subtotalInPaisa   Int
+  taxInPaisa        Int
+  amountInPaisa     Int
+  currency          String   @default("INR")
+  periodMonths      Int
+  expiresAt         DateTime
+  paymentUrl        String?
+  paidAt            DateTime?
+  subscriptionId   String?
+  createdByUserId   String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([tenantId, idempotencyKey])
+  @@unique([credentialId, gatewayOrderId])
+  @@index([tenantId, status])
+  @@index([partnerTenantId, status])
+  @@index([planId])
+  @@index([status, expiresAt])
 }
 
 enum WalletStatus {
@@ -3057,6 +3123,12 @@ model PartnerTier {
   fullPricePaise  Int      @default(0)
   /// Customer accounts included free per term (basic level).
   freeAccounts    Int      @default(0)
+  includedFullAccounts Int @default(0)
+  /// Prepaid account bundles are unavailable until Super Admin enables this tier.
+  accountBundlesEnabled Boolean @default(false)
+  /// New customers receive this opt-in payment deadline; existing customers are not enrolled.
+  unpaidActivationEnabled Boolean @default(false)
+  activationGraceDays Int @default(7)
   /// Concurrent free trials allowed.
   maxTrials       Int      @default(10)
   trialDays       Int      @default(3)
@@ -3073,6 +3145,49 @@ model PartnerTier {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   partners        Tenant[] @relation("TenantPartnerTier")
+  accountBundles  PartnerAccountBundle[]
+}
+
+/// A configured quantity of yearly wholesale account entitlements, available on one tier.
+model PartnerAccountBundle {
+  id              String   @id @default(cuid())
+  tierId          String
+  tier            PartnerTier @relation(fields: [tierId], references: [id], onDelete: Restrict)
+  name            String
+  level           String
+  quantity        Int
+  pricePaise      Int
+  currency        String   @default("INR")
+  isActive        Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  purchases       PartnerAccountBundlePurchase[]
+
+  @@index([tierId, isActive])
+}
+
+/// An immutable purchase snapshot; remaining entitlements are consumed atomically on activation/renewal.
+model PartnerAccountBundlePurchase {
+  id                  String   @id @default(cuid())
+  partnerTenantId     String
+  partner             Tenant   @relation(fields: [partnerTenantId], references: [id], onDelete: Cascade)
+  bundleId            String
+  bundle              PartnerAccountBundle @relation(fields: [bundleId], references: [id], onDelete: Restrict)
+  bundleName          String
+  level               String
+  quantity            Int
+  usedQuantity        Int      @default(0)
+  pricePaise          Int
+  currency            String   @default("INR")
+  idempotencyKey      String
+  walletTransactionId String?  @unique
+  actorUserId         String?
+  createdAt           DateTime @default(now())
+  charges             PartnerAccountCharge[]
+
+  @@unique([partnerTenantId, idempotencyKey])
+  @@index([partnerTenantId, level, createdAt])
+  @@index([bundleId])
 }
 
 /// Public "Become a partner" applications. Platform-level (not tenant data):
@@ -3123,11 +3238,14 @@ model PartnerAccountCharge {
   chargedPaise        Int
   free                Boolean  @default(false)
   walletTransactionId String?
+  bundlePurchaseId    String?
+  bundlePurchase      PartnerAccountBundlePurchase? @relation(fields: [bundlePurchaseId], references: [id], onDelete: Restrict)
   actorUserId         String?
   createdAt           DateTime @default(now())
 
   @@unique([customerTenantId, kind, periodStart])
   @@index([partnerTenantId, createdAt])
+  @@index([bundlePurchaseId])
 }
 
 model Subscription {

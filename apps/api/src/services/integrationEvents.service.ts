@@ -26,6 +26,7 @@ import { decryptToken, encryptToken } from "../lib/tokenCrypto";
 import { shopifyBindingProof, shopifyDomain, verifiedShopifyDomain } from "../lib/shopifyDomain";
 import { eventUsage, recordStoreEvent } from "./reminderEvents.service";
 import { enqueueBusinessWhatsAppAlert } from "./businessWhatsAppAlerts.service";
+import { queueShiprocketShipmentStatus } from "./shiprocketShipment.service";
 
 export function verifyBase64Hmac(args: {
   rawBody: Buffer | undefined;
@@ -62,6 +63,7 @@ export interface IntegrationEventOutcome {
   awb?: string;
   orderId?: string;
   shipmentStatus?: string;
+  shipmentAutomation?: { outcome: string; scheduled: number };
 }
 
 interface StoreEventInput {
@@ -834,6 +836,13 @@ function cleanTrackingText(value: unknown, maxLength = 180): string | null {
   return text ? text.slice(0, maxLength) : null;
 }
 
+function trackingIdentity(value: unknown): string | null {
+  if (typeof value === "number" && (!Number.isSafeInteger(value) || value < 0)) return null;
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const text = String(value).trim();
+  return text && text.length <= 180 && !/[\u0000-\u001f\u007f]/.test(text) ? text : null;
+}
+
 /** Constant-time comparison for Shiprocket's `x-api-key` security token. */
 export function verifyWebhookToken(args: {
   tokenHeader: string | undefined;
@@ -862,8 +871,8 @@ export async function handleShiprocketTrackingEvent(args: {
   verified?: boolean;
   secretId?: string | null;
 }): Promise<IntegrationEventOutcome> {
-  const awb = cleanTrackingText(args.payload.awb);
-  const orderId = cleanTrackingText(args.payload.order_id);
+  const awb = trackingIdentity(args.payload.awb);
+  const orderId = trackingIdentity(args.payload.order_id);
   const shipmentStatus = cleanTrackingText(
     args.payload.shipment_status ?? args.payload.current_status,
   );
@@ -914,6 +923,10 @@ export async function handleShiprocketTrackingEvent(args: {
     },
   });
   if (!updated.count) return { outcome: "skipped_integration_inactive" };
+  const shipmentAutomation = args.verified ? await queueShiprocketShipmentStatus({
+    tenantId: args.tenantId, integrationId: args.integrationId, awb, providerOrderId: orderId,
+    status: shipmentStatus, verified: true, ...(args.secretId !== undefined ? { secretId: args.secretId } : {}),
+  }) : undefined;
   if (args.verified) {
     const shipmentKey = JSON.stringify([awb.toUpperCase(), shipmentStatus.toLowerCase().replace(/\s+/g, " ")]);
     void enqueueBusinessWhatsAppAlert({
@@ -929,6 +942,7 @@ export async function handleShiprocketTrackingEvent(args: {
     awb,
     orderId,
     shipmentStatus,
+    ...(shipmentAutomation ? { shipmentAutomation } : {}),
   };
 }
 

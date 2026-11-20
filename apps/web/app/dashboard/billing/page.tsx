@@ -33,6 +33,7 @@ interface TemplateDeliveryFees {
 }
 
 interface TenantBillingResponse {
+  catalogSource?: "DIRECT" | "PARTNER";
   tenant: {
     id: string;
     name: string;
@@ -314,12 +315,12 @@ export default function DashboardBillingPage() {
             {t("billing.subtitle")}
           </p>
         </div>
-        <a
+        {billing && billing.catalogSource !== "PARTNER" && <a
           href="/pricing"
           className="nx-workspace-button min-h-11 px-4 font-semibold"
         >
           {t("billing.publicPricing")}
-        </a>
+        </a>}
       </header>
 
       {err && (
@@ -331,6 +332,12 @@ export default function DashboardBillingPage() {
         <div role="status" className="mb-4 rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950 p-3 text-sm text-emerald-700 dark:text-emerald-300">
           {notice}
         </div>
+      )}
+      {billing?.catalogSource === "PARTNER" && (
+        <section className="nx-surface mb-5 flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center" aria-label="Partner billing">
+          <div><h2 className="font-semibold text-[var(--nx-text)]">Your partner’s customer plans</h2><p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">The prices below are published by your partner. Your partner manages account activation, renewals and payment options.</p></div>
+          <a href="/billing/partner-payments" className="nx-workspace-button nx-workspace-button-primary min-h-12 px-4">Partner payment options</a>
+        </section>
       )}
       {requestedPlan && billing && (
         <div className="mb-4 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm text-[var(--nx-text)]">

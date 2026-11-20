@@ -15,6 +15,7 @@ import { useInboxDesktopAlerts } from "../hooks/useInboxDesktopAlerts";
 import { InboxAssignment } from "./InboxAssignment";
 import { InboxCustomerActivity } from "./InboxCustomerActivity";
 import { InboxTemplatePicker } from "./InboxTemplatePicker";
+import { InboxPaymentRequest } from "./InboxPaymentRequest";
 import { refreshHeaderInbox } from "./HeaderAccountActions";
 import { usePortalAppearance } from "./PortalAppearance";
 import {
@@ -1912,25 +1913,39 @@ export function WhatsAppInbox({
                   </p>
                 )}
                 <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
-                  {isWhatsApp && selectedId && thread?.id === selectedId && (
-                    <InboxTemplatePicker key={selectedId} conversationId={selectedId} onSent={() => { void loadThread(selectedId); void refresh(); }} />
-                  )}
-                  {!windowExpired && !activeSequence && !activeQuickReplyReview && (
-                    <button
-                      type="button"
-                      aria-expanded={showQuickReplies}
-                      disabled={sendingQuickReply}
-                      aria-controls={showQuickReplies ? "inbox-quick-replies" : undefined}
-                      onClick={() => {
-                        setQuickReplySearch("");
-                        setQuickReplyPickerId(showQuickReplies ? null : selectedId);
-                      }}
-                      className={INBOX_ACTION_BUTTON}
-                    >
-                      <ClipboardList aria-hidden="true" className="size-3.5" />
-                      Quick replies
-                    </button>
-                  )}
+                  <InboxPaymentRequest
+                    scopeKey={`${user.tenantId ?? ""}:${user.id}`}
+                    conversationId={selectedId}
+                    contactName={quickReplyContact?.name ?? "Customer"}
+                    contactPhone={quickReplyContact?.phoneNumber ?? ""}
+                    ready={Boolean(isWhatsApp && selectedId && thread?.id === selectedId)}
+                    windowExpired={windowExpired}
+                    onSent={(conversationId) => {
+                      if (currentConversationId.current === conversationId) void loadThread(conversationId);
+                      void refresh();
+                    }}
+                  />
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    {isWhatsApp && selectedId && thread?.id === selectedId && (
+                      <InboxTemplatePicker key={selectedId} conversationId={selectedId} onSent={() => { void loadThread(selectedId); void refresh(); }} />
+                    )}
+                    {!windowExpired && !activeSequence && !activeQuickReplyReview && (
+                      <button
+                        type="button"
+                        aria-expanded={showQuickReplies}
+                        disabled={sendingQuickReply}
+                        aria-controls={showQuickReplies ? "inbox-quick-replies" : undefined}
+                        onClick={() => {
+                          setQuickReplySearch("");
+                          setQuickReplyPickerId(showQuickReplies ? null : selectedId);
+                        }}
+                        className={INBOX_ACTION_BUTTON}
+                      >
+                        <ClipboardList aria-hidden="true" className="size-3.5" />
+                        Quick replies
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
               {activeQuickReplyReview && (

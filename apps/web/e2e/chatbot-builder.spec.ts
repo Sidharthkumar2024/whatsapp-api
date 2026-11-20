@@ -446,7 +446,8 @@ test("Start node saves keyword matching and nested trigger rules in the same dra
   const match = settings.getByRole("button", { name: "Match keyword" });
   await expect(match).toHaveAttribute("aria-pressed", "true");
   const triggers = settings.getByRole("group", { name: "Triggers", exact: true });
-  await expect(triggers.getByRole("button")).toHaveCount(27);
+  await expect(triggers.getByRole("button")).toHaveCount(28);
+  await expect(triggers.getByRole("button", { name: "Shiprocket shipment status changed", exact: true })).toBeVisible();
   await expect(settings.getByText("More triggers", { exact: true })).toHaveCount(0);
   const shopifyPaid = triggers.getByRole("button", { name: "Shopify order paid", exact: true });
   await shopifyPaid.click();

@@ -231,6 +231,7 @@ router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunct
       data: {
         name: body.name,
         status: body.status,
+        partnerActivationSuspendedAt: body.status !== undefined ? null : undefined,
         domain: body.domain,
         logoUrl: body.logoUrl,
         brandColors: body.brandColors ? JSON.stringify(body.brandColors) : undefined,

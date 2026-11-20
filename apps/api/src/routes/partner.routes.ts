@@ -90,11 +90,15 @@ import {
 import {
   activateCustomerAccount, getPartnerProgramStatus, listPartnerCharges, payTierFee, planChangeForTierPartner, renewCustomerAccount,
   trialSubscriptionFields,
+  recordPartnerActivationDeadline,
+  purchasePartnerAccountBundle,
 } from "../services/partnerProgram.service";
 import { getReferralOverview } from "../services/partnerReferral.service";
 import { signupPlanFor } from "../services/partnerSignup.service";
 import { getSplitWebOrigins, signupWebOrigin } from "../lib/webOrigins";
 import { normalizeDomain } from "../services/domain.service";
+import partnerRetailPricingRoutes from "./partner-retail-pricing.routes";
+import { lockTenantPlans } from "../services/customerPlanCheckout.service";
 
 const router = Router();
 
@@ -103,6 +107,7 @@ router.use(
   requireTenantScope,
   requireRole(UserRole.WHITE_LABEL_ADMIN),
 );
+router.use("/retail-prices", partnerRetailPricingRoutes);
 
 async function assertPartnerTenant(tenantId: string) {
   const tenant = await prisma.tenant.findFirst({
@@ -141,6 +146,8 @@ const customerTenantSelect = {
   name: true,
   type: true,
   status: true,
+  partnerActivationDueAt: true,
+  partnerActivationSuspendedAt: true,
   domain: true,
   parentTenantId: true,
   providerOwnership: true,
@@ -184,7 +191,9 @@ const customerPortfolioSelect = {
   ...customerTenantSelect,
   _count: { select: { users: true, contacts: true, campaigns: true } },
   subscriptions: {
-    where: { status: SubscriptionStatus.ACTIVE },
+    // Keep an expired trial visible so an automatically paused customer can
+    // still be funded from Customers after the hourly expiry worker runs.
+    where: { status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.EXPIRED] } },
     orderBy: { updatedAt: "desc" },
     take: 1,
     select: customerSubscriptionSelect,
@@ -864,7 +873,8 @@ router.post(
             })
           : null;
 
-        return { tenant, admin, starter, subscription };
+        const activationDueAt = await recordPartnerActivationDeadline(tx, partner.id, tenant.id, subscriptionStart);
+        return { tenant: { ...tenant, ...(activationDueAt ? { partnerActivationDueAt: activationDueAt } : {}) }, admin, starter, subscription };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
       // Invite email is fire-and-forget — runs outside the tx so a
@@ -892,6 +902,7 @@ router.post(
           selectedPlanId: selectedPlan?.id ?? null,
           selectedPlanName: selectedPlan?.name ?? null,
           selectedPlanDisplayName: selectedPlan?.displayName ?? null,
+          activationDueAt: created.tenant.partnerActivationDueAt,
           partnerModel,
           providerOwnership,
           creditSource,
@@ -929,6 +940,16 @@ router.get("/account-charges", requirePartnerCapability(PartnerCapabilities.FINA
   } catch (err) {
     next(err);
   }
+});
+
+router.post("/program/account-bundles", requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const partner = await assertPartnerTenant(req.tenantId!);
+    const body = z.object({ bundleId: z.string().cuid(), idempotencyKey: z.string().trim().min(8).max(120),
+      expectedPricePaise: z.number().int().positive().max(1_000_000_000), expectedQuantity: z.number().int().positive().max(1_000_000) }).strict().parse(req.body);
+    const result = await purchasePartnerAccountBundle(partner.id, body, req.userId!);
+    res.status(result.replayed ? 200 : 201).json({ success: true, data: result });
+  } catch (error) { next(error); }
 });
 
 router.post("/program/pay-tier-fee", requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
@@ -1030,6 +1051,7 @@ router.patch(
 
       const start = new Date();
       const updated = await prisma.$transaction(async (tx) => {
+        await lockTenantPlans(tx, req.params.customerId);
         const customerWhere = { id: req.params.customerId, ...childTenantWhere(partner.id) };
         const customer = await tx.tenant.findFirst({
           where: customerWhere,
@@ -1142,21 +1164,29 @@ router.patch(
       const partner = await assertPartnerTenant(req.tenantId!);
       const body = changeCustomerStatusSchema.parse(req.body);
       const { customer, updated, members } = await prisma.$transaction(async (tx) => {
+        await lockTenantPlans(tx, req.params.customerId);
         const where = { id: req.params.customerId, ...childTenantWhere(partner.id) };
         const customer = await tx.tenant.findFirst({ where, select: customerPortfolioSelect });
         if (!customer) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer not found.");
-        if (customer.status === body.status) return { customer, updated: customer, members: [] };
+        if (customer.status === body.status && !customer.partnerActivationSuspendedAt) return { customer, updated: customer, members: [] };
+        let clearDeadline = false;
+        if (body.status === TenantStatus.ACTIVE && customer.partnerActivationSuspendedAt) {
+          const policy = await tx.tenant.findFirst({ where: { id: partner.id, partnerTier: { is: { unpaidActivationEnabled: true } } }, select: { id: true } });
+          const paid = await tx.subscription.findFirst({ where: { tenantId: customer.id, status: SubscriptionStatus.ACTIVE, isTrial: false, currentPeriodEnd: { gt: new Date() } }, select: { id: true } });
+          if (policy && !paid) throw new ApiError(ErrorCodes.CONFLICT, 409, "Activate or renew this unpaid account before restoring access.");
+          clearDeadline = !policy;
+        }
 
         const updated = await tx.tenant.update({
           where,
-          data: { status: body.status },
+          data: { status: body.status, partnerActivationSuspendedAt: null, ...(clearDeadline ? { partnerActivationDueAt: null } : {}) },
           select: customerPortfolioSelect,
         });
         const members = await tx.user.findMany({ where: { tenantId: customer.id }, select: { id: true } });
         return { customer, updated, members };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
-      if (customer.status !== body.status) {
+      if (customer.status !== body.status || customer.partnerActivationSuspendedAt) {
         await Promise.all(members.map(({ id }) => invalidateAuthContext(id)));
         await logAudit({
           tenantId: partner.id,

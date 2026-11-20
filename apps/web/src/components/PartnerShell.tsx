@@ -47,6 +47,8 @@ type MenuConfig = Partial<
     | "Proposals"
     | "Wallet"
     | "PartnerPlan"
+    | "CustomerPricing"
+    | "PaymentGateways"
     | "Whitelabel"
     | "Domains"
     | "Theme"
@@ -269,6 +271,8 @@ export function PartnerShell({
       icon: WalletCards,
       group: "Commerce",
     },
+    { key: "CustomerPricing", href: "/partner/pricing", label: "Customer pricing", icon: Tag, group: "Commerce" },
+    { key: "PaymentGateways", href: "/partner/payment-gateways", label: "Payment gateways", icon: CreditCard, group: "Commerce" },
     {
       key: "Channels",
       href: "/partner/channels",

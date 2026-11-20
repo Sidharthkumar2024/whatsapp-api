@@ -21,6 +21,7 @@ test("Learn search finds a tutorial and opens its workspace controls", async ({ 
   await article.setViewportSize({ width: 390, height: 830 });
   await article.goto(guidePath!);
   await expect(article.getByRole("heading", { name: "Step 1", exact: true })).toBeVisible();
+  await article.locator("summary").filter({ hasText: "On this page" }).click();
   await article.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "Step 2" }).click();
   await expect(article).toHaveURL(/#step-2$/);
   await expect(article.getByRole("link", { name: "Open Welcome & away" })).toHaveAttribute("href", "/settings/auto-replies");
@@ -32,4 +33,33 @@ test("Learn search finds a tutorial and opens its workspace controls", async ({ 
   await page.getByRole("combobox", { name: "Level" }).selectOption("all");
   await search.fill("api");
   await expect(page.getByRole("link", { name: /^API reference/ })).toHaveAttribute("href", "/api-docs");
+});
+
+test("Calling guide exposes current availability, original UI examples and useful navigation", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto("/learn/search");
+  await page.getByRole("searchbox", { name: "Search guides and API docs" }).fill("calling");
+  await page.getByRole("combobox", { name: "Category" }).selectOption("inbox-team");
+  await page.getByRole("region", { name: "Search results" }).getByText("WhatsApp Calling (Beta)", { exact: true }).click();
+  await page.getByRole("link", { name: "Open step-by-step guide", exact: true }).click();
+  await expect(page).toHaveURL(/\/learn\/guide\/whatsapp-calling$/);
+  await expect(page.getByRole("heading", { name: "Before you start", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Feature availability" })).toContainText("Live browser audio is not implemented");
+  await expect(page.getByRole("link", { name: "Open WhatsApp Numbers", exact: true })).toHaveAttribute("href", "/whatsapp-numbers");
+  await page.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "Step 2", exact: true }).click();
+  await expect(page).toHaveURL(/#step-2$/);
+  const settings = page.getByRole("img", { name: /^Nexa Flow Calling settings/ });
+  await expect(settings).toBeVisible();
+  await expect.poll(() => settings.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Appearance", exact: true }).click();
+  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Step 2", exact: true })).toHaveCSS("color", "rgb(141, 217, 183)");
+  await page.screenshot({ path: "/private/tmp/nexa-learn-calling-desktop-dark.png", animations: "disabled" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("summary").filter({ hasText: "On this page" }).click();
+  await page.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "Troubleshooting", exact: true }).click();
+  await page.getByText("The demo answers but there is no sound", { exact: true }).click();
+  await expect(page.getByText("That is expected. The demo changes UI states only", { exact: false })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: "/private/tmp/nexa-learn-calling-mobile-dark.png", animations: "disabled" });
 });

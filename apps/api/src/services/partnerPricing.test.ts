@@ -27,6 +27,13 @@ describe("partner pricing", () => {
     expect(normalizeDiscounts([{ minPaidCustomers: 0, percent: 10 }, { minPaidCustomers: 5, percent: 100 }, "x"])).toEqual([]);
   });
 
+  it("keeps included FULL capacity separate from included BASIC capacity", () => {
+    const tier = { ...paidWhiteLabel, includedFullAccounts: 2 };
+    expect(quoteYear(tier, "FULL", { paidCustomers: 0, freeUsed: 10, freeFullUsed: 1 })).toMatchObject({ free: true, chargedPaise: 0 });
+    expect(quoteYear(tier, "FULL", { paidCustomers: 0, freeUsed: 0, freeFullUsed: 2 })).toMatchObject({ free: false, chargedPaise: 250_000 });
+    expect(quoteYear(tier, "BASIC", { paidCustomers: 0, freeUsed: 9, freeFullUsed: 2 })).toMatchObject({ free: true, chargedPaise: 0 });
+  });
+
   it("charges only the prorated difference for an upgrade and nothing for a downgrade", () => {
     expect(quoteUpgrade(paidWhiteLabel, "BASIC", "FULL", { paidCustomers: 0, daysLeft: 365 }).chargedPaise).toBe(100_000);
     expect(quoteUpgrade(paidWhiteLabel, "BASIC", "FULL", { paidCustomers: 0, daysLeft: 73 }).chargedPaise).toBe(20_000);

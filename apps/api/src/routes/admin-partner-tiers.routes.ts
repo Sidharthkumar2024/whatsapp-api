@@ -28,6 +28,10 @@ const tierSchema = z.object({
   basicPricePaise: paise.optional(),
   fullPricePaise: paise.optional(),
   freeAccounts: z.number().int().min(0).max(1000).optional(),
+  includedFullAccounts: z.number().int().min(0).max(1000).optional(),
+  accountBundlesEnabled: z.boolean().optional(),
+  unpaidActivationEnabled: z.boolean().optional(),
+  activationGraceDays: z.number().int().min(1).max(60).optional(),
   maxTrials: z.number().int().min(0).max(1000).optional(),
   trialDays: z.number().int().min(1).max(60).optional(),
   referralPercent: z.number().int().min(0).max(90).optional(),
@@ -56,13 +60,48 @@ router.get("/", async (_req, res: Response, next: NextFunction) => {
 router.patch("/tiers/:id", finance, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = tierSchema.parse(req.body);
-    const before = await prisma.partnerTier.findUnique({ where: { id: req.params.id } });
-    const tier = await updatePartnerTier(req.params.id, body);
-    await logAudit({ tenantId: null, userId: req.userId!, action: "UPDATE", resource: "PartnerTier", resourceId: tier.id, oldValues: before, newValues: tier, ...extractRequestMeta(req) });
+    const tier = await prisma.$transaction(async tx => {
+      const before = await tx.partnerTier.findUnique({ where: { id: req.params.id } });
+      const updated = await updatePartnerTier(req.params.id, body, tx);
+      await logAudit({ tenantId: null, userId: req.userId!, action: "UPDATE", resource: "PartnerTier", resourceId: updated.id, oldValues: before, newValues: updated, ...extractRequestMeta(req) }, tx);
+      return updated;
+    });
     res.json({ success: true, data: tier });
   } catch (err) {
     next(err);
   }
+});
+
+const bundleSchema = z.object({
+  name: z.string().trim().min(1).max(80), level: z.enum(["BASIC", "FULL"]),
+  quantity: z.number().int().min(1).max(1_000_000), pricePaise: paise.min(1), isActive: z.boolean().optional(),
+}).strict();
+
+router.post("/tiers/:tierId/bundles", finance, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = bundleSchema.parse(req.body);
+    const bundle = await prisma.$transaction(async tx => {
+      if (!await tx.partnerTier.findUnique({ where: { id: req.params.tierId }, select: { id: true } })) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tier not found.");
+      const created = await tx.partnerAccountBundle.create({ data: { ...body, isActive: body.isActive ?? false, tierId: req.params.tierId } });
+      await logAudit({ tenantId: null, userId: req.userId!, action: "CREATE", resource: "PartnerAccountBundle", resourceId: created.id, newValues: created, ...extractRequestMeta(req) }, tx);
+      return created;
+    });
+    res.status(201).json({ success: true, data: bundle });
+  } catch (error) { next(error); }
+});
+
+router.patch("/tiers/:tierId/bundles/:bundleId", finance, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = bundleSchema.partial().parse(req.body);
+    const bundle = await prisma.$transaction(async tx => {
+      const before = await tx.partnerAccountBundle.findFirst({ where: { id: req.params.bundleId, tierId: req.params.tierId } });
+      if (!before) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Bundle not found.");
+      const updated = await tx.partnerAccountBundle.update({ where: { id: before.id }, data: body });
+      await logAudit({ tenantId: null, userId: req.userId!, action: "UPDATE", resource: "PartnerAccountBundle", resourceId: updated.id, oldValues: before, newValues: updated, ...extractRequestMeta(req) }, tx);
+      return updated;
+    });
+    res.json({ success: true, data: bundle });
+  } catch (error) { next(error); }
 });
 
 router.put("/partners/:partnerId/tier", finance, async (req: RequestWithAuth, res: Response, next: NextFunction) => {

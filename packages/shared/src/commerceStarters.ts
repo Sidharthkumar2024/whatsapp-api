@@ -34,7 +34,8 @@ export type CommerceChatbotTrigger =
   | "shopify_order_fulfilled"
   | "shopify_payment_failed"
   | "woo_order_created"
-  | "woo_order_completed";
+  | "woo_order_completed"
+  | "shiprocket_shipment_status";
 
 interface CommerceChatbotNode {
   id: string;
@@ -320,7 +321,21 @@ const woocommerce: CommerceStarter[] = [
   }),
 ];
 
+const shiprocketStatus = template("shiprocket", {
+  slug: "shipment-status", label: "Shipment status update", description: "Share the provider's actual status for a shipment explicitly linked to the customer's order and chat.",
+  body: "Shipment {{1}} for order {{2}} is now {{3}}. Reply here if you need help with this delivery.",
+  examples: ["AWB80342", "#1042", "Out for delivery"],
+});
+
 const shiprocket: CommerceStarter[] = [
+  shiprocketStatus,
+  chatbot("shiprocket", {
+    slug: "shipment-status-message", label: "Shipment status message", description: "Send the approved status template for a verified shipment bound to an opted-in customer's order and WhatsApp chat. Publish only after binding shipments.",
+    trigger: "shiprocket_shipment_status", steps: [{ id: "send", type: "SEND_TEMPLATE", config: {
+      templateName: shiprocketStatus.draft.name, languageCode: shiprocketStatus.draft.language,
+      bodyParams: ["{{shipmentAwb}}", "{{shipmentOrderId}}", "{{shipmentStatus}}"],
+    }, next: "end" }],
+  }),
   template("shiprocket", {
     slug: "shipment-dispatched", label: "Shipment dispatched", description: "Share the tracking number and a tracking link after dispatch.",
     body: "Your order {{1}} has left our warehouse. The tracking number is {{2}}. Follow the parcel using {{3}} or reply here for help.",

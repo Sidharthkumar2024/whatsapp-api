@@ -14,6 +14,7 @@ import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
 import { resolveApiBase } from "../../../src/lib/apiBase";
 import { CommerceStarterPack } from "./CommerceStarterPack";
+import { ShiprocketShipmentBindings } from "./ShiprocketShipmentBindings";
 
 const apiBase = resolveApiBase();
 
@@ -581,6 +582,7 @@ export default function IntegrationsPage() {
                                 {integration.authMethod.toLowerCase()} · {integration.syncMode.toLowerCase()}
                                 {integration.consecutiveFailures > 0 ? ` · ${integration.consecutiveFailures} failure(s)` : ""}
                               </p>
+                              {connector.provider === "SHIPROCKET" && integration.status === "CONNECTED" && can(Permissions.CONVERSATION_READ) && can(Permissions.COMMERCE_MANAGE) && <ShiprocketShipmentBindings integrationId={integration.id} />}
                               <div className="mt-2 flex flex-wrap gap-2">
                                 {!commerceSetup && !setupSteps && connector.supportedDirections.map((direction) => (
                                   <button

@@ -34,6 +34,7 @@ async function mockPlans(page: Page, baseURL: string, options: {
   previousSubscription?: typeof freeSubscription | null;
   invoices?: Array<Omit<typeof invoice, "paymentOrderId"> & { paymentOrderId?: string; autoRechargeTransactionId?: string }>;
   checkoutEnabled?: boolean;
+  catalogSource?: "DIRECT" | "PARTNER";
 } = {}) {
   const origin = new URL(baseURL).origin;
   const billingPlans = options.billingPlans ?? plans;
@@ -74,6 +75,7 @@ async function mockPlans(page: Page, baseURL: string, options: {
           currentSubscription: checkoutPaid ? { ...freeSubscription, plan: solo } : (options.currentSubscription === undefined ? freeSubscription : options.currentSubscription),
           previousSubscription: options.previousSubscription,
           plans: billingPlans,
+          catalogSource: options.catalogSource ?? "DIRECT",
           connectedNumbersUsed: 1,
           templatesDeliveredThisMonth: 24,
           templateDeliveryFees: options.fees,
@@ -339,4 +341,19 @@ test("Billing shows a previous paid subscription's expiry without treating it as
   await expect(page.getByRole("link", { name: "Ask about renewal" })).toHaveAttribute("href", "/dashboard/support");
   await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Growth", exact: true }) })
     .getByRole("button", { name: "Select", exact: true })).toBeVisible();
+});
+
+
+test("Managed customer Billing shows only the partner catalog and one partner payment link", async ({ page, baseURL }) => {
+  const retailGrowth = { ...growth, priceInPaisa: 123_400 };
+  await mockPlans(page, baseURL!, { catalogSource: "PARTNER", billingPlans: [retailGrowth] });
+  await page.goto("/dashboard/billing");
+  await expect(page.getByRole("link", { name: "Partner payment options", exact: true })).toHaveAttribute("href", "/billing/partner-payments");
+  await expect(page.getByRole("link", { name: "Partner payment options", exact: true })).toHaveCount(1);
+  await expect(page.locator("main a[href='/pricing']")).toHaveCount(0);
+  const available = page.getByRole("region", { name: "Available plans" });
+  await expect(available.getByRole("heading", { name: "Growth", exact: true })).toBeVisible();
+  await expect(available).toContainText("₹1,234");
+  await expect(available).not.toContainText("₹5,999");
+  await expect(page.getByRole("button", { name: "Buy Now", exact: true })).toHaveCount(0);
 });

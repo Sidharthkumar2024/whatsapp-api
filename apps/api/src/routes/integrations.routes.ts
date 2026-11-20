@@ -11,6 +11,7 @@ import {
 import { requirePermission } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import { commerceStarterPermissions, importCommerceStarters, selectCommerceStarters } from "../services/commerceStarterImport.service";
+import { bindShiprocketShipment, listShiprocketShipments, removeShiprocketShipment, shipmentBindingSchema, shiprocketConversationOptions } from "../services/shiprocketShipment.service";
 import {
   connectIntegration,
   disconnectIntegration,
@@ -114,6 +115,40 @@ router.get("/oauth/zoho/callback", (req, res) => void oauthCallback("zoho", req,
 router.get("/oauth/shopify/callback", (req, res) => void oauthCallback("shopify", req, res));
 
 router.use(requireAuth, requireTenantScope, requireFeature("integrations"), requirePermission(Permissions.INTEGRATION_MANAGE));
+
+router.get("/:id/shiprocket/shipments", requirePermission(Permissions.CONVERSATION_READ, Permissions.COMMERCE_MANAGE), async (req: RequestWithAuth, res, next) => {
+  try { res.json({ success: true, data: await listShiprocketShipments(req.tenantId!, req.params.id, { userId: req.userId!, role: req.userRole!, chatAccess: req.customRole }) }); }
+  catch (error) { next(error); }
+});
+
+router.get("/:id/shiprocket/shipment-options", requirePermission(Permissions.CONVERSATION_READ, Permissions.COMMERCE_MANAGE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { orderId } = z.object({ orderId: z.string().trim().min(1).max(80) }).parse(req.query);
+    res.json({ success: true, data: await shiprocketConversationOptions({ tenantId: req.tenantId!, integrationId: req.params.id, orderId,
+      userId: req.userId!, role: req.userRole!, chatAccess: req.customRole }) });
+  } catch (error) { next(error); }
+});
+
+router.post("/:id/shiprocket/shipments", requirePermission(Permissions.CONVERSATION_READ, Permissions.COMMERCE_MANAGE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const data = await bindShiprocketShipment({
+      tenantId: req.tenantId!, integrationId: req.params.id, userId: req.userId!, role: req.userRole!,
+      chatAccess: req.customRole, shipment: shipmentBindingSchema.parse(req.body),
+    });
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "ShiprocketShipmentBinding", resourceId: data.id,
+      newValues: { integrationId: req.params.id, orderId: data.orderId, conversationId: data.conversationId, awb: data.awb }, ...extractRequestMeta(req) });
+    res.status(201).json({ success: true, data });
+  } catch (error) { next(error); }
+});
+
+router.delete("/:id/shiprocket/shipments/:bindingId", requirePermission(Permissions.CONVERSATION_READ, Permissions.COMMERCE_MANAGE), async (req: RequestWithAuth, res, next) => {
+  try {
+    await removeShiprocketShipment(req.tenantId!, req.params.id, req.params.bindingId, { userId: req.userId!, role: req.userRole!, chatAccess: req.customRole });
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "DELETE", resource: "ShiprocketShipmentBinding", resourceId: req.params.bindingId,
+      newValues: { integrationId: req.params.id }, ...extractRequestMeta(req) });
+    res.json({ success: true, data: null });
+  } catch (error) { next(error); }
+});
 
 router.get("/oauth/readiness", (_req, res) => {
   res.json({ success: true, data: connectorOAuthReadiness() });

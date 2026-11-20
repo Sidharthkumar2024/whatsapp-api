@@ -1,15 +1,13 @@
 "use client";
 
-// NexaFlow — SuperAdmin "Manage Defaults": default subscription pricing matrix.
-// Per scope (Partners vs Self): plans x {monthly, quarterly, yearly} + per
-// add-location prices. Prices edited in rupees, stored as paise.
-// Backed by GET/PUT /api/v1/admin/plan-pricing.
+// Effective catalogs use Plan, PartnerTier and tenant-owned PartnerRetailPrice.
+// Preserve the older planning matrix without presenting it as live pricing.
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
-import { standardPlanRows } from "../../src/lib/standardPlans";
 
 type Scope = "PARTNER" | "SELF";
 
@@ -48,18 +46,20 @@ const FIELDS: { key: keyof Row; label: string }[] = [
 ];
 
 export default function PlanPricingPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
   const [scope, setScope] = useState<Scope>("PARTNER");
   const [rows, setRows] = useState<Row[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadingRows, setLoadingRows] = useState(true);
 
-  const load = useCallback(async (s: Scope) => {
+  const load = useCallback(async (s: Scope, signal?: AbortSignal) => {
+    setLoadingRows(true);
     try {
       setErr(null);
-      setNotice(null);
-      const data = await api.get<PricingRowApi[]>(`/api/v1/admin/plan-pricing?scope=${s}`);
+      const data = await api.get<PricingRowApi[]>(`/api/v1/admin/plan-pricing?scope=${s}`, { signal });
+      if (signal?.aborted) return;
       setRows(
         data.map((r) => ({
           planName: r.planName,
@@ -72,12 +72,17 @@ export default function PlanPricingPage() {
         })),
       );
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to load pricing (Super Admin only).");
+      if (!signal?.aborted) setErr(e instanceof ApiClientError ? e.message : "Unable to load pricing (Super Admin only).");
+    } finally {
+      if (!signal?.aborted) setLoadingRows(false);
     }
   }, []);
 
   useEffect(() => {
-    if (user) void load(scope);
+    setNotice(null);
+    const controller = new AbortController();
+    if (user) void load(scope, controller.signal);
+    return () => controller.abort();
   }, [user, scope, load]);
 
   function setCell(i: number, key: keyof Row, value: string) {
@@ -102,8 +107,8 @@ export default function PlanPricingPage() {
           addLocationYearlyPaisa: toPaise(r.addYearly),
         }));
       await api.put("/api/v1/admin/plan-pricing", { scope, plans });
-      setNotice("Pricing updated.");
       await load(scope);
+      setNotice("Planning defaults saved. Published prices are unchanged.");
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to update pricing.");
     } finally {
@@ -119,23 +124,46 @@ export default function PlanPricingPage() {
     <DashboardShell user={user} features={features} signOut={signOut}>
       <div className="mb-6">
         <p className="text-sm font-medium text-emerald-700">Super Admin</p>
-        <h1 className="text-2xl font-semibold text-slate-950">Manage Defaults — Pricing</h1>
-        <p className="mt-1 max-w-2xl text-sm text-slate-500">
-          Default subscription pricing (₹/month) per plan and billing cycle, with optional per-add-location pricing.
+        <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Commercial pricing</h1>
+        <p className="mt-1 max-w-3xl text-sm text-[var(--nx-muted)]">
+          Manage customer subscriptions and partner charges separately. Each catalog below controls its own published offers.
         </p>
+      </div>
+
+      <div className="mb-6 grid gap-4 lg:grid-cols-3">
+        <section className="nx-surface flex flex-col p-5">
+          <h2 className="font-semibold text-[var(--nx-text)]">Direct customer plans</h2>
+          <p className="mb-5 mt-2 flex-1 text-sm leading-6 text-[var(--nx-muted)]">Software plans sold by Nexa Flow. These prices appear on public Pricing and in direct customer Billing and checkout.</p>
+          <Link href="/billing" className="nx-workspace-button nx-workspace-button-primary min-h-12 px-4">Manage customer plans</Link>
+        </section>
+        <section className="nx-surface flex flex-col p-5">
+          <h2 className="font-semibold text-[var(--nx-text)]">Partner subscriptions and wholesale</h2>
+          <p className="mb-5 mt-2 flex-1 text-sm leading-6 text-[var(--nx-muted)]">Set the partner subscription fee, term and the customer account charges paid by that partner.</p>
+          <Link href="/partner-tiers" className="nx-workspace-button min-h-12 px-4">Manage partner tiers</Link>
+        </section>
+        <section className="nx-surface flex flex-col p-5">
+          <h2 className="font-semibold text-[var(--nx-text)]">White-label customer prices</h2>
+          <p className="mb-5 mt-2 flex-1 text-sm leading-6 text-[var(--nx-muted)]">White-label owners publish their own customer prices from Customer pricing. Those offers do not change Nexa Flow plans or wholesale charges.</p>
+          <Link href="/partners" className="nx-workspace-button min-h-12 px-4">View partner accounts</Link>
+        </section>
       </div>
 
       {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
       {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
-      <div className="mb-4 inline-flex rounded-md border border-slate-200 bg-white p-1 shadow-sm">
+      <details className="nx-surface p-5">
+        <summary className="cursor-pointer text-base font-semibold text-[var(--nx-text)]">Legacy planning defaults</summary>
+        <p className="mb-5 mt-3 max-w-4xl text-sm leading-6 text-[var(--nx-muted)]">This saved matrix is for planning. Saving it does not change published customer prices, partner fees, wholesale charges or retail offers. Use the catalog controls above to change effective prices.</p>
+      <div className="mb-4 inline-flex rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 shadow-sm">
         {(["PARTNER", "SELF"] as Scope[]).map((s) => (
           <button
             key={s}
-            onClick={() => setScope(s)}
-            className={`rounded px-4 py-1.5 text-sm font-medium ${scope === s ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}
+            disabled={busy}
+            aria-pressed={scope === s}
+            onClick={() => { if (scope !== s) { setRows([]); setScope(s); } }}
+            className={`nx-workspace-button min-h-12 px-4 ${scope === s ? "nx-workspace-button-primary" : ""}`}
           >
-            {s === "PARTNER" ? "Partners" : "Self"}
+            {s === "PARTNER" ? "Partner planning" : "Direct customer planning"}
           </button>
         ))}
       </div>
@@ -156,20 +184,22 @@ export default function PlanPricingPage() {
                 <td className="px-4 py-2">
                   <input
                     value={r.planName}
+                    aria-label={`Planning plan name ${i + 1}`}
                     onChange={(e) => setCell(i, "planName", e.target.value)}
                     placeholder="Plan name"
-                    className="w-36 rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                    className="nx-workspace-field min-h-11 w-36"
                   />
                 </td>
                 {FIELDS.map((f) => (
                   <td key={f.key} className="px-3 py-2 text-right">
                     <input
                       type="number"
+                      aria-label={`${r.planName || `Planning row ${i + 1}`} ${f.label}`}
                       min={0}
                       value={r[f.key]}
                       onChange={(e) => setCell(i, f.key, e.target.value)}
                       placeholder="0"
-                      className="w-24 rounded-md border border-slate-300 px-2 py-1.5 text-right text-sm"
+                      className="nx-workspace-field min-h-11 w-24 text-right"
                     />
                   </td>
                 ))}
@@ -178,11 +208,7 @@ export default function PlanPricingPage() {
             {rows.length === 0 && (
               <tr>
                 <td colSpan={FIELDS.length + 1} className="px-4 py-8 text-center text-sm text-slate-500">
-                  No plans yet.{" "}
-                  <button onClick={() => setRows(standardPlanRows())} className="font-medium text-blue-600 hover:underline">
-                    Load standard plans
-                  </button>{" "}
-                  or add one below.
+                  {loadingRows ? "Loading planning rows…" : "No planning rows saved. Add a row below when you need one."}
                 </td>
               </tr>
             )}
@@ -193,18 +219,20 @@ export default function PlanPricingPage() {
       <div className="mt-4 flex items-center gap-3">
         <button
           onClick={() => setRows((prev) => [...prev, { planName: "", monthly: "", quarterly: "", yearly: "", addMonthly: "", addQuarterly: "", addYearly: "" }])}
-          className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          disabled={busy || loadingRows}
+          className="nx-workspace-button min-h-12 px-4"
         >
           + Add plan
         </button>
         <button
           onClick={() => void save()}
-          disabled={busy}
-          className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+          disabled={busy || loadingRows}
+          className="nx-workspace-button nx-workspace-button-primary min-h-12 px-4"
         >
-          {busy ? "Saving..." : "Update Pricing"}
+          {busy ? "Saving..." : "Save planning defaults"}
         </button>
       </div>
+      </details>
     </DashboardShell>
   );
 }
