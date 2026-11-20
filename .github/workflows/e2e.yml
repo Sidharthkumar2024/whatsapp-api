@@ -34,14 +34,14 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24.11.1"
           cache: "npm"
 
       # Workspace install — Playwright lives under apps/web but the deps
       # graph spans the monorepo (turbo, shared packages). One root install
       # covers everything.
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --legacy-peer-deps
 
       # Pre-build the shared + db packages so the web build can resolve them.
       - name: Build shared packages
