@@ -16,6 +16,7 @@ import {
   type CustomHostname,
 } from "../lib/cloudflare";
 import { resolvePublicWebhookDestination } from "../lib/ssrfGuard";
+import { assertExternallyManagedDomain } from "../lib/resellerManagedHost";
 
 const CNAME_TARGETS: Record<DomainPortalType, string> = {
   [DomainPortalType.PARTNER]: "partner.nexaflow.ai",
@@ -27,6 +28,13 @@ const CNAME_TARGETS: Record<DomainPortalType, string> = {
 
 const DOMAIN_RE =
   /^(?=.{1,253}$)(?!-)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+export function paidWhiteLabelSetupAvailable(): boolean {
+  const target = process.env.WHITELABEL_CUSTOMER_CNAME_TARGET?.trim();
+  return process.env.NODE_ENV !== "production" || Boolean(
+    target && DOMAIN_RE.test(normalizeDnsValue(target)) && isCloudflareConfigured(),
+  );
+}
 
 export function normalizeDomain(raw: string): string {
   const cleaned = raw
@@ -221,6 +229,7 @@ export async function checkDomain(domainId: string) {
   if (!domain) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Domain not found.");
   }
+  assertExternallyManagedDomain(domain);
   if (domain.status === DomainStatus.SUSPENDED) {
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,

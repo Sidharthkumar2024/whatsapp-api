@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("./wallet.service", () => ({ applyWalletEntryInTransaction: vi.fn() }));
+const mocks = vi.hoisted(() => ({ transaction: vi.fn(), applyWalletEntry: vi.fn() }));
+vi.mock("./wallet.service", () => ({ applyWalletEntryInTransaction: mocks.applyWalletEntry }));
+vi.mock("@nexaflow/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@nexaflow/db")>()),
+  prisma: { $transaction: mocks.transaction },
+}));
 
-import { FEE_GRACE_DAYS, tierFeeStatus } from "./partnerProgram.service";
+import { FEE_GRACE_DAYS, payTierFee, tierFeeStatus } from "./partnerProgram.service";
 
 const tier = { feePaise: 1_999_900, termMonths: 12 };
 const now = new Date("2026-11-12T00:00:00Z");
@@ -31,4 +36,30 @@ describe("tierFeeStatus", () => {
     expect(lapsed).toMatchObject({ overdue: true, canPay: true });
     expect(lapsed.nextPaidUntil!.toISOString()).toBe("2027-11-12T00:00:00.000Z");
   });
+});
+
+it("keeps the existing Partner plan renewal receipt and ledger reference", async () => {
+  const partner = {
+    id: "partner-1",
+    partnerTier: { ...tier, id: "tier-1", name: "White label" },
+    partnerTierPaidUntil: days(20),
+    partnerTierSince: days(-300),
+  };
+  const tx = {
+    tenant: { findFirst: vi.fn().mockResolvedValue(partner), update: vi.fn() },
+  };
+  mocks.transaction.mockImplementation(async (callback) => callback(tx));
+  mocks.applyWalletEntry.mockResolvedValue({ transaction: { id: "ledger-1" } });
+
+  const paidUntil = new Date("2027-12-02T00:00:00.000Z");
+  expect(await payTierFee(partner.id, "owner-1", now)).toEqual({
+    paidUntil, chargedPaise: tier.feePaise, walletTransactionId: "ledger-1",
+  });
+  expect(mocks.applyWalletEntry).toHaveBeenCalledWith(tx, expect.objectContaining({
+    tenantId: partner.id,
+    referenceType: "partner_tier_fee",
+    referenceId: `${partner.id}:${paidUntil.toISOString()}`,
+    metadata: { tierId: "tier-1", paidFrom: days(20).toISOString(), paidUntil: paidUntil.toISOString() },
+  }));
+  expect(tx.tenant.update).toHaveBeenCalledWith({ where: { id: partner.id }, data: { partnerTierPaidUntil: paidUntil } });
 });

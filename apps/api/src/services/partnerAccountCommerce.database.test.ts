@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@nexaflow/db";
 import { activateCustomerAccount, purchasePartnerAccountBundle, recordPartnerActivationDeadline, renewCustomerAccount } from "./partnerProgram.service";
 import { suspendUnpaidPartnerCustomers } from "./partnerAccountLifecycle.service";
+import { prepareWhiteLabelSetup } from "./whitelabel.service";
 
 vi.mock("../lib/redis", () => ({ invalidateAuthContext: vi.fn() }));
 
@@ -99,6 +100,50 @@ suite("partner account commerce with real PostgreSQL transactions", () => {
     expect(await prisma.partnerAccountBundlePurchase.count({ where: { partnerTenantId: f.partner.id } })).toBe(0);
     expect(await prisma.walletTransaction.count({ where: { tenantId: f.partner.id } })).toBe(0);
     expect((await prisma.wallet.findUniqueOrThrow({ where: { id: f.wallet.id } })).balanceCredits).toBe(100);
+  });
+
+  it("rolls back the domain and branding when the wallet cannot pay for white-label setup", async () => {
+    const { tier, partner, wallet } = await fixture({ balance: 4900 });
+    await prisma.partnerTier.update({ where: { id: tier.id }, data: { whiteLabel: true, feePaise: 5000 } });
+    const hostname = `paid-${randomUUID()}.example.test`;
+    const payment = { quote: { tierId: tier.id, amountPaise: 5000, termMonths: tier.termMonths }, userId: actor };
+
+    await expect(prepareWhiteLabelSetup(partner.id, hostname, { brandName: "Paid Partner" }, now, payment))
+      .rejects.toMatchObject({ statusCode: 402 });
+
+    expect(await prisma.domain.findUnique({ where: { domain: hostname } })).toBeNull();
+    expect(await prisma.branding.findUnique({ where: { tenantId: partner.id } })).toBeNull();
+    expect((await prisma.tenant.findUniqueOrThrow({ where: { id: partner.id } })).partnerTierPaidUntil).toBeNull();
+    expect((await prisma.wallet.findUniqueOrThrow({ where: { id: wallet.id } })).balanceCredits).toBe(4900);
+    expect(await prisma.walletTransaction.count({ where: { tenantId: partner.id } })).toBe(0);
+    expect(await prisma.walletCurrencyLedger.count({ where: { tenantId: partner.id } })).toBe(0);
+    expect(await prisma.auditLog.count({ where: { resourceId: partner.id, resource: "PartnerTierFee" } })).toBe(0);
+  });
+
+  it("charges and reserves a hostname once across concurrent white-label setup submissions", async () => {
+    const { tier, partner, wallet } = await fixture();
+    await prisma.partnerTier.update({ where: { id: tier.id }, data: { whiteLabel: true, feePaise: 5000 } });
+    const hostname = `paid-${randomUUID()}.example.test`;
+    const payment = { quote: { tierId: tier.id, amountPaise: 5000, termMonths: tier.termMonths }, userId: actor };
+    const submit = () => prepareWhiteLabelSetup(partner.id, hostname, { brandName: "Paid Partner" }, now, payment);
+
+    const results = await Promise.all([submit(), submit()]);
+    const created = results.find(result => result.created);
+    const replayed = results.find(result => !result.created);
+
+    expect(created).toMatchObject({ payment: { replayed: false, chargedPaise: 5000, walletTransactionId: expect.any(String) } });
+    expect(created?.payment?.paidUntil.getTime()).toBeGreaterThan(now.getTime());
+    expect(replayed).toMatchObject({
+      domain: { id: created?.domain.id },
+      payment: { ...created?.payment, replayed: true },
+    });
+    expect(await prisma.domain.count({ where: { tenantId: partner.id, domain: hostname } })).toBe(1);
+    expect(await prisma.branding.findUniqueOrThrow({ where: { tenantId: partner.id } })).toMatchObject({ brandName: "Paid Partner" });
+    expect((await prisma.tenant.findUniqueOrThrow({ where: { id: partner.id } })).partnerTierPaidUntil).toEqual(created?.payment?.paidUntil);
+    expect((await prisma.wallet.findUniqueOrThrow({ where: { id: wallet.id } })).balanceCredits).toBe(5000);
+    expect(await prisma.walletTransaction.count({ where: { tenantId: partner.id, referenceType: "partner_tier_fee" } })).toBe(1);
+    expect(await prisma.walletCurrencyLedger.count({ where: { tenantId: partner.id, amountCredits: 5000 } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { resourceId: partner.id, resource: "PartnerTierFee" } })).toBe(1);
   });
 
   it("rejects reuse of a purchase key for different terms and keeps disabled tiers closed", async () => {

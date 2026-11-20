@@ -43,6 +43,7 @@ import {
   type DomainHealthJobData,
 } from "../lib/queue";
 import { checkDomain, checkSslCertificate } from "./domain.service";
+import { deliverWhiteLabelSetupEmail } from "./whiteLabelSetupEmail.service";
 
 const SCAN_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const SCAN_JOB_NAME = "domain-health-scan";
@@ -457,6 +458,7 @@ export async function startDomainHealthWorker(): Promise<void> {
     QueueNames.DOMAIN_HEALTH,
     async (job) => {
       if (job.data.kind === "setup-retry") return retryPendingCustomerDomainSetup();
+      if (job.data.kind === "setup-email") return deliverWhiteLabelSetupEmail(job.data);
       // Return the result so BullMQ stores it on Job.returnvalue —
       // getLastDomainHealthScan reads this without parallel state.
       return scanDomainHealth();

@@ -1,7 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { Server } from "node:http";
 import { ApiError, UserRole } from "@nexaflow/shared";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 import router from "./whitelabel.routes";
 
@@ -15,6 +15,14 @@ const setupMocks = vi.hoisted(() => ({
   checkDomain: vi.fn(),
   applyDns: vi.fn(),
   probePortal: vi.fn(),
+  readWallet: vi.fn(),
+  updateWallet: vi.fn(),
+  previousFee: vi.fn(),
+  createFee: vi.fn(),
+  createLedgerSnapshot: vi.fn(),
+  updatePaidThrough: vi.fn(),
+  requestSetupEmail: vi.fn(),
+  readSetupEmail: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", async (importOriginal) => ({
@@ -26,6 +34,10 @@ vi.mock("../services/domain.service", async (importOriginal) => ({
   checkDomain: setupMocks.checkDomain,
 }));
 vi.mock("../services/whiteLabelInfrastructure.service", () => ({ applyWhiteLabelSetupDns: setupMocks.applyDns }));
+vi.mock("../services/whiteLabelSetupEmail.service", () => ({
+  requestWhiteLabelSetupEmail: setupMocks.requestSetupEmail,
+  whiteLabelSetupEmailStatus: setupMocks.readSetupEmail,
+}));
 vi.mock("../services/flow/flowHttp", () => ({ requestPublicUrl: setupMocks.probePortal }));
 vi.mock("../middleware/auth", () => ({
   requireAuth: (_req: Request, _res: Response, next: NextFunction) => next(),
@@ -67,6 +79,7 @@ beforeAll(async () => {
       tenantId: existing.tenantId,
       userRole: UserRole.WHITE_LABEL_ADMIN,
       partnerRole: req.get("x-test-partner-role") ?? "OWNER",
+      impersonating: req.get("x-test-support-session") === "true",
     });
     next();
   });
@@ -83,12 +96,14 @@ beforeAll(async () => {
 });
 
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+afterEach(() => vi.unstubAllEnvs());
 
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.findUnique.mockResolvedValue(existing);
   mocks.update.mockImplementation(async ({ data }) => ({ ...existing, ...data }));
   mocks.upsert.mockImplementation(async ({ update }) => ({ ...existing, ...update }));
+  setupMocks.requestSetupEmail.mockResolvedValue(undefined);
 });
 
 function reset(body: object, role = "OWNER") {
@@ -132,16 +147,22 @@ describe("White Label branding reset", () => {
   });
 });
 
-function setup(body: object, role = "OWNER") {
+function setup(body: object, role = "OWNER", supportSession = false) {
   return fetch(setupUrl, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-test-partner-role": role },
+    headers: { "content-type": "application/json", "x-test-partner-role": role, "x-test-support-session": String(supportSession) },
     body: JSON.stringify(body),
   });
 }
 
 describe("White Label customer portal setup", () => {
-  const partner = { status: "ACTIVE", partnerTier: { whiteLabel: true, isActive: true, feePaise: 0, termMonths: 12 }, domainAsleepSince: null };
+  const partner = { id: existing.tenantId, status: "ACTIVE", partnerTier: { id: "tier-a", name: "White label", whiteLabel: true, isActive: true, feePaise: 0, termMonths: 12 }, domainAsleepSince: null };
+  const quote = { tierId: partner.partnerTier.id, amountPaise: 15_000, termMonths: 1 };
+  const paidTierPartner = {
+    ...partner, partnerTierSince: new Date("2020-01-01"), partnerTierPaidUntil: null,
+    partnerTier: { ...partner.partnerTier, feePaise: quote.amountPaise, termMonths: quote.termMonths },
+  };
+  const wallet = { id: "wallet-1", status: "ACTIVE", billingMode: "PREPAID", balanceCredits: 20_000 };
   const pending = {
     id: "domain-1", tenantId: existing.tenantId, domain: "app.brand.example",
     portalType: "CUSTOMER", status: "PENDING_DNS", dnsStatus: "PENDING", sslStatus: "PENDING",
@@ -151,15 +172,21 @@ describe("White Label customer portal setup", () => {
 
   beforeEach(() => {
     setupMocks.transaction.mockImplementation(async (fn) => fn({
-      tenant: { findFirst: setupMocks.partner },
+      tenant: { findFirst: setupMocks.partner, findUnique: async () => ({ id: partner.id }), update: setupMocks.updatePaidThrough },
       domain: { findUnique: setupMocks.findDomain, create: setupMocks.createDomain },
       branding: { upsert: mocks.upsert },
+      wallet: { findUnique: setupMocks.readWallet, update: setupMocks.updateWallet },
+      walletTransaction: { findFirst: setupMocks.previousFee, create: setupMocks.createFee },
+      walletCurrencyLedger: { create: setupMocks.createLedgerSnapshot },
     }));
     setupMocks.partner.mockResolvedValue(partner);
     setupMocks.findDomain.mockResolvedValue(null);
     setupMocks.createDomain.mockImplementation(async ({ data }) => ({ ...pending, ...data }));
     setupMocks.checkDomain.mockResolvedValue(pending);
     setupMocks.probePortal.mockResolvedValue({ status: 200, body: "nexaflow-white-label" });
+    setupMocks.readWallet.mockResolvedValue(wallet);
+    setupMocks.previousFee.mockResolvedValue(null);
+    setupMocks.createFee.mockImplementation(async ({ data }) => ({ id: "fee-1", ...data }));
   });
 
   it("reserves an exact hostname, saves the brand and returns DNS instructions without writes to Cloudflare by default", async () => {
@@ -173,6 +200,15 @@ describe("White Label customer portal setup", () => {
     expect(setupMocks.createDomain).toHaveBeenCalledWith({ data: expect.objectContaining({ tenantId: existing.tenantId, portalType: "CUSTOMER" }) });
     expect(setupMocks.applyDns).not.toHaveBeenCalled();
     expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ resource: "WhiteLabelSetup", resourceId: pending.id }));
+  });
+
+  it("does not start wallet checkout when production domain hosting is unavailable", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("WHITELABEL_CUSTOMER_CNAME_TARGET", "");
+    const response = await setup({ domain: pending.domain, payment: quote });
+    expect(response.status).toBe(409);
+    expect(setupMocks.transaction).not.toHaveBeenCalled();
+    expect(setupMocks.requestSetupEmail).not.toHaveBeenCalled();
   });
 
   it("reuses the existing reservation and offers the branded login only after a successful check", async () => {
@@ -233,6 +269,89 @@ describe("White Label customer portal setup", () => {
     expect((await setup({ domain: pending.domain })).status).toBe(403);
     expect(mocks.upsert).not.toHaveBeenCalled();
     expect(setupMocks.applyDns).not.toHaveBeenCalled();
+  });
+
+  it("atomically pays a matching tier fee and replays the same receipt without a second debit", async () => {
+    setupMocks.partner.mockResolvedValue(paidTierPartner);
+    setupMocks.requestSetupEmail.mockResolvedValue("QUEUED");
+    const response = await setup({ domain: pending.domain, payment: quote });
+    expect(response.status).toBe(201);
+    const { data: { payment, setupEmail } } = await response.json();
+    expect(payment).toMatchObject({ chargedPaise: quote.amountPaise, walletTransactionId: "fee-1", replayed: false });
+    expect(setupEmail).toBe("QUEUED");
+    expect(setupMocks.requestSetupEmail).toHaveBeenCalledWith({ tenantId: partner.id, domainId: pending.id, ownerId: "partner-user" });
+    expect(setupMocks.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
+    expect(setupMocks.updateWallet).toHaveBeenCalledWith({ where: { id: wallet.id }, data: { balanceCredits: 5_000 } });
+    const [{ data: fee }] = setupMocks.createFee.mock.calls[0];
+    expect(fee).toMatchObject({
+      tenantId: partner.id, actorUserId: "partner-user", type: "PARTNER_TIER_FEE", direction: "DEBIT",
+      referenceType: "partner_tier_fee", referenceId: `${partner.id}:setup:${pending.domain}`,
+    });
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({
+      resource: "PartnerTierFee", tenantId: partner.id,
+      newValues: expect.objectContaining({ walletTransactionId: "fee-1", domainId: pending.id }),
+    }), expect.objectContaining({ walletTransaction: expect.any(Object) }));
+
+    setupMocks.previousFee.mockResolvedValue({ id: "fee-1", ...fee });
+    setupMocks.partner.mockResolvedValue({ ...paidTierPartner, partnerTierPaidUntil: new Date(payment.paidUntil) });
+    setupMocks.findDomain.mockResolvedValue(pending);
+    const replay = await setup({ domain: pending.domain.toUpperCase(), payment: quote, branding: { brandName: "Acme" } });
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toMatchObject({ data: { payment: { ...payment, replayed: true }, branding: { brandName: "Acme" } } });
+    expect(setupMocks.updateWallet).toHaveBeenCalledOnce();
+    expect(setupMocks.createFee).toHaveBeenCalledOnce();
+  });
+
+  it("rejects stale quotes, a foreign domain and support-session charges before paying", async () => {
+    setupMocks.partner.mockResolvedValue(paidTierPartner);
+    const body = { domain: pending.domain, payment: quote, applyDns: true };
+    expect((await setup(body, "OWNER", true)).status).toBe(403);
+    expect((await setup({ ...body, domain: "reseller-another.nexadly.com" })).status).toBe(400);
+    expect(setupMocks.transaction).not.toHaveBeenCalled();
+    expect((await setup({ ...body, payment: { ...quote, amountPaise: 1 } })).status).toBe(409);
+    expect((await setup({ ...body, payment: { ...quote, termMonths: 12 } })).status).toBe(409);
+    expect((await setup({ ...body, payment: { ...quote, tierId: "other-tier" } })).status).toBe(409);
+    setupMocks.findDomain.mockResolvedValue({ ...pending, tenantId: "another-partner" });
+    expect((await setup(body)).status).toBe(409);
+    expect(setupMocks.createDomain).not.toHaveBeenCalled();
+    expect(setupMocks.updateWallet).not.toHaveBeenCalled();
+    expect(setupMocks.applyDns).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("aborts setup and skips post-transaction actions when the wallet cannot cover the fee", async () => {
+    setupMocks.partner.mockResolvedValue(paidTierPartner);
+    setupMocks.readWallet.mockResolvedValue({ ...wallet, balanceCredits: quote.amountPaise - 1 });
+    expect((await setup({ domain: pending.domain, payment: quote, applyDns: true })).status).toBe(402);
+    expect(setupMocks.transaction).toHaveBeenCalledOnce();
+    expect(setupMocks.updateWallet).not.toHaveBeenCalled();
+    expect(setupMocks.createFee).not.toHaveBeenCalled();
+    expect(setupMocks.updatePaidThrough).not.toHaveBeenCalled();
+    expect(setupMocks.applyDns).not.toHaveBeenCalled();
+    expect(setupMocks.checkDomain).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("never renews from a paid setup submission, including a retry after its original term", async () => {
+    const body = { domain: pending.domain, payment: quote };
+    const activePaidUntil = new Date(Date.now() + 60_000);
+    setupMocks.partner.mockResolvedValue({ ...paidTierPartner, partnerTierPaidUntil: activePaidUntil });
+    expect((await setup(body)).status).toBe(409);
+    const covered = await setup({ domain: pending.domain });
+    expect(covered.status).toBe(201);
+    expect((await covered.json()).data.payment).toBeUndefined();
+    expect(setupMocks.updateWallet).not.toHaveBeenCalled();
+
+    const expiredPaidUntil = new Date("2020-02-01");
+    setupMocks.partner.mockResolvedValue({ ...paidTierPartner, partnerTierPaidUntil: expiredPaidUntil });
+    setupMocks.previousFee.mockResolvedValue({
+      id: "fee-1", amountCredits: quote.amountPaise,
+      metadata: JSON.stringify({ tierId: quote.tierId, termMonths: quote.termMonths, paidUntil: expiredPaidUntil.toISOString() }),
+    });
+    const expiredRetry = await setup(body);
+    expect(expiredRetry.status).toBe(409);
+    expect(await expiredRetry.json()).toMatchObject({ error: expect.stringContaining("renew from Partner plan") });
+    expect(setupMocks.updateWallet).not.toHaveBeenCalled();
   });
 });
 

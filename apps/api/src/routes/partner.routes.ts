@@ -96,9 +96,10 @@ import {
 import { getReferralOverview } from "../services/partnerReferral.service";
 import { signupPlanFor } from "../services/partnerSignup.service";
 import { getSplitWebOrigins, signupWebOrigin } from "../lib/webOrigins";
-import { normalizeDomain } from "../services/domain.service";
+import { normalizeDomain, paidWhiteLabelSetupAvailable } from "../services/domain.service";
 import partnerRetailPricingRoutes from "./partner-retail-pricing.routes";
 import { lockTenantPlans } from "../services/customerPlanCheckout.service";
+import { getManagedResellerSubdomain, reserveManagedResellerSubdomain } from "../services/managedResellerSubdomain.service";
 
 const router = Router();
 
@@ -924,10 +925,36 @@ router.post(
 // Partner programme: tier status, activation, renewal and charges
 // ---------------------------------------------------------------------------
 
+router.get("/program/managed-subdomain", requirePartnerCapability(PartnerCapabilities.PORTFOLIO_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const data = await getManagedResellerSubdomain(req.tenantId!);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/program/managed-subdomain", requirePartnerCapability(PartnerCapabilities.PORTFOLIO_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    if (req.actorUserId || req.impersonating) {
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Use your own partner account to reserve a subdomain.");
+    }
+    const data = await reserveManagedResellerSubdomain(req.tenantId!, {
+      userId: req.userId!,
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get("/program", requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const partner = await assertPartnerTenant(req.tenantId!);
-    res.json({ success: true, data: await getPartnerProgramStatus(partner.id) });
+    const program = await getPartnerProgramStatus(partner.id);
+    res.json({ success: true, data: { ...program, paidWhiteLabelSetupAvailable: paidWhiteLabelSetupAvailable() } });
   } catch (err) {
     next(err);
   }

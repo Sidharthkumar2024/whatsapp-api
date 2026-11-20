@@ -4,6 +4,7 @@ import { ApiError, DomainStatus, ErrorCodes, Permissions, UserRole } from "@nexa
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import {
   PartnerCapabilities,
+  partnerRoleHasCapability,
   requirePartnerCapability,
   requirePermission,
 } from "../middleware/rbac";
@@ -18,6 +19,7 @@ import {
 } from "../services/whitelabel.service";
 import { checkDomain, getDomainRecordInstructions } from "../services/domain.service";
 import { applyWhiteLabelSetupDns } from "../services/whiteLabelInfrastructure.service";
+import { requestWhiteLabelSetupEmail, whiteLabelSetupEmailStatus } from "../services/whiteLabelSetupEmail.service";
 import { requestPublicUrl } from "../services/flow/flowHttp";
 import {
   checkEmailDomain,
@@ -74,6 +76,11 @@ const resetBrandingSchema = z.union([
 const setupSchema = z.object({
   domain: z.string().trim().min(3).max(253),
   applyDns: z.boolean().default(false),
+  payment: z.object({
+    tierId: z.string().trim().min(1).max(120),
+    amountPaise: z.number().int().positive().max(2_147_483_647),
+    termMonths: z.number().int().positive().max(120),
+  }).strict().optional(),
   branding: updateBrandingSchema.omit({ fontUrl: true, customCss: true }).extend({
     brandName: z.string().trim().min(1).max(60).optional(),
     logoUrl: z.string().url().regex(/^https?:\/\//i).optional(),
@@ -134,7 +141,11 @@ router.get("/setup/:id", async (req: RequestWithAuth, res, next) => {
       include: { tenant: { select: { domainAsleepSince: true } } },
     });
     if (!domain) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer portal domain not found.");
-    res.json({ success: true, data: await readSetupStatus(domain, Boolean(domain.tenant.domainAsleepSince)) });
+    const data = await readSetupStatus(domain, Boolean(domain.tenant.domainAsleepSince));
+    const setupEmail = req.query.email === "1" && !req.actorUserId && !req.impersonating && req.userId
+      ? await whiteLabelSetupEmailStatus({ tenantId: req.tenantId, domainId: domain.id, ownerId: req.userId })
+      : undefined;
+    res.json({ success: true, data: { ...data, setupEmail } });
   } catch (error) {
     next(error);
   }
@@ -146,8 +157,14 @@ router.post("/setup", async (req: RequestWithAuth, res, next) => {
       throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Partner owner access is required.");
     }
     const body = setupSchema.parse(req.body);
+    if (body.payment && (req.impersonating || req.actorUserId ||
+      !partnerRoleHasCapability(req.partnerRole, PartnerCapabilities.FINANCE_MANAGE))) {
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Use your own partner owner account to pay the tier fee.");
+    }
     const tenantId = req.tenantId;
-    const setup = await prepareWhiteLabelSetup(tenantId, body.domain, body.branding);
+    const meta = extractRequestMeta(req);
+    const paymentRequest = body.payment ? { quote: body.payment, userId: req.userId!, ...meta } : undefined;
+    const setup = await prepareWhiteLabelSetup(tenantId, body.domain, body.branding, new Date(), paymentRequest);
     await logAudit({
       tenantId,
       userId: req.userId!,
@@ -155,8 +172,12 @@ router.post("/setup", async (req: RequestWithAuth, res, next) => {
       resource: "WhiteLabelSetup",
       resourceId: setup.domain.id,
       newValues: { domain: setup.domain.domain, brandingFields: Object.keys(body.branding), applyDns: body.applyDns },
-      ...extractRequestMeta(req),
+      ...meta,
     });
+
+    const setupEmail = (setup.created || body.payment) && !req.actorUserId && !req.impersonating && req.userId
+      ? await requestWhiteLabelSetupEmail({ tenantId, domainId: setup.domain.id, ownerId: req.userId }).catch(() => "FAILED" as const)
+      : undefined;
 
     let dns = null;
     if (body.applyDns && setup.domain.status !== DomainStatus.LIVE) {
@@ -173,9 +194,26 @@ router.post("/setup", async (req: RequestWithAuth, res, next) => {
       data: {
         branding: setup.branding,
         dns,
+        payment: setup.payment,
+        setupEmail,
         ...await readSetupStatus(checked ?? setup.domain, setup.asleep, !checked),
       },
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/setup/:id/email", async (req: RequestWithAuth, res, next) => {
+  try {
+    if (req.userRole !== UserRole.WHITE_LABEL_ADMIN || !req.tenantId || !req.userId || req.actorUserId || req.impersonating) {
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Use your own partner owner account to send the setup email.");
+    }
+    const setupEmail = await requestWhiteLabelSetupEmail({
+      tenantId: req.tenantId, domainId: req.params.id, ownerId: req.userId,
+    }, true);
+    if (!setupEmail) throw new ApiError(ErrorCodes.CONFLICT, 409, "A saved domain, active paid term and verified owner email are required.");
+    res.json({ success: true, data: { setupEmail } });
   } catch (error) {
     next(error);
   }

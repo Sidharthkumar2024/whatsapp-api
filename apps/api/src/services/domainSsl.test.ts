@@ -5,6 +5,7 @@ import { EventEmitter } from "node:events";
 import { Prisma } from "@nexaflow/db";
 import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import { DomainPortalType, DomainSslStatus, DomainStatus } from "@nexaflow/shared";
+import { MANAGED_RESELLER_TOKEN_PREFIX } from "../lib/resellerManagedHost";
 
 const mocks = vi.hoisted(() => ({
   domainFindUnique: vi.fn(),
@@ -75,6 +76,7 @@ describe("checkDomain SSL gating", () => {
     tenantId: "tenant-1",
     domain: "app.customer.com",
     status: "PENDING_DNS",
+    verificationToken: "customer-proof",
     cnameHost: "app.customer.com",
     cnameValue: "cname.nexaflow.ai",
     txtHost: "_nexaflow.app.customer.com",
@@ -89,6 +91,20 @@ describe("checkDomain SSL gating", () => {
       Promise.resolve({ ...domainRow, ...(data as object) }),
     );
     mocks.isCloudflareConfigured.mockReturnValue(true);
+  });
+
+  it("leaves a managed reseller reservation pending without DNS or TLS activity", async () => {
+    mocks.domainFindUnique.mockResolvedValue({
+      ...domainRow,
+      domain: "reseller-studio.nexadly.com",
+      verificationToken: `${MANAGED_RESELLER_TOKEN_PREFIX}proof`,
+    });
+
+    await expect(checkDomain("dom-1")).rejects.toThrow("managed by Nexadly");
+    expect(mocks.resolveCname).not.toHaveBeenCalled();
+    expect(mocks.resolveTxt).not.toHaveBeenCalled();
+    expect(mocks.ensureCustomHostname).not.toHaveBeenCalled();
+    expect(mocks.domainUpdate).not.toHaveBeenCalled();
   });
 
   it("never touches Cloudflare while ownership is unverified", async () => {

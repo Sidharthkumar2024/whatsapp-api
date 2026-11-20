@@ -9,6 +9,7 @@ import { prisma, PartnerModel } from "@nexaflow/db";
 import { ApiError, ErrorCodes, TenantStatus, TenantType, UserRole, UserStatus } from "@nexaflow/shared";
 import { authService } from "./auth.service";
 import { sendEmail } from "./email.service";
+import { reserveManagedResellerSubdomainInTransaction } from "./managedResellerSubdomain.service";
 
 const WEB_URL = process.env.WEB_URL ?? "http://localhost:3000";
 const INVITE_HOURS = 72;
@@ -153,7 +154,9 @@ export async function approvePartnerApplication(id: string, reviewerId: string, 
       data: { userId: owner.id, tenantId: tenant.id, tokenHash: hash, expiresAt: new Date(Date.now() + INVITE_HOURS * 3600_000) },
     });
     await tx.partnerApplication.update({ where: { id }, data: { partnerTenantId: tenant.id } });
-    return { tenant, owner };
+    const managedSubdomain = tierCode === "RESELLER" && tenant.partnerModel === PartnerModel.RESELLER
+      ? await reserveManagedResellerSubdomainInTransaction(tx, tenant.id, { userId: reviewerId }) : null;
+    return { tenant, owner, managedSubdomain };
   });
 
   const inviteUrl = `${WEB_URL}/reset-password?token=${raw}&invite=1`;

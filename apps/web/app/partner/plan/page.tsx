@@ -10,8 +10,10 @@ import { PartnerShell } from "../../../src/components/PartnerShell";
 import { api, ApiClientError } from "../../../src/lib/api";
 import { SignupPlanPicker } from "../../../src/components/partner/SignupPlanPicker";
 import { AccountBundleCapacity, type AccountBundleCapacityStatus } from "../../../src/components/partner/AccountBundleCapacity";
+import { ManagedResellerAddress } from "../../../src/components/partner/ManagedResellerAddress";
 
 interface Tier {
+  code?: string;
   name: string; description: string | null; feePaise: number; termMonths: number; whiteLabel: boolean;
   basicPricePaise: number; fullPricePaise: number; freeAccounts: number; maxTrials: number; trialDays: number;
   includedFullAccounts?: number;
@@ -114,6 +116,7 @@ export default function PartnerPlanPage() {
       )}
       {tier && status && (
         <div className="space-y-6">
+          {tier.code === "RESELLER" && <ManagedResellerAddress key={`${user.tenantId}:${user.id}`} />}
           {status.tierFee && status.tierFee.feePaise > 0 && (
             <section aria-labelledby="tier-fee-heading" className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 ${status.tierFee.overdue ? "border-red-200 bg-red-50" : "border-[var(--nx-border)] bg-[var(--nx-surface)]"}`}>
               <div>

@@ -236,6 +236,38 @@ test("partner plan controls distinguish payment, trial-plan and clipboard result
   await expect(page.getByRole("link", { name: "Share on WhatsApp" })).toHaveAttribute("href", new RegExp(encodeURIComponent(referralLink)));
 });
 
+test("reseller reserves a managed name while keeping canonical sign-in until routing is ready", async ({ page, baseURL }) => {
+  let reservations = 0;
+  const loginUrl = "https://login.example.test/login";
+  const hostname = "reseller-example.nexadly.com";
+  await partnerFixture(page, baseURL!, (path, req) => {
+    switch (path) {
+      case "/api/v1/partner/program": return { data: { tier: {
+        code: "RESELLER", name: "Reseller", whiteLabel: false, feePaise: 0, termMonths: 12,
+        basicPricePaise: 50000, fullPricePaise: 80000, freeAccounts: 0, maxTrials: 3,
+        trialDays: 3, referralPercent: 0, referralMonths: 12, volumeDiscounts: [],
+      } } };
+      case "/api/v1/partner/program/managed-subdomain":
+        if (req.method() === "POST") reservations += 1;
+        return { data: reservations ? { hostname, loginUrl, status: "PENDING_INFRASTRUCTURE" }
+          : { hostname: null, loginUrl, status: "NOT_RESERVED" } };
+      case "/api/v1/partner/account-charges": return { data: [] };
+      default: return {};
+    }
+  });
+
+  await page.goto("/partner/plan");
+  const section = page.getByRole("region", { name: "Reseller sign-in address" });
+  await expect(section.getByRole("button", { name: "Reserve address" })).toBeVisible();
+  expect(reservations).toBe(0);
+  await section.getByRole("button", { name: "Reserve address" }).click();
+  await expect(section.getByText(hostname)).toBeVisible();
+  await expect(section.getByText(/DNS, HTTPS and portal routing are pending/)).toBeVisible();
+  await expect(section.getByRole("link", { name: "Open Nexa Flow sign-in" })).toHaveAttribute("href", loginUrl);
+  await expect(section.locator(`a[href*='${hostname}']`)).toHaveCount(0);
+  expect(reservations).toBe(1);
+});
+
 test("white-label owner saves readable branding and tests only saved sender settings", async ({ page, baseURL }) => {
   let branding = {
     id: "branding", brandName: "Example", primaryColor: "#0b7555", secondaryColor: "#eeeeee",
@@ -331,4 +363,79 @@ test("white-label owner saves readable branding and tests only saved sender sett
   await expect(page.getByText("Missing SPF provider include.")).toBeVisible();
   await expect(page.getByText("DMARC: Present")).toBeVisible();
   expect(senderTests).toBe(1);
+});
+
+test("white-label wallet setup charges only an explicitly confirmed quote and keeps email retry separate", async ({ page, baseURL }) => {
+  const tier = { id: "paid-tier", name: "White-label annual", whiteLabel: true, isActive: true, termMonths: 12 };
+  const portalDomain = {
+    id: "customer-domain", domain: "app.example.test", status: "PENDING_DNS", lastError: null,
+    records: [{ type: "CNAME", host: "app.example.test", value: "customers.nexaflow.test" }],
+  };
+  const branding = {
+    id: "branding", brandName: "Example", primaryColor: "#0b7555", secondaryColor: "#eeeeee",
+    accentColor: "#222222", fontFamily: "Inter", logoUrl: null, logoSquareUrl: null, faviconUrl: null,
+  };
+  const requests: Array<Record<string, unknown>> = [];
+  const paidUntil = "2030-01-01T00:00:00.000Z";
+  const payment = { tierId: tier.id, amountPaise: 123_456, termMonths: tier.termMonths };
+  let paid = false;
+  let emailRequests = 0;
+  await partnerFixture(page, baseURL!, (path, req) => {
+    switch (path) {
+      case "/api/v1/partner/program":
+        return { data: {
+          tier,
+          paidWhiteLabelSetupAvailable: true,
+          wallet: { billingMode: "PREPAID", balanceCredits: 150_000, creditLimit: 0 },
+          tierFee: { overdue: !paid, canPay: !paid, feePaise: payment.amountPaise, paidUntil: paid ? paidUntil : null, dueBy: paidUntil },
+        } };
+      case "/api/v1/partner/whitelabel": return { data: branding };
+      case "/api/v1/domains": return { data: [] };
+      case "/api/v1/partner/whitelabel/setup": {
+        const body = req.postDataJSON();
+        requests.push(body);
+        if (body.payment) paid = true;
+        return { data: {
+          domain: portalDomain, branding, paused: false, checkFailed: false, loginUrl: null, dns: null, setupEmail: "FAILED",
+          ...(body.payment ? { payment: { chargedPaise: payment.amountPaise, paidUntil, walletTransactionId: "wallet-transaction" } } : {}),
+        } };
+      }
+      case "/api/v1/partner/whitelabel/setup/customer-domain/email":
+        emailRequests += 1;
+        expect(req.postDataJSON()).toEqual({});
+        return { data: { setupEmail: "QUEUED" } };
+      default: return {};
+    }
+  });
+
+  await page.goto("/partner/whitelabel");
+  const setup = page.getByRole("region", { name: "Set up your branded customer portal" });
+  await setup.getByRole("textbox", { name: "Customer portal domain" }).fill(portalDomain.domain);
+  const optIn = setup.getByRole("checkbox", { name: "Pay the tier fee and set up this portal" });
+  await expect(optIn).not.toBeChecked();
+  await expect(setup.getByText("₹1,234.56 for 12 months from your partner wallet.")).toBeVisible();
+  await expect(setup.getByRole("button", { name: "Set up white label" })).toBeDisabled();
+  await optIn.check();
+  const pay = setup.getByRole("button", { name: "Pay ₹1,234.56 and set up" });
+  await Promise.all([
+    page.waitForEvent("dialog").then(async (dialog) => {
+      expect(dialog.message()).toBe("Pay ₹1,234.56 from the partner wallet for 12 months and set up app.example.test?");
+      await dialog.dismiss();
+    }),
+    pay.click(),
+  ]);
+  expect(requests).toHaveLength(0);
+  await Promise.all([page.waitForEvent("dialog").then((dialog) => dialog.accept()), pay.click()]);
+  await expect(setup.getByText(/₹1,234.56 paid from your partner wallet/)).toBeVisible();
+  await expect(setup.getByText("Waiting for DNS")).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({ domain: portalDomain.domain, payment });
+
+  await setup.getByRole("button", { name: "Check DNS and SSL" }).click();
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[1]).toEqual({ domain: portalDomain.domain });
+  await setup.getByRole("button", { name: "Retry setup email" }).click();
+  await expect(setup.getByText("DNS setup email queued.")).toBeVisible();
+  expect(emailRequests).toBe(1);
+  expect(requests).toHaveLength(2);
 });

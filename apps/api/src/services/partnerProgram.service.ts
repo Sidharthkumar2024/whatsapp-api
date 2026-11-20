@@ -131,32 +131,57 @@ function assertTierFeePaid(partner: { partnerTierPaidUntil: Date | null; partner
 }
 
 /**
+ * Charge a tier fee inside the caller's serializable transaction. A setup
+ * reference can tie an initial charge to a specific hostname reservation.
+ */
+export async function payTierFeeInTransaction(
+  tx: Tx,
+  partner: {
+    id: string;
+    partnerTierSince: Date | null;
+    partnerTierPaidUntil: Date | null;
+    partnerTier: { id: string; name: string; feePaise: number; termMonths: number } | null;
+  },
+  actorUserId: string | undefined,
+  now: Date,
+  setupReference?: string,
+) {
+  const tier = partner.partnerTier;
+  if (!tier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your account has no partner tier yet.");
+  const status = tierFeeStatus(tier, partner.partnerTierPaidUntil, now, partner.partnerTierSince);
+  const paidUntil = status.nextPaidUntil;
+  if (!paidUntil || status.feePaise <= 0) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your tier has no fee.");
+  if (!status.canPay) throw new ApiError(ErrorCodes.CONFLICT, 409, "Your tier fee is already paid. You can renew in the last 30 days.");
+  const paidFrom = partner.partnerTierPaidUntil && partner.partnerTierPaidUntil > now ? partner.partnerTierPaidUntil : now;
+  const { transaction } = await applyWalletEntryInTransaction(tx, {
+    tenantId: partner.id,
+    walletType: WalletType.PARTNER_CREDIT,
+    actorUserId: actorUserId ?? null,
+    type: WalletTransactionType.PARTNER_TIER_FEE,
+    direction: WalletTransactionDirection.DEBIT,
+    amountCredits: status.feePaise,
+    reason: `${tier.name} fee until ${paidUntil.toISOString().slice(0, 10)}`,
+    referenceType: "partner_tier_fee",
+    referenceId: setupReference ?? `${partner.id}:${paidUntil.toISOString()}`,
+    metadata: {
+      tierId: tier.id, paidFrom: paidFrom.toISOString(), paidUntil: paidUntil.toISOString(),
+      ...(setupReference ? { termMonths: tier.termMonths } : {}),
+    },
+  });
+  await tx.tenant.update({ where: { id: partner.id }, data: { partnerTierPaidUntil: paidUntil } });
+  return { paidUntil, chargedPaise: status.feePaise, walletTransactionId: transaction.id };
+}
+
+/**
  * Pays one term of the partner's tier fee from its PARTNER_CREDIT wallet.
  * Allowed when overdue or in the last 30 days; the new term starts where the
- * paid one ends, so paying early never loses days. Serializable, so two
- * clicks can't both pay.
+ * paid one ends, so paying early never loses days.
  */
 export async function payTierFee(partnerTenantId: string, actorUserId?: string, now = new Date()) {
   const pay = () => serializable(async (tx) => {
     const partner = await partnerWithTier(tx, partnerTenantId);
-    if (!partner?.partnerTier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your account has no partner tier yet.");
-    const status = tierFeeStatus(partner.partnerTier, partner.partnerTierPaidUntil, now, partner.partnerTierSince);
-    if (status.feePaise <= 0) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your tier has no fee.");
-    if (!status.canPay) throw new ApiError(ErrorCodes.CONFLICT, 409, "Your tier fee is already paid. You can renew in the last 30 days.");
-    const { transaction } = await applyWalletEntryInTransaction(tx, {
-      tenantId: partner.id,
-      walletType: WalletType.PARTNER_CREDIT,
-      actorUserId: actorUserId ?? null,
-      type: WalletTransactionType.PARTNER_TIER_FEE,
-      direction: WalletTransactionDirection.DEBIT,
-      amountCredits: status.feePaise,
-      reason: `${partner.partnerTier.name} fee until ${status.nextPaidUntil!.toISOString().slice(0, 10)}`,
-      referenceType: "partner_tier_fee",
-      referenceId: `${partner.id}:${status.nextPaidUntil!.toISOString()}`,
-      metadata: { tierId: partner.partnerTier.id, paidFrom: (partner.partnerTierPaidUntil && partner.partnerTierPaidUntil > now ? partner.partnerTierPaidUntil : now).toISOString(), paidUntil: status.nextPaidUntil!.toISOString() },
-    });
-    await tx.tenant.update({ where: { id: partner.id }, data: { partnerTierPaidUntil: status.nextPaidUntil } });
-    return { paidUntil: status.nextPaidUntil!, chargedPaise: status.feePaise, walletTransactionId: transaction.id };
+    if (!partner) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your account has no partner tier yet.");
+    return payTierFeeInTransaction(tx, partner, actorUserId, now);
   });
   try {
     return await pay();

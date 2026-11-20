@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { api, ApiClientError } from "../../lib/api";
+import { api, ApiClientError, browserSessionIsCurrent, captureBrowserSession, type BrowserSessionSnapshot } from "../../lib/api";
+import { isImpersonating } from "../../lib/jwtDecode";
 
 interface SetupBranding {
   logoUrl?: string;
@@ -33,16 +34,26 @@ interface LaunchStatus {
   paused: boolean;
   checkFailed: boolean;
   loginUrl: string | null;
+  setupEmail?: "QUEUED" | "SENT" | "FAILED" | null;
+}
+
+interface TierPaymentReceipt {
+  paidUntil: string;
+  chargedPaise: number;
+  walletTransactionId: string;
 }
 
 interface LaunchResult extends LaunchStatus {
   branding?: { brandName?: string | null };
   dns: { status: "configured"; recordsCreated: number } | { status: "skipped" | "conflict"; reason: string } | null;
+  payment?: TierPaymentReceipt | null;
 }
 
 interface PartnerPlan {
-  tier: { name: string; whiteLabel: boolean; isActive: boolean } | null;
-  tierFee?: { overdue: boolean; feePaise: number; paidUntil: string | null; dueBy: string | null };
+  tier: { id: string; name: string; whiteLabel: boolean; isActive: boolean; termMonths: number } | null;
+  paidWhiteLabelSetupAvailable?: boolean;
+  tierFee?: { overdue: boolean; canPay: boolean; feePaise: number; paidUntil: string | null; dueBy: string | null };
+  wallet?: { balanceCredits: number; billingMode: string; creditLimit: number } | null;
   domainSleep?: { asleep: boolean };
   renewalsDueIn30Days?: number;
 }
@@ -50,6 +61,18 @@ interface PartnerPlan {
 const field = "rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]";
 const button = "nx-header-action rounded-lg border border-[var(--nx-border-strong)] px-3 py-2 text-sm font-semibold disabled:opacity-50";
 const dateLabel = (date: string) => new Date(date).toLocaleDateString(undefined, { dateStyle: "medium" });
+const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
+const rupees = (paise: number) => inr.format(paise / 100);
+
+function walletSetupOffer(plan: PartnerPlan | null) {
+  const tier = plan?.tier;
+  const fee = plan?.tierFee;
+  if (!tier?.whiteLabel || !tier.isActive || !tier.id || !Number.isSafeInteger(tier.termMonths) || tier.termMonths < 1 ||
+    !fee?.canPay || !Number.isSafeInteger(fee.feePaise) || fee.feePaise <= 0) return null;
+  const wallet = plan?.wallet;
+  const availablePaise = (wallet?.balanceCredits ?? 0) + (wallet?.billingMode === "POSTPAID" ? wallet.creditLimit : 0);
+  return { payment: { tierId: tier.id, amountPaise: fee.feePaise, termMonths: tier.termMonths }, availablePaise };
+}
 
 export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disabled, onSave }: {
   tenantId: string;
@@ -65,42 +88,63 @@ export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disable
   const [savedDomain, setSavedDomain] = useState<PortalDomain | null>(null);
   const [domainLoadError, setDomainLoadError] = useState(false);
   const [plan, setPlan] = useState<PartnerPlan | null>(null);
+  const [isOwnAccount, setIsOwnAccount] = useState(false);
+  const [payWithWallet, setPayWithWallet] = useState(false);
+  const [receipt, setReceipt] = useState<TierPaymentReceipt | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [emailBusy, setEmailBusy] = useState(false);
+  const mountedSession = useRef<BrowserSessionSnapshot | null>(null);
 
   useEffect(() => {
     let current = true;
+    const session = captureBrowserSession();
+    mountedSession.current = session;
     void api.get<PartnerPlan>("/api/v1/partner/program").then((data) => {
-      if (current) setPlan(data);
+      if (current && browserSessionIsCurrent(session)) {
+        setPlan(data);
+        setIsOwnAccount(!isImpersonating(session.access));
+      }
     }).catch(() => {});
     const query = new URLSearchParams({ tenantId, portalType: "CUSTOMER" });
     void api.get<PortalDomain[]>(`/api/v1/domains?${query}`).then(([first]) => {
-      if (current && first) {
+      if (current && browserSessionIsCurrent(session) && first) {
         setSavedDomain(first);
         setHost((value) => value || first.domain);
       }
     }).catch(() => {
-      if (current) setDomainLoadError(true);
+      if (current && browserSessionIsCurrent(session)) setDomainLoadError(true);
     });
-    return () => { current = false; };
+    return () => { current = false; mountedSession.current = null; };
   }, [tenantId]);
 
-  const blocked = plan?.tier?.whiteLabel === false || plan?.tier?.isActive === false || plan?.tierFee?.overdue === true;
+  const tierBlocked = plan?.tier?.whiteLabel === false || plan?.tier?.isActive === false;
+  const fee = plan?.tierFee;
+  const offer = isOwnAccount ? walletSetupOffer(plan) : null;
+  const canFund = offer !== null && offer.availablePaise >= offer.payment.amountPaise;
+  const walletSetupAvailable = plan?.paidWhiteLabelSetupAvailable === true;
+  const payment = payWithWallet && walletSetupAvailable && canFund ? offer.payment : null;
+  const blocked = tierBlocked || fee?.overdue === true;
   const domain = result?.domain ?? savedDomain;
   const activeDomain = host.trim().toLowerCase() === domain?.domain ? domain : null;
   const paused = result?.paused ?? plan?.domainSleep?.asleep;
   const activeId = activeDomain?.id;
   const shouldPoll = Boolean(activeId && !blocked && !paused && activeDomain?.status !== "SUSPENDED");
   const hasResult = Boolean(result);
-  const fee = plan?.tierFee;
 
   useEffect(() => {
-    if (!activeId || !shouldPoll || busy) return;
+    const session = mountedSession.current;
+    if (!activeId || !shouldPoll || busy || emailBusy || !session || !browserSessionIsCurrent(session)) return;
     let current = true;
     const refresh = () => {
-      void api.get<LaunchStatus>(`/api/v1/partner/whitelabel/setup/${encodeURIComponent(activeId)}`).then((data) => {
-        if (current) setResult((previous) => ({ ...data, dns: previous?.dns ?? null }));
+      if (!browserSessionIsCurrent(session)) return;
+      void api.get<LaunchStatus>(`/api/v1/partner/whitelabel/setup/${encodeURIComponent(activeId)}?email=1`).then((data) => {
+        if (current && browserSessionIsCurrent(session)) setResult((previous) => ({
+          ...data,
+          dns: previous?.domain.id === data.domain.id ? previous.dns : null,
+          setupEmail: data.setupEmail === undefined && previous?.domain.id === data.domain.id ? previous.setupEmail : data.setupEmail,
+        }));
       }).catch(() => {});
     };
     if (!hasResult) refresh();
@@ -109,11 +153,24 @@ export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disable
       current = false;
       window.clearInterval(interval);
     };
-  }, [activeId, shouldPoll, busy, hasResult, result?.loginUrl]);
+  }, [activeId, shouldPoll, busy, emailBusy, hasResult, result?.loginUrl]);
 
   async function submit(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    if (busy || blocked) return;
+    const selectedPayment = event ? payment : null;
+    if ((event && disabled) || busy || emailBusy || tierBlocked || (blocked && !selectedPayment)) return;
+    const session = mountedSession.current;
+    if (!session || !browserSessionIsCurrent(session)) {
+      setError("Your browser account changed. Reload this page to continue.");
+      return;
+    }
+    if (selectedPayment && isImpersonating(session.access)) {
+      setError("Open your own partner account to pay the tier fee.");
+      return;
+    }
+    if (selectedPayment && !window.confirm(
+      `Pay ${rupees(selectedPayment.amountPaise)} from the partner wallet for ${selectedPayment.termMonths} months and set up ${host.trim()}?`,
+    )) return;
     setBusy(true);
     setError("");
     setCopied(false);
@@ -121,8 +178,22 @@ export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disable
       const data = await api.post<LaunchResult>("/api/v1/partner/whitelabel/setup", {
         domain: host.trim(),
         ...(event ? { branding: { ...branding, brandName: (brandNameDraft ?? initialBrandName).trim() || undefined }, applyDns } : {}),
+        ...(selectedPayment ? { payment: selectedPayment } : {}),
       });
-      setResult((previous) => ({ ...data, dns: event ? data.dns : previous?.dns ?? null }));
+      if (!browserSessionIsCurrent(session)) return;
+      setResult((previous) => ({
+        ...data,
+        dns: event ? data.dns : previous?.dns ?? null,
+        setupEmail: data.setupEmail === undefined && previous?.domain.id === data.domain.id ? previous.setupEmail : data.setupEmail,
+      }));
+      if (data.payment) {
+        const confirmed = data.payment;
+        setReceipt(confirmed);
+        setPlan((previous) => previous?.tierFee ? ({
+          ...previous,
+          tierFee: { ...previous.tierFee, overdue: false, canPay: false, paidUntil: confirmed.paidUntil },
+        }) : previous);
+      }
       setDomainLoadError(false);
       setHost(data.domain.domain);
       if (event) {
@@ -130,9 +201,37 @@ export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disable
         setBrandNameDraft(undefined);
       }
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Setup could not finish. Try again.");
+      if (browserSessionIsCurrent(session)) setError(err instanceof ApiClientError ? err.message : "Setup could not finish. Try again.");
     } finally {
+      if (selectedPayment && browserSessionIsCurrent(session)) {
+        setPayWithWallet(false);
+        try {
+          const updatedPlan = await api.get<PartnerPlan>("/api/v1/partner/program");
+          if (browserSessionIsCurrent(session)) setPlan(updatedPlan);
+        } catch { /* The setup response preserves any confirmed payment receipt. */ }
+      }
       setBusy(false);
+    }
+  }
+
+  async function retrySetupEmail() {
+    const session = mountedSession.current;
+    if (!activeId || result?.setupEmail !== "FAILED" || busy || emailBusy || !session) return;
+    if (!browserSessionIsCurrent(session) || isImpersonating(session.access)) {
+      setError("Open your own partner account to retry the setup email.");
+      return;
+    }
+    setEmailBusy(true);
+    setError("");
+    try {
+      const data = await api.post<Pick<LaunchStatus, "setupEmail">>(`/api/v1/partner/whitelabel/setup/${encodeURIComponent(activeId)}/email`, {});
+      if (browserSessionIsCurrent(session)) {
+        setResult((previous) => previous?.domain.id === activeId ? { ...previous, setupEmail: data.setupEmail } : previous);
+      }
+    } catch (err) {
+      if (browserSessionIsCurrent(session)) setError(err instanceof ApiClientError ? err.message : "The setup email could not be queued.");
+    } finally {
+      setEmailBusy(false);
     }
   }
 
@@ -154,7 +253,8 @@ export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disable
         </div>
         <Link href="/partner/plan" className={button}>{plan?.tier?.name ?? "Partner plan"} ↗</Link>
       </div>
-      {blocked && <p className="mb-3 text-sm text-[var(--nx-text)]">{plan?.tierFee?.overdue ? "Pay the overdue fee from Partner plan to continue." : "Your current plan does not include white-label setup."}</p>}
+      {tierBlocked && <p className="mb-3 text-sm text-[var(--nx-text)]">White-label setup requires an active white-label tier.</p>}
+      {!tierBlocked && fee?.overdue && !offer && <p className="mb-3 text-sm text-[var(--nx-text)]">Pay the overdue fee from Partner plan to continue.</p>}
       {domainLoadError && <p role="status" className="mb-3 text-sm text-[var(--nx-muted)]">Saved domains could not load. Enter your domain to check it.</p>}
       {fee && fee.feePaise > 0 && !fee.overdue && (
         <p className="mb-3 text-sm text-[var(--nx-muted)]">
@@ -180,10 +280,30 @@ export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disable
           Add DNS records through my connected Cloudflare zone
         </label>
         {applyDns && <Link href="/partner/domains" className="inline-block text-sm font-medium text-[var(--ag-green-strong)] underline underline-offset-2">Manage Cloudflare connection</Link>}
-        <button disabled={disabled || busy || blocked} type="submit" className="rounded-lg bg-[#0b7555] px-4 py-2 text-sm font-semibold text-white hover:bg-[#075c42] disabled:opacity-50">
-          {busy ? "Checking setup…" : "Set up white label"}
+        {offer && (
+          <fieldset disabled={disabled || busy || emailBusy} className="max-w-lg rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
+            <legend className="px-1 text-sm font-semibold text-[var(--nx-text)]">Partner tier fee</legend>
+            <p className="text-sm text-[var(--nx-muted)]">{rupees(offer.payment.amountPaise)} for {offer.payment.termMonths} months from your partner wallet.</p>
+            {!walletSetupAvailable ? (
+              <p className="mt-2 text-sm text-[var(--nx-text)]">Wallet checkout for portal setup will be available when domain hosting is ready.</p>
+            ) : canFund ? (
+              <label className="mt-2 flex min-h-11 items-center gap-2 text-sm font-medium text-[var(--nx-text)]">
+                <input type="checkbox" checked={payWithWallet} onChange={(event) => setPayWithWallet(event.target.checked)} />
+                Pay the tier fee and set up this portal
+              </label>
+            ) : (
+              <p className="mt-2 text-sm text-[var(--nx-text)]">
+                Available wallet funds {rupees(Math.max(0, offer.availablePaise))}.{" "}
+                <Link href="/partner/wallet" className="font-medium text-[var(--ag-green-strong)] underline underline-offset-2">Open partner wallet</Link>
+              </p>
+            )}
+          </fieldset>
+        )}
+        <button disabled={disabled || busy || emailBusy || tierBlocked || (blocked && !payment)} type="submit" className="min-h-11 rounded-lg bg-[#0b7555] px-4 py-2 text-sm font-semibold text-white hover:bg-[#075c42] disabled:opacity-50">
+          {busy ? "Checking setup…" : payment ? `Pay ${rupees(payment.amountPaise)} and set up` : "Set up white label"}
         </button>
       </form>
+      {receipt && <p role="status" className="mt-3 text-sm font-medium text-[var(--nx-text)]">{rupees(receipt.chargedPaise)} paid from your partner wallet. Tier paid until {dateLabel(receipt.paidUntil)}.</p>}
       {error && <p role="alert" className="mt-3 text-sm font-medium text-[var(--nx-text)]">{error}</p>}
       {activeDomain && (
         <div className="mt-4 space-y-3 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 sm:p-4">
@@ -193,7 +313,7 @@ export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disable
             </p>
             <div className="flex flex-wrap gap-2">
               {result?.loginUrl && <a className={button} href={result.loginUrl} target="_blank" rel="noopener noreferrer">Open branded login</a>}
-              <button type="button" className={button} disabled={busy || blocked || activeDomain.status === "SUSPENDED"} onClick={() => void submit()}>Check DNS and SSL</button>
+              <button type="button" className={button} disabled={busy || emailBusy || blocked || activeDomain.status === "SUSPENDED"} onClick={() => void submit()}>Check DNS and SSL</button>
             </div>
           </div>
           {paused && <p className="text-sm text-[var(--nx-muted)]">See Partner plan for the requirement to reopen customer access.</p>}
@@ -202,6 +322,18 @@ export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disable
             <p className="text-sm text-[var(--nx-muted)]">DNS and SSL are verified. The branded web route is still unreachable. Recheck after the Cloudflare origin is connected.</p>
           )}
           {result?.dns && <p className="text-sm text-[var(--nx-muted)]">{result.dns.status === "configured" ? "The connected zone has the required portal records." : result.dns.reason}</p>}
+          {result?.setupEmail && (
+            <div className="flex flex-wrap items-center gap-2">
+              <p role="status" className="text-sm text-[var(--nx-muted)]">
+                {result.setupEmail === "QUEUED" ? "DNS setup email queued." : result.setupEmail === "SENT" ? "DNS setup email sent." : "DNS setup email needs to be sent."}
+              </p>
+              {result.setupEmail === "FAILED" && isOwnAccount && (
+                <button type="button" className={button} disabled={busy || emailBusy} onClick={() => void retrySetupEmail()}>
+                  {emailBusy ? "Queueing…" : "Retry setup email"}
+                </button>
+              )}
+            </div>
+          )}
           <dl aria-label="Portal DNS records" className="space-y-2">
             {activeDomain.records.map((record) => (
               <div key={record.type} className="rounded-md border border-[var(--nx-border)] p-2">
