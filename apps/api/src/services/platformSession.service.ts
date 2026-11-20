@@ -2,12 +2,14 @@ import { createHash, randomBytes } from "node:crypto";
 import { DevicePlatform, prisma } from "@nexaflow/db";
 import { getRedis, isRefreshTokenActive, revokeRefreshToken } from "../lib/redis";
 import { splitBrowserNamespace } from "../lib/webOrigins";
+import { isAccessSessionCurrent } from "./auth.service";
 
 export const PLATFORM_SESSION_TTL = 24 * 60 * 60;
 
 interface SessionRecord {
   userId: string;
   refreshId: string;
+  authSessionVersion?: number;
 }
 
 const hashCookie = (secret: string) => createHash("sha256").update(secret).digest("base64url");
@@ -36,18 +38,22 @@ export async function readPlatformSession(id: string): Promise<SessionRecord | n
   return value ? JSON.parse(value) as SessionRecord : null;
 }
 
-export async function isPlatformSessionActive(id: string, userId: string): Promise<boolean> {
+export async function isPlatformSessionActive(id: string, userId: string, authSessionVersion?: number): Promise<boolean> {
   const session = await readPlatformSession(id);
-  return session?.userId === userId && await isRefreshTokenActive(session.refreshId);
+  if (session?.userId !== userId || !await isRefreshTokenActive(session.refreshId)) return false;
+  const storedVersion = session.authSessionVersion ?? 0;
+  return authSessionVersion === undefined
+    ? isAccessSessionCurrent({ userId, authSessionVersion: storedVersion })
+    : authSessionVersion === storedVersion;
 }
 
-export async function createPlatformSession(userId: string, refreshId: string, ttl: number) {
+export async function createPlatformSession(userId: string, refreshId: string, ttl: number, authSessionVersion: number) {
   const secret = randomBytes(32).toString("base64url");
   const id = hashCookie(secret);
   const key = sessionKey(id);
   if (!key) throw new Error("Browser sessions require configured split web origins.");
   const redis = await getRedis();
-  await redis.set(key, JSON.stringify({ userId, refreshId }), { EX: ttl });
+  await redis.set(key, JSON.stringify({ userId, refreshId, authSessionVersion }), { EX: ttl });
   return { secret, id };
 }
 

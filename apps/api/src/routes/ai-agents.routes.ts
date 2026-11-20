@@ -339,7 +339,7 @@ const testSchema = z.object({
     )
     .min(1)
     .max(50),
-  context: z.record(z.string()).optional(),
+  context: z.record(z.string(), z.string()).optional(),
 });
 
 router.post(

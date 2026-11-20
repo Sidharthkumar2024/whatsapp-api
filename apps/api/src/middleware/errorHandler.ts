@@ -30,7 +30,7 @@ export const errorHandler = (
   }
 
   if (err instanceof ZodError) {
-    const detail = err.errors
+    const detail = err.issues
       .map((e) => `${e.path.join(".") || "body"}: ${e.message}`)
       .join("; ");
     res.status(400).json({

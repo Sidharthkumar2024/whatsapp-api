@@ -1,5 +1,13 @@
 # Customer workspace rollout
 
+## 20 November fresh VPS candidate
+
+The requested target is `129.121.171.118`. The current public domains still resolve to `129.121.170.217`. Preserve the existing PostgreSQL accounts, private environment, tenant encryption key, media, Redis state and Caddy data during migration. Caddy data includes the published Android APK. Keep one active worker fleet after cutover.
+
+The release candidate passed 3,737 API checks across 390 files, API and Web type checks, Prisma validation, and a clean Next.js 16.4.6 production build with 242 routes. The production-artifact browser suite passed all 265 runnable cases. One credential-dependent browser case and one WebAuthn API case skipped. Test fixtures now initialize their JWT configuration and expect the requested 48-pixel chatbot Industry control. Compose also forwards existing optional Stripe settings to the API and worker, and Firebase service credentials to the worker.
+
+Fresh authenticated MeAPI comparison, live Meta delivery and live merchant acceptance remain unverified. New plan checkout needs the merchant's live Razorpay credentials, signed webhook and approved tax basis. Production deployment, migration restore and DNS cutover require verified SSH access to both servers. Record the final deployed release and live verification below after that work succeeds.
+
 Baseline checked 10 November 2026 against local commit `949c5d9`. This plan records the conditions for promoting a future candidate through staging and a controlled pilot. The baseline commit is the audit reference.
 
 ## Verification before the UI update

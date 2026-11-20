@@ -138,7 +138,7 @@ router.post(
           status: "ACTIVE",
         },
         orderBy: { createdAt: "asc" },
-        select: { id: true, email: true, name: true, role: true },
+        select: { id: true, email: true, name: true, role: true, authSessionVersion: true },
       });
       if (!target) {
         throw new ApiError(
@@ -175,7 +175,9 @@ router.post(
       const accessToken = authService.generateImpersonationToken({
         actorUserId: req.userId!,
         actorRole: req.userRole!,
+        actorAuthSessionVersion: req.authSessionVersion,
         targetUserId: target.id,
+        targetAuthSessionVersion: target.authSessionVersion,
         targetRole: target.role as UserRole,
         targetTenantId: targetTenant.id,
         supportAccessGrantId: consumed.grantId,

@@ -20,7 +20,25 @@ interface NumberCard {
   qualityRating: string | null; messagingLimitTier: string | null; wabaId?: string | null;
 }
 
-type HealthResult = { status: "available" | "unavailable"; qualityRating: string | null; messagingLimit: string | null; phoneStatus?: string | null; nameStatus?: string | null };
+const HEALTH_ENTITY_LABELS = { PHONE_NUMBER: "Phone number", WABA: "WhatsApp account", BUSINESS: "Business portfolio", APP: "Meta app" };
+type HealthResult = {
+  status: "available" | "unavailable";
+  qualityRating: string | null;
+  messagingLimit: string | null;
+  phoneStatus?: string | null;
+  nameStatus?: string | null;
+  verificationStatus?: string | null;
+  messagingStatus?: string | null;
+  entities?: Array<{ type: keyof typeof HEALTH_ENTITY_LABELS; messagingStatus: string }>;
+  reason?: string | null;
+};
+type NumberInspection = {
+  title: "Health check" | "Business verification status";
+  name: string;
+  loading: boolean;
+  status?: string;
+  health?: HealthResult;
+};
 const NUMBER_SORTS = [
   ["default", "Default first"], ["name", "Name"], ["phone", "Number"],
   ["quality", "Quality (worst first)"], ["attention", "Status (problems first)"],
@@ -28,6 +46,7 @@ const NUMBER_SORTS = [
 type NumberSort = (typeof NUMBER_SORTS)[number][0];
 const iconAction = "inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-[var(--nx-text)] hover:bg-[var(--nx-control-selected)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50 sm:size-8";
 const plainAction = "inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg px-1.5 text-sm font-medium hover:bg-[var(--nx-control-selected)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] sm:min-h-9 sm:gap-2 sm:px-2";
+const formatStatus = (value?: string | null) => value ? value.toLowerCase().replace(/_/g, " ") : "Unavailable";
 
 function needsAttention(number: Pick<NumberCard, "status" | "qualityRating"> & { phoneStatus?: string | null; healthUnavailable: boolean }) {
   const status = number.phoneStatus?.toUpperCase();
@@ -60,9 +79,9 @@ export default function WhatsAppNumbersPage() {
   const [numbers, setNumbers] = useState<NumberCard[] | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const openMenuRef = useRef<HTMLDetailsElement | null>(null);
-  const verificationDialog = useRef<HTMLDialogElement>(null);
-  const verificationRequest = useRef<AbortController | null>(null);
-  const [verification, setVerification] = useState<{ name: string; status: string; loading: boolean } | null>(null);
+  const inspectionDialog = useRef<HTMLDialogElement>(null);
+  const inspectionRequest = useRef<AbortController | null>(null);
+  const [inspection, setInspection] = useState<NumberInspection | null>(null);
   const renameDialog = useRef<HTMLDialogElement>(null);
   const [renameTarget, setRenameTarget] = useState<NumberCard | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -113,7 +132,7 @@ export default function WhatsAppNumbersPage() {
 
   useEffect(() => () => {
     refreshRequest.current?.abort();
-    verificationRequest.current?.abort();
+    inspectionRequest.current?.abort();
   }, []);
 
   useEffect(() => {
@@ -163,25 +182,27 @@ export default function WhatsAppNumbersPage() {
     }
   }
 
-  async function checkBusinessVerification(number: NumberCard) {
-    verificationRequest.current?.abort();
+  async function inspectNumber(number: NumberCard, title: NumberInspection["title"]) {
+    inspectionRequest.current?.abort();
     const request = new AbortController();
-    verificationRequest.current = request;
+    inspectionRequest.current = request;
     const name = number.label || number.displayPhoneNumber || "WhatsApp number";
     setOpenMenuId(null);
-    setVerification({ name, status: "", loading: true });
-    verificationDialog.current?.showModal();
+    setInspection({ title, name, loading: true });
+    inspectionDialog.current?.showModal();
     try {
-      const result = await api.get<{ businessVerification?: string | null }>(
+      const result = await api.get<{ businessVerification?: string | null; health: HealthResult }>(
         `/api/v1/whatsapp/numbers/${encodeURIComponent(number.id)}/overview`,
         { signal: request.signal },
       );
-      if (!request.signal.aborted) {
-        const status = result.businessVerification?.toLowerCase().replace(/_/g, " ");
-        setVerification({ name, status: status || "Status unavailable from Meta.", loading: false });
+      if (request.signal.aborted) return;
+      const status = result.businessVerification ? formatStatus(result.businessVerification) : "Status unavailable from Meta.";
+      if (title === "Health check") {
+        setHealth(previous => ({ ...previous, [number.id]: result.health }));
       }
+      setInspection({ title, name, status, health: title === "Health check" ? result.health : undefined, loading: false });
     } catch {
-      if (!request.signal.aborted) setVerification({ name, status: "Could not check Meta business verification.", loading: false });
+      if (!request.signal.aborted) setInspection({ title, name, status: title === "Health check" ? "Could not check this number with Meta." : "Could not check Meta business verification.", loading: false });
     }
   }
 
@@ -237,9 +258,11 @@ export default function WhatsAppNumbersPage() {
   }), [numbers, sort, health, defaultNumber]);
 
   const search = query.trim().toLowerCase();
+  const searchDigits = /^[+\d\s().-]+$/.test(search) ? search.replace(/\D/g, "") : "";
   const attentionCount = sorted.filter(needsAttention).length;
   const visible = sorted.filter(number => (!attentionOnly || needsAttention(number)) &&
-    (!search || [number.label, number.displayPhoneNumber, number.wabaId].some(value => value?.toLowerCase().includes(search))));
+    (!search || [number.label, number.displayPhoneNumber, number.wabaId].some(value => value?.toLowerCase().includes(search)) ||
+      (searchDigits && number.displayPhoneNumber?.replace(/\D/g, "").includes(searchDigits))));
   const atLimit = capacity?.limit != null && capacity.used >= capacity.limit;
 
   if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
@@ -322,14 +345,11 @@ export default function WhatsAppNumbersPage() {
                     </div>
                     <details className="relative" open={openMenuId === n.id} ref={openMenuId === n.id ? openMenuRef : null}>
                       <summary onClick={event => { event.preventDefault(); setOpenMenuId(current => current === n.id ? null : n.id); }} className={`${iconAction} cursor-pointer list-none [&::-webkit-details-marker]:hidden`} aria-label={`More actions for ${n.label ?? n.displayPhoneNumber ?? "number"}`}><MoreVertical size={17} aria-hidden="true" /></summary>
-                      <div onClick={event => { if (event.target instanceof Element && event.target.closest("a")) setOpenMenuId(null); }} className="absolute end-0 z-20 mt-2 grid max-h-[min(65vh,32rem)] w-72 max-w-[calc(100vw-3rem)] gap-1.5 overflow-y-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 shadow-lg">
+                      <div onClick={event => { if (event.target instanceof Element && event.target.closest("a")) setOpenMenuId(null); }} className="fixed inset-x-4 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 grid max-h-[min(65dvh,32rem)] gap-1.5 overflow-y-auto overscroll-contain rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 shadow-lg md:absolute md:inset-x-auto md:end-0 md:bottom-auto md:mt-2 md:w-72 md:max-w-[calc(100vw-3rem)]">
                         <Link href={detail} className="nx-workspace-button min-h-11 justify-start">Open this number <ChevronRight size={16} className="ml-auto" aria-hidden="true" /></Link>
                         <Link href={`${detail}?tab=settings&section=pin#two-step-pin`} className="nx-workspace-button justify-start">Two-step verification (PIN)</Link>
-                        <button type="button" disabled={!active || refreshing} onClick={() => {
-                          setOpenMenuId(null);
-                          void refreshHealth(n.id);
-                        }} className="nx-workspace-button justify-start">Health check</button>
-                        <button type="button" onClick={() => void checkBusinessVerification(n)} className="nx-workspace-button justify-start">Business verification status</button>
+                        <button type="button" disabled={!active || refreshing} onClick={() => void inspectNumber(n, "Health check")} className="nx-workspace-button justify-start">Health check</button>
+                        <button type="button" onClick={() => void inspectNumber(n, "Business verification status")} className="nx-workspace-button justify-start">Business verification status</button>
                         <Link href={`${detail}?tab=settings#read-receipts`} className="nx-workspace-button justify-start">Blue ticks and typing</Link>
                         <Link href={`${detail}?tab=settings&section=flows-key#flows-key`} className="nx-workspace-button justify-start">Upload the Flows encryption key</Link>
                         <Link href={`${detail}?tab=settings#conversions-dataset`} className="nx-workspace-button justify-start">Conversions API dataset</Link>
@@ -340,7 +360,7 @@ export default function WhatsAppNumbersPage() {
                         </button>
                         <Link href={`${detail}?tab=connection#reconnect-number`} className="nx-workspace-button justify-start border-emerald-300 text-emerald-800 dark:border-emerald-800 dark:text-emerald-300"><RefreshCw size={15} aria-hidden="true" /> Reconnect</Link>
                         {managerUrl && <Link href={`${detail}?tab=move#move-number`} className="nx-workspace-button justify-start">Move to another provider</Link>}
-                        {active && <Link href={`${detail}?tab=move#disconnect-number`} className="nx-workspace-button justify-start border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">Disconnect this number</Link>}
+                        {active && <Link href={`${detail}?tab=move&section=disconnect#disconnect-number`} className="nx-workspace-button justify-start border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">Disconnect this number</Link>}
                       </div>
                     </details>
                   </div>
@@ -359,7 +379,7 @@ export default function WhatsAppNumbersPage() {
                     <Link href={`${detail}?tab=profile`} aria-label="Profile" title="Profile" className={iconAction}><User size={16} aria-hidden="true" /></Link>
                     <Link href={`${detail}?tab=links`} aria-label="QR code" title="QR code" className={iconAction}><QrCode size={16} aria-hidden="true" /></Link>
                     <Link href={`${detail}?tab=settings`} aria-label="Settings" title="Settings" className={iconAction}><Settings2 size={16} aria-hidden="true" /></Link>
-                    {active && <button type="button" aria-label="Health check" title="Health check" className={iconAction} disabled={refreshing} onClick={() => void refreshHealth(n.id)}><Activity size={16} aria-hidden="true" /></button>}
+                    {active && <button type="button" aria-label="Health check" title="Health check" className={iconAction} disabled={refreshing} onClick={() => void inspectNumber(n, "Health check")}><Activity size={16} aria-hidden="true" /></button>}
                     {managerUrl && <a href={managerUrl} target="_blank" rel="noreferrer" aria-label="Open in WhatsApp Manager" title="Open in WhatsApp Manager" className={iconAction}><ExternalLink size={16} aria-hidden="true" /></a>}
                   </div>
                   <div className="mt-auto flex flex-wrap items-center gap-1 pt-2 sm:gap-1.5">
@@ -393,12 +413,27 @@ export default function WhatsAppNumbersPage() {
           </div>
         </form>
       </dialog>
-      <dialog ref={verificationDialog} aria-labelledby="business-verification-title"
-        onClose={() => verificationRequest.current?.abort()}
+      <dialog ref={inspectionDialog} aria-labelledby="number-inspection-title"
+        onClose={() => inspectionRequest.current?.abort()}
         className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] backdrop:bg-slate-950/50">
-        <h2 id="business-verification-title" className="text-lg font-semibold">Business verification status</h2>
-        <p className="mt-1 text-sm text-[var(--nx-muted)]">{verification?.name}</p>
-        <p role="status" className="mt-4 text-sm first-letter:uppercase">{verification?.loading ? "Checking with Meta…" : verification?.status}</p>
+        <h2 id="number-inspection-title" className="text-lg font-semibold">{inspection?.title}</h2>
+        <p className="mt-1 text-sm text-[var(--nx-muted)]">{inspection?.name}</p>
+        {inspection?.health ? <>
+          {inspection.health.status === "unavailable" && <p role="status" className="mt-4 text-sm text-[var(--nx-muted)]">
+            {inspection.health.reason === "missing_credentials" ? "Connect this number to Meta to check its health." : "Meta health is unavailable for this number."}
+          </p>}
+          <dl className="mt-4 divide-y divide-[var(--nx-border)] text-sm" aria-live="polite">
+            {[
+              ["Business verification", inspection.status],
+              ["Phone verification", formatStatus(inspection.health.verificationStatus)],
+              ["Messaging", formatStatus(inspection.health.messagingStatus)],
+              ["Quality", QUALITY[inspection.health.qualityRating ?? ""]?.label ?? "Unavailable"],
+              ...(inspection.health.entities ?? []).map(entity => [HEALTH_ENTITY_LABELS[entity.type], formatStatus(entity.messagingStatus)]),
+            ].map(([label, value]) => <div key={label} className="flex justify-between gap-3 py-2">
+              <dt className="text-[var(--nx-muted)]">{label}</dt><dd className="text-end first-letter:uppercase">{value}</dd>
+            </div>)}
+          </dl>
+        </> : <p role="status" className="mt-4 text-sm first-letter:uppercase">{inspection?.loading ? "Checking with Meta…" : inspection?.status}</p>}
         <form method="dialog" className="mt-5 flex justify-end"><button className="nx-workspace-button">Close</button></form>
       </dialog>
     </DashboardShell>

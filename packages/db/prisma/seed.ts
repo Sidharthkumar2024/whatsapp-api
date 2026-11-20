@@ -564,11 +564,20 @@ async function seedPartnerProductAccess() {
 
 async function seedSuperAdmin() {
   const email = (process.env.SEED_SUPER_ADMIN_EMAIL ?? "admin@nexaflow.local").toLowerCase();
-  const password = process.env.SEED_SUPER_ADMIN_PASSWORD ?? "ChangeMe!123";
 
   const existing = await prisma.user.findFirst({ where: { email } });
   if (existing) {
     console.log(`✓ Super admin already exists: ${email}`);
+    return;
+  }
+
+  const host = URL.canParse(process.env.DATABASE_URL ?? "")
+    ? new URL(process.env.DATABASE_URL!).hostname
+    : null;
+  const isLocalDemo = process.env.NODE_ENV !== "production" && ["localhost", "127.0.0.1", "[::1]"].includes(host ?? "");
+  const password = process.env.SEED_SUPER_ADMIN_PASSWORD || (isLocalDemo ? "ChangeMe!123" : null);
+  if (!password) {
+    console.log("Skipping the optional demo owner. Use the production owner bootstrap or provide SEED_SUPER_ADMIN_PASSWORD explicitly.");
     return;
   }
 
@@ -596,8 +605,7 @@ async function seedSuperAdmin() {
     },
   });
 
-  console.log(`✓ Super admin created: ${email} / ${password}`);
-  console.log(`  (Override via SEED_SUPER_ADMIN_EMAIL and SEED_SUPER_ADMIN_PASSWORD env vars)`);
+  console.log(`✓ Super admin created: ${email}`);
 }
 
 async function main() {

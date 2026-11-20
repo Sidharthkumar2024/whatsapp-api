@@ -51,6 +51,7 @@ const UNAVAILABLE: Record<string, string> = {
 const input = "nx-workspace-field mt-2 min-h-11 w-full";
 const profileInput = "nx-workspace-field mt-1.5 min-h-9 w-full";
 const displayNameButton = "nx-workspace-button !min-h-8 !px-2.5 text-sm";
+const phoneDigits = (value: string) => value.replace(/[+\s().-]/g, "");
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 const pretty = (v: string | null) => (v ? v.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase()) : "—");
 const eventValue = (kind: string, v: string | null) => (kind === "quality" ? (v ? QUALITY[v.toUpperCase()]?.label ?? pretty(v) : "not rated") : v ? limitLabel(v) : "unknown");
@@ -126,12 +127,14 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
   const [confirmPin, setConfirmPin] = useState("");
   const [pinOpen, setPinOpen] = useState(false);
   const pinDialog = useRef<HTMLDialogElement>(null);
+  const [disconnectRequested, setDisconnectRequested] = useState(false);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const requested = params.get("tab");
     if (requested === "profile" || requested === "links" || requested === "calling" || requested === "settings" || requested === "connection" || requested === "move") setTab(requested);
     setPinOpen(params.get("section") === "pin");
     setFlowsKeyOpen(params.get("section") === "flows-key");
+    setDisconnectRequested(requested === "move" && params.get("section") === "disconnect");
   }, []);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -169,6 +172,31 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const disconnectDialog = useRef<HTMLDialogElement>(null);
+  const [disconnectStep, setDisconnectStep] = useState<"export" | "confirm">("confirm");
+  const [disconnectNumberValue, setDisconnectNumberValue] = useState("");
+  const [disconnectError, setDisconnectError] = useState("");
+  const canDisconnect = overview?.number.status === "ACTIVE" && !overview.number.isPrimary;
+  const displayedNumber = overview?.number.displayPhoneNumber;
+  const confirmPhone = displayedNumber && /^\d+$/.test(phoneDigits(displayedNumber)) ? displayedNumber : null;
+  const disconnectConfirmation = confirmPhone ?? overview?.number.phoneNumberId;
+  const disconnectMatches = Boolean(disconnectConfirmation) && (confirmPhone
+    ? phoneDigits(disconnectNumberValue) === phoneDigits(confirmPhone)
+    : disconnectNumberValue.trim() === disconnectConfirmation);
+
+  function openDisconnect(step: "export" | "confirm") {
+    setDisconnectNumberValue("");
+    setDisconnectError("");
+    setDisconnectStep(step);
+    if (!disconnectDialog.current?.open) disconnectDialog.current?.showModal();
+  }
+
+  useEffect(() => {
+    if (tab !== "move" || !disconnectRequested || !canDisconnect) return;
+    setDisconnectRequested(false);
+    openDisconnect("export");
+  }, [tab, disconnectRequested, canDisconnect]);
+
   const deregisterDialog = useRef<HTMLDialogElement>(null);
   const [deregisterId, setDeregisterId] = useState("");
   const [deregisterError, setDeregisterError] = useState("");
@@ -403,6 +431,25 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to save.");
     } finally { setBusy(false); }
+  }
+
+  async function disconnectNumber(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !canDisconnect || !disconnectMatches) return;
+    setBusy(true);
+    setDisconnectError("");
+    setNotice(null);
+    try {
+      await api.patch(`/api/v1/whatsapp/numbers/${encodeURIComponent(id)}`, { status: "DISABLED" });
+      setOverview(current => current ? { ...current, number: { ...current.number, status: "DISABLED" } } : current);
+      disconnectDialog.current?.close();
+      setNotice("Number disconnected from Nexa Flow.");
+      await loadOverview();
+    } catch (error) {
+      setDisconnectError(error instanceof ApiClientError ? error.message : "Could not disconnect the number.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function resubscribe() {
@@ -999,7 +1046,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
           {tab === "move" && <>
             <section className="nx-surface space-y-3 p-4">
               <h2 className="font-semibold">1. Save your data</h2>
-              <p className="text-sm text-[var(--nx-muted)]">Download the records you need before moving your number.</p>
+              <p className="text-sm text-[var(--nx-muted)]">Your chats, contacts, chatbots and campaigns stay in this workspace. Export contacts and campaign reports before moving your number.</p>
               <div className="flex flex-wrap gap-2">
                 <Link href="/contacts" className="nx-workspace-button">Contacts export</Link>
                 <Link href="/dashboard/campaigns" className="nx-workspace-button">Campaign reports</Link>
@@ -1035,13 +1082,46 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
               <>
                 <p className="mt-1 text-[var(--nx-muted)]">Chats and history stay. The number stops sending and receiving here until you reconnect it. Export your contacts first if you are moving away.</p>
                 <div className="mt-4 flex flex-wrap gap-3">
-                  <button type="button" disabled={busy} onClick={() => window.confirm("Disconnect this number? It stops sending and receiving here.") && void patch({ status: "DISABLED" }, "Number disconnected.")}
+                  <button type="button" disabled={busy} onClick={() => openDisconnect("confirm")}
                     className="min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white hover:bg-red-800 disabled:opacity-50">Disconnect</button>
                 </div>
               </>
             ) : (
               <button type="button" disabled={busy} onClick={() => void patch({ status: "ACTIVE" }, "Number reconnected.")} className="nx-workspace-button nx-workspace-button-primary mt-4 min-h-11">Reconnect</button>
             )}
+            <dialog ref={disconnectDialog} aria-labelledby="disconnect-title"
+              onCancel={event => { if (busy) event.preventDefault(); }}
+              onClose={() => { setDisconnectError(""); setDisconnectNumberValue(""); }}
+              className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] backdrop:bg-slate-950/50">
+              {disconnectStep === "export" ? <>
+                <h2 id="disconnect-title" className="text-lg font-semibold">Export your data before disconnecting</h2>
+                <p className="mt-3 text-sm text-[var(--nx-muted)]">Open your workspace contacts and campaign reports to export CSV files.</p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Link href="/contacts" target="_blank" rel="noreferrer" className="nx-workspace-button">Contacts export <ArrowUpRight size={15} aria-hidden="true" /></Link>
+                  <Link href="/dashboard/campaigns" target="_blank" rel="noreferrer" className="nx-workspace-button">Campaign reports <ArrowUpRight size={15} aria-hidden="true" /></Link>
+                </div>
+                <div className="mt-4 flex justify-end gap-2">
+                  <button type="button" className="nx-workspace-button" onClick={() => disconnectDialog.current?.close()}>Cancel</button>
+                  <button type="button" className="nx-workspace-button nx-workspace-button-primary" onClick={() => setDisconnectStep("confirm")}>Continue</button>
+                </div>
+              </> : <>
+                <h2 id="disconnect-title" className="text-lg font-semibold">Disconnect this number?</h2>
+                <p className="mt-3 text-sm text-[var(--nx-muted)]">Messaging stops in Nexa Flow. The number stays registered with Meta and your history stays here.</p>
+                <form className="mt-4 space-y-4" onSubmit={disconnectNumber}>
+                  <label className="block text-sm font-medium">
+                    {confirmPhone ? "Type the phone number" : "Type the phone number ID"}
+                    {disconnectConfirmation && <strong className="mt-1 block break-all font-mono">{disconnectConfirmation}</strong>}
+                    <input className={input} type={confirmPhone ? "tel" : "text"} inputMode={confirmPhone ? "tel" : "numeric"} autoComplete="off" autoFocus
+                      value={disconnectNumberValue} disabled={busy} onChange={event => setDisconnectNumberValue(event.target.value)} />
+                  </label>
+                  {disconnectError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{disconnectError}</p>}
+                  <div className="flex justify-end gap-2">
+                    <button type="button" className="nx-workspace-button" disabled={busy} onClick={() => disconnectDialog.current?.close()}>Cancel</button>
+                    <button type="submit" className="nx-workspace-button nx-action-danger" disabled={busy || !canDisconnect || !disconnectMatches}>{busy ? "Disconnecting…" : "Disconnect"}</button>
+                  </div>
+                </form>
+              </>}
+            </dialog>
           </section>}
           {tab === "move" && <section className="nx-surface border-red-200 p-4 dark:border-red-900">
             <h2 className="font-semibold">Danger zone</h2>

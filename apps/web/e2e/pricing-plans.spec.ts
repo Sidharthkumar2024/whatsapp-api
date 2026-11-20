@@ -21,6 +21,8 @@ const whatsappWallet = { id: "wallet-whatsapp", type: "WHATSAPP_USAGE", status: 
 const oldAiWallet = { ...whatsappWallet, id: "wallet-ai", type: "AI_CREDIT", balanceCredits: 42 };
 const invoice = { id: "invoice-1", invoiceNumber: "INV-2611-0042", currency: "INR", amountInPaisa: 50_125, status: "paid", paymentOrderId: "payment-1", createdAt: "2026-11-02T12:00:00Z", paidAt: "2026-11-02T12:00:00Z" };
 const freeSubscription = { id: "subscription", status: "ACTIVE", currentPeriodStart: "2026-11-01", currentPeriodEnd: "2026-12-01", plan: free };
+const checkoutId = "c123456789012345678901234";
+const checkoutOffer = { planId: solo.id, subtotalInPaisa: solo.priceInPaisa, taxInPaisa: 47_988, amountInPaisa: 447_888, currency: "INR", periodMonths: 12 };
 
 async function mockPlans(page: Page, baseURL: string, options: {
   catalog?: Promise<void>;
@@ -31,18 +33,23 @@ async function mockPlans(page: Page, baseURL: string, options: {
   currentSubscription?: typeof freeSubscription | null;
   previousSubscription?: typeof freeSubscription | null;
   invoices?: Array<Omit<typeof invoice, "paymentOrderId"> & { paymentOrderId?: string; autoRechargeTransactionId?: string }>;
+  checkoutEnabled?: boolean;
 } = {}) {
   const origin = new URL(baseURL).origin;
   const billingPlans = options.billingPlans ?? plans;
   const requests: Array<{ planId: string }> = [];
   const supportRequests: Array<{ subject: string; initialMessage: string }> = [];
   const invoiceDownloads: Array<string | undefined> = [];
+  const checkoutRequests: Array<{ planId: string; expectedAmountInPaisa: number; idempotencyKey: string }> = [];
+  let checkoutPaid = false;
   await page.addInitScript(() => localStorage.setItem("nx_access", "mock-billing-access"));
   await page.route("**/*", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (!url.pathname.startsWith("/api/v1/")) {
-      if (url.origin === origin) await route.continue();
+      if (options.checkoutEnabled && url.href === "https://rzp.io/i/localFixture123") {
+        await route.fulfill({ contentType: "text/html", body: "<h1>Hosted payment test</h1>" });
+      } else if (url.origin === origin) await route.continue();
       else await route.abort();
       return;
     }
@@ -64,13 +71,21 @@ async function mockPlans(page: Page, baseURL: string, options: {
       case "/api/v1/billing":
         return success({
           tenant: { id: "fixture", name: "Workspace fixture", contactLimit: 100, agentLimit: 1, aiCreditsPerMonth: 50, campaignLimit: 1 },
-          currentSubscription: options.currentSubscription === undefined ? freeSubscription : options.currentSubscription,
+          currentSubscription: checkoutPaid ? { ...freeSubscription, plan: solo } : (options.currentSubscription === undefined ? freeSubscription : options.currentSubscription),
           previousSubscription: options.previousSubscription,
           plans: billingPlans,
           connectedNumbersUsed: 1,
           templatesDeliveredThisMonth: 24,
           templateDeliveryFees: options.fees,
+          planCheckoutOffers: options.checkoutEnabled ? [checkoutOffer] : [],
         });
+      case "/api/v1/billing/plan-checkouts": {
+        checkoutRequests.push(request.postDataJSON());
+        return success({ ...checkoutOffer, id: checkoutId, planName: solo.displayName, status: "PENDING", paymentUrl: "https://rzp.io/i/localFixture123" });
+      }
+      case `/api/v1/billing/plan-checkouts/${checkoutId}/check-status`:
+        checkoutPaid = true;
+        return success({ ...checkoutOffer, id: checkoutId, planName: solo.displayName, status: "PAID", paymentUrl: null });
       case "/api/v1/billing/plan-change-requests": {
         const body = request.postDataJSON();
         requests.push(body);
@@ -101,8 +116,22 @@ async function mockPlans(page: Page, baseURL: string, options: {
         return route.fulfill({ headers, status: 404, json: { success: false, error: { message: "Outside this fixture." } } });
     }
   });
-  return { requests, supportRequests, invoiceDownloads };
+  return { requests, supportRequests, invoiceDownloads, checkoutRequests };
 }
+
+test("Buy Now displays the approved total and activates only after server confirmation", async ({ page, baseURL }) => {
+  const { checkoutRequests, requests } = await mockPlans(page, baseURL!, { checkoutEnabled: true });
+  await page.goto("/dashboard/billing?plan=solo");
+  await expect(page.getByText("Pay ₹4,478.88 once for one year. Includes ₹479.88 tax.")).toBeVisible();
+  await page.getByRole("button", { name: "Buy Now" }).click();
+  await expect(page.getByRole("heading", { name: "Hosted payment test" })).toBeVisible();
+  expect(checkoutRequests).toEqual([{ planId: solo.id, expectedAmountInPaisa: 447_888, idempotencyKey: expect.stringMatching(/^[\da-f-]{36}$/) }]);
+  expect(requests).toEqual([]);
+  await page.goto(`/dashboard/billing?checkout=${checkoutId}&razorpay_payment_link_status=paid`);
+  await expect(page.getByText("Payment confirmed. Your plan is active and its invoice is available below.")).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard\/billing$/);
+  await expect(page.getByRole("button", { name: "Renew plan" })).toBeVisible();
+});
 
 test("public pricing uses live annual tiers and compares the configured WhatsApp capacity", async ({ page, baseURL }) => {
   let publish!: () => void;

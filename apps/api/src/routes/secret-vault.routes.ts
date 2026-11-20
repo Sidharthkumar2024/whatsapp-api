@@ -39,13 +39,13 @@ const createSchema = z.object({
   provider: z.nativeEnum(SecretProvider),
   label: z.string().trim().min(1).max(120),
   value: z.string().min(1).max(20_000),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 const updateSchema = z
   .object({
     label: z.string().trim().min(1).max(120).optional(),
-    metadata: z.record(z.unknown()).nullable().optional(),
+    metadata: z.record(z.string(), z.unknown()).nullable().optional(),
     status: z.nativeEnum(SecretStatus).optional(),
   })
   .refine((b) => Object.keys(b).length > 0, {

@@ -2316,7 +2316,11 @@ const couponFieldsSchema = z.object({
   expiresAt: z.string().datetime().nullable().optional(),
 });
 
-const couponUpdateSchema = couponFieldsSchema
+const couponUpdateSchema = couponFieldsSchema.extend({
+  currency: couponFieldsSchema.shape.currency.removeDefault(),
+  minimumAmount: couponFieldsSchema.shape.minimumAmount.removeDefault(),
+  status: couponFieldsSchema.shape.status.removeDefault(),
+})
   .partial()
   .refine(
     (value) => Object.keys(value).length > 0,

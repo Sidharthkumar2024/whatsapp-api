@@ -31,7 +31,14 @@ const router = Router();
 router.use(requireAuth, requireTenantScope, requireFeature("flows"));
 
 const expectedRevisionSchema = z.number().int().nonnegative().optional();
-const updateFlowSchema = createFlowSchema.partial().extend({ expectedRevision: expectedRevisionSchema });
+// Updates must preserve omitted settings. Zod 4 otherwise applies create defaults through .partial().
+const updateFlowSchema = createFlowSchema.extend({
+  trigger: createFlowSchema.shape.trigger.removeDefault(),
+  triggerKeywords: createFlowSchema.shape.triggerKeywords.removeDefault(),
+  isActive: createFlowSchema.shape.isActive.removeDefault(),
+  isPublished: createFlowSchema.shape.isPublished.removeDefault(),
+  timeoutMinutes: createFlowSchema.shape.timeoutMinutes.removeDefault(),
+}).partial().extend({ expectedRevision: expectedRevisionSchema });
 const saveDraftSchema = updateFlowSchema.pick({
   definition: true, trigger: true, triggerKeywords: true, timeoutMinutes: true,
 }).extend({ fallbackMessage: z.string().max(2000).nullable().optional(), expectedRevision: expectedRevisionSchema }).strict();
@@ -434,7 +441,7 @@ router.delete(
 // POST /flows/:id/test-run — preview the current draft or saved flow
 const testRunSchema = z.object({
   triggerText: z.string().max(2000).optional(),
-  vars: z.record(z.unknown()).optional(),
+  vars: z.record(z.string(), z.unknown()).optional(),
   definition: flowDefinitionSchema.optional(),
   replies: z.array(z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("button"), nodeId: z.string().min(1).max(80), buttonId: z.string().min(1).max(200) }),

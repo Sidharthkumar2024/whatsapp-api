@@ -125,7 +125,7 @@ const oauthStartSchema = z.object({
     "This connector does not use OAuth.",
   ),
   label: z.string().trim().max(120).optional(),
-  config: z.record(z.unknown()).optional(),
+  config: z.record(z.string(), z.unknown()).optional(),
   syncMode: z.enum(["IMPORT", "EXPORT", "BIDIRECTIONAL"]).default("BIDIRECTIONAL"),
 });
 
@@ -164,7 +164,7 @@ const listSchema = z.object({ status: z.nativeEnum(IntegrationStatus).optional()
 const connectSchema = z.object({
   provider: z.nativeEnum(IntegrationProvider),
   label: z.string().trim().max(120).optional(),
-  config: z.record(z.unknown()).optional(),
+  config: z.record(z.string(), z.unknown()).optional(),
   secretId: z.string().cuid().nullable().optional(),
   externalAccountLabel: z.string().trim().max(160).optional(),
   syncMode: z.enum(["IMPORT", "EXPORT", "BIDIRECTIONAL", "CONFIG_ONLY"]).optional(),
@@ -173,7 +173,7 @@ const connectSchema = z.object({
 const updateSchema = z
   .object({
     label: z.string().trim().max(120).optional(),
-    config: z.record(z.unknown()).nullable().optional(),
+    config: z.record(z.string(), z.unknown()).nullable().optional(),
     secretId: z.string().cuid().nullable().optional(),
     externalAccountLabel: z.string().trim().max(160).nullable().optional(),
     status: z.nativeEnum(IntegrationStatus).optional(),

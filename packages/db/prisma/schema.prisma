@@ -93,6 +93,7 @@ model Tenant {
   parentTenant   Tenant?      @relation("ResellChildren", fields: [parentTenantId], references: [id], onDelete: Cascade)
   resellChildren Tenant[]     @relation("ResellChildren")
   customerInvoiceProfile CustomerInvoiceProfile?
+  planCheckouts CustomerPlanCheckout[]
 
   // Partner model (Claude Final Corrected Billing §4). partnerModel +
   // partnerMarginEnabled are set on the WHITE_LABEL partner tenant.
@@ -1309,6 +1310,7 @@ model User {
   email                  String
   name                   String
   password               String // Hashed
+  authSessionVersion     Int                     @default(0)
   role                   UserRole
   // Partner sub-role (T-030b) — ONLY meaningful for members of a WHITE_LABEL
   // partner tenant. Orthogonal to `role` (which stays WHITE_LABEL_ADMIN for
@@ -2507,6 +2509,7 @@ model Plan {
   apiAccessEnabled      Boolean @default(false)
 
   subscriptions Subscription[]
+  planCheckouts CustomerPlanCheckout[]
 
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -2519,6 +2522,44 @@ enum SubscriptionStatus {
   PAST_DUE
   CANCELLED
   EXPIRED
+}
+
+enum CustomerPlanCheckoutStatus {
+  CREATED
+  PENDING
+  PAID
+  REVIEW
+  EXPIRED
+}
+
+model CustomerPlanCheckout {
+  id               String @id @default(cuid())
+  tenantId         String
+  tenant           Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  planId           String
+  plan             Plan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  planName         String
+  createdByUserId  String
+  idempotencyKey   String
+  status           CustomerPlanCheckoutStatus @default(CREATED)
+  subtotalInPaisa  Int
+  taxInPaisa       Int
+  amountInPaisa    Int
+  currency         String @default("INR")
+  periodMonths     Int
+  gatewayLinkId    String? @unique
+  paymentUrl       String?
+  subscriptionId   String?
+  expiresAt        DateTime
+  nextCheckAt      DateTime @default(now())
+  paidAt           DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, status])
+  @@index([planId])
+  @@index([status, nextCheckAt])
 }
 
 enum WalletStatus {
@@ -3155,10 +3196,11 @@ model Invoice {
   status          String // "draft", "sent", "paid", "failed"
 
   /// One of these links resolves to the originating event for an
-  /// auto-generated invoice. Subscription invoices leave both null.
+  /// auto-generated invoice.
   paymentOrderId    String?
   rechargeRequestId String?
   autoRechargeTransactionId String? @unique
+  planCheckoutId String? @unique
 
   razorpayInvoiceId String?
   stripeInvoiceId   String?

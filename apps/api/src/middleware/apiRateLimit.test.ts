@@ -35,7 +35,7 @@ describe("apiRateLimitKey", () => {
     expect(apiRateLimitKey(req(bearer({ userId: "u1", role: "AGENT", tenantId: "t1" })))).toBe("user:u1");
   });
   it("counts impersonation against the real actor", () => {
-    expect(apiRateLimitKey(req(bearer({ userId: "target", role: "BUSINESS_ADMIN", actorUserId: "admin" })))).toBe("user:admin");
+    expect(apiRateLimitKey(req(bearer({ userId: "target", role: "BUSINESS_ADMIN", actorUserId: "admin", actorRole: "SUPER_ADMIN" })))).toBe("user:admin");
   });
   it("treats forged, expired or missing tokens as anonymous per-IP traffic", () => {
     expect(apiRateLimitKey(req(bearer({ userId: "u1" }, "wrong-secret")))).toBe("ip:203.0.113.7");
@@ -46,7 +46,7 @@ describe("apiRateLimitKey", () => {
   });
   it("chooses the budget by caller", () => {
     const max = apiRateLimitMax({ perUser: 1500, perIp: 300 });
-    expect(max(req(bearer({ userId: "u1" })))).toBe(1500);
+    expect(max(req(bearer({ userId: "u1", role: "AGENT" })))).toBe(1500);
     expect(max(req())).toBe(300);
   });
 });
@@ -61,8 +61,8 @@ describe("redisRateLimit with per-user budgets", () => {
 
   it("lets two users behind one IP each use their own budget", async () => {
     const limiter = redisRateLimit({ name: "api-test", windowMs: 60_000, key: apiRateLimitKey, max: apiRateLimitMax({ perUser: 3, perIp: 2 }) });
-    const alice = bearer({ userId: "alice" });
-    const bob = bearer({ userId: "bob" });
+    const alice = bearer({ userId: "alice", role: "AGENT" });
+    const bob = bearer({ userId: "bob", role: "AGENT" });
     for (let i = 0; i < 3; i++) expect((await run(limiter, req(alice))).passed).toBe(true);
     const blocked = await run(limiter, req(alice));
     expect(blocked.passed).toBe(false);

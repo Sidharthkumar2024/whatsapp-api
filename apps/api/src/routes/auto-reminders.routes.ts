@@ -37,7 +37,7 @@ const ruleSchema = z.object({
   kind: z.enum(RULE_KINDS as [string, ...string[]]),
   recipe: z.string().max(40).nullable().optional(),
   enabled: z.boolean().optional(),
-  config: z.record(z.unknown()),
+  config: z.record(z.string(), z.unknown()),
   templateName: z.string().trim().min(1).max(512),
   languageCode: z.string().trim().min(2).max(15).optional(),
   bodyParams: z.array(param).max(10).optional(),

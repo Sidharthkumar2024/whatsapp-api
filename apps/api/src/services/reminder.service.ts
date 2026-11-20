@@ -694,6 +694,12 @@ export async function startReminderWorker(): Promise<void> {
     } catch (error) {
       console.error("[subscription-lifecycle] maintenance failed", error instanceof Error ? error.name : "UnknownError");
     }
+    try {
+      const { reconcileOpenPlanCheckouts } = await import("./customerPlanCheckout.service");
+      await reconcileOpenPlanCheckouts();
+    } catch (error) {
+      console.error("[customer-plan-checkout] maintenance failed", error instanceof Error ? error.name : "UnknownError");
+    }
     // Partner custom domains: warn, sleep or wake by live paid customers.
     const { evaluatePartnerDomainSleep } = await import("./partnerDomainSleep.service");
     await evaluatePartnerDomainSleep();

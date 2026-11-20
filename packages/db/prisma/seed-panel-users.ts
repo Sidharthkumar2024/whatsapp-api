@@ -15,8 +15,8 @@ import bcryptjs from "bcryptjs";
 const prisma = new PrismaClient();
 
 const password =
-  process.env.SEED_PANEL_PASSWORD ??
-  process.env.SEED_SUPER_ADMIN_PASSWORD ??
+  process.env.SEED_PANEL_PASSWORD ||
+  process.env.SEED_SUPER_ADMIN_PASSWORD ||
   "ChangeMe!123";
 
 const panelUsers = [
@@ -458,6 +458,15 @@ async function ensureInboxDemo(args: {
 }
 
 async function main() {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Demo panel users cannot be seeded in production. Use the production owner bootstrap.");
+  }
+  const databaseUrl = process.env.DATABASE_URL;
+  const host = databaseUrl && URL.canParse(databaseUrl) ? new URL(databaseUrl).hostname : null;
+  if (!process.env.SEED_PANEL_PASSWORD && !process.env.SEED_SUPER_ADMIN_PASSWORD &&
+      !["localhost", "127.0.0.1", "[::1]"].includes(host ?? "")) {
+    throw new Error("SEED_PANEL_PASSWORD is required when seeding a non-loopback development database.");
+  }
   const platform = await upsertTenant({
     name: "NexaFlow Platform",
     domain: "platform.nexaflow.local",

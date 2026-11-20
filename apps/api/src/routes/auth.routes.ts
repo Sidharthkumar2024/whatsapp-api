@@ -43,6 +43,7 @@ import { recordLoginFailureSignal } from "../services/securitySignal.service";
 import { loginWebOrigin, signupWebOrigin } from "../lib/webOrigins";
 import { assertCustomerOriginTenant, customerOriginTenantWhere, getCustomerWebOrigin } from "../lib/customerWebOrigin";
 import { captureException } from "../lib/observability";
+import { disconnectAccountSessionVersion } from "../lib/realtime";
 import { normalizeRequestedPlanName, provisionDirectWorkspace } from "../services/directSignup.service";
 import { attachReferral } from "../services/partnerReferral.service";
 import { sessionOverLimit } from "../services/customRole.service";
@@ -139,14 +140,17 @@ async function issueTokens(
   userId: string,
   role: UserRole,
   tenantId: string | null,
+  authSessionVersion: number,
   sessionStartedAt?: number,
 ): Promise<AuthTokens> {
   const accessToken = authService.generateAccessToken(
     userId,
     role,
     tenantId ?? undefined,
+    undefined,
+    authSessionVersion,
   );
-  const { token: refreshToken, jti } = authService.generateRefreshToken(userId, sessionStartedAt);
+  const { token: refreshToken, jti } = authService.generateRefreshToken(userId, sessionStartedAt, authSessionVersion);
   await storeRefreshToken(jti, userId, authService.refreshTokenTtl);
   return {
     accessToken,
@@ -158,7 +162,7 @@ async function issueTokens(
 function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
   const result = schema.safeParse(body);
   if (!result.success) {
-    const detail = result.error.errors
+    const detail = result.error.issues
       .map((e) => `${e.path.join(".") || "body"}: ${e.message}`)
       .join(", ");
     throw new ApiError(
@@ -538,6 +542,7 @@ router.post(
         user.id,
         user.role as UserRole,
         user.tenantId,
+        user.authSessionVersion,
       );
 
       // Successful login — clear the throttle counter so the next typo
@@ -627,6 +632,10 @@ router.post(
           "User no longer active.",
         );
       }
+      const authSessionVersion = payload.authSessionVersion ?? 0;
+      if (authSessionVersion !== (user.authSessionVersion ?? 0)) {
+        throw new ApiError(ErrorCodes.TOKEN_REVOKED, 401, "Refresh token has been revoked.");
+      }
       const site = getCustomerWebOrigin(req);
       await assertCustomerOriginTenant(site, user.tenantId);
       // Session length from the member's custom role (ADR-087). Tokens from
@@ -653,6 +662,7 @@ router.post(
         user.id,
         user.role as UserRole,
         user.tenantId,
+        authSessionVersion,
         sessionStartedAt,
       );
 
@@ -763,12 +773,12 @@ router.post(
       await assertCustomerOriginTenant(getCustomerWebOrigin(req), record.tenantId);
 
       const passwordHash = await authService.hashPassword(newPassword);
-      await prisma.$transaction(async (tx) => {
+      const revokedVersion = await prisma.$transaction(async (tx) => {
         const now = new Date();
         const userScope = { id: record.userId, tenantId: record.tenantId };
         const resetUser = await tx.user.findUnique({
           where: userScope,
-          select: { status: true, emailVerified: true },
+          select: { status: true, emailVerified: true, authSessionVersion: true },
         });
         if (!resetUser) throw invalidPasswordResetLink();
 
@@ -786,17 +796,21 @@ router.post(
 
         // For invited teammates, receiving the reset link also proves email ownership.
         const pendingVerification = resetUser.status === UserStatus.PENDING_EMAIL_VERIFICATION;
+        const authSessionVersion = resetUser.authSessionVersion;
         const changed = await tx.user.updateMany({
-          where: { ...userScope, status: resetUser.status },
+          where: { ...userScope, status: resetUser.status, authSessionVersion },
           data: {
             password: passwordHash,
+            authSessionVersion: { increment: 1 },
             status: pendingVerification ? UserStatus.ACTIVE : undefined,
             emailVerified: pendingVerification && !resetUser.emailVerified ? now : undefined,
           },
         });
         if (changed.count !== 1) throw invalidPasswordResetLink();
+        return authSessionVersion;
       });
 
+      disconnectAccountSessionVersion(record.userId, revokedVersion);
       // Drop cached auth context so the next request re-validates, and stop
       // trusting this user's browsers for two-step sign-in (ADR-079).
       await invalidateAuthContext(record.userId);

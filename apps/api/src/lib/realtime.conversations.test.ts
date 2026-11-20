@@ -30,6 +30,7 @@ vi.mock("redis", () => ({ createClient: () => { throw new Error("No test Redis a
 vi.mock("./redis", () => ({ getAuthContext: mocks.authContext }));
 vi.mock("../services/auth.service", () => ({
   authService: { verifyAccessToken: mocks.verifyAccessToken },
+  isAccessSessionCurrent: async () => true,
 }));
 vi.mock("../services/platformSession.service", () => ({ isPlatformSessionActive: mocks.sessionActive }));
 vi.mock("../services/conversationAccess", () => ({ conversationViewers: mocks.viewers }));
@@ -46,7 +47,7 @@ it("targets only authorized tenant-qualified user rooms and does not allow arbit
   mocks.viewers.mockResolvedValue([{ id: "team-lead", maskPhone: false }, { id: "agent-a", maskPhone: false }]);
   await attachRealtime({} as HttpServer);
 
-  const socket = { handshake: { auth: { token: "test-token" } }, join: vi.fn(), on: vi.fn() };
+  const socket = { handshake: { auth: { token: "test-token" } }, connected: true, join: vi.fn(), on: vi.fn() };
   const next = vi.fn();
   await mocks.use.mock.calls[0][0](socket, next);
   expect(next).toHaveBeenCalledWith();
@@ -97,7 +98,7 @@ it("does not join tenant data rooms if the browser session is revoked during con
   mocks.on.mock.calls.find(([event]) => event === "connection")?.[1](socket);
 
   await vi.waitFor(() => expect(socket.disconnect).toHaveBeenCalledWith(true));
-  expect(socket.join.mock.calls).toEqual([["platform-session:session-a"]]);
+  expect(socket.join.mock.calls).toEqual([[["auth-account:agent-a:0", "platform-session:session-a"]]]);
 });
 
 it("uses verified customer scope for websocket handshakes and forbids a foreign workspace token", async () => {

@@ -97,7 +97,9 @@ sudo docker compose --project-name nexaflow --env-file /etc/nexaflow/production.
   node --import tsx apps/api/src/scripts/initialize-production.ts --publish-customer-plans
 ```
 
-Confirm the public pricing API and pricing page show Free Forever with one connected WhatsApp number, Solo at ₹3,999 per year with one, Growth at ₹5,999 per year with five, and Pro at ₹7,499 per year with ten. Signup creates a Free workspace and can carry the paid selection through email verification. Paid changes go through Super Admin review and activation. Eligible WhatsApp messaging charges go directly to Meta.
+Confirm the public pricing API and pricing page show Free Forever with one connected WhatsApp number, Solo at ₹3,999 per year with one, Growth at ₹5,999 per year with five, and Pro at ₹7,499 per year with ten. Signup creates a Free workspace and can carry the paid selection through email verification. Eligible WhatsApp messaging charges go directly to Meta.
+
+Hosted plan checkout opens for eligible direct workspaces when production Razorpay credentials, the signed `payment_link.paid` webhook, and the approved `CUSTOMER_PLAN_CHECKOUT_TAX_BPS` rate are configured. Verified purchases and same-plan renewals activate the plan and issue an invoice. Customers can request help from Support when checkout is unavailable or an active paid plan needs to change.
 
 The annual launch prices follow MeAPI’s published standard prices for one, five, and ten numbers before GST, checked November 15, 2026. MeAPI published a time-limited Diwali coupon separately. Nexa Flow’s Monthly view shows plans that have a configured monthly catalog price. MeAPI’s published retail pricing only lists annual rates for these three tiers. [MeAPI pricing](https://meapi.in/#pricing) · [MeAPI subscription and Meta billing](https://meapi.in/learn/account/subscription/)
 

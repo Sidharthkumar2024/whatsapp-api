@@ -8,6 +8,10 @@ import { emitToConversation, emitToTenant } from "../lib/realtime";
 import { sendToConversationViewers } from "../services/pushNotification.service";
 import conversations from "./conversations.routes";
 
+vi.hoisted(() => {
+  process.env.JWT_SECRET ??= "local-conversation-access-test-signing-secret";
+});
+
 const setTypingThrottle = vi.hoisted(() => vi.fn());
 vi.mock("../lib/redis", async (importOriginal) => ({
   ...await importOriginal<typeof import("../lib/redis")>(),

@@ -7,6 +7,7 @@ import {
   Permissions,
   PlanName,
   SubscriptionStatus,
+  UserRole,
 } from "@nexaflow/shared";
 import {
   requireAuth,
@@ -18,6 +19,12 @@ import { extractRequestMeta, logAudit } from "../services/audit.service";
 import { publicPlan } from "../services/planCatalog.service";
 import { TEMPLATE_DELIVERY_FEE_IN_PAISA, templateDeliveryFeeEnabled } from "../services/templateDeliveryFee.service";
 import { getWhatsAppNumberUsage } from "../services/whatsappNumberEntitlement.service";
+import {
+  availableCustomerPlanCheckouts,
+  beginCustomerPlanCheckout,
+  getCustomerPlanCheckout,
+  getOpenCustomerPlanCheckout,
+} from "../services/customerPlanCheckout.service";
 
 const router = Router();
 
@@ -62,6 +69,38 @@ async function findRequestedPlan(input: { planId?: string; planName?: string }) 
 
 router.use(requireAuth, requireTenantScope, requirePermission(Permissions.BILLING_VIEW));
 
+const checkoutRequest = z.object({
+  planId: z.string().cuid(), expectedAmountInPaisa: z.number().int().positive().max(2_147_483_647),
+  idempotencyKey: z.string().uuid(),
+}).strict();
+
+function canCheckOut(req: RequestWithAuth) {
+  return req.userRole === UserRole.BUSINESS_ADMIN && !req.impersonating;
+}
+
+function requirePlanCheckoutAccess(req: RequestWithAuth, _res: Response, next: NextFunction) {
+  if (!canCheckOut(req)) return next(new ApiError(ErrorCodes.FORBIDDEN, 403, "A business administrator must manage plan checkout."));
+  next();
+}
+
+router.post("/plan-checkouts", requirePlanCheckoutAccess, async (req: RequestWithAuth, res, next) => {
+  try {
+    const data = await beginCustomerPlanCheckout({ ...checkoutRequest.parse(req.body), tenantId: req.tenantId!, userId: req.userId! });
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/plan-checkouts/:id/check-status", requirePlanCheckoutAccess, async (req: RequestWithAuth, res, next) => {
+  try {
+    const data = await getCustomerPlanCheckout(req.tenantId!, z.string().cuid().parse(req.params.id));
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // GET /api/v1/billing
 // Tenant-scoped billing snapshot for business users. Plan rows are the same
 // SuperAdmin-managed catalog shown publicly, so pricing edits reflect here too.
@@ -83,6 +122,9 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
           agentLimit: true,
           aiCreditsPerMonth: true,
           campaignLimit: true,
+          type: true,
+          parentTenantId: true,
+          status: true,
         },
       }),
       prismaRead.subscription.findFirst({
@@ -124,6 +166,7 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
       orderBy: [{ currentPeriodEnd: "desc" }, { updatedAt: "desc" }],
       include: { plan: true },
     });
+    const checkoutAccess = canCheckOut(req);
 
     res.json({
       success: true,
@@ -154,6 +197,8 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
           plan: publicPlan(previousSubscription.plan),
         } : null,
         plans: plans.map(publicPlan).filter(Boolean),
+        planCheckoutOffers: checkoutAccess ? availableCustomerPlanCheckouts(tenant, plans, currentSubscription, now) : [],
+        pendingPlanCheckout: checkoutAccess ? await getOpenCustomerPlanCheckout(tenantId) : null,
       },
     });
   } catch (err) {

@@ -57,8 +57,8 @@ const createSchema = z.object({
   headerMediaUrl: z.string().url().max(2000).optional(),
   bodyText: z.string().min(1).max(1024),
   footerText: z.string().max(60).optional(),
-  buttons: z.array(z.record(z.unknown())).max(10).optional(),
-  carousel: z.array(z.record(z.unknown())).max(10).optional(),
+  buttons: z.array(z.record(z.string(), z.unknown())).max(10).optional(),
+  carousel: z.array(z.record(z.string(), z.unknown())).max(10).optional(),
   samples: z
     .object({
       body: z.array(z.string()).max(20).optional(),

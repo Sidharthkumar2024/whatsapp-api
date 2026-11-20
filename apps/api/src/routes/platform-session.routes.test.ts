@@ -1,6 +1,8 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { Server } from "node:http";
+import jwt from "jsonwebtoken";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RequestWithAuth } from "../middleware/auth";
 
 process.env.JWT_SECRET ??= "local-platform-test-secret-for-signing-jwt";
 
@@ -10,6 +12,7 @@ const fixture = vi.hoisted(() => ({
   values: new Map<string, string>(),
   refreshIds: new Set<string>(),
   disconnected: vi.fn(),
+  revokedAt: null as number | null,
   devices: [] as DeviceBinding[],
   deleteDevices: vi.fn(),
   user: {
@@ -35,7 +38,9 @@ vi.mock("../lib/redis", () => ({
       return value;
     },
   }),
-  getAuthContext: async () => null,
+  getAuthContext: async (userId: string) => userId === fixture.user.id && fixture.revokedAt !== null
+    ? { userStatus: fixture.user.status, role: fixture.user.role, tenantId: fixture.user.tenantId, tenantStatus: fixture.user.tenant.status, revokedAt: fixture.revokedAt }
+    : null,
   setAuthContext: async () => {},
   isRefreshTokenActive: async (id: string) => fixture.refreshIds.has(id),
   revokeRefreshToken: async (id: string) => fixture.refreshIds.delete(id),
@@ -53,9 +58,13 @@ beforeAll(async () => {
   const app = express();
   app.set("trust proxy", 1);
   app.use(express.json());
+  app.get("/private-direct", requireAuth, (_req, res) => res.sendStatus(204));
   app.use(authMiddleware);
   app.use("/session", router);
   app.get("/private", requireAuth, (_req, res) => res.sendStatus(204));
+  app.get("/optional", (req: RequestWithAuth, res) => res.json({ userId: req.userId ?? null }));
+  app.get("/injected", (req: RequestWithAuth, _res, next) => { req.userId = fixture.user.id; next(); }, requireAuth,
+    (_req, res) => res.sendStatus(204));
   app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
     res.status(error instanceof ApiError ? error.statusCode : 500).json({ message: error.message });
   });
@@ -70,6 +79,7 @@ beforeEach(() => {
   vi.stubEnv("API_URL", NEXTEDLY_ORIGINS.api);
   fixture.values.clear();
   fixture.refreshIds.clear();
+  fixture.revokedAt = null;
   fixture.disconnected.mockReset();
   fixture.devices = [];
   fixture.deleteDevices.mockReset().mockImplementation(async ({ where }: { where: Omit<DeviceBinding, "id"> }) => {
@@ -101,6 +111,58 @@ function activeTokens(refreshUserId = fixture.user.id) {
   const access = authService.generateAccessToken(fixture.user.id, UserRole.BUSINESS_ADMIN, fixture.user.tenantId);
   return { jti, refreshToken, Authorization: "Bearer " + access };
 }
+
+function getPrivate(path: string, token?: string) {
+  return fetch(base + path, { headers: token ? { Authorization: `Bearer ${token}` } : undefined });
+}
+
+describe("bearer token purpose and revocation", () => {
+  const role = "BUSINESS_ADMIN";
+  const old = (claims: object) => jwt.sign(claims, process.env.JWT_SECRET!, { expiresIn: 900, algorithm: "HS256" });
+
+  it("accepts valid existing tokens and refuses to substitute access and refresh tokens", async () => {
+    const legacyAccess = old({ userId: fixture.user.id, role, tenantId: fixture.user.tenantId });
+    const legacyRefresh = old({ userId: fixture.user.id, jti: "legacy-refresh-id" });
+    const tokens = activeTokens();
+    expect(authService.verifyAccessToken(tokens.Authorization.slice(7)).tokenUse).toBe("access");
+    expect(authService.verifyRefreshToken(tokens.refreshToken).tokenUse).toBe("refresh");
+    expect(authService.verifyRefreshToken(legacyRefresh).jti).toBe("legacy-refresh-id");
+    expect(await getPrivate("/private", legacyAccess).then((response) => response.status)).toBe(204);
+    for (const refresh of [legacyRefresh, tokens.refreshToken]) {
+      expect(await getPrivate("/private", refresh).then((response) => response.status)).toBe(401);
+      expect(await getPrivate("/private-direct", refresh).then((response) => response.status)).toBe(401);
+      expect(await getPrivate("/optional", refresh).then((response) => response.json())).toEqual({ userId: null });
+    }
+    for (const access of [legacyAccess, tokens.Authorization.slice(7)]) {
+      expect(() => authService.verifyRefreshToken(access)).toThrow(/Invalid refresh token/);
+    }
+  });
+
+  it("rejects ambiguous signed claims, missing timestamps, and a different HMAC algorithm", () => {
+    const ambiguous = old({ userId: fixture.user.id, role, jti: "refresh-id" });
+    const wrongPurpose = old({ userId: fixture.user.id, role, tokenUse: "refresh" });
+    const noTimestamp = jwt.sign({ userId: fixture.user.id, role }, process.env.JWT_SECRET!, { expiresIn: 900, noTimestamp: true });
+    const wrongAlgorithm = jwt.sign({ userId: fixture.user.id, role }, process.env.JWT_SECRET!, { expiresIn: 900, algorithm: "HS384" });
+    for (const access of [ambiguous, wrongPurpose, noTimestamp, wrongAlgorithm]) {
+      expect(() => authService.verifyAccessToken(access)).toThrow(/Invalid access token/);
+    }
+    expect(() => authService.verifyRefreshToken(ambiguous)).toThrow(/Invalid refresh token/);
+  });
+
+  it("enforces the cached cutoff after optional auth and rejects an unverified request identity", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const previous = old({ userId: fixture.user.id, role, iat: now - 60 });
+    const current = old({ userId: fixture.user.id, role, iat: now });
+    fixture.revokedAt = (now - 30) * 1000;
+    for (const path of ["/private", "/private-direct"]) {
+      const rejected = await getPrivate(path, previous);
+      expect(rejected.status).toBe(401);
+      expect(await rejected.json()).toEqual({ message: "Session has been revoked." });
+      expect(await getPrivate(path, current).then((response) => response.status)).toBe(204);
+    }
+    expect(await getPrivate("/injected").then((response) => response.status)).toBe(401);
+  });
+});
 
 describe("split platform session", () => {
   it("establishes a host-only browser cookie and revokes cross-origin access on logout", async () => {

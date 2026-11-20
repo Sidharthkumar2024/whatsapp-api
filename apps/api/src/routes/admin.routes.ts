@@ -45,6 +45,7 @@ import {
 import { summarizeAdminBillingSubscriptions } from "../services/adminBillingOverview.service";
 import { getServerSecuritySnapshot } from "../services/serverSecurity.service";
 import { queueSubscriptionLifecycleEmail } from "../services/subscriptionLifecycle.service";
+import { lockTenantPlans } from "../services/customerPlanCheckout.service";
 
 const router = Router();
 
@@ -924,6 +925,7 @@ router.post(
         defaultSubscriptionEnd(start, plan.billingCycle);
 
       const subscription = await prisma.$transaction(async (tx) => {
+        await lockTenantPlans(tx, body.tenantId);
         if (body.status === SubscriptionStatus.ACTIVE) {
           await tx.subscription.updateMany({
             where: {
@@ -1037,6 +1039,7 @@ router.patch(
 
       const targetStatus = body.status ?? existing.status;
       const updated = await prisma.$transaction(async (tx) => {
+        await lockTenantPlans(tx, existing.tenantId);
         if (targetStatus === SubscriptionStatus.ACTIVE) {
           await tx.subscription.updateMany({
             where: {
@@ -1182,7 +1185,7 @@ router.get(
 );
 
 const featuresPatchSchema = z.object({
-  features: z.record(z.boolean()),
+  features: z.record(z.string(), z.boolean()),
 });
 
 router.patch(

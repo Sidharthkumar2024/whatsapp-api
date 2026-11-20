@@ -233,7 +233,7 @@ async function finishSignIn(user: PasskeyUser & { tenantId: string }, req: Reque
     tenantId: user.tenantId, userId: user.id, action: "LOGIN", resource: "User",
     resourceId: user.id, newValues: { method: "passkey" }, ...meta,
   });
-  const tokens = await issueTokensForUser(user.id, UserRole.BUSINESS_ADMIN, user.tenantId);
+  const tokens = await issueTokensForUser(user.id, UserRole.BUSINESS_ADMIN, user.tenantId, user.authSessionVersion);
   await recordLoginEvent({ userId: user.id, tenantId: user.tenantId, ok: true, method: "passkey", req });
   void notifyLogin({
     userId: user.id, tenantId: user.tenantId, referenceId: `${user.id}:${loginAt.getTime()}`,

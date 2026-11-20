@@ -12,9 +12,9 @@ const flowNodeSchema = z.object({
   id: z.string().min(1).max(80),
   type: z.string().min(1).max(40),
   isEntry: z.boolean().optional(),
-  config: z.record(z.unknown()).default({}),
+  config: z.record(z.string(), z.unknown()).default({}),
   next: z.string().optional(),
-  branches: z.record(z.string()).optional(),
+  branches: z.record(z.string(), z.string()).optional(),
 });
 
 export const flowDefinitionSchema = z.object({

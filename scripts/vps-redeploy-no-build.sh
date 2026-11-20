@@ -61,10 +61,6 @@ npx prisma generate --schema packages/db/prisma/schema.prisma
 npx prisma db push --schema packages/db/prisma/schema.prisma
 
 echo
-echo "Seeding panel users if available..."
-npm run seed:panel-users || true
-
-echo
 echo "Building app..."
 NEXT_PUBLIC_API_URL="$BASE_URL" npm run build
 

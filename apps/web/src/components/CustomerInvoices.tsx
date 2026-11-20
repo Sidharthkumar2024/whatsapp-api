@@ -17,6 +17,7 @@ interface Invoice {
   paymentOrderId?: string | null;
   rechargeRequestId?: string | null;
   autoRechargeTransactionId?: string | null;
+  planCheckoutId?: string | null;
 }
 
 const invoiceEndpoint = "/api/v1/customer/wallets/invoices";
@@ -34,7 +35,7 @@ function formatInvoiceAmount(invoice: Invoice) {
 }
 
 function purchaseLabel(invoice: Invoice) {
-  if (invoice.subscriptionId) return "Subscription";
+  if (invoice.subscriptionId || invoice.planCheckoutId) return "Subscription";
   if (invoice.paymentOrderId || invoice.rechargeRequestId || invoice.autoRechargeTransactionId) return "Wallet recharge";
   return "Nexa Flow purchase";
 }

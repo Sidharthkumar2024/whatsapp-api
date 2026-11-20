@@ -205,6 +205,13 @@ export function sanitizeIdempotencyKey(raw: unknown): string {
   return trimmed;
 }
 
+function rechargeCurrency(expected: "INR" | "USD", requested?: string) {
+  if (requested !== undefined && requested.trim().toUpperCase() !== expected) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `This payment gateway only accepts ${expected} for wallet recharges.`);
+  }
+  return expected;
+}
+
 // ----------------------------------------------------------------------------
 // DB layer
 // ----------------------------------------------------------------------------
@@ -246,7 +253,7 @@ export async function initiateRazorpayRecharge(args: {
 }): Promise<InitiateRazorpayRechargeResult> {
   const walletCreditAmount = sanitizeRechargeAmount(args.amount);
   const idempotencyKey = sanitizeIdempotencyKey(args.idempotencyKey);
-  const currency = (args.currency ?? "INR").toUpperCase();
+  const currency = rechargeCurrency("INR", args.currency);
   const walletType = args.walletType ?? WalletType.WHATSAPP_USAGE;
 
   // The selected wallet is the credit destination. New typed wallets
@@ -440,7 +447,7 @@ export async function initiateStripeRecharge(args: {
 }): Promise<InitiateStripeRechargeResult> {
   const walletCreditAmount = sanitizeRechargeAmount(args.amount);
   const idempotencyKey = sanitizeIdempotencyKey(args.idempotencyKey);
-  const currency = (args.currency ?? "USD").toUpperCase();
+  const currency = rechargeCurrency("USD", args.currency);
   const walletType = args.walletType ?? WalletType.WHATSAPP_USAGE;
 
   const wallet = await ensureWallet(args.tenantId, walletType);

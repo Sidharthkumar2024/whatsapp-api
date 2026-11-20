@@ -14,10 +14,8 @@
 import { accrueCustomerReferral } from "./customerReferral.service";
 import {
   prisma,
-  Prisma,
   type PaymentGateway,
   type PaymentOrder,
-  type PaymentWebhookSignatureStatus,
 } from "@nexaflow/db";
 import {
   WalletTransactionDirection,
@@ -27,6 +25,7 @@ import {
 import { adjustWalletIdempotent } from "./wallet.service";
 import { accruePartnerCommission } from "./partnerCommission.service";
 import { assertCanTransitionStatus } from "./paymentOrder.service";
+import { processVerifiedPaymentWebhook } from "./paymentWebhookLog.service";
 import { createInvoiceForPaymentOrder } from "./invoice.service";
 import { applyRefundReversal } from "./refund.service";
 import {
@@ -35,9 +34,9 @@ import {
 } from "./partnerCoupon.service";
 
 export interface StripeWebhookContext {
+  /** Raw HTTP body already verified by the webhook route. */
   rawBody: string;
   payload: StripeEvent;
-  signatureStatus: PaymentWebhookSignatureStatus;
 }
 
 export interface StripeEvent {
@@ -70,8 +69,7 @@ export interface HandleStripeEventResult {
     | "marked_failed"
     | "refund_reversed"
     | "no_matching_order"
-    | "unknown_event"
-    | "signature_invalid";
+    | "unknown_event";
   webhookLogId: string;
   paymentOrderId?: string;
 }
@@ -102,48 +100,14 @@ async function findPaymentOrder(
 export async function handleStripeEvent(
   ctx: StripeWebhookContext,
 ): Promise<HandleStripeEventResult> {
-  const eventId = extractEventId(ctx.payload);
+  return processVerifiedPaymentWebhook(
+    { gateway: GATEWAY, eventId: extractEventId(ctx.payload), eventType: ctx.payload.type ?? "unknown", rawPayload: ctx.rawBody },
+    webhookLogId => processStripeEvent(ctx.payload, webhookLogId),
+  );
+}
 
-  let webhookLogId: string;
-  try {
-    const created = await prisma.paymentWebhookLog.create({
-      data: {
-        gateway: GATEWAY,
-        eventId: ctx.signatureStatus === "VALID" ? eventId : `invalid_${eventId}_${Date.now()}`,
-        eventType: ctx.payload.type ?? "unknown",
-        signatureStatus: ctx.signatureStatus,
-        rawPayload: ctx.rawBody,
-        duplicate: false,
-      },
-      select: { id: true },
-    });
-    webhookLogId = created.id;
-  } catch (err) {
-    if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === "P2002"
-    ) {
-      const stamp = await prisma.paymentWebhookLog.create({
-        data: {
-          gateway: GATEWAY,
-          eventId: `${eventId}_dup_${Date.now()}`,
-          eventType: ctx.payload.type ?? "unknown",
-          signatureStatus: ctx.signatureStatus,
-          rawPayload: ctx.rawBody,
-          duplicate: true,
-        },
-        select: { id: true },
-      });
-      return { outcome: "duplicate_ignored", webhookLogId: stamp.id };
-    }
-    throw err;
-  }
-
-  if (ctx.signatureStatus !== "VALID") {
-    return { outcome: "signature_invalid", webhookLogId };
-  }
-
-  const intent = ctx.payload.data?.object;
+async function processStripeEvent(payload: StripeEvent, webhookLogId: string): Promise<HandleStripeEventResult> {
+  const intent = payload.data?.object;
   if (!intent?.id) {
     return { outcome: "unknown_event", webhookLogId };
   }
@@ -152,7 +116,7 @@ export async function handleStripeEvent(
   // is keyed by payment_intent (our gatewayOrderId), not the charge id.
   // The charge id is the idempotency anchor for the reversal. Handled
   // before the generic lookup because the lookup key differs.
-  if (ctx.payload.type === "charge.refunded") {
+  if (payload.type === "charge.refunded") {
     const piId = intent.payment_intent;
     if (!piId) return { outcome: "unknown_event", webhookLogId };
     const refundedOrder = await findPaymentOrder(piId);
@@ -217,7 +181,7 @@ export async function handleStripeEvent(
     data: { paymentOrderId: order.id },
   });
 
-  if (ctx.payload.type === "payment_intent.succeeded") {
+  if (payload.type === "payment_intent.succeeded") {
     if (intent.status !== "succeeded" || intent.amount_received !== order.amount ||
       typeof intent.currency !== "string" || intent.currency.toUpperCase() !== order.currency.toUpperCase()) {
       return { outcome: "unknown_event", webhookLogId, paymentOrderId: order.id };
@@ -229,7 +193,7 @@ export async function handleStripeEvent(
     });
   }
 
-  if (ctx.payload.type === "payment_intent.payment_failed") {
+  if (payload.type === "payment_intent.payment_failed") {
     return markOrderFailed({
       order,
       reason:

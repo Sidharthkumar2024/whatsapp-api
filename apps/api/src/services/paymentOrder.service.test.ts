@@ -1,11 +1,46 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   assertCanTransitionStatus,
   canTransitionStatus,
+  initiateRazorpayRecharge,
+  initiateStripeRecharge,
   isTerminalStatus,
   sanitizeIdempotencyKey,
   sanitizeRechargeAmount,
 } from "./paymentOrder.service";
+
+const mocks = vi.hoisted(() => ({ ensureWallet: vi.fn(), findOrder: vi.fn() }));
+vi.mock("./wallet.service", () => ({ ensureWallet: mocks.ensureWallet }));
+vi.mock("@nexaflow/db", async importOriginal => ({
+  ...await importOriginal<typeof import("@nexaflow/db")>(),
+  prisma: { paymentOrder: { findUnique: mocks.findOrder } },
+}));
+
+describe.each([
+  { gateway: "RAZORPAY", expectedCurrency: "INR", initiate: initiateRazorpayRecharge },
+  { gateway: "STRIPE", expectedCurrency: "USD", initiate: initiateStripeRecharge },
+])("$gateway wallet recharge currency", ({ gateway, expectedCurrency, initiate }) => {
+  const args = { tenantId: "workspace", amount: 50_000, idempotencyKey: "wallet-replay" };
+
+  it("rejects a charging currency outside the gateway's checkout configuration", async () => {
+    mocks.ensureWallet.mockClear();
+    mocks.findOrder.mockClear();
+    await expect(initiate({ ...args, currency: "JPY" })).rejects.toMatchObject({ statusCode: 400 });
+    expect(mocks.ensureWallet).not.toHaveBeenCalled();
+    expect(mocks.findOrder).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, expectedCurrency.toLowerCase()])("accepts %s and returns an existing checkout", async currency => {
+    mocks.ensureWallet.mockResolvedValue({ id: "wallet", status: "ACTIVE" });
+    mocks.findOrder.mockResolvedValue({
+      id: "existing-order", status: "PENDING", walletType: "WHATSAPP_USAGE", gateway,
+      gatewayOrderId: "provider-order", amount: args.amount, currency: expectedCurrency,
+    });
+    await expect(initiate({ ...args, currency })).resolves.toMatchObject({
+      replayed: true, init: { amount: args.amount, currency: expectedCurrency },
+    });
+  });
+});
 
 describe("canTransitionStatus", () => {
   it("CREATED → PENDING is allowed (gateway returned, awaiting checkout)", () => {

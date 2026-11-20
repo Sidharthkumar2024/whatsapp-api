@@ -254,6 +254,8 @@ export interface RazorpayPaymentLink {
   amount_paid?: number;
   currency: string;
   reference_id?: string;
+  expire_by?: number;
+  updated_at?: number;
   notes?: Record<string, unknown> | null;
   payments?: Array<{
     amount: number;
@@ -330,6 +332,43 @@ export async function getRazorpayPaymentLink(params: {
     );
   }
   return JSON.parse(text) as RazorpayPaymentLink;
+}
+
+async function platformPaymentLinkRequest(path: string, body?: object): Promise<Response> {
+  if (!isRazorpayConfigured()) throw new Error("Razorpay is unavailable.");
+  const auth = Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString("base64");
+  const response = await fetch(`https://api.razorpay.com/v1/payment_links${path}`, {
+    method: body ? "POST" : "GET",
+    headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+    redirect: "error",
+    signal: AbortSignal.timeout(4_000),
+  });
+  if (!response.ok) throw new Error(`Razorpay payment link request failed (${response.status}).`);
+  return response;
+}
+
+export async function findPlatformPaymentLink(referenceId: string): Promise<RazorpayPaymentLink | null> {
+  const response = await platformPaymentLinkRequest(`?${new URLSearchParams({ reference_id: referenceId })}`);
+  const data = await response.json() as { payment_links?: RazorpayPaymentLink[] };
+  if (!Array.isArray(data.payment_links)) throw new Error("Razorpay returned invalid payment links.");
+  return data.payment_links.find(link => link.reference_id === referenceId) ?? null;
+}
+
+export async function createPlatformPlanPaymentLink(input: {
+  referenceId: string; amount: number; currency: string; description: string; callbackUrl: string; expiresAt: Date;
+}): Promise<RazorpayPaymentLink> {
+  const response = await platformPaymentLinkRequest("", {
+    reference_id: input.referenceId, amount: input.amount, currency: input.currency, description: input.description,
+    callback_url: input.callbackUrl, callback_method: "get", expire_by: Math.floor(input.expiresAt.getTime() / 1000),
+    accept_partial: false, notify: { sms: false, email: false }, reminder_enable: false,
+  });
+  return await response.json() as RazorpayPaymentLink;
+}
+
+export async function getPlatformPaymentLink(paymentLinkId: string): Promise<RazorpayPaymentLink> {
+  const response = await platformPaymentLinkRequest(`/${encodeURIComponent(paymentLinkId)}`);
+  return await response.json() as RazorpayPaymentLink;
 }
 
 /**

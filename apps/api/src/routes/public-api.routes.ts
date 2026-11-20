@@ -65,7 +65,7 @@ const contactCreateSchema = z.object({
   name: z.string().trim().min(1).max(120),
   email: z.string().email().optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
   /** true = the contact gave consent; recorded with source "api". */
   optedIn: z.boolean().optional(),
 });
@@ -74,7 +74,7 @@ const contactUpdateSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   email: z.string().email().nullable().optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
-  customFields: z.record(z.unknown()).nullable().optional(),
+  customFields: z.record(z.string(), z.unknown()).nullable().optional(),
   optedOut: z.boolean().optional(),
   /** true = consent given: clears an opt-out, starts Opt-in chatbots. */
   optedIn: z.boolean().optional(),
@@ -620,7 +620,7 @@ const reminderEventSchema = z.object({
   occurredAt: z.string().datetime({ offset: true }).optional(),
   name: z.string().trim().min(1).max(120).optional(),
   /** Values for the template, e.g. { "checkout_url": "…" } → {{checkout_url}}. */
-  data: z.record(z.union([z.string().max(300), z.number(), z.boolean()]))
+  data: z.record(z.string(), z.union([z.string().max(300), z.number(), z.boolean()]))
     .refine((d) => Object.keys(d).length <= 20, "data: at most 20 values")
     .optional(),
 }).strict();
@@ -662,7 +662,7 @@ const triggerFlowSchema = z
     flowId: z.string().cuid(),
     contactId: z.string().cuid().optional(),
     phoneNumber: phoneSchema.optional(),
-    vars: z.record(z.unknown()).optional(),
+    vars: z.record(z.string(), z.unknown()).optional(),
   })
   .refine((b) => b.contactId || b.phoneNumber, {
     message: "Provide contactId or phoneNumber.",
@@ -725,7 +725,7 @@ const incomingFlowWebhookSchema = z.object({
   contactId: z.string().cuid(),
   flowId: z.string().cuid().optional(),
   triggerName: z.string().regex(incomingTriggerNamePattern).optional(),
-  vars: z.record(z.unknown()).optional(),
+  vars: z.record(z.string(), z.unknown()).optional(),
 }).strict().refine((body) => Boolean(body.flowId) !== Boolean(body.triggerName), {
   message: "Provide exactly one of flowId or triggerName.",
 });

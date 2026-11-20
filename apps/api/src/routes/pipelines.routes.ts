@@ -213,7 +213,7 @@ const dealBody = {
   expectedCloseAt: z.string().refine((v) => !Number.isNaN(Date.parse(v)), "Enter a valid date.").nullable(),
   dealTags: z.array(z.string().trim().min(1).max(40)).max(20),
   description: z.string().max(2000).nullable(),
-  dealFields: z.record(z.union([z.string().max(500), z.number(), z.null()])),
+  dealFields: z.record(z.string(), z.union([z.string().max(500), z.number(), z.null()])),
 };
 
 async function validFields(tenantId: string, values: Record<string, unknown> | undefined) {

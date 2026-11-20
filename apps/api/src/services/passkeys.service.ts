@@ -19,6 +19,7 @@ export const passkeyUserSelect = {
   name: true,
   email: true,
   password: true,
+  authSessionVersion: true,
   twoFactorEnabled: true,
   twoFactorMethod: true,
   twoFactorSecret: true,

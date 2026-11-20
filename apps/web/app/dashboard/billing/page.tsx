@@ -47,6 +47,25 @@ interface TenantBillingResponse {
   connectedNumbersUsed?: number;
   templatesDeliveredThisMonth?: number;
   templateDeliveryFees?: TemplateDeliveryFees;
+  planCheckoutOffers?: CheckoutOffer[];
+  pendingPlanCheckout?: PlanCheckout | null;
+}
+
+interface CheckoutOffer {
+  planId: string;
+  subtotalInPaisa: number;
+  taxInPaisa: number;
+  amountInPaisa: number;
+  currency: string;
+  periodMonths: number;
+}
+
+interface PlanCheckout extends CheckoutOffer {
+  id: string;
+  planName: string;
+  status: "CREATED" | "PENDING" | "PAID" | "REVIEW" | "EXPIRED";
+  expiresAt: string;
+  paymentUrl: string | null;
 }
 
 interface PlanRequestResult {
@@ -79,6 +98,15 @@ const feeCurrency = new Intl.NumberFormat("en-IN", {
 const periodDateFormat = new Intl.DateTimeFormat("en-IN", {
   day: "numeric", month: "short", year: "numeric",
 });
+
+function planCheckoutNotice(checkout: PlanCheckout) {
+  switch (checkout.status) {
+    case "PAID": return "Payment confirmed. Your plan is active and its invoice is available below.";
+    case "REVIEW": return "Your payment was received. Contact Support to confirm how it should be applied to your plan.";
+    case "EXPIRED": return "Your checkout link expired. You can start a new checkout below.";
+    default: return "Your checkout is waiting for payment confirmation.";
+  }
+}
 
 function subscriptionTerm(subscription: CurrentSubscription) {
   const end = new Date(subscription.currentPeriodEnd);
@@ -134,6 +162,8 @@ export default function DashboardBillingPage() {
   const requestInFlight = useRef(false);
   const [err, setErr] = useState<{ message?: string; fallback: "billing.loadFailed" | "billing.requestFailed" } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [checkout, setCheckout] = useState<PlanCheckout | null>(null);
+  const checkoutKey = useRef<{ planId: string; amountInPaisa: number; id: string } | null>(null);
 
   const loadBilling = useCallback(async (preferredPlan: string | null) => {
     setErr(null);
@@ -143,6 +173,7 @@ export default function DashboardBillingPage() {
       const plans = data.plans.filter(hasSupportedCycle);
       const preferred = findPlanByRequest(plans, preferredPlan);
       setBilling(data);
+      if (data.pendingPlanCheckout) setCheckout(data.pendingPlanCheckout);
       const initial = preferred ?? data.currentSubscription?.plan;
       const preferredCycle = initial && initial.priceInPaisa > 0 ? billingLabel(initial.billingCycle) : null;
       const yearlyAvailable = plans.some(plan => plan.priceInPaisa > 0 && billingLabel(plan.billingCycle) === "year");
@@ -155,6 +186,59 @@ export default function DashboardBillingPage() {
       setBillingLoading(false);
     }
   }, []);
+
+  const checkCheckoutStatus = useCallback(async (id: string) => {
+    if (requestInFlight.current) return;
+    requestInFlight.current = true;
+    setRequesting(true);
+    setErr(null);
+    try {
+      const data = await api.post<PlanCheckout>(`/api/v1/billing/plan-checkouts/${encodeURIComponent(id)}/check-status`, {});
+      if (data.status === "PAID" || data.status === "EXPIRED") {
+        checkoutKey.current = null;
+        await loadBilling(data.planId);
+      }
+      setCheckout(data);
+      setNotice(planCheckoutNotice(data));
+    } catch (error) {
+      setErr({ message: error instanceof ApiClientError ? error.message : undefined, fallback: "billing.requestFailed" });
+    } finally {
+      requestInFlight.current = false;
+      setRequesting(false);
+    }
+  }, [loadBilling]);
+
+  async function buyPlan(offer: CheckoutOffer) {
+    if (requestInFlight.current) return;
+    requestInFlight.current = true;
+    setRequesting(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const key = checkoutKey.current && checkoutKey.current.planId === offer.planId && checkoutKey.current.amountInPaisa === offer.amountInPaisa
+        ? checkoutKey.current
+        : { planId: offer.planId, amountInPaisa: offer.amountInPaisa, id: window.crypto.randomUUID() };
+      checkoutKey.current = key;
+      const data = await api.post<PlanCheckout>("/api/v1/billing/plan-checkouts", {
+        planId: offer.planId, expectedAmountInPaisa: offer.amountInPaisa, idempotencyKey: key.id,
+      });
+      setCheckout(data);
+      if (data.paymentUrl) {
+        window.location.assign(data.paymentUrl);
+        return;
+      }
+      if (data.status === "PAID" || data.status === "EXPIRED") {
+        checkoutKey.current = null;
+        await loadBilling(data.planId);
+      }
+      setNotice(planCheckoutNotice(data));
+    } catch (error) {
+      setErr({ message: error instanceof ApiClientError ? error.message : undefined, fallback: "billing.requestFailed" });
+    } finally {
+      requestInFlight.current = false;
+      setRequesting(false);
+    }
+  }
 
   async function requestPlan(plan: Plan) {
     if (requestInFlight.current || plan.id === currentPlanId) return;
@@ -182,13 +266,26 @@ export default function DashboardBillingPage() {
     if (!userId) return;
     const plan = readRequestedPlan();
     setRequestedPlan(plan);
-    void loadBilling(plan);
-  }, [loadBilling, userId]);
+    const url = new URL(window.location.href);
+    const checkoutId = url.searchParams.get("checkout");
+    if (checkoutId) {
+      url.searchParams.delete("checkout");
+      for (const key of [...url.searchParams.keys()]) {
+        if (key.startsWith("razorpay_")) url.searchParams.delete(key);
+      }
+      window.history.replaceState(null, "", url.toString());
+    }
+    void loadBilling(plan).then(() => {
+      if (checkoutId && /^c[a-z0-9]{24}$/.test(checkoutId)) void checkCheckoutStatus(checkoutId);
+    });
+  }, [checkCheckoutStatus, loadBilling, userId]);
 
   const visiblePlans = useMemo(() => (billing?.plans ?? []).filter(
     plan => plan.priceInPaisa === 0 || billingLabel(plan.billingCycle) === cycle,
   ), [billing?.plans, cycle]);
   const selectedPlan = visiblePlans.find(plan => plan.id === selectedPlanId) ?? visiblePlans[0] ?? null;
+  const selectedOffer = billing?.planCheckoutOffers?.find(offer => offer.planId === selectedPlan?.id);
+  const openCheckout = checkout && ["CREATED", "PENDING", "REVIEW"].includes(checkout.status) ? checkout : null;
   const currentPlan = billing?.currentSubscription?.plan;
   const displayedSubscription = billing?.currentSubscription ?? billing?.previousSubscription;
   const term = displayedSubscription ? subscriptionTerm(displayedSubscription) : null;
@@ -241,6 +338,24 @@ export default function DashboardBillingPage() {
             ? t("billing.selectedFromPricing", { plan: planFromPricing.displayName })
             : t("billing.planUnavailable")}
         </div>
+      )}
+      {openCheckout && (
+        <section aria-label="Plan checkout" className="nx-surface mb-5 p-4 sm:p-5">
+          <h2 className="font-semibold text-[var(--nx-text)]">{openCheckout.planName} checkout</h2>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">
+            {feeCurrency.format(openCheckout.amountInPaisa / 100)}. {planCheckoutNotice(openCheckout)}
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {openCheckout.paymentUrl && (
+              <a href={openCheckout.paymentUrl} className="nx-workspace-button nx-workspace-button-primary min-h-11">Continue payment</a>
+            )}
+            {openCheckout.status !== "REVIEW" && (
+              <button type="button" className="nx-workspace-button min-h-11" disabled={requesting} onClick={() => void checkCheckoutStatus(openCheckout.id)}>
+                Check payment status
+              </button>
+            )}
+          </div>
+        </section>
       )}
 
       {!billing ? (
@@ -332,15 +447,23 @@ export default function DashboardBillingPage() {
                     <dt className="text-[var(--nx-muted)]">{t("billing.quotaNumbers")}</dt>
                     <dd className="font-semibold text-[var(--nx-text)]">{formatConnectedNumberLimit(selectedPlan.connectedNumberLimit)}</dd>
                   </dl>
+                  {selectedOffer && (
+                    <p className="mt-3 text-sm text-[var(--nx-muted)]">
+                      Pay {feeCurrency.format(selectedOffer.amountInPaisa / 100)} once for {selectedOffer.periodMonths === 12 ? "one year" : "one month"}.
+                      {selectedOffer.taxInPaisa > 0 && ` Includes ${feeCurrency.format(selectedOffer.taxInPaisa / 100)} tax.`}
+                    </p>
+                  )}
                   <button
                     type="button"
-                    onClick={() => requestPlan(selectedPlan)}
-                    disabled={requesting || currentPlanId === selectedPlan.id}
+                    onClick={() => selectedOffer ? void buyPlan(selectedOffer) : void requestPlan(selectedPlan)}
+                    disabled={requesting || (selectedOffer ? Boolean(openCheckout) : currentPlanId === selectedPlan.id)}
                     className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-11 w-full gap-2 px-4 font-semibold"
                   >
-                    <Send className="h-4 w-4" />
+                    {selectedOffer ? <CreditCard className="h-4 w-4" /> : <Send className="h-4 w-4" />}
                     {requesting
-                      ? t("billing.sending")
+                      ? selectedOffer ? "Opening checkout…" : t("billing.sending")
+                      : selectedOffer
+                        ? currentPlanId === selectedPlan.id ? "Renew plan" : "Buy Now"
                       : currentPlanId === selectedPlan.id
                         ? t("billing.current")
                         : t("billing.requestThis")}

@@ -69,7 +69,10 @@ export const createDripSequenceSchema = z.object({
   steps: z.array(dripStepSchema).max(20).default([]),
 });
 
-export const updateDripSequenceSchema = createDripSequenceSchema
+export const updateDripSequenceSchema = createDripSequenceSchema.extend({
+  trigger: createDripSequenceSchema.shape.trigger.removeDefault(),
+  steps: createDripSequenceSchema.shape.steps.removeDefault(),
+})
   .partial()
   .extend({
     status: z.nativeEnum(DripSequenceStatus).optional(),

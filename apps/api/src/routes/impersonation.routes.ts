@@ -57,7 +57,7 @@ router.post(
               tenantId: body.targetTenantId,
               status: "ACTIVE",
             },
-            select: { id: true, email: true, name: true, role: true },
+            select: { id: true, email: true, name: true, role: true, authSessionVersion: true },
           })
         : await prisma.user.findFirst({
             where: {
@@ -66,7 +66,7 @@ router.post(
               status: "ACTIVE",
             },
             orderBy: { createdAt: "asc" },
-            select: { id: true, email: true, name: true, role: true },
+            select: { id: true, email: true, name: true, role: true, authSessionVersion: true },
           });
 
       if (!target) {
@@ -107,7 +107,9 @@ router.post(
       const accessToken = authService.generateImpersonationToken({
         actorUserId: req.userId!,
         actorRole: req.userRole!,
+        actorAuthSessionVersion: req.authSessionVersion,
         targetUserId: target.id,
+        targetAuthSessionVersion: target.authSessionVersion,
         targetRole,
         targetTenantId: tenant.id,
         platformSessionId: req.platformSessionId,

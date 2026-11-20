@@ -48,7 +48,7 @@ const createSchema = z.object({
   priority: z.number().int().min(0).max(10_000).optional(),
   isDefault: z.boolean().optional(),
   status: z.nativeEnum(AiProviderStatus).optional(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 const updateSchema = z
@@ -60,7 +60,7 @@ const updateSchema = z
     baseUrl: z.string().url().max(300).nullable().optional(),
     priority: z.number().int().min(0).max(10_000).optional(),
     status: z.nativeEnum(AiProviderStatus).optional(),
-    metadata: z.record(z.unknown()).nullable().optional(),
+    metadata: z.record(z.string(), z.unknown()).nullable().optional(),
   })
   .refine((b) => Object.keys(b).length > 0, {
     message: "PATCH body must include at least one field.",

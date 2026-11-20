@@ -39,6 +39,7 @@ type InvoiceRecord = {
   paymentOrderId: string | null;
   rechargeRequestId: string | null;
   autoRechargeTransactionId?: string | null;
+  planCheckoutId?: string | null;
   dueAt: string;
   paidAt: string | null;
   createdAt: string;
@@ -241,7 +242,7 @@ function InvoiceRecords() {
             {[
               ["Issued (UTC)", formatDate(selected.createdAt)], ["Due (UTC)", formatDate(selected.dueAt)], ["Paid (UTC)", formatDate(selected.paidAt)],
               ["Subtotal", formatAmount(selected.subtotalInPaisa, selected.currency)], ["Tax recorded", formatAmount(selected.taxInPaisa, selected.currency)], ["Total", formatAmount(selected.amountInPaisa, selected.currency)],
-              ["Workspace ID", selected.tenantId], ["Subscription", selected.subscriptionId], ["Payment order", selected.paymentOrderId], ["Recharge request", selected.rechargeRequestId], ["Automatic recharge", selected.autoRechargeTransactionId],
+              ["Workspace ID", selected.tenantId], ["Subscription", selected.subscriptionId], ["Payment order", selected.paymentOrderId], ["Recharge request", selected.rechargeRequestId], ["Automatic recharge", selected.autoRechargeTransactionId], ["Plan checkout", selected.planCheckoutId],
             ].filter(([, value]) => value != null).map(([label, value]) => (
               <div key={label} className="min-w-0"><dt className="text-xs text-[var(--nx-muted)]">{label}</dt><dd className="mt-1 break-all text-sm font-semibold">{value}</dd></div>
             ))}

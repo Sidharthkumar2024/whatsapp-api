@@ -1,9 +1,8 @@
 // ============================================================================
 // POST /api/v1/webhooks/stripe (Claude FINAL §4, slice 13)
 //
-// Mirror of routes/razorpay-webhook.routes.ts. HMAC is the auth
-// surface (no Bearer token). Always responds 200 so Stripe stops
-// retrying — outcomes are recorded on PaymentWebhookLog.
+// Only deliveries with a valid HMAC can reach payment processing or its
+// audit log.
 // ============================================================================
 
 import { Router, Request, Response } from "express";
@@ -20,13 +19,15 @@ type RawBodyRequest = Request & { rawBody?: Buffer };
 
 router.post("/", async (req: Request, res: Response) => {
   const raw = (req as RawBodyRequest).rawBody;
-  const rawBody = raw ? raw.toString("utf-8") : JSON.stringify(req.body ?? {});
+  const rawBody = raw?.toString("utf-8");
 
-  const signatureHeader = (req.headers["stripe-signature"] ?? "") as string;
-  const signatureValid = verifyStripeWebhookSignature({
+  if (rawBody === undefined || !verifyStripeWebhookSignature({
     rawBody,
-    signatureHeader,
-  });
+    signatureHeader: req.get("stripe-signature"),
+  })) {
+    res.status(401).json({ success: false, error: "Invalid signature." });
+    return;
+  }
 
   let payload: StripeEvent;
   try {
@@ -37,7 +38,7 @@ router.post("/", async (req: Request, res: Response) => {
         gateway: "STRIPE",
         eventId: `malformed_${Date.now()}`,
         eventType: "malformed",
-        signatureStatus: signatureValid ? "VALID" : "INVALID",
+        signatureStatus: "VALID",
         rawPayload: rawBody.slice(0, 4000),
         processingError: "Body is not valid JSON",
       },
@@ -50,32 +51,11 @@ router.post("/", async (req: Request, res: Response) => {
     const result = await handleStripeEvent({
       rawBody,
       payload,
-      signatureStatus: signatureValid
-        ? "VALID"
-        : signatureHeader
-          ? "INVALID"
-          : "MISSING",
     });
     res.status(200).json({ success: true, data: result });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    try {
-      await prisma.paymentWebhookLog.create({
-        data: {
-          gateway: "STRIPE",
-          eventId: `processing_failure_${Date.now()}`,
-          eventType: payload.type ?? "unknown",
-          signatureStatus: signatureValid ? "VALID" : "INVALID",
-          rawPayload: rawBody.slice(0, 4000),
-          processingError: message.slice(0, 1000),
-        },
-      });
-    } catch {
-      // Even the log write failed — nothing else to do.
-    }
-    res
-      .status(200)
-      .json({ success: true, data: { outcome: "processing_failure" } });
+  } catch (error) {
+    console.warn("[stripe-webhook] processing failed", error instanceof Error ? error.name : "UnknownError");
+    res.status(503).json({ success: false, error: "Payment webhook processing failed. Try again." });
   }
 });
 

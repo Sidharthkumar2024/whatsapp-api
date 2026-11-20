@@ -92,7 +92,7 @@ test("New chatbot creates a blank draft or installs an existing library template
   const templates = page.getByRole("dialog", { name: "Chatbot templates" });
   await page.getByRole("button", { name: "Templates", exact: true }).click();
   await expect(templates.getByLabel("Industry")).toHaveValue("");
-  await expect(templates.getByLabel("Industry")).toHaveCSS("min-height", "40px");
+  await expect(templates.getByLabel("Industry")).toHaveCSS("min-height", "48px");
   const starterCards = templates.getByRole("list", { name: "Chatbot starter templates" });
   await expect(starterCards.getByRole("listitem")).toHaveCount(2);
   const cardSizes = await starterCards.getByRole("listitem").evaluateAll((cards) => cards.map((card) => {

@@ -144,66 +144,106 @@ export async function renderInvoiceTemplatePreview(): Promise<Buffer> {
   });
 }
 
-type InvoiceSource = { paymentOrderId: string } | { rechargeRequestId: string } | { autoRechargeTransactionId: string };
+const invoiceSourceName = {
+  paymentOrderId: "payment_order",
+  rechargeRequestId: "recharge_request",
+  autoRechargeTransactionId: "auto_recharge",
+  planCheckoutId: "plan_checkout",
+};
 
-async function createPaidInvoice(input: {
+type InvoiceSourceField = keyof typeof invoiceSourceName;
+type InvoiceSource = { [Field in InvoiceSourceField]: Record<Field, string> }[InvoiceSourceField];
+
+interface PaidInvoiceInput {
   tenantId: string;
   amount: number;
   currency: string;
   paidAt: Date;
   source: InvoiceSource;
-}): Promise<Invoice> {
-  const { tenantId, amount, currency, paidAt, source } = input;
-  const monthPrefix = formatInvoiceMonthPrefix(new Date());
-  const { invoice, created } = await prisma.$transaction(async (tx) => {
-    // Invoice numbers are globally unique. A transaction lock protects allocation
-    // across workspaces, and a source lock protects replays across month boundaries.
-    const [sourceField, sourceId] = Object.entries(source)[0];
-    const sourceKey = `${sourceField}:${sourceId}`;
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`invoice-source:${sourceKey}`}, 0))`;
-    const existing = await tx.invoice.findFirst({ where: { tenantId, ...source } });
-    if (existing) return { invoice: existing, created: false };
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`invoice-month:${monthPrefix}`}, 0))`;
-    const pattern = `^INV-${monthPrefix}-([0-9]{1,12})$`;
-    const [row] = await tx.$queryRaw<Array<{ seq: bigint }>>`
-      SELECT COALESCE(MAX(SUBSTRING("invoiceNumber" FROM ${pattern})::bigint), 0) AS seq
-      FROM "Invoice"
-      WHERE "invoiceNumber" LIKE ${`INV-${monthPrefix}-%`}
-    `;
-    const invoiceNumber = buildInvoiceNumber(monthPrefix, Number(row?.seq ?? 0) + 1);
-    const [template, tenant, billingProfile] = await Promise.all([
-      readInvoiceTemplate(tx),
-      tx.tenant.findUnique({ where: { id: tenantId }, select: { name: true } }),
-      tx.customerInvoiceProfile.findUnique({ where: { tenantId }, select: { gstin: true } }),
-    ]);
+  subscriptionId?: string | null;
+  subtotal?: number;
+  tax?: number;
+}
 
-    const invoice = await tx.invoice.create({
-      data: {
-        tenantId, invoiceNumber, amountInPaisa: amount, subtotalInPaisa: amount, taxInPaisa: 0,
-        currency, status: "paid", ...source, dueAt: paidAt, paidAt,
-        renderSnapshot: { ...template, tenantName: tenant?.name ?? null, gstin: billingProfile?.gstin ?? null },
-      },
-    });
-    await tx.invoiceCurrency.create({
-      data: {
-        invoiceId: invoice.id, tenantId, invoiceCurrency: currency, amountMinor: amount,
-        subtotalMinor: amount, taxMinor: 0, displayCurrency: currency,
-        exchangeRateMicros: 1_000_000n, displayAmountMinor: amount,
-        source: "paymentOrderId" in source ? "payment_order" : "rechargeRequestId" in source ? "recharge_request" : "auto_recharge",
-        snapshotJson: {
-          paymentOrderId: "paymentOrderId" in source ? source.paymentOrderId : null,
-          rechargeRequestId: "rechargeRequestId" in source ? source.rechargeRequestId : null,
-          autoRechargeTransactionId: "autoRechargeTransactionId" in source ? source.autoRechargeTransactionId : null,
-        },
-      },
-    });
-    return { invoice, created: true };
+async function writePaidInvoice(tx: Prisma.TransactionClient, input: PaidInvoiceInput): Promise<{ invoice: Invoice; created: boolean }> {
+  const { tenantId, amount, currency, paidAt, source, subscriptionId, subtotal = amount, tax = 0 } = input;
+  const monthPrefix = formatInvoiceMonthPrefix(new Date());
+  // Invoice numbers are globally unique. A transaction lock protects allocation
+  // across workspaces, and a source lock protects replays across month boundaries.
+  const [sourceField, sourceId] = Object.entries(source)[0] as [InvoiceSourceField, string];
+  const sourceKey = `${sourceField}:${sourceId}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`invoice-source:${sourceKey}`}, 0))`;
+  const existing = await tx.invoice.findFirst({ where: { tenantId, ...source } });
+  if (existing) return { invoice: existing, created: false };
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`invoice-month:${monthPrefix}`}, 0))`;
+  const pattern = `^INV-${monthPrefix}-([0-9]{1,12})$`;
+  const [row] = await tx.$queryRaw<Array<{ seq: bigint }>>`
+    SELECT COALESCE(MAX(SUBSTRING("invoiceNumber" FROM ${pattern})::bigint), 0) AS seq
+    FROM "Invoice"
+    WHERE "invoiceNumber" LIKE ${`INV-${monthPrefix}-%`}
+  `;
+  const invoiceNumber = buildInvoiceNumber(monthPrefix, Number(row?.seq ?? 0) + 1);
+  const [template, tenant, billingProfile] = await Promise.all([
+    readInvoiceTemplate(tx),
+    tx.tenant.findUnique({ where: { id: tenantId }, select: { name: true } }),
+    tx.customerInvoiceProfile.findUnique({ where: { tenantId }, select: { gstin: true } }),
+  ]);
+
+  const invoice = await tx.invoice.create({
+    data: {
+      tenantId, invoiceNumber, subscriptionId, amountInPaisa: amount, subtotalInPaisa: subtotal, taxInPaisa: tax,
+      currency, status: "paid", ...source, dueAt: paidAt, paidAt,
+      renderSnapshot: { ...template, tenantName: tenant?.name ?? null, gstin: billingProfile?.gstin ?? null },
+    },
   });
+  await tx.invoiceCurrency.create({
+    data: {
+      invoiceId: invoice.id, tenantId, invoiceCurrency: currency, amountMinor: amount,
+      subtotalMinor: subtotal, taxMinor: tax, displayCurrency: currency,
+      exchangeRateMicros: 1_000_000n, displayAmountMinor: amount,
+      source: invoiceSourceName[sourceField],
+      snapshotJson: {
+        paymentOrderId: "paymentOrderId" in source ? source.paymentOrderId : null,
+        rechargeRequestId: "rechargeRequestId" in source ? source.rechargeRequestId : null,
+        autoRechargeTransactionId: "autoRechargeTransactionId" in source ? source.autoRechargeTransactionId : null,
+        ...("planCheckoutId" in source ? { planCheckoutId: source.planCheckoutId } : {}),
+      },
+    },
+  });
+  return { invoice, created: true };
+}
+
+async function createPaidInvoice(input: PaidInvoiceInput): Promise<Invoice> {
+  const { invoice, created } = await prisma.$transaction((tx) => writePaidInvoice(tx, input));
   if (created) {
     void generateAndStoreInvoicePdf(invoice).catch((error) => {
       console.warn("[invoice] could not store PDF", invoice.id, error instanceof Error ? error.name : "UnknownError");
     });
   }
+  return invoice;
+}
+
+/** Issue in the caller's verified payment/subscription transaction. PDFs render on download. */
+export async function createInvoiceForPlanCheckout(tx: Prisma.TransactionClient, input: {
+  planCheckoutId: string;
+  tenantId: string;
+  subscriptionId: string | null;
+  amountInPaisa: number;
+  subtotalInPaisa: number;
+  taxInPaisa: number;
+  currency: string;
+  paidAt: Date;
+}): Promise<Invoice> {
+  const { planCheckoutId, tenantId, subscriptionId, amountInPaisa, subtotalInPaisa, taxInPaisa, currency, paidAt } = input;
+  if (currency !== "INR" || ![amountInPaisa, subtotalInPaisa, taxInPaisa].every(Number.isInteger) ||
+      subtotalInPaisa <= 0 || taxInPaisa < 0 || amountInPaisa > 2_147_483_647 ||
+      amountInPaisa !== subtotalInPaisa + taxInPaisa || !Number.isFinite(paidAt.getTime())) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "The verified plan payment totals are invalid.");
+  }
+  const { invoice } = await writePaidInvoice(tx, {
+    tenantId, subscriptionId, amount: amountInPaisa, subtotal: subtotalInPaisa, tax: taxInPaisa,
+    currency, paidAt, source: { planCheckoutId },
+  });
   return invoice;
 }
 
