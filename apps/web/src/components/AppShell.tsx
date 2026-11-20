@@ -1493,7 +1493,7 @@ export function Topbar({
 
   return (
     <header className={cn("sticky top-0 z-20 shrink-0 border-b", platform ? "border-[#dce8df] bg-white" : workspace ? "h-14 border-[#dce6e1] bg-white" : "border-[#e4e4eb] bg-white/88 backdrop-blur-xl")}>
-      <div className={cn("flex items-center", workspace ? "h-full gap-1 px-3 sm:gap-2 sm:px-5" : "h-16 gap-3 px-4 sm:px-6 lg:px-8")}>
+      <div className={cn("flex items-center", workspace ? "h-full gap-1 px-3 sm:gap-2 sm:px-5" : "h-16 gap-3 px-4 sm:px-6 lg:px-8", platform && "gap-2 sm:gap-3 xl:gap-5")}>
         <button
           type="button"
           onClick={onOpenMenu}
@@ -1524,6 +1524,7 @@ export function Topbar({
           className={cn(
             "gap-2 text-left text-sm lg:w-auto lg:justify-start lg:px-3",
             workspace ? `${WORKSPACE_TOPBAR_ACTION} lg:min-w-[12.5rem]` : "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#e4e4eb] bg-[#f8f8fb] text-[#626572] transition hover:border-[#cbc9ec] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5c52d6] lg:min-w-[15rem]",
+            platform && "lg:min-w-[12rem] 2xl:min-w-[15rem]",
           )}
         >
           <Search className={cn("h-4 w-4", workspace ? "text-[#648478]" : "text-[#9696a3]")} />
@@ -1575,7 +1576,7 @@ export function Topbar({
         <LocaleSwitcher
           onLocaleChange={onLocaleChange}
           disabled={languageLocked}
-          className={workspace ? "nx-workspace-select hidden md:inline-flex" : "hidden md:inline-flex"}
+          className={cn("hidden md:inline-flex", workspace && "nx-workspace-select", platform && "h-10 px-3")}
         />
 
         <CurrencySwitcher
@@ -1583,7 +1584,7 @@ export function Topbar({
           currencies={currencySettings?.currencies ?? []}
           onCurrencyChange={onCurrencyChange}
           disabled={currencyLocked}
-          className={cn("hidden w-[5.75rem] md:inline-flex", workspace && "nx-workspace-select")}
+          className={cn("hidden w-[5.75rem] md:inline-flex", workspace && "nx-workspace-select", platform && "h-10 px-3")}
         />
 
         <UserMenu user={user} signOut={signOut} workspace={workspace} allowedAccountLinks={workspace ? navItems.map(({ href }) => href) : undefined} />

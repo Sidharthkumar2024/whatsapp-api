@@ -27,17 +27,6 @@ import { api, ApiClientError } from "../../src/lib/api";
 import { canEditPlatformOperations, showPlatformLink } from "../../src/lib/platformNavigation";
 import { MetaCreditLineSetup } from "./MetaCreditLineSetup";
 
-const platformTools = [
-  { href: "/provider-routes", label: "Provider incidents" },
-  { href: "/platform-monitor", label: "Security monitor" },
-  { href: "/platform-operations", label: "Backups & releases" },
-  { href: "/secret-vault", label: "API keys" },
-  { href: "/storage-config", label: "Media storage" },
-  { href: "/domains", label: "White-label domains" },
-  { href: "/cms", label: "Website content" },
-  { href: "/languages", label: "Platform languages" },
-] as const;
-
 interface SettingsView {
   webUrl: string | null;
   apiUrl: string | null;
@@ -423,18 +412,15 @@ export default function PlatformSettingsPage() {
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <h2 className="font-semibold text-slate-950">Manage connections</h2>
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
-              <QuickLink href="/tenants" label="Customer connections" />
-              <QuickLink href="/display-name-status" label="Display name status" />
-              <QuickLink href="/number-migrations" label="Number migrations" />
+              {[
+                { href: "/tenants", label: "Customer connections" },
+                { href: "/white-label-customers", label: "White-label customer connections" },
+                { href: "/display-name-status", label: "Display name status" },
+                { href: "/number-migrations", label: "Number migrations" },
+              ].filter(({ href }) => showPlatformLink(user.platformRole, href)).map(({ href, label }) => (
+                <QuickLink key={href} href={href} label={label} />
+              ))}
             </div>
-            <details className="mt-4 border-t border-slate-200 pt-3">
-              <summary className="cursor-pointer text-sm font-medium text-slate-700">Advanced platform tools</summary>
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                {platformTools.filter(({ href }) => showPlatformLink(user.platformRole, href)).map(({ href, label }) => (
-                  <QuickLink key={href} href={href} label={label} />
-                ))}
-              </div>
-            </details>
           </section>
         </div>
 

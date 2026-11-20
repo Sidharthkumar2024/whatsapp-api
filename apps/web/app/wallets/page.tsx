@@ -30,55 +30,8 @@ import {
   type RechargePaymentMethod,
 } from "../../src/lib/rechargeCheckout";
 
-interface TenantSummary {
-  id: string;
-  name: string;
-  type: string;
-  status: string;
-  parentTenantId?: string | null;
-}
-
-type WalletType = "WHATSAPP_USAGE" | "AI_CREDIT" | "PARTNER_CREDIT";
-
-interface Wallet {
-  id: string;
-  tenantId: string;
-  type: WalletType;
-  status: "ACTIVE" | "SUSPENDED";
-  billingMode: "PREPAID" | "POSTPAID";
-  balanceCredits: number;
-  reservedCredits: number;
-  creditLimit: number;
-  lowBalanceThreshold: number;
-  autoRechargeEnabled: boolean;
-  autoRechargeAmountCredits?: number;
-  autoRechargePaymentProvider?: "razorpay" | "stripe" | null;
-  autoRechargePaymentMethodToken?: string | null;
-  autoRechargePaymentMethodVerified?: boolean;
-  autoRechargePaymentMethodNeedsVerification?: boolean;
-  autoRechargeCustomerId?: string | null;
-  autoRechargeBillingEmail?: string | null;
-  autoRechargeBillingContact?: string | null;
-  updatedAt: string;
-}
-
-type AutoRechargeProvider = "razorpay" | "stripe" | "";
-
-interface WalletRow {
-  tenant: TenantSummary;
-  wallet: Wallet;
-  wallets?: Wallet[];
-}
-
-interface WalletListResponse {
-  items: WalletRow[];
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
-}
+import { PlatformWallets } from "./PlatformWallets";
+import type { AutoRechargeProvider, Wallet, WalletListResponse, WalletRow, WalletTransaction, WalletType } from "./walletTypes";
 
 interface CustomerWalletsResponse {
   wallets: Wallet[];
@@ -96,21 +49,6 @@ interface CustomerCouponQuote {
   originalAmount: number;
   discountAmount: number;
   finalAmount: number;
-}
-
-interface WalletTransaction {
-  id: string;
-  type: string;
-  direction: "CREDIT" | "DEBIT";
-  amountCredits: number;
-  balanceAfterCredits: number;
-  reason: string;
-  createdAt: string;
-  actorUser?: { name: string; email: string } | null;
-  counterpartyWallet?: {
-    tenant: { id: string; name: string; type: string };
-  } | null;
-  wallet?: { id: string; type: WalletType } | null;
 }
 
 interface TransactionResponse {
@@ -292,6 +230,19 @@ export default function WalletsPage() {
     required: true,
     roles: ["SUPER_ADMIN", "WHITE_LABEL_ADMIN", "BUSINESS_ADMIN"],
   });
+  if (loading || !user) {
+    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+  }
+
+  const props = { user, features, signOut };
+  return user.role === "SUPER_ADMIN" ? <PlatformWallets {...props} /> : <AccountWallets {...props} />;
+}
+
+type AccountWalletProps = Pick<ReturnType<typeof useAuth>, "features" | "signOut"> & {
+  user: NonNullable<ReturnType<typeof useAuth>["user"]>;
+};
+
+function AccountWallets({ user, features, signOut }: AccountWalletProps) {
   const [rows, setRows] = useState<WalletRow[]>([]);
   const [selectedTenantId, setSelectedTenantId] = useState("");
   const [selectedWalletType, setSelectedWalletType] =
@@ -373,8 +324,7 @@ export default function WalletsPage() {
   const [usage, setUsage] = useState<WalletUsageSummary | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
 
-  const canManage =
-    user?.role === "SUPER_ADMIN" || user?.role === "WHITE_LABEL_ADMIN";
+  const canManage = user.role === "WHITE_LABEL_ADMIN";
   const canSelfRecharge = user?.role === "BUSINESS_ADMIN";
   const selected = useMemo(
     () => rows.find((row) => row.tenant.id === selectedTenantId) ?? rows[0],
@@ -410,10 +360,10 @@ export default function WalletsPage() {
       );
       setAutoRechargeToken(wallet.autoRechargePaymentMethodToken ?? "");
       setPaymentMethodVerified(Boolean(wallet.autoRechargePaymentMethodVerified));
-      setBillingEmail(wallet.autoRechargeBillingEmail ?? user?.email ?? "");
+      setBillingEmail(wallet.autoRechargeBillingEmail ?? user.email);
       setBillingContact(wallet.autoRechargeBillingContact ?? "");
     },
-    [canSelfRecharge, user?.email],
+    [canSelfRecharge, user.email],
   );
 
   const loadWallets = useCallback(async () => {
@@ -857,10 +807,6 @@ export default function WalletsPage() {
         error instanceof ApiClientError ? error.message : "Transfer failed",
       );
     }
-  }
-
-  if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
   }
 
   /**

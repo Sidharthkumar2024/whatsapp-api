@@ -1,6 +1,6 @@
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { prisma, PartnerModel } from "@nexaflow/db";
+import { prisma, PartnerModel, type Prisma, type Tenant } from "@nexaflow/db";
 import {
   ApiError,
   ErrorCodes,
@@ -17,11 +17,57 @@ import { platformCustomerWhatsAppConnectionRouter } from "./customer-whatsapp-co
 
 const router = Router();
 
+const customerScopeSchema = z.enum(["direct", "white-label"]);
+type CustomerScope = z.infer<typeof customerScopeSchema>;
+
+const whiteLabelCustomerWhere: Prisma.TenantWhereInput = {
+  type: TenantType.BUSINESS,
+  parentTenant: {
+    is: {
+      type: TenantType.WHITE_LABEL,
+      // Legacy partners without a tier retain white-label setup access.
+      OR: [{ partnerTierId: null }, { partnerTier: { is: { whiteLabel: true } } }],
+    },
+  },
+};
+
+const platformWorkspaceDomain = "platform.nexaflow.local";
+const platformWorkspaceWhere: Prisma.TenantWhereInput = {
+  type: TenantType.DIRECT,
+  domain: platformWorkspaceDomain,
+  users: { some: { role: UserRole.SUPER_ADMIN } },
+};
+
+const customerScopeWhere: Record<CustomerScope, Prisma.TenantWhereInput> = {
+  direct: {
+    type: { not: TenantType.WHITE_LABEL },
+    AND: [
+      { OR: [{ parentTenantId: null }, { NOT: whiteLabelCustomerWhere }] },
+      { OR: [{ domain: null }, { NOT: platformWorkspaceWhere }] },
+    ],
+  },
+  "white-label": whiteLabelCustomerWhere,
+};
+
+async function scopeForTenant(tenant: Pick<Tenant, "id" | "type" | "domain">): Promise<CustomerScope | null> {
+  if (tenant.type === TenantType.WHITE_LABEL) return null;
+  if (tenant.type === TenantType.BUSINESS) {
+    const match = await prisma.tenant.findFirst({ where: { id: tenant.id, ...whiteLabelCustomerWhere }, select: { id: true } });
+    return match ? "white-label" : "direct";
+  }
+  if (tenant.domain === platformWorkspaceDomain) {
+    const match = await prisma.tenant.findFirst({ where: { id: tenant.id, ...platformWorkspaceWhere }, select: { id: true } });
+    if (match) return null;
+  }
+  return "direct";
+}
+
 const listQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   status: z.nativeEnum(TenantStatus).optional(),
   type: z.nativeEnum(TenantType).optional(),
+  customerScope: customerScopeSchema.optional(),
   search: z.string().trim().min(1).max(80).optional(),
 });
 
@@ -68,9 +114,10 @@ router.use("/:id/whatsapp-connection", platformCustomerWhatsAppConnectionRouter)
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const q = listQuerySchema.parse(req.query);
-    const where: Record<string, unknown> = {};
+    const where: Prisma.TenantWhereInput = {};
     if (q.status) where.status = q.status;
     if (q.type) where.type = q.type;
+    if (q.customerScope) where.AND = customerScopeWhere[q.customerScope];
     if (q.search) {
       where.OR = [
         { name: { contains: q.search, mode: "insensitive" } },
@@ -84,7 +131,7 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
         where,
         skip: (q.page - 1) * q.limit,
         take: q.limit,
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         include: {
           _count: { select: { users: true, contacts: true, campaigns: true } },
         },
@@ -93,7 +140,7 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
 
     res.json({
       success: true,
-      data: items,
+      data: q.customerScope ? items.map((item) => ({ ...item, customerScope: q.customerScope })) : items,
       pagination: {
         page: q.page,
         limit: q.limit,
@@ -213,7 +260,8 @@ router.get("/:id", async (req: RequestWithAuth, res: Response, next: NextFunctio
     if (!tenant) {
       throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
     }
-    res.json({ success: true, data: tenant });
+    const customerScope = await scopeForTenant(tenant);
+    res.json({ success: true, data: { ...tenant, customerScope } });
   } catch (err) {
     next(err);
   }

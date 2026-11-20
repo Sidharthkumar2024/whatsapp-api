@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ChevronDown, ChevronUp, Copy, ExternalLink } from "lucide-react";
-import { SettingsStatusPill } from "../../src/components/SettingsConsoleFrame";
+import { SettingsStatusPill } from "../../src/components/SettingsStatusPill";
 import {
   API_BASE, api, ApiClientError, browserSessionIsCurrent, captureBrowserSession, type BrowserSessionSnapshot,
 } from "../../src/lib/api";
@@ -62,10 +62,10 @@ export function SwiftUpiGatewayCard({ settings, onSettings, open, onToggle }: Pr
   }
 
   return (
-    <article>
+    <article className="min-w-0 rounded-lg border border-slate-200 bg-white">
       <button type="button" onClick={onToggle} aria-expanded={open} aria-controls="swiftupi-settings"
-        className="flex min-h-12 w-full items-center justify-between gap-4 p-5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-600">
-        <span className="min-w-0">
+        className="flex min-h-12 w-full flex-wrap items-center justify-between gap-3 p-4 text-left hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-600">
+        <span className="min-w-0 flex-1 basis-48">
           <span className="block text-sm font-semibold text-slate-950">SwiftUPI</span>
           <span className="mt-1 block text-sm leading-6 text-slate-500">Collect software plan payments in INR using UPI.</span>
         </span>
@@ -75,7 +75,7 @@ export function SwiftUpiGatewayCard({ settings, onSettings, open, onToggle }: Pr
         </span>
       </button>
 
-      <div id="swiftupi-settings" hidden={!open} className={open ? "grid gap-4 border-t border-slate-100 p-5 lg:grid-cols-2" : undefined}>
+      <div id="swiftupi-settings" hidden={!open} className={open ? "grid gap-4 border-t border-slate-100 p-4 lg:grid-cols-2" : undefined}>
         {open && (settings ? <>
           {settings.canManage ? <SwiftUpiForm settings={settings} onSettings={onSettings} loadedSession={loadedSession} /> : (
             <p className="rounded-lg border border-slate-200 p-4 text-sm text-slate-700">An Owner or Finance admin can manage SwiftUPI settings.</p>

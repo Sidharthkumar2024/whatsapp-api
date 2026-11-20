@@ -1,139 +1,144 @@
 "use client";
 
-// Super Admin → Trials: every partner-sold trial in a period, where it came
-// from, days left, and whether it turned into a paid account.
-
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowUpRight, Search } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import {
+  PartnerOpsBadge, PartnerOpsEmpty, PartnerOpsFacts, PartnerOpsFeedback,
+  PartnerOpsField, PartnerOpsHeader, partnerOpsButton, partnerOpsDate, partnerOpsField,
+} from "../../src/components/PartnerOperationsUI";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
 
 type State = "in_trial" | "ending_soon" | "activated" | "lapsed";
-interface Row {
+interface Trial {
   customerId: string; customerName: string; partnerId: string; partnerName: string;
   source: "domain_signup" | "added_by_partner"; planName: string | null;
   startedAt: string; trialEndsAt: string | null; daysLeft: number | null; state: State;
   ownerEmail: string | null; ownerVerified: boolean; activatedAt: string | null;
 }
-interface Summary { inTrial: number; endingSoon: number; activated: number; lapsed: number; conversionPercent: number | null }
-interface Data { since: string; rows: Row[]; summary: Summary }
 
-const STATES: Array<{ key: State | "all"; label: string }> = [
-  { key: "all", label: "All" }, { key: "in_trial", label: "In trial" }, { key: "ending_soon", label: "Ending soon" },
-  { key: "activated", label: "Activated" }, { key: "lapsed", label: "Lapsed" },
-];
-const BADGE: Record<State, string> = {
-  in_trial: "bg-sky-100 text-sky-800", ending_soon: "bg-amber-100 text-amber-800",
-  activated: "bg-emerald-100 text-emerald-800", lapsed: "bg-slate-200 text-slate-700",
-};
-const LABEL: Record<State, string> = { in_trial: "In trial", ending_soon: "Ending soon", activated: "Activated", lapsed: "Lapsed" };
-const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "—");
+interface TrialBoard {
+  rows: Trial[];
+  summary: { inTrial: number; endingSoon: number; activated: number; lapsed: number; conversionPercent: number | null };
+}
+
+const states = {
+  in_trial: { label: "In trial", tone: "neutral" },
+  ending_soon: { label: "Ending soon", tone: "warning" },
+  activated: { label: "Activated", tone: "good" },
+  lapsed: { label: "Lapsed", tone: "bad" },
+} as const;
 
 export default function TrialsPage() {
   const { user, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
   const [days, setDays] = useState(30);
-  const [data, setData] = useState<Data | null>(null);
-  const [state, setState] = useState<State | "all">("all");
+  const [state, setState] = useState<State | "">("");
   const [partner, setPartner] = useState("");
-  const [err, setErr] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{ days: number; data?: TrialBoard; error?: string } | null>(null);
+  const userId = user?.id;
 
-  const load = useCallback(async () => {
-    setErr(null);
-    try {
-      setData(await api.get<Data>(`/api/v1/admin/trials?days=${days}`));
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to load trials.");
-    }
-  }, [days]);
-  useEffect(() => { if (user) void load(); }, [user, load]);
+  useEffect(() => {
+    if (!userId) return;
+    const abort = new AbortController();
+    void api.get<TrialBoard>(`/api/v1/admin/trials?days=${days}`, { signal: abort.signal })
+      .then((data) => { if (!abort.signal.aborted) setResult({ days, data }); })
+      .catch((error: unknown) => {
+        if (!abort.signal.aborted) setResult({ days, error: error instanceof ApiClientError ? error.message : "Unable to load trials." });
+      });
+    return () => abort.abort();
+  }, [userId, days, attempt]);
 
-  const partners = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const r of data?.rows ?? []) seen.set(r.partnerId, r.partnerName);
-    return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [data]);
-  const rows = (data?.rows ?? []).filter((r) => (state === "all" || r.state === state) && (!partner || r.partnerId === partner));
+  if (loading || !user) return <p className="p-8 text-sm text-[var(--nx-muted)]">Loading trials…</p>;
 
-  if (loading || !user) return null;
-  const s = data?.summary;
+  const current = result?.days === days ? result : null;
+  const data = current?.data;
+  const summary = data?.summary;
+  const partners = [...new Map(data?.rows.map((row) => [row.partnerId, row.partnerName])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const query = search.trim().toLowerCase();
+  const rows = data?.rows.filter((row) => (!state || row.state === state)
+    && (!partner || row.partnerId === partner)
+    && (!query || [row.customerName, row.partnerName, row.ownerEmail ?? ""].some((value) => value.toLowerCase().includes(query))));
 
   return (
     <DashboardShell user={user} signOut={signOut}>
-      <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-slate-950">Trials</h1>
-          <p className="max-w-3xl text-sm text-slate-500">Trials of customers sold by partners: where they came from, days left, and whether they became paid accounts.</p>
-        </div>
-        <label className="text-sm text-slate-600">Started in the last
-          <select value={days} onChange={(e) => setDays(Number(e.target.value))} className="ml-2 rounded-md border border-slate-300 px-2 py-1 text-sm">
-            {[7, 30, 90, 365].map((d) => <option key={d} value={d}>{d === 365 ? "year" : `${d} days`}</option>)}
+      <PartnerOpsHeader title="Trials" description="Track partner-sourced trials, upcoming expiry dates and paid activations.">
+        <PartnerOpsField label="Started in the last">
+          <select value={days} onChange={(event) => { setDays(Number(event.target.value)); setPartner(""); }} className={partnerOpsField}>
+            <option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">Year</option>
           </select>
-        </label>
-      </header>
+        </PartnerOpsField>
+      </PartnerOpsHeader>
 
-      {s && (
-        <dl className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-5">
-          {[
-            ["In trial", s.inTrial], ["Ending in 2 days", s.endingSoon], ["Activated", s.activated], ["Lapsed", s.lapsed],
-            ["Converted", s.conversionPercent === null ? "—" : `${s.conversionPercent}%`],
-          ].map(([label, value]) => (
-            <div key={label} className="rounded-lg border border-slate-200 bg-white p-3">
-              <dt className="text-xs text-slate-500">{label}</dt>
-              <dd className="text-xl font-semibold text-slate-900">{value}</dd>
-            </div>
-          ))}
-        </dl>
+      {summary && (
+        <section aria-label="Trial summary" className="nx-surface mb-5 p-4">
+          <PartnerOpsFacts items={[
+            ["In trial", summary.inTrial], ["Ending in 2 days", summary.endingSoon], ["Activated", summary.activated], ["Lapsed", summary.lapsed],
+            ["Conversion rate", summary.conversionPercent == null ? "—" : `${summary.conversionPercent}%`],
+          ]} />
+        </section>
       )}
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div role="tablist" className="flex flex-wrap gap-2">
-          {STATES.map((t) => (
-            <button key={t.key} role="tab" aria-selected={state === t.key} type="button" onClick={() => setState(t.key)}
-              className={`rounded-md px-3 py-1.5 text-sm font-semibold ${state === t.key ? "bg-slate-900 text-white" : "border border-slate-300 text-slate-700"}`}>
-              {t.label}
-            </button>
-          ))}
-        </div>
-        <select aria-label="Partner" value={partner} onChange={(e) => setPartner(e.target.value)} className="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
-          <option value="">All partners</option>
-          {partners.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
+      <div className="nx-surface mb-5 grid items-end gap-4 p-4 sm:grid-cols-2 xl:grid-cols-[1fr_15rem_15rem]">
+        <PartnerOpsField label="Search trials">
+          <span className="relative">
+            <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 text-[var(--nx-muted)]" />
+            <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Customer, partner or email"
+              className={`${partnerOpsField} pl-9`} />
+          </span>
+        </PartnerOpsField>
+        <PartnerOpsField label="Status">
+          <select value={state} onChange={(event) => setState(event.target.value as State | "")} className={partnerOpsField}>
+            <option value="">All statuses</option>
+            {Object.entries(states).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}
+          </select>
+        </PartnerOpsField>
+        <PartnerOpsField label="Partner">
+          <select value={partner} onChange={(event) => setPartner(event.target.value)} className={partnerOpsField}>
+            <option value="">All partners</option>
+            {partners.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </PartnerOpsField>
       </div>
 
-      {err && <p role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</p>}
-      {!data ? <p className="text-sm text-slate-500">Loading…</p> : rows.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">No trials match.</p>
-      ) : (
-        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-          <table className="w-full min-w-[900px] text-sm">
-            <thead className="bg-slate-50 text-left text-xs text-slate-500">
-              <tr>
-                <th className="px-3 py-2">Customer</th><th className="px-3 py-2">Partner</th><th className="px-3 py-2">Came from</th>
-                <th className="px-3 py-2">Plan</th><th className="px-3 py-2">Started</th><th className="px-3 py-2">Trial</th><th className="px-3 py-2">State</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.customerId} className="border-t border-slate-100 align-top">
-                  <td className="px-3 py-2">
-                    <a href={`/tenants/${r.customerId}`} className="font-semibold text-slate-900 underline-offset-2 hover:underline">{r.customerName}</a>
-                    {r.ownerEmail && <p className="text-xs text-slate-500">{r.ownerEmail}{!r.ownerVerified && <span className="ml-1 font-semibold text-amber-800">· email not verified</span>}</p>}
-                  </td>
-                  <td className="px-3 py-2"><a href={`/tenants/${r.partnerId}`} className="underline-offset-2 hover:underline">{r.partnerName}</a></td>
-                  <td className="px-3 py-2">{r.source === "domain_signup" ? "Signed up on partner's site" : "Added by partner"}</td>
-                  <td className="px-3 py-2">{r.planName ?? "—"}</td>
-                  <td className="px-3 py-2">{day(r.startedAt)}</td>
-                  <td className="px-3 py-2">
-                    {r.state === "activated" ? `Paid since ${day(r.activatedAt)}`
-                      : r.daysLeft !== null ? `${r.daysLeft} day${r.daysLeft === 1 ? "" : "s"} left · ends ${day(r.trialEndsAt)}`
-                      : `Ended ${day(r.trialEndsAt)}`}
-                  </td>
-                  <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${BADGE[r.state]}`}>{LABEL[r.state]}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {current?.error && (
+        <div className="mb-5">
+          <PartnerOpsFeedback error={current.error} />
+          <button type="button" className={partnerOpsButton} onClick={() => { setResult(null); setAttempt((value) => value + 1); }}>Retry</button>
         </div>
+      )}
+      {!current && <PartnerOpsEmpty>Loading trials…</PartnerOpsEmpty>}
+      {rows?.length === 0 && <PartnerOpsEmpty>{query || state || partner ? "No trials match your filters." : "No trials started in this period."}</PartnerOpsEmpty>}
+      {rows && rows.length > 0 && (
+        <ul className="grid gap-4 2xl:grid-cols-2">
+          {rows.map((row) => (
+            <li key={row.customerId} className="nx-surface min-w-0 p-4 sm:p-5">
+              <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="break-words font-semibold text-[var(--nx-text)]">{row.customerName}</h2>
+                  {row.ownerEmail && <p className="mt-1 break-all text-sm text-[var(--nx-muted)]">{row.ownerEmail}</p>}
+                  {row.ownerEmail && !row.ownerVerified && <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">Email verification pending</p>}
+                </div>
+                <PartnerOpsBadge tone={states[row.state].tone}>{states[row.state].label}</PartnerOpsBadge>
+              </header>
+              <PartnerOpsFacts items={[
+                ["Partner", row.partnerName],
+                ["Source", row.source === "domain_signup" ? "Partner website" : "Added by partner"],
+                ["Plan", row.planName ?? "—"],
+                ["Started", partnerOpsDate(row.startedAt)],
+                [row.state === "activated" ? "Paid since" : "Trial ends", partnerOpsDate(row.state === "activated" ? row.activatedAt : row.trialEndsAt)],
+                ...(row.daysLeft != null && row.state !== "activated" ? [["Time remaining", `${row.daysLeft} ${row.daysLeft === 1 ? "day" : "days"}`] as const] : []),
+              ]} />
+              <div className="mt-4 flex flex-wrap gap-2.5">
+                <Link href={`/tenants/${row.customerId}`} className={partnerOpsButton}>Open customer <ArrowUpRight size={16} aria-hidden="true" /></Link>
+                <Link href={`/tenants/${row.partnerId}`} className={partnerOpsButton}>Open partner <ArrowUpRight size={16} aria-hidden="true" /></Link>
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
     </DashboardShell>
   );

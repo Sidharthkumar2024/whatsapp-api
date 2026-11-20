@@ -6,15 +6,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronUp, ExternalLink, Info } from "lucide-react";
+import { ChevronDown, ChevronUp, ExternalLink, Info, RefreshCw } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import {
-  ADMIN_SETTINGS_NAV,
-  SettingsConsoleFrame,
-  SettingsStatusPill,
-} from "../../src/components/SettingsConsoleFrame";
+import { SettingsStatusPill } from "../../src/components/SettingsStatusPill";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { showPlatformLink } from "../../src/lib/platformNavigation";
 import { SwiftUpiGatewayCard, type SwiftUpiSettings } from "./SwiftUpiGatewayCard";
 
 type Tab = "orders" | "webhooks";
@@ -122,15 +119,17 @@ export default function PaymentsPage() {
 
   const [settings, setSettings] = useState<PaymentSettingsResponse | null>(null);
   const [swiftUpi, setSwiftUpi] = useState<SwiftUpiSettings | null>(null);
-  const [expandedGateway, setExpandedGateway] = useState("RAZORPAY");
-  const [expandedNotification, setExpandedNotification] = useState("PAYMENT_SUCCESS");
+  const [expandedGateway, setExpandedGateway] = useState("");
+  const [expandedNotification, setExpandedNotification] = useState("");
   const [tab, setTab] = useState<Tab>("orders");
   const [orders, setOrders] = useState<PaymentOrderRow[]>([]);
   const [webhooks, setWebhooks] = useState<WebhookRow[]>([]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [busyLogs, setBusyLogs] = useState(false);
+  const [logsError, setLogsError] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const canManage = user?.platformRole == null || user.platformRole === "OWNER" || user.platformRole === "FINANCE";
 
   const enabledGatewayCount = useMemo(
     () => (settings?.gateways.filter((item) => item.gateway !== "SWIFTUPI" && item.enabled).length ?? 0) + Number(Boolean(swiftUpi?.enabled && swiftUpi.configured)),
@@ -152,6 +151,7 @@ export default function PaymentsPage() {
 
   async function loadLogs(nextTab = tab) {
     setBusyLogs(true);
+    setLogsError(null);
     try {
       if (nextTab === "orders") {
         setOrders(
@@ -162,8 +162,8 @@ export default function PaymentsPage() {
           await api.get<WebhookRow[]>("/api/v1/admin/payments/webhooks?limit=12"),
         );
       }
-    } catch {
-      // Settings are the primary task here; log tables can stay empty on failure.
+    } catch (error) {
+      setLogsError(error instanceof ApiClientError ? error.message : "Could not load payment activity.");
     } finally {
       setBusyLogs(false);
     }
@@ -180,6 +180,7 @@ export default function PaymentsPage() {
     gateway: string,
     patch: Partial<PaymentGatewaySetting>,
   ) {
+    if (!canManage || busyKey) return;
     setBusyKey(`gateway:${gateway}`);
     setErr(null);
     setNotice(null);
@@ -210,6 +211,7 @@ export default function PaymentsPage() {
     event: string,
     patch: Partial<PaymentNotificationTemplate>,
   ) {
+    if (!canManage || busyKey) return;
     setBusyKey(`notification:${event}`);
     setErr(null);
     setNotice(null);
@@ -247,48 +249,90 @@ export default function PaymentsPage() {
       products={products}
       signOut={signOut}
     >
-      <SettingsConsoleFrame activeKey="payments" navItems={ADMIN_SETTINGS_NAV} title="Payment gateways"
-        description="Manage checkout providers, payment notifications and recent payment activity.">
+      <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6">
+        <header>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-950">Payment gateways</h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
+            Configure checkout providers, edit payment emails and review recent orders and webhooks.
+          </p>
+        </header>
         {err && (
-          <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-            {err}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            <p role="alert">{err}</p>
+            {!settings && <button type="button" onClick={() => void loadSettings()}
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-red-200 bg-white px-3 font-semibold">
+              <RefreshCw aria-hidden="true" className="size-4" /> Retry settings
+            </button>}
           </div>
         )}
         {notice && (
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
+          <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
             {notice}
           </div>
         )}
 
-        <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 p-5">
+        <section className="min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 p-4 sm:p-5">
             <div>
               <h2 className="text-base font-semibold text-slate-950">
-                Payment Notifications
+                Checkout providers
               </h2>
               <p className="mt-1 text-sm leading-6 text-slate-500">
-                Configure customer email notifications for payment lifecycle events.
+                Review provider status, modes and credentials.
               </p>
             </div>
-            <SettingsStatusPill enabled={notificationsEnabled} />
+            {settings && swiftUpi && <SettingsStatusPill
+              enabled={enabledGatewayCount > 0}
+              label={`${enabledGatewayCount} enabled`}
+            />}
           </div>
 
-          <div className="space-y-5 p-5">
-            <div className="rounded-lg border border-slate-200 bg-white p-4">
-              <div className="flex gap-3">
-                <span className="mt-0.5 inline-flex h-7 w-7 flex-none items-center justify-center rounded-full bg-slate-100 text-slate-700">
-                  <Info className="h-4 w-4" />
-                </span>
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-950">
-                    Template placeholders
-                  </h3>
-                  <p className="mt-1 text-sm leading-6 text-slate-600">
-                    {eventHintText()}
-                  </p>
-                </div>
-              </div>
+          <div className="grid gap-3 p-4 sm:p-5">
+            <SwiftUpiGatewayCard
+              settings={swiftUpi}
+              onSettings={setSwiftUpi}
+              open={expandedGateway === "SWIFTUPI"}
+              onToggle={() => setExpandedGateway(expandedGateway === "SWIFTUPI" ? "" : "SWIFTUPI")}
+            />
+            {(settings?.gateways ?? []).filter((item) => item.gateway !== "SWIFTUPI").map((item) => {
+              const open = expandedGateway === item.gateway;
+              const saving = busyKey === `gateway:${item.gateway}`;
+              return (
+                <GatewayCard
+                  key={item.gateway}
+                  item={item}
+                  open={open}
+                  saving={saving}
+                  canManage={canManage}
+                  canOpenVault={showPlatformLink(user.platformRole, "/secret-vault")}
+                  onToggle={() => setExpandedGateway(open ? "" : item.gateway)}
+                  onSave={(patch) => void patchGateway(item.gateway, patch)}
+                />
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 p-4 sm:p-5">
+            <div>
+              <h2 className="text-base font-semibold text-slate-950">
+                Payment notifications
+              </h2>
+              <p className="mt-1 text-sm leading-6 text-slate-500">
+                Edit the emails customers receive for payment events.
+              </p>
             </div>
+            {settings && <SettingsStatusPill enabled={notificationsEnabled} />}
+          </div>
+
+          <div className="grid gap-3 p-4 sm:p-5">
+            <details className="rounded-lg bg-slate-50 px-4">
+              <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-slate-800">
+                <Info aria-hidden="true" className="mr-2 inline size-4" /> Template placeholders
+              </summary>
+              <p className="pb-4 text-sm leading-6 text-slate-600">{eventHintText()}</p>
+            </details>
 
             {(settings?.notifications ?? []).map((item) => {
               const open = expandedNotification === item.event;
@@ -299,6 +343,7 @@ export default function PaymentsPage() {
                   item={item}
                   open={open}
                   saving={saving}
+                  canManage={canManage}
                   onToggle={() =>
                     setExpandedNotification(open ? "" : item.event)
                   }
@@ -309,54 +354,14 @@ export default function PaymentsPage() {
           </div>
         </section>
 
-        <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 p-5">
+        <section className="min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 sm:p-5">
             <div>
               <h2 className="text-base font-semibold text-slate-950">
-                Payment Gateways
+                Payment activity
               </h2>
               <p className="mt-1 text-sm leading-6 text-slate-500">
-                Configure checkout providers and review their payment settings.
-              </p>
-            </div>
-            <SettingsStatusPill
-              enabled={enabledGatewayCount > 0}
-              label={`${enabledGatewayCount} enabled`}
-            />
-          </div>
-
-          <div className="divide-y divide-slate-100">
-            {(settings?.gateways ?? []).filter((item) => item.gateway !== "SWIFTUPI").map((item) => {
-              const open = expandedGateway === item.gateway;
-              const saving = busyKey === `gateway:${item.gateway}`;
-              return (
-                <GatewayCard
-                  key={item.gateway}
-                  item={item}
-                  open={open}
-                  saving={saving}
-                  onToggle={() => setExpandedGateway(open ? "" : item.gateway)}
-                  onSave={(patch) => void patchGateway(item.gateway, patch)}
-                />
-              );
-            })}
-            <SwiftUpiGatewayCard
-              settings={swiftUpi}
-              onSettings={setSwiftUpi}
-              open={expandedGateway === "SWIFTUPI"}
-              onToggle={() => setExpandedGateway(expandedGateway === "SWIFTUPI" ? "" : "SWIFTUPI")}
-            />
-          </div>
-        </section>
-
-        <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5">
-            <div>
-              <h2 className="text-base font-semibold text-slate-950">
-                Payment operations
-              </h2>
-              <p className="mt-1 text-sm leading-6 text-slate-500">
-                Existing read-only trace of recharge orders and gateway webhooks.
+                Recent recharge orders and webhook deliveries.
               </p>
             </div>
             <div className="flex overflow-hidden rounded-lg border border-slate-200 text-sm">
@@ -364,11 +369,13 @@ export default function PaymentsPage() {
                 <button
                   key={next}
                   type="button"
+                  aria-pressed={tab === next}
+                  disabled={busyLogs || tab === next}
                   onClick={() => {
                     setTab(next);
                     void loadLogs(next);
                   }}
-                  className={`px-3 py-1.5 font-semibold ${
+                  className={`min-h-11 px-3 py-2 font-semibold ${
                     tab === next
                       ? "bg-slate-950 text-white"
                       : "bg-white text-slate-600 hover:bg-slate-50"
@@ -380,15 +387,26 @@ export default function PaymentsPage() {
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            {tab === "orders" ? (
-              <OrdersTable busy={busyLogs} rows={orders} />
-            ) : (
-              <WebhooksTable busy={busyLogs} rows={webhooks} />
-            )}
-          </div>
+          {logsError && (
+            <div className="m-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+              <p role="alert">{logsError}</p>
+              <button type="button" disabled={busyLogs} onClick={() => void loadLogs()}
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-rose-200 bg-white px-3 font-semibold">
+                <RefreshCw aria-hidden="true" className="size-4" /> Retry
+              </button>
+            </div>
+          )}
+          {!logsError && (
+            <div role="region" aria-label={tab === "orders" ? "Payment orders" : "Gateway webhooks"} aria-busy={busyLogs} tabIndex={0} className="overflow-x-auto">
+              {tab === "orders" ? (
+                <OrdersTable busy={busyLogs} rows={orders} />
+              ) : (
+                <WebhooksTable busy={busyLogs} rows={webhooks} />
+              )}
+            </div>
+          )}
         </section>
-      </SettingsConsoleFrame>
+      </div>
     </DashboardShell>
   );
 }
@@ -397,12 +415,14 @@ function NotificationCard({
   item,
   open,
   saving,
+  canManage,
   onToggle,
   onSave,
 }: {
   item: PaymentNotificationTemplate;
   open: boolean;
   saving: boolean;
+  canManage: boolean;
   onToggle: () => void;
   onSave: (patch: Partial<PaymentNotificationTemplate>) => void;
 }) {
@@ -421,9 +441,10 @@ function NotificationCard({
       <button
         type="button"
         onClick={onToggle}
-        className="flex w-full items-center justify-between gap-4 p-4 text-left"
+        aria-expanded={open}
+        className="flex w-full flex-wrap items-center justify-between gap-3 p-4 text-left hover:bg-slate-50"
       >
-        <span>
+        <span className="min-w-0 flex-1 basis-48">
           <span className="block text-sm font-semibold text-slate-950">
             {item.label}
           </span>
@@ -431,7 +452,7 @@ function NotificationCard({
             {item.description}
           </span>
         </span>
-        <span className="flex items-center gap-3">
+        <span className="flex shrink-0 items-center gap-2">
           <SettingsStatusPill enabled={item.enabled} />
           {open ? (
             <ChevronUp className="h-5 w-5 text-slate-400" />
@@ -443,7 +464,7 @@ function NotificationCard({
 
       {open && (
         <div className="space-y-4 border-t border-slate-100 p-4">
-          <fieldset>
+          <fieldset disabled={!canManage || saving}>
             <legend className="text-sm font-semibold text-slate-700">
               Email status
             </legend>
@@ -474,6 +495,7 @@ function NotificationCard({
               Email subject
             </span>
             <input
+              readOnly={!canManage}
               value={subject}
               onChange={(event) => setSubject(event.target.value)}
               className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
@@ -485,6 +507,7 @@ function NotificationCard({
               Email message
             </span>
             <textarea
+              readOnly={!canManage}
               value={message}
               onChange={(event) => setMessage(event.target.value)}
               rows={5}
@@ -492,14 +515,14 @@ function NotificationCard({
             />
           </label>
 
-          <button
+          {canManage && <button
             type="button"
             disabled={saving}
             onClick={() => onSave({ enabled, subject, message })}
-            className="rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+            className="min-h-11 rounded-lg bg-emerald-800 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-50"
           >
-            {saving ? "Saving..." : "Save template"}
-          </button>
+            {saving ? "Saving…" : "Save template"}
+          </button>}
         </div>
       )}
     </article>
@@ -510,12 +533,16 @@ function GatewayCard({
   item,
   open,
   saving,
+  canManage,
+  canOpenVault,
   onToggle,
   onSave,
 }: {
   item: PaymentGatewaySetting;
   open: boolean;
   saving: boolean;
+  canManage: boolean;
+  canOpenVault: boolean;
   onToggle: () => void;
   onSave: (patch: Partial<PaymentGatewaySetting>) => void;
 }) {
@@ -530,13 +557,14 @@ function GatewayCard({
   }, [item]);
 
   return (
-    <article>
+    <article className="min-w-0 rounded-lg border border-slate-200 bg-white">
       <button
         type="button"
         onClick={onToggle}
-        className="flex w-full items-center justify-between gap-4 p-5 text-left"
+        aria-expanded={open}
+        className="flex w-full flex-wrap items-center justify-between gap-3 p-4 text-left hover:bg-slate-50"
       >
-        <span>
+        <span className="min-w-0 flex-1 basis-48">
           <span className="block text-sm font-semibold text-slate-950">
             {item.label}
           </span>
@@ -544,7 +572,7 @@ function GatewayCard({
             {item.description}
           </span>
         </span>
-        <span className="flex items-center gap-3">
+        <span className="flex shrink-0 items-center gap-2">
           <SettingsStatusPill enabled={item.enabled} />
           {open ? (
             <ChevronUp className="h-5 w-5 text-slate-400" />
@@ -555,9 +583,9 @@ function GatewayCard({
       </button>
 
       {open && (
-        <div className="grid gap-4 border-t border-slate-100 p-5 lg:grid-cols-2">
+        <div className="grid gap-4 border-t border-slate-100 p-4 lg:grid-cols-2">
           <div className="rounded-lg border border-slate-200 p-4">
-            <fieldset>
+            <fieldset disabled={!canManage || saving}>
               <legend className="text-sm font-semibold text-slate-700">
                 Gateway status
               </legend>
@@ -588,6 +616,7 @@ function GatewayCard({
                 Mode
               </span>
               <select
+                disabled={!canManage}
                 value={mode}
                 onChange={(event) => setMode(event.target.value)}
                 className="w-full rounded-lg border border-slate-200 px-3 py-2.5 outline-none focus:border-emerald-500"
@@ -598,14 +627,14 @@ function GatewayCard({
               </select>
             </label>
 
-            <button
+            {canManage && <button
               type="button"
               disabled={saving}
               onClick={() => onSave({ enabled, mode, instructions })}
-              className="mt-4 rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              className="mt-4 min-h-11 rounded-lg bg-emerald-800 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-50"
             >
-              {saving ? "Saving..." : "Save gateway"}
-            </button>
+              {saving ? "Saving…" : "Save gateway"}
+            </button>}
           </div>
 
           <div className="rounded-lg border border-slate-200 p-4">
@@ -620,19 +649,20 @@ function GatewayCard({
                 Operator instructions
               </span>
               <textarea
+                readOnly={!canManage}
                 value={instructions}
                 onChange={(event) => setInstructions(event.target.value)}
                 rows={5}
                 className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm leading-6 outline-none focus:border-emerald-500"
               />
             </label>
-            <Link
+            {canOpenVault && <Link
               href="/secret-vault"
               className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-800"
             >
               Open Secret Vault
-              <ExternalLink className="h-4 w-4" />
-            </Link>
+              <ExternalLink aria-hidden="true" className="h-4 w-4" />
+            </Link>}
           </div>
         </div>
       )}
@@ -642,7 +672,7 @@ function GatewayCard({
 
 function OrdersTable({ rows, busy }: { rows: PaymentOrderRow[]; busy: boolean }) {
   return (
-    <table className="w-full text-sm">
+    <table className="w-full min-w-[36rem] text-sm">
       <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
         <tr>
           <th className="px-4 py-3">When</th>
@@ -695,7 +725,7 @@ function OrdersTable({ rows, busy }: { rows: PaymentOrderRow[]; busy: boolean })
 
 function WebhooksTable({ rows, busy }: { rows: WebhookRow[]; busy: boolean }) {
   return (
-    <table className="w-full text-sm">
+    <table className="w-full min-w-[36rem] text-sm">
       <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
         <tr>
           <th className="px-4 py-3">When</th>

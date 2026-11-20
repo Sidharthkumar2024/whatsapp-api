@@ -28,6 +28,7 @@ const platformGroups: ReadonlyArray<{ label: string; items: readonly PlatformLin
     items: [
       { href: "/dashboard", label: "Home", icon: LayoutDashboard, operatorRoles: everyone },
       { href: "/tenants", label: "Customers", icon: Users, operatorRoles: support },
+      { href: "/white-label-customers", label: "White-label customers", icon: BadgeCheck, operatorRoles: support },
       { href: "/partner-overview", label: "Partners", icon: Building2, operatorRoles: everyone },
     ],
   },

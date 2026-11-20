@@ -1,16 +1,17 @@
 "use client";
 
-// SuperAdmin → Partner commissions payout console (T-031). Lists every
-// white-label partner with rate + accrued/paid totals; set the rate and
-// record payouts against the built partner-commissions APIs.
-
-import { useEffect, useState } from "react";
-import { useAuth } from "../../src/hooks/useAuth";
+import { ArrowUpRight, Download, Settings2 } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import { api, ApiClientError } from "../../src/lib/api";
-import { NxPageHeader, NxTable } from "../../src/components/ui/Nexa";
+import {
+  PartnerOpsBadge, PartnerOpsDialog, PartnerOpsEmpty, PartnerOpsFacts, PartnerOpsFeedback, PartnerOpsField, PartnerOpsHeader,
+  partnerOpsButton, partnerOpsDate, partnerOpsField, partnerOpsLabel, partnerOpsMoney, partnerOpsPrimary,
+} from "../../src/components/PartnerOperationsUI";
+import { useAuth } from "../../src/hooks/useAuth";
+import { api, ApiClientError, browserSessionIsCurrent, captureBrowserSession } from "../../src/lib/api";
 
-interface PartnerRow {
+interface Partner {
   partnerTenantId: string;
   name: string;
   commissionPercent: number;
@@ -22,9 +23,18 @@ interface PartnerRow {
   withholdingRate: number | null;
 }
 
+const stages = {
+  DRAFT: { tone: "neutral", label: "Draft" },
+  APPROVED: { tone: "good", label: "Approved" },
+  PROCESSING: { tone: "warning", label: "Processing" },
+  PAID: { tone: "good", label: "Paid" },
+  RECONCILED: { tone: "good", label: "Reconciled" },
+  FAILED: { tone: "bad", label: "Failed" },
+  CANCELLED: { tone: "bad", label: "Cancelled" },
+} as const;
+
 interface Settlement {
   id: string;
-  partnerTenantId: string;
   partnerName: string;
   periodStart: string;
   periodEnd: string;
@@ -34,376 +44,338 @@ interface Settlement {
   taxWithheldAmount: number;
   netAmount: number;
   commissionCount: number;
-  status: "DRAFT" | "APPROVED" | "PROCESSING" | "PAID" | "RECONCILED" | "FAILED" | "CANCELLED";
+  status: keyof typeof stages;
   payoutProvider: string;
   payoutRef: string | null;
   paidAmount: number | null;
   discrepancyAmount: number | null;
   taxDocumentNumber: string;
   reconciliationNote: string | null;
-  createdAt: string;
 }
 
-function priorMonthRange() {
-  const now = new Date();
-  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-  const start = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - 1, 1));
+const partnerActions = {
+  rate: { title: "Edit commission rate", notice: "Commission rate updated." },
+  tax: { title: "Verify tax profile", notice: "Tax profile verified." },
+  generate: { title: "Generate settlement draft", notice: "Settlement draft generated." },
+} as const;
+const settlementActions = {
+  approve: { title: "Approve settlement", notice: "Settlement approved." },
+  dispatch: { title: "Start manual payout", notice: "Manual payout marked as processing." },
+  paid: { title: "Record payout", notice: "Payout recorded." },
+  reconcile: { title: "Reconcile settlement", notice: "Settlement reconciled." },
+  cancel: { title: "Cancel settlement", notice: "Settlement cancelled." },
+} as const;
+
+type PartnerAction = keyof typeof partnerActions;
+type SettlementAction = keyof typeof settlementActions;
+type Action = { kind: "partner"; partner: Partner; name: PartnerAction } |
+  { kind: "settlement"; settlement: Settlement; name: SettlementAction };
+const endpoint = "/api/v1/partner-commissions";
+
+function previousPeriod() {
+  const today = new Date();
   return {
-    start: start.toISOString().slice(0, 10),
-    end: new Date(end.getTime() - 1).toISOString().slice(0, 10),
+    start: new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1)).toISOString().slice(0, 10),
+    end: new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 0)).toISOString().slice(0, 10),
   };
 }
 
-function money(amountSmallest: number, currency: string | null): string {
-  const v = (amountSmallest / 100).toFixed(2);
-  return currency === "USD" ? `$${v}` : `₹${v}`;
-}
-
 export default function PartnerCommissionsConsolePage() {
-  const { user, loading, signOut } = useAuth({
-    required: true,
-    roles: ["SUPER_ADMIN"],
-  });
-  const [rows, setRows] = useState<PartnerRow[]>([]);
-  const [settlements, setSettlements] = useState<Settlement[]>([]);
-  const [err, setErr] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [rateDraft, setRateDraft] = useState<Record<string, string>>({});
-  const [payoutRef, setPayoutRef] = useState<Record<string, string>>({});
-  const [paidAmount, setPaidAmount] = useState<Record<string, string>>({});
-  const [settlementNote, setSettlementNote] = useState<Record<string, string>>({});
-  const [withholdingDraft, setWithholdingDraft] = useState<Record<string, string>>({});
-  const initialRange = priorMonthRange();
-  const [periodStart, setPeriodStart] = useState(initialRange.start);
-  const [periodEnd, setPeriodEnd] = useState(initialRange.end);
-  const [busy, setBusy] = useState<string | null>(null);
+  const { user, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
+  const [data, setData] = useState<{ partners: Partner[]; settlements: Settlement[] } | null>(null);
+  const [panel, setPanel] = useState<"partners" | "settlements">("partners");
+  const [query, setQuery] = useState("");
+  const [stage, setStage] = useState("");
+  const [action, setAction] = useState<Action | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [uncertain, setUncertain] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [period] = useState(previousPeriod);
+  const writeLock = useRef(false);
+  const userId = user?.id;
+  const role = user?.platformRole ?? "OWNER";
+  const canFinance = role === "OWNER" || role === "FINANCE";
 
-  async function refresh() {
+  const refresh = useCallback(async (signal?: AbortSignal) => {
     try {
-      setErr(null);
-      const [data, settlementData] = await Promise.all([
-        api.get<PartnerRow[]>("/api/v1/partner-commissions/partners"),
-        api.get<Settlement[]>("/api/v1/partner-commissions/settlements"),
+      const [partners, settlements] = await Promise.all([
+        api.get<Partner[]>(`${endpoint}/partners`, { signal }),
+        api.get<Settlement[]>(`${endpoint}/settlements`, { signal }),
       ]);
-      setRows(data);
-      setSettlements(settlementData);
-      setRateDraft(
-        Object.fromEntries(data.map((r) => [r.partnerTenantId, String(r.commissionPercent)])),
-      );
-      setWithholdingDraft(
-        Object.fromEntries(data.map((r) => [r.partnerTenantId, String(r.withholdingRate ?? 0)])),
-      );
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to load partners.");
+      if (!signal?.aborted) { setData({ partners, settlements }); setError(""); }
+    } catch (caught) {
+      if (!signal?.aborted) setError(caught instanceof ApiClientError ? caught.message : "Unable to load partner commissions.");
     }
-  }
+  }, []);
 
   useEffect(() => {
-    if (user) void refresh();
-  }, [user]);
+    if (!userId) return;
+    const abort = new AbortController();
+    void refresh(abort.signal);
+    return () => abort.abort();
+  }, [userId, refresh]);
 
-  async function saveRate(partnerId: string) {
-    const percent = Number(rateDraft[partnerId]);
-    if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
-      setErr("Rate must be between 0 and 100.");
-      return;
-    }
-    setBusy(partnerId);
-    setErr(null);
-    setNotice(null);
-    try {
-      await api.patch(`/api/v1/partner-commissions/${partnerId}/rate`, { percent });
-      setNotice("Commission rate updated.");
-      await refresh();
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Rate update failed.");
-    } finally {
-      setBusy(null);
+  function open(next: Action) {
+    setActionError("");
+    setUncertain(false);
+    setNotice("");
+    setAction(next);
+  }
+
+  function dismissAction() {
+    setAction(null);
+    if (uncertain) {
+      void refresh();
     }
   }
 
-  async function verifyTaxProfile(partnerId: string) {
-    const withholdingRate = Number(withholdingDraft[partnerId]);
-    if (!Number.isFinite(withholdingRate) || withholdingRate < 0 || withholdingRate > 100) {
-      setErr("Withholding rate must be between 0 and 100.");
-      return;
-    }
-    setBusy(`tax:${partnerId}`);
-    setErr(null);
-    setNotice(null);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!action || !canFinance || uncertain || writeLock.current) return;
+    const form = new FormData(event.currentTarget);
+    const session = captureBrowserSession();
+    writeLock.current = true;
+    setBusy(true);
+    setActionError("");
     try {
-      await api.patch(`/api/v1/partner-commissions/tax-profile/${partnerId}/review`, {
-        status: "VERIFIED",
-        withholdingRate,
-      });
-      setNotice("Tax profile verified. Settlement generation is now enabled.");
-      await refresh();
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Tax verification failed.");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function generateSettlement(partner: PartnerRow) {
-    if (!periodStart || !periodEnd) return;
-    setBusy(`generate:${partner.partnerTenantId}`);
-    setErr(null);
-    setNotice(null);
-    try {
-      await api.post("/api/v1/partner-commissions/settlements/generate", {
-        partnerId: partner.partnerTenantId,
-        periodStart: new Date(`${periodStart}T00:00:00.000Z`).toISOString(),
-        periodEnd: new Date(`${periodEnd}T23:59:59.999Z`).toISOString(),
-        currency: partner.currency ?? "INR",
-      });
-      setNotice(`Settlement draft generated for ${partner.name}.`);
-      await refresh();
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Settlement generation failed.");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function settlementAction(
-    settlement: Settlement,
-    action: "approve" | "dispatch" | "paid" | "reconcile" | "cancel",
-  ) {
-    setBusy(settlement.id);
-    setErr(null);
-    setNotice(null);
-    try {
-      let body: Record<string, unknown> = {};
-      if (action === "dispatch") body = { payoutProvider: "MANUAL" };
-      if (action === "paid") {
-        const ref = payoutRef[settlement.id]?.trim();
-        const amount = Math.round(Number(paidAmount[settlement.id]) * 100);
-        if (!ref || ref.length < 3 || !Number.isInteger(amount) || amount < 0) {
-          throw new Error("Enter a valid payout reference and paid amount.");
+      if (action.kind === "partner") {
+        const id = action.partner.partnerTenantId;
+        if (action.name === "rate") {
+          await api.patch(`${endpoint}/${id}/rate`, { percent: Number(form.get("percent")) });
+        } else if (action.name === "tax") {
+          await api.patch(`${endpoint}/tax-profile/${id}/review`, { status: "VERIFIED", withholdingRate: Number(form.get("percent")) });
+        } else {
+          const start = String(form.get("start") ?? "");
+          const end = String(form.get("end") ?? "");
+          if (!start || !end || start > end) { setActionError("Choose a start date on or before the end date."); return; }
+          await api.post(`${endpoint}/settlements/generate`, {
+            partnerId: id,
+            periodStart: new Date(`${start}T00:00:00.000Z`).toISOString(),
+            periodEnd: new Date(`${end}T23:59:59.999Z`).toISOString(),
+            currency: action.partner.currency ?? "INR",
+          });
         }
-        body = { payoutRef: ref, paidAmount: amount };
+        if (!browserSessionIsCurrent(session)) return;
+        setNotice(partnerActions[action.name].notice);
+        if (action.name === "generate") { setPanel("settlements"); setStage("DRAFT"); setQuery(""); }
+      } else {
+        const payoutRef = String(form.get("payoutRef") ?? "").trim();
+        const note = String(form.get("note") ?? "").trim();
+        let body: Record<string, unknown> = {};
+        if (action.name === "dispatch") body = { payoutProvider: "MANUAL" };
+        if (action.name === "paid") {
+          const paidAmount = Math.round(Number(form.get("paidAmount")) * 100);
+          if (payoutRef.length < 3 || !Number.isSafeInteger(paidAmount) || paidAmount < 0) {
+            setActionError("Enter the paid amount and a transfer reference of at least three characters."); return;
+          }
+          body = { payoutRef, paidAmount };
+        }
+        if (action.name === "reconcile") body = { note: note || null };
+        if (action.name === "cancel") {
+          if (!note) { setActionError("Enter a cancellation reason."); return; }
+          body = { note, failed: false };
+        }
+        await api.post(`${endpoint}/settlements/${action.settlement.id}/${action.name}`, body);
+        if (!browserSessionIsCurrent(session)) return;
+        setNotice(settlementActions[action.name].notice);
+        setStage("");
       }
-      if (action === "reconcile") body = { note: settlementNote[settlement.id]?.trim() || null };
-      if (action === "cancel") {
-        const note = settlementNote[settlement.id]?.trim();
-        if (!note) throw new Error("Add a cancellation reason first.");
-        body = { note, failed: false };
-      }
-      await api.post(`/api/v1/partner-commissions/settlements/${settlement.id}/${action}`, body);
-      setNotice(`Settlement ${action} step completed and audited.`);
+      setAction(null);
       await refresh();
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : (e as Error).message);
+    } catch (caught) {
+      if (browserSessionIsCurrent(session)) {
+        const confirmedFailure = caught instanceof ApiClientError && caught.status >= 400 && caught.status < 500;
+        setUncertain(!confirmedFailure);
+        setActionError(confirmedFailure ? caught.message : "The result could not be confirmed. Refresh the current status before trying again.");
+      }
     } finally {
-      setBusy(null);
+      writeLock.current = false;
+      setBusy(false);
     }
   }
 
   async function downloadTaxDocument(settlement: Settlement) {
+    setError("");
     try {
-      const document = await api.get<{ taxDocumentNumber: string; taxDocument: unknown }>(
-        `/api/v1/partner-commissions/settlements/${settlement.id}/tax-document`,
-      );
-      const blob = new Blob([JSON.stringify(document.taxDocument, null, 2)], { type: "application/json" });
-      const href = URL.createObjectURL(blob);
-      const anchor = window.document.createElement("a");
-      anchor.href = href;
-      anchor.download = `${document.taxDocumentNumber}.json`;
+      const file = await api.get<{ taxDocumentNumber: string; taxDocument: unknown }>(`${endpoint}/settlements/${settlement.id}/tax-document`);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(file.taxDocument, null, 2)], { type: "application/json" }));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${file.taxDocumentNumber}.json`;
       anchor.click();
-      URL.revokeObjectURL(href);
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to download tax document.");
+      URL.revokeObjectURL(url);
+    } catch (caught) {
+      setError(caught instanceof ApiClientError ? caught.message : "Unable to download the tax document.");
     }
   }
 
-  if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
-  }
+  if (loading || !user) return <p className="p-8 text-sm text-[var(--nx-muted)]">Loading partner commissions…</p>;
 
-  const totalAccrued = rows.reduce((s, r) => s + r.accruedAmount, 0);
-  const totalReserved = rows.reduce((s, r) => s + r.reservedAmount, 0);
-  const totalPaid = rows.reduce((s, r) => s + r.paidAmount, 0);
-  const currency = rows.find((r) => r.currency)?.currency ?? "INR";
-  const platformRole = user.platformRole ?? "OWNER";
-  const canFinance = platformRole === "OWNER" || platformRole === "FINANCE";
+  const normalized = query.trim().toLowerCase();
+  const partners = data?.partners.filter((partner) => !normalized || partner.name.toLowerCase().includes(normalized)) ?? [];
+  const settlements = data?.settlements.filter((entry) => (!stage || entry.status === stage)
+    && (!normalized || [entry.partnerName, entry.payoutRef ?? "", entry.taxDocumentNumber].some((value) => value.toLowerCase().includes(normalized)))) ?? [];
+  const totals = new Map<string, [number, number, number]>();
+  for (const partner of data?.partners ?? []) {
+    const currency = partner.currency ?? "INR";
+    const [accrued, reserved, paid] = totals.get(currency) ?? [0, 0, 0];
+    totals.set(currency, [accrued + partner.accruedAmount, reserved + partner.reservedAmount, paid + partner.paidAmount]);
+  }
+  const title = action?.kind === "partner" ? partnerActions[action.name].title : action ? settlementActions[action.name].title : "";
 
   return (
     <DashboardShell user={user} signOut={signOut}>
-      <NxPageHeader
-        kicker="Platform"
-        title="Partner commissions"
-        subtitle="Generate immutable payout batches, apply verified withholding, record transfers and reconcile every partner settlement."
-      />
+      <PartnerOpsHeader title="Partner commissions" description="Review earnings, configure rates and withholding, and track each payout batch through reconciliation.">
+        {!canFinance && <PartnerOpsBadge>Read-only access</PartnerOpsBadge>}
+      </PartnerOpsHeader>
+      <PartnerOpsFeedback error={error} message={notice} />
+      {error && <button type="button" onClick={() => void refresh()} className={`${partnerOpsButton} mb-4`}>Refresh</button>}
+      {[...totals].map(([currency, [accrued, reserved, paid]]) => (
+        <section key={currency} className="nx-surface mb-4 p-4 sm:p-5" aria-label={`Commission totals in ${currency}`}>
+          <h2 className="mb-3 text-sm font-semibold text-[var(--nx-text)]">{currency} totals</h2>
+          <PartnerOpsFacts items={[
+            ["Awaiting payout", partnerOpsMoney(accrued, currency)], ["Reserved in batches", partnerOpsMoney(reserved, currency)], ["Paid", partnerOpsMoney(paid, currency)],
+          ]} />
+        </section>
+      ))}
 
-      {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
-      )}
-      {notice && (
-        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</div>
-      )}
-
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-soft">
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Total awaiting payout</p>
-          <p className="mt-1 text-2xl font-bold text-amber-600">{money(totalAccrued, currency)}</p>
+      <div className="nx-surface mb-5 space-y-4 p-4 sm:p-5">
+        <div role="group" aria-label="Commission view" className="flex flex-wrap gap-2">
+          <button type="button" aria-pressed={panel === "partners"} className={partnerOpsButton} onClick={() => setPanel("partners")}>Partner rates</button>
+          <button type="button" aria-pressed={panel === "settlements"} className={partnerOpsButton} onClick={() => setPanel("settlements")}>Settlement batches</button>
         </div>
-        <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-soft">
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Reserved in batches</p>
-          <p className="mt-1 text-2xl font-bold text-indigo-600">{money(totalReserved, currency)}</p>
-        </div>
-        <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-soft">
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Total paid out</p>
-          <p className="mt-1 text-2xl font-bold text-emerald-600">{money(totalPaid, currency)}</p>
+        <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,auto)]">
+          <PartnerOpsField label={panel === "partners" ? "Search partners" : "Search settlements"}>
+            <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={panel === "partners" ? "Partner name" : "Partner, tax document or payout reference"} className={partnerOpsField} />
+          </PartnerOpsField>
+          {panel === "settlements" && <PartnerOpsField label="Settlement status">
+            <select value={stage} onChange={(event) => setStage(event.target.value)} className={partnerOpsField}>
+              <option value="">All statuses</option>
+              {Object.entries(stages).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}
+            </select>
+          </PartnerOpsField>}
         </div>
       </div>
+      {!data && !error && <PartnerOpsEmpty>Loading partner commissions…</PartnerOpsEmpty>}
 
-      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">
-        <div className="mr-auto">
-          <p className="text-sm font-semibold text-slate-900">Settlement period</p>
-          <p className="text-xs text-slate-500">Only accrued rows inside this completed range are reserved.</p>
-        </div>
-        <label className="text-xs text-slate-500">
-          Start
-          <input type="date" value={periodStart} onChange={(event) => setPeriodStart(event.target.value)} className="mt-1 block rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" />
-        </label>
-        <label className="text-xs text-slate-500">
-          End
-          <input type="date" value={periodEnd} onChange={(event) => setPeriodEnd(event.target.value)} className="mt-1 block rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" />
-        </label>
-      </div>
+      {data && panel === "partners" && (
+        <section aria-label="Partner rates">
+          {partners.length === 0 && <PartnerOpsEmpty>{normalized ? "No partners match your search." : "No partner commission accounts yet."}</PartnerOpsEmpty>}
+          <ul className="grid gap-4 xl:grid-cols-2">
+            {partners.map((partner) => (
+              <li key={partner.partnerTenantId} className="nx-surface min-w-0 p-4 sm:p-5">
+                <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                  <h2 className="min-w-0 break-words font-semibold text-[var(--nx-text)]">{partner.name}</h2>
+                  <PartnerOpsBadge tone={partner.taxProfileStatus === "VERIFIED" ? "good" : partner.taxProfileStatus === "REJECTED" ? "bad" : "warning"}>
+                    Tax profile · {partnerOpsLabel(partner.taxProfileStatus ?? "MISSING")}
+                  </PartnerOpsBadge>
+                </header>
+                <PartnerOpsFacts items={[
+                  ["Commission rate", `${partner.commissionPercent}%`],
+                  ["Withholding", partner.withholdingRate == null ? "—" : `${partner.withholdingRate}%`],
+                  ["Accrued", partnerOpsMoney(partner.accruedAmount, partner.currency)],
+                  ["Reserved", partnerOpsMoney(partner.reservedAmount, partner.currency)],
+                ]} />
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Link href={`/tenants/${partner.partnerTenantId}`} className={partnerOpsButton}>Open partner <ArrowUpRight size={15} aria-hidden="true" /></Link>
+                  {canFinance && <>
+                    <button type="button" className={partnerOpsButton} onClick={() => open({ kind: "partner", name: "rate", partner })}><Settings2 size={15} aria-hidden="true" /> Edit rate</button>
+                    {partner.taxProfileStatus && <button type="button" className={partnerOpsButton} onClick={() => open({ kind: "partner", name: "tax", partner })}>Review tax profile</button>}
+                    {partner.taxProfileStatus === "VERIFIED" && partner.accruedAmount > 0 && <button type="button" className={partnerOpsPrimary} onClick={() => open({ kind: "partner", name: "generate", partner })}>Generate draft</button>}
+                  </>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
-      <NxTable
-        headers={[
-          "Partner",
-          { label: "Commission", align: "center" },
-          { label: "Tax profile", align: "center" },
-          { label: "Accrued", align: "right" },
-          { label: "Reserved", align: "right" },
-          { label: "Settlement", align: "right" },
-        ]}
-        isEmpty={rows.length === 0}
-        empty="No white-label partners yet."
-      >
-        {rows.map((r) => (
-          <tr key={r.partnerTenantId}>
-            <td className="px-4 py-3 font-medium">{r.name}</td>
-            <td className="px-4 py-3">
-              <div className="flex items-center justify-center gap-1">
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={rateDraft[r.partnerTenantId] ?? ""}
-                  onChange={(e) =>
-                    setRateDraft((d) => ({ ...d, [r.partnerTenantId]: e.target.value }))
-                  }
-                  disabled={!canFinance}
-                  className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-right text-sm disabled:bg-slate-50"
-                />
-                <span className="text-xs text-slate-400">%</span>
-                <button
-                  onClick={() => void saveRate(r.partnerTenantId)}
-                  disabled={!canFinance || busy === r.partnerTenantId}
-                  className="ml-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-                >
-                  Save
-                </button>
-              </div>
-            </td>
-            <td className="px-4 py-3 text-center">
-              <div className="flex flex-col items-center gap-1">
-                <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${r.taxProfileStatus === "VERIFIED" ? "bg-emerald-50 text-emerald-700" : r.taxProfileStatus === "REJECTED" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>
-                  {(r.taxProfileStatus ?? "MISSING").toLowerCase()}
-                </span>
-                {r.taxProfileStatus && canFinance && (
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      step="0.01"
-                      value={withholdingDraft[r.partnerTenantId] ?? "0"}
-                      onChange={(event) => setWithholdingDraft((current) => ({ ...current, [r.partnerTenantId]: event.target.value }))}
-                      className="w-16 rounded border border-slate-200 px-1.5 py-1 text-right text-xs"
-                    />
-                    <span className="text-[10px] text-slate-400">%</span>
-                    <button type="button" onClick={() => void verifyTaxProfile(r.partnerTenantId)} disabled={busy === `tax:${r.partnerTenantId}`} className="rounded border border-slate-200 px-2 py-1 text-[10px] font-medium hover:bg-slate-50 disabled:opacity-50">
-                      Verify
-                    </button>
+      {data && panel === "settlements" && (
+        <section aria-label="Settlement batches">
+          {settlements.length === 0 && <PartnerOpsEmpty>{normalized || stage ? "No settlement batches match your filters." : "No settlement batches yet."}</PartnerOpsEmpty>}
+          <ul className="grid gap-4">
+            {settlements.map((entry) => (
+              <li key={entry.id} className="nx-surface min-w-0 p-4 sm:p-5">
+                <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="break-words font-semibold text-[var(--nx-text)]">{entry.partnerName}</h2>
+                    <p className="mt-1 break-words text-sm text-[var(--nx-muted)]">{partnerOpsDate(entry.periodStart)} – {partnerOpsDate(entry.periodEnd)} · {entry.taxDocumentNumber}</p>
                   </div>
-                )}
-              </div>
-            </td>
-            <td className="px-4 py-3 text-right font-semibold text-amber-600">
-              {money(r.accruedAmount, r.currency)}
-            </td>
-            <td className="px-4 py-3 text-right font-medium text-indigo-600">
-              {money(r.reservedAmount, r.currency)}
-            </td>
-            <td className="px-4 py-3">
-              <div className="flex justify-end">
-                <button
-                  onClick={() => void generateSettlement(r)}
-                  disabled={!canFinance || busy === `generate:${r.partnerTenantId}` || r.accruedAmount === 0 || r.taxProfileStatus !== "VERIFIED"}
-                  className="rounded-lg bg-slate-900 px-3 py-1 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40"
-                >
-                  {busy === `generate:${r.partnerTenantId}` ? "Generating…" : "Generate batch"}
-                </button>
-              </div>
-            </td>
-          </tr>
-        ))}
-      </NxTable>
+                  <PartnerOpsBadge tone={stages[entry.status].tone}>{stages[entry.status].label}</PartnerOpsBadge>
+                </header>
+                <PartnerOpsFacts items={[
+                  ["Gross", partnerOpsMoney(entry.grossAmount, entry.currency)],
+                  ["Withheld", `${partnerOpsMoney(entry.taxWithheldAmount, entry.currency)} · ${entry.withholdingRate}%`],
+                  ["Net payout", partnerOpsMoney(entry.netAmount, entry.currency)],
+                  ["Paid", entry.paidAmount == null ? "—" : partnerOpsMoney(entry.paidAmount, entry.currency)],
+                  ["Earnings", entry.commissionCount],
+                  ...(entry.discrepancyAmount ? [["Difference", partnerOpsMoney(entry.discrepancyAmount, entry.currency)] as const] : []),
+                ]} />
+                {entry.payoutRef && <p className="mt-3 break-words text-sm text-[var(--nx-muted)]">Payout reference · {entry.payoutRef}</p>}
+                {entry.reconciliationNote && <p className="mt-2 break-words text-sm text-[var(--nx-muted)]">{entry.reconciliationNote}</p>}
+                <div className="mt-4 flex flex-wrap gap-2.5">
+                  <button type="button" className={partnerOpsButton} onClick={() => void downloadTaxDocument(entry)}><Download size={16} aria-hidden="true" /> Tax document</button>
+                  {canFinance && actionsForStatus(entry.status).map((name) => (
+                    <button key={name} type="button" className={partnerOpsButton} onClick={() => open({ kind: "settlement", name, settlement: entry })}>{settlementActions[name].title}</button>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
-      <section className="mt-8 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-soft">
-        <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
-          <h2 className="text-sm font-semibold text-slate-900">Settlement lifecycle</h2>
-          <p className="mt-0.5 text-xs text-slate-500">Draft → approval → dispatch → paid → reconciled. Cancellation releases reserved commission rows.</p>
-        </div>
-        <div className="divide-y divide-slate-100">
-          {settlements.length === 0 && <div className="px-4 py-10 text-center text-sm text-slate-500">No settlement batches yet.</div>}
-          {settlements.map((settlement) => (
-            <article key={settlement.id} className="grid gap-4 px-4 py-4 xl:grid-cols-[1fr_460px]">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-slate-900">{settlement.partnerName}</span>
-                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${settlement.status === "RECONCILED" ? "bg-emerald-50 text-emerald-700" : settlement.status === "FAILED" || settlement.status === "CANCELLED" ? "bg-rose-50 text-rose-700" : "bg-indigo-50 text-indigo-700"}`}>{settlement.status.toLowerCase()}</span>
-                  <span className="font-mono text-[11px] text-slate-400">{settlement.taxDocumentNumber}</span>
-                </div>
-                <div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-5">
-                  <div><p className="text-slate-400">Gross</p><p className="font-semibold">{money(settlement.grossAmount, settlement.currency)}</p></div>
-                  <div><p className="text-slate-400">Withheld</p><p className="font-semibold">{money(settlement.taxWithheldAmount, settlement.currency)}</p></div>
-                  <div><p className="text-slate-400">Net</p><p className="font-semibold text-indigo-700">{money(settlement.netAmount, settlement.currency)}</p></div>
-                  <div><p className="text-slate-400">Paid</p><p className="font-semibold">{settlement.paidAmount === null ? "—" : money(settlement.paidAmount, settlement.currency)}</p></div>
-                  <div><p className="text-slate-400">Rows</p><p className="font-semibold">{settlement.commissionCount}</p></div>
-                </div>
-                <p className="mt-2 text-[11px] text-slate-500">{new Date(settlement.periodStart).toLocaleDateString()} – {new Date(settlement.periodEnd).toLocaleDateString()} · {settlement.payoutProvider}{settlement.payoutRef ? ` · ${settlement.payoutRef}` : ""}</p>
+      {action && (
+        <PartnerOpsDialog title={title} details={action.kind === "partner" ? action.partner.name : action.settlement.partnerName}
+          error={actionError} busy={busy} onClose={dismissAction}>
+          <form onSubmit={submit} className="space-y-4">
+            {action.kind === "partner" && (action.name === "generate" ? <>
+              <p className="text-sm leading-6 text-[var(--nx-muted)]">The draft reserves eligible unpaid earnings in this period.</p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <PartnerOpsField label="Start date"><input type="date" name="start" required defaultValue={period.start} className={partnerOpsField} /></PartnerOpsField>
+                <PartnerOpsField label="End date"><input type="date" name="end" required defaultValue={period.end} className={partnerOpsField} /></PartnerOpsField>
               </div>
-              <div className="space-y-2">
-                <div className="flex flex-wrap justify-end gap-2">
-                  <button type="button" onClick={() => void downloadTaxDocument(settlement)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium hover:bg-slate-50">Tax document</button>
-                  {canFinance && settlement.status === "DRAFT" && <button type="button" onClick={() => void settlementAction(settlement, "approve")} disabled={busy === settlement.id} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">Approve</button>}
-                  {canFinance && settlement.status === "APPROVED" && <button type="button" onClick={() => void settlementAction(settlement, "dispatch")} disabled={busy === settlement.id} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">Dispatch</button>}
-                </div>
-                {canFinance && settlement.status === "PROCESSING" && (
-                  <div className="flex flex-wrap justify-end gap-2">
-                    <input value={payoutRef[settlement.id] ?? ""} onChange={(event) => setPayoutRef((current) => ({ ...current, [settlement.id]: event.target.value }))} placeholder="UTR / payout ref" className="w-36 rounded-lg border border-slate-200 px-2 py-1.5 text-xs" />
-                    <input type="number" min={0} step="0.01" value={paidAmount[settlement.id] ?? (settlement.netAmount / 100).toFixed(2)} onChange={(event) => setPaidAmount((current) => ({ ...current, [settlement.id]: event.target.value }))} className="w-28 rounded-lg border border-slate-200 px-2 py-1.5 text-right text-xs" />
-                    <button type="button" onClick={() => void settlementAction(settlement, "paid")} disabled={busy === settlement.id} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">Record paid</button>
-                  </div>
-                )}
-                {canFinance && ["DRAFT", "APPROVED", "PROCESSING", "PAID"].includes(settlement.status) && (
-                  <div className="flex justify-end gap-2">
-                    <input value={settlementNote[settlement.id] ?? ""} onChange={(event) => setSettlementNote((current) => ({ ...current, [settlement.id]: event.target.value }))} placeholder={settlement.status === "PAID" ? "Reconciliation note" : "Cancellation reason"} className="min-w-48 flex-1 rounded-lg border border-slate-200 px-2 py-1.5 text-xs" />
-                    {settlement.status === "PAID" ? <button type="button" onClick={() => void settlementAction(settlement, "reconcile")} disabled={busy === settlement.id} className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">Reconcile</button> : <button type="button" onClick={() => void settlementAction(settlement, "cancel")} disabled={busy === settlement.id} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-700 disabled:opacity-50">Cancel</button>}
-                  </div>
-                )}
-              </div>
-            </article>
-          ))}
-        </div>
-      </section>
+            </> : <PartnerOpsField label={action.name === "rate" ? "Commission percentage" : "Withholding percentage"}>
+              <input type="number" name="percent" required min={0} max={100} step="0.01" defaultValue={action.name === "rate" ? action.partner.commissionPercent : action.partner.withholdingRate ?? 0} className={partnerOpsField} />
+            </PartnerOpsField>)}
+            {action.kind === "settlement" && <>
+              <PartnerOpsFacts items={[
+                ["Period start", partnerOpsDate(action.settlement.periodStart)], ["Period end", partnerOpsDate(action.settlement.periodEnd)],
+                ["Net payout", partnerOpsMoney(action.settlement.netAmount, action.settlement.currency)],
+              ]} />
+              {action.name === "approve" && <p className="text-sm leading-6 text-[var(--nx-muted)]">Approval makes this batch eligible for manual payout.</p>}
+              {action.name === "dispatch" && <p className="text-sm leading-6 text-[var(--nx-muted)]">Sets the batch to Processing. Send the bank transfer separately and record its reference after payment.</p>}
+              {action.name === "paid" && <>
+                <PartnerOpsField label="Bank transfer reference"><input name="payoutRef" required minLength={3} maxLength={120} className={partnerOpsField} /></PartnerOpsField>
+                <PartnerOpsField label={`Paid amount (${action.settlement.currency})`}>
+                  <input type="number" name="paidAmount" required min={0} step="0.01" defaultValue={(action.settlement.netAmount / 100).toFixed(2)} className={partnerOpsField} />
+                </PartnerOpsField>
+              </>}
+              {(action.name === "cancel" || action.name === "reconcile") && (
+                <PartnerOpsField label={action.name === "cancel" ? "Cancellation reason" : "Reconciliation note"}>
+                  <textarea name="note" rows={3} required={action.name === "cancel"} maxLength={1000} className={`${partnerOpsField} py-2`} />
+                </PartnerOpsField>
+              )}
+            </>}
+            <footer className="flex flex-wrap justify-end gap-2.5 border-t border-[var(--nx-border)] pt-4">
+              <button type="button" onClick={dismissAction} disabled={busy} className={partnerOpsButton}>{uncertain ? "Refresh and close" : "Close"}</button>
+              <button type="submit" disabled={busy || uncertain} className={partnerOpsPrimary}>{busy ? "Saving…" : title}</button>
+            </footer>
+          </form>
+        </PartnerOpsDialog>
+      )}
     </DashboardShell>
   );
+}
+
+function actionsForStatus(status: Settlement["status"]): SettlementAction[] {
+  switch (status) {
+    case "DRAFT": return ["approve", "cancel"];
+    case "APPROVED": return ["dispatch", "cancel"];
+    case "PROCESSING": return ["paid", "cancel"];
+    case "PAID": return ["reconcile"];
+    default: return [];
+  }
 }

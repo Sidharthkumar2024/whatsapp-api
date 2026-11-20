@@ -28,6 +28,7 @@ interface TenantDetail {
   name: string;
   type: string;
   status: string;
+  customerScope: "direct" | "white-label" | null;
   partnerModel: PartnerModel | null;
   partnerMarginEnabled: boolean;
   domain: string | null;
@@ -200,7 +201,7 @@ export default function TenantDetailPage() {
     try {
       const result = await api.patch<{ features: Record<string, boolean> }>(
         `/api/v1/admin/tenants/${id}/features`,
-        { features: { [key]: next } },
+        { features: {[key]: next } },
       );
       setFeatures(result.features);
     } catch (e) {
@@ -315,8 +316,30 @@ export default function TenantDetailPage() {
 
   if (authLoading || !user)
     return <div className="p-10 text-sm text-slate-500">Loading…</div>;
-  if (!tenant && !err)
-    return <div className="p-10 text-sm text-slate-500">Loading tenant…</div>;
+  if (!tenant) {
+    return (
+      <DashboardShell user={user} signOut={signOut}>
+        <p role={err ? "alert" : "status"} className="p-5 text-sm text-[var(--nx-muted)]">
+          {err ?? "Loading workspace…"}
+        </p>
+        {err && <button type="button" onClick={() => void load()} className="nx-workspace-button min-h-11 px-4">Retry</button>}
+      </DashboardShell>
+    );
+  }
+
+  const isPartner = tenant.type === "WHITE_LABEL";
+  const isWhiteLabelCustomer = tenant.customerScope === "white-label";
+  const canEditBranding = isPartner || isWhiteLabelCustomer;
+  const directory = isPartner
+    ? { href: "/partner-overview", label: "Partners" }
+    : isWhiteLabelCustomer
+      ? { href: "/white-label-customers", label: "White-label customers" }
+      : { href: "/tenants", label: "Customers" };
+  const accountType = isPartner
+    ? "Partner workspace"
+    : isWhiteLabelCustomer
+      ? "White-label customer"
+      : tenant.type === "DIRECT" ? "Direct customer" : "Partner customer";
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -329,19 +352,21 @@ export default function TenantDetailPage() {
         name: form.name,
         status: form.status,
         domain: form.domain || undefined,
-        logoUrl: form.logoUrl || undefined,
-        brandColors: {
-          primary: form.primary,
-          secondary: form.secondary,
-          accent: form.accent,
-        },
-        customCss: form.customCss || undefined,
         messageQuotaPerMonth: form.messageQuotaPerMonth,
         contactLimit: form.contactLimit,
         agentLimit: form.agentLimit,
         aiCreditsPerMonth: form.aiCreditsPerMonth,
       };
-      if (tenant?.type === "WHITE_LABEL") {
+      if (canEditBranding) {
+        payload.logoUrl = form.logoUrl || undefined;
+        payload.brandColors = {
+          primary: form.primary,
+          secondary: form.secondary,
+          accent: form.accent,
+        };
+        payload.customCss = form.customCss || undefined;
+      }
+      if (isPartner) {
         payload.partnerModel = form.partnerModel;
         payload.partnerMarginEnabled = form.partnerMarginEnabled;
       }
@@ -382,7 +407,7 @@ export default function TenantDetailPage() {
       return;
     try {
       await api.delete(`/api/v1/tenants/${id}`);
-      router.push("/tenants");
+      router.push(directory.href);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Delete failed");
     }
@@ -390,38 +415,31 @@ export default function TenantDetailPage() {
 
   return (
     <DashboardShell user={user} signOut={signOut}>
-      <header className="nx-surface mb-6 flex flex-col gap-4 bg-gradient-to-br from-white to-[#f8f7ff] p-5 lg:flex-row lg:items-start lg:justify-between">
-        <div>
+      <header className="nx-surface mb-7 flex flex-col gap-5 p-5 sm:p-6 xl:flex-row xl:items-end xl:justify-between">
+        <div className="min-w-0">
           <Link
-            href="/tenants"
-            className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-[#5c52d6]"
+            href={directory.href}
+            className="nx-workspace-button inline-flex min-h-10 items-center gap-2 px-3"
           >
-            <ArrowLeft className="h-4 w-4" />
-            Customers
+            <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+            {directory.label}
           </Link>
-          <h1 className="mt-1 text-2xl font-semibold">
-            {tenant?.name ?? "Tenant"}
-          </h1>
-          <p className="text-sm text-slate-500">
-            {tenant?.type} · created{" "}
-            {tenant && new Date(tenant.createdAt).toLocaleDateString()}
+          <h1 className="mt-4 break-words text-2xl font-semibold text-[var(--nx-text)]">{tenant.name}</h1>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">
+            {accountType} · Created {new Date(tenant.createdAt).toLocaleDateString()}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {tenant && ["BUSINESS", "DIRECT"].includes(tenant.type) && tenant.status !== "DELETED" && (
-            <button type="button" onClick={() => setShowWhatsAppConnection(true)} className="nx-workspace-button min-h-11">
+        <div className="flex flex-wrap items-center gap-3">
+          {["BUSINESS", "DIRECT"].includes(tenant.type) && tenant.status !== "DELETED" && (
+            <button type="button" onClick={() => setShowWhatsAppConnection(true)} className="nx-workspace-button inline-flex min-h-11 items-center gap-2 px-3">
               <MessageCircle aria-hidden="true" className="h-4 w-4" /> WhatsApp connection
             </button>
           )}
           {tenant?.status === "ACTIVE" && tenant.type === "BUSINESS" && (
             <button
               type="button"
-              onClick={() =>
-                tenant
-                  ? setSupportCustomer({ id: tenant.id, name: tenant.name })
-                  : undefined
-              }
-              className="nx-button nx-button-brand"
+              onClick={() => setSupportCustomer({ id: tenant.id, name: tenant.name })}
+              className="nx-button nx-button-brand min-h-11"
               title="Enter the one-time support PIN supplied by this customer."
             >
               <ArrowUpRight className="h-4 w-4" />
@@ -432,7 +450,7 @@ export default function TenantDetailPage() {
             <button
               type="button"
               onClick={suspend}
-              className="nx-button border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+              className="nx-button min-h-11 border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
             >
               <PauseCircle className="h-4 w-4" />
               Suspend
@@ -441,7 +459,7 @@ export default function TenantDetailPage() {
             <button
               type="button"
               onClick={activate}
-              className="nx-button border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+              className="nx-button min-h-11 border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
             >
               <PlayCircle className="h-4 w-4" />
               Reactivate
@@ -450,7 +468,7 @@ export default function TenantDetailPage() {
           <button
             type="button"
             onClick={softDelete}
-            className="nx-button nx-button-danger"
+            className="nx-button nx-button-danger min-h-11"
           >
             <Trash2 className="h-4 w-4" />
             Delete
@@ -468,7 +486,7 @@ export default function TenantDetailPage() {
       )}
 
       {tenant?._count && (
-        <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="mb-7 grid grid-cols-2 gap-4 md:grid-cols-4">
           <StatBox label="Users" value={tenant._count.users} />
           <StatBox label="Contacts" value={tenant._count.contacts} />
           <StatBox label="Campaigns" value={tenant._count.campaigns} />
@@ -487,13 +505,11 @@ export default function TenantDetailPage() {
         </div>
       )}
 
-      <form onSubmit={save} className="space-y-6">
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
-          <h2 className="mb-4 text-sm font-medium uppercase tracking-wide text-slate-500">
-            Identity
-          </h2>
+      <form onSubmit={save} className="space-y-7">
+        <section className="nx-surface p-5 sm:p-6">
+          <h2 className="mb-5 text-base font-semibold text-[var(--nx-text)]">Workspace details</h2>
           <div className="grid gap-4 md:grid-cols-2">
-            <Field label="Tenant name">
+            <Field label="Workspace name">
               <input
                 value={form.name}
                 onChange={(e) =>
@@ -528,76 +544,8 @@ export default function TenantDetailPage() {
           </div>
         </section>
 
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
-          <h2 className="mb-1 text-sm font-medium uppercase tracking-wide text-slate-500">
-            White-label branding
-          </h2>
-          <p className="mb-4 text-xs text-slate-500">
-            Applied to the tenant's portal and outbound emails.
-          </p>
-          <div className="grid gap-4 md:grid-cols-2">
-            <Field label="Logo URL">
-              <input
-                value={form.logoUrl}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, logoUrl: e.target.value }))
-                }
-                className="input"
-                placeholder="https://…/logo.png"
-              />
-            </Field>
-            <div /> {/* spacer */}
-            <Field label="Primary color">
-              <ColorInput
-                value={form.primary}
-                onChange={(v) => setForm((f) => ({ ...f, primary: v }))}
-              />
-            </Field>
-            <Field label="Secondary color">
-              <ColorInput
-                value={form.secondary}
-                onChange={(v) => setForm((f) => ({ ...f, secondary: v }))}
-              />
-            </Field>
-            <Field label="Accent color">
-              <ColorInput
-                value={form.accent}
-                onChange={(v) => setForm((f) => ({ ...f, accent: v }))}
-              />
-            </Field>
-            <div /> {/* spacer */}
-            <div className="md:col-span-2">
-              <BrandPreview
-                logoUrl={form.logoUrl}
-                primary={form.primary}
-                secondary={form.secondary}
-                accent={form.accent}
-                tenantName={form.name}
-              />
-            </div>
-            <div className="md:col-span-2">
-              <Field
-                label="Custom CSS"
-                hint="Optional. Applied at the bottom of the cascade for fine-tuning."
-              >
-                <textarea
-                  rows={4}
-                  value={form.customCss}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, customCss: e.target.value }))
-                  }
-                  className="input font-mono text-xs"
-                  placeholder=".nx-sidebar { background: var(--brand-primary); }"
-                />
-              </Field>
-            </div>
-          </div>
-        </section>
-
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
-          <h2 className="mb-4 text-sm font-medium uppercase tracking-wide text-slate-500">
-            Limits
-          </h2>
+        <section className="nx-surface p-5 sm:p-6">
+          <h2 className="mb-5 text-base font-semibold text-[var(--nx-text)]">Usage limits</h2>
           <div className="grid gap-4 md:grid-cols-2">
             <Field
               label="WhatsApp safety cap / month"
@@ -659,7 +607,7 @@ export default function TenantDetailPage() {
         </section>
 
         {tenant?.type === "WHITE_LABEL" && (
-          <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <section className="nx-surface p-5 sm:p-6">
             <h2 className="mb-1 text-sm font-medium uppercase tracking-wide text-slate-500">
               Partner commercial model
             </h2>
@@ -716,7 +664,7 @@ export default function TenantDetailPage() {
         )}
 
         {featureRegistry.length > 0 && (
-          <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <section className="nx-surface p-5 sm:p-6">
             <h2 className="mb-1 text-sm font-medium uppercase tracking-wide text-slate-500">
               Feature flags
             </h2>
@@ -757,7 +705,7 @@ export default function TenantDetailPage() {
         )}
 
         {tenant?.subscriptions && tenant.subscriptions.length > 0 && (
-          <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <section className="nx-surface p-5 sm:p-6">
             <h2 className="mb-4 text-sm font-medium uppercase tracking-wide text-slate-500">
               Subscriptions
             </h2>
@@ -782,7 +730,7 @@ export default function TenantDetailPage() {
           </section>
         )}
 
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
+        <section className="nx-surface p-5 sm:p-6">
           <h2 className="mb-1 text-sm font-medium uppercase tracking-wide text-slate-500">
             WhatsApp Templates
           </h2>
@@ -860,8 +808,76 @@ export default function TenantDetailPage() {
           )}
         </section>
 
-        <div className="flex justify-end gap-2">
-          <Link href="/tenants" className="nx-button nx-button-secondary">
+        {canEditBranding && (
+          <section className="nx-surface p-5 sm:p-6">
+            <h2 className="text-base font-semibold text-[var(--nx-text)]">
+              White-label branding
+            </h2>
+            <p className="mb-5 mt-1 text-sm text-[var(--nx-muted)]">
+              Branding applied to this workspace.
+            </p>
+            <div className="grid gap-5 sm:grid-cols-2 2xl:grid-cols-3">
+              <div className="sm:col-span-2 2xl:col-span-3">
+                <Field label="Logo URL">
+                  <input
+                    value={form.logoUrl}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, logoUrl: e.target.value }))
+                    }
+                    className="input"
+                    placeholder="https://…/logo.png"
+                  />
+                </Field>
+              </div>
+              <Field label="Primary color">
+                <ColorInput
+                  value={form.primary}
+                  onChange={(v) => setForm((f) => ({ ...f, primary: v }))}
+                />
+              </Field>
+              <Field label="Secondary color">
+                <ColorInput
+                  value={form.secondary}
+                  onChange={(v) => setForm((f) => ({ ...f, secondary: v }))}
+                />
+              </Field>
+              <Field label="Accent color">
+                <ColorInput
+                  value={form.accent}
+                  onChange={(v) => setForm((f) => ({ ...f, accent: v }))}
+                />
+              </Field>
+              <div className="sm:col-span-2 2xl:col-span-3">
+                <BrandPreview
+                  logoUrl={form.logoUrl}
+                  primary={form.primary}
+                  secondary={form.secondary}
+                  accent={form.accent}
+                  tenantName={form.name}
+                />
+              </div>
+              <div className="sm:col-span-2 2xl:col-span-3">
+                <Field
+                  label="Custom CSS"
+                  hint="Optional. Applied at the bottom of the cascade for fine-tuning."
+                >
+                  <textarea
+                    rows={4}
+                    value={form.customCss}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, customCss: e.target.value }))
+                    }
+                    className="input font-mono text-xs"
+                    placeholder=".nx-sidebar { background: var(--brand-primary); }"
+                  />
+                </Field>
+              </div>
+            </div>
+          </section>
+        )}
+
+        <div className="flex flex-wrap justify-end gap-3">
+          <Link href={directory.href} className="nx-button nx-button-secondary">
             <XCircle className="h-4 w-4" />
             Cancel
           </Link>
@@ -1101,11 +1117,9 @@ export default function TenantDetailPage() {
 
 function StatBox({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4">
-      <div className="text-xs uppercase tracking-wide text-slate-500">
-        {label}
-      </div>
-      <div className="mt-1 text-xl font-semibold">{value}</div>
+    <div className="nx-surface p-4 sm:p-5">
+      <div className="text-sm text-[var(--nx-muted)]">{label}</div>
+      <div className="mt-2 text-xl font-semibold tabular-nums text-[var(--nx-text)]">{value.toLocaleString()}</div>
     </div>
   );
 }
