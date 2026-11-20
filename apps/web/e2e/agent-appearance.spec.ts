@@ -1,0 +1,65 @@
+import { expect, test } from "@playwright/test";
+
+function contrast(foreground: string, background: string): number {
+  const luminance = (color: string) => {
+    const channels = (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number).map((value) => {
+      const channel = value / 255;
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  };
+  const values = [luminance(foreground), luminance(background)].sort((a, b) => a - b);
+  return (values[1] + 0.05) / (values[0] + 0.05);
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`Agent account remains readable with presence and navigation in ${theme} mode`, async ({ page, baseURL }) => {
+    const origin = new URL(baseURL!).origin;
+    let heartbeats = 0;
+    await page.addInitScript((preference) => {
+      localStorage.setItem("nx_access", "agent-appearance-fixture");
+      localStorage.setItem("nx-theme", preference);
+    }, theme);
+    await page.route("**/*", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (!url.pathname.startsWith("/api/v1/")) return url.origin === origin ? route.continue() : route.abort();
+      const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
+      if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+      let data: unknown = null;
+      if (url.pathname === "/api/v1/auth/me") data = { user: { id: "agent", tenantId: "business", role: "AGENT", name: "Support Agent", email: "agent@example.test" } };
+      if (url.pathname === "/api/v1/conversations") data = [];
+      if (url.pathname === "/api/v1/notifications/unread-count") data = { count: 0 };
+      if (url.pathname === "/api/v1/workforce/me/heartbeat") { heartbeats += 1; data = { success: true }; }
+      return route.fulfill({ headers, json: { success: true, data } });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/agent/home");
+    await expect(page.getByRole("main").getByRole("heading", { name: "My Queue", exact: true })).toBeVisible();
+    const card = page.getByRole("region", { name: "Agent account", exact: true });
+    await expect(card).toBeVisible();
+    await expect(page.locator("[data-portal-appearance]")).toHaveAttribute("data-portal-appearance", theme);
+    const background = await card.evaluate((element) => getComputedStyle(element).backgroundColor);
+    for (const name of ["Support Agent", "agent@example.test"]) {
+      const foreground = await card.getByText(name, { exact: true }).evaluate((element) => getComputedStyle(element).color);
+      expect(contrast(foreground, background), `${name} text contrast`).toBeGreaterThanOrEqual(4.5);
+    }
+    const presence = card.getByText("Live presence active", { exact: true });
+    const presenceColors = await presence.evaluate((element) => ({ foreground: getComputedStyle(element).color, background: getComputedStyle(element).backgroundColor }));
+    expect(contrast(presenceColors.foreground, presenceColors.background), "Presence text contrast").toBeGreaterThanOrEqual(4.5);
+    await expect(page.locator("aside").getByRole("link", { name: "My Queue", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(page.locator("aside").getByRole("link", { name: "Inbox", exact: true })).toHaveAttribute("href", "/agent/inbox");
+    await expect(card.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+    await expect.poll(() => heartbeats).toBeGreaterThan(0);
+    await page.screenshot({ path: `/private/tmp/nexa-agent-sidebar-${theme}.png` });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(card).not.toBeVisible();
+    const navigation = page.getByRole("navigation", { name: "Agent navigation", exact: true });
+    await expect(navigation).toBeVisible();
+    await expect(navigation.getByRole("link")).toHaveCount(5);
+    await expect(navigation.getByRole("link", { name: "My Queue", exact: true })).toHaveAttribute("aria-current", "page");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}

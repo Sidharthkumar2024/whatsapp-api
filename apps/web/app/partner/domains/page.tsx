@@ -84,9 +84,9 @@ const STATUS_TONE: Record<DomainStatus, string> = {
   TXT_VERIFIED: "border-indigo-200 bg-indigo-50 text-indigo-700",
   SSL_PENDING: "border-amber-200 bg-amber-50 text-amber-800",
   DNS_FOUND: "border-amber-200 bg-amber-50 text-amber-800",
-  PENDING_DNS: "border-slate-200 bg-slate-50 text-slate-600",
+  PENDING_DNS: "border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]",
   FAILED: "border-rose-200 bg-rose-50 text-rose-800",
-  SUSPENDED: "border-slate-300 bg-slate-100 text-slate-600",
+  SUSPENDED: "border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]",
 };
 
 const OUTCOME_META: Record<
@@ -337,7 +337,7 @@ export default function PartnerDomainsPage() {
   };
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
   }
 
   const totals = rows.reduce(
@@ -359,10 +359,10 @@ export default function PartnerDomainsPage() {
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">
             White-label automation
           </p>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-[var(--nx-text)]">
             Domain health
           </h1>
-          <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
+          <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--nx-muted)]">
             Check DNS, SSL and recent failures for your white-label domains.
           </p>
         </div>
@@ -375,8 +375,8 @@ export default function PartnerDomainsPage() {
       </header>
 
       {lastRun && (
-        <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-          <span>Last scheduled scan <span className="font-medium text-slate-700">{timeAgo(lastRun.ranAt)}</span></span>
+        <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--nx-muted)]">
+          <span>Last scheduled scan <span className="font-medium text-[var(--nx-text)]">{timeAgo(lastRun.ranAt)}</span></span>
         </div>
       )}
 
@@ -394,8 +394,8 @@ export default function PartnerDomainsPage() {
       <section aria-labelledby="cloudflare-settings" className="nx-surface mb-6 p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 id="cloudflare-settings" className="text-base font-semibold text-slate-900">Cloudflare infrastructure automation</h2>
-            <p className="mt-1 max-w-3xl text-xs leading-5 text-slate-500">
+            <h2 id="cloudflare-settings" className="text-base font-semibold text-[var(--nx-text)]">Cloudflare infrastructure automation</h2>
+            <p className="mt-1 max-w-3xl text-xs leading-5 text-[var(--nx-muted)]">
               Connect a scoped Zone DNS token to create or repair portal CNAME/TXT records, register SSL, and maintain SPF, DKIM and DMARC. Without credentials the manual record instructions and health monitor continue to work.
             </p>
           </div>
@@ -405,24 +405,24 @@ export default function PartnerDomainsPage() {
             </span>
           )}
         </div>
-        {infraLoad === "loading" && <p role="status" className="mt-3 text-sm text-slate-500">Loading Cloudflare settings…</p>}
+        {infraLoad === "loading" && <p role="status" className="mt-3 text-sm text-[var(--nx-muted)]">Loading Cloudflare settings…</p>}
         {infraLoad === "error" && (
           <button type="button" onClick={() => void loadInfrastructure()} className="nx-button nx-button-secondary nx-header-action mt-3">Retry loading settings</button>
         )}
         <form onSubmit={(event) => void saveInfrastructure(event)}>
         <fieldset disabled={infraLoad !== "ready" || infraBusy !== null}>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <label className="text-xs text-slate-500">Cloudflare zone ID<input value={infraDraft.zoneId} onChange={(event) => setInfraDraft((current) => ({ ...current, zoneId: event.target.value }))} placeholder="Zone ID" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" /></label>
-          <label className="text-xs text-slate-500">API token<input type="password" value={infraDraft.apiToken} onChange={(event) => setInfraDraft((current) => ({ ...current, apiToken: event.target.value }))} placeholder={infrastructure?.hasApiToken ? "Saved — leave blank to keep" : "Zone DNS edit token"} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" /></label>
-          <label className="text-xs text-slate-500">SPF include<input value={infraDraft.emailSpfInclude} onChange={(event) => setInfraDraft((current) => ({ ...current, emailSpfInclude: event.target.value }))} placeholder="include:_spf.resend.com" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" /></label>
-          <label className="text-xs text-slate-500">DMARC policy<select value={infraDraft.emailDmarcPolicy} onChange={(event) => setInfraDraft((current) => ({ ...current, emailDmarcPolicy: event.target.value as typeof current.emailDmarcPolicy }))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900"><option value="none">Monitor (none)</option><option value="quarantine">Quarantine</option><option value="reject">Reject</option></select></label>
-          <label className="text-xs text-slate-500">DKIM selector<input value={infraDraft.emailDkimSelector} onChange={(event) => setInfraDraft((current) => ({ ...current, emailDkimSelector: event.target.value }))} placeholder="resend" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" /></label>
-          <label className="text-xs text-slate-500 sm:col-span-2">DKIM value<input type="password" value={infraDraft.emailDkimValue} onChange={(event) => setInfraDraft((current) => ({ ...current, emailDkimValue: event.target.value }))} placeholder={infrastructure?.hasEmailDkimValue ? "Saved — leave blank to keep" : "v=DKIM1; k=rsa; p=…"} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" /></label>
-          <label className="flex items-center gap-2 self-end rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-medium text-slate-700"><input type="checkbox" checked={infraDraft.autoRemediation} onChange={(event) => setInfraDraft((current) => ({ ...current, autoRemediation: event.target.checked }))} />Enable auto-remediation</label>
+          <label className="text-xs text-[var(--nx-muted)]">Cloudflare zone ID<input value={infraDraft.zoneId} onChange={(event) => setInfraDraft((current) => ({ ...current, zoneId: event.target.value }))} placeholder="Zone ID" className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
+          <label className="text-xs text-[var(--nx-muted)]">API token<input type="password" value={infraDraft.apiToken} onChange={(event) => setInfraDraft((current) => ({ ...current, apiToken: event.target.value }))} placeholder={infrastructure?.hasApiToken ? "Saved — leave blank to keep" : "Zone DNS edit token"} className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
+          <label className="text-xs text-[var(--nx-muted)]">SPF include<input value={infraDraft.emailSpfInclude} onChange={(event) => setInfraDraft((current) => ({ ...current, emailSpfInclude: event.target.value }))} placeholder="include:_spf.resend.com" className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
+          <label className="text-xs text-[var(--nx-muted)]">DMARC policy<select value={infraDraft.emailDmarcPolicy} onChange={(event) => setInfraDraft((current) => ({ ...current, emailDmarcPolicy: event.target.value as typeof current.emailDmarcPolicy }))} className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]"><option value="none">Monitor (none)</option><option value="quarantine">Quarantine</option><option value="reject">Reject</option></select></label>
+          <label className="text-xs text-[var(--nx-muted)]">DKIM selector<input value={infraDraft.emailDkimSelector} onChange={(event) => setInfraDraft((current) => ({ ...current, emailDkimSelector: event.target.value }))} placeholder="resend" className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
+          <label className="text-xs text-[var(--nx-muted)] sm:col-span-2">DKIM value<input type="password" value={infraDraft.emailDkimValue} onChange={(event) => setInfraDraft((current) => ({ ...current, emailDkimValue: event.target.value }))} placeholder={infrastructure?.hasEmailDkimValue ? "Saved — leave blank to keep" : "v=DKIM1; k=rsa; p=…"} className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
+          <label className="flex items-center gap-2 self-end rounded-lg border border-[var(--nx-border)] px-3 py-2.5 text-xs font-medium text-[var(--nx-text)]"><input type="checkbox" checked={infraDraft.autoRemediation} onChange={(event) => setInfraDraft((current) => ({ ...current, autoRemediation: event.target.checked }))} />Enable auto-remediation</label>
         </div>
         {infrastructure?.lastError && <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{infrastructure.lastError}</div>}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-slate-500">Last connection test: {timeAgo(infrastructure?.lastTestedAt ?? null)}</p>
+          <p className="text-xs text-[var(--nx-muted)]">Last connection test: {timeAgo(infrastructure?.lastTestedAt ?? null)}</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => void testInfrastructure()} disabled={!infrastructure?.hasApiToken || !infrastructure.zoneId} className="nx-button nx-button-secondary nx-header-action">{infraBusy === "test" ? "Testing…" : "Test connection"}</button>
             <button type="submit" className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4 font-semibold">{infraBusy === "save" ? "Saving…" : "Save automation"}</button>
@@ -431,13 +431,13 @@ export default function PartnerDomainsPage() {
         </fieldset>
         </form>
         {remediationRuns.length > 0 && (
-          <div className="mt-4 border-t border-slate-100 pt-3">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Recent remediation</p>
+          <div className="mt-4 border-t border-[var(--nx-border)] pt-3">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--nx-muted)]">Recent remediation</p>
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {remediationRuns.slice(0, 6).map((run) => (
-                <div key={run.id} className="rounded-lg bg-slate-50 px-3 py-2 text-xs">
-                  <div className="flex items-center justify-between gap-2"><span className="font-medium text-slate-700">{run.domain ?? "Domain removed"}</span><span className={run.status === "SUCCEEDED" ? "text-emerald-700" : run.status === "FAILED" ? "text-rose-700" : "text-amber-700"}>{run.status.toLowerCase()}</span></div>
-                  <p className="mt-1 truncate text-slate-500">{run.error ?? timeAgo(run.startedAt)}</p>
+                <div key={run.id} className="rounded-lg bg-[var(--nx-surface-raised)] px-3 py-2 text-xs">
+                  <div className="flex items-center justify-between gap-2"><span className="font-medium text-[var(--nx-text)]">{run.domain ?? "Domain removed"}</span><span className={run.status === "SUCCEEDED" ? "text-emerald-700" : run.status === "FAILED" ? "text-rose-700" : "text-amber-700"}>{run.status.toLowerCase()}</span></div>
+                  <p className="mt-1 truncate text-[var(--nx-muted)]">{run.error ?? timeAgo(run.startedAt)}</p>
                 </div>
               ))}
             </div>
@@ -460,7 +460,7 @@ export default function PartnerDomainsPage() {
       )}
 
       {!busy && rows.length === 0 && (
-        <div className="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
+        <div className="rounded-lg border border-dashed border-[var(--nx-border)] bg-[var(--nx-surface)] p-8 text-center text-sm text-[var(--nx-muted)]">
           Add a domain in <Link href="/partner/whitelabel#white-label-launch-title" className="font-semibold text-emerald-700 underline">White-label setup</Link> and verify its DNS to start monitoring.
         </div>
       )}
@@ -468,7 +468,7 @@ export default function PartnerDomainsPage() {
       {rows.length > 0 && (
         <div role="region" aria-label="Domain health results" tabIndex={0} className="nx-surface overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
+            <thead className="bg-[var(--nx-surface-raised)] text-xs uppercase tracking-wider text-[var(--nx-muted)]">
               <tr>
                 <th className="px-4 py-3">Domain</th>
                 <th className="px-4 py-3">Status</th>
@@ -478,11 +478,11 @@ export default function PartnerDomainsPage() {
                 <th className="px-4 py-3 text-right">Automation</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-[var(--nx-border)]">
               {rows.map((row) => (
-                <tr key={row.domainId} className="align-top hover:bg-slate-50">
+                <tr key={row.domainId} className="align-top hover:bg-[var(--nx-surface-raised)]">
                   <td className="px-4 py-4">
-                    <div className="font-mono text-sm font-medium text-slate-950">
+                    <div className="font-mono text-sm font-medium text-[var(--nx-text)]">
                       {row.domain}
                     </div>
                   </td>
@@ -497,17 +497,17 @@ export default function PartnerDomainsPage() {
                     {row.lastOutcome ? (
                       <OutcomeBadge outcome={row.lastOutcome} />
                     ) : (
-                      <span className="text-xs text-slate-400">no samples yet</span>
+                      <span className="text-xs text-[var(--nx-muted)]">no samples yet</span>
                     )}
-                    <div className="mt-1 text-xs text-slate-500">
+                    <div className="mt-1 text-xs text-[var(--nx-muted)]">
                       {timeAgo(row.lastObservedAt)}
                     </div>
                   </td>
                   <td className="px-4 py-4">
                     {row.lastOutcome === null ? (
-                      <span className="text-xs text-slate-500">—</span>
+                      <span className="text-xs text-[var(--nx-muted)]">—</span>
                     ) : row.failingStreak === 0 ? (
-                      <span className="text-xs text-slate-500">No recent failures</span>
+                      <span className="text-xs text-[var(--nx-muted)]">No recent failures</span>
                     ) : (
                       <span
                         className={`text-sm font-semibold ${row.failingStreak >= 3 ? "text-rose-700" : "text-amber-700"}`}
@@ -518,7 +518,7 @@ export default function PartnerDomainsPage() {
                   </td>
                   <td className="px-4 py-4">
                     {row.recent.length === 0 ? (
-                      <span className="text-xs text-slate-400">—</span>
+                      <span className="text-xs text-[var(--nx-muted)]">—</span>
                     ) : (
                       <div className="flex flex-wrap items-center gap-1">
                         {row.recent.map((s, i) => (
@@ -538,7 +538,7 @@ export default function PartnerDomainsPage() {
                     {row.failingStreak > 0 && row.lastOutcome && row.lastOutcome !== "OK" && (
                       <div className="mt-2">
                         {explanations[row.domainId] === "loading" ? (
-                          <span className="text-xs text-slate-500">
+                          <span className="text-xs text-[var(--nx-muted)]">
                             Diagnosing…
                           </span>
                         ) : explanations[row.domainId] ? (
@@ -556,7 +556,7 @@ export default function PartnerDomainsPage() {
                           <button
                             type="button"
                             onClick={() => void explain(row.domainId)}
-                            className="rounded-md border border-indigo-200 bg-white px-2 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                            className="rounded-md border border-indigo-200 bg-[var(--nx-surface)] px-2 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
                           >
                             ✦ Explain this error
                           </button>
@@ -583,7 +583,7 @@ export default function PartnerDomainsPage() {
       )}
 
       {busy && rows.length === 0 && (
-        <div className="mt-4 text-center text-sm text-slate-500">
+        <div className="mt-4 text-center text-sm text-[var(--nx-muted)]">
           Loading domain health…
         </div>
       )}
@@ -605,18 +605,18 @@ function StatCard({
     amber: "border-amber-200 bg-amber-50",
     rose: "border-rose-200 bg-rose-50",
     orange: "border-orange-200 bg-orange-50",
-    slate: "border-slate-200 bg-slate-50",
+    slate: "border-[var(--nx-border)] bg-[var(--nx-surface-raised)]",
   } as const;
   const nums = {
     emerald: "text-emerald-800",
     amber: "text-amber-800",
     rose: "text-rose-800",
     orange: "text-orange-700",
-    slate: "text-slate-800",
+    slate: "text-[var(--nx-text)]",
   } as const;
   return (
     <div className={`rounded-lg border p-4 ${tones[tone]}`}>
-      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
+      <div className="text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">
         {label}
       </div>
       <div className={`mt-1 font-mono text-2xl font-semibold ${nums[tone]}`}>
@@ -642,15 +642,15 @@ function ExplanationPanel({
         <button
           type="button"
           onClick={onClose}
-          className="text-[11px] text-slate-500 hover:text-slate-700"
+          className="text-[11px] text-[var(--nx-muted)] hover:text-[var(--nx-text)]"
           aria-label="Dismiss"
         >
           ✕
         </button>
       </div>
-      <p className="text-slate-800">{explanation.summary}</p>
+      <p className="text-[var(--nx-text)]">{explanation.summary}</p>
       {explanation.steps.length > 0 && (
-        <ol className="mt-2 list-decimal space-y-1 pl-4 text-slate-700">
+        <ol className="mt-2 list-decimal space-y-1 pl-4 text-[var(--nx-text)]">
           {explanation.steps.map((step, i) => (
             <li key={i} className="whitespace-pre-wrap">
               {step}

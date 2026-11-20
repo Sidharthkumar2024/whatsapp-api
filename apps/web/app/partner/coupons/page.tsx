@@ -142,7 +142,7 @@ export default function PartnerCouponsPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading coupons…</div>;
+    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading coupons…</div>;
   }
 
   return (
@@ -150,13 +150,13 @@ export default function PartnerCouponsPage() {
       <div className="mx-auto max-w-7xl space-y-6">
         <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-indigo-300">
+            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-indigo-700">
               Revenue controls
             </p>
-            <h1 className="mt-1 text-3xl font-semibold tracking-tight text-white">
+            <h1 className="mt-1 text-3xl font-semibold tracking-tight text-[var(--nx-text)]">
               Coupons
             </h1>
-            <p className="mt-2 max-w-2xl text-sm text-slate-400">
+            <p className="mt-2 max-w-2xl text-sm text-[var(--nx-muted)]">
               Create audited subscription offers with bounded discounts,
               activation windows, and usage limits.
             </p>
@@ -164,18 +164,18 @@ export default function PartnerCouponsPage() {
           <button
             type="button"
             onClick={() => setShowCreate((value) => !value)}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-950/30 transition hover:bg-indigo-400"
+            className="min-h-12 inline-flex items-center justify-center gap-2 rounded-xl bg-[#0b8560] px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-black/5 transition hover:bg-[#0b7454]"
           >
             <Plus className="h-4 w-4" /> New coupon
           </button>
         </header>
         {notice ? (
-          <div className="rounded-xl border border-emerald-400/20 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-200">
+          <div className="rounded-xl border border-emerald-400/20 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-800">
             {notice}
           </div>
         ) : null}
         {error ? (
-          <div className="rounded-xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-200">
+          <div className="rounded-xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-700">
             {error}
           </div>
         ) : null}

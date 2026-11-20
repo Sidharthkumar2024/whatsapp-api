@@ -497,6 +497,11 @@ html[data-portal-canvas="dark"]:has([data-portal-appearance="light"]) {
   background-color: var(--nx-canvas);
 }
 
+.nx-partner-shell[data-portal-appearance="dark"] {
+  --nx-brand: #bcb5ff;
+  --nx-brand-strong: #d8d2ff;
+}
+
 /* Older views still use literal light utility colors. Explicit dark utilities
    (for example, the WhatsApp Inbox) retain their higher specificity. */
 :where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
@@ -580,7 +585,8 @@ html[data-portal-canvas="dark"]:has([data-portal-appearance="light"]) {
   :is(.border-slate-100, .border-slate-200, .border-slate-300, .border-gray-100, .border-gray-200,
       [class~="border-[#e4e4eb]"], [class~="border-[#dce6e1]"], [class~="border-[#e3e8e6]"],
       [class~="border-[#e3eaf2]"], [class~="border-[#e3eae6]"], [class~="border-[#dedee7]"],
-      [class~="border-[#dce8d3]"], .nx-workspace-field, .nx-input, .nx-portal-appearance-trigger,
+      [class~="border-[#dce8d3]"], .nx-surface, .nx-table-shell,
+      .nx-workspace-field, .nx-input, .nx-portal-appearance-trigger,
       .nx-workspace-button:not(:where(.nx-workspace-button-primary))) {
   border-color: var(--nx-border);
 }

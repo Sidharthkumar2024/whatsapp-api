@@ -6,7 +6,7 @@ async function partnerFixture(page: Page, baseURL: string, handle: (path: string
   const origin = new URL(baseURL).origin;
   await page.addInitScript(() => {
     localStorage.setItem("nx_access", "partner-fixture");
-    localStorage.setItem("nexaflow_partner_theme_v2", "dark");
+    localStorage.setItem("nx-theme", "dark");
   });
   await page.route("**/*", async (route) => {
     const request = route.request();
@@ -28,6 +28,30 @@ async function partnerFixture(page: Page, baseURL: string, handle: (path: string
   });
   await page.setViewportSize({ width: 390, height: 840 });
 }
+
+test("customer connections support business search and health filters without technical setup controls", async ({ page, baseURL }) => {
+  await partnerFixture(page, baseURL!, (path) => path === "/api/v1/partner/channels" ? { data: [
+    { id: "salon", name: "Salon customer", status: "ACTIVE", wabaPhoneNumber: "+919800000001", wabaBusinessName: "Salon", isConnected: true, tokenExpired: false, tokenExpiringSoon: false, _count: { conversations: 8, contacts: 12 } },
+    { id: "clinic", name: "Clinic customer", status: "ACTIVE", wabaPhoneNumber: "+919800000002", wabaBusinessName: "Clinic", isConnected: true, tokenExpired: true, tokenExpiringSoon: false, _count: { conversations: 2, contacts: 6 } },
+  ] } : {});
+  await page.goto("/partner/channels");
+  await expect(page.getByRole("heading", { name: "Customer connections", exact: true })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Token", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "API keys", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Healthy", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Salon customer", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Clinic customer", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Need attention", exact: true }).click();
+  await expect(page.getByText("Reconnect needed", { exact: true })).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "Search customer connections" });
+  await search.fill("9800000001");
+  await expect(page.getByText("No customers match this search and filter.")).toBeVisible();
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Salon customer", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Clinic customer", exact: true })).toHaveCount(0);
+  await expect(search).toHaveCSS("min-height", "48px");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
 
 test("domain owner retries a failed settings load and uses scoped health controls on mobile", async ({ page, baseURL }) => {
   const config = {

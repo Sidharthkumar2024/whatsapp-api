@@ -162,7 +162,7 @@ export default function PartnerWalletPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
   }
   if (!tenantId) {
     return (
@@ -183,7 +183,7 @@ export default function PartnerWalletPage() {
     <PartnerShell user={user} signOut={signOut}>
       <header className="mb-6">
         <h1 className="text-2xl font-semibold tracking-tight">Wallet</h1>
-        <p className="mt-1 text-sm text-slate-600">
+        <p className="mt-1 text-sm text-[var(--nx-muted)]">
           {tenantName ? `${tenantName} · ` : ""}credits, ledger, and recharge.
           All numbers are live from your Postgres ledger.
         </p>
@@ -208,15 +208,15 @@ export default function PartnerWalletPage() {
             ? "border-red-300 bg-red-50"
             : isLow
               ? "border-amber-300 bg-amber-50"
-              : "border-slate-200 bg-white"
+              : "border-[var(--nx-border)] bg-[var(--nx-surface)]"
         }`}
       >
-        {!wallet && <div className="text-sm text-slate-500">Loading balance…</div>}
+        {!wallet && <div className="text-sm text-[var(--nx-muted)]">Loading balance…</div>}
         {wallet && (
           <>
             <div className="flex items-end justify-between gap-3">
               <div>
-                <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                <div className="text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">
                   Available balance
                 </div>
                 <div
@@ -225,20 +225,20 @@ export default function PartnerWalletPage() {
                       ? "text-red-900"
                       : isLow
                         ? "text-amber-900"
-                        : "text-slate-900"
+                        : "text-[var(--nx-text)]"
                   }`}
                 >
                   {wallet.balanceCredits.toLocaleString()}{" "}
-                  <span className="text-base text-slate-500">credits</span>
+                  <span className="text-base text-[var(--nx-muted)]">credits</span>
                 </div>
                 {wallet.reservedCredits > 0 && (
-                  <div className="mt-1 text-xs text-slate-600">
+                  <div className="mt-1 text-xs text-[var(--nx-muted)]">
                     {wallet.reservedCredits.toLocaleString()} credits reserved
                     (in-flight sends)
                   </div>
                 )}
               </div>
-              <div className="text-right text-xs text-slate-600">
+              <div className="text-right text-xs text-[var(--nx-muted)]">
                 <div>
                   Threshold:{" "}
                   <span className="font-mono">
@@ -275,7 +275,7 @@ export default function PartnerWalletPage() {
               </div>
             )}
             {wallet.lastAutoRechargeError && (
-              <div className="mt-2 rounded-md border border-red-200 bg-white px-3 py-2 text-xs text-red-700">
+              <div className="mt-2 rounded-md border border-red-200 bg-[var(--nx-surface)] px-3 py-2 text-xs text-red-700">
                 <strong>Last auto-recharge attempt failed:</strong>{" "}
                 {wallet.lastAutoRechargeError}
               </div>
@@ -286,11 +286,11 @@ export default function PartnerWalletPage() {
 
       <div className="grid gap-6 lg:grid-cols-[1fr,360px]">
         {/* Recharge form */}
-        <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-base font-semibold text-slate-900">
+        <section className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
+          <h2 className="text-base font-semibold text-[var(--nx-text)]">
             Submit recharge
           </h2>
-          <p className="mt-1 text-xs text-slate-600">
+          <p className="mt-1 text-xs text-[var(--nx-muted)]">
             Razorpay / Stripe integration ships in T-021b. Until then,
             submitted recharges post to your ledger as a manual adjustment for
             audit. You&apos;ll be billed when the payment integration is wired.
@@ -303,8 +303,8 @@ export default function PartnerWalletPage() {
                 onClick={() => setRechargeMode("preset")}
                 className={`rounded px-3 py-1.5 font-medium ${
                   rechargeMode === "preset"
-                    ? "bg-slate-900 text-white"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    ? "min-h-12 bg-[#0b8560] text-white"
+                    : "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)]"
                 }`}
               >
                 Preset
@@ -314,8 +314,8 @@ export default function PartnerWalletPage() {
                 onClick={() => setRechargeMode("custom")}
                 className={`rounded px-3 py-1.5 font-medium ${
                   rechargeMode === "custom"
-                    ? "bg-slate-900 text-white"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    ? "min-h-12 bg-[#0b8560] text-white"
+                    : "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)]"
                 }`}
               >
                 Custom amount
@@ -330,7 +330,7 @@ export default function PartnerWalletPage() {
                     className={`flex cursor-pointer items-center gap-2 rounded-md border p-3 text-sm transition ${
                       rechargeCredits === p.credits
                         ? "border-emerald-500 bg-emerald-50"
-                        : "border-slate-200 hover:border-slate-300"
+                        : "border-[var(--nx-border)] hover:border-[var(--nx-border)]"
                     }`}
                   >
                     <input
@@ -343,7 +343,7 @@ export default function PartnerWalletPage() {
                     />
                     <div className="flex-1">
                       <div className="font-medium">{p.label}</div>
-                      <div className="font-mono text-[10px] text-slate-500">
+                      <div className="font-mono text-[10px] text-[var(--nx-muted)]">
                         {p.credits.toLocaleString()} credits
                       </div>
                     </div>
@@ -351,7 +351,7 @@ export default function PartnerWalletPage() {
                 ))}
               </div>
             ) : (
-              <label className="block text-xs font-medium text-slate-700">
+              <label className="block text-xs font-medium text-[var(--nx-text)]">
                 Credits (minimum 100)
                 <input
                   type="number"
@@ -360,25 +360,25 @@ export default function PartnerWalletPage() {
                   value={customCredits}
                   onChange={(e) => setCustomCredits(e.target.value)}
                   placeholder="10000"
-                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 font-mono text-sm focus:border-emerald-500 focus:outline-none"
+                  className="min-h-12 mt-1 w-full rounded border border-[var(--nx-border)] px-2 py-1.5 font-mono text-sm focus:border-emerald-500 focus:outline-none"
                 />
               </label>
             )}
 
-            <label className="block text-xs font-medium text-slate-700">
+            <label className="block text-xs font-medium text-[var(--nx-text)]">
               Note (optional, shown in the ledger)
               <input
                 value={rechargeNote}
                 onChange={(e) => setRechargeNote(e.target.value)}
                 placeholder="Top-up for Q2 sales push"
-                className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                className="min-h-12 mt-1 w-full rounded border border-[var(--nx-border)] px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
               />
             </label>
 
             <button
               type="submit"
               disabled={busy}
-              className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-700 disabled:opacity-50"
+              className="min-h-12 rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-700 disabled:opacity-50"
             >
               {busy ? "Submitting…" : "Submit recharge"}
             </button>
@@ -386,9 +386,9 @@ export default function PartnerWalletPage() {
         </section>
 
         {/* Recent transactions */}
-        <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+        <section className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-base font-semibold text-slate-900">
+            <h2 className="text-base font-semibold text-[var(--nx-text)]">
               Recent ledger
             </h2>
             <button
@@ -400,11 +400,11 @@ export default function PartnerWalletPage() {
             </button>
           </div>
           {transactions.length === 0 && (
-            <div className="rounded border border-dashed border-slate-200 py-6 text-center text-xs text-slate-400">
+            <div className="rounded border border-dashed border-[var(--nx-border)] py-6 text-center text-xs text-[var(--nx-muted)]">
               No transactions yet
             </div>
           )}
-          <ul className="max-h-[60vh] divide-y divide-slate-100 overflow-y-auto text-xs">
+          <ul className="max-h-[60vh] divide-y divide-[var(--nx-border)] overflow-y-auto text-xs">
             {transactions.map((t) => (
               <li key={t.id} className="py-2">
                 <div className="flex items-center justify-between gap-2">
@@ -418,12 +418,12 @@ export default function PartnerWalletPage() {
                     {t.direction === "CREDIT" ? "+" : "−"}
                     {t.amountCredits.toLocaleString()}
                   </span>
-                  <span className="font-mono text-[9px] text-slate-400">
+                  <span className="font-mono text-[9px] text-[var(--nx-muted)]">
                     {t.type}
                   </span>
                 </div>
-                <div className="mt-1 truncate text-slate-700">{t.reason}</div>
-                <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px] text-slate-500">
+                <div className="mt-1 truncate text-[var(--nx-text)]">{t.reason}</div>
+                <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px] text-[var(--nx-muted)]">
                   <span>
                     {new Date(t.createdAt).toLocaleString("en-IN", {
                       day: "2-digit",

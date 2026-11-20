@@ -75,12 +75,12 @@ function formatDate(value: string | null): string {
 
 function statusTone(status: string): string {
   if (status === "ACTIVE") {
-    return "border-emerald-400/20 bg-emerald-400/10 text-emerald-300";
+    return "border-emerald-400/20 bg-emerald-400/10 text-emerald-800";
   }
   if (status === "SUSPENDED") {
-    return "border-rose-400/20 bg-rose-400/10 text-rose-300";
+    return "border-rose-400/20 bg-rose-400/10 text-rose-700";
   }
-  return "border-amber-400/20 bg-amber-400/10 text-amber-300";
+  return "border-amber-400/20 bg-amber-400/10 text-amber-800";
 }
 
 export default function PartnerTeamMembersPage() {
@@ -241,20 +241,20 @@ export default function PartnerTeamMembersPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading partner team…</div>;
+    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading partner team…</div>;
   }
 
   return (
     <PartnerShell user={user} signOut={signOut}>
       <div className="mb-7 flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-300">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-700">
             Reseller portal
           </p>
-          <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+          <h1 className="mt-2 text-3xl font-black tracking-tight text-[var(--nx-text)]">
             Team & access
           </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--nx-muted)]">
             One owner-governed roster for the reseller portal. Roles control
             customer operations, commercial data, brand settings, and team access.
           </p>
@@ -263,7 +263,7 @@ export default function PartnerTeamMembersPage() {
           <button
             type="button"
             onClick={() => setShowInvite(true)}
-            className="inline-flex w-fit items-center gap-2 rounded-xl bg-indigo-500 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-indigo-950/30 transition hover:bg-indigo-400"
+            className="min-h-12 inline-flex w-fit items-center gap-2 rounded-xl bg-[#0b8560] px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-black/5 transition hover:bg-[#0b7454]"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Add team member
@@ -272,12 +272,12 @@ export default function PartnerTeamMembersPage() {
       </div>
 
       {error ? (
-        <div className="mb-5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+        <div className="mb-5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700">
           {error}
         </div>
       ) : null}
       {notice ? (
-        <div className="mb-5 flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+        <div className="mb-5 flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           {notice}
         </div>
@@ -285,11 +285,11 @@ export default function PartnerTeamMembersPage() {
 
       {forbidden ? (
         <section className="rounded-2xl border border-amber-400/20 bg-amber-400/10 p-6">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-300/10 text-amber-300">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-300/10 text-amber-800">
             <Lock className="h-5 w-5" aria-hidden="true" />
           </div>
-          <h2 className="mt-4 text-lg font-bold text-white">Owner access required</h2>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-amber-100/75">
+          <h2 className="mt-4 text-lg font-bold text-[var(--nx-text)]">Owner access required</h2>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-amber-800/75">
             Team lifecycle is restricted to partner owners so a staff or admin
             account cannot grant itself financial or brand-management access.
           </p>
@@ -297,8 +297,8 @@ export default function PartnerTeamMembersPage() {
       ) : (
         <div className="grid gap-5 xl:grid-cols-[15rem_minmax(0,1fr)]">
           <aside className="space-y-4">
-            <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3">
-              <p className="px-2 pb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">
+            <section className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
+              <p className="px-2 pb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--nx-muted)]">
                 Filter by role
               </p>
               <div className="space-y-1">
@@ -310,8 +310,8 @@ export default function PartnerTeamMembersPage() {
                     className={
                       "flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold transition " +
                       (roleFilter === filter.key
-                        ? "bg-indigo-500 text-white"
-                        : "text-slate-400 hover:bg-slate-800 hover:text-white")
+                        ? "min-h-12 bg-[#0b8560] text-white"
+                        : "min-h-12 text-[var(--nx-muted)] hover:bg-[#0b7454] hover:text-white")
                     }
                   >
                     <span>{filter.label}</span>
@@ -321,18 +321,18 @@ export default function PartnerTeamMembersPage() {
               </div>
             </section>
 
-            <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
-              <div className="flex items-center gap-2 text-xs font-bold text-white">
-                <ShieldCheck className="h-4 w-4 text-indigo-300" aria-hidden="true" />
+            <section className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+              <div className="flex items-center gap-2 text-xs font-bold text-[var(--nx-text)]">
+                <ShieldCheck className="h-4 w-4 text-indigo-700" aria-hidden="true" />
                 How access works
               </div>
               <div className="mt-3 space-y-3">
                 {(["OWNER", "ADMIN", "STAFF"] as PartnerRole[]).map((role) => (
                   <div key={role}>
-                    <p className="text-xs font-semibold text-slate-200">
+                    <p className="text-xs font-semibold text-[var(--nx-text)]">
                       {ROLE_COPY[role].label}
                     </p>
-                    <p className="mt-1 text-[11px] leading-4 text-slate-500">
+                    <p className="mt-1 text-[11px] leading-4 text-[var(--nx-muted)]">
                       {ROLE_COPY[role].description}
                     </p>
                   </div>
@@ -341,36 +341,36 @@ export default function PartnerTeamMembersPage() {
             </section>
           </aside>
 
-          <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70">
-            <div className="flex flex-col gap-3 border-b border-slate-800 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-400">
+          <section className="min-w-0 overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)]">
+            <div className="flex flex-col gap-3 border-b border-[var(--nx-border)] p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--nx-muted)]">
                 <Users className="h-4 w-4" aria-hidden="true" />
                 {filteredMembers.length} member{filteredMembers.length === 1 ? "" : "s"}
               </div>
               <label className="relative block sm:w-72">
                 <span className="sr-only">Search team members</span>
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--nx-muted)]" />
                 <input
                   type="search"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Search by name or email"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950/60 py-2 pl-9 pr-3 text-sm text-white outline-none placeholder:text-slate-600 focus:border-indigo-400"
+                  className="min-h-12 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] py-2 pl-9 pr-3 text-sm text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-muted)] focus:border-indigo-400"
                 />
               </label>
             </div>
 
             {busy && members.length === 0 ? (
-              <div className="p-10 text-center text-sm text-slate-500">Loading members…</div>
+              <div className="p-10 text-center text-sm text-[var(--nx-muted)]">Loading members…</div>
             ) : null}
 
             {!busy && filteredMembers.length === 0 ? (
               <div className="p-10 text-center">
-                <UserCog className="mx-auto h-7 w-7 text-slate-600" aria-hidden="true" />
-                <p className="mt-3 text-sm font-semibold text-slate-300">
+                <UserCog className="mx-auto h-7 w-7 text-[var(--nx-muted)]" aria-hidden="true" />
+                <p className="mt-3 text-sm font-semibold text-[var(--nx-text)]">
                   No members match this view
                 </p>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-[var(--nx-muted)]">
                   Change the role filter or search query.
                 </p>
               </div>
@@ -379,7 +379,7 @@ export default function PartnerTeamMembersPage() {
             {filteredMembers.length > 0 ? (
               <div className="overflow-x-auto">
                 <table className="min-w-full text-sm">
-                  <thead className="bg-slate-950/40 text-left text-[10px] uppercase tracking-[0.14em] text-slate-500">
+                  <thead className="bg-[var(--nx-surface)] text-left text-[10px] uppercase tracking-[0.14em] text-[var(--nx-muted)]">
                     <tr>
                       <th className="px-4 py-3 font-semibold">Member</th>
                       <th className="px-4 py-3 font-semibold">Access role</th>
@@ -388,27 +388,27 @@ export default function PartnerTeamMembersPage() {
                       <th className="px-4 py-3 text-right font-semibold">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800">
+                  <tbody className="divide-y divide-[var(--nx-border)]">
                     {filteredMembers.map((member) => {
                       const isSelf = member.id === user.id;
                       const role = memberRole(member);
                       return (
-                        <tr key={member.id} className="transition hover:bg-slate-800/40">
+                        <tr key={member.id} className="transition hover:bg-[var(--nx-surface-raised)]">
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-3">
-                              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-500/15 text-xs font-bold text-indigo-200">
+                              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-500/15 text-xs font-bold text-indigo-700">
                                 {member.name.slice(0, 1).toUpperCase()}
                               </span>
                               <div className="min-w-0">
-                                <p className="truncate font-semibold text-white">
+                                <p className="truncate font-semibold text-[var(--nx-text)]">
                                   {member.name}
                                   {isSelf ? (
-                                    <span className="ml-2 text-[10px] font-medium text-indigo-300">
+                                    <span className="ml-2 text-[10px] font-medium text-indigo-700">
                                       You
                                     </span>
                                   ) : null}
                                 </p>
-                                <p className="truncate text-xs text-slate-500">{member.email}</p>
+                                <p className="truncate text-xs text-[var(--nx-muted)]">{member.email}</p>
                               </div>
                             </div>
                           </td>
@@ -420,7 +420,7 @@ export default function PartnerTeamMembersPage() {
                               }
                               disabled={busy || isSelf}
                               aria-label={"Change role for " + member.name}
-                              className="rounded-lg border border-slate-700 bg-slate-950/70 px-2.5 py-1.5 text-xs font-semibold text-slate-200 outline-none focus:border-indigo-400 disabled:cursor-not-allowed disabled:opacity-50"
+                              className="min-h-12 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--nx-text)] outline-none focus:border-indigo-400 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <option value="OWNER">Owner</option>
                               <option value="ADMIN">Admin</option>
@@ -437,7 +437,7 @@ export default function PartnerTeamMembersPage() {
                               {member.status.replaceAll("_", " ")}
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-xs text-slate-400">
+                          <td className="px-4 py-3 text-xs text-[var(--nx-muted)]">
                             <span className="inline-flex items-center gap-1.5">
                               <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
                               {formatDate(member.lastLoginAt)}
@@ -449,7 +449,7 @@ export default function PartnerTeamMembersPage() {
                               onClick={() => void removeMember(member)}
                               disabled={busy || isSelf}
                               aria-label={"Remove " + member.name}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/20 px-2.5 py-1.5 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/10 disabled:cursor-not-allowed disabled:opacity-35"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/20 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/10 disabled:cursor-not-allowed disabled:opacity-35"
                             >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                               Remove
@@ -471,21 +471,21 @@ export default function PartnerTeamMembersPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="invite-partner-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/40 p-4 backdrop-blur-sm"
         >
           <form
             onSubmit={inviteMember}
-            className="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl"
+            className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-indigo-300">
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-indigo-700">
                   Reseller access
                 </p>
-                <h2 id="invite-partner-title" className="mt-1 text-xl font-bold text-white">
+                <h2 id="invite-partner-title" className="mt-1 text-xl font-bold text-[var(--nx-text)]">
                   Add a team member
                 </h2>
-                <p className="mt-1 text-xs leading-5 text-slate-400">
+                <p className="mt-1 text-xs leading-5 text-[var(--nx-muted)]">
                   Create the account with least-privilege access. The temporary
                   password must be shared through a secure channel.
                 </p>
@@ -493,7 +493,7 @@ export default function PartnerTeamMembersPage() {
               <button
                 type="button"
                 onClick={() => setShowInvite(false)}
-                className="rounded-lg p-2 text-slate-500 hover:bg-slate-800 hover:text-white"
+                className="min-h-12 rounded-lg p-2 text-[var(--nx-muted)] hover:bg-[#0b7454] hover:text-white"
                 aria-label="Close invite dialog"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -501,7 +501,7 @@ export default function PartnerTeamMembersPage() {
             </div>
 
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <label className="text-xs font-semibold text-slate-300">
+              <label className="text-xs font-semibold text-[var(--nx-text)]">
                 Full name
                 <input
                   ref={inviteNameRef}
@@ -509,10 +509,10 @@ export default function PartnerTeamMembersPage() {
                   value={form.name}
                   onChange={(event) => setForm({ ...form, name: event.target.value })}
                   placeholder="Riya Shah"
-                  className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950/60 px-3 py-2.5 text-sm font-normal text-white outline-none placeholder:text-slate-600 focus:border-indigo-400"
+                  className="min-h-12 mt-1.5 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-sm font-normal text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-muted)] focus:border-indigo-400"
                 />
               </label>
-              <label className="text-xs font-semibold text-slate-300">
+              <label className="text-xs font-semibold text-[var(--nx-text)]">
                 Email address
                 <input
                   required
@@ -520,10 +520,10 @@ export default function PartnerTeamMembersPage() {
                   value={form.email}
                   onChange={(event) => setForm({ ...form, email: event.target.value })}
                   placeholder="riya@agency.com"
-                  className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950/60 px-3 py-2.5 text-sm font-normal text-white outline-none placeholder:text-slate-600 focus:border-indigo-400"
+                  className="min-h-12 mt-1.5 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-sm font-normal text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-muted)] focus:border-indigo-400"
                 />
               </label>
-              <label className="text-xs font-semibold text-slate-300">
+              <label className="text-xs font-semibold text-[var(--nx-text)]">
                 Temporary password
                 <input
                   required
@@ -532,17 +532,17 @@ export default function PartnerTeamMembersPage() {
                   value={form.password}
                   onChange={(event) => setForm({ ...form, password: event.target.value })}
                   placeholder="Minimum 8 characters"
-                  className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950/60 px-3 py-2.5 text-sm font-normal text-white outline-none placeholder:text-slate-600 focus:border-indigo-400"
+                  className="min-h-12 mt-1.5 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-sm font-normal text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-muted)] focus:border-indigo-400"
                 />
               </label>
-              <label className="text-xs font-semibold text-slate-300">
+              <label className="text-xs font-semibold text-[var(--nx-text)]">
                 Partner role
                 <select
                   value={form.partnerRole}
                   onChange={(event) =>
                     setForm({ ...form, partnerRole: event.target.value as PartnerRole })
                   }
-                  className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950/60 px-3 py-2.5 text-sm font-normal text-white outline-none focus:border-indigo-400"
+                  className="min-h-12 mt-1.5 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-sm font-normal text-[var(--nx-text)] outline-none focus:border-indigo-400"
                 >
                   <option value="STAFF">Staff</option>
                   <option value="ADMIN">Admin</option>
@@ -551,8 +551,8 @@ export default function PartnerTeamMembersPage() {
               </label>
             </div>
 
-            <div className="mt-4 rounded-xl border border-indigo-400/15 bg-indigo-400/10 p-3 text-xs leading-5 text-indigo-100/80">
-              <strong className="text-indigo-100">
+            <div className="mt-4 rounded-xl border border-indigo-400/15 bg-indigo-400/10 p-3 text-xs leading-5 text-indigo-700">
+              <strong className="text-indigo-700">
                 {ROLE_COPY[form.partnerRole].label}:
               </strong>{" "}
               {ROLE_COPY[form.partnerRole].description}
@@ -562,14 +562,14 @@ export default function PartnerTeamMembersPage() {
               <button
                 type="button"
                 onClick={() => setShowInvite(false)}
-                className="rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-800"
+                className="rounded-xl border border-[var(--nx-border)] px-4 py-2.5 text-sm font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-xl bg-indigo-500 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-50"
+                className="min-h-12 rounded-xl bg-[#0b8560] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#0b7454] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {busy ? "Creating…" : "Create member"}
               </button>

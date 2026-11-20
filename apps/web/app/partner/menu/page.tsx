@@ -125,7 +125,7 @@ export default function PartnerMenuPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
   }
 
   return (
@@ -135,7 +135,7 @@ export default function PartnerMenuPage() {
           <h1 className="text-2xl font-semibold tracking-tight">
             Menu manager
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">
             Rename, re-icon, or hide nav items in your partner portal. Changes
             persist across your team and every browser.
           </p>
@@ -154,7 +154,7 @@ export default function PartnerMenuPage() {
       )}
 
       {!loaded && (
-        <div className="rounded-md border border-slate-200 bg-white px-4 py-6 text-sm text-slate-500">
+        <div className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-6 text-sm text-[var(--nx-muted)]">
           Loading saved menu config…
         </div>
       )}
@@ -167,16 +167,16 @@ export default function PartnerMenuPage() {
             return (
               <section
                 key={cat}
-                className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm"
+                className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm"
               >
-                <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-[var(--nx-muted)]">
                   {cat}
                 </h2>
                 <div className="space-y-3">
                   {inCat.map((item) => (
                     <div
                       key={item.key}
-                      className="flex flex-col gap-3 rounded-md border border-slate-100 bg-slate-50 p-3 sm:flex-row sm:items-center sm:justify-between"
+                      className="flex flex-col gap-3 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="flex items-center gap-3">
                         <input
@@ -185,14 +185,14 @@ export default function PartnerMenuPage() {
                           onChange={(e) =>
                             patch(item.key, { enabled: e.target.checked })
                           }
-                          className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                          className="h-4 w-4 rounded border-[var(--nx-border)] text-emerald-600 focus:ring-emerald-500"
                         />
                         <div>
-                          <div className="flex items-center gap-2 text-sm font-medium text-slate-900">
+                          <div className="flex items-center gap-2 text-sm font-medium text-[var(--nx-text)]">
                             <span>{item.icon}</span>
                             <span>{item.key}</span>
                           </div>
-                          <div className="font-mono text-[10px] text-slate-500">
+                          <div className="font-mono text-[10px] text-[var(--nx-muted)]">
                             /partner/{item.key.toLowerCase()}
                           </div>
                         </div>
@@ -200,7 +200,7 @@ export default function PartnerMenuPage() {
 
                       {item.enabled ? (
                         <div className="flex flex-wrap gap-2">
-                          <label className="block text-[10px] font-medium text-slate-600">
+                          <label className="block text-[10px] font-medium text-[var(--nx-muted)]">
                             Icon
                             <input
                               type="text"
@@ -209,10 +209,10 @@ export default function PartnerMenuPage() {
                                 patch(item.key, { icon: e.target.value.slice(0, 4) })
                               }
                               maxLength={4}
-                              className="mt-1 w-12 rounded border border-slate-300 px-2 py-1 text-center text-xs"
+                              className="min-h-12 mt-1 w-12 rounded border border-[var(--nx-border)] px-2 py-1 text-center text-xs"
                             />
                           </label>
-                          <label className="block text-[10px] font-medium text-slate-600">
+                          <label className="block text-[10px] font-medium text-[var(--nx-muted)]">
                             Label
                             <input
                               type="text"
@@ -221,7 +221,7 @@ export default function PartnerMenuPage() {
                                 patch(item.key, { label: e.target.value })
                               }
                               maxLength={40}
-                              className="mt-1 w-48 rounded border border-slate-300 px-2 py-1 text-xs"
+                              className="mt-1 w-48 rounded border border-[var(--nx-border)] px-2 py-1 text-xs"
                             />
                           </label>
                         </div>
@@ -237,18 +237,18 @@ export default function PartnerMenuPage() {
             );
           })}
 
-          <div className="flex items-center justify-between border-t border-slate-200 pt-4">
+          <div className="flex items-center justify-between border-t border-[var(--nx-border)] pt-4">
             <button
               type="button"
               onClick={handleReset}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              className="rounded-md border border-[var(--nx-border)] px-3 py-1.5 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)]"
             >
               Reset to defaults
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="rounded-md bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+              className="min-h-12 rounded-md bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
             >
               {saving ? "Saving…" : "Save menu config"}
             </button>

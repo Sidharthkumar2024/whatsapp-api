@@ -36,8 +36,8 @@ function AgentBrand() {
     <div className="flex min-w-0 items-center gap-3">
       <Image src="/brand/nexadly-mark.png" alt="" width={36} height={36} className="flex-none" />
       <span className="flex min-w-0 flex-col leading-tight">
-        <span className="truncate text-[15px] font-extrabold tracking-[-0.03em] text-[#182333]">{PRODUCT_NAME}</span>
-        <span className="nx-mono truncate text-[8px] font-semibold text-[#69798b]">by {COMPANY_BRAND}</span>
+        <span className="truncate text-[15px] font-extrabold tracking-[-0.03em] text-[var(--nx-text)]">{PRODUCT_NAME}</span>
+        <span className="nx-mono truncate text-[8px] font-semibold text-[var(--nx-muted)]">by {COMPANY_BRAND}</span>
       </span>
     </div>
   );
@@ -76,14 +76,14 @@ export function AgentShell({
   }, [user.id]);
 
   return (
-    <div className={`flex bg-[#f7f7fa] ${inboxLayout ? "h-dvh overflow-hidden" : "min-h-full"}${appearance.dark ? " dark" : ""}`} data-portal-appearance={appearance.dark ? "dark" : "light"}>
+    <div className={`flex bg-[var(--nx-canvas)] ${inboxLayout ? "h-dvh overflow-hidden" : "min-h-full"}${appearance.dark ? " dark" : ""}`} data-portal-appearance={appearance.dark ? "dark" : "light"}>
       <SignInNotice />
-      <aside className="hidden w-64 shrink-0 border-r border-[#e3eaf2] bg-white md:flex md:flex-col">
-        <div className="flex h-16 items-center border-b border-[#e3eaf2] px-4">
+      <aside className="hidden w-64 shrink-0 border-r border-[var(--nx-border)] bg-[var(--nx-surface)] md:flex md:flex-col">
+        <div className="flex h-16 items-center border-b border-[var(--nx-border)] px-4">
           <AgentBrand />
         </div>
         <nav className={`flex-1 space-y-0.5 p-3${inboxLayout ? " min-h-0 overflow-y-auto" : ""}`}>
-          <p className="nx-mono px-3 pb-2 pt-1 text-[8.5px] font-semibold text-[#718096]">
+          <p className="nx-mono px-3 pb-2 pt-1 text-[8.5px] font-semibold text-[var(--nx-muted)]">
             My work
           </p>
           {NAV.map((item) => {
@@ -93,10 +93,11 @@ export function AgentShell({
               <Link
                 key={item.href}
                 href={platformAppHref(item.href)}
+                aria-current={active ? "page" : undefined}
                 className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${
                   active
-                    ? "bg-[#eaf2ff] text-[#1769e0] shadow-[inset_3px_0_0_#1769e0]"
-                    : "text-[#687789] hover:bg-[#f5f8fc] hover:text-[#182333]"
+                    ? "bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)] shadow-[inset_3px_0_0_var(--ag-green-strong)]"
+                    : "text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)] hover:text-[var(--nx-text)]"
                 }`}
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />
@@ -105,27 +106,27 @@ export function AgentShell({
             );
           })}
         </nav>
-        <div className="border-t border-[#e3eaf2] p-3">
-          <div className="rounded-2xl border border-[#e3eaf2] bg-[#f8fafc] p-3.5">
+        <div className="border-t border-[var(--nx-border)] p-3">
+          <div role="region" aria-label="Agent account" className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3.5 text-[var(--nx-text)]">
             <div className="flex items-start gap-3">
               <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#5c52d6] text-xs font-bold text-white">
                 {user.name.slice(0, 1).toUpperCase()}
               </span>
               <div className="min-w-0">
-                <div className="truncate text-sm font-semibold text-[#182333]">
+                <div className="truncate text-sm font-semibold text-[var(--nx-text)]">
                   {user.name}
                 </div>
-                <div className="truncate text-[11px] text-[#7b8998]">{user.email}</div>
+                <div className="truncate text-[11px] text-[var(--nx-muted)]">{user.email}</div>
               </div>
             </div>
-            <div className="mt-3 flex items-center gap-2 rounded-lg border border-[#159669]/20 bg-[#159669]/10 px-2.5 py-2 text-[11px] font-semibold text-[#61d4a7]">
+            <div className="mt-3 flex items-center gap-2 rounded-lg border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] px-2.5 py-2 text-[11px] font-semibold text-[var(--ag-green-strong)]">
               <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
               Live presence active
             </div>
             <button
               type="button"
               onClick={signOut}
-              className="mt-2 flex w-full items-center gap-2 rounded-lg border border-[#dfe7ef] bg-white px-2.5 py-2 text-left text-xs font-semibold text-[#687789] hover:border-[#c9d8e8] hover:text-[#1769e0]"
+              className="nx-button nx-button-secondary mt-2 min-h-11 w-full justify-start text-left text-xs"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               Sign out
@@ -134,16 +135,16 @@ export function AgentShell({
         </div>
       </aside>
       <div className={`min-w-0 flex-1${inboxLayout ? " flex min-h-0 flex-col" : ""}`}>
-        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#e4e4eb] bg-white/95 px-4 backdrop-blur md:h-16 md:px-6">
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 backdrop-blur md:h-16 md:px-6">
           <div className="min-w-0 md:hidden"><AgentBrand /></div>
           <div className="hidden md:block">
-            <p className="nx-mono text-[8.5px] font-semibold text-[#8b8b97]">
+            <p className="nx-mono text-[8.5px] font-semibold text-[var(--nx-muted)]">
               Agent portal
             </p>
-            <p className="mt-0.5 text-sm font-bold text-[#17171f]">Your live work queue</p>
+            <p className="mt-0.5 text-sm font-bold text-[var(--nx-text)]">Your live work queue</p>
           </div>
           <div className="flex shrink-0 items-center gap-2 md:gap-3">
-            <span className="hidden items-center gap-2 rounded-full border border-[#ccecdf] bg-[#e9f8f1] px-3 py-1.5 text-xs font-semibold text-[#0f7a57] md:inline-flex">
+            <span className="hidden items-center gap-2 rounded-full border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--ag-green-strong)] md:inline-flex">
               <Activity className="h-3.5 w-3.5" aria-hidden="true" />
               Available
             </span>
@@ -152,12 +153,12 @@ export function AgentShell({
             <UserMenu user={user} signOut={signOut} workspace />
           </div>
         </header>
-        <main className={inboxLayout ? "flex min-h-0 flex-1 flex-col" : "overflow-auto bg-[#f7f7fa] p-4 pb-24 md:p-6 md:pb-6"}>
+        <main className={inboxLayout ? "flex min-h-0 flex-1 flex-col" : "overflow-auto bg-[var(--nx-canvas)] p-4 pb-24 md:p-6 md:pb-6"}>
           {children}
         </main>
         <nav
           aria-label="Agent navigation"
-          className={`z-30 grid grid-cols-5 border-t border-[#e4e4eb] bg-white px-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1 shadow-[0_-8px_24px_rgba(18,18,26,0.06)] md:hidden ${inboxLayout ? "relative shrink-0" : "fixed inset-x-0 bottom-0"}`}
+          className={`z-30 grid grid-cols-5 border-t border-[var(--nx-border)] bg-[var(--nx-surface)] px-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1 shadow-[0_-8px_24px_rgba(18,18,26,0.06)] md:hidden ${inboxLayout ? "relative shrink-0" : "fixed inset-x-0 bottom-0"}`}
         >
           {NAV.map((item) => {
             const active = pathname.startsWith(item.href);
@@ -168,7 +169,7 @@ export function AgentShell({
                 href={platformAppHref(item.href)}
                 aria-current={active ? "page" : undefined}
                 className={`flex min-w-0 flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[10px] font-medium ${
-                  active ? "bg-[#eeedff] text-[#5147c3]" : "text-[#777783]"
+                  active ? "bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]" : "text-[var(--nx-muted)]"
                 }`}
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />

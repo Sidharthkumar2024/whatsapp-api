@@ -6,32 +6,32 @@ import { useAuth } from "../../../src/hooks/useAuth";
 
 const RESOURCES = [
   {
-    title: "API Documentation",
-    description: "Complete REST API reference and integration guides",
+    title: "Getting started",
+    description: "Step-by-step guides for onboarding and customer operations",
     icon: Book,
-    link: "/docs/api",
-    color: "bg-blue-50 text-blue-700 border-blue-200",
+    link: "/learn",
+    color: "bg-[var(--nx-surface)] text-[var(--nx-text)] border-[var(--nx-border)]",
   },
   {
     title: "Partner Portal Guide",
     description: "Learn how to use the Partner Portal effectively",
     icon: FileText,
-    link: "/docs/partner-portal",
-    color: "bg-green-50 text-green-700 border-green-200",
+    link: "/partner/customers",
+    color: "bg-[var(--nx-surface)] text-[var(--nx-text)] border-[var(--nx-border)]",
   },
   {
     title: "FAQ & Troubleshooting",
     description: "Common questions and solutions",
     icon: MessageSquare,
-    link: "/docs/faq",
-    color: "bg-purple-50 text-purple-700 border-purple-200",
+    link: "/learn/search",
+    color: "bg-[var(--nx-surface)] text-[var(--nx-text)] border-[var(--nx-border)]",
   },
   {
-    title: "Developer Portal",
-    description: "API keys, request history, and integration examples",
+    title: "White-label setup",
+    description: "Manage your customer-facing brand, domain and email identity",
     icon: FileText,
-    link: "/developer",
-    color: "bg-slate-50 text-slate-700 border-slate-200",
+    link: "/partner/whitelabel",
+    color: "bg-[var(--nx-surface-raised)] text-[var(--nx-text)] border-[var(--nx-border)]",
   },
 ];
 
@@ -40,14 +40,14 @@ const SUPPORT_CHANNELS = [
     title: "Platform Support",
     description: "Get help from our support team",
     contact: "Create a support ticket for the platform team",
-    hours: "Available Monday-Friday, 9AM-6PM EST",
+    hours: "Follow updates and replies in your support ticket",
     icon: Mail,
   },
   {
     title: "Support Tickets",
     description: "Track your support requests in the portal",
     contact: "Create a ticket in Support Tickets section",
-    hours: "Response within 24 hours",
+    hours: "Your conversation history stays in one place",
     icon: MessageSquare,
   },
 ];
@@ -56,21 +56,21 @@ export default function SupportPage() {
   const { user, loading, signOut } = useAuth({ required: true });
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+    return <div className="p-8 text-sm text-[var(--nx-muted)]">Loading...</div>;
   }
 
   return (
     <PartnerShell user={user} signOut={signOut}>
       <div className="mb-8">
-        <h1 className="text-2xl font-semibold text-slate-950">Help & Support</h1>
-        <p className="mt-1 text-sm text-slate-500">
+        <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Help & Support</h1>
+        <p className="mt-1 text-sm text-[var(--nx-muted)]">
           Resources, documentation, and support channels to help you succeed.
         </p>
       </div>
 
       {/* Learning Resources */}
       <div className="mb-8">
-        <h2 className="mb-4 text-lg font-semibold text-slate-900">Learning Resources</h2>
+        <h2 className="mb-4 text-lg font-semibold text-[var(--nx-text)]">Learning Resources</h2>
         <div className="grid gap-4 md:grid-cols-2">
           {RESOURCES.map((resource) => {
             const Icon = resource.icon;
@@ -80,7 +80,7 @@ export default function SupportPage() {
                 href={resource.link}
                 target={resource.link.startsWith("http") ? "_blank" : undefined}
                 rel={resource.link.startsWith("http") ? "noopener noreferrer" : undefined}
-                className={`rounded-md border p-4 transition-all hover:shadow-md ${resource.color}`}
+                className={`rounded-2xl border p-5 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 hover:shadow-md ${resource.color}`}
               >
                 <div className="flex items-start gap-3">
                   <Icon className="h-5 w-5 mt-0.5 flex-shrink-0" />
@@ -97,20 +97,20 @@ export default function SupportPage() {
 
       {/* Support Channels */}
       <div className="mb-8">
-        <h2 className="mb-4 text-lg font-semibold text-slate-900">Support Channels</h2>
+        <h2 className="mb-4 text-lg font-semibold text-[var(--nx-text)]">Support Channels</h2>
         <div className="grid gap-4 md:grid-cols-2">
           {SUPPORT_CHANNELS.map((channel) => {
             const Icon = channel.icon;
             return (
-              <div key={channel.title} className="rounded-md border border-slate-200 bg-white p-4">
+              <div key={channel.title} className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
                 <div className="flex items-start gap-3">
                   <Icon className="h-5 w-5 mt-0.5 text-indigo-600 flex-shrink-0" />
                   <div className="min-w-0 flex-1">
-                    <h3 className="font-semibold text-slate-900">{channel.title}</h3>
-                    <p className="mt-1 text-sm text-slate-600">{channel.description}</p>
+                    <h3 className="font-semibold text-[var(--nx-text)]">{channel.title}</h3>
+                    <p className="mt-1 text-sm text-[var(--nx-muted)]">{channel.description}</p>
                     <div className="mt-3 space-y-1">
-                      <p className="font-mono text-sm text-indigo-600">{channel.contact}</p>
-                      <p className="text-xs text-slate-500">{channel.hours}</p>
+                      <a href="/partner/tickets" className="nx-button nx-button-secondary min-h-12">Open support tickets</a>
+                      <p className="text-xs text-[var(--nx-muted)]">{channel.hours}</p>
                     </div>
                   </div>
                 </div>
@@ -121,57 +121,56 @@ export default function SupportPage() {
       </div>
 
       {/* Quick Links */}
-      <div className="rounded-md border border-slate-200 bg-gradient-to-r from-indigo-50 to-blue-50 p-6">
-        <h2 className="mb-4 text-lg font-semibold text-slate-900">Quick Links</h2>
+      <div className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-6">
+        <h2 className="mb-4 text-lg font-semibold text-[var(--nx-text)]">Quick Links</h2>
         <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
           <a
-            href="/partner/api-keys"
-            className="rounded border border-indigo-200 bg-white px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50"
+            href="/partner/customers"
+            className="nx-button nx-button-secondary min-h-12 justify-start"
           >
-            Manage API Keys
+            Manage Customers
           </a>
           <a
             href="/partner/team-members"
-            className="rounded border border-indigo-200 bg-white px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50"
+            className="nx-button nx-button-secondary min-h-12 justify-start"
           >
             Team Settings
           </a>
           <a
             href="/partner/audit"
-            className="rounded border border-indigo-200 bg-white px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50"
+            className="nx-button nx-button-secondary min-h-12 justify-start"
           >
             Audit Log
           </a>
           <a
             href="/partner/account"
-            className="rounded border border-indigo-200 bg-white px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50"
+            className="nx-button nx-button-secondary min-h-12 justify-start"
           >
             Account Settings
           </a>
           <a
             href="/partner/invoices"
-            className="rounded border border-indigo-200 bg-white px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50"
+            className="nx-button nx-button-secondary min-h-12 justify-start"
           >
             View Invoices
           </a>
           <a
             href="/partner/tickets"
-            className="rounded border border-indigo-200 bg-white px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50"
+            className="nx-button nx-button-secondary min-h-12 justify-start"
           >
             Support Tickets
           </a>
         </div>
       </div>
 
-      {/* Status & Uptime */}
-      <div className="mt-8 rounded-md border border-slate-200 bg-white p-6">
-        <h2 className="mb-4 text-lg font-semibold text-slate-900">System Status</h2>
+      {/* Support feedback stays tied to actual conversations. */}
+      <div className="mt-8 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-6">
+        <h2 className="mb-4 text-lg font-semibold text-[var(--nx-text)]">Need help with a customer?</h2>
         <div className="flex items-center gap-3">
-          <div className="h-3 w-3 rounded-full bg-green-500"></div>
           <div>
-            <p className="font-medium text-slate-900">All systems operational</p>
-            <p className="text-sm text-slate-500">
-              Platform uptime: 99.99% • Last updated: 2 hours ago
+            <p className="font-medium text-[var(--nx-text)]">Keep the details together</p>
+            <p className="text-sm text-[var(--nx-muted)]">
+              Include the customer account, affected action and what happened so the support team can investigate.
             </p>
           </div>
         </div>

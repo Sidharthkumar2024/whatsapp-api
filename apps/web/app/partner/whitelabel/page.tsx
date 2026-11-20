@@ -245,7 +245,7 @@ export default function WhitelabelPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-center text-sm text-slate-500">Loading Configuration Panel…</div>;
+    return <div className="p-10 text-center text-sm text-[var(--nx-muted)]">Loading Configuration Panel…</div>;
   }
 
   const senderHasEdits = (sender?.emailFromAddress ?? "") !== draftAddress.trim() ||
@@ -254,8 +254,8 @@ export default function WhitelabelPage() {
   return (
     <PartnerShell user={user} signOut={signOut}>
       <header className="mb-8">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-950">White-label setup and domains</h1>
-        <p className="text-sm text-slate-400">
+        <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">White-label setup and domains</h1>
+        <p className="text-sm text-[var(--nx-muted)]">
           Configure branding visuals, custom domains, and transactional emails for your customer portals.
         </p>
       </header>
@@ -274,10 +274,10 @@ export default function WhitelabelPage() {
       <div className="grid gap-6 lg:grid-cols-2 mb-8">
         {/* Branding — real fields, real API */}
         <section className="nx-surface p-4 sm:p-6">
-          <h2 className="text-base font-semibold text-slate-900 mb-4">Branding</h2>
+          <h2 className="text-base font-semibold text-[var(--nx-text)] mb-4">Branding</h2>
 
           <form onSubmit={saveBranding} className="space-y-4">
-            <label className="block text-xs font-semibold text-slate-400">
+            <label className="block text-xs font-semibold text-[var(--nx-muted)]">
               Logo URL
               <input
                 type="url"
@@ -289,7 +289,7 @@ export default function WhitelabelPage() {
             </label>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs font-semibold text-slate-400">
+              <label className="block text-xs font-semibold text-[var(--nx-muted)]">
                 Square logo URL (app icon)
                 <input
                   type="url"
@@ -299,7 +299,7 @@ export default function WhitelabelPage() {
                   className="nx-input mt-1 min-h-10"
                 />
               </label>
-              <label className="block text-xs font-semibold text-slate-400">
+              <label className="block text-xs font-semibold text-[var(--nx-muted)]">
                 Favicon URL
                 <input
                   type="url"
@@ -312,7 +312,7 @@ export default function WhitelabelPage() {
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
-              <label className="block text-xs font-semibold text-slate-400">
+              <label className="block text-xs font-semibold text-[var(--nx-muted)]">
                 Primary color
                 <div className="mt-1 flex items-center gap-2">
                   <input
@@ -331,7 +331,7 @@ export default function WhitelabelPage() {
                   />
                 </div>
               </label>
-              <label className="block text-xs font-semibold text-slate-400">
+              <label className="block text-xs font-semibold text-[var(--nx-muted)]">
                 Secondary color
                 <div className="mt-1 flex items-center gap-2">
                   <input
@@ -350,7 +350,7 @@ export default function WhitelabelPage() {
                   />
                 </div>
               </label>
-              <label className="block text-xs font-semibold text-slate-400">
+              <label className="block text-xs font-semibold text-[var(--nx-muted)]">
                 Accent color
                 <div className="mt-1 flex items-center gap-2">
                   <input
@@ -371,7 +371,7 @@ export default function WhitelabelPage() {
               </label>
             </div>
 
-            <label className="block text-xs font-semibold text-slate-400">
+            <label className="block text-xs font-semibold text-[var(--nx-muted)]">
               Font family
               <input
                 type="text"
@@ -394,7 +394,7 @@ export default function WhitelabelPage() {
 
         {/* Live preview — reflects the current form state, not just the last save */}
         <section className="nx-surface p-4 sm:p-6">
-          <h2 className="text-base font-semibold text-slate-900 mb-4">Live preview</h2>
+          <h2 className="text-base font-semibold text-[var(--nx-text)] mb-4">Live preview</h2>
           <div
             className="overflow-hidden rounded-lg border"
             style={{ borderColor: secondaryColor, fontFamily }}
@@ -423,7 +423,7 @@ export default function WhitelabelPage() {
               </span>
             </div>
           </div>
-          <p className="mt-3 text-[11px] text-slate-500">
+          <p className="mt-3 text-[11px] text-[var(--nx-muted)]">
             Updates as you edit the form above — save to apply it to your live customer portals.
           </p>
         </section>
@@ -459,8 +459,8 @@ export default function WhitelabelPage() {
       <section aria-labelledby="white-label-domains-heading" className="nx-surface mb-6 p-4 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 id="white-label-domains-heading" className="text-base font-semibold text-slate-900">Custom domains</h2>
-            <p className="mt-0.5 text-xs text-slate-400">
+            <h2 id="white-label-domains-heading" className="text-base font-semibold text-[var(--nx-text)]">Custom domains</h2>
+            <p className="mt-0.5 text-xs text-[var(--nx-muted)]">
               DNS and SSL status for your portals.
             </p>
           </div>
@@ -471,14 +471,14 @@ export default function WhitelabelPage() {
         </div>
 
         {domainLoad === "loading" ? (
-          <p role="status" className="text-sm text-slate-500">Loading domains…</p>
+          <p role="status" className="text-sm text-[var(--nx-muted)]">Loading domains…</p>
         ) : domainLoad === "error" ? (
           <div>
             <p role="alert" className="text-sm text-rose-700">Domains could not load.</p>
             <button type="button" onClick={() => void refreshDomains()} className="mt-2 text-sm font-semibold text-emerald-700 underline">Retry loading domains</button>
           </div>
         ) : !domains?.length ? (
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-[var(--nx-muted)]">
             No custom domains yet.
           </p>
         ) : (
@@ -486,16 +486,16 @@ export default function WhitelabelPage() {
             {domains.map((d) => {
               const s = DOMAIN_STATUS_LABEL[d.status] ?? {
                 label: d.status,
-                cls: "text-slate-400 bg-slate-500/10 border-slate-500/20",
+                cls: "text-[var(--nx-muted)] bg-[var(--nx-surface-raised)]0/10 border-slate-500/20",
               };
               return (
                 <li
                   key={d.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-2"
                 >
-                  <span className="break-all font-mono text-xs text-slate-800">
+                  <span className="break-all font-mono text-xs text-[var(--nx-text)]">
                     {d.domain}
-                    <span className="ml-2 text-[10px] capitalize text-slate-500">{d.portalType?.toLowerCase() ?? "portal"}{d.isPrimary ? " · primary" : ""}</span>
+                    <span className="ml-2 text-[10px] capitalize text-[var(--nx-muted)]">{d.portalType?.toLowerCase() ?? "portal"}{d.isPrimary ? " · primary" : ""}</span>
                   </span>
                   <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${s.cls}`}>
                     {s.label}
@@ -511,13 +511,13 @@ export default function WhitelabelPage() {
       <section className="nx-surface p-4 sm:p-6 mb-6">
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Transactional SMTP Email Sender</h2>
-            <p className="mt-0.5 text-xs text-slate-400">
+            <h2 className="text-base font-semibold text-[var(--nx-text)]">Transactional SMTP Email Sender</h2>
+            <p className="mt-0.5 text-xs text-[var(--nx-muted)]">
               Send notifications and receipts to your clients using your custom domain SMTP hooks.
             </p>
           </div>
           {sender?.emailDomainVerifiedAt && (
-            <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[9px] font-semibold text-emerald-400 border border-emerald-500/20 uppercase tracking-wide">
+            <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[9px] font-semibold text-emerald-800 border border-emerald-500/20 uppercase tracking-wide">
               VERIFIED
             </span>
           )}
@@ -525,7 +525,7 @@ export default function WhitelabelPage() {
 
         <form onSubmit={saveEmailSender} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-xs font-semibold text-slate-400">
+            <label className="block text-xs font-semibold text-[var(--nx-muted)]">
               Sender Email Address
               <input
                 required
@@ -536,7 +536,7 @@ export default function WhitelabelPage() {
                 className="nx-input mt-1 min-h-10 font-mono"
               />
             </label>
-            <label className="block text-xs font-semibold text-slate-400">
+            <label className="block text-xs font-semibold text-[var(--nx-muted)]">
               Sender Display Name
               <input
                 required
@@ -548,7 +548,7 @@ export default function WhitelabelPage() {
             </label>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-4">
+          <div className="flex flex-wrap items-center gap-2 border-t border-[var(--nx-border)] pt-4">
             <button
               type="submit"
               disabled={busy || !sender || !senderHasEdits}
@@ -568,8 +568,8 @@ export default function WhitelabelPage() {
         </form>
 
         {check && (
-          <div className="mt-4 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs">
-            <div className="font-semibold text-slate-900">DNS records for {check.domain}</div>
+          <div className="mt-4 space-y-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4 text-xs">
+            <div className="font-semibold text-[var(--nx-text)]">DNS records for {check.domain}</div>
             <div className="grid gap-2 sm:grid-cols-3">
               <span className={`rounded px-2.5 py-1 text-center font-medium ${check.spfPresent ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-rose-50 text-rose-700 border border-rose-200"}`}>
                 SPF: {check.spfPresent ? "✓ Present" : "✗ Missing"}

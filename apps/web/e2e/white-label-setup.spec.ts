@@ -12,7 +12,7 @@ test("partner owner prepares a branded portal, copies DNS and rechecks before op
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.addInitScript(() => {
     localStorage.setItem("nx_access", "partner-fixture");
-    localStorage.setItem("nexaflow_partner_theme_v2", "dark");
+    localStorage.setItem("nx-theme", "dark");
   });
   await page.route("**/*", async (route) => {
     const request = route.request();
