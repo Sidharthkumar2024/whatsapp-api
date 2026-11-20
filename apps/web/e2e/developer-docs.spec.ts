@@ -147,9 +147,28 @@ test("Developer explores real API operations, copies a placeholder example and m
 test("API reference copies a read-only key-check command", async ({ page, context, baseURL }) => {
   await fixture(page, baseURL!);
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(baseURL!).origin });
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/api-docs");
+  const resources = page.getByRole("navigation", { name: "API reference resources" });
+  await expect(resources.getByRole("link", { name: "Manage API keys and download OpenAPI" })).toHaveAttribute("href", "/developer");
+  await expect(resources.getByRole("link", { name: "Integration quickstart" })).toHaveAttribute("href", "/docs#api");
+  await expect(resources.getByRole("link", { name: "Incoming webhook guide" })).toHaveAttribute("href", "/docs#incoming-webhook");
+  const sections = page.getByRole("navigation", { name: "API reference sections" });
+  for (const link of [...await resources.getByRole("link").all(), ...await sections.getByRole("link").all()]) {
+    const bounds = (await link.boundingBox())!;
+    expect(bounds.height).toBeGreaterThanOrEqual(44);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
+  }
+  const status = sections.getByRole("link", { name: "Status", exact: true });
+  await sections.getByRole("link", { name: "Authentication", exact: true }).focus();
+  await page.keyboard.press("Tab");
+  await expect(status).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/api-docs#status$/);
   const keyCheck = page.locator("article").filter({ hasText: "Check API key" });
-  await keyCheck.getByRole("button", { name: "Copy", exact: true }).first().click();
+  const copy = keyCheck.getByRole("button", { name: "Copy", exact: true }).first();
+  expect((await copy.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await copy.click();
   await expect(keyCheck.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied).toContain("/api/public/v1/status");

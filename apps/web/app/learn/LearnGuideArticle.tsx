@@ -63,9 +63,9 @@ export function LearnGuideArticle({ guide }: { guide: Guide }) {
           <div className="mb-4 flex flex-wrap gap-2 text-xs font-medium"><span className="rounded-full bg-[var(--nx-live-soft)] px-3 py-1.5 capitalize text-[var(--ag-green-strong)]">{guide.level ?? "beginner"}</span><span className="rounded-full bg-[var(--nx-surface-raised)] px-3 py-1.5 text-[var(--nx-muted)]">{guide.steps.length} steps</span>{guide.tutorial && <span className="rounded-full bg-[var(--nx-surface-raised)] px-3 py-1.5 text-[var(--nx-muted)]">Walkthrough</span>}</div>
           <h1 className="text-3xl font-semibold leading-tight tracking-tight text-[var(--nx-text)] sm:text-4xl">{guide.title}</h1>
           <p className="mt-4 text-base leading-7 text-[var(--nx-muted)]">{guide.summary}</p>
-          <details className="mt-6 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4 2xl:hidden">
-            <summary className={`flex cursor-pointer list-none items-center gap-2 text-sm font-semibold ${focus}`}><List size={17} aria-hidden="true" />On this page<ChevronDown size={16} aria-hidden="true" className="ms-auto" /></summary>
-            <nav aria-label="On this page">{contents}</nav>
+          <details className="mt-6 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] 2xl:hidden">
+            <summary className={`flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold hover:bg-[var(--nx-live-soft)] [&::-webkit-details-marker]:hidden ${focus}`}><List size={17} aria-hidden="true" />On this page<ChevronDown size={16} aria-hidden="true" className="ms-auto" /></summary>
+            <nav aria-label="On this page" className="border-t border-[var(--nx-border)] px-4 pb-3">{contents}</nav>
           </details>
 
           <section id="guide-goal" className="mt-7 scroll-mt-32 rounded-xl border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] p-5">
@@ -105,7 +105,7 @@ export function LearnGuideArticle({ guide }: { guide: Guide }) {
           {related.length > 0 && <section id="related-guides" className="mt-8 scroll-mt-32 border-t border-[var(--nx-border)] pt-7">
             <h2 className="text-xl font-semibold">Next guides</h2><div className="mt-4 grid gap-3 sm:grid-cols-2">{related.map((item) => <Link key={item.id} href={`/learn/guide/${item.id}`} className={`flex items-center justify-between gap-3 rounded-xl border border-[var(--nx-border)] p-4 text-sm font-medium hover:bg-[var(--nx-live-soft)] ${focus}`}>{item.title}<ArrowRight size={16} aria-hidden="true" className="shrink-0" /></Link>)}</div>
           </section>}
-          <footer className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--nx-border)] pt-6 text-sm text-[var(--nx-muted)]"><Link href="/learn" className={`inline-flex min-h-11 items-center gap-2 font-medium hover:underline ${focus}`}><ArrowLeft size={16} aria-hidden="true" />All guides</Link><Link href={platformAppHref("/dashboard/support")} className="nx-workspace-button min-h-11 px-4"><HelpCircle size={16} aria-hidden="true" />Get help with this guide</Link></footer>
+          <footer className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--nx-border)] pt-6"><Link href="/learn" className="nx-workspace-button min-h-11 px-4"><ArrowLeft size={16} aria-hidden="true" />All guides</Link><Link href={platformAppHref("/dashboard/support")} className="nx-workspace-button min-h-11 px-4"><HelpCircle size={16} aria-hidden="true" />Get help with this guide</Link></footer>
         </article>
 
         <nav aria-label="On this page" className="hidden max-h-[calc(100dvh-7rem)] overflow-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 2xl:sticky 2xl:top-24 2xl:block"><h2 className="flex items-center gap-2 text-sm font-semibold"><List size={16} aria-hidden="true" />On this page</h2>{contents}</nav>

@@ -7,6 +7,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { ArrowUpRight, BookOpen, KeyRound, Webhook } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { API_BASE } from "../../src/lib/api";
@@ -29,6 +30,12 @@ const WEBHOOK_EVENTS = [
   "LEAD_CREATED", "CONVERSATION_ASSIGNED", "APPOINTMENT_BOOKED", "FORM_SUBMITTED", "CAMPAIGN_COMPLETED",
   "REMINDER_SENT", "REMINDER_FAILED", "REMINDER_SKIPPED",
 ];
+const REFERENCE_RESOURCES = [
+  { href: "/developer", label: "Manage API keys and download OpenAPI", icon: KeyRound, ownerOnly: true },
+  { href: "/docs#api", label: "Integration quickstart", icon: BookOpen },
+  { href: "/docs#incoming-webhook", label: "Incoming webhook guide", icon: Webhook },
+];
+const SECTION_LINK = "nx-workspace-button min-h-11 min-w-0 px-3 py-2 text-center";
 
 type Param = { name: string; type: string; required?: boolean; note: string };
 
@@ -334,11 +341,11 @@ function CodeBlock({ code }: { code: string }) {
       <button
         type="button"
         onClick={() => void copy()}
-        className="absolute right-2 top-2 rounded border border-slate-600 bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
+        className="absolute right-2 top-2 min-h-11 rounded-lg border border-slate-500 bg-slate-800 px-3 text-xs font-semibold text-slate-100 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
       >
         {copyState === "copied" ? "Copied" : "Copy"}
       </button>
-      <pre className="overflow-x-auto rounded-lg bg-slate-900 p-3 pt-9 text-[12.5px] leading-relaxed text-slate-100">
+      <pre className="overflow-x-auto rounded-lg bg-slate-900 p-3 pt-16 text-[12.5px] leading-relaxed text-slate-100">
         <code>{code}</code>
       </pre>
       <span role="status" className={copyState === "error" ? "mt-1 block text-xs text-slate-600" : "sr-only"}>
@@ -389,26 +396,30 @@ export default function ApiDocsPage() {
   return (
     <DashboardShell user={user} signOut={signOut}>
       <header className="mb-6">
-        <p className="text-sm font-semibold text-[#5147c3]">Developer</p>
-        <h1 className="nx-display mt-1 text-3xl font-semibold tracking-tight text-slate-950">API reference</h1>
+        <p className="text-sm font-semibold text-[var(--ag-green-strong)]">Developer</p>
+        <h1 className="nx-display mt-1 text-3xl font-semibold tracking-tight text-[var(--nx-text)]">API reference</h1>
         <p className="mt-1 max-w-2xl text-sm text-slate-600">
           Programmatic access to contacts, leads, conversations, template
           messaging and chatbot flows. Try the read-only API key check before sending a message.
         </p>
-        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold text-[#5147c3]">
-          {user.role === "BUSINESS_ADMIN" && <Link href="/developer" className="hover:underline">Manage API keys and download OpenAPI</Link>}
-          <Link href="/docs#api" className="hover:underline">Integration quickstart</Link>
-          <Link href="/docs#incoming-webhook" className="hover:underline">Incoming webhook guide</Link>
-        </div>
+        <nav aria-label="API reference resources" className="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+          {REFERENCE_RESOURCES.filter((resource) => !resource.ownerOnly || user.role === "BUSINESS_ADMIN").map(({ href, label, icon: Icon }) => (
+            <Link key={href} href={href} className="flex min-h-12 min-w-0 items-center gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm font-semibold text-[var(--nx-text)] transition-colors hover:border-[var(--nx-border-strong)] hover:bg-[var(--nx-surface-raised)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)]">
+              <Icon aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-[var(--ag-green-strong)]" />
+              <span className="min-w-0 flex-1">{label}</span>
+              <ArrowUpRight aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--nx-muted)]" />
+            </Link>
+          ))}
+        </nav>
       </header>
 
-      <nav aria-label="API reference sections" className="mb-6 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-3 text-sm">
-        <a href="#authentication" className="rounded-md px-2.5 py-1.5 font-medium text-[#5147c3] hover:bg-[#eeedff]">Authentication</a>
+      <nav aria-label="API reference sections" className="mb-6 grid gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 min-[360px]:grid-cols-2 sm:flex sm:flex-wrap">
+        <a href="#authentication" className={SECTION_LINK}>Authentication</a>
         {GROUPS.map(({ id, group }) => (
-          <a key={id} href={`#${id}`} className="rounded-md px-2.5 py-1.5 font-medium text-[#5147c3] hover:bg-[#eeedff]">{group}</a>
+          <a key={id} href={`#${id}`} className={SECTION_LINK}>{group}</a>
         ))}
-        <a href="#errors" className="rounded-md px-2.5 py-1.5 font-medium text-[#5147c3] hover:bg-[#eeedff]">Error codes</a>
-        <a href="#outgoing-webhooks" className="rounded-md px-2.5 py-1.5 font-medium text-[#5147c3] hover:bg-[#eeedff]">Outgoing webhooks</a>
+        <a href="#errors" className={SECTION_LINK}>Error codes</a>
+        <a href="#outgoing-webhooks" className={SECTION_LINK}>Outgoing webhooks</a>
       </nav>
 
       {/* Getting started */}
@@ -477,27 +488,6 @@ export default function ApiDocsPage() {
         </ul>
       </section>
 
-      <section id="errors" aria-labelledby="api-errors-heading" className="mb-8 scroll-mt-24 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-        <h2 id="api-errors-heading" className="text-sm font-semibold text-slate-900">Error codes</h2>
-        <p className="mt-1 text-sm text-slate-600">Branch on <code className="rounded bg-slate-100 px-1 font-mono text-[12px]">error.code</code>; the message is for people and may change.</p>
-        <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200">
-          <table className="w-full min-w-[560px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs font-semibold text-slate-600">
-              <tr><th scope="col" className="px-3 py-2">HTTP</th><th scope="col" className="px-3 py-2">Code</th><th scope="col" className="px-3 py-2">When</th></tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {PUBLIC_API_ERRORS.map((e) => (
-                <tr key={`${e.status}-${e.code}`}>
-                  <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px] text-slate-700">{e.status}</td>
-                  <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px] text-slate-900">{e.code}</td>
-                  <td className="px-3 py-2 text-slate-600">{e.meaning}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
       {/* Endpoints */}
       {GROUPS.map((g) => (
         <section key={g.id} id={g.id} aria-labelledby={`api-${g.id}-heading`} className="mb-8 scroll-mt-24">
@@ -545,6 +535,27 @@ export default function ApiDocsPage() {
         </section>
       ))}
 
+      <section id="errors" aria-labelledby="api-errors-heading" className="mb-8 scroll-mt-24 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+        <h2 id="api-errors-heading" className="text-sm font-semibold text-slate-900">Error codes</h2>
+        <p className="mt-1 text-sm text-slate-600">Branch on <code className="rounded bg-slate-100 px-1 font-mono text-[12px]">error.code</code>; the message is for people and may change.</p>
+        <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200">
+          <table className="w-full min-w-[560px] text-left text-sm">
+            <thead className="bg-slate-50 text-xs font-semibold text-slate-600">
+              <tr><th scope="col" className="px-3 py-2">HTTP</th><th scope="col" className="px-3 py-2">Code</th><th scope="col" className="px-3 py-2">When</th></tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {PUBLIC_API_ERRORS.map((e) => (
+                <tr key={`${e.status}-${e.code}`}>
+                  <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px] text-slate-700">{e.status}</td>
+                  <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px] text-slate-900">{e.code}</td>
+                  <td className="px-3 py-2 text-slate-600">{e.meaning}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <section id="outgoing-webhooks" aria-labelledby="outgoing-webhooks-heading" className="mb-8 scroll-mt-24 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
         <h2 id="outgoing-webhooks-heading" className="text-lg font-semibold text-slate-950">Outgoing webhooks</h2>
         <p className="mt-2 text-sm text-slate-600">
@@ -559,7 +570,7 @@ export default function ApiDocsPage() {
           <li>Answer with any 2xx within 8 seconds. Redirects count as failures. Failed deliveries are retried after 1 min, 5 min, 30 min, 2 h, 6 h and 12 h (about 21 hours).</li>
           <li>Events: {WEBHOOK_EVENTS.map((e, i) => <span key={e}>{i ? ", " : ""}<code>{e}</code></span>)}. Send test delivers a <code>TEST</code> event.</li>
         </ul>
-        {user.role === "BUSINESS_ADMIN" && <Link href="/webhooks" className="mt-3 inline-block text-sm font-semibold text-[#5147c3] hover:underline">Manage outgoing webhooks and delivery logs</Link>}
+        {user.role === "BUSINESS_ADMIN" && <Link href="/webhooks" className={`${SECTION_LINK} mt-3 max-w-full`}>Manage outgoing webhooks and delivery logs</Link>}
         <div className="mt-3">
           <CodeBlock code={VERIFY_WEBHOOK} />
         </div>

@@ -1,8 +1,16 @@
 import { expect, test } from "@playwright/test";
 
 test("Learn search finds a tutorial and opens its workspace controls", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 830 });
   await page.goto("/learn");
   await expect(page.getByRole("heading", { name: "Nexa Flow Learn" })).toBeVisible();
+  await page.getByRole("link", { name: "Quick start", exact: true }).click();
+  await expect(page).toHaveURL(/\/learn#getting-started$/);
+  const topicHeading = page.locator("#getting-started-heading");
+  await expect.poll(() => topicHeading.evaluate((heading) => {
+    const { left, top } = heading.getBoundingClientRect();
+    return heading.contains(document.elementFromPoint(left + 5, top + 5));
+  })).toBe(true);
   await page.getByRole("navigation", { name: "Learn resources" }).getByRole("link", { name: "Advanced search" }).click();
   await expect(page.getByRole("heading", { name: "Search Learn and the API docs" })).toBeVisible();
   const search = page.getByRole("searchbox", { name: "Search guides and API docs" });
@@ -13,7 +21,9 @@ test("Learn search finds a tutorial and opens its workspace controls", async ({ 
   await page.getByRole("combobox", { name: "Level" }).selectOption("beginner");
   await page.getByRole("checkbox", { name: "Tutorials only" }).check();
   await page.getByRole("region", { name: "Search results" }).getByText("Greetings and away messages", { exact: true }).click();
-  await expect(page.getByRole("link", { name: "Open Welcome & away" })).toHaveAttribute("href", "/settings/auto-replies");
+  const workspaceShortcut = page.getByRole("link", { name: "Open Welcome & away" });
+  await expect(workspaceShortcut).toHaveAttribute("href", "/settings/auto-replies");
+  expect((await workspaceShortcut.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   const guideLink = page.getByRole("link", { name: "Open step-by-step guide" });
   const guidePath = await guideLink.getAttribute("href");
   expect(guidePath).toBe("/learn/guide/greetings-and-away");
@@ -21,7 +31,9 @@ test("Learn search finds a tutorial and opens its workspace controls", async ({ 
   await article.setViewportSize({ width: 390, height: 830 });
   await article.goto(guidePath!);
   await expect(article.getByRole("heading", { name: "Step 1", exact: true })).toBeVisible();
-  await article.locator("summary").filter({ hasText: "On this page" }).click();
+  const contents = article.locator("summary").filter({ hasText: "On this page" });
+  expect((await contents.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await contents.click();
   await article.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "Step 2" }).click();
   await expect(article).toHaveURL(/#step-2$/);
   await expect(article.getByRole("link", { name: "Open Welcome & away" })).toHaveAttribute("href", "/settings/auto-replies");
