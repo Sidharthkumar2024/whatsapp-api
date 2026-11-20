@@ -21,7 +21,9 @@ import {
 } from "../services/callAssistant.service";
 import {
   getVoicePreview,
+  listVoiceModels,
   MAX_PREVIEW_AUDIO_BASE64,
+  MAX_VOICE_MODEL_LENGTH,
   runVoicePreview,
   VOICE_PREVIEW_LANGUAGES,
 } from "../services/callAssistantVoice.service";
@@ -34,7 +36,7 @@ const bodySchema = z.object({
   role: z.string().trim().max(120).nullable().optional(),
   greeting: z.string().trim().max(600).nullable().optional(),
   systemPrompt: z.string().trim().max(4000).nullable().optional(),
-  model: z.string().trim().max(80).optional(),
+  model: z.string().trim().max(MAX_VOICE_MODEL_LENGTH).nullable().optional(),
   voiceProvider: z.enum(VOICE_PROVIDERS).optional(),
   voiceId: z.string().trim().max(120).nullable().optional(),
   tools: z.array(z.enum(ASSISTANT_TOOLS)).max(ASSISTANT_TOOLS.length).optional(),
@@ -49,10 +51,10 @@ const voicePreviewBodySchema = z.object({
   language: z.enum(VOICE_PREVIEW_LANGUAGES),
 }).strict();
 
-function requireVoicePreviewAccess(req: RequestWithAuth, res: Response, next: NextFunction) {
+function requirePrivateVoiceAccess(req: RequestWithAuth, res: Response, next: NextFunction) {
   res.set("Cache-Control", "no-store");
   if (req.actorUserId || req.impersonating) {
-    return next(new ApiError(ErrorCodes.IMPERSONATION_BLOCKED, 403, "Voice preview is unavailable in support sessions."));
+    return next(new ApiError(ErrorCodes.IMPERSONATION_BLOCKED, 403, "Voice model selection and preview are unavailable in support sessions."));
   }
   next();
 }
@@ -73,7 +75,15 @@ router.get("/stats", async (req: RequestWithAuth, res: Response, next: NextFunct
   }
 });
 
-router.get("/:id/voice-preview", requireVoicePreviewAccess, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.get("/voice-models", requirePrivateVoiceAccess, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: await listVoiceModels(req.tenantId!) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/:id/voice-preview", requirePrivateVoiceAccess, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     res.json({ success: true, data: await getVoicePreview(req.tenantId!, req.params.id) });
   } catch (err) {
@@ -81,7 +91,7 @@ router.get("/:id/voice-preview", requireVoicePreviewAccess, async (req: RequestW
   }
 });
 
-router.post("/:id/voice-preview", requireVoicePreviewAccess, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.post("/:id/voice-preview", requirePrivateVoiceAccess, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   if (!req.is("application/json")) {
     return next(new ApiError(ErrorCodes.BAD_REQUEST, 400, "Send a JSON voice preview request."));
   }

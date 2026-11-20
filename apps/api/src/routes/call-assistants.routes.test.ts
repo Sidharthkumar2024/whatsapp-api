@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import type { RequestWithAuth } from "../middleware/auth";
 
-const mocks = vi.hoisted(() => ({ getVoicePreview: vi.fn(), runVoicePreview: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getVoicePreview: vi.fn(), listVoiceModels: vi.fn(), runVoicePreview: vi.fn() }));
 
 vi.mock("../middleware/auth", () => ({
   requireAuth: ((request: RequestWithAuth, _res, next) => {
@@ -22,6 +22,7 @@ vi.mock("../middleware/auth", () => ({
 vi.mock("../services/callAssistantVoice.service", () => ({
   ...mocks,
   MAX_PREVIEW_AUDIO_BASE64: 512060,
+  MAX_VOICE_MODEL_LENGTH: 120,
   VOICE_PREVIEW_LANGUAGES: ["hi-IN", "en-IN"],
 }));
 
@@ -62,6 +63,22 @@ beforeEach(() => {
 });
 
 describe("AI Call Assistant preview HTTP boundaries", () => {
+  it("lists models using only the signed-in tenant with CALL_MANAGE and no support actor", async () => {
+    const urlWithOverride = new URL("/voice-models?tenantId=untrusted", url);
+    const signedIn = { Authorization: "Bearer route-test" };
+    expect((await fetch(urlWithOverride)).status).toBe(401);
+    expect((await fetch(urlWithOverride, { headers: { ...signedIn, "test-role": "AGENT" } })).status).toBe(403);
+    expect((await fetch(urlWithOverride, { headers: { ...signedIn, "test-support-actor": "super-admin" } })).status).toBe(403);
+    expect(mocks.listVoiceModels).not.toHaveBeenCalled();
+
+    const options = [{ id: "provider-a", label: "Workspace model", model: "gpt-4o-mini", provider: "OPENAI" }];
+    mocks.listVoiceModels.mockResolvedValue(options);
+    const response = await fetch(urlWithOverride, { headers: signedIn });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ success: true, data: options });
+    expect(mocks.listVoiceModels).toHaveBeenCalledExactlyOnceWith("tenant-from-session");
+  });
+
   it("requires a session with CALL_MANAGE and blocks support sessions on both methods", async () => {
     for (const body of [undefined, exampleRequest]) {
       expect((await preview(body, { "Content-Type": "application/json" })).status).toBe(401);

@@ -19,7 +19,7 @@ vi.mock("./aiProviderHub.service", () => ({ getProvider: vi.fn(), resolveProvide
 vi.mock("./secretVault.service", () => ({ resolveSecretValue: mocks.secretValue }));
 vi.mock("../lib/redis", () => ({ getRedis: mocks.getRedis }));
 
-import { getVoicePreview, runVoicePreview, type VoicePreviewInput } from "./callAssistantVoice.service";
+import { getVoicePreview, listVoiceModels, runVoicePreview, type VoicePreviewInput } from "./callAssistantVoice.service";
 
 const tenantId = "workspace-a";
 const assistantId = "assistant-a";
@@ -80,6 +80,18 @@ afterEach(() => {
 });
 
 describe("voice preview permission boundaries", () => {
+  it("lists active scoped models without unlocking credentials or enabling the voice pilot", async () => {
+    vi.stubEnv("AI_CALL_VOICE_PREVIEW_ENABLED", "false");
+    vi.stubEnv("SARVAM_API_KEY", "");
+    expect(await listVoiceModels(tenantId)).toEqual([
+      { id: openAi.id, label: openAi.label, provider: openAi.provider, model: openAi.defaultModel },
+    ]);
+    expect(mocks.providers).toHaveBeenCalledExactlyOnceWith(ctx, "TEXT");
+    expect(mocks.assistant).not.toHaveBeenCalled();
+    expect(mocks.secretValue).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["AI_CALL_VOICE_PREVIEW_ENABLED", "false"],
     ["AI_CALL_VOICE_PREVIEW_TENANT_IDS", ""],

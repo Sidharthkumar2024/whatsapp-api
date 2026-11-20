@@ -3,13 +3,14 @@ import { Mic, X } from "lucide-react";
 import Link from "next/link";
 import { api, ApiClientError, AUTH_TOKEN_CHANGED_EVENT, browserSessionIsCurrent, type BrowserSessionSnapshot } from "../../src/lib/api";
 import { encodeVoiceClip, RECORDING_SECONDS, startVoiceCapture } from "./voice-audio";
+import type { VoiceModelOption } from "./model-picker";
 
 type Language = "hi-IN" | "en-IN";
 type Phase = "idle" | "microphone" | "recording" | "preparing" | "sending";
 type Readiness = {
   ready: boolean;
   reason?: string;
-  reasoningProviders: Array<{ id: string; label: string; provider: string; model: string }>;
+  reasoningProviders: VoiceModelOption[];
 };
 type VoiceReply = { transcript: string; reply: string; audioBase64: string; audioMimeType: "audio/wav" };
 type Operation = { controller: AbortController; capture: boolean; stop?: () => void };
@@ -22,9 +23,10 @@ const progress: Record<Phase, string> = {
   sending: "Generating a voice reply…",
 };
 
-export function VoicePreview({ assistantId, name, session, onClose }: {
+export function VoicePreview({ assistantId, name, preferredModel, session, onClose }: {
   assistantId: string;
   name: string;
+  preferredModel: string;
   session: BrowserSessionSnapshot;
   onClose: () => void;
 }) {
@@ -86,7 +88,8 @@ export function VoicePreview({ assistantId, name, session, onClose }: {
       void api.get<Readiness>(path, { cache: "no-store", signal: controller.signal }).then((data) => {
         if (controller.signal.aborted || !browserSessionIsCurrent(session)) return;
         setReadiness(data);
-        setProvider(data.reasoningProviders[0]?.id ?? "");
+        const preferred = data.reasoningProviders.find(({ model }) => model === preferredModel);
+        setProvider((preferred ?? data.reasoningProviders[0])?.id ?? "");
       }).catch(() => {
         if (!controller.signal.aborted && browserSessionIsCurrent(session)) setReadinessError(true);
       });
@@ -103,7 +106,7 @@ export function VoicePreview({ assistantId, name, session, onClose }: {
       window.removeEventListener("pagehide", discard);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [discard, path, releaseAudio, releaseOperation, session]);
+  }, [discard, path, preferredModel, releaseAudio, releaseOperation, session]);
 
   function isCurrent(operation: Operation) {
     return currentOperation.current === operation && browserSessionIsCurrent(session);

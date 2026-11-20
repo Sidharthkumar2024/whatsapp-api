@@ -29,6 +29,7 @@ import {
   normalizeProvider,
   normalizeStatus,
   normalizeTools,
+  updateAssistant,
 } from "./callAssistant.service";
 
 function dbAssistant(over: Record<string, unknown> = {}) {
@@ -83,6 +84,20 @@ describe("createAssistant", () => {
     expect(a.tools).toEqual(["CAPTURE_LEAD"]);
     expect(a.status).toBe("DRAFT");
     expect(a.model).toBe("gemini-1.5-flash");
+  });
+
+  it.each([
+    { model: null, expected: "" },
+    { model: "", expected: "gemini-1.5-flash" },
+    { model: " gpt-4o-mini ", expected: "gpt-4o-mini" },
+  ])("saves model $model as $expected on create and update", async ({ model, expected }) => {
+    mocks.create.mockImplementation(({ data }) => dbAssistant(data));
+    mocks.findFirst.mockResolvedValue(dbAssistant());
+    mocks.update.mockImplementation(({ data }) => dbAssistant(data));
+    const created = await createAssistant("t1", { name: "Triage", model });
+    expect(created.model).toBe(expected);
+    const updated = await updateAssistant("t1", "a1", { model });
+    expect(updated.model).toBe(expected);
   });
 });
 
