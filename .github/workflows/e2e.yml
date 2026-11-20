@@ -19,7 +19,8 @@ concurrency:
 jobs:
   playwright:
     name: Chromium smoke
-    runs-on: ubuntu-latest
+    # The locked Playwright version has no Ubuntu 26.04 browser dependencies.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       # The web app boots Playwright's webServer command (`npm run start`)
