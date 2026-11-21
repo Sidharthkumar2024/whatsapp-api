@@ -3,10 +3,10 @@ import { ApiError, ErrorCodes, WalletTransactionDirection, WalletTransactionType
 import { applyWalletEntryInTransaction } from "./wallet.service";
 import { getPartnerDomainSleepStatus, wakePartnerDomains } from "./partnerDomainSleep.service";
 import { lockTenantPlans } from "./customerPlanCheckout.service";
-import { consumePrepaidAccount, findBundlePurchaseReplay, getAccountBundleStatus, lockPartnerAccountEntitlements, purchaseAccountBundleInTransaction, type AccountBundlePurchaseInput } from "./partnerAccountBundles.service";
+import { consumePrepaidAccount, findBundlePurchaseReplay, findPrepaidAccount, getAccountBundleStatus, lockPartnerAccountEntitlements, purchaseAccountBundleInTransaction, type AccountBundlePurchaseInput } from "./partnerAccountBundles.service";
 import { invalidatePartnerCustomerAuth, restorePaidPartnerCustomer } from "./partnerAccountLifecycle.service";
 import { partnerCommerceTransaction as serializable } from "./partnerCommerceTransaction";
-import { levelOf, normalizeDiscounts, quoteUpgrade, quoteYear, type PartnerLevel, type Quote, type TierPricing } from "./partnerPricing";
+import { levelOf, normalizeDiscounts, quoteUpgrade, quoteYear, type PartnerLevel, type Quote } from "./partnerPricing";
 
 /**
  * Partner programme: tiers, trials and the yearly wholesale charge for each
@@ -317,17 +317,18 @@ export async function expirePartnerTrials(now = new Date()): Promise<number> {
 // Charges
 // ---------------------------------------------------------------------------
 
-export interface PartnerActivationOptions { allowWalletCharge?: boolean }
+interface YearlyAccountTerms {
+  subscriptionId: string;
+  planId: string;
+  currentPeriodEnd: string;
+  level: PartnerLevel;
+  chargedPaise: number;
+  funding: "INCLUDED" | "PREPAID" | "WALLET" | "NO_CHARGE";
+}
 
-async function yearlyAccountEntitlement(tx: Tx, partnerTenantId: string, tier: TierPricing, level: PartnerLevel, usage: Awaited<ReturnType<typeof counts>>, options: PartnerActivationOptions) {
-  const quote = quoteYear(tier, level, { paidCustomers: usage.paidCustomers, freeUsed: usage.freeUsed, freeFullUsed: usage.freeFullUsed });
-  if (quote.free) return { quote, bundlePurchaseId: null };
-  const bundlePurchaseId = await consumePrepaidAccount(tx, partnerTenantId, level);
-  if (bundlePurchaseId) return { quote: { ...quote, chargedPaise: 0 }, bundlePurchaseId };
-  if (options.allowWalletCharge === false && quote.chargedPaise > 0) {
-    throw new ApiError(ErrorCodes.QUOTA_EXCEEDED, 402, "Prepaid wholesale account capacity is required before activating this retail payment.");
-  }
-  return { quote, bundlePurchaseId: null };
+export interface PartnerActivationOptions {
+  allowWalletCharge?: boolean;
+  expectedQuote?: YearlyAccountTerms;
 }
 
 async function charge(tx: Tx, args: {
@@ -365,11 +366,70 @@ async function loadCustomer(tx: Tx, partnerTenantId: string, customerTenantId: s
     where: { id: customerTenantId, parentTenantId: partnerTenantId, type: "BUSINESS" },
     select: {
       id: true,
-      subscriptions: { orderBy: { createdAt: "desc" }, take: 1, include: { plan: { select: { id: true, partnerLevel: true, name: true } } } },
+      subscriptions: { orderBy: { createdAt: "desc" }, take: 1, include: { plan: { select: { id: true, partnerLevel: true, name: true, displayName: true } } } },
     },
   });
   if (!customer) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer not found.");
   return { customer, subscription: customer.subscriptions[0] ?? null };
+}
+
+async function yearlyCustomerAccount(tx: Tx, partnerTenantId: string, customerTenantId: string, action: "activate" | "renew", now: Date) {
+  const partner = await partnerWithTier(tx, partnerTenantId);
+  const tier = partner?.partnerTier;
+  if (!partner || !tier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your account has no partner tier yet. Ask Nexa Flow to assign one.");
+  if (partner.status !== "ACTIVE") throw new ApiError(ErrorCodes.FORBIDDEN, 403, "This partner account is not active.");
+  assertTierFeePaid(partner, now);
+  const { subscription } = await loadCustomer(tx, partner.id, customerTenantId);
+  if (action === "activate") {
+    if (!subscription) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a plan for this customer first.");
+    if (subscription.status === SubscriptionStatus.ACTIVE && !subscription.isTrial && subscription.currentPeriodEnd > now) {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "This customer is already paid. Renew it instead.");
+    }
+  } else {
+    if (!subscription || subscription.isTrial) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Only paid customers can be renewed. Activate trials first.");
+    if (subscription.currentPeriodEnd.getTime() - now.getTime() > RENEW_WINDOW_DAYS * 86_400_000) {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, `Renewal opens ${RENEW_WINDOW_DAYS} days before the current year ends.`);
+    }
+  }
+
+  const level = levelOf(subscription.plan);
+  const usage = await counts(tx, partner, tier.termMonths, now);
+  const listed = quoteYear(tier, level, usage);
+  const prepaid = listed.free ? null : await findPrepaidAccount(tx, partner.id, level);
+  const quote = prepaid ? { ...listed, chargedPaise: 0 } : listed;
+  let funding: YearlyAccountTerms["funding"] = quote.chargedPaise > 0 ? "WALLET" : "NO_CHARGE";
+  if (listed.free) funding = "INCLUDED";
+  if (prepaid) funding = "PREPAID";
+  const terms: YearlyAccountTerms = {
+    subscriptionId: subscription.id,
+    planId: subscription.planId,
+    currentPeriodEnd: subscription.currentPeriodEnd.toISOString(),
+    level,
+    chargedPaise: quote.chargedPaise,
+    funding,
+  };
+  return { subscription, quote, terms, prepaid };
+}
+
+export async function reviewYearlyCustomerAccount(partnerTenantId: string, customerTenantId: string, action: "activate" | "renew", now = new Date()) {
+  return serializable(async tx => {
+    const { subscription, terms } = await yearlyCustomerAccount(tx, partnerTenantId, customerTenantId, action, now);
+    return { terms, planName: subscription.plan.displayName || subscription.plan.name };
+  });
+}
+
+async function confirmYearlyAccountTerms(tx: Tx, partnerTenantId: string, account: Awaited<ReturnType<typeof yearlyCustomerAccount>>, options: PartnerActivationOptions) {
+  const { prepaid, terms } = account;
+  const expected = options.expectedQuote;
+  if (expected && (expected.subscriptionId !== terms.subscriptionId || expected.planId !== terms.planId ||
+      expected.currentPeriodEnd !== terms.currentPeriodEnd || expected.level !== terms.level ||
+      expected.chargedPaise !== terms.chargedPaise || expected.funding !== terms.funding)) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "The customer plan, price or funding changed. Review the new terms before continuing.");
+  }
+  if (options.allowWalletCharge === false && terms.chargedPaise > 0) {
+    throw new ApiError(ErrorCodes.QUOTA_EXCEEDED, 402, "Prepaid wholesale account capacity is required before activating this retail payment.");
+  }
+  if (prepaid) await consumePrepaidAccount(tx, partnerTenantId, prepaid);
 }
 
 /** Turn a trial (or an expired account) into a paid year, charging the partner wallet. */
@@ -382,18 +442,9 @@ export async function activateCustomerAccount(partnerTenantId: string, customerT
 export async function activateCustomerAccountInTransaction(tx: Tx, partnerTenantId: string, customerTenantId: string, actorUserId?: string, now = new Date(), options: PartnerActivationOptions = {}) {
   await lockTenantPlans(tx, customerTenantId);
   await lockPartnerAccountEntitlements(tx, partnerTenantId);
-  const partner = await partnerWithTier(tx, partnerTenantId);
-  const tier = partner?.partnerTier;
-  if (!partner || !tier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your account has no partner tier yet. Ask NexaFlow to assign one.");
-  if (partner.status !== "ACTIVE") throw new ApiError(ErrorCodes.FORBIDDEN, 403, "This partner account is not active.");
-  assertTierFeePaid(partner, now);
-  const { subscription } = await loadCustomer(tx, partner.id, customerTenantId);
-  if (!subscription) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a plan for this customer first.");
-  if (subscription.status === SubscriptionStatus.ACTIVE && !subscription.isTrial && subscription.currentPeriodEnd > now) {
-    throw new ApiError(ErrorCodes.CONFLICT, 409, "This customer is already paid. Renew it instead.");
-  }
-  const c = await counts(tx, partner, tier.termMonths, now);
-  const { quote, bundlePurchaseId } = await yearlyAccountEntitlement(tx, partner.id, tier, levelOf(subscription.plan), c, options);
+  const account = await yearlyCustomerAccount(tx, partnerTenantId, customerTenantId, "activate", now);
+  await confirmYearlyAccountTerms(tx, partnerTenantId, account, options);
+  const { subscription, quote, prepaid } = account;
   const periodEnd = addMonths(now, YEAR_MONTHS);
   const active = subscription.status === SubscriptionStatus.ACTIVE
     ? await tx.subscription.update({
@@ -404,10 +455,10 @@ export async function activateCustomerAccountInTransaction(tx: Tx, partnerTenant
         data: { tenantId: customerTenantId, planId: subscription.planId, status: SubscriptionStatus.ACTIVE, currentPeriodStart: now, currentPeriodEnd: periodEnd },
       });
   const record = await charge(tx, {
-    partnerTenantId: partner.id, customerTenantId, subscriptionId: active.id, kind: "ACTIVATION", quote, periodStart: now, periodEnd, actorUserId, bundlePurchaseId,
+    partnerTenantId, customerTenantId, subscriptionId: active.id, kind: "ACTIVATION", quote, periodStart: now, periodEnd, actorUserId, bundlePurchaseId: prepaid?.id,
   });
-  await wakePartnerDomains(tx, partner.id);
-  const reactivated = await restorePaidPartnerCustomer(tx, partner.id, customerTenantId, actorUserId, now);
+  await wakePartnerDomains(tx, partnerTenantId);
+  const reactivated = await restorePaidPartnerCustomer(tx, partnerTenantId, customerTenantId, actorUserId, now);
   return { subscription: active, charge: record, reactivated };
 }
 
@@ -421,18 +472,9 @@ export async function renewCustomerAccount(partnerTenantId: string, customerTena
 export async function renewCustomerAccountInTransaction(tx: Tx, partnerTenantId: string, customerTenantId: string, actorUserId?: string, now = new Date(), options: PartnerActivationOptions = {}) {
   await lockTenantPlans(tx, customerTenantId);
   await lockPartnerAccountEntitlements(tx, partnerTenantId);
-  const partner = await partnerWithTier(tx, partnerTenantId);
-  const tier = partner?.partnerTier;
-  if (!partner || !tier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your account has no partner tier yet.");
-  if (partner.status !== "ACTIVE") throw new ApiError(ErrorCodes.FORBIDDEN, 403, "This partner account is not active.");
-  assertTierFeePaid(partner, now);
-  const { subscription } = await loadCustomer(tx, partner.id, customerTenantId);
-  if (!subscription || subscription.isTrial) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Only paid customers can be renewed; activate trials instead.");
-  if (subscription.currentPeriodEnd.getTime() - now.getTime() > RENEW_WINDOW_DAYS * 86_400_000) {
-    throw new ApiError(ErrorCodes.CONFLICT, 409, `Renewal opens ${RENEW_WINDOW_DAYS} days before the current year ends.`);
-  }
-  const c = await counts(tx, partner, tier.termMonths, now);
-  const { quote, bundlePurchaseId } = await yearlyAccountEntitlement(tx, partner.id, tier, levelOf(subscription.plan), c, options);
+  const account = await yearlyCustomerAccount(tx, partnerTenantId, customerTenantId, "renew", now);
+  await confirmYearlyAccountTerms(tx, partnerTenantId, account, options);
+  const { subscription, quote, prepaid } = account;
   const periodStart = subscription.currentPeriodEnd > now ? subscription.currentPeriodEnd : now;
   const periodEnd = addMonths(periodStart, YEAR_MONTHS);
   const renewed = subscription.status === SubscriptionStatus.ACTIVE
@@ -441,10 +483,10 @@ export async function renewCustomerAccountInTransaction(tx: Tx, partnerTenantId:
         data: { tenantId: customerTenantId, planId: subscription.planId, status: SubscriptionStatus.ACTIVE, currentPeriodStart: periodStart, currentPeriodEnd: periodEnd },
       });
   const record = await charge(tx, {
-    partnerTenantId: partner.id, customerTenantId, subscriptionId: renewed.id, kind: "RENEWAL", quote, periodStart, periodEnd, actorUserId, bundlePurchaseId,
+    partnerTenantId, customerTenantId, subscriptionId: renewed.id, kind: "RENEWAL", quote, periodStart, periodEnd, actorUserId, bundlePurchaseId: prepaid?.id,
   });
-  await wakePartnerDomains(tx, partner.id);
-  const reactivated = await restorePaidPartnerCustomer(tx, partner.id, customerTenantId, actorUserId, now);
+  await wakePartnerDomains(tx, partnerTenantId);
+  const reactivated = await restorePaidPartnerCustomer(tx, partnerTenantId, customerTenantId, actorUserId, now);
   return { subscription: renewed, charge: record, reactivated };
 }
 

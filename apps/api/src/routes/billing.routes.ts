@@ -29,6 +29,9 @@ import {
   getOpenCustomerPlanCheckout,
 } from "../services/customerPlanCheckout.service";
 import { getCustomerPlanCheckoutTax } from "../services/customerPlanCheckoutTax.service";
+import customerBlueTickRouter from "./customer-blue-tick.routes";
+import { cancelCustomerPlanDowngrade, getCustomerPlanDowngrade, scheduleCustomerPlanDowngrade } from "../services/customerPlanDowngrade.service";
+import { readUpgradeFunding } from "../services/customerPlanUpgrade.service";
 
 const router = Router();
 
@@ -87,6 +90,36 @@ function requirePlanCheckoutAccess(req: RequestWithAuth, _res: Response, next: N
   next();
 }
 
+const downgradeRequest = z.object({ planId: z.string().cuid() }).strict();
+
+router.route("/plan-downgrade").all(requirePlanCheckoutAccess, requirePermission(Permissions.BILLING_MANAGE))
+  .get(async (req: RequestWithAuth, res, next) => {
+    try {
+      const data = await getCustomerPlanDowngrade(req.tenantId!);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  })
+  .put(async (req: RequestWithAuth, res, next) => {
+    try {
+      const { planId } = downgradeRequest.parse(req.body);
+      const data = await scheduleCustomerPlanDowngrade(req.tenantId!, planId, { userId: req.userId!, ...extractRequestMeta(req) });
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  })
+  .delete(async (req: RequestWithAuth, res, next) => {
+    try {
+      const data = await cancelCustomerPlanDowngrade(req.tenantId!, { userId: req.userId!, ...extractRequestMeta(req) });
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
 router.post("/plan-checkouts", requirePlanCheckoutAccess, async (req: RequestWithAuth, res, next) => {
   try {
     const data = await beginCustomerPlanCheckout({ ...checkoutRequest.parse(req.body), tenantId: req.tenantId!, userId: req.userId! });
@@ -95,6 +128,8 @@ router.post("/plan-checkouts", requirePlanCheckoutAccess, async (req: RequestWit
     next(error);
   }
 });
+
+router.use("/blue-tick", requirePlanCheckoutAccess, customerBlueTickRouter);
 
 router.post("/plan-checkouts/:id/check-status", requirePlanCheckoutAccess, async (req: RequestWithAuth, res, next) => {
   try {
@@ -175,6 +210,9 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
     const checkoutAccess = canCheckOut(req) && catalog.source === "DIRECT";
     const checkoutTaxBps = checkoutAccess ? (await getCustomerPlanCheckoutTax()).taxBps : null;
     const planCheckoutGateways = checkoutAccess ? await availableCustomerPlanCheckoutGateways(tenant, checkoutTaxBps) : [];
+    const upgradeFunding = planCheckoutGateways.length
+      ? await readUpgradeFunding(prismaRead, tenantId, currentSubscription, now)
+      : null;
 
     res.json({
       success: true,
@@ -207,7 +245,7 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
         } : null,
         plans: catalog.plans,
         planCheckoutGateways,
-        planCheckoutOffers: availableCustomerPlanCheckouts(tenant, plans, currentSubscription, checkoutTaxBps, now, planCheckoutGateways),
+        planCheckoutOffers: availableCustomerPlanCheckouts(tenant, plans, currentSubscription, checkoutTaxBps, now, planCheckoutGateways, upgradeFunding),
         pendingPlanCheckout: checkoutAccess ? await getOpenCustomerPlanCheckout(tenantId) : null,
       },
     });

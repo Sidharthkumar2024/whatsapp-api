@@ -4,10 +4,11 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import router from "./swiftupi-webhook.routes";
 
-const mocks = vi.hoisted(() => ({ checkout: vi.fn(), credential: vi.fn(), settle: vi.fn() }));
-vi.mock("@nexaflow/db", () => ({ prisma: { customerPlanCheckout: { findFirst: mocks.checkout } } }));
+const mocks = vi.hoisted(() => ({ checkout: vi.fn(), addOn: vi.fn(), credential: vi.fn(), settle: vi.fn(), settleBlueTick: vi.fn() }));
+vi.mock("@nexaflow/db", () => ({ prisma: { customerPlanCheckout: { findFirst: mocks.checkout }, customerBlueTickOrder: { findUnique: mocks.addOn } } }));
 vi.mock("../services/platformSwiftUpiSettings.service", () => ({ loadPlatformSwiftUpiCredentials: mocks.credential }));
 vi.mock("../services/customerPlanCheckout.service", () => ({ handlePaidCustomerPlanSwiftUpiOrder: mocks.settle }));
+vi.mock("../services/customerBlueTick.service", () => ({ handlePaidBlueTickSwiftUpiOrder: mocks.settleBlueTick }));
 
 const reference = `c${"a".repeat(24)}`;
 const credentialId = "old-credential-version";
@@ -41,6 +42,7 @@ afterAll(async () => { await new Promise<void>(resolve => server.close(() => res
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.checkout.mockResolvedValue({ id: reference, gatewayCredentialId: credentialId });
+  mocks.addOn.mockResolvedValue(null);
   mocks.credential.mockResolvedValue({ credentialId, value: { webhookSecret, mode: "live" } });
 });
 
@@ -57,6 +59,17 @@ describe("platform SwiftUPI payment callback", () => {
     expect(mocks.checkout).not.toHaveBeenCalled();
     expect((await send(success, "other-key-always-fails")).status).toBe(403);
     expect((await send({ ...success, mode: "test" })).status).toBe(403);
+    expect(mocks.settle).not.toHaveBeenCalled();
+  });
+
+  it("routes only a signed Blue Tick payment to the add-on order with its original credential", async () => {
+    mocks.checkout.mockResolvedValue(null);
+    mocks.addOn.mockResolvedValue({ id: reference, gatewayCredentialId: credentialId });
+    expect((await send(success, "another-secret")).status).toBe(403);
+    expect(mocks.settleBlueTick).not.toHaveBeenCalled();
+    expect((await send(success)).status).toBe(200);
+    expect(mocks.credential).toHaveBeenLastCalledWith({ credentialId });
+    expect(mocks.settleBlueTick).toHaveBeenCalledExactlyOnceWith(reference, providerOrderId, credentialId);
     expect(mocks.settle).not.toHaveBeenCalled();
   });
 

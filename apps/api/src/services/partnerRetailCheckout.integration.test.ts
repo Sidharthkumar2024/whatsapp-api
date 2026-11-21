@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@nexaflow/db";
 import { saveMerchantGateway, updatePartnerMerchantTax } from "./partnerMerchantGateway.service";
-import { beginPartnerRetailCheckout, checkPartnerRetailCheckout, assertMerchantPaymentMatches, reconcilePartnerMerchantWebhook } from "./partnerRetailCheckout.service";
+import { beginPartnerRetailCheckout, checkPartnerRetailCheckout, assertMerchantPaymentMatches, getPartnerRetailCheckoutCatalog, reconcilePartnerMerchantWebhook } from "./partnerRetailCheckout.service";
 import { createSecret, deleteSecret, getSecret, listSecrets, resolveSecretValue, revealSecret, rotateSecret, testSecret, updateSecret } from "./secretVault.service";
 import { createMerchantIntent, findSwiftUpiIntent } from "./partnerMerchantClient";
 
@@ -70,6 +70,16 @@ describe.skipIf(!gated)("partner retail payment on isolated PostgreSQL", () => {
   it("rejects a stale amount before creating a payment", async () => {
     await expect(beginPartnerRetailCheckout({ tenantId: customerId, userId: actorId, planId, credentialId, expectedAmountInPaisa: 119999, idempotencyKey: randomUUID() })).rejects.toMatchObject({ statusCode: 409 });
     expect(await prisma.partnerRetailCheckout.count({ where: { tenantId: customerId } })).toBe(0);
+  });
+  it("loads payment history for a standard reseller customer without merchant offers", async () => {
+    await prisma.partnerTier.update({ where: { id: tierId }, data: { whiteLabel: false } });
+    try {
+      await expect(getPartnerRetailCheckoutCatalog(customerId)).resolves.toMatchObject({
+        plans: [], gateways: [], checkouts: [],
+      });
+    } finally {
+      await prisma.partnerTier.update({ where: { id: tierId }, data: { whiteLabel: true } });
+    }
   });
   it("snapshots partner price and tax, reconciles duplicates once and issues the partner's invoice", async () => {
     const key = randomUUID();

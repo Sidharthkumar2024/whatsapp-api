@@ -5,14 +5,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { ApiError, Permissions } from "@nexaflow/shared";
 import { ZodError } from "zod";
 
-const m = vi.hoisted(() => ({ list: vi.fn(), save: vi.fn(), disable: vi.fn(), updateTax: vi.fn(), credentials: vi.fn(), catalog: vi.fn(), begin: vi.fn(), check: vi.fn(), reconcile: vi.fn(), credentialRow: vi.fn(), checkoutRow: vi.fn(), providerCheck: vi.fn() }));
-vi.mock("@nexaflow/db", () => ({ prisma: { secretVaultEntry: { findFirst: m.credentialRow }, partnerRetailCheckout: { findFirst: m.checkoutRow } } }));
+const m = vi.hoisted(() => ({ list: vi.fn(), save: vi.fn(), disable: vi.fn(), updateTax: vi.fn(), credentials: vi.fn(), catalog: vi.fn(), checkoutEnabled: vi.fn(), countPrices: vi.fn(), begin: vi.fn(), check: vi.fn(), reconcile: vi.fn(), credentialRow: vi.fn(), checkoutRow: vi.fn(), providerCheck: vi.fn() }));
+vi.mock("@nexaflow/db", () => ({ prisma: { secretVaultEntry: { findFirst: m.credentialRow }, partnerRetailCheckout: { findFirst: m.checkoutRow }, partnerRetailPrice: { count: m.countPrices } } }));
 vi.mock("../services/partnerMerchantGateway.service", async original => ({
   ...await original<typeof import("../services/partnerMerchantGateway.service")>(),
   listMerchantGateways: m.list, saveMerchantGateway: m.save, disableMerchantGateway: m.disable,
   loadMerchantCredentials: m.credentials, updatePartnerMerchantTax: m.updateTax,
 }));
-vi.mock("../services/partnerRetailCheckout.service", () => ({ getPartnerRetailCheckoutCatalog: m.catalog, beginPartnerRetailCheckout: m.begin, checkPartnerRetailCheckout: m.check, reconcilePartnerMerchantWebhook: m.reconcile }));
+vi.mock("../services/partnerRetailCheckout.service", () => ({ getPartnerRetailCheckoutCatalog: m.catalog, partnerRetailCheckoutEnabled: m.checkoutEnabled, beginPartnerRetailCheckout: m.begin, checkPartnerRetailCheckout: m.check, reconcilePartnerMerchantWebhook: m.reconcile }));
 vi.mock("../services/partnerMerchantClient", async original => ({ ...await original<typeof import("../services/partnerMerchantClient")>(), checkMerchantIntent: m.providerCheck }));
 vi.mock("../middleware/auth", () => ({
   requireAuth: (req: Request, _res: Response, next: NextFunction) => next(req.get("x-role") ? undefined : new ApiError("UNAUTHORIZED", 401, "Sign in required")),
@@ -77,6 +77,28 @@ describe("merchant configuration ownership", () => {
     expect(m.save).toHaveBeenCalledWith("tenant-a", "actor-a", gateway);
     const text = await response.text();
     expect(text).not.toContain(gateway.apiSecret); expect(text).not.toContain(gateway.webhookSecret);
+  });
+  it("shows checkout readiness only to the active white-label owner", async () => {
+    m.checkoutEnabled.mockReturnValue(false);
+    m.countPrices.mockResolvedValue(2);
+    expect((await request("/gateways/setup", "WHITE_LABEL_ADMIN", "GET", undefined, { "x-partner-role": "ADMIN" })).status).toBe(403);
+    expect((await request("/gateways/setup", "WHITE_LABEL_ADMIN", "GET", undefined, { "x-support-session": "yes" })).status).toBe(403);
+    expect(m.countPrices).not.toHaveBeenCalled();
+
+    const response = await request("/gateways/setup", "WHITE_LABEL_ADMIN");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      data: { onlineCheckoutEnabled: false, publishedAnnualPrices: 2, gateways: [{ id: credentialId }] },
+    });
+    expect(m.countPrices).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        partnerTenantId: "tenant-a",
+        isActive: true,
+        currency: "INR",
+        priceInPaisa: { gt: 0 },
+        plan: { billingCycle: { in: ["annual", "yearly"], mode: "insensitive" } },
+      },
+    });
   });
   it("lets only the authenticated partner owner update a gateway's tax rate", async () => {
     const path = `/gateways/${credentialId}/tax`;

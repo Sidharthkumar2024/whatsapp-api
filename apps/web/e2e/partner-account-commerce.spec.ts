@@ -96,12 +96,13 @@ test("Super Admin saves the opt-in deadline and an explicitly priced inactive bu
     return {};
   });
   await page.goto("/partner-tiers");
+  await page.locator("summary").filter({ hasText: "Configured tier" }).click();
   const policy = page.getByRole("checkbox", { name: /Suspend newly created unpaid customer accounts/ });
   await expect(policy).not.toBeChecked();
   await expect(page.getByLabel("Unpaid activation grace days")).toHaveValue("7");
   await policy.check();
   await page.getByLabel("Included full accounts").fill("2");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Save tier", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Configured tier saved");
   expect(tierWrite).toMatchObject({ includedFullAccounts: 2, unpaidActivationEnabled: true, activationGraceDays: 7, accountBundlesEnabled: false });
   await page.getByText("Configure prepaid account bundles (0)", { exact: true }).click();

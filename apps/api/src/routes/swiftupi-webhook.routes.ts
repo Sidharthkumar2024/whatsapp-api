@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { handlePaidCustomerPlanSwiftUpiOrder } from "../services/customerPlanCheckout.service";
+import { handlePaidBlueTickSwiftUpiOrder } from "../services/customerBlueTick.service";
 import { verifySwiftMerchantWebhook } from "../services/partnerMerchantClient";
 import { loadPlatformSwiftUpiCredentials } from "../services/platformSwiftUpiSettings.service";
 
@@ -36,7 +37,10 @@ router.post("/", async (req, res, next) => {
     const checkout = !dashboardTest && reference.success ? await prisma.customerPlanCheckout.findFirst({
       where: { gateway: "SWIFTUPI", id: reference.data }, select: { id: true, gatewayCredentialId: true },
     }) : null;
-    const expectedCredentialId = checkout?.gatewayCredentialId;
+    const addOn = !checkout && !dashboardTest && reference.success ? await prisma.customerBlueTickOrder.findUnique({
+      where: { id: reference.data }, select: { id: true, gatewayCredentialId: true },
+    }) : null;
+    const expectedCredentialId = checkout?.gatewayCredentialId ?? addOn?.gatewayCredentialId;
     const credential = await loadPlatformSwiftUpiCredentials(expectedCredentialId
       ? { credentialId: expectedCredentialId } : { forExistingOrder: true });
     if (!credential || (!dashboardTest && credential.value.mode !== mode) ||
@@ -46,6 +50,9 @@ router.post("/", async (req, res, next) => {
       // The callback authenticates the event. Settlement re-fetches the
       // matching provider order and verifies its stored amount and identity.
       await handlePaidCustomerPlanSwiftUpiOrder(checkout.id, data.order_id, expectedCredentialId);
+    }
+    if (type === "payment.success" && addOn && data?.order_id) {
+      await handlePaidBlueTickSwiftUpiOrder(addOn.id, data.order_id, addOn.gatewayCredentialId);
     }
     res.set("Cache-Control", "no-store").json({ success: true });
   } catch (error) { next(error); }

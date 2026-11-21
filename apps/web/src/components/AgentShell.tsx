@@ -16,6 +16,7 @@ import {
   Target,
   type LucideIcon,
 } from "lucide-react";
+import { safeHttpUrl, usePartnerPortal, type PartnerPortalStatus } from "../hooks/usePartnerPortal";
 import { api } from "../lib/api";
 import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
 import { platformAppHref } from "../lib/platformOrigins";
@@ -31,13 +32,21 @@ const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
   { href: "/agent/appointments", label: "Schedule", icon: CalendarDays },
 ];
 
-function AgentBrand() {
+function AgentBrand({ portal, dark }: { portal: PartnerPortalStatus | null; dark: boolean }) {
+  if (portal === null) return <span className="block h-9 w-36 max-w-full" aria-hidden="true" />;
+
+  const partner = portal.found ? portal.brand : null;
+  const logo = (dark ? safeHttpUrl(partner?.logoDarkUrl) : null) ?? safeHttpUrl(partner?.logoUrl);
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <Image src="/brand/nexadly-mark.png" alt="" width={36} height={36} className="flex-none" />
+      {logo ? (
+        <img src={logo} alt="" width={36} height={36} referrerPolicy="no-referrer" className="size-9 flex-none object-contain" />
+      ) : partner ? null : (
+        <Image src="/brand/nexadly-mark.png" alt="" width={36} height={36} className="flex-none" />
+      )}
       <span className="flex min-w-0 flex-col leading-tight">
-        <span className="truncate text-[15px] font-extrabold tracking-[-0.03em] text-[var(--nx-text)]">{PRODUCT_NAME}</span>
-        <span className="nx-mono truncate text-[8px] font-semibold text-[var(--nx-muted)]">by {COMPANY_BRAND}</span>
+        <span className="truncate text-[15px] font-extrabold tracking-[-0.03em] text-[var(--nx-text)]">{partner?.name ?? PRODUCT_NAME}</span>
+        {partner ? null : <span className="nx-mono truncate text-[8px] font-semibold text-[var(--nx-muted)]">by {COMPANY_BRAND}</span>}
       </span>
     </div>
   );
@@ -58,6 +67,7 @@ export function AgentShell({
   const pathname = usePathname() ?? "/";
   const inboxLayout = pathname === "/agent/inbox";
   const appearance = usePortalAppearance();
+  const portal = usePartnerPortal();
 
   useEffect(() => {
     const heartbeat = () => {
@@ -80,7 +90,7 @@ export function AgentShell({
       <SignInNotice />
       <aside className="hidden w-64 shrink-0 border-r border-[var(--nx-border)] bg-[var(--nx-surface)] md:flex md:flex-col">
         <div className="flex h-16 items-center border-b border-[var(--nx-border)] px-4">
-          <AgentBrand />
+          <AgentBrand portal={portal} dark={appearance.dark} />
         </div>
         <nav className={`flex-1 space-y-0.5 p-3${inboxLayout ? " min-h-0 overflow-y-auto" : ""}`}>
           <p className="nx-mono px-3 pb-2 pt-1 text-[8.5px] font-semibold text-[var(--nx-muted)]">
@@ -136,7 +146,7 @@ export function AgentShell({
       </aside>
       <div className={`min-w-0 flex-1${inboxLayout ? " flex min-h-0 flex-col" : ""}`}>
         <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 backdrop-blur md:h-16 md:px-6">
-          <div className="min-w-0 md:hidden"><AgentBrand /></div>
+          <div className="min-w-0 md:hidden"><AgentBrand portal={portal} dark={appearance.dark} /></div>
           <div className="hidden md:block">
             <p className="nx-mono text-[8.5px] font-semibold text-[var(--nx-muted)]">
               Agent portal

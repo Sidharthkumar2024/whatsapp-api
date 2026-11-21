@@ -29,6 +29,7 @@ for (const theme of ["light", "dark"] as const) {
       let data: unknown = null;
       if (url.pathname === "/api/v1/auth/me") data = { user: { id: "agent", tenantId: "business", role: "AGENT", name: "Support Agent", email: "agent@example.test" } };
       if (url.pathname === "/api/v1/conversations") data = [];
+      if (url.pathname === "/api/v1/public/portal-status") data = { found: false };
       if (url.pathname === "/api/v1/notifications/unread-count") data = { count: 0 };
       if (url.pathname === "/api/v1/workforce/me/heartbeat") { heartbeats += 1; data = { success: true }; }
       return route.fulfill({ headers, json: { success: true, data } });
@@ -63,3 +64,70 @@ for (const theme of ["light", "dark"] as const) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }
+
+test("branded agents can retry their queue and open the assigned conversation", async ({ page, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  const partnerName = "Maple Partner";
+  const logoUrl = `${origin}/brand/nexadly-mark.png?partner=maple`;
+  const thread = {
+    id: "assigned-chat",
+    channel: "WHATSAPP",
+    isActive: true,
+    lastInboundAt: "2026-11-21T05:00:00.000Z",
+    lastMessageAt: "2026-11-21T05:00:00.000Z",
+    labels: [],
+    contact: { id: "customer", name: "Assigned customer", phoneNumber: "+919000000001" },
+    agent: { id: "agent", name: "Support Agent" },
+    messages: [],
+  };
+  let rejectQueue = true;
+  await page.addInitScript(() => localStorage.setItem("nx_access", "branded-agent-fixture"));
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (!url.pathname.startsWith("/api/v1/")) return url.origin === origin ? route.continue() : route.abort();
+    const headers = {
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
+    switch (url.pathname) {
+      case "/api/v1/auth/me":
+        return success({ user: { id: "agent", tenantId: "business", role: "AGENT", name: "Support Agent", email: "agent@example.test" } });
+      case "/api/v1/public/portal-status":
+        return success({ found: true, asleep: false, signupsOpen: false, brand: { name: partnerName, logoUrl } });
+      case "/api/v1/conversations":
+        if (rejectQueue && url.searchParams.get("assignedToMe") === "true") {
+          return route.fulfill({ status: 503, headers, json: { success: false, error: { message: "Try again shortly." } } });
+        }
+        return success([thread]);
+      case `/api/v1/conversations/${thread.id}`:
+        return success({ ...thread, messages: [
+          { id: "assigned-message", content: "Message from the assigned thread", direction: "INBOUND", createdAt: thread.lastInboundAt },
+        ] });
+      case "/api/v1/notifications/unread-count":
+        return success({ count: 0 });
+      default:
+        return success([]);
+    }
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/agent/home");
+  await expect(page.locator("aside").getByText(partnerName, { exact: true })).toBeVisible();
+  await expect(page.locator("aside img").first()).toHaveAttribute("src", logoUrl);
+  await expect(page.getByRole("alert").filter({ hasText: "assigned conversations" })).toBeVisible();
+  await expect(page.getByText("You're all caught up.", { exact: false })).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator("header").getByText(partnerName, { exact: true })).toBeVisible();
+  await expect(page.locator("header img").first()).toHaveAttribute("src", logoUrl);
+  rejectQueue = false;
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  const assignedChat = page.getByRole("link", { name: /Assigned customer/ });
+  await expect(assignedChat).toHaveAttribute("href", "/agent/inbox?conversation=assigned-chat");
+  await assignedChat.click();
+  await expect(page).toHaveURL(/\/agent\/inbox\?conversation=assigned-chat$/);
+  await expect(page.getByText("Message from the assigned thread", { exact: true })).toBeVisible();
+});

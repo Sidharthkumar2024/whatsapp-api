@@ -97,6 +97,8 @@ model Tenant {
   resellChildren Tenant[]     @relation("ResellChildren")
   customerInvoiceProfile CustomerInvoiceProfile?
   planCheckouts CustomerPlanCheckout[]
+  planDowngrade CustomerPlanDowngrade?
+  blueTickOrders CustomerBlueTickOrder[]
 
   // Partner model (Claude Final Corrected Billing §4). partnerModel +
   // partnerMarginEnabled are set on the WHITE_LABEL partner tenant.
@@ -2570,6 +2572,8 @@ model CustomerPlanCheckout {
   gateway          CustomerPlanCheckoutGateway @default(RAZORPAY)
   gatewayCredentialId String?
   subtotalInPaisa  Int
+  creditInPaisa    Int      @default(0)
+  planPriceInPaisa Int?
   taxInPaisa       Int
   amountInPaisa    Int
   currency         String @default("INR")
@@ -2580,13 +2584,54 @@ model CustomerPlanCheckout {
   expiresAt        DateTime
   nextCheckAt      DateTime @default(now())
   paidAt           DateTime?
+  paidPeriodStart  DateTime?
+  paidPeriodEnd    DateTime?
+  upgradeFrom     Json?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
   @@unique([tenantId, idempotencyKey])
   @@index([tenantId, status])
+  @@index([tenantId, subscriptionId, status])
   @@index([planId])
   @@index([status, nextCheckAt])
+}
+
+model CustomerPlanDowngrade {
+  tenantId        String   @id
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  subscriptionId  String
+  sourcePlanId    String
+  targetPlanId    String
+  effectiveAt     DateTime
+  createdByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([effectiveAt])
+}
+
+model CustomerBlueTickOrder {
+  id                     String @id @default(cuid())
+  tenantId               String
+  tenant                 Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdByUserId        String
+  idempotencyKey         String
+  status                 CustomerPlanCheckoutStatus @default(CREATED)
+  gatewayCredentialId    String
+  amountInPaisa          Int
+  subtotalInPaisa        Int
+  taxInPaisa             Int
+  gatewayOrderId         String? @unique
+  paymentUrl             String?
+  supportTicketId        String? @unique
+  expiresAt              DateTime
+  paidAt                 DateTime?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, status])
 }
 
 /// A partner's customer-facing price. Plan entitlements and billing cycle remain on Plan.
@@ -3335,6 +3380,7 @@ model Invoice {
   rechargeRequestId String?
   autoRechargeTransactionId String? @unique
   planCheckoutId String? @unique
+  blueTickOrderId String? @unique
 
   razorpayInvoiceId String?
   stripeInvoiceId   String?

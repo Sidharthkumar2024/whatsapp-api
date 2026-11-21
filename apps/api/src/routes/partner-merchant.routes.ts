@@ -6,7 +6,7 @@ import { ApiError, ErrorCodes, Permissions, UserRole } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, type RequestWithAuth } from "../middleware/auth";
 import { requirePermission, requireRole, requirePartnerCapability, PartnerCapabilities } from "../middleware/rbac";
 import { listMerchantGateways, saveMerchantGateway, loadMerchantCredentials, disableMerchantGateway, partnerMerchantTaxPatch, updatePartnerMerchantTax } from "../services/partnerMerchantGateway.service";
-import { beginPartnerRetailCheckout, checkPartnerRetailCheckout, getPartnerRetailCheckoutCatalog, reconcilePartnerMerchantWebhook } from "../services/partnerRetailCheckout.service";
+import { beginPartnerRetailCheckout, checkPartnerRetailCheckout, getPartnerRetailCheckoutCatalog, partnerRetailCheckoutEnabled, reconcilePartnerMerchantWebhook } from "../services/partnerRetailCheckout.service";
 import { verifySwiftMerchantWebhook } from "../services/partnerMerchantClient";
 
 function rejectSupportSession(req: RequestWithAuth, _res: unknown, next: (error?: unknown) => void) {
@@ -17,6 +17,30 @@ export const partnerMerchantRouter = Router();
 partnerMerchantRouter.use(requireAuth, requireTenantScope, requireRole(UserRole.WHITE_LABEL_ADMIN), requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE), rejectSupportSession);
 partnerMerchantRouter.get("/", async (req: RequestWithAuth, res, next) => {
   try { res.json({ success: true, data: await listMerchantGateways(req.tenantId!) }); } catch (error) { next(error); }
+});
+partnerMerchantRouter.get("/setup", async (req: RequestWithAuth, res, next) => {
+  try {
+    const partnerTenantId = req.tenantId!;
+    const gateways = await listMerchantGateways(partnerTenantId);
+    const publishedAnnualPrices = await prisma.partnerRetailPrice.count({
+      where: {
+        partnerTenantId,
+        isActive: true,
+        currency: "INR",
+        priceInPaisa: { gt: 0 },
+        plan: { billingCycle: { in: ["annual", "yearly"], mode: "insensitive" } },
+      },
+    });
+    res.json({
+      success: true,
+      data: {
+        gateways,
+        onlineCheckoutEnabled: partnerRetailCheckoutEnabled(),
+        requiresLiveGateway: process.env.NODE_ENV === "production",
+        publishedAnnualPrices,
+      },
+    });
+  } catch (error) { next(error); }
 });
 partnerMerchantRouter.put("/", async (req: RequestWithAuth, res, next) => {
   try { res.json({ success: true, data: await saveMerchantGateway(req.tenantId!, req.userId!, req.body) }); } catch (error) { next(error); }

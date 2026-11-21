@@ -4,7 +4,7 @@ import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { requestPublicUrl } from "./flow/flowHttp";
 import type { MerchantCredentials } from "./partnerMerchantGateway.service";
 
-export type MerchantIntent = { id: string; amountInPaisa: number; currency: string; expiresAt: Date; returnUrl: string };
+export type MerchantIntent = { id: string; amountInPaisa: number; currency: string; expiresAt: Date; returnUrl: string; description?: string };
 export type MerchantResult = { id: string; reference: string; amountInPaisa: number; currency: string; paid: boolean; failed: boolean; paymentUrl: string | null; live: boolean };
 const unavailable = () => new ApiError(ErrorCodes.BAD_REQUEST, 502, "The merchant payment provider could not verify this payment. Please try checking its status again.");
 
@@ -64,7 +64,7 @@ export async function createMerchantIntent(value: MerchantCredentials, intent: M
   if (value.gateway === "SWIFTUPI") {
     const minutes = Math.floor((intent.expiresAt.getTime() - Date.now()) / 60_000);
     if (minutes < 1) throw unavailable();
-    const raw = await providerRequest(`${value.baseUrl!.replace(/\/$/, "")}/api/orders`, value, "POST", JSON.stringify({ amount: (intent.amountInPaisa / 100).toFixed(2), client_order_id: intent.id, expiry_minutes: minutes, note: "Software subscription", redirect_url: intent.returnUrl }), intent.id);
+    const raw = await providerRequest(`${value.baseUrl!.replace(/\/$/, "")}/api/orders`, value, "POST", JSON.stringify({ amount: (intent.amountInPaisa / 100).toFixed(2), client_order_id: intent.id, expiry_minutes: minutes, note: intent.description ?? "Software subscription", redirect_url: intent.returnUrl }), intent.id);
     return parseMerchantResult(raw, value);
   }
   if (value.gateway === "STRIPE") {

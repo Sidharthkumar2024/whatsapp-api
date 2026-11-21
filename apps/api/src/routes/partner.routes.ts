@@ -89,7 +89,7 @@ import {
 } from "../services/partnerCoupon.service";
 
 import {
-  activateCustomerAccount, getPartnerProgramStatus, listPartnerCharges, payTierFee, planChangeForTierPartner, renewCustomerAccount,
+  activateCustomerAccount, getPartnerProgramStatus, listPartnerCharges, payTierFee, planChangeForTierPartner, renewCustomerAccount, reviewYearlyCustomerAccount,
   trialSubscriptionFields,
   recordPartnerActivationDeadline,
   purchasePartnerAccountBundle,
@@ -1035,18 +1035,39 @@ router.get("/referrals", requirePartnerCapability(PartnerCapabilities.FINANCE_MA
   }
 });
 
+const yearlyCustomerAccountApproval = z.object({
+  expectedQuote: z.object({
+    subscriptionId: z.string().cuid(),
+    planId: z.string().cuid(),
+    currentPeriodEnd: z.string().datetime(),
+    level: z.enum(["BASIC", "FULL"]),
+    chargedPaise: z.number().int().min(0).max(2_147_483_647),
+    funding: z.enum(["INCLUDED", "PREPAID", "WALLET", "NO_CHARGE"]),
+  }).strict().optional(),
+});
+
 for (const action of ["activate", "renew"] as const) {
-  router.post(
-    `/customers/:customerId/${action}`,
+  router.route(`/customers/:customerId/${action}`).all(
     requirePermission(Permissions.CLIENT_CREATE),
     requirePartnerCapability(PartnerCapabilities.PORTFOLIO_MANAGE),
     requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE),
+  ).get(async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const partner = await assertPartnerTenant(req.tenantId!);
+      const review = await reviewYearlyCustomerAccount(partner.id, req.params.customerId, action);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.json({ success: true, data: review });
+    } catch (err) {
+      next(err);
+    }
+  }).post(
     async (req: RequestWithAuth, res: Response, next: NextFunction) => {
       try {
         const partner = await assertPartnerTenant(req.tenantId!);
+        const approval = yearlyCustomerAccountApproval.parse(req.body ?? {});
         const result = action === "activate"
-          ? await activateCustomerAccount(partner.id, req.params.customerId, req.userId)
-          : await renewCustomerAccount(partner.id, req.params.customerId, req.userId);
+          ? await activateCustomerAccount(partner.id, req.params.customerId, req.userId, undefined, approval)
+          : await renewCustomerAccount(partner.id, req.params.customerId, req.userId, undefined, approval);
         await logAudit({
           tenantId: partner.id, userId: req.userId!, action: "UPDATE", resource: "PartnerCustomerAccount",
           resourceId: req.params.customerId,

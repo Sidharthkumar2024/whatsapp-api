@@ -7,6 +7,12 @@ import { api, ApiClientError, API_BASE } from "../../../src/lib/api";
 
 type Gateway = "RAZORPAY" | "STRIPE" | "SWIFTUPI";
 type Saved = { id: string; gateway: Gateway; enabled: boolean; mode: "test" | "live"; keyHint: string; baseUrl: string | null; issuerName: string; taxBps: number };
+type MerchantSetup = {
+  gateways: Saved[];
+  onlineCheckoutEnabled: boolean;
+  requiresLiveGateway: boolean;
+  publishedAnnualPrices: number;
+};
 function parseTaxBps(rate: string) {
   const value = rate.trim();
   return /^\d{1,3}(?:\.\d{1,2})?$/.test(value) && Number(value) <= 100 ? Math.round(Number(value) * 100) : null;
@@ -15,7 +21,9 @@ function parseTaxBps(rate: string) {
 export default function PartnerPaymentGatewaysPage() {
   const { user, loading, signOut } = useAuth({ required: true, roles: ["WHITE_LABEL_ADMIN"] });
   const owner = user?.partnerRole == null || user.partnerRole === "OWNER";
-  const [rows, setRows] = useState<Saved[]>([]); const [gateway, setGateway] = useState<Gateway>("RAZORPAY");
+  const [setup, setSetup] = useState<MerchantSetup | null>(null);
+  const rows = setup?.gateways ?? [];
+  const [gateway, setGateway] = useState<Gateway>("RAZORPAY");
   const [mode, setMode] = useState<"test" | "live">("test"); const [keyId, setKeyId] = useState("");
   const [apiSecret, setSecret] = useState(""); const [webhookSecret, setWebhook] = useState(""); const [baseUrl, setBase] = useState("https://app.swiftupi.com");
   const [issuerName, setIssuer] = useState(""); const [tax, setTax] = useState(""); const [enabled, setEnabled] = useState(false);
@@ -24,8 +32,9 @@ export default function PartnerPaymentGatewaysPage() {
   const [editingTax, setEditingTax] = useState<{ id: string; rate: string } | null>(null);
   const [merchantAccessDenied, setMerchantAccessDenied] = useState(false);
   async function reload() {
+    setError(null);
     try {
-      setRows(await api.get<Saved[]>("/api/v1/partner-merchant-gateways"));
+      setSetup(await api.get<MerchantSetup>("/api/v1/partner-merchant-gateways/setup"));
       setMerchantAccessDenied(false);
     } catch (e) {
       setMerchantAccessDenied(e instanceof ApiClientError && e.status === 403);
@@ -57,7 +66,10 @@ export default function PartnerPaymentGatewaysPage() {
     setBusy(true);
     try {
       const saved = await api.patch<Saved>(`/api/v1/partner-merchant-gateways/${editingTax.id}/tax`, { taxBps });
-      setRows(current => current.map(row => row.id === saved.id ? saved : row));
+      setSetup(current => current ? {
+        ...current,
+        gateways: current.gateways.map(row => row.id === saved.id ? saved : row),
+      } : current);
       setEditingTax(null);
       setNotice("Tax rate saved for new customer payments.");
     } catch (cause) {
@@ -81,8 +93,36 @@ export default function PartnerPaymentGatewaysPage() {
         <p className="mt-2 text-sm text-[var(--nx-muted)]">{error}</p>
         <Link href="/partner/plan" className="nx-workspace-button mt-4 min-h-12">View partner plan</Link>
       </section>
+    ) : !setup ? (
+      <section className="nx-surface max-w-2xl p-5">
+        {error ? <>
+          <p role="alert">{error}</p>
+          <button type="button" className="nx-workspace-button mt-4 min-h-12" onClick={() => void reload()}>Retry loading payment settings</button>
+        </> : <p role="status">Loading payment settings…</p>}
+      </section>
     ) : <>
       {error && <p role="alert" className="mb-4 nx-surface p-4 text-[var(--nx-text)]">{error}</p>}{notice && <p role="status" className="mb-4 nx-surface p-4">{notice}</p>}
+      <section className="nx-surface mb-6 p-5" aria-labelledby="customer-checkout-setup">
+        <h2 id="customer-checkout-setup" className="text-lg font-semibold">Customer checkout setup</h2>
+        <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-3">
+          <div>
+            <dt className="text-[var(--nx-muted)]">Platform checkout</dt>
+            <dd className="mt-1 font-medium">{setup.onlineCheckoutEnabled ? "Enabled" : "Awaiting platform activation"}</dd>
+          </div>
+          <div>
+            <dt className="text-[var(--nx-muted)]">{setup.requiresLiveGateway ? "Live merchant gateway" : "Merchant gateway"}</dt>
+            <dd className="mt-1 font-medium">{rows.some(row => row.enabled && (!setup.requiresLiveGateway || row.mode === "live")) ? "Enabled" : "Setup required"}</dd>
+          </div>
+          <div>
+            <dt className="text-[var(--nx-muted)]">Paid annual prices published</dt>
+            <dd className="mt-1 font-medium">{setup.publishedAnnualPrices}</dd>
+          </div>
+        </dl>
+        <p className="mt-4 text-sm text-[var(--nx-muted)]">
+          Verify a signed webhook and a customer activation before offering online payments. Each customer needs an eligible annual plan.
+        </p>
+        <Link href="/partner/pricing" className="nx-workspace-button mt-4 min-h-12">Manage customer prices</Link>
+      </section>
       <div className="grid gap-6 xl:grid-cols-2"><form onSubmit={save} className="nx-surface space-y-4 p-5">
         <h2 className="text-lg font-semibold">Connect a merchant account</h2>
         <label className="block text-sm">Gateway<select className="nx-workspace-select mt-2 min-h-12 w-full" value={gateway} onChange={e => setGateway(e.target.value as Gateway)}><option value="RAZORPAY">Razorpay</option><option value="STRIPE">Stripe</option><option value="SWIFTUPI">SwiftUPI</option></select></label>
@@ -140,7 +180,7 @@ export default function PartnerPaymentGatewaysPage() {
             )}
           </article>
         ))}
-      </div><div className="nx-surface p-5"><h2 className="font-semibold">Before accepting a payment</h2><ol className="mt-3 list-decimal space-y-2 ps-5 text-sm text-[var(--nx-muted)]"><li>Confirm your merchant account, invoice details and tax treatment.</li><li>Save the matching webhook secret in your gateway dashboard.</li><li>Publish customer prices and verify a complete test payment.</li><li>Keep enough partner wallet balance or prepaid accounts for activation.</li></ol><Link href="/partner/pricing" className="nx-workspace-button mt-5 min-h-12">Manage customer prices</Link></div></section></div>
+      </div><div className="nx-surface p-5"><h2 className="font-semibold">Before accepting a payment</h2><ol className="mt-3 list-decimal space-y-2 ps-5 text-sm text-[var(--nx-muted)]"><li>Confirm your merchant account, invoice details and tax treatment.</li><li>Save the matching webhook secret in your gateway dashboard.</li><li>Publish customer prices and verify a complete test payment.</li><li>Keep enough partner wallet balance or prepaid accounts for activation.</li></ol></div></section></div>
     </>}
   </PartnerShell>;
 }

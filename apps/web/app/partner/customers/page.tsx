@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   ArrowUpRight,
   Copy,
@@ -16,7 +17,7 @@ import {
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { CustomerWhatsAppConnectionDialog } from "../../../src/components/CustomerWhatsAppConnectionDialog";
-import { api, ApiClientError } from "../../../src/lib/api";
+import { api, ApiClientError, browserSessionIsCurrent, captureBrowserSession } from "../../../src/lib/api";
 import {
   SupportAccessDialog,
   type SupportAccessCustomer,
@@ -27,8 +28,6 @@ interface PlanOption {
   name: string;
   displayName: string;
   description?: string | null;
-  priceInPaisa: number;
-  billingCycle: string;
   messageQuota: number;
   contactLimit: number;
   agentLimit: number;
@@ -69,8 +68,6 @@ interface CustomerTenant {
       id: string;
       name: string;
       displayName: string;
-      priceInPaisa: number;
-      billingCycle: string;
     };
   }>;
 }
@@ -95,6 +92,18 @@ interface CustomerProvisionResult {
   loginUrl: string;
 }
 
+interface AccountReview {
+  planName: string;
+  terms: {
+    subscriptionId: string;
+    planId: string;
+    currentPeriodEnd: string;
+    level: "BASIC" | "FULL";
+    chargedPaise: number;
+    funding: "INCLUDED" | "PREPAID" | "WALLET" | "NO_CHARGE";
+  };
+}
+
 const blankCustomerForm = {
   name: "",
   adminEmail: "",
@@ -109,26 +118,11 @@ function formatMoney(paise: number) {
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
-    maximumFractionDigits: 0,
   }).format(paise / 100);
 }
 
 function formatNumber(value: number) {
   return new Intl.NumberFormat("en-IN").format(value);
-}
-
-function billingLabel(value: string) {
-  const normalized = value.trim().toLowerCase();
-  if (normalized === "annual" || normalized === "yearly") return "year";
-  return "month";
-}
-
-function monthlyPlanValue(paise: number, billingCycle: string) {
-  const normalized = billingCycle.trim().toLowerCase();
-  if (normalized === "annual" || normalized === "yearly") {
-    return Math.round(paise / 12);
-  }
-  return paise;
 }
 
 function usagePercent(used: number, limit: number) {
@@ -187,9 +181,11 @@ export default function PartnerCustomersPage() {
     roles: ["WHITE_LABEL_ADMIN"],
   });
   const canManagePortfolio = Boolean(user && user.partnerRole !== "STAFF");
+  const canManageFinance = Boolean(user && (!user.partnerRole || user.partnerRole === "OWNER"));
   const [customers, setCustomers] = useState<CustomerTenant[]>([]);
   const [plans, setPlans] = useState<PlanOption[]>([]);
   const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(blankCustomerForm);
   const [busy, setBusy] = useState(false);
@@ -306,18 +302,33 @@ export default function PartnerCustomersPage() {
     }
   }
 
-  // Partner tiers: turn a trial into a paid year, or renew one, charged to the partner wallet.
   async function chargeCustomerAccount(customer: CustomerTenant, action: "activate" | "renew") {
+    if (!canManageFinance || chargingCustomerId) return;
     const verb = action === "activate" ? "Activate" : "Renew";
-    if (!window.confirm(`${verb} ${customer.name} for one year? Included accounts are used first, then prepaid bundle capacity, then the configured yearly account price from your partner wallet.`)) return;
+    const complete = action === "activate" ? "Activated" : "Renewed";
+    const endpoint = `/api/v1/partner/customers/${customer.id}/${action}`;
+    const session = captureBrowserSession();
     setErr(null);
+    setNotice(null);
     setChargingCustomerId(customer.id);
     try {
-      const result = await api.post<{ charge: { chargedPaise: number; free: boolean; bundlePurchaseId?: string | null } }>(`/api/v1/partner/customers/${customer.id}/${action}`, {});
-      window.alert(result.charge.bundlePurchaseId ? `${verb}d using a prepaid bundle account.` : result.charge.free ? `${verb}d using an included account.` : `${verb}d. ₹${(result.charge.chargedPaise / 100).toLocaleString("en-IN")} was debited from your partner wallet.`);
+      const { planName, terms } = await api.get<AccountReview>(endpoint);
+      if (!browserSessionIsCurrent(session)) return;
+      const funding = {
+        INCLUDED: "Uses one included account.",
+        PREPAID: "Uses one prepaid bundle account.",
+        WALLET: "Paid from your partner wallet.",
+        NO_CHARGE: "No account charge is due.",
+      }[terms.funding];
+      const payment = `${funding} Partner wallet charge ${formatMoney(terms.chargedPaise)}.`;
+      if (!window.confirm(`${verb} ${customer.name} on ${planName} (${terms.level.toLowerCase()}) for one year?\n\n${payment}`)) return;
+      if (!browserSessionIsCurrent(session)) return;
+      await api.post(endpoint, { expectedQuote: terms });
+      if (!browserSessionIsCurrent(session)) return;
+      setNotice(`${complete} ${customer.name}. ${payment}`);
       await refresh(search);
     } catch (error) {
-      setErr(error instanceof ApiClientError ? error.message : `Unable to ${action} this customer.`);
+      if (browserSessionIsCurrent(session)) setErr(error instanceof ApiClientError ? error.message : `Unable to ${action} this customer.`);
     } finally {
       setChargingCustomerId(null);
     }
@@ -516,17 +527,9 @@ export default function PartnerCustomersPage() {
     const activeCustomers = customers.filter(
       (customer) => customer.status === "ACTIVE",
     ).length;
-    const estimatedMrrInPaisa = customers.reduce((sum, customer) => {
-      const subscription = customer.subscriptions?.[0];
-      if (!subscription) return sum;
-      return (
-        sum +
-        monthlyPlanValue(
-          subscription.plan.priceInPaisa,
-          subscription.plan.billingCycle,
-        )
-      );
-    }, 0);
+    const awaitingActivation = customers.filter(
+      (customer) => customer.subscriptions?.[0]?.isTrial || customer.partnerActivationSuspendedAt,
+    ).length;
     const quotaRiskCustomers = customers.filter((customer) => {
       const contactPercent = usagePercent(
         customer._count.contacts,
@@ -550,7 +553,7 @@ export default function PartnerCustomersPage() {
     return {
       totalCustomers: customers.length,
       activeCustomers,
-      estimatedMrrInPaisa,
+      awaitingActivation,
       quotaRiskCustomers,
       unplannedCustomers,
       adminAttentionCustomers,
@@ -635,9 +638,9 @@ export default function PartnerCustomersPage() {
           detail={`${formatNumber(portfolioSummary.activeCustomers)} active`}
         />
         <SummaryCard
-          label="Estimated partner MRR"
-          value={formatMoney(portfolioSummary.estimatedMrrInPaisa)}
-          detail="Monthly equivalent of assigned plans"
+          label="Awaiting activation"
+          value={formatNumber(portfolioSummary.awaitingActivation)}
+          detail="Trials and accounts paused for unpaid activation"
         />
         <SummaryCard
           label="Quota risk"
@@ -657,6 +660,7 @@ export default function PartnerCustomersPage() {
       </div>
 
       {err && <div role="alert" className="mb-4 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-300">{err}</div>}
+      {notice && <p role="status" className="nx-surface mb-4 p-4 text-sm">{notice}</p>}
 
       {createdCustomer && (
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-4">
@@ -738,7 +742,8 @@ export default function PartnerCustomersPage() {
         >
           <div>
             <h2 className="text-lg font-semibold text-[var(--nx-text)]">Add a customer</h2>
-            <p className="mt-1 text-sm text-[var(--nx-muted)]">Set up their business, primary admin and plan.</p>
+            <p className="mt-1 text-sm text-[var(--nx-muted)]">Set up the business, primary admin and plan limits. Partner account funding is reviewed before activation or renewal. White-label customer charges use the partner’s published pricing.</p>
+            {canManageFinance && <Link href="/partner/plan" className="nx-workspace-button mt-3 inline-flex min-h-11 px-3 text-xs">View wholesale rates and account capacity</Link>}
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             <label className="text-sm font-medium text-[var(--nx-muted)]">
@@ -809,8 +814,7 @@ export default function PartnerCustomersPage() {
                 <option value="">No plan — manual defaults</option>
                 {plans.map((plan) => (
                   <option key={plan.id} value={plan.id}>
-                    {plan.displayName} · {formatMoney(plan.priceInPaisa)}/
-                    {billingLabel(plan.billingCycle)}
+                    {plan.displayName}
                   </option>
                 ))}
               </select>
@@ -840,12 +844,6 @@ export default function PartnerCustomersPage() {
                   </div>
                 </div>
                 <div className="rounded-lg bg-[var(--nx-surface)] p-3 text-sm">
-                  <p className="text-2xl font-semibold text-[var(--nx-text)]">
-                    {formatMoney(selectedPlan.priceInPaisa)}
-                    <span className="text-sm font-medium text-[var(--nx-muted)]">
-                      /{billingLabel(selectedPlan.billingCycle)}
-                    </span>
-                  </p>
                   <dl className="mt-3 space-y-1 text-xs text-[var(--nx-muted)]">
                     <div className="flex justify-between gap-3">
                       <dt>Contacts</dt>
@@ -1082,14 +1080,14 @@ export default function PartnerCustomersPage() {
                             ).toLocaleDateString("en-IN")}
                           </p>
                           {c.partnerActivationDueAt && <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">{c.partnerActivationSuspendedAt ? "Paused: unpaid activation deadline passed." : `Activation due ${formatDateTime(c.partnerActivationDueAt)}`}</p>}
-                          <button
+                          {canManageFinance && <button
                             type="button"
-                            disabled={chargingCustomerId === c.id}
+                            disabled={Boolean(chargingCustomerId)}
                             onClick={() => void chargeCustomerAccount(c, activeSubscription.isTrial ? "activate" : "renew")}
                             className="nx-workspace-button mt-2 min-h-11 w-full px-3 text-xs"
                           >
-                            {activeSubscription.isTrial ? "Activate (paid)" : "Renew a year"}
-                          </button>
+                            {chargingCustomerId === c.id ? "Reviewing…" : activeSubscription.isTrial ? "Review activation" : "Review renewal"}
+                          </button>}
                         </div>
                       ) : (
                         <span className="inline-flex rounded-full bg-[var(--nx-surface-raised)] px-2 py-1 text-xs text-[var(--nx-muted)]">
@@ -1112,9 +1110,7 @@ export default function PartnerCustomersPage() {
                         </option>
                         {plans.map((plan) => (
                           <option key={plan.id} value={plan.id}>
-                            {plan.displayName} ·{" "}
-                            {formatMoney(plan.priceInPaisa)}/
-                            {billingLabel(plan.billingCycle)}
+                            {plan.displayName}
                           </option>
                         ))}
                       </select>

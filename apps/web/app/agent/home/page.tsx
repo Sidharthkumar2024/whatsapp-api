@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { AgentShell } from "../../../src/components/AgentShell";
 import { api } from "../../../src/lib/api";
+import { platformAppHref } from "../../../src/lib/platformOrigins";
 
 interface Convo {
   id: string;
@@ -43,15 +44,28 @@ const CHANNEL_LABEL: Record<string, string> = {
 
 export default function AgentHomePage() {
   const { user, loading, signOut } = useAuth({ required: true, roles: ["AGENT"] });
-  const [convos, setConvos] = useState<Convo[] | null>(null);
+  const account = user ? `${user.tenantId}:${user.id}` : null;
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{ account: string; attempt: number; conversations: Convo[] | null } | null>(null);
 
   useEffect(() => {
-    if (!user) return;
-    api
-      .get<Convo[]>("/api/v1/conversations?assignedToMe=true&limit=100")
-      .then((d) => setConvos(Array.isArray(d) ? d : []))
-      .catch(() => setConvos([]));
-  }, [user]);
+    if (!account) return;
+    const request = new AbortController();
+    void api
+      .get<Convo[]>("/api/v1/conversations?assignedToMe=true&limit=100", { signal: request.signal })
+      .then((conversations) => {
+        if (!request.signal.aborted) {
+          setResult({ account, attempt, conversations: Array.isArray(conversations) ? conversations : null });
+        }
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setResult({ account, attempt, conversations: null });
+      });
+    return () => request.abort();
+  }, [account, attempt]);
+
+  const convos = result?.account === account && result.attempt === attempt ? result.conversations : undefined;
+  const inboxHref = platformAppHref("/agent/inbox");
 
   const stats = useMemo(() => {
     const list = convos ?? [];
@@ -88,7 +102,7 @@ export default function AgentHomePage() {
           </p>
         </div>
         <Link
-          href="/agent/inbox"
+          href={inboxHref}
           className="inline-flex w-fit items-center rounded-xl bg-[#17171f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#292934]"
         >
           Open live inbox →
@@ -96,9 +110,9 @@ export default function AgentHomePage() {
       </div>
 
       <div className="mb-6 grid grid-cols-3 gap-3">
-        <Stat label="Open" value={stats.open} tone="slate" />
-        <Stat label="Awaiting reply" value={stats.awaiting} tone="amber" />
-        <Stat label="SLA breached" value={stats.breached} tone="red" />
+        <Stat label="Open" value={convos ? stats.open : null} tone="slate" />
+        <Stat label="Awaiting reply" value={convos ? stats.awaiting : null} tone="amber" />
+        <Stat label="SLA breached" value={convos ? stats.breached : null} tone="red" />
       </div>
 
       <div className="overflow-hidden rounded-[18px] border border-[#e4e4eb] bg-white shadow-[0_1px_2px_rgba(18,18,26,.03)]">
@@ -107,12 +121,19 @@ export default function AgentHomePage() {
             <p className="nx-mono text-[8px] font-semibold text-[#8b8b97]">Response priority</p>
             <h2 className="mt-1 text-sm font-bold text-[#17171f]">Most urgent conversations</h2>
           </div>
-          <Link href="/agent/inbox" className="text-xs font-semibold text-[#5147c3] hover:underline">
+          <Link href={inboxHref} className="text-xs font-semibold text-[#5147c3] hover:underline">
             Open inbox →
           </Link>
         </div>
-        {convos === null ? (
-          <p className="px-4 py-8 text-center text-sm text-slate-400">Loading…</p>
+        {convos === undefined ? (
+          <p role="status" className="px-4 py-8 text-center text-sm text-slate-500">Loading conversations…</p>
+        ) : convos === null ? (
+          <div className="px-4 py-8 text-center">
+            <p role="alert" className="text-sm text-slate-700">We couldn&apos;t load your assigned conversations.</p>
+            <button type="button" className="nx-button nx-button-secondary mt-3" onClick={() => setAttempt((current) => current + 1)}>
+              Retry
+            </button>
+          </div>
         ) : urgent.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-slate-400">
             You&apos;re all caught up. 🎉
@@ -126,7 +147,7 @@ export default function AgentHomePage() {
               return (
                 <li key={c.id}>
                   <Link
-                    href="/agent/inbox"
+                    href={platformAppHref(`/agent/inbox?conversation=${encodeURIComponent(c.id)}`)}
                     className="flex items-center gap-3 px-5 py-3.5 transition hover:bg-[#f8f8fb]"
                   >
                     <div className="min-w-0 flex-1">
@@ -170,7 +191,7 @@ function Stat({
   tone,
 }: {
   label: string;
-  value: number;
+  value: number | null;
   tone: "slate" | "amber" | "red";
 }) {
   const cls =
@@ -181,7 +202,7 @@ function Stat({
         : "text-slate-900";
   return (
     <div className="rounded-[18px] border border-[#e4e4eb] bg-white p-4 shadow-[0_1px_2px_rgba(18,18,26,.03)]">
-      <div className={`nx-display text-3xl ${cls}`}>{value}</div>
+      <div className={`nx-display text-3xl ${cls}`}>{value ?? "—"}</div>
       <div className="nx-mono mt-1 text-[8px] font-semibold text-[#8b8b97]">{label}</div>
     </div>
   );

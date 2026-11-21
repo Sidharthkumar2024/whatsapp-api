@@ -149,10 +149,12 @@ const invoiceSourceName = {
   rechargeRequestId: "recharge_request",
   autoRechargeTransactionId: "auto_recharge",
   planCheckoutId: "plan_checkout",
+  blueTickOrderId: "blue_tick_order",
 };
 
 type InvoiceSourceField = keyof typeof invoiceSourceName;
 type InvoiceSource = { [Field in InvoiceSourceField]: Record<Field, string> }[InvoiceSourceField];
+type InvoicePlanUpgrade = { planPriceInPaisa: number; creditInPaisa: number };
 
 interface PaidInvoiceInput {
   tenantId: string;
@@ -164,6 +166,7 @@ interface PaidInvoiceInput {
   subtotal?: number;
   tax?: number;
   template?: InvoiceTemplate;
+  planUpgrade?: InvoicePlanUpgrade;
 }
 
 async function writePaidInvoice(tx: Prisma.TransactionClient, input: PaidInvoiceInput): Promise<{ invoice: Invoice; created: boolean }> {
@@ -194,7 +197,8 @@ async function writePaidInvoice(tx: Prisma.TransactionClient, input: PaidInvoice
     data: {
       tenantId, invoiceNumber, subscriptionId, amountInPaisa: amount, subtotalInPaisa: subtotal, taxInPaisa: tax,
       currency, status: "paid", ...source, dueAt: paidAt, paidAt,
-      renderSnapshot: { ...template, tenantName: tenant?.name ?? null, gstin: billingProfile?.gstin ?? null },
+      renderSnapshot: { ...template, tenantName: tenant?.name ?? null, gstin: billingProfile?.gstin ?? null,
+        ...(input.planUpgrade ? { planUpgrade: input.planUpgrade } : {}) },
     },
   });
   await tx.invoiceCurrency.create({
@@ -208,6 +212,8 @@ async function writePaidInvoice(tx: Prisma.TransactionClient, input: PaidInvoice
         rechargeRequestId: "rechargeRequestId" in source ? source.rechargeRequestId : null,
         autoRechargeTransactionId: "autoRechargeTransactionId" in source ? source.autoRechargeTransactionId : null,
         ...("planCheckoutId" in source ? { planCheckoutId: source.planCheckoutId } : {}),
+        ...("blueTickOrderId" in source ? { blueTickOrderId: source.blueTickOrderId } : {}),
+        ...(input.planUpgrade ? { planUpgrade: input.planUpgrade } : {}),
       },
     },
   });
@@ -232,6 +238,8 @@ export async function createInvoiceForPlanCheckout(tx: Prisma.TransactionClient,
   amountInPaisa: number;
   subtotalInPaisa: number;
   taxInPaisa: number;
+  planPriceInPaisa?: number | null;
+  creditInPaisa?: number;
   currency: string;
   paidAt: Date;
 }): Promise<Invoice> {
@@ -241,9 +249,27 @@ export async function createInvoiceForPlanCheckout(tx: Prisma.TransactionClient,
       amountInPaisa !== subtotalInPaisa + taxInPaisa || !Number.isFinite(paidAt.getTime())) {
     throw new ApiError(ErrorCodes.CONFLICT, 409, "The verified plan payment totals are invalid.");
   }
+  const { planPriceInPaisa, creditInPaisa = 0 } = input;
+  if (!Number.isInteger(creditInPaisa) || creditInPaisa < 0 || (planPriceInPaisa == null
+    ? creditInPaisa !== 0 : planPriceInPaisa !== subtotalInPaisa + creditInPaisa || planPriceInPaisa > 2_147_483_647)) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "The verified plan credit is invalid.");
+  }
   const { invoice } = await writePaidInvoice(tx, {
     tenantId, subscriptionId, amount: amountInPaisa, subtotal: subtotalInPaisa, tax: taxInPaisa,
     currency, paidAt, source: { planCheckoutId },
+    planUpgrade: planPriceInPaisa == null ? undefined : { planPriceInPaisa, creditInPaisa },
+  });
+  return invoice;
+}
+
+/** Issue the add-on invoice in the verified payment transaction. */
+export async function createInvoiceForBlueTickOrder(tx: Prisma.TransactionClient, input: {
+  id: string; tenantId: string; amountInPaisa: number; subtotalInPaisa: number; taxInPaisa: number; paidAt: Date;
+}): Promise<Invoice> {
+  const { id, tenantId, amountInPaisa, subtotalInPaisa, taxInPaisa, paidAt } = input;
+  const { invoice } = await writePaidInvoice(tx, {
+    tenantId, amount: amountInPaisa, subtotal: subtotalInPaisa, tax: taxInPaisa,
+    currency: "INR", paidAt, source: { blueTickOrderId: id },
   });
   return invoice;
 }
@@ -316,11 +342,16 @@ function readAutoRechargeInvoiceMetadata(metadata: string | null): { amount: num
 function invoiceRenderOptions(invoice: Invoice) {
   const snapshot = invoice.renderSnapshot;
   if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return {};
+  const upgrade = snapshot.planUpgrade;
+  const planUpgrade = upgrade && typeof upgrade === "object" && !Array.isArray(upgrade) &&
+    typeof upgrade.planPriceInPaisa === "number" && typeof upgrade.creditInPaisa === "number"
+    ? { planPriceInPaisa: upgrade.planPriceInPaisa, creditInPaisa: upgrade.creditInPaisa } : undefined;
   return {
     issuerName: typeof snapshot.issuerName === "string" ? snapshot.issuerName : undefined,
     footerText: typeof snapshot.footerText === "string" ? snapshot.footerText : undefined,
     tenantName: typeof snapshot.tenantName === "string" ? snapshot.tenantName : undefined,
     gstin: typeof snapshot.gstin === "string" ? snapshot.gstin : undefined,
+    planUpgrade,
   };
 }
 

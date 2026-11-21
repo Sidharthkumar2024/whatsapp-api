@@ -157,6 +157,7 @@ export default function PartnerApplicationsPage() {
         <ul className="space-y-4">
           {data.applications.map((a) => {
             const c = pick(a);
+            const tierUnavailable = Boolean(c.tierCode && !tiers.some((tier) => tier.code === c.tierCode && tier.isActive));
             return (
               <li key={a.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -176,8 +177,10 @@ export default function PartnerApplicationsPage() {
                     <label className="min-w-0 text-sm font-medium text-slate-700">Tier
                       <select value={c.tierCode} onChange={(e) => setPick(a, { tierCode: e.target.value })} className="nx-input mt-1 block min-h-11 w-full min-w-0">
                         <option value="">No tier yet</option>
+                        {tierUnavailable && <option value={c.tierCode} disabled>Selected tier is inactive</option>}
                         {tiers.filter((t) => t.isActive).map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}
                       </select>
+                      {tierUnavailable && <span className="mt-1 block text-xs text-amber-800">Choose an active tier or select No tier yet.</span>}
                     </label>
                     <label className="min-w-0 text-sm font-medium text-slate-700">WhatsApp setup
                       <select value={c.partnerModel} onChange={(e) => setPick(a, { partnerModel: e.target.value })} className="nx-input mt-1 block min-h-11 w-full min-w-0">
@@ -188,7 +191,7 @@ export default function PartnerApplicationsPage() {
                       <input value={c.note} maxLength={500} onChange={(e) => setPick(a, { note: e.target.value })} className="nx-input mt-1 block min-h-11 w-full min-w-0" />
                     </label>
                     <div className="col-span-full flex flex-wrap justify-end gap-2">
-                      <button type="button" disabled={Boolean(busy) || refreshing} onClick={() => void review(a, "approve")} className="nx-button nx-button-primary min-h-11">{busy === a.id ? "Saving…" : "Approve"}</button>
+                      <button type="button" disabled={Boolean(busy) || refreshing || tierUnavailable} onClick={() => void review(a, "approve")} className="nx-button nx-button-primary min-h-11">{busy === a.id ? "Saving…" : "Approve"}</button>
                       <button type="button" disabled={Boolean(busy) || refreshing} onClick={() => void review(a, "reject")} className="nx-button nx-button-secondary min-h-11 text-rose-700">Reject</button>
                     </div>
                   </div>

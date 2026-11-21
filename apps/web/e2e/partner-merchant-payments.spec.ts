@@ -41,9 +41,16 @@ async function fixture(page: Page, baseURL: string, options: { role?: "WHITE_LAB
     const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
     const fail = (message: string) => route.fulfill({ status: 503, headers, json: { success: false, error: { message } } });
     if (url.pathname === "/api/v1/auth/me") return success({ user: { id: "fixture-user", tenantId: "fixture-tenant", name: "Fixture owner", email: "owner@example.test", role: options.role ?? "WHITE_LABEL_ADMIN", partnerRole: options.partnerRole ?? "OWNER" }, features: {} });
-    if (url.pathname === "/api/v1/partner-merchant-gateways") {
-      if (request.method() === "PUT") { writes.push(request.postDataJSON()); saved = true; return success({ id: credentialId }); }
-      return success(saved ? [{ id: credentialId, gateway: "RAZORPAY", enabled: false, mode: "test", keyHint: "rzp_test_fixture", baseUrl: null, issuerName: "Fixture merchant", taxBps: merchantTaxBps }] : []);
+    if (url.pathname === "/api/v1/partner-merchant-gateways" && request.method() === "PUT") {
+      writes.push(request.postDataJSON()); saved = true; return success({ id: credentialId });
+    }
+    if (url.pathname === "/api/v1/partner-merchant-gateways/setup") {
+      return success({
+        onlineCheckoutEnabled: false,
+        requiresLiveGateway: true,
+        publishedAnnualPrices: 0,
+        gateways: saved ? [{ id: credentialId, gateway: "RAZORPAY", enabled: false, mode: "test", keyHint: "rzp_test_fixture", baseUrl: null, issuerName: "Fixture merchant", taxBps: merchantTaxBps }] : [],
+      });
     }
     if (url.pathname === `/api/v1/partner-merchant-gateways/${credentialId}/tax` && request.method() === "PATCH") {
       const data = request.postDataJSON();
@@ -77,6 +84,11 @@ test("partner owner saves without enabling wallet charges and secrets clear afte
   const writes = await fixture(page, baseURL!);
   await page.goto("/partner/payment-gateways");
   await expect(page.getByRole("heading", { name: "Payment gateways", exact: true })).toBeVisible();
+  const setup = page.getByRole("region", { name: "Customer checkout setup" });
+  await expect(setup).toContainText("Awaiting platform activation");
+  await expect(setup).toContainText("Live merchant gateway");
+  await expect(setup).toContainText("Setup required");
+  await expect(setup.getByRole("link", { name: "Manage customer prices" })).toHaveAttribute("href", "/partner/pricing");
   await expect(page.getByRole("checkbox")).toHaveCount(2);
   for (const checkbox of await page.getByRole("checkbox").all()) await expect(checkbox).not.toBeChecked();
   await page.getByRole("textbox", { name: "Key ID", exact: true }).fill("rzp_test_fixture");

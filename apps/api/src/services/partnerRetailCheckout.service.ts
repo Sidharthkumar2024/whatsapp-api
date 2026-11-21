@@ -34,7 +34,9 @@ function publicCheckout(row: PartnerRetailCheckout) {
 export async function getPartnerRetailCheckoutCatalog(tenantId: string) {
   const catalog = await resolveCustomerPlanCatalog(tenantId);
   if (catalog.source !== "PARTNER" || !catalog.partnerTenantId) throw failure("Your workspace uses direct customer billing.");
-  const gateways = await listMerchantGateways(catalog.partnerTenantId);
+  // Standard reseller customers can still read their payment history. Merchant
+  // configuration is white-label-only and there is no catalog to quote here.
+  const gateways = catalog.plans.length ? await listMerchantGateways(catalog.partnerTenantId) : [];
   const current = await currentSubscription(prisma, tenantId);
   const plans = catalog.plans.map(plan => ({ ...plan, checkoutAvailable: plan.priceInPaisa > 0 && !!current && current.planId === plan.id && ["annual", "yearly"].includes(plan.billingCycle.toLowerCase()) &&
     (current.isTrial || current.status !== "ACTIVE" || current.currentPeriodEnd.getTime() - Date.now() <= 30 * 86_400_000) }));

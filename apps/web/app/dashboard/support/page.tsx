@@ -118,6 +118,10 @@ export default function SupportPage() {
     const businessAdmin = user.role === "BUSINESS_ADMIN";
     const reportNumber = businessAdmin ? params.get(numberHealthReportParam) : null;
     const addOnKey = businessAdmin ? params.get(CUSTOMER_ADD_ON_REQUEST_PARAM) : null;
+    if (addOnKey === "blue-tick" && reportNumber === null) {
+      window.location.replace("/dashboard/billing/blue-tick");
+      return;
+    }
     if (addOnKey !== null && reportNumber === null) {
       void loadTickets();
       const controller = new AbortController();

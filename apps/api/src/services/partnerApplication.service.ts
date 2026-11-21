@@ -115,13 +115,13 @@ export async function approvePartnerApplication(id: string, reviewerId: string, 
     throw new ApiError(ErrorCodes.CONFLICT, 409, "This email already has an account. Reject the application or ask them to use another email.");
   }
   const tierCode = opts.tierCode === undefined ? app.tierCode : opts.tierCode;
-  const tier = tierCode ? await prisma.partnerTier.findFirst({ where: { code: tierCode }, select: { id: true } }) : null;
-  if (tierCode && !tier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Unknown partner tier.");
 
   const password = await authService.hashPassword(crypto.randomBytes(48).toString("base64url"));
   const { raw, hash } = authService.generateUrlSafeToken();
 
   const result = await prisma.$transaction(async (tx) => {
+    const tier = tierCode ? await tx.partnerTier.findFirst({ where: { code: tierCode, isActive: true }, select: { id: true } }) : null;
+    if (tierCode && !tier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose an active partner tier before approving this application.");
     const claimed = await tx.partnerApplication.updateMany({
       where: { id, status: "PENDING" },
       data: { status: "APPROVED", reviewedById: reviewerId, reviewedAt: new Date(), reviewNote: opts.note ?? null },

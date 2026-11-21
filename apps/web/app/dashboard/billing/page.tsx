@@ -12,8 +12,9 @@ import {
   type PublicPlan as Plan,
 } from "../../../src/components/marketing/pricingCatalog";
 import { useAuth } from "../../../src/hooks/useAuth";
-import { api, ApiClientError } from "../../../src/lib/api";
+import { api, ApiClientError, tokenStore } from "../../../src/lib/api";
 import { PRODUCT_NAME } from "../../../src/lib/brand";
+import { isImpersonating } from "../../../src/lib/jwtDecode";
 import { useI18n } from "../../../src/i18n/I18nProvider";
 
 interface CurrentSubscription {
@@ -72,6 +73,8 @@ interface CheckoutOffer {
   amountInPaisa: number;
   currency: string;
   periodMonths: number;
+  creditInPaisa?: number;
+  planPriceInPaisa?: number;
 }
 
 interface PlanCheckout extends CheckoutOffer {
@@ -87,6 +90,17 @@ interface PlanRequestResult {
   status: "requested" | "already_active";
   requestedPlan: Plan;
   message: string;
+}
+
+interface PlanDowngradeResponse {
+  scheduled: { targetPlanId: string; effectiveAt: string; planName: string } | null;
+  eligiblePlanIds: string[];
+}
+
+const planDowngradeEndpoint = "/api/v1/billing/plan-downgrade";
+
+function isUpgradeOffer(offer: CheckoutOffer): offer is CheckoutOffer & { creditInPaisa: number; planPriceInPaisa: number } {
+  return typeof offer.creditInPaisa === "number" && typeof offer.planPriceInPaisa === "number";
 }
 
 function formatCompact(value: number) {
@@ -193,6 +207,25 @@ export default function DashboardBillingPage() {
   const [checkout, setCheckout] = useState<PlanCheckout | null>(null);
   const [preferredGateway, setPreferredGateway] = useState<CheckoutGateway>("RAZORPAY");
   const checkoutKey = useRef<{ planId: string; amountInPaisa: number; gateway: CheckoutGateway; id: string } | null>(null);
+  const [downgradeRead, setDowngradeRead] = useState<{ billing: TenantBillingResponse; data: PlanDowngradeResponse | null } | null>(null);
+  const [downgradeRetry, setDowngradeRetry] = useState(0);
+  const impersonating = isImpersonating(tokenStore.getAccess());
+  const canManageDowngrades = Boolean(billing && billing.catalogSource !== "PARTNER" && user?.role === "BUSINESS_ADMIN" && !impersonating);
+
+  useEffect(() => {
+    if (!billing || !canManageDowngrades) return;
+    const controller = new AbortController();
+    void api.get<PlanDowngradeResponse>(planDowngradeEndpoint, { signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setDowngradeRead({ billing, data: Array.isArray(data?.eligiblePlanIds) ? data : null });
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setDowngradeRead({ billing, data: null });
+      });
+    return () => controller.abort();
+  }, [billing, canManageDowngrades, downgradeRetry]);
 
   const loadBilling = useCallback(async (preferredPlan: string | null) => {
     setErr(null);
@@ -217,7 +250,7 @@ export default function DashboardBillingPage() {
   }, []);
 
   const checkCheckoutStatus = useCallback(async (id: string) => {
-    if (requestInFlight.current) return;
+    if (requestInFlight.current || isImpersonating(tokenStore.getAccess())) return;
     requestInFlight.current = true;
     setRequesting(true);
     setErr(null);
@@ -238,7 +271,7 @@ export default function DashboardBillingPage() {
   }, [loadBilling]);
 
   async function buyPlan(offer: CheckoutOffer, gateway: CheckoutGateway) {
-    if (requestInFlight.current) return;
+    if (requestInFlight.current || isImpersonating(tokenStore.getAccess())) return;
     requestInFlight.current = true;
     setRequesting(true);
     setErr(null);
@@ -297,6 +330,27 @@ export default function DashboardBillingPage() {
     }
   }
 
+  async function updateDowngrade(plan: Plan | null) {
+    if (!billing || !canManageDowngrades || requestInFlight.current || isImpersonating(tokenStore.getAccess())) return;
+    requestInFlight.current = true;
+    setRequesting(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const data = plan
+        ? await api.put<PlanDowngradeResponse>(planDowngradeEndpoint, { planId: plan.id })
+        : await api.delete<PlanDowngradeResponse>(planDowngradeEndpoint);
+      setDowngradeRead({ billing, data });
+      await loadBilling(plan?.id ?? selectedPlan?.id ?? null);
+      setNotice(plan ? "Downgrade scheduled." : "Scheduled downgrade cancelled.");
+    } catch (error) {
+      setErr({ message: error instanceof ApiClientError ? error.message : undefined, fallback: "billing.requestFailed" });
+    } finally {
+      requestInFlight.current = false;
+      setRequesting(false);
+    }
+  }
+
   const userId = user?.id;
   useEffect(() => {
     if (!userId) return;
@@ -320,17 +374,30 @@ export default function DashboardBillingPage() {
     plan => plan.priceInPaisa === 0 || billingLabel(plan.billingCycle) === cycle,
   ), [billing?.plans, cycle]);
   const selectedPlan = visiblePlans.find(plan => plan.id === selectedPlanId) ?? visiblePlans[0] ?? null;
-  const checkoutGateways = billing?.catalogSource === "PARTNER" ? [] :
+  const checkoutGateways = billing?.catalogSource === "PARTNER" || impersonating ? [] :
     billing?.planCheckoutGateways ?? (billing?.planCheckoutOffers?.length ? ["RAZORPAY"] as const : []);
   const selectedGateway = checkoutGateways.includes(preferredGateway) ? preferredGateway : checkoutGateways[0];
-  const checkoutOffers = selectedGateway ? billing?.planCheckoutOffers ?? [] : [];
-  const selectedOffer = checkoutOffers.find(offer => offer.planId === selectedPlan?.id);
-  const openCheckout = checkout && ["CREATED", "PENDING", "REVIEW"].includes(checkout.status) ? checkout : null;
+  const openCheckout = checkout && !impersonating && billing?.catalogSource !== "PARTNER" &&
+    ["CREATED", "PENDING", "REVIEW"].includes(checkout.status) ? checkout : null;
   const openCheckoutUrl = openCheckout && hostedPlanPaymentUrl(openCheckout);
   const currentPlan = billing?.currentSubscription?.plan;
   const displayedSubscription = billing?.currentSubscription ?? billing?.previousSubscription;
   const term = displayedSubscription ? subscriptionTerm(displayedSubscription) : null;
   const currentPlanId = currentPlan?.id ?? null;
+  const hasActivePaidPlan = Boolean(currentPlan && currentPlan.priceInPaisa > 0 && term?.active);
+  const downgrade = canManageDowngrades && downgradeRead?.billing === billing ? downgradeRead?.data : undefined;
+  const scheduledDowngrade = downgrade?.scheduled;
+  const scheduledPlan = billing?.plans.find(plan => plan.id === scheduledDowngrade?.targetPlanId);
+  const scheduledDate = scheduledDowngrade ? new Date(scheduledDowngrade.effectiveAt) : null;
+  const renewalHeld = Boolean(scheduledDowngrade && hasActivePaidPlan);
+  const checkingRenewal = canManageDowngrades && hasActivePaidPlan && downgrade === undefined;
+  const checkoutOffers = selectedGateway ? (billing?.planCheckoutOffers ?? []).filter(
+    offer => offer.planId !== currentPlanId || (!renewalHeld && !checkingRenewal),
+  ) : [];
+  const selectedOffer = checkoutOffers.find(offer => offer.planId === selectedPlan?.id);
+  const canScheduleSelected = selectedPlan && downgrade?.eligiblePlanIds.includes(selectedPlan.id);
+  const selectedIsScheduled = selectedPlan?.id === scheduledDowngrade?.targetPlanId && Boolean(scheduledDowngrade);
+  const canScheduleChanges = !requesting && !billingLoading && !openCheckout;
   const planFromPricing = billing && findPlanByRequest(billing.plans.filter(hasSupportedCycle), requestedPlan);
   const connectedNumberLimit = currentPlan?.connectedNumberLimit;
   const connectedNumberUsage = billing?.connectedNumbersUsed;
@@ -404,6 +471,30 @@ export default function DashboardBillingPage() {
             )}
           </div>
         </section>
+      )}
+      {scheduledDowngrade && scheduledDate && (
+        <section aria-label="Scheduled downgrade" className="nx-surface mb-5 flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="font-semibold text-[var(--nx-text)]">Scheduled downgrade to {scheduledDowngrade.planName}</h2>
+            <p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">
+              {scheduledPlan?.priceInPaisa === 0 ? "Free plan begins when your current term ends on " : "Paid checkout opens from "}
+              <time dateTime={scheduledDowngrade.effectiveAt}>{periodDateFormat.format(scheduledDate)}</time>.
+              {scheduledPlan?.priceInPaisa === 0 ? " Activation follows the Free plan limits." : " Confirm payment at the full plan price to start the new term."}
+            </p>
+          </div>
+          <button type="button" className="nx-workspace-button min-h-11 shrink-0" disabled={!canScheduleChanges} onClick={() => void updateDowngrade(null)}>
+            Cancel scheduled downgrade
+          </button>
+        </section>
+      )}
+      {canManageDowngrades && downgrade === null && hasActivePaidPlan && (
+        <div className="nx-surface mb-5 flex flex-wrap items-center justify-between gap-3 p-4">
+          <p role="status" className="text-sm text-[var(--nx-muted)]">Downgrade options are temporarily unavailable.</p>
+          <button type="button" className="nx-workspace-button min-h-11" disabled={requesting} onClick={() => {
+            setDowngradeRead(null);
+            setDowngradeRetry(current => current + 1);
+          }}>Retry downgrade options</button>
+        </div>
       )}
 
       {!billing ? (
@@ -484,7 +575,9 @@ export default function DashboardBillingPage() {
                     {t("billing.selectedPlan")}
                   </h2>
                   <p className="text-sm text-[var(--nx-muted)]">
-                    {selectedOffer ? "Review the total and payment provider before continuing." : t("billing.selectedPlanHint")}
+                    {selectedOffer ? "Review the total and payment provider before continuing."
+                      : canScheduleSelected ? "Review the change before scheduling it."
+                        : t("billing.selectedPlanHint")}
                   </p>
                 </div>
               </div>
@@ -501,26 +594,47 @@ export default function DashboardBillingPage() {
                     <dt className="text-[var(--nx-muted)]">{t("billing.quotaNumbers")}</dt>
                     <dd className="font-semibold text-[var(--nx-text)]">{formatConnectedNumberLimit(selectedPlan.connectedNumberLimit)}</dd>
                   </dl>
-                  {selectedOffer && (
+                  {selectedOffer && isUpgradeOffer(selectedOffer) && <UpgradeOfferBreakdown offer={selectedOffer} supersedesDowngrade={Boolean(scheduledDowngrade)} />}
+                  {selectedOffer && !isUpgradeOffer(selectedOffer) && (
                     <p className="mt-3 text-sm text-[var(--nx-muted)]">
                       Pay {feeCurrency.format(selectedOffer.amountInPaisa / 100)} once for {selectedOffer.periodMonths === 12 ? "one year" : "one month"}.
                       {selectedOffer.taxInPaisa > 0 && ` Includes ${feeCurrency.format(selectedOffer.taxInPaisa / 100)} tax.`}
                     </p>
                   )}
-                  {!selectedOffer && selectedPlan.priceInPaisa > 0 && billing.catalogSource !== "PARTNER" && (
+                  {!selectedOffer && !canScheduleSelected && !selectedIsScheduled && selectedPlan.priceInPaisa > 0 && billing.catalogSource !== "PARTNER" && (
                     <p className="mt-3 text-sm text-[var(--nx-muted)]">
                       {currentPlanId === selectedPlan.id
-                        ? "Online renewal is currently unavailable for this plan. Contact Support about renewal."
-                        : "Online payment is currently unavailable for this plan. You can request it for review."}
+                        ? renewalHeld ? "Cancel the scheduled downgrade before renewing your current plan."
+                          : checkingRenewal ? "Checking renewal availability…"
+                            : "Online renewal is currently unavailable for this plan. Contact Support about renewal."
+                        : hasActivePaidPlan
+                          ? "You can request a plan change for review while your paid plan is active."
+                          : "Online payment is currently unavailable for this plan. You can request it for review."}
                     </p>
                   )}
                   {selectedOffer && selectedGateway && (
                     <p className="mt-2 text-sm text-[var(--nx-muted)]">Payment via {checkoutGatewayLabels[selectedGateway]}</p>
                   )}
+                  {!selectedOffer && canScheduleSelected && !selectedIsScheduled && (
+                    <div className="mt-3 space-y-1 text-sm leading-6 text-[var(--nx-muted)]">
+                      <p>
+                        Your current plan runs until the end of this term{term?.date ? <> on <time dateTime={term.date.toISOString()}>{periodDateFormat.format(term.date)}</time></> : null}.
+                        {selectedPlan.priceInPaisa === 0
+                          ? " Your workspace moves to Free at expiry if it fits the plan limits."
+                          : " At expiry you can start the new term by paying the full plan price at checkout."}
+                      </p>
+                      <p>Scheduling does not charge you or issue a refund.</p>
+                    </div>
+                  )}
                   <button
                     type="button"
-                    onClick={() => selectedOffer && selectedGateway ? void buyPlan(selectedOffer, selectedGateway) : void requestPlan(selectedPlan)}
-                    disabled={requesting || (selectedOffer ? Boolean(openCheckout) : currentPlanId === selectedPlan.id)}
+                    onClick={() => {
+                      if (selectedOffer && selectedGateway) void buyPlan(selectedOffer, selectedGateway);
+                      else if (canScheduleSelected) void updateDowngrade(selectedPlan);
+                      else void requestPlan(selectedPlan);
+                    }}
+                    disabled={requesting || (selectedOffer ? Boolean(openCheckout)
+                      : selectedIsScheduled || currentPlanId === selectedPlan.id || (Boolean(canScheduleSelected) && !canScheduleChanges))}
                     className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-11 w-full gap-2 px-4 font-semibold"
                   >
                     {selectedOffer ? <CreditCard className="h-4 w-4" /> : <Send className="h-4 w-4" />}
@@ -528,6 +642,10 @@ export default function DashboardBillingPage() {
                       ? selectedOffer ? "Opening checkout…" : t("billing.sending")
                       : selectedOffer
                         ? "Continue to payment"
+                      : selectedIsScheduled
+                        ? "Downgrade scheduled"
+                      : canScheduleSelected
+                        ? "Schedule downgrade"
                       : currentPlanId === selectedPlan.id
                         ? t("billing.current")
                         : t("billing.requestThis")}
@@ -576,8 +694,11 @@ export default function DashboardBillingPage() {
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Available plans">
             {visiblePlans.map((plan) => {
               const isCurrent = currentPlanId === plan.id;
+              const isRenewal = isCurrent && hasActivePaidPlan;
               const isSelected = selectedPlan?.id === plan.id;
               const offer = checkoutOffers.find(option => option.planId === plan.id);
+              const isScheduled = scheduledDowngrade?.targetPlanId === plan.id;
+              const canSchedule = downgrade?.eligiblePlanIds.includes(plan.id);
               const checkoutDetailsId = `plan-${plan.id}-checkout`;
               return (
                 <article
@@ -607,10 +728,14 @@ export default function DashboardBillingPage() {
                   </p>
                   {offer && selectedGateway ? (
                     <>
-                      <p id={checkoutDetailsId} className="mt-3 text-sm text-[var(--nx-muted)]">
-                        Pay {feeCurrency.format(offer.amountInPaisa / 100)} via {checkoutGatewayLabels[selectedGateway]}.
-                        {offer.taxInPaisa > 0 && ` Includes ${feeCurrency.format(offer.taxInPaisa / 100)} tax.`}
-                      </p>
+                      <div id={checkoutDetailsId} className="mt-3 space-y-1 text-sm text-[var(--nx-muted)]">
+                        {isUpgradeOffer(offer) ? <UpgradeOfferBreakdown offer={offer} supersedesDowngrade={Boolean(scheduledDowngrade)} /> : <p>
+                          Pay {feeCurrency.format(offer.amountInPaisa / 100)} via {checkoutGatewayLabels[selectedGateway]}.
+                          {offer.taxInPaisa > 0 && ` Includes ${feeCurrency.format(offer.taxInPaisa / 100)} tax.`}
+                        </p>}
+                        {isUpgradeOffer(offer) && <p>Payment via {checkoutGatewayLabels[selectedGateway]}.</p>}
+                        {isRenewal && <p>Renews your current plan for {offer.periodMonths === 12 ? "one year" : "one month"} after this term ends.</p>}
+                      </div>
                       <button
                         type="button"
                         onClick={() => void buyPlan(offer, selectedGateway)}
@@ -618,22 +743,25 @@ export default function DashboardBillingPage() {
                         aria-describedby={checkoutDetailsId}
                         className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-11 w-full px-4 font-semibold"
                       >
-                        {isCurrent ? "Renew plan" : "Buy Now"}
+                        {isUpgradeOffer(offer) ? "Upgrade Now" : "Buy Now"}
                       </button>
                     </>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedPlanId(plan.id);
-                        planReview.current?.focus();
-                      }}
-                      disabled={requesting}
-                      aria-controls="billing-plan-review"
-                      className={`nx-workspace-button mt-5 min-h-11 w-full px-4 font-semibold ${isSelected ? "nx-workspace-button-primary" : ""}`}
-                    >
-                      {isSelected ? "Selected" : "Review plan"}
-                    </button>
+                    <div>
+                      {isRenewal && renewalHeld && <p className="mt-3 text-sm text-[var(--nx-muted)]">Cancel the scheduled downgrade before renewing.</p>}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedPlanId(plan.id);
+                          planReview.current?.focus();
+                        }}
+                        disabled={requesting || isScheduled}
+                        aria-controls="billing-plan-review"
+                        className={`nx-workspace-button mt-5 min-h-11 w-full px-4 font-semibold ${isSelected ? "nx-workspace-button-primary" : ""}`}
+                      >
+                        {isScheduled ? "Downgrade scheduled" : canSchedule ? "Review downgrade" : isSelected ? "Selected" : "Review plan"}
+                      </button>
+                    </div>
                   )}
                   <ul className="mt-5 space-y-2 text-sm text-[var(--nx-muted)]">
                     {plan.features.slice(0, 6).map((feature) => (
@@ -649,7 +777,7 @@ export default function DashboardBillingPage() {
           </section>
         </>
       )}
-      {user.role === "BUSINESS_ADMIN" && <CustomerAddOns inBilling />}
+      {user.role === "BUSINESS_ADMIN" && <CustomerAddOns inBilling canPurchaseBlueTick={billing?.catalogSource === "DIRECT" && !impersonating} />}
       {billing?.templateDeliveryFees && (billing.templateDeliveryFees.enabled || billing.templateDeliveryFees.deliveredCount > 0) && (
         <TemplateDeliveryFeeSummary fees={billing.templateDeliveryFees} />
       )}
@@ -668,6 +796,33 @@ export default function DashboardBillingPage() {
         </div>
       )}
     </DashboardShell>
+  );
+}
+
+function UpgradeOfferBreakdown({ offer, supersedesDowngrade }: {
+  offer: CheckoutOffer & { creditInPaisa: number; planPriceInPaisa: number };
+  supersedesDowngrade: boolean;
+}) {
+  const rows = [
+    { label: "Plan price", amount: feeCurrency.format(offer.planPriceInPaisa / 100) },
+    { label: "Unused plan credit", amount: feeCurrency.format(offer.creditInPaisa > 0 ? -offer.creditInPaisa / 100 : 0) },
+    { label: "Net subtotal", amount: feeCurrency.format(offer.subtotalInPaisa / 100) },
+    { label: "Tax", amount: feeCurrency.format(offer.taxInPaisa / 100) },
+    { label: "Total today", amount: feeCurrency.format(offer.amountInPaisa / 100) },
+  ];
+  return (
+    <div className="mt-3 space-y-2 text-sm text-[var(--nx-muted)]">
+      <dl aria-label="Upgrade price breakdown" className="space-y-1">
+        {rows.map(({ label, amount }) => (
+          <div key={label} className={`flex flex-wrap justify-between gap-x-2 ${label === "Total today" ? "border-t border-[var(--nx-border)] pt-2 font-semibold text-[var(--nx-text)]" : ""}`}>
+            <dt>{label}</dt>
+            <dd>{amount}</dd>
+          </div>
+        ))}
+      </dl>
+      <p>Your new {offer.periodMonths === 12 ? "yearly" : "monthly"} term starts after payment is confirmed.</p>
+      {supersedesDowngrade && <p>Confirming this upgrade replaces your scheduled downgrade.</p>}
+    </div>
   );
 }
 

@@ -14,7 +14,16 @@ import { logAudit } from "./audit.service";
 import { createInvoiceForPlanCheckout } from "./invoice.service";
 import { getWebUrl } from "./platformSettings.service";
 import { getCustomerPlanCheckoutTax } from "./customerPlanCheckoutTax.service";
+import { canScheduleDirectDowngrade } from "./customerPlanDowngrade.service";
 import { queueSubscriptionLifecycleEmail } from "./subscriptionLifecycle.service";
+import { lockTenantPlans } from "./customerPlanLock.service";
+import {
+  addPlanMonths, customerPlanPeriodMonths, directPlanRank, matchesUpgradeFunding, readUpgradeFunding,
+  unusedTermCredit, type UpgradeFunding,
+} from "./customerPlanUpgrade.service";
+
+export { addPlanMonths } from "./customerPlanUpgrade.service";
+export { lockTenantPlans } from "./customerPlanLock.service";
 
 const openStates = ["CREATED", "PENDING"] as const;
 const checkoutPlans = new Set<string>([PlanName.SOLO, PlanName.GROWTH, PlanName.PRO]);
@@ -25,10 +34,11 @@ const providerMinimumLifetimeMs = { RAZORPAY: 16 * 60_000, SWIFTUPI: 3 * 60_000 
 const reconciliationDelayMs = 5 * 60_000;
 const statusCheckDelayMs = 5_000;
 const maximumPrismaInt = 2_147_483_647;
+const minimumUpgradeChargeInPaisa = 100;
 
 type CheckoutTenant = { type: string; parentTenantId: string | null; status: string };
 type CheckoutPlan = { id: string; name: string; priceInPaisa: number; billingCycle: string };
-type CurrentPlan = { planId: string; currentPeriodEnd: Date; plan: { priceInPaisa: number } };
+type CurrentPlan = { planId: string; currentPeriodEnd: Date; plan: { priceInPaisa: number; name: string; billingCycle: string } };
 type VerifiedCheckoutPayment = {
   id: string; referenceId: string; amountInPaisa: number; currency: string;
   paymentUrl: string | null; paid: boolean; closed: boolean; paidAtSeconds?: number;
@@ -52,32 +62,41 @@ export async function availableCustomerPlanCheckoutGateways(tenant: CheckoutTena
   return customerPlanCheckoutGateways.filter(gateway => gateway === "RAZORPAY" ? canStartRazorpayCheckout() : swiftUpi !== null);
 }
 
-function periodMonths(cycle: string) {
-  switch (cycle.trim().toLowerCase()) {
-    case "annual":
-    case "yearly":
-      return 12;
-    case "monthly":
-      return 1;
-    default:
-      return null;
-  }
-}
-
 function conflictingPaidPlan(current: CurrentPlan | null, planId: string, now: Date) {
   return current && current.planId !== planId && current.plan.priceInPaisa > 0 && current.currentPeriodEnd > now;
 }
 
-function planTerms(plan: CheckoutPlan, current: CurrentPlan | null, taxRate: number, now: Date) {
-  const months = periodMonths(plan.billingCycle);
-  if (!checkoutPlans.has(plan.name) || !months || plan.priceInPaisa <= 0 || conflictingPaidPlan(current, plan.id, now)) return null;
-  const tax = Math.round(plan.priceInPaisa * taxRate / 10_000);
-  const total = plan.priceInPaisa + tax;
-  if (total > maximumPrismaInt) return null;
-  return {
-    planId: plan.id, subtotalInPaisa: plan.priceInPaisa, taxInPaisa: tax, amountInPaisa: total,
+function isHigherSameCyclePlan(plan: CheckoutPlan, current: CurrentPlan) {
+  const rank = directPlanRank(plan.name);
+  const currentRank = directPlanRank(current.plan.name);
+  return rank !== undefined && currentRank !== undefined && rank > currentRank &&
+    customerPlanPeriodMonths(plan.billingCycle) === customerPlanPeriodMonths(current.plan.billingCycle);
+}
+
+function planTerms(plan: CheckoutPlan, current: CurrentPlan | null, taxRate: number, now: Date,
+  funding: UpgradeFunding | null) {
+  const months = customerPlanPeriodMonths(plan.billingCycle);
+  if (!checkoutPlans.has(plan.name) || !months || plan.priceInPaisa <= 0) return null;
+
+  let upgradeFrom: UpgradeFunding | null = null;
+  let credit = 0;
+  if (current && conflictingPaidPlan(current, plan.id, now)) {
+    if (!funding || !isHigherSameCyclePlan(plan, current) || funding.planId !== current.planId ||
+      Date.parse(funding.periodEnd) - now.getTime() <= providerMinimumLifetimeMs.RAZORPAY) return null;
+    upgradeFrom = funding;
+    credit = unusedTermCredit(funding, now);
+  }
+
+  const subtotal = plan.priceInPaisa - credit;
+  const tax = Math.round(subtotal * taxRate / 10_000);
+  const total = subtotal + tax;
+  if (subtotal <= 0 || total > maximumPrismaInt || (upgradeFrom && total < minimumUpgradeChargeInPaisa)) return null;
+  const offer = {
+    planId: plan.id, subtotalInPaisa: subtotal, taxInPaisa: tax, amountInPaisa: total,
     currency: "INR", periodMonths: months,
+    ...(upgradeFrom ? { creditInPaisa: credit, planPriceInPaisa: plan.priceInPaisa } : {}),
   };
+  return { offer, upgradeFrom };
 }
 
 export function availableCustomerPlanCheckouts(
@@ -87,27 +106,13 @@ export function availableCustomerPlanCheckouts(
   taxRate: number | null,
   now = new Date(),
   gateways: readonly CheckoutGateway[] = canStartRazorpayCheckout() ? ["RAZORPAY"] : [],
+  funding: UpgradeFunding | null = null,
 ) {
   if (taxRate === null || !allowsPlanCheckout(tenant) || !gateways.length) return [];
   return plans.flatMap(plan => {
-    const terms = planTerms(plan, current, taxRate, now);
-    return terms ? [terms] : [];
+    const terms = planTerms(plan, current, taxRate, now, funding);
+    return terms ? [terms.offer] : [];
   });
-}
-
-export function addPlanMonths(start: Date, months: number) {
-  const end = new Date(start);
-  const day = end.getUTCDate();
-  end.setUTCDate(1);
-  end.setUTCMonth(end.getUTCMonth() + months);
-  const lastDay = new Date(end);
-  lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0);
-  end.setUTCDate(Math.min(day, lastDay.getUTCDate()));
-  return end;
-}
-
-export async function lockTenantPlans(tx: Prisma.TransactionClient, tenantId: string) {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`customer-plan-checkout:${tenantId}`}, 0))`;
 }
 
 function readCurrentSubscription(tx: Prisma.TransactionClient, tenantId: string) {
@@ -124,6 +129,9 @@ function publicStatus(checkout: CustomerPlanCheckout) {
     subtotalInPaisa: checkout.subtotalInPaisa, taxInPaisa: checkout.taxInPaisa,
     amountInPaisa: checkout.amountInPaisa, currency: checkout.currency,
     periodMonths: checkout.periodMonths, expiresAt: checkout.expiresAt,
+    ...(checkout.upgradeFrom && checkout.planPriceInPaisa !== null ? {
+      planPriceInPaisa: checkout.planPriceInPaisa, creditInPaisa: checkout.creditInPaisa,
+    } : {}),
     paymentUrl: checkout.status === "PENDING" && checkout.expiresAt > new Date()
       ? checkout.paymentUrl : null,
   };
@@ -177,13 +185,21 @@ async function recordVerifiedPayment(checkout: CustomerPlanCheckout, payment: Ve
       ]);
       assertMatchingPayment(stored, payment);
       if (stored.status === "PAID" || stored.status === "REVIEW") return stored;
+      const upgrade = stored.upgradeFrom != null;
+      const verifiedAt = upgrade ? new Date() : now;
       const timestamp = payment.paidAtSeconds === undefined ? Number.NaN : payment.paidAtSeconds * 1000;
       const paidAt = Number.isInteger(timestamp) && timestamp >= stored.createdAt.getTime() - 1_000 &&
-        timestamp <= now.getTime() ? new Date(timestamp) : now;
+        timestamp <= verifiedAt.getTime() ? new Date(timestamp) : verifiedAt;
+      const mayApply = allowsPlanCheckout(tenant) && (upgrade
+        ? Boolean(active && paidAt < stored.expiresAt && isHigherSameCyclePlan(stored.plan, active) &&
+            matchesUpgradeFunding(stored.upgradeFrom, await readUpgradeFunding(tx, stored.tenantId, active, verifiedAt)))
+        : !conflictingPaidPlan(active, stored.planId, now));
       let subscriptionId: string | null = null;
-      if (allowsPlanCheckout(tenant) && !conflictingPaidPlan(active, stored.planId, now)) {
-        const renewal = active?.planId === stored.planId && active.currentPeriodEnd > now;
-        const termStart = renewal ? active.currentPeriodEnd : now;
+      let paidPeriodStart: Date | null = null;
+      let paidPeriodEnd: Date | null = null;
+      if (mayApply) {
+        const renewal = !upgrade && active?.planId === stored.planId && active.currentPeriodEnd > now;
+        const termStart = renewal ? active.currentPeriodEnd : upgrade ? paidAt : now;
         const periodEnd = addPlanMonths(termStart, stored.periodMonths);
         const include = { plan: true, tenant: { select: { type: true, parentTenantId: true } } } as const;
         let subscription;
@@ -194,7 +210,7 @@ async function recordVerifiedPayment(checkout: CustomerPlanCheckout, payment: Ve
         } else {
           await tx.subscription.updateMany({
             where: { tenantId: stored.tenantId, status: SubscriptionStatus.ACTIVE },
-            data: { status: SubscriptionStatus.CANCELLED, cancelledAt: now },
+            data: { status: SubscriptionStatus.CANCELLED, cancelledAt: upgrade ? paidAt : now },
           });
           subscription = await tx.subscription.create({
             data: { tenantId: stored.tenantId, planId: stored.planId, currentPeriodStart: termStart, currentPeriodEnd: periodEnd }, include,
@@ -207,16 +223,21 @@ async function recordVerifiedPayment(checkout: CustomerPlanCheckout, payment: Ve
           },
         });
         subscriptionId = subscription.id;
+        paidPeriodStart = termStart;
+        paidPeriodEnd = periodEnd;
+        await tx.customerPlanDowngrade.deleteMany({ where: { tenantId: stored.tenantId } });
         await queueSubscriptionLifecycleEmail(tx, subscription, "ACTIVATED", now);
       }
       await createInvoiceForPlanCheckout(tx, { ...stored, planCheckoutId: stored.id, subscriptionId, paidAt });
       await logAudit({
         tenantId: stored.tenantId, userId: stored.createdByUserId, action: "UPDATE", resource: "CustomerPlanCheckout",
-        resourceId: stored.id, newValues: { subscriptionId, paidAt, gateway: stored.gateway, amountInPaisa: stored.amountInPaisa },
+        resourceId: stored.id, newValues: { subscriptionId, paidAt, gateway: stored.gateway,
+          amountInPaisa: stored.amountInPaisa, creditInPaisa: stored.creditInPaisa, upgradeFrom: stored.upgradeFrom },
       }, tx);
       return tx.customerPlanCheckout.update({
         where: { id: stored.id }, data: {
-          status: subscriptionId ? "PAID" : "REVIEW", gatewayLinkId: payment.id, subscriptionId, paidAt, paymentUrl: null,
+          status: subscriptionId ? "PAID" : "REVIEW", gatewayLinkId: payment.id, subscriptionId, paidAt,
+          paidPeriodStart, paidPeriodEnd, paymentUrl: null,
         },
       });
     });
@@ -335,16 +356,33 @@ export async function beginCustomerPlanCheckout(input: {
     if (existing) {
       throw new ApiError(ErrorCodes.CONFLICT, 409, "Another plan checkout is open. Finish that payment or wait for its link to expire.");
     }
+    if (current && !current.isTrial && current.planId === input.planId && current.currentPeriodEnd > now) {
+      const scheduled = await tx.customerPlanDowngrade.findFirst({ where: {
+        tenantId: input.tenantId, subscriptionId: current.id, sourcePlanId: current.planId,
+        effectiveAt: current.currentPeriodEnd,
+      }, select: { targetPlanId: true } });
+      const target = scheduled && await tx.plan.findUnique({ where: { id: scheduled.targetPlanId },
+        select: { name: true, priceInPaisa: true, billingCycle: true } });
+      if (target && canScheduleDirectDowngrade(current.plan, target)) {
+        throw new ApiError(ErrorCodes.CONFLICT, 409, "Cancel the scheduled downgrade before renewing your current plan early.");
+      }
+    }
     const { taxBps: taxRate } = await getCustomerPlanCheckoutTax(tx);
     if (taxRate === null) throw checkoutUnavailable();
-    const terms = plan && planTerms(plan, current, taxRate, now);
+    const funding = plan && conflictingPaidPlan(current, plan.id, now)
+      ? await readUpgradeFunding(tx, input.tenantId, current, now) : null;
+    const terms = plan && planTerms(plan, current, taxRate, now, funding);
     if (!terms || !plan) throw new ApiError(ErrorCodes.CONFLICT, 409, "This plan change is available through Support.");
-    if (terms.amountInPaisa !== input.expectedAmountInPaisa) {
+    if (terms.offer.amountInPaisa !== input.expectedAmountInPaisa) {
       throw new ApiError(ErrorCodes.CONFLICT, 409, "The plan total has changed. Reload Billing and review the new amount.");
     }
     return tx.customerPlanCheckout.create({
-      data: { ...terms, gateway, gatewayCredentialId: swiftUpi?.credentialId, tenantId: input.tenantId, createdByUserId: input.userId, idempotencyKey: input.idempotencyKey,
-        planName: plan.displayName, expiresAt: new Date(now.getTime() + linkLifetimeMs) },
+      data: { ...terms.offer, gateway, gatewayCredentialId: swiftUpi?.credentialId, tenantId: input.tenantId,
+        createdByUserId: input.userId, idempotencyKey: input.idempotencyKey, planName: plan.displayName,
+        ...(terms.upgradeFrom ? { upgradeFrom: terms.upgradeFrom } : {}),
+        expiresAt: new Date(terms.upgradeFrom
+          ? Math.min(now.getTime() + linkLifetimeMs, Date.parse(terms.upgradeFrom.periodEnd))
+          : now.getTime() + linkLifetimeMs) },
     });
   });
 

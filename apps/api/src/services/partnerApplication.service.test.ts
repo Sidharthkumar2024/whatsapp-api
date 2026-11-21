@@ -10,7 +10,7 @@ const m = vi.hoisted(() => ({
 vi.mock("@nexaflow/db", async (orig) => {
   const actual = await orig<typeof import("@nexaflow/db")>();
   const app = { findFirst: m.appFindFirst, create: m.appCreate, findUnique: m.appFindUnique, updateMany: m.appUpdateMany, update: m.appUpdate };
-  const tx = { partnerApplication: app, tenant: { create: m.tenantCreate }, user: { create: m.userCreate }, passwordResetToken: { create: m.tokenCreate } };
+  const tx = { partnerApplication: app, partnerTier: { findFirst: m.tierFindFirst }, tenant: { create: m.tenantCreate }, user: { create: m.userCreate }, passwordResetToken: { create: m.tokenCreate } };
   return {
     PartnerModel: actual.PartnerModel,
     prisma: {
@@ -77,6 +77,15 @@ describe("approvePartnerApplication", () => {
   it("reserves a managed name only for the reseller tier", async () => {
     expect((await approvePartnerApplication("a1", "admin", { tierCode: "REFERRAL" })).managedSubdomain).toBeNull();
     expect(m.reserveManaged).not.toHaveBeenCalled();
+  });
+
+  it("leaves the application pending when its requested tier is no longer active", async () => {
+    m.tierFindFirst.mockResolvedValue(null);
+    await expect(approvePartnerApplication("a1", "admin", {})).rejects.toMatchObject({ statusCode: 400 });
+    expect(m.tierFindFirst).toHaveBeenCalledWith({ where: { code: "RESELLER", isActive: true }, select: { id: true } });
+    expect(m.appUpdateMany).not.toHaveBeenCalled();
+    expect(m.tenantCreate).not.toHaveBeenCalled();
+    expect(m.sendEmail).not.toHaveBeenCalled();
   });
 
   it("refuses an email that already has an account", async () => {

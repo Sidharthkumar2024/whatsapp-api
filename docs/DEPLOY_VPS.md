@@ -115,6 +115,12 @@ The annual launch prices follow MeAPI’s published standard prices for one, fiv
 
 Keep `WHATSAPP_TEMPLATE_PLATFORM_FEE_ENABLED=false` on the VPS until the Meta callback and INR settlement are accepted. The option records an 8-paise platform fee assessment once per eligible delivered template on a verified primary number. Billing displays assessed and settled totals separately. Recording a delivery does not debit the wallet. Leave the same setting on both the API and worker so campaign sends and webhook processing agree.
 
+### Customer plan changes and Blue Tick assistance
+
+Eligible direct upgrades use the unused whole days of the verified paid term as a credit on the new checkout. The new term starts once payment is verified. The credit is recorded on the invoice and does not create a wallet balance. Older manually activated plans, uncertain checkout history, or prepaid future terms require review. A downgrade keeps the current paid term intact and issues no refund. A scheduled Free plan can start at expiry. A lower paid plan requires the customer's new payment.
+
+Direct customers can purchase WhatsApp Blue Tick assistance through the platform's active SwiftUPI gateway for ₹40,000 including 18% GST. The verified order issues an add-on invoice and unlocks the contact form. The form creates one support ticket for follow-up. Your team can collect documents directly from the customer. Meta decides whether to approve a badge.
+
 ### Enable recurring broadcasts
 
 Deploy the web, API and every campaign worker from a release that understands recurring broadcasts before setting `CAMPAIGN_RECURRENCE_ENABLED=true` in the VPS environment file. Recreate the API after editing the environment and verify that an authorized test workspace can open Campaigns → New broadcast → Schedule → Repeat. Test delivery with an approved Meta test number and opted-in recipients before opening the feature to customers.

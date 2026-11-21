@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@nexaflow/db";
-import { activateCustomerAccount, purchasePartnerAccountBundle, recordPartnerActivationDeadline, renewCustomerAccount } from "./partnerProgram.service";
+import { activateCustomerAccount, purchasePartnerAccountBundle, recordPartnerActivationDeadline, renewCustomerAccount, reviewYearlyCustomerAccount } from "./partnerProgram.service";
 import { suspendUnpaidPartnerCustomers } from "./partnerAccountLifecycle.service";
 import { prepareWhiteLabelSetup } from "./whitelabel.service";
 
@@ -176,6 +176,25 @@ suite("partner account commerce with real PostgreSQL transactions", () => {
     expect((await prisma.partnerAccountBundlePurchase.findUniqueOrThrow({ where: { id: purchase.purchase.id } })).usedQuantity).toBe(1);
     expect(await prisma.partnerAccountCharge.count({ where: { partnerTenantId: f.partner.id } })).toBe(1);
     expect((await prisma.wallet.findUniqueOrThrow({ where: { id: f.wallet.id } })).balanceCredits).toBe(9100);
+  });
+
+  it("requires a new review when a prepaid activation quote would now debit the partner wallet", async () => {
+    const f = await fixture();
+    await purchasePartnerAccountBundle(f.partner.id, f.input, actor, now);
+    const [first, second] = await Promise.all([f.customer(), f.customer()]);
+    const review = await reviewYearlyCustomerAccount(f.partner.id, second.id, "activate", now);
+    expect(review.terms).toMatchObject({ funding: "PREPAID", chargedPaise: 0, planId: f.plan.id });
+
+    await activateCustomerAccount(f.partner.id, first.id, actor, now);
+    await expect(activateCustomerAccount(f.partner.id, second.id, actor, now, { expectedQuote: review.terms })).rejects.toMatchObject({ statusCode: 409 });
+    expect(await prisma.partnerAccountCharge.count({ where: { customerTenantId: second.id } })).toBe(0);
+    expect((await prisma.wallet.findUniqueOrThrow({ where: { id: f.wallet.id } })).balanceCredits).toBe(9100);
+
+    const replacement = await reviewYearlyCustomerAccount(f.partner.id, second.id, "activate", now);
+    expect(replacement.terms).toMatchObject({ funding: "WALLET", chargedPaise: 2600 });
+    const activated = await activateCustomerAccount(f.partner.id, second.id, actor, now, { expectedQuote: replacement.terms });
+    expect(activated.charge.chargedPaise).toBe(2600);
+    expect((await prisma.wallet.findUniqueOrThrow({ where: { id: f.wallet.id } })).balanceCredits).toBe(6500);
   });
 
   it("serializes duplicate customer activation and included FULL account allocation", async () => {

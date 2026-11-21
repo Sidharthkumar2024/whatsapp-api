@@ -6,6 +6,8 @@ test("Partner customer cards keep provisioning, filtering and status actions usa
   const makeCustomer = (id: string, name: string, status = "ACTIVE") => ({ id, name, status, createdAt: "2026-11-01T00:00:00Z", loginUrl: `${origin}/login`, primaryAdmin: { id: `${id}-admin`, name: `${name} Owner`, email: `${id}@example.test`, status: "ACTIVE", emailVerified: "2026-11-01T00:00:00Z", lastLoginAt: "2026-11-19T00:00:00Z" }, messageQuotaPerMonth: 10000, contactLimit: 1000, agentLimit: 5, aiCreditsPerMonth: 0, campaignLimit: 50, _count: { contacts: 750, users: 2, campaigns: 4 }, subscriptions: [{ id: `${id}-subscription`, status: "ACTIVE", currentPeriodEnd: "2026-12-01T00:00:00Z", plan }] });
   let customers = [makeCustomer("studio", "Studio Bloom"), makeCustomer("care", "Care Clinic", "SUSPENDED")];
   let created: Record<string, unknown> | null = null;
+  let renewalApproval: unknown;
+  const renewalTerms = { subscriptionId: "new-subscription", planId: "growth", currentPeriodEnd: "2026-12-01T00:00:00.000Z", level: "FULL", chargedPaise: 2175, funding: "WALLET" };
   await page.addInitScript(() => {
     localStorage.setItem("nx_access", "partner-fixture");
     localStorage.setItem("nx-theme", "light");
@@ -31,6 +33,11 @@ test("Partner customer cards keep provisioning, filtering and status actions usa
       customers = customers.map((customer) => customer.id === "studio" ? { ...customer, status: request.postDataJSON().status } : customer);
       return success(customers[0]);
     }
+    if (url.pathname === "/api/v1/partner/customers/new/renew") {
+      if (request.method() === "GET") return success({ terms: renewalTerms, planName: "Growth" });
+      renewalApproval = request.postDataJSON();
+      return success({ charge: { chargedPaise: renewalTerms.chargedPaise } });
+    }
     return route.fulfill({ status: 404, headers, json: { success: false } });
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -55,6 +62,20 @@ test("Partner customer cards keep provisioning, filtering and status actions usa
   await page.getByRole("button", { name: "Create customer", exact: true }).click();
   await expect(page.getByText("Created North Studio", { exact: true })).toBeVisible();
   expect(created).toMatchObject({ name: "North Studio", adminEmail: "north@example.test", planId: "growth", seedStarterPack: true });
+
+  const renew = page.locator("tr").filter({ has: page.getByText("North Studio", { exact: true }) }).getByRole("button", { name: "Review renewal" });
+  const cancelledQuote = page.waitForEvent("dialog").then(async (dialog) => {
+    const message = dialog.message();
+    await dialog.dismiss();
+    return message;
+  });
+  await renew.click();
+  expect(await cancelledQuote).toContain("Partner wallet charge ₹21.75.");
+  expect(renewalApproval).toBeUndefined();
+  page.once("dialog", (dialog) => dialog.accept());
+  await renew.click();
+  await expect(page.getByText(/Renewed North Studio\. Paid from your partner wallet/)).toBeVisible();
+  expect(renewalApproval).toEqual({ expectedQuote: renewalTerms });
 
   await page.getByRole("button", { name: "Appearance", exact: true }).click();
   await page.getByRole("button", { name: "Dark", exact: true }).click();
