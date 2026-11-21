@@ -28,6 +28,7 @@ import {
   getCustomerPlanCheckout,
   getOpenCustomerPlanCheckout,
 } from "../services/customerPlanCheckout.service";
+import { getCustomerPlanCheckoutTax } from "../services/customerPlanCheckoutTax.service";
 
 const router = Router();
 
@@ -172,7 +173,8 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
       include: { plan: true },
     });
     const checkoutAccess = canCheckOut(req) && catalog.source === "DIRECT";
-    const planCheckoutGateways = checkoutAccess ? await availableCustomerPlanCheckoutGateways(tenant) : [];
+    const checkoutTaxBps = checkoutAccess ? (await getCustomerPlanCheckoutTax()).taxBps : null;
+    const planCheckoutGateways = checkoutAccess ? await availableCustomerPlanCheckoutGateways(tenant, checkoutTaxBps) : [];
 
     res.json({
       success: true,
@@ -205,7 +207,7 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
         } : null,
         plans: catalog.plans,
         planCheckoutGateways,
-        planCheckoutOffers: availableCustomerPlanCheckouts(tenant, plans, currentSubscription, now, planCheckoutGateways),
+        planCheckoutOffers: availableCustomerPlanCheckouts(tenant, plans, currentSubscription, checkoutTaxBps, now, planCheckoutGateways),
         pendingPlanCheckout: checkoutAccess ? await getOpenCustomerPlanCheckout(tenantId) : null,
       },
     });

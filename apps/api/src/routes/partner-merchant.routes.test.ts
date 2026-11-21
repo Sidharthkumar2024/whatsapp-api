@@ -5,9 +5,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { ApiError, Permissions } from "@nexaflow/shared";
 import { ZodError } from "zod";
 
-const m = vi.hoisted(() => ({ list: vi.fn(), save: vi.fn(), disable: vi.fn(), credentials: vi.fn(), catalog: vi.fn(), begin: vi.fn(), check: vi.fn(), reconcile: vi.fn(), credentialRow: vi.fn(), checkoutRow: vi.fn(), providerCheck: vi.fn() }));
+const m = vi.hoisted(() => ({ list: vi.fn(), save: vi.fn(), disable: vi.fn(), updateTax: vi.fn(), credentials: vi.fn(), catalog: vi.fn(), begin: vi.fn(), check: vi.fn(), reconcile: vi.fn(), credentialRow: vi.fn(), checkoutRow: vi.fn(), providerCheck: vi.fn() }));
 vi.mock("@nexaflow/db", () => ({ prisma: { secretVaultEntry: { findFirst: m.credentialRow }, partnerRetailCheckout: { findFirst: m.checkoutRow } } }));
-vi.mock("../services/partnerMerchantGateway.service", () => ({ listMerchantGateways: m.list, saveMerchantGateway: m.save, disableMerchantGateway: m.disable, loadMerchantCredentials: m.credentials }));
+vi.mock("../services/partnerMerchantGateway.service", async original => ({
+  ...await original<typeof import("../services/partnerMerchantGateway.service")>(),
+  listMerchantGateways: m.list, saveMerchantGateway: m.save, disableMerchantGateway: m.disable,
+  loadMerchantCredentials: m.credentials, updatePartnerMerchantTax: m.updateTax,
+}));
 vi.mock("../services/partnerRetailCheckout.service", () => ({ getPartnerRetailCheckoutCatalog: m.catalog, beginPartnerRetailCheckout: m.begin, checkPartnerRetailCheckout: m.check, reconcilePartnerMerchantWebhook: m.reconcile }));
 vi.mock("../services/partnerMerchantClient", async original => ({ ...await original<typeof import("../services/partnerMerchantClient")>(), checkMerchantIntent: m.providerCheck }));
 vi.mock("../middleware/auth", () => ({
@@ -42,6 +46,7 @@ beforeEach(() => {
   m.list.mockResolvedValue([{ id: credentialId, gateway: "RAZORPAY", keyHint: "rzp_live_fixture", enabled: false }]);
   m.save.mockResolvedValue({ id: credentialId, gateway: "RAZORPAY", enabled: false });
   m.disable.mockResolvedValue({ enabled: false });
+  m.updateTax.mockResolvedValue({ id: credentialId, taxBps: 0 });
   m.credentials.mockResolvedValue({ value: gateway, active: true });
   m.catalog.mockResolvedValue({ enabled: false, plans: [], gateways: [], checkouts: [] });
   m.begin.mockResolvedValue({ id: checkoutId, status: "CREATED" });
@@ -72,6 +77,20 @@ describe("merchant configuration ownership", () => {
     expect(m.save).toHaveBeenCalledWith("tenant-a", "actor-a", gateway);
     const text = await response.text();
     expect(text).not.toContain(gateway.apiSecret); expect(text).not.toContain(gateway.webhookSecret);
+  });
+  it("lets only the authenticated partner owner update a gateway's tax rate", async () => {
+    const path = `/gateways/${credentialId}/tax`;
+    const body = { taxBps: 0 };
+    expect((await request(path, "WHITE_LABEL_ADMIN", "PATCH", body, { "x-partner-role": "ADMIN" })).status).toBe(403);
+    expect((await request(path, "WHITE_LABEL_ADMIN", "PATCH", body, { "x-support-session": "yes" })).status).toBe(403);
+    for (const invalid of [{ taxBps: -1 }, { taxBps: 10001 }, { taxBps: 18.5 }, { ...body, tenantId: "another-partner" }]) {
+      expect((await request(path, "WHITE_LABEL_ADMIN", "PATCH", invalid)).status).toBe(400);
+    }
+    expect(m.updateTax).not.toHaveBeenCalled();
+    const response = await request(path, "WHITE_LABEL_ADMIN", "PATCH", body);
+    expect(response.status).toBe(200);
+    expect(m.updateTax).toHaveBeenCalledExactlyOnceWith("tenant-a", "actor-a", credentialId, 0);
+    expect(await response.json()).toEqual({ success: true, data: { id: credentialId, taxBps: 0 } });
   });
   it("requires the owner account to revoke new payments and passes only the authenticated tenant", async () => {
     const path = `/gateways/${credentialId}/disable`;

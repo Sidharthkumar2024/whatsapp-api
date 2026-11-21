@@ -13,6 +13,7 @@ import { loadPlatformSwiftUpiCredentials } from "./platformSwiftUpiSettings.serv
 import { logAudit } from "./audit.service";
 import { createInvoiceForPlanCheckout } from "./invoice.service";
 import { getWebUrl } from "./platformSettings.service";
+import { getCustomerPlanCheckoutTax } from "./customerPlanCheckoutTax.service";
 import { queueSubscriptionLifecycleEmail } from "./subscriptionLifecycle.service";
 
 const openStates = ["CREATED", "PENDING"] as const;
@@ -45,14 +46,8 @@ function canStartRazorpayCheckout() {
   return Boolean(configuredPlatformRazorpay() && process.env.RAZORPAY_WEBHOOK_SECRET?.trim());
 }
 
-function planCheckoutTaxRate() {
-  const value = process.env.CUSTOMER_PLAN_CHECKOUT_TAX_BPS?.trim();
-  if (!value || !/^\d{1,5}$/.test(value) || Number(value) > 10_000) return null;
-  return Number(value);
-}
-
-export async function availableCustomerPlanCheckoutGateways(tenant: CheckoutTenant): Promise<CheckoutGateway[]> {
-  if (!allowsPlanCheckout(tenant) || planCheckoutTaxRate() === null) return [];
+export async function availableCustomerPlanCheckoutGateways(tenant: CheckoutTenant, taxRate: number | null): Promise<CheckoutGateway[]> {
+  if (!allowsPlanCheckout(tenant) || taxRate === null) return [];
   const swiftUpi = await loadPlatformSwiftUpiCredentials();
   return customerPlanCheckoutGateways.filter(gateway => gateway === "RAZORPAY" ? canStartRazorpayCheckout() : swiftUpi !== null);
 }
@@ -89,10 +84,10 @@ export function availableCustomerPlanCheckouts(
   tenant: CheckoutTenant,
   plans: CheckoutPlan[],
   current: CurrentPlan | null,
+  taxRate: number | null,
   now = new Date(),
   gateways: readonly CheckoutGateway[] = canStartRazorpayCheckout() ? ["RAZORPAY"] : [],
 ) {
-  const taxRate = planCheckoutTaxRate();
   if (taxRate === null || !allowsPlanCheckout(tenant) || !gateways.length) return [];
   return plans.flatMap(plan => {
     const terms = planTerms(plan, current, taxRate, now);
@@ -312,8 +307,6 @@ export async function beginCustomerPlanCheckout(input: {
   gateway?: CheckoutGateway;
 }) {
   const gateway = input.gateway ?? "RAZORPAY";
-  const taxRate = planCheckoutTaxRate();
-  if (taxRate === null) throw checkoutUnavailable();
   const swiftUpi = gateway === "SWIFTUPI" ? await loadPlatformSwiftUpiCredentials() : null;
   if (gateway === "RAZORPAY" && !canStartRazorpayCheckout()) throw checkoutUnavailable();
   const now = new Date();
@@ -342,6 +335,8 @@ export async function beginCustomerPlanCheckout(input: {
     if (existing) {
       throw new ApiError(ErrorCodes.CONFLICT, 409, "Another plan checkout is open. Finish that payment or wait for its link to expire.");
     }
+    const { taxBps: taxRate } = await getCustomerPlanCheckoutTax(tx);
+    if (taxRate === null) throw checkoutUnavailable();
     const terms = plan && planTerms(plan, current, taxRate, now);
     if (!terms || !plan) throw new ApiError(ErrorCodes.CONFLICT, 409, "This plan change is available through Support.");
     if (terms.amountInPaisa !== input.expectedAmountInPaisa) {
@@ -381,7 +376,7 @@ export async function getCustomerPlanCheckout(tenantId: string, id: string) {
   });
   if (!claim.count) return publicStatus(checkout);
   try {
-    const result = checkout.status === "CREATED" && planCheckoutTaxRate() !== null
+    const result = checkout.status === "CREATED"
       ? await openPlanCheckoutLink(checkout, now)
       : await reconcilePlanCheckout(checkout, now);
     return publicStatus(result);

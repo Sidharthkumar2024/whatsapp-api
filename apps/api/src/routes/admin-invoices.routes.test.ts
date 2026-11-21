@@ -1,14 +1,15 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import { type Server } from "node:http";
 import { UserRole, ApiError } from "@nexaflow/shared";
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 import payments from "./admin-payments.routes";
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), lookup: vi.fn(), pdf: vi.fn(), template: vi.fn(), update: vi.fn(), preview: vi.fn(), audit: vi.fn(),
-  swiftRead: vi.fn(), swiftUpdate: vi.fn() }));
+  swiftRead: vi.fn(), swiftUpdate: vi.fn(), taxRead: vi.fn(), taxUpsert: vi.fn(), transaction: vi.fn() }));
 vi.mock("@nexaflow/db", () => ({
-  prisma: { invoice: { findUnique: mocks.lookup } }, prismaRead: { invoice: { findMany: mocks.list } },
+  prisma: { invoice: { findUnique: mocks.lookup }, platformSetting: { findUnique: mocks.taxRead }, $transaction: mocks.transaction },
+  prismaRead: { invoice: { findMany: mocks.list } },
 }));
 vi.mock("../middleware/auth", () => ({ requireAuth: (_req: Request, _res: Response, next: NextFunction) => next() }));
 vi.mock("../services/audit.service", () => ({ extractRequestMeta: () => ({}), logAudit: mocks.audit }));
@@ -40,6 +41,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => vi.resetAllMocks());
+afterEach(() => vi.unstubAllEnvs());
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
 it("lists invoice rows for finance and audit with deterministic pagination and JSON-safe amounts", async () => {
@@ -108,4 +110,40 @@ it("allows platform finance to configure SwiftUPI and rejects partner and suppor
   expect(saved.status).toBe(200);
   expect(await saved.json()).toEqual({ success: true, data: { ...configured, canManage: true } });
   expect(mocks.swiftUpdate).toHaveBeenCalledExactlyOnceWith(body, { userId: "test-finance" });
+});
+
+it("retains the deployment tax fallback and lets finance save an audited zero-rate override", async () => {
+  const url = `${api}/settings/checkout-tax`;
+  vi.stubEnv("CUSTOMER_PLAN_CHECKOUT_TAX_BPS", "1800");
+  mocks.taxRead.mockResolvedValue({ customerPlanCheckoutTaxBps: null });
+  const auditor = await fetch(url, { headers: { "x-platform-role": "AUDITOR" } });
+  expect(auditor.headers.get("cache-control")).toBe("no-store");
+  expect(await auditor.json()).toEqual({ success: true, data: { taxBps: 1800, source: "deployment", canManage: false } });
+  expect((await fetch(url, { headers: { "x-role": UserRole.WHITE_LABEL_ADMIN } })).status).toBe(403);
+  expect((await fetch(url, { headers: { "x-support-actor": "user" } })).status).toBe(403);
+
+  const patch = (role: string, taxBps: unknown) => fetch(url, {
+    method: "PATCH", headers: { "Content-Type": "application/json", "x-platform-role": role }, body: JSON.stringify({ taxBps }),
+  });
+  expect((await patch("AUDITOR", 0)).status).toBe(403);
+  for (const invalid of [null, "1800", -1, 1800.5, 10001]) expect((await patch("FINANCE", invalid)).status).toBe(400);
+  expect(mocks.transaction).not.toHaveBeenCalled();
+
+  const tx = { platformSetting: { upsert: mocks.taxUpsert } };
+  mocks.transaction.mockImplementation(callback => callback(tx));
+  mocks.taxUpsert.mockImplementation(async () => {
+    mocks.taxRead.mockResolvedValue({ customerPlanCheckoutTaxBps: 0 });
+    return { id: "platform" };
+  });
+  const saved = await patch("FINANCE", 0);
+  expect(await saved.json()).toEqual({ success: true, data: { taxBps: 0, source: "saved", canManage: true } });
+  expect(mocks.taxUpsert).toHaveBeenCalledWith(expect.objectContaining({ update: { customerPlanCheckoutTaxBps: 0 } }));
+  expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ tenantId: null, resource: "CustomerPlanCheckoutTax", newValues: { taxBps: 0 } }), tx);
+  expect(await fetch(url).then(response => response.json())).toMatchObject({ data: { taxBps: 0, source: "saved" } });
+});
+
+it("keeps the checkout tax unconfigured when there is no valid approved rate", async () => {
+  vi.stubEnv("CUSTOMER_PLAN_CHECKOUT_TAX_BPS", "invalid");
+  mocks.taxRead.mockResolvedValue(null);
+  expect(await fetch(`${api}/settings/checkout-tax`).then(response => response.json())).toMatchObject({ data: { taxBps: null, source: "unset" } });
 });

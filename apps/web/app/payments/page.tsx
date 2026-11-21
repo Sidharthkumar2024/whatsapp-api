@@ -13,6 +13,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
 import { showPlatformLink } from "../../src/lib/platformNavigation";
 import { SwiftUpiGatewayCard, type SwiftUpiSettings } from "./SwiftUpiGatewayCard";
+import { CheckoutTaxRateCard } from "./CheckoutTaxRateCard";
 
 type Tab = "orders" | "webhooks";
 type Gateway = "RAZORPAY" | "STRIPE" | "SWIFTUPI";
@@ -312,6 +313,8 @@ export default function PaymentsPage() {
             })}
           </div>
         </section>
+
+        {(canManage || user.platformRole === "AUDITOR") && <CheckoutTaxRateCard />}
 
         <section className="min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 p-4 sm:p-5">

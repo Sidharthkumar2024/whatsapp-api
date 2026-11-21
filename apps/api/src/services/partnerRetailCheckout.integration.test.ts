@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@nexaflow/db";
-import { saveMerchantGateway } from "./partnerMerchantGateway.service";
+import { saveMerchantGateway, updatePartnerMerchantTax } from "./partnerMerchantGateway.service";
 import { beginPartnerRetailCheckout, checkPartnerRetailCheckout, assertMerchantPaymentMatches, reconcilePartnerMerchantWebhook } from "./partnerRetailCheckout.service";
 import { createSecret, deleteSecret, getSecret, listSecrets, resolveSecretValue, revealSecret, rotateSecret, testSecret, updateSecret } from "./secretVault.service";
 import { createMerchantIntent, findSwiftUpiIntent } from "./partnerMerchantClient";
@@ -71,7 +71,7 @@ describe.skipIf(!gated)("partner retail payment on isolated PostgreSQL", () => {
     await expect(beginPartnerRetailCheckout({ tenantId: customerId, userId: actorId, planId, credentialId, expectedAmountInPaisa: 119999, idempotencyKey: randomUUID() })).rejects.toMatchObject({ statusCode: 409 });
     expect(await prisma.partnerRetailCheckout.count({ where: { tenantId: customerId } })).toBe(0);
   });
-  it("snapshots partner price, reconciles duplicates once and issues the partner's invoice", async () => {
+  it("snapshots partner price and tax, reconciles duplicates once and issues the partner's invoice", async () => {
     const key = randomUUID();
     const input = { tenantId: customerId, userId: actorId, planId, credentialId, expectedAmountInPaisa: 120000, idempotencyKey: key };
     const opened = await beginPartnerRetailCheckout(input);
@@ -79,7 +79,9 @@ describe.skipIf(!gated)("partner retail payment on isolated PostgreSQL", () => {
     expect(createMerchantIntent).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
       returnUrl: `https://${customerDomain}/billing/partner-payments?checkout=${opened.id}`,
     }));
-    expect((await beginPartnerRetailCheckout(input)).id).toBe(opened.id);
+    const updatedGateway = await updatePartnerMerchantTax(partnerId, actorId, credentialId, 250);
+    expect(updatedGateway).toMatchObject({ id: credentialId, taxBps: 250 });
+    expect(await beginPartnerRetailCheckout(input)).toMatchObject({ id: opened.id, amountInPaisa: 120000, taxInPaisa: 0 });
     await expect(checkPartnerRetailCheckout(otherCustomerId, opened.id)).rejects.toMatchObject({ statusCode: 404 });
     await prisma.partnerRetailPrice.updateMany({ where: { partnerTenantId: partnerId, planId }, data: { priceInPaisa: 140000 } });
     await saveMerchantGateway(partnerId, actorId, { gateway: "SWIFTUPI", enabled: true, mode: "test", apiSecret: "sk_test_rotated-verification", webhookSecret: "rotated-verification-secret", baseUrl: "https://payments.example.test", issuerName: "New issuer after rotation", taxBps: 0, autoChargeWholesale: false });
@@ -99,7 +101,11 @@ describe.skipIf(!gated)("partner retail payment on isolated PostgreSQL", () => {
   it("keeps a captured payment in review without charging an unapproved wallet, then reuses it after funding", async () => {
     await prisma.subscription.create({ data: { tenantId: otherCustomerId, planId, isTrial: true, trialEndsAt: new Date(Date.now() + 86400000), currentPeriodStart: new Date(), currentPeriodEnd: new Date(Date.now() + 86400000) } });
     const currentCredential = await prisma.secretVaultEntry.findFirstOrThrow({ where: { tenantId: partnerId, scope: "PARTNER", status: "ACTIVE" } });
-    const opened = await beginPartnerRetailCheckout({ tenantId: otherCustomerId, userId: actorId, planId, credentialId: currentCredential.id, expectedAmountInPaisa: 140000, idempotencyKey: randomUUID() });
+    await updatePartnerMerchantTax(partnerId, actorId, currentCredential.id, 250);
+    const input = { tenantId: otherCustomerId, userId: actorId, planId, credentialId: currentCredential.id, idempotencyKey: randomUUID() };
+    await expect(beginPartnerRetailCheckout({ ...input, expectedAmountInPaisa: 140000 })).rejects.toMatchObject({ statusCode: 409 });
+    const opened = await beginPartnerRetailCheckout({ ...input, expectedAmountInPaisa: 143500 });
+    expect(opened).toMatchObject({ subtotalInPaisa: 140000, taxInPaisa: 3500, amountInPaisa: 143500 });
     expect(createMerchantIntent).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
       returnUrl: `https://${partnerDomain}/billing/partner-payments?checkout=${opened.id}`,
     }));

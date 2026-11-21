@@ -27,13 +27,14 @@ import {
 } from "../services/paymentOps.service";
 import { getInvoiceTemplate, loadInvoicePdfBytes, renderInvoiceTemplatePreview, updateInvoiceTemplate } from "../services/invoice.service";
 import { getPlatformSwiftUpiSettings, updatePlatformSwiftUpiSettings } from "../services/platformSwiftUpiSettings.service";
+import { customerPlanCheckoutTaxPatch, getCustomerPlanCheckoutTax, setCustomerPlanCheckoutTax } from "../services/customerPlanCheckoutTax.service";
 
 const router = Router();
 router.use(requireAuth, requireRole(UserRole.SUPER_ADMIN));
 
 function excludeSupportSession(req: RequestWithAuth, _res: Response, next: NextFunction) {
   if (req.impersonating || req.actorUserId) {
-    return next(new ApiError(ErrorCodes.IMPERSONATION_BLOCKED, 403, "Manage SwiftUPI from your own account."));
+    return next(new ApiError(ErrorCodes.IMPERSONATION_BLOCKED, 403, "Manage payment settings from your own account."));
   }
   next();
 }
@@ -53,9 +54,25 @@ router.patch("/settings/swiftupi", excludeSupportSession, requirePlatformCapabil
   } catch (error) { next(error); }
 });
 
-function requireInvoiceReadAccess(req: RequestWithAuth, _res: Response, next: NextFunction) {
+router.get("/settings/checkout-tax", requireFinanceReadAccess, excludeSupportSession, async (req: RequestWithAuth, res, next) => {
+  try {
+    const tax = await getCustomerPlanCheckoutTax();
+    const canManage = platformRoleHasCapability(req.platformRole, PlatformCapabilities.FINANCE_MUTATE);
+    res.set("Cache-Control", "no-store").json({ success: true, data: { ...tax, canManage } });
+  } catch (error) { next(error); }
+});
+
+router.patch("/settings/checkout-tax", excludeSupportSession, requirePlatformCapability(PlatformCapabilities.FINANCE_MUTATE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const input = customerPlanCheckoutTaxPatch.parse(req.body);
+    const tax = await setCustomerPlanCheckoutTax(input, { userId: req.userId!, ...extractRequestMeta(req) });
+    res.set("Cache-Control", "no-store").json({ success: true, data: { ...tax, canManage: true } });
+  } catch (error) { next(error); }
+});
+
+function requireFinanceReadAccess(req: RequestWithAuth, _res: Response, next: NextFunction) {
   if (!["OWNER", "FINANCE", "AUDITOR"].includes(req.platformRole ?? "OWNER")) {
-    return next(new ApiError(ErrorCodes.FORBIDDEN, 403, "Invoice access requires a finance or auditor role."));
+    return next(new ApiError(ErrorCodes.FORBIDDEN, 403, "This action requires a finance or auditor role."));
   }
   next();
 }
@@ -65,7 +82,7 @@ const invoiceTemplatePatchSchema = z.object({
   footerText: z.string().trim().max(400).refine((text) => !/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f]/.test(text), "Remove control characters from the footer.").optional(),
 }).strict();
 
-router.get("/invoice-template", requireInvoiceReadAccess, async (_req, res, next) => {
+router.get("/invoice-template", requireFinanceReadAccess, async (_req, res, next) => {
   try {
     res.set("Cache-Control", "no-store").json({ success: true, data: await getInvoiceTemplate() });
   } catch (err) { next(err); }
@@ -79,7 +96,7 @@ router.patch("/invoice-template", requirePlatformCapability(PlatformCapabilities
   } catch (err) { next(err); }
 });
 
-router.get("/invoice-template/pdf", requireInvoiceReadAccess, async (_req, res, next) => {
+router.get("/invoice-template/pdf", requireFinanceReadAccess, async (_req, res, next) => {
   try {
     res.set("Cache-Control", "no-store").type("application/pdf").send(await renderInvoiceTemplatePreview());
   } catch (err) { next(err); }
@@ -167,7 +184,7 @@ router.patch(
 
 router.get(
   "/invoices",
-  requireInvoiceReadAccess,
+  requireFinanceReadAccess,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const filters = parseInvoiceFilters(req.query);
@@ -179,7 +196,7 @@ router.get(
   },
 );
 
-router.get("/invoices/:id/pdf", requireInvoiceReadAccess, async (req, res, next) => {
+router.get("/invoices/:id/pdf", requireFinanceReadAccess, async (req, res, next) => {
   try {
     const invoice = await prisma.invoice.findUnique({ where: { id: req.params.id } });
     if (!invoice) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Invoice not found.");

@@ -5,7 +5,7 @@ import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, Permissions, UserRole } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, type RequestWithAuth } from "../middleware/auth";
 import { requirePermission, requireRole, requirePartnerCapability, PartnerCapabilities } from "../middleware/rbac";
-import { listMerchantGateways, saveMerchantGateway, loadMerchantCredentials, disableMerchantGateway } from "../services/partnerMerchantGateway.service";
+import { listMerchantGateways, saveMerchantGateway, loadMerchantCredentials, disableMerchantGateway, partnerMerchantTaxPatch, updatePartnerMerchantTax } from "../services/partnerMerchantGateway.service";
 import { beginPartnerRetailCheckout, checkPartnerRetailCheckout, getPartnerRetailCheckoutCatalog, reconcilePartnerMerchantWebhook } from "../services/partnerRetailCheckout.service";
 import { verifySwiftMerchantWebhook } from "../services/partnerMerchantClient";
 
@@ -20,6 +20,13 @@ partnerMerchantRouter.get("/", async (req: RequestWithAuth, res, next) => {
 });
 partnerMerchantRouter.put("/", async (req: RequestWithAuth, res, next) => {
   try { res.json({ success: true, data: await saveMerchantGateway(req.tenantId!, req.userId!, req.body) }); } catch (error) { next(error); }
+});
+partnerMerchantRouter.patch("/:id/tax", async (req: RequestWithAuth, res, next) => {
+  try {
+    const id = z.string().cuid().parse(req.params.id);
+    const { taxBps } = partnerMerchantTaxPatch.parse(req.body);
+    res.json({ success: true, data: await updatePartnerMerchantTax(req.tenantId!, req.userId!, id, taxBps) });
+  } catch (error) { next(error); }
 });
 partnerMerchantRouter.post("/:id/disable", async (req: RequestWithAuth, res, next) => {
   try { res.json({ success: true, data: await disableMerchantGateway(req.tenantId!, req.userId!, z.string().cuid().parse(req.params.id)) }); } catch (error) { next(error); }

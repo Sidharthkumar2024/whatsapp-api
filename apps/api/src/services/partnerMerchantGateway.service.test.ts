@@ -11,6 +11,13 @@ describe("partner merchant credentials", () => {
     expect(JSON.stringify(result)).not.toContain(swift.webhookSecret);
     expect(result.enabled).toBe(false);
   });
+  it("overrides a gateway's tax without replacing its callback credential", () => {
+    const row = { id: "credential", ciphertext: encryptToken(JSON.stringify({ ...swift, taxBps: 1800 })), status: "ACTIVE", updatedAt: new Date() };
+    expect(merchantGatewayPublic(row).taxBps).toBe(1800);
+    const result = merchantGatewayPublic({ ...row, metadata: JSON.stringify({ checkoutTaxBps: 0 }) });
+    expect(result).toMatchObject({ id: "credential", taxBps: 0 });
+    expect(JSON.stringify(result)).not.toContain(swift.webhookSecret);
+  });
   it("refuses mode/key mismatch and unknown providers", () => {
     expect(merchantGatewayInput.safeParse({ ...swift, mode: "live" }).success).toBe(false);
     expect(merchantGatewayInput.safeParse({ ...swift, gateway: "UNKNOWN" }).success).toBe(false);

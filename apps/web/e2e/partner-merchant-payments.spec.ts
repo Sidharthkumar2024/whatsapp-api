@@ -29,20 +29,27 @@ async function fixture(page: Page, baseURL: string, options: { role?: "WHITE_LAB
   const origin = new URL(baseURL).origin;
   const writes: unknown[] = [];
   let saved = false;
+  let merchantTaxBps = 0;
   let history = options.checkouts ?? [];
   let checks = 0;
   await page.addInitScript(() => { localStorage.setItem("nx_access", "merchant-ui-fixture"); localStorage.setItem("nx-theme", "dark"); });
   await page.route("**/*", async route => {
     const request = route.request(); const url = new URL(request.url());
     if (!url.pathname.startsWith("/api/v1/")) return url.origin === origin ? route.continue() : route.abort();
-    const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS" };
+    const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, OPTIONS" };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
     const fail = (message: string) => route.fulfill({ status: 503, headers, json: { success: false, error: { message } } });
     if (url.pathname === "/api/v1/auth/me") return success({ user: { id: "fixture-user", tenantId: "fixture-tenant", name: "Fixture owner", email: "owner@example.test", role: options.role ?? "WHITE_LABEL_ADMIN", partnerRole: options.partnerRole ?? "OWNER" }, features: {} });
     if (url.pathname === "/api/v1/partner-merchant-gateways") {
       if (request.method() === "PUT") { writes.push(request.postDataJSON()); saved = true; return success({ id: credentialId }); }
-      return success(saved ? [{ id: credentialId, gateway: "RAZORPAY", enabled: false, mode: "test", keyHint: "rzp_test_fixture", baseUrl: null, issuerName: "Fixture merchant", taxBps: 0 }] : []);
+      return success(saved ? [{ id: credentialId, gateway: "RAZORPAY", enabled: false, mode: "test", keyHint: "rzp_test_fixture", baseUrl: null, issuerName: "Fixture merchant", taxBps: merchantTaxBps }] : []);
+    }
+    if (url.pathname === `/api/v1/partner-merchant-gateways/${credentialId}/tax` && request.method() === "PATCH") {
+      const data = request.postDataJSON();
+      writes.push(data);
+      merchantTaxBps = data.taxBps;
+      return success({ id: credentialId, gateway: "RAZORPAY", enabled: false, mode: "test", keyHint: "rzp_test_fixture", baseUrl: null, issuerName: "Fixture merchant", taxBps: merchantTaxBps });
     }
     if (url.pathname === "/api/v1/partner-retail-checkouts") {
       if (request.method() === "POST") {
@@ -83,6 +90,13 @@ test("partner owner saves without enabling wallet charges and secrets clear afte
   await expect(page.getByLabel("Key secret", { exact: true })).toHaveValue("");
   await expect(page.getByLabel("Webhook signing secret", { exact: true })).toHaveValue("");
   await expect(page.getByText("New payments off", { exact: false })).toBeVisible();
+  await expect(page.locator("code")).toContainText(`/api/v1/merchant-payment-hooks/${credentialId}`);
+  await page.getByRole("button", { name: "Edit checkout tax" }).click();
+  await page.getByRole("textbox", { name: "Checkout tax rate (%)", exact: true }).fill("7.25");
+  await page.getByRole("button", { name: "Save tax rate" }).click();
+  await expect(page.getByRole("status")).toContainText("Tax rate saved for new customer payments.");
+  await expect(page.getByText("Tax 7.25%", { exact: false })).toBeVisible();
+  expect(writes[1]).toEqual({ taxBps: 725 });
   await expect(page.locator("code")).toContainText(`/api/v1/merchant-payment-hooks/${credentialId}`);
   await readableButton(page.getByRole("button", { name: "Save gateway" }));
   await page.getByRole("heading", { name: "Payment gateways", exact: true }).scrollIntoViewIfNeeded();

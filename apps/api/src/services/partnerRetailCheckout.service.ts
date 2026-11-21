@@ -188,7 +188,7 @@ export async function beginPartnerRetailCheckout(input: { tenantId: string; user
     if (!current.isTrial && current.status === "ACTIVE" && current.currentPeriodEnd.getTime() - Date.now() > 30 * 86_400_000) throw failure("Your plan is paid. Renewal opens during its final 30 days.");
     const open = await tx.partnerRetailCheckout.findFirst({ where: { tenantId: input.tenantId, status: { in: ["CREATED", "PENDING", "REVIEW"] } } });
     if (open) throw failure("Check the existing payment before creating another one.");
-    const credentials = await loadMerchantCredentials(offer.partnerTenantId, input.credentialId);
+    const credentials = await loadMerchantCredentials(offer.partnerTenantId, input.credentialId, tx);
     const value = credentials.value;
     if (!credentials.active || !value.enabled || (process.env.NODE_ENV === "production" && value.mode !== "live")) throw failure("This merchant gateway is unavailable.");
     const tax = Math.round(offer.priceInPaisa * value.taxBps / 10_000);

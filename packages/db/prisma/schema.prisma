@@ -6696,6 +6696,8 @@ model PlatformSetting {
   apiUrl String?
   invoiceIssuerName String?
   invoiceFooterText String?
+  // Applied to new direct software plan checkouts, in basis points.
+  customerPlanCheckoutTaxBps Int?
 
   // Meta app-level credentials (WhatsApp Embedded Signup + webhooks).
   metaAppId                        String?

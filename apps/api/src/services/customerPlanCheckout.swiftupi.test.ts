@@ -13,7 +13,7 @@ vi.mock("./subscriptionLifecycle.service", () => ({ queueSubscriptionLifecycleEm
 vi.mock("./audit.service", () => ({ logAudit: vi.fn() }));
 vi.mock("./platformSettings.service", () => ({ getWebUrl: vi.fn() }));
 
-import { handlePaidCustomerPlanSwiftUpiOrder } from "./customerPlanCheckout.service";
+import { beginCustomerPlanCheckout, handlePaidCustomerPlanSwiftUpiOrder } from "./customerPlanCheckout.service";
 
 const referenceId = "c" + "a".repeat(24);
 const orderId = "ORD123";
@@ -62,5 +62,45 @@ describe("platform SwiftUPI confirmation", () => {
     await expect(handlePaidCustomerPlanSwiftUpiOrder(referenceId, orderId, credentialId)).resolves.toBe(true);
     expect(checkOrder).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("customer plan checkout pricing changes", () => {
+  const input = {
+    tenantId: "direct", userId: "customer", planId: "solo", expectedAmountInPaisa: 399900,
+    idempotencyKey: "quote-key", gateway: "SWIFTUPI" as const,
+  };
+
+  function configureTransaction(prior: typeof checkout & { planId: string } | null) {
+    const tx = {
+      $executeRaw: vi.fn(),
+      tenant: { findUnique: vi.fn().mockResolvedValue({ type: "DIRECT", status: "ACTIVE", parentTenantId: null }) },
+      plan: { findUnique: vi.fn().mockResolvedValue({ id: "solo", name: "SOLO", billingCycle: "annual", priceInPaisa: 399900 }) },
+      subscription: { findFirst: vi.fn().mockResolvedValue(null) },
+      customerPlanCheckout: {
+        findUnique: vi.fn().mockResolvedValue(prior), findFirst: vi.fn().mockResolvedValue(null), create: vi.fn(),
+      },
+      platformSetting: { findUnique: vi.fn().mockResolvedValue({ customerPlanCheckoutTaxBps: 1800 }) },
+    };
+    prisma.$transaction.mockImplementation(callback => callback(tx));
+    return tx;
+  }
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    loadCredentials.mockResolvedValue({ credentialId, value: credentials });
+  });
+
+  it("requires the customer to approve a changed total before creating a new order", async () => {
+    const tx = configureTransaction(null);
+    await expect(beginCustomerPlanCheckout(input)).rejects.toThrow("The plan total has changed");
+    expect(tx.customerPlanCheckout.create).not.toHaveBeenCalled();
+  });
+
+  it("keeps an idempotent checkout tied to its previously approved amount", async () => {
+    const tx = configureTransaction({ ...checkout, planId: "solo", status: "PAID" });
+    await expect(beginCustomerPlanCheckout(input)).resolves.toMatchObject({ status: "PAID", amountInPaisa: input.expectedAmountInPaisa });
+    expect(tx.platformSetting.findUnique).not.toHaveBeenCalled();
+    expect(tx.customerPlanCheckout.create).not.toHaveBeenCalled();
   });
 });
