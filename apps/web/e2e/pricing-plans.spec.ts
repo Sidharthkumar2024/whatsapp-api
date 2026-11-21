@@ -31,6 +31,7 @@ const partnerSwiftUrl = "https://app.swiftupi.com/pay/localPartnerFixture123";
 async function mockPlans(page: Page, baseURL: string, options: {
   catalog?: Promise<void>;
   submit?: Promise<void>;
+  submitCheckout?: Promise<void>;
   fees?: typeof templateFees;
   role?: "BUSINESS_ADMIN" | "AGENT";
   billingPlans?: typeof plans;
@@ -108,6 +109,7 @@ async function mockPlans(page: Page, baseURL: string, options: {
       case "/api/v1/billing/plan-checkouts": {
         const checkout = request.postDataJSON();
         checkoutRequests.push(checkout);
+        await options.submitCheckout;
         return success({ ...checkoutOffer, id: checkoutId, planName: solo.displayName, status: "PENDING",
           gateway: checkout.gateway, paymentUrl: checkout.gateway === "SWIFTUPI" ? swiftUpiUrl : razorpayUrl });
       }
@@ -158,15 +160,15 @@ async function mockPlans(page: Page, baseURL: string, options: {
   return { requests, supportRequests, invoiceDownloads, checkoutRequests, partnerCheckoutRequests, partnerStatusChecks };
 }
 
-test("Buy Now displays the approved total and activates only after server confirmation", async ({ page, baseURL }) => {
+test("Buy Now opens the card’s plan directly and activates it after server confirmation", async ({ page, baseURL }) => {
   const { checkoutRequests, requests } = await mockPlans(page, baseURL!, { checkoutEnabled: true });
-  await page.goto("/dashboard/billing?plan=solo");
-  await expect(page.getByText("Pay ₹4,478.88 once for one year. Includes ₹479.88 tax.")).toBeVisible();
-  await page.getByRole("button", { name: "Buy Now" }).click();
   const review = page.getByRole("region", { name: "Selected plan", exact: true });
-  await expect(review).toBeFocused();
+  await page.goto("/dashboard/billing?plan=growth");
+  await expect(review.getByText("Growth", { exact: true })).toBeVisible();
+  const soloCard = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Solo", exact: true }) });
+  await expect(soloCard.getByText("Pay ₹4,478.88 via Razorpay. Includes ₹479.88 tax.")).toBeVisible();
   expect(checkoutRequests).toEqual([]);
-  await review.getByRole("button", { name: "Continue to payment" }).click();
+  await soloCard.getByRole("button", { name: "Buy Now" }).click();
   await expect(page.getByRole("heading", { name: "Hosted payment test" })).toBeVisible();
   expect(checkoutRequests).toEqual([{ planId: solo.id, expectedAmountInPaisa: 447_888, idempotencyKey: expect.stringMatching(/^[\da-f-]{36}$/) }]);
   expect(requests).toEqual([]);
@@ -177,16 +179,29 @@ test("Buy Now displays the approved total and activates only after server confir
 });
 
 test("Billing opens the selected SwiftUPI checkout for the approved total", async ({ page, baseURL }) => {
+  let releaseCheckout!: () => void;
+  const submitCheckout = new Promise<void>(resolve => { releaseCheckout = resolve; });
   const { checkoutRequests, requests } = await mockPlans(page, baseURL!, {
     checkoutEnabled: true,
     checkoutGateways: ["RAZORPAY", "SWIFTUPI"],
+    submitCheckout,
   });
   await page.setViewportSize({ width: 390, height: 840 });
   await page.goto("/dashboard/billing?plan=solo");
-  await page.getByRole("button", { name: "Buy Now" }).click();
   await page.getByLabel("Payment provider", { exact: true }).selectOption("SWIFTUPI");
-  await expect(page.getByText("Pay ₹4,478.88 once for one year. Includes ₹479.88 tax.")).toBeVisible();
-  await page.getByRole("button", { name: "Continue to payment" }).click();
+  const soloCard = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Solo", exact: true }) });
+  await expect(soloCard.getByText("Pay ₹4,478.88 via SwiftUPI. Includes ₹479.88 tax.")).toBeVisible();
+  const buy = soloCard.getByRole("button", { name: "Buy Now" });
+  try {
+    await buy.evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
+    await expect(buy).toBeDisabled();
+    await expect.poll(() => checkoutRequests.length).toBe(1);
+  } finally {
+    releaseCheckout();
+  }
   await expect(page).toHaveURL("https://app.swiftupi.com/pay/localFixture123");
   await expect(page.getByRole("heading", { name: "Hosted payment test" })).toBeVisible();
   expect(checkoutRequests).toEqual([{ planId: solo.id, expectedAmountInPaisa: 447_888,

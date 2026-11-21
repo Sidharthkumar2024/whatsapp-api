@@ -514,27 +514,8 @@ export default function DashboardBillingPage() {
                         : "Online payment is currently unavailable for this plan. You can request it for review."}
                     </p>
                   )}
-                  {selectedOffer && checkoutGateways.length > 1 && (
-                    <div className="mt-4 grid gap-1 text-sm font-medium text-[var(--nx-text)]">
-                      <label htmlFor="plan-payment-provider">Payment provider</label>
-                      <select
-                        id="plan-payment-provider"
-                        className="nx-workspace-select min-h-11 w-full"
-                        disabled={requesting || Boolean(openCheckout)}
-                        value={selectedGateway}
-                        onChange={(event) => {
-                          const gateway = checkoutGateways.find(option => option === event.target.value);
-                          if (gateway) setPreferredGateway(gateway);
-                        }}
-                      >
-                        {checkoutGateways.map(gateway => (
-                          <option key={gateway} value={gateway}>{checkoutGatewayLabels[gateway]}</option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                  {selectedOffer && checkoutGateways.length === 1 && billing.planCheckoutGateways && (
-                    <p className="mt-2 text-sm text-[var(--nx-muted)]">Payment via {checkoutGatewayLabels[checkoutGateways[0]]}</p>
+                  {selectedOffer && selectedGateway && (
+                    <p className="mt-2 text-sm text-[var(--nx-muted)]">Payment via {checkoutGatewayLabels[selectedGateway]}</p>
                   )}
                   <button
                     type="button"
@@ -558,15 +539,36 @@ export default function DashboardBillingPage() {
             </section>
           </section>
 
-          <div className="mb-4 mt-6 flex flex-wrap items-center justify-between gap-3">
+          <div className="mb-4 mt-6 flex flex-wrap items-end justify-between gap-3">
             <h2 className="text-lg font-semibold">Plans</h2>
-            <div role="group" aria-label="Billing period" className="flex gap-2">
-              {(["month", "year"] as const).map(period => (
-                <button type="button" key={period} disabled={requesting} aria-pressed={cycle === period} onClick={() => setCycle(period)}
-                  className={`nx-workspace-button min-h-11 px-4 ${cycle === period ? "nx-workspace-button-primary" : ""}`}>
-                  {period === "month" ? "Monthly" : "Yearly"}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-end gap-3">
+              {checkoutGateways.length > 1 && visiblePlans.some(plan => checkoutOffers.some(offer => offer.planId === plan.id)) && (
+                <div className="grid gap-1 text-sm font-medium text-[var(--nx-text)]">
+                  <label htmlFor="plan-payment-provider">Payment provider</label>
+                  <select
+                    id="plan-payment-provider"
+                    className="nx-workspace-select min-h-11"
+                    disabled={requesting || Boolean(openCheckout)}
+                    value={selectedGateway}
+                    onChange={(event) => {
+                      const gateway = checkoutGateways.find(option => option === event.target.value);
+                      if (gateway) setPreferredGateway(gateway);
+                    }}
+                  >
+                    {checkoutGateways.map(gateway => (
+                      <option key={gateway} value={gateway}>{checkoutGatewayLabels[gateway]}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div role="group" aria-label="Billing period" className="flex gap-2">
+                {(["month", "year"] as const).map(period => (
+                  <button type="button" key={period} disabled={requesting} aria-pressed={cycle === period} onClick={() => setCycle(period)}
+                    className={`nx-workspace-button min-h-11 px-4 ${cycle === period ? "nx-workspace-button-primary" : ""}`}>
+                    {period === "month" ? "Monthly" : "Yearly"}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
           {!visiblePlans.some(plan => plan.priceInPaisa > 0) &&
@@ -575,8 +577,8 @@ export default function DashboardBillingPage() {
             {visiblePlans.map((plan) => {
               const isCurrent = currentPlanId === plan.id;
               const isSelected = selectedPlan?.id === plan.id;
-              const hasCheckout = checkoutOffers.some(offer => offer.planId === plan.id);
-              const action = hasCheckout ? (isCurrent ? "Renew plan" : "Buy Now") : (isSelected ? "Selected" : "Review plan");
+              const offer = checkoutOffers.find(option => option.planId === plan.id);
+              const checkoutDetailsId = `plan-${plan.id}-checkout`;
               return (
                 <article
                   key={plan.id}
@@ -603,22 +605,36 @@ export default function DashboardBillingPage() {
                   <p className="mt-3 min-h-[3rem] text-sm leading-6 text-[var(--nx-muted)]">
                     {plan.description ?? "Managed by the platform billing catalog."}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedPlanId(plan.id);
-                      planReview.current?.focus();
-                    }}
-                    disabled={requesting}
-                    aria-controls="billing-plan-review"
-                    className={`nx-workspace-button mt-5 min-h-11 w-full px-4 font-semibold ${
-                      isSelected
-                        ? "nx-workspace-button-primary"
-                        : ""
-                    }`}
-                  >
-                    {action}
-                  </button>
+                  {offer && selectedGateway ? (
+                    <>
+                      <p id={checkoutDetailsId} className="mt-3 text-sm text-[var(--nx-muted)]">
+                        Pay {feeCurrency.format(offer.amountInPaisa / 100)} via {checkoutGatewayLabels[selectedGateway]}.
+                        {offer.taxInPaisa > 0 && ` Includes ${feeCurrency.format(offer.taxInPaisa / 100)} tax.`}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void buyPlan(offer, selectedGateway)}
+                        disabled={requesting || Boolean(openCheckout)}
+                        aria-describedby={checkoutDetailsId}
+                        className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-11 w-full px-4 font-semibold"
+                      >
+                        {isCurrent ? "Renew plan" : "Buy Now"}
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedPlanId(plan.id);
+                        planReview.current?.focus();
+                      }}
+                      disabled={requesting}
+                      aria-controls="billing-plan-review"
+                      className={`nx-workspace-button mt-5 min-h-11 w-full px-4 font-semibold ${isSelected ? "nx-workspace-button-primary" : ""}`}
+                    >
+                      {isSelected ? "Selected" : "Review plan"}
+                    </button>
+                  )}
                   <ul className="mt-5 space-y-2 text-sm text-[var(--nx-muted)]">
                     {plan.features.slice(0, 6).map((feature) => (
                       <li key={feature} className="flex gap-2">
