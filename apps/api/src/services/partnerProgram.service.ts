@@ -181,7 +181,8 @@ export async function payTierFee(partnerTenantId: string, actorUserId?: string, 
   const pay = () => serializable(async (tx) => {
     const partner = await partnerWithTier(tx, partnerTenantId);
     if (!partner) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your account has no partner tier yet.");
-    return payTierFeeInTransaction(tx, partner, actorUserId, now);
+    const receipt = await payTierFeeInTransaction(tx, partner, actorUserId, now);
+    return { receipt, firstPaidTerm: partner.partnerTierPaidUntil === null };
   });
   try {
     return await pay();

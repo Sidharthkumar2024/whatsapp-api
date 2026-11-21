@@ -1,9 +1,20 @@
 import { once } from "node:events";
+import { get as httpGet, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import cors from "cors";
 import express, { type ErrorRequestHandler, type Request } from "express";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { assertCustomerOriginTenant, browserOriginAccess, customerOriginTenantWhere, customerPortalCors, getCustomerWebOrigin } from "./customerWebOrigin";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  CUSTOMER_PORTAL_HOST_CHECK,
+  MANAGED_RESELLER_READY_CHECK,
+  assertCustomerOriginTenant,
+  browserOriginAccess,
+  customerOriginTenantWhere,
+  customerPortalCors,
+  getCustomerWebOrigin,
+  verifyCustomerPortalHost,
+  verifyManagedResellerReadinessHost,
+} from "./customerWebOrigin";
 
 const mocks = vi.hoisted(() => ({ domain: vi.fn(), tenant: vi.fn() }));
 vi.mock("@nexaflow/db", () => ({ prisma: { domain: { findUnique: mocks.domain }, tenant: { findFirst: mocks.tenant } } }));
@@ -98,6 +109,128 @@ describe("customer portal origin access", () => {
 
       const native = await fetch(url);
       expect(await native.json()).toEqual({});
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("gates Tunnel requests by the actual Host and fails closed", async () => {
+    const app = express();
+    app.get(CUSTOMER_PORTAL_HOST_CHECK, verifyCustomerPortalHost);
+    const server = app.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}${CUSTOMER_PORTAL_HOST_CHECK}`;
+    const host = "www.customer.example";
+    const check = (headers: Record<string, string>, query = "") => new Promise<IncomingMessage>((resolve, reject) => {
+      httpGet(url + query, { headers }, (response) => {
+        response.resume();
+        resolve(response);
+      }).on("error", reject);
+    });
+    try {
+      const approved = await check({ Host: host });
+      expect(approved.statusCode).toBe(204);
+      expect(approved.headers["cache-control"]).toBe("no-store");
+      expect(mocks.domain).toHaveBeenCalledWith(expect.objectContaining({ where: { domain: host, portalType: "CUSTOMER" } }));
+
+      mocks.domain.mockResolvedValueOnce(null);
+      const forwarded = await check({ Host: "other.example", "X-Forwarded-Host": host }, `?host=${host}`);
+      expect(forwarded.statusCode).toBe(404);
+      expect(mocks.domain).toHaveBeenLastCalledWith(expect.objectContaining({ where: { domain: "other.example", portalType: "CUSTOMER" } }));
+
+      mocks.domain.mockClear();
+      expect((await check({ Host: `${host}:8080` })).statusCode).toBe(404);
+      expect(mocks.domain).not.toHaveBeenCalled();
+
+      mocks.domain.mockResolvedValueOnce({ ...domain, status: "SSL_PENDING" });
+      expect((await check({ Host: host })).statusCode).toBe(404);
+
+      mocks.domain.mockResolvedValueOnce({ ...domain, tenant: { ...tenant, parentTenant: { ...partner, domainAsleepSince: new Date() } } });
+      expect((await check({ Host: host })).statusCode).toBe(204);
+
+      mocks.domain.mockRejectedValueOnce(new Error("database unavailable"));
+      expect((await check({ Host: host })).statusCode).toBe(503);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe("managed reseller origin access", () => {
+  const host = "reseller-agency.nexadly.com";
+  const resellerOrigin = `https://${host}`;
+  const resellerId = "reseller-workspace";
+
+  beforeEach(() => {
+    vi.stubEnv("MANAGED_RESELLER_DOMAINS_ENABLED", "true");
+    vi.stubEnv("NEXTEDLY_SPLIT_ORIGINS", "true");
+    vi.stubEnv("API_URL", "https://api.nexadly.com");
+    mocks.domain.mockResolvedValue({ tenantId: resellerId });
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("scopes both login lookup and access to the exact reseller workspace", async () => {
+    // A static origin configuration cannot bypass reseller tenant checks.
+    const access = await browserOriginAccess(resellerOrigin, [resellerOrigin]);
+    if (!access.allowed || !access.scope) throw new Error("Expected a scoped reseller origin");
+    expect(customerOriginTenantWhere(access.scope)).toEqual({ id: resellerId, status: "ACTIVE" });
+    expect(mocks.domain).toHaveBeenCalledWith({
+      where: {
+        domain: host,
+        portalType: "PARTNER",
+        verificationToken: { startsWith: "managed-reseller-v1-" },
+        partnerTenantId: null,
+        status: "LIVE",
+        dnsStatus: "TXT_VERIFIED",
+        sslStatus: "ACTIVE",
+        tenant: {
+          type: "WHITE_LABEL",
+          status: "ACTIVE",
+          partnerModel: "RESELLER",
+          partnerTier: { is: { code: "RESELLER", isActive: true, whiteLabel: false } },
+        },
+      },
+      select: { tenantId: true },
+    });
+    await expect(assertCustomerOriginTenant(access.scope, resellerId)).resolves.toBeUndefined();
+    await expect(assertCustomerOriginTenant(access.scope, tenant.id)).rejects.toMatchObject({ statusCode: 403 });
+    await expect(assertCustomerOriginTenant(access.scope, null)).rejects.toMatchObject({ statusCode: 403 });
+    expect(mocks.tenant).not.toHaveBeenCalled();
+  });
+
+  it("rejects unregistered or inactive hosts and respects the opt-in", async () => {
+    mocks.domain.mockResolvedValueOnce(null);
+    expect(await browserOriginAccess(resellerOrigin, [])).toEqual({ allowed: false });
+    vi.stubEnv("MANAGED_RESELLER_DOMAINS_ENABLED", "false");
+    mocks.domain.mockClear();
+    expect(await browserOriginAccess(resellerOrigin, [resellerOrigin])).toEqual({ allowed: false });
+    expect(mocks.domain).not.toHaveBeenCalled();
+  });
+
+  it("allows a reserved host to run the readiness probe before opening login", async () => {
+    const app = express();
+    app.get(CUSTOMER_PORTAL_HOST_CHECK, verifyCustomerPortalHost);
+    app.get(MANAGED_RESELLER_READY_CHECK, verifyManagedResellerReadinessHost);
+    const server = app.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const check = (path: string, selectedHost: string) => new Promise<IncomingMessage>((resolve, reject) => {
+      httpGet(url + path, { headers: { Host: selectedHost, "X-Forwarded-Host": host } }, (response) => {
+        response.resume();
+        resolve(response);
+      }).on("error", reject);
+    });
+    try {
+      mocks.domain.mockImplementation(async ({ where }) =>
+        where.domain === host && where.status?.not === "SUSPENDED" ? { tenantId: resellerId } : null);
+
+      expect((await check(CUSTOMER_PORTAL_HOST_CHECK, host)).statusCode).toBe(404);
+      const ready = await check(MANAGED_RESELLER_READY_CHECK, host);
+      expect(ready.statusCode).toBe(204);
+      expect(ready.headers["cache-control"]).toBe("no-store");
+      expect((await check(MANAGED_RESELLER_READY_CHECK, "reseller-unregistered.nexadly.com")).statusCode).toBe(404);
+      expect((await check(MANAGED_RESELLER_READY_CHECK, "unknown.example")).statusCode).toBe(404);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

@@ -1,4 +1,4 @@
-import { prisma } from "@nexaflow/db";
+import { prisma, type Prisma } from "@nexaflow/db";
 import { getDomainHealthQueue, makeBullJobId, type WhiteLabelSetupEmailJob } from "../lib/queue";
 import { workspaceWebOrigin } from "../lib/webOrigins";
 import { getDomainRecordInstructions, paidWhiteLabelSetupAvailable } from "./domain.service";
@@ -11,25 +11,33 @@ function jobId({ tenantId, domainId, ownerId }: SetupEmailRecipient) {
   return makeBullJobId("white-label-setup-email", tenantId, domainId, ownerId);
 }
 
+function paidCustomerDomain(tenantId: string): Prisma.DomainWhereInput {
+  return {
+    tenantId, portalType: "CUSTOMER", status: { not: "SUSPENDED" },
+    tenant: {
+      type: "WHITE_LABEL", status: "ACTIVE", domainAsleepSince: null,
+      partnerTier: { is: { whiteLabel: true, isActive: true, feePaise: { gt: 0 } } },
+      partnerTierPaidUntil: { gt: new Date() },
+    },
+  };
+}
+
+function verifiedPartnerOwner(tenantId: string): Prisma.UserWhereInput {
+  return {
+    tenantId, status: "ACTIVE", role: "WHITE_LABEL_ADMIN", emailVerified: { not: null },
+    OR: [{ partnerRole: "OWNER" }, { partnerRole: null }],
+  };
+}
+
 async function eligibleRecipient({ tenantId, domainId, ownerId }: SetupEmailRecipient) {
   if (!paidWhiteLabelSetupAvailable()) return null;
   const [domain, owner] = await Promise.all([
     prisma.domain.findFirst({
-      where: {
-        id: domainId, tenantId, portalType: "CUSTOMER", status: { not: "SUSPENDED" },
-        tenant: {
-          type: "WHITE_LABEL", status: "ACTIVE", domainAsleepSince: null,
-          partnerTier: { is: { whiteLabel: true, isActive: true, feePaise: { gt: 0 } } },
-          partnerTierPaidUntil: { gt: new Date() },
-        },
-      },
+      where: { ...paidCustomerDomain(tenantId), id: domainId },
       select: { domain: true, cnameHost: true, cnameValue: true, txtHost: true, txtValue: true },
     }),
     prisma.user.findFirst({
-      where: {
-        id: ownerId, tenantId, status: "ACTIVE", role: "WHITE_LABEL_ADMIN", emailVerified: { not: null },
-        OR: [{ partnerRole: "OWNER" }, { partnerRole: null }],
-      },
+      where: { ...verifiedPartnerOwner(tenantId), id: ownerId },
       select: { email: true },
     }),
   ]);
@@ -84,6 +92,18 @@ export async function requestWhiteLabelSetupEmail(input: SetupEmailRecipient, re
     });
     return "QUEUED";
   }, "FAILED");
+}
+
+/** A domain can be saved during the initial grace period and paid from Partner plan later. */
+export async function requestSavedWhiteLabelSetupEmails(tenantId: string): Promise<void> {
+  if (!paidWhiteLabelSetupAvailable()) return;
+  const domains = await prisma.domain.findMany({ where: paidCustomerDomain(tenantId), select: { id: true } });
+  if (!domains.length) return;
+  const owner = await prisma.user.findFirst({
+    where: verifiedPartnerOwner(tenantId), orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true },
+  });
+  if (!owner) return;
+  await Promise.all(domains.map(({ id: domainId }) => requestWhiteLabelSetupEmail({ tenantId, domainId, ownerId: owner.id })));
 }
 
 export async function deliverWhiteLabelSetupEmail(input: SetupEmailRecipient): Promise<void> {

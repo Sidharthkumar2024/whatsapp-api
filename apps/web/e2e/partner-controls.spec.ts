@@ -243,10 +243,12 @@ test("partner plan controls distinguish payment, trial-plan and clipboard result
   await expect(page.getByRole("link", { name: "Share on WhatsApp" })).toHaveAttribute("href", new RegExp(encodeURIComponent(referralLink)));
 });
 
-test("reseller reserves a managed name while keeping canonical sign-in until routing is ready", async ({ page, baseURL }) => {
+test("reseller keeps canonical sign-in during setup and opens the active managed address", async ({ page, baseURL }) => {
   let reservations = 0;
   const loginUrl = "https://login.example.test/login";
   const hostname = "reseller-example.nexadly.com";
+  const managedLoginUrl = `https://${hostname}/login`;
+  let status: "NOT_RESERVED" | "PENDING_INFRASTRUCTURE" | "PROVISIONING" | "ACTIVE" = "NOT_RESERVED";
   await partnerFixture(page, baseURL!, (path, req) => {
     switch (path) {
       case "/api/v1/partner/program": return { data: { tier: {
@@ -255,9 +257,15 @@ test("reseller reserves a managed name while keeping canonical sign-in until rou
         trialDays: 3, referralPercent: 0, referralMonths: 12, volumeDiscounts: [],
       } } };
       case "/api/v1/partner/program/managed-subdomain":
-        if (req.method() === "POST") reservations += 1;
-        return { data: reservations ? { hostname, loginUrl, status: "PENDING_INFRASTRUCTURE" }
-          : { hostname: null, loginUrl, status: "NOT_RESERVED" } };
+        if (req.method() === "POST") {
+          reservations += 1;
+          status = "PENDING_INFRASTRUCTURE";
+        }
+        return { data: {
+          hostname: status === "NOT_RESERVED" ? null : hostname,
+          loginUrl: status === "ACTIVE" ? managedLoginUrl : loginUrl,
+          status,
+        } };
       case "/api/v1/partner/account-charges": return { data: [] };
       default: return {};
     }
@@ -272,6 +280,21 @@ test("reseller reserves a managed name while keeping canonical sign-in until rou
   await expect(section.getByText(/DNS, HTTPS and portal routing are pending/)).toBeVisible();
   await expect(section.getByRole("link", { name: "Open Nexa Flow sign-in" })).toHaveAttribute("href", loginUrl);
   await expect(section.locator(`a[href*='${hostname}']`)).toHaveCount(0);
+
+  status = "PROVISIONING";
+  await section.getByRole("button", { name: "Check status" }).click();
+  await expect(section.getByRole("status")).toContainText("Setting up DNS and HTTPS.");
+  await expect(section.getByRole("link", { name: "Open Nexa Flow sign-in" })).toHaveAttribute("href", loginUrl);
+  await expect(section.getByRole("link", { name: "Open reseller sign-in" })).toHaveCount(0);
+
+  status = "ACTIVE";
+  await section.getByRole("button", { name: "Check status" }).click();
+  await expect(section.getByRole("status")).toHaveText("Your reseller sign-in address is ready.");
+  const brandedSignIn = section.getByRole("link", { name: "Open reseller sign-in" });
+  await expect(brandedSignIn).toHaveAttribute("href", managedLoginUrl);
+  await expect(brandedSignIn).toHaveAttribute("target", "_blank");
+  await expect(section.getByRole("link", { name: "Open Nexa Flow sign-in" })).toHaveCount(0);
+  await expect(section.getByRole("button", { name: "Check status" })).toHaveCount(0);
   expect(reservations).toBe(1);
 });
 

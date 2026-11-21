@@ -38,11 +38,14 @@ describe("tierFeeStatus", () => {
   });
 });
 
-it("keeps the existing Partner plan renewal receipt and ledger reference", async () => {
+it.each([
+  { paidFrom: days(20), previousPaidUntil: days(20), firstPaidTerm: false },
+  { paidFrom: now, previousPaidUntil: null, firstPaidTerm: true },
+])("keeps the Partner plan receipt and flags the first term as $firstPaidTerm", async ({ paidFrom, previousPaidUntil, firstPaidTerm }) => {
   const partner = {
     id: "partner-1",
     partnerTier: { ...tier, id: "tier-1", name: "White label" },
-    partnerTierPaidUntil: days(20),
+    partnerTierPaidUntil: previousPaidUntil,
     partnerTierSince: days(-300),
   };
   const tx = {
@@ -51,15 +54,15 @@ it("keeps the existing Partner plan renewal receipt and ledger reference", async
   mocks.transaction.mockImplementation(async (callback) => callback(tx));
   mocks.applyWalletEntry.mockResolvedValue({ transaction: { id: "ledger-1" } });
 
-  const paidUntil = new Date("2027-12-02T00:00:00.000Z");
+  const paidUntil = new Date(firstPaidTerm ? "2027-11-12T00:00:00.000Z" : "2027-12-02T00:00:00.000Z");
   expect(await payTierFee(partner.id, "owner-1", now)).toEqual({
-    paidUntil, chargedPaise: tier.feePaise, walletTransactionId: "ledger-1",
+    receipt: { paidUntil, chargedPaise: tier.feePaise, walletTransactionId: "ledger-1" }, firstPaidTerm,
   });
   expect(mocks.applyWalletEntry).toHaveBeenCalledWith(tx, expect.objectContaining({
     tenantId: partner.id,
     referenceType: "partner_tier_fee",
     referenceId: `${partner.id}:${paidUntil.toISOString()}`,
-    metadata: { tierId: "tier-1", paidFrom: days(20).toISOString(), paidUntil: paidUntil.toISOString() },
+    metadata: { tierId: "tier-1", paidFrom: paidFrom.toISOString(), paidUntil: paidUntil.toISOString() },
   }));
   expect(tx.tenant.update).toHaveBeenCalledWith({ where: { id: partner.id }, data: { partnerTierPaidUntil: paidUntil } });
 });

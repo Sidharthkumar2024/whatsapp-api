@@ -7,7 +7,13 @@ import { closeRedis, pingRedis } from "./lib/redis";
 import { closeQueues } from "./lib/queue";
 import { attachRealtime, closeRealtime } from "./lib/realtime";
 import { getAllowedWebOrigins } from "./lib/webOrigins";
-import { customerPortalCors } from "./lib/customerWebOrigin";
+import {
+  CUSTOMER_PORTAL_HOST_CHECK,
+  MANAGED_RESELLER_READY_CHECK,
+  customerPortalCors,
+  verifyCustomerPortalHost,
+  verifyManagedResellerReadinessHost,
+} from "./lib/customerWebOrigin";
 import {
   initSentry,
   httpMetricsMiddleware,
@@ -339,6 +345,11 @@ function configuredTrustProxy(): number | false {
 // to false so a forged X-Forwarded-For header cannot bypass rate limits.
 app.set("trust proxy", configuredTrustProxy());
 app.use(helmet());
+
+// Caddy calls this on the private Docker network before forwarding a branded
+// page or asset. The public API site blocks this route.
+app.get(CUSTOMER_PORTAL_HOST_CHECK, verifyCustomerPortalHost);
+app.get(MANAGED_RESELLER_READY_CHECK, verifyManagedResellerReadinessHost);
 
 app.use((req, res, next) => {
   const origin = req.headers.origin;

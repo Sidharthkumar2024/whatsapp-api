@@ -43,12 +43,16 @@
 
 # Generic deployments only request certificates for their configured hosts.
 import sites/{$CADDY_SPLIT_SITES:legacy-www.caddy}
+import sites/{$CADDY_WHITE_LABEL_SITE:white-label-disabled.caddy}
 
 # -----------------------------------------------------------------------------
 # API hostname
 # -----------------------------------------------------------------------------
 {$DOMAIN_API} {
 	import common
+
+	@internalPortalCheck path_regexp (?i)^/_internal/nexaflow/(white-label-host|managed-reseller-ready)/?$
+	respond @internalPortalCheck 404
 
 	# Express APIs are loaded inside <script>, never in an iframe — DENY
 	# X-Frame-Options is safe + protects against clickjacking on any

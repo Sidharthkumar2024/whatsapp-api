@@ -1,14 +1,18 @@
 import { createHash } from "node:crypto";
 import { Prisma, prisma } from "@nexaflow/db";
-import { ApiError, DomainPortalType, DomainStatus, ErrorCodes, NEXADLY_ORIGINS } from "@nexaflow/shared";
-import { MANAGED_RESELLER_TOKEN_PREFIX, RESELLER_HOST_PREFIX, RESELLER_HOST_SUFFIX } from "../lib/resellerManagedHost";
+import { ApiError, DomainDnsStatus, DomainPortalType, DomainSslStatus, DomainStatus, ErrorCodes, NEXADLY_ORIGINS } from "@nexaflow/shared";
+import { ensureManagedResellerDns, managedResellerDnsConfig, probeManagedResellerPortal } from "../lib/managedResellerDns";
+import {
+  isManagedResellerHostname, managedResellerDomainsEnabled, MANAGED_RESELLER_TENANT_WHERE,
+  MANAGED_RESELLER_TOKEN_PREFIX, RESELLER_HOST_PREFIX, RESELLER_HOST_SUFFIX,
+} from "../lib/resellerManagedHost";
 import { loginWebOrigin, splitBrowserNamespace } from "../lib/webOrigins";
 import { type AuditInput, logAudit } from "./audit.service";
 import { buildDomainRecords, generateVerificationToken } from "./domain.service";
 
 export type ManagedResellerSubdomain = {
   hostname: string | null;
-  status: "NOT_ELIGIBLE" | "UNAVAILABLE" | "NOT_RESERVED" | "PENDING_INFRASTRUCTURE";
+  status: "NOT_ELIGIBLE" | "UNAVAILABLE" | "NOT_RESERVED" | "PENDING_INFRASTRUCTURE" | "PROVISIONING" | "ACTIVE";
   loginUrl: string;
 };
 
@@ -16,7 +20,7 @@ type NamespaceStore = Pick<Prisma.TransactionClient, "tenant" | "domain">;
 type ReservationActor = Pick<AuditInput, "userId" | "ipAddress" | "userAgent">;
 
 function result(status: ManagedResellerSubdomain["status"], hostname: string | null = null): ManagedResellerSubdomain {
-  return { hostname, status, loginUrl: `${loginWebOrigin()}/login` };
+  return { hostname, status, loginUrl: `${status === "ACTIVE" ? `https://${hostname}` : loginWebOrigin()}/login` };
 }
 
 function slugFor(name: string): string {
@@ -33,13 +37,7 @@ function candidateHost(slug: string, tenantId: string, attempt: number): string 
 
 async function lookup(db: NamespaceStore, tenantId: string) {
   const reseller = await db.tenant.findFirst({
-    where: {
-      id: tenantId,
-      type: "WHITE_LABEL",
-      status: "ACTIVE",
-      partnerModel: "RESELLER",
-      partnerTier: { is: { code: "RESELLER", isActive: true, whiteLabel: false } },
-    },
+    where: { id: tenantId, ...MANAGED_RESELLER_TENANT_WHERE },
     select: { name: true },
   });
   if (!reseller) return { state: result("NOT_ELIGIBLE") };
@@ -48,15 +46,22 @@ async function lookup(db: NamespaceStore, tenantId: string) {
   const saved = await db.domain.findFirst({
     where: {
       tenantId,
+      partnerTenantId: null,
       portalType: DomainPortalType.PARTNER,
       verificationToken: { startsWith: MANAGED_RESELLER_TOKEN_PREFIX },
       domain: { startsWith: RESELLER_HOST_PREFIX, endsWith: RESELLER_HOST_SUFFIX },
     },
-    select: { domain: true },
+    select: { domain: true, status: true, dnsStatus: true, sslStatus: true },
     orderBy: { createdAt: "asc" },
   });
-  return saved ? { state: result("PENDING_INFRASTRUCTURE", saved.domain) }
-    : { state: result("NOT_RESERVED"), name: reseller.name };
+  if (!saved) return { state: result("NOT_RESERVED"), name: reseller.name };
+  if (!isManagedResellerHostname(saved.domain)) return { state: result("UNAVAILABLE") };
+  const verified = saved.status === DomainStatus.LIVE && saved.dnsStatus === DomainDnsStatus.TXT_VERIFIED &&
+    saved.sslStatus === DomainSslStatus.ACTIVE;
+  const status = managedResellerDomainsEnabled()
+    ? verified ? "ACTIVE" : "PROVISIONING"
+    : "PENDING_INFRASTRUCTURE";
+  return { state: result(status, saved.domain) };
 }
 
 export async function getManagedResellerSubdomain(tenantId: string): Promise<ManagedResellerSubdomain> {
@@ -73,7 +78,8 @@ export async function reserveManagedResellerSubdomainInTransaction(
   if (name === undefined) return state;
 
   const slug = slugFor(name);
-  const target = new URL(NEXADLY_ORIGINS.whatsapp).hostname;
+  const config = managedResellerDnsConfig();
+  const target = config?.target ?? new URL(NEXADLY_ORIGINS.whatsapp).hostname;
   for (let attempt = 0; attempt < 5; attempt++) {
     const hostname = candidateHost(slug, tenantId, attempt);
     const created = await tx.domain.createMany({
@@ -87,7 +93,7 @@ export async function reserveManagedResellerSubdomainInTransaction(
     });
     if (created.count === 0) continue;
 
-    const reserved = result("PENDING_INFRASTRUCTURE", hostname);
+    const reserved = result(managedResellerDomainsEnabled() ? "PROVISIONING" : "PENDING_INFRASTRUCTURE", hostname);
     await logAudit({
       ...actor,
       tenantId,
@@ -115,4 +121,81 @@ export async function reserveManagedResellerSubdomain(tenantId: string, actor: R
       if (attempt >= 3 || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2034") throw error;
     }
   }
+}
+
+const retryIntervalMs = 5 * 60_000;
+const retryBatchSize = 10;
+
+/** The DNS token is used only by the scheduled worker, never by a partner request. */
+export async function retryPendingManagedResellerDomains(now = new Date()) {
+  const summary = { checked: 0, live: 0, failed: 0 };
+  const config = managedResellerDnsConfig();
+  if (!config) return summary;
+
+  const eligible: Prisma.DomainWhereInput = {
+    partnerTenantId: null,
+    portalType: DomainPortalType.PARTNER,
+    verificationToken: { startsWith: MANAGED_RESELLER_TOKEN_PREFIX },
+    domain: { startsWith: RESELLER_HOST_PREFIX, endsWith: RESELLER_HOST_SUFFIX },
+    tenant: MANAGED_RESELLER_TENANT_WHERE,
+    status: { not: DomainStatus.SUSPENDED },
+    NOT: { AND: [{ status: DomainStatus.LIVE }, { dnsStatus: DomainDnsStatus.TXT_VERIFIED }, { sslStatus: DomainSslStatus.ACTIVE }] },
+  };
+  const due: Prisma.DomainWhereInput = {
+    ...eligible,
+    OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lte: new Date(now.getTime() - retryIntervalMs) } }],
+  };
+  const candidates = await prisma.domain.findMany({
+    where: due,
+    select: { id: true, tenantId: true, domain: true, updatedAt: true, status: true, lastError: true },
+    orderBy: [{ lastCheckedAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }, { id: "asc" }],
+    take: retryBatchSize,
+  });
+
+  for (const row of candidates) {
+    const scoped = { id: row.id, tenantId: row.tenantId, domain: row.domain };
+    try {
+      const claim = await prisma.domain.updateMany({
+        where: { ...due, ...scoped, updatedAt: row.updatedAt }, data: { lastCheckedAt: now },
+      });
+      if (!claim.count) continue;
+      summary.checked += 1;
+
+      const dns = await ensureManagedResellerDns(row.domain, config);
+      const ready = dns === "matching" && await probeManagedResellerPortal(row.domain);
+      const lastError = ready ? null : dns === "conflict"
+        ? "An existing DNS record conflicts with the managed reseller address. Contact platform support."
+        : dns === "unavailable" ? "Cloudflare could not confirm the managed DNS record. Setup will retry."
+          : "Waiting for the managed reseller portal to pass HTTPS checks.";
+      const status = ready ? DomainStatus.LIVE : dns === "matching" ? DomainStatus.SSL_PENDING : DomainStatus.PENDING_DNS;
+      const changed = await prisma.$transaction(async tx => {
+        const updated = await tx.domain.updateMany({
+          where: { ...eligible, ...scoped, lastCheckedAt: now },
+          data: {
+            status, lastError,
+            ...(dns === "matching" ? { cnameValue: config.target } : {}),
+            dnsStatus: ready ? DomainDnsStatus.TXT_VERIFIED : dns === "matching" ? DomainDnsStatus.CNAME_FOUND : DomainDnsStatus.PENDING,
+            sslStatus: ready ? DomainSslStatus.ACTIVE : DomainSslStatus.PENDING,
+          },
+        });
+        if (updated.count && (ready || row.status !== status || row.lastError !== lastError)) {
+          const reservation = await tx.auditLog.findFirst({
+            where: { tenantId: row.tenantId, resource: "ManagedResellerSubdomain", action: "CREATE", resourceId: row.domain },
+            select: { userId: true }, orderBy: { createdAt: "desc" },
+          });
+          if (reservation) await logAudit({
+            tenantId: row.tenantId, userId: reservation.userId, action: "UPDATE", resource: "ManagedResellerSubdomain",
+            resourceId: row.id, newValues: { automated: true, hostname: row.domain, status, lastError },
+          }, tx);
+        }
+        return updated.count > 0;
+      });
+      if (changed && ready) summary.live += 1;
+      if (changed && dns !== "matching") summary.failed += 1;
+    } catch (error) {
+      summary.failed += 1;
+      console.warn(`[managed-reseller] setup retry failed for ${row.id}:`, error instanceof Error ? error.name : "UnknownError");
+    }
+  }
+  return summary;
 }

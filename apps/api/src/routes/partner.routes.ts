@@ -101,6 +101,7 @@ import { normalizeDomain, paidWhiteLabelSetupAvailable } from "../services/domai
 import partnerRetailPricingRoutes from "./partner-retail-pricing.routes";
 import { lockTenantPlans } from "../services/customerPlanCheckout.service";
 import { getManagedResellerSubdomain, reserveManagedResellerSubdomain } from "../services/managedResellerSubdomain.service";
+import { requestSavedWhiteLabelSetupEmails } from "../services/whiteLabelSetupEmail.service";
 
 const router = Router();
 
@@ -984,12 +985,17 @@ router.post("/program/account-bundles", requirePartnerCapability(PartnerCapabili
 router.post("/program/pay-tier-fee", requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const partner = await assertPartnerTenant(req.tenantId!);
-    const result = await payTierFee(partner.id, req.userId);
+    const { receipt, firstPaidTerm } = await payTierFee(partner.id, req.userId);
     await logAudit({
       tenantId: partner.id, userId: req.userId!, action: "UPDATE", resource: "PartnerTierFee", resourceId: partner.id,
-      newValues: result, ...extractRequestMeta(req),
+      newValues: receipt, ...extractRequestMeta(req),
     });
-    res.json({ success: true, data: result });
+    if (firstPaidTerm && !req.actorUserId && !req.impersonating) {
+      await requestSavedWhiteLabelSetupEmails(partner.id).catch(() => {
+        console.warn("[partner] Could not queue DNS setup instructions after a tier payment");
+      });
+    }
+    res.json({ success: true, data: receipt });
   } catch (err) {
     next(err);
   }
