@@ -1,6 +1,6 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, getBrowserAccessToken, refreshLocalAccessToken, tokenStore, logout, exitImpersonation, uploadInboxMedia, login, captureBrowserSession, saveSignInTokens, startImpersonation, startCustomerPinSupportAccess } from "./api";
+import { api, getBrowserAccessToken, refreshLocalAccessToken, tokenStore, logout, exitImpersonation, uploadInboxMedia, login, captureBrowserSession, browserSessionIsCurrent, saveSignInTokens, startImpersonation, startCustomerPinSupportAccess } from "./api";
 
 function jwt(expInSeconds: number, extra: Record<string, unknown> = {}): string {
   const payload = Buffer.from(JSON.stringify({ userId: "u1", exp: Math.floor(Date.now() / 1000) + expInSeconds, ...extra })).toString("base64url");
@@ -103,6 +103,55 @@ const platform = () => { Object.assign(window.location, { origin: "https://whats
 const platformJwt = (userId: string) => jwt(900, { userId, tenantId: userId, role: "BUSINESS_ADMIN", platformSessionId: userId });
 
 describe("session changes while access renewal is pending", () => {
+  it("keeps the signed-out snapshot current when platform bootstrap returns 401", async () => {
+    platform();
+    const origin = captureBrowserSession();
+    const fetchMock = vi.fn().mockResolvedValue(json(401, { success: false, error: { code: "UNAUTHORIZED" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(getBrowserAccessToken(false, origin)).resolves.toBeNull();
+
+    expect(browserSessionIsCurrent(origin)).toBe(true);
+    expect(captureBrowserSession()).toEqual(origin);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets an auth gate observe its stale session clear without replaying an account-scoped command", async () => {
+    platform();
+    tokenStore.setPlatformAccess(jwt(-30, { userId: "a", platformSessionId: "a" }));
+    const origin = captureBrowserSession();
+    const delayed = deferredResponse();
+    const fetchMock = vi.fn().mockReturnValue(delayed.promise);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const authGate = getBrowserAccessToken(false, origin, { acceptSessionClear: true });
+    const pendingCommand = api.post("/api/v1/private-action", { save: true });
+    const discarded = expect(pendingCommand).rejects.toMatchObject({ code: "SESSION_CHANGED" });
+    delayed.resolve(json(401, { success: false, error: { code: "UNAUTHORIZED" } }));
+
+    await expect(authGate).resolves.toBeNull();
+    await discarded;
+    expect(browserSessionIsCurrent(origin)).toBe(true);
+    expect(origin.access).toBeNull();
+    expect(tokenStore.getAccess()).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not let an auth gate adopt a different logout while its token check is in flight", async () => {
+    platform();
+    tokenStore.setPlatformAccess(platformJwt("a"));
+    const origin = captureBrowserSession();
+    const delayed = deferredResponse();
+    vi.stubGlobal("fetch", vi.fn().mockReturnValue(delayed.promise));
+
+    const authGate = getBrowserAccessToken(true, origin, { acceptSessionClear: true });
+    tokenStore.clear();
+    delayed.resolve(json(401, { success: false, error: { code: "UNAUTHORIZED" } }));
+
+    await expect(authGate).resolves.toBeNull();
+    expect(browserSessionIsCurrent(origin)).toBe(false);
+  });
+
   it("keeps initial platform-cookie bootstrap and concurrent access reads", async () => {
     platform();
     const delayed = deferredResponse(), access = platformJwt("a");
