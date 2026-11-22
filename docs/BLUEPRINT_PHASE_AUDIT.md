@@ -1,5 +1,21 @@
 # NexaFlow AI Blueprint Phase Audit
 
+## 21 November 2026 Inbox and partner onboarding update
+
+- Android now opens with the Nexadly Inbox welcome tour and uses the existing
+  account, recovery and two-factor sign-in flows. The account menu links to
+  notification permission and device registration.
+- The Web and Android Inbox composers provide emoji search, attachments,
+  recorded audio with review, agent signatures, approved templates, and
+  one-time location pins. The Meta Cloud API documents static location
+  messages. Live Location is unavailable in the composers.
+- The public Partner page leads applicants to registration and approved
+  partners to sign in. The assigned tier and wallet payment are in Partner
+  plan. Public prices are proposals, and the written quote confirms the term
+  and included accounts.
+- The changes are verified locally. Production release, real device push
+  delivery and live WhatsApp media delivery remain open.
+
 ## 20 November 2026 release review
 
 - Hosting/data/DNS migration and the Partner/Agent/native-access UI release are

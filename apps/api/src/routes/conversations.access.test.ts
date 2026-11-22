@@ -108,7 +108,13 @@ beforeAll(async () => {
       tenantId: "tenant-a",
       userId: "agent-a",
       userRole: req.get("x-test-role") ?? UserRole.AGENT,
-      customRole: req.get("x-test-scope") ? { chatScope: req.get("x-test-scope"), permissions: ["conversation:read", "conversation:reply"], maskPhone: false, allowExport: true } : null,
+      customRole: req.get("x-test-scope") ? {
+        chatScope: req.get("x-test-scope"),
+        permissions: ["conversation:read", "conversation:reply"],
+        maskPhone: false,
+        allowExport: true,
+        signReplies: req.get("x-test-signature") === "required",
+      } : null,
     });
     next();
   });
@@ -141,6 +147,57 @@ beforeEach(() => {
       (where.agentId === undefined || candidate.agentId === where.agentId)
     ));
     return row ? { ...row, messages: [] } : null;
+  });
+});
+
+describe("manual reply signatures", () => {
+  beforeEach(() => {
+    const createdAt = new Date();
+    mocks.findAssignee.mockResolvedValue({ name: "*Asha*" });
+    mocks.send.mockResolvedValue({
+      message: { id: "outbound", content: "Hello", createdAt },
+      metaMessageId: "provider-message",
+      conversation: { id: "owned", agentId: "agent-a", contactId: "contact", firstResponseSeconds: null, lastInboundAt: null },
+    });
+    mocks.updateConversation.mockResolvedValue({ id: "owned", agentId: "agent-a" });
+  });
+
+  it.each(["messages", "reply"])("adds the scoped author's signature to %s on opt-in", async (route) => {
+    const response = await fetch(`${base}/owned/${route}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ body: "Hello", includeSignature: true, authorName: "Another person" }),
+    });
+    expect(response.ok).toBe(true);
+    expect(mocks.findAssignee).toHaveBeenCalledWith({
+      where: { id: "agent-a", tenantId: "tenant-a" },
+      select: { name: true },
+    });
+    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ body: "*Asha*\nHello" }));
+  });
+
+  it("keeps role-required signing on even when the Mobile client opts out", async () => {
+    const role = { "x-test-scope": "assigned", "x-test-signature": "required" };
+    const detail = await fetch(`${base}/owned`, { headers: role });
+    expect((await detail.json()).data.signatureRequired).toBe(true);
+    const reply = await fetch(`${base}/owned/messages`, {
+      method: "POST",
+      headers: { ...role, "Content-Type": "application/json" },
+      body: JSON.stringify({ body: "Hello", includeSignature: false }),
+    });
+    expect(reply.status).toBe(201);
+    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ body: "*Asha*\nHello" }));
+  });
+
+  it("does not add an optional signature to a media caption", async () => {
+    const response = await fetch(`${base}/owned/reply`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ body: "Caption", mediaUrl: "https://example.com/photo.jpg", mediaType: "image", includeSignature: true }),
+    });
+    expect(response.ok).toBe(true);
+    expect(mocks.findAssignee).not.toHaveBeenCalled();
+    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ body: "Caption" }));
   });
 });
 

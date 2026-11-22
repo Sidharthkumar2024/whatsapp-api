@@ -44,6 +44,9 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
   const onboardingReads: string[] = [];
   let onboardingComplete = false;
   const sends: unknown[] = [];
+  const locations: unknown[] = [];
+  const audioSends: unknown[] = [];
+  const audioUploads: Array<{ type?: string; size?: number }> = [];
   const quickReplySends: unknown[] = [];
   const templateSends: unknown[] = [];
   const formSends: unknown[] = [];
@@ -174,12 +177,27 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
       case `/api/v1/conversations/${openedConvo.id}/messages`:
         sends.push(request.postDataJSON());
         return success({ messageId: "sent" });
+      case `/api/v1/conversations/${openedConvo.id}/location`:
+      case "/api/v1/conversations/resolved/location":
+        locations.push(request.postDataJSON());
+        return success({ message: { id: "location-sent" } });
+      case "/api/v1/media/upload": {
+        const type = request.headers()["content-type"];
+        audioUploads.push({ type, size: request.postDataBuffer()?.length });
+        return success({ url: "https://example.test/recorded-audio.m4a", mimeType: type });
+      }
       case `/api/v1/conversations/${openedConvo.id}/approved-templates`:
         return success(role === "AGENT" ? [approvedTemplate, variableTemplate] : []);
-      case `/api/v1/conversations/${openedConvo.id}/reply`:
-        templateSends.push(request.postDataJSON());
+      case `/api/v1/conversations/${openedConvo.id}/reply`: {
+        const reply = request.postDataJSON();
+        if (reply.mediaType === "audio") {
+          audioSends.push(reply);
+          return success({ message: { id: "audio-sent" } });
+        }
+        templateSends.push(reply);
         await templateSend;
         return success({ message: { id: "template-sent" } });
+      }
       case "/api/v1/canned-replies":
         return success([
           { id: "reply-1", shortcut: "/hours", title: "Business hours", body: "We are open from 9 am to 5 pm." },
@@ -212,7 +230,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         return missing("Outside this fixture.");
     }
   });
-  return { queries, ticketWrites, markedRead, markedUnread, bulkReads, sends, quickReplySends, openedConvo, templateSends, formSends, assignments, reactions, chatbotPauses, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
+  return { queries, ticketWrites, markedRead, markedUnread, bulkReads, sends, locations, audioSends, audioUploads, quickReplySends, openedConvo, templateSends, formSends, assignments, reactions, chatbotPauses, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
 }
 
 test("Inbox reaction and timed chatbot pause use the open thread", async ({ page, baseURL }) => {
@@ -717,6 +735,96 @@ test("Inbox customer activity and composer actions use aligned theme-aware butto
   const allDeals = details.getByRole("link", { name: "All deals", exact: true });
   await expect(allDeals).toHaveCSS("background-color", "rgb(234, 240, 237)");
   expect([...sends, ...templateSends, ...quickReplySends]).toEqual([]);
+});
+
+test("Inbox searches emojis on a narrow screen and sends an optional signature with text only", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { sends } = await mockInbox(page, baseURL!);
+  await page.goto(`/inbox?number=${number.id}`);
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
+  await composer.fill("Hello");
+  await composer.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(2, 2));
+  await page.getByRole("button", { name: "Emoji", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "Choose an emoji" });
+  await picker.getByPlaceholder("Search").fill("rocket");
+  await picker.getByRole("button", { name: "rockets", exact: true }).click();
+  await expect(composer).toHaveValue("He🚀llo");
+  await expect(composer).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  const signature = page.getByRole("button", { name: "Include agent signature" });
+  await expect(signature).toHaveAttribute("aria-pressed", "false");
+  await signature.click();
+  await expect(signature).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect.poll(() => sends).toEqual([{ body: "He🚀llo", includeSignature: true }]);
+  await signature.click();
+  await composer.fill("Unsigned reply");
+  await composer.press("Enter");
+  await expect.poll(() => sends.at(-1)).toEqual({ body: "Unsigned reply" });
+});
+
+test.describe("Inbox location and audio composer", () => {
+  test("discards a pending GPS fix when the operator switches conversations", async ({ page, baseURL }) => {
+    const { locations } = await mockInbox(page, baseURL!);
+    await page.addInitScript(() => {
+      const pending: PositionCallback[] = [];
+      Object.defineProperty(navigator.geolocation, "getCurrentPosition", { value: (callback: PositionCallback) => pending.push(callback) });
+      (window as Window & { finishTestLocation?: () => void }).finishTestLocation = () => {
+        pending[0]({ coords: { latitude: 10, longitude: 20 } } as GeolocationPosition);
+        pending[1]({ coords: { latitude: 30, longitude: 40 } } as GeolocationPosition);
+      };
+    });
+    await page.goto(`/inbox?number=${number.id}`);
+    await page.getByRole("button", { name: /Support line contact/ }).click();
+    const location = page.getByRole("button", { name: "Send location", exact: true });
+    await location.click();
+    await expect(location).toBeDisabled();
+    await page.getByRole("button", { name: /Resolved contact/ }).click();
+    await location.click();
+    await page.evaluate(() => (window as Window & { finishTestLocation?: () => void }).finishTestLocation?.());
+    await expect.poll(() => locations).toEqual([{ latitude: 30, longitude: 40 }]);
+  });
+
+  test("sends one current pin and uploads a recording only after preview confirmation", async ({ page, context, baseURL }) => {
+    const { locations, audioUploads, audioSends } = await mockInbox(page, baseURL!);
+    await context.grantPermissions(["geolocation"], { origin: new URL(baseURL!).origin });
+    await context.setGeolocation({ latitude: 25.61, longitude: 85.14 });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+        value: async () => {
+          const audio = new AudioContext();
+          const oscillator = audio.createOscillator();
+          const stream = audio.createMediaStreamDestination();
+          oscillator.connect(stream);
+          oscillator.start();
+          await audio.resume();
+          (window as Window & { testRecordingContext?: AudioContext }).testRecordingContext = audio;
+          return stream.stream;
+        },
+      });
+    });
+    await page.goto(`/inbox?number=${number.id}`);
+    await page.getByRole("button", { name: /Support line contact/ }).click();
+    await page.getByRole("button", { name: "Send location", exact: true }).click();
+    await expect.poll(() => locations).toEqual([{ latitude: 25.61, longitude: 85.14 }]);
+
+    const composer = page.getByRole("textbox", { name: "Message", exact: true });
+    await composer.fill("Keep my draft");
+    await page.getByRole("button", { name: "Record audio", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Recording audio" })).toBeVisible();
+    await page.waitForFunction(() => ((window as Window & { testRecordingContext?: AudioContext }).testRecordingContext?.currentTime ?? 0) > 0.4);
+    await page.getByRole("button", { name: "Stop recording", exact: true }).click();
+    await expect(page.getByLabel("Audio recording preview")).toBeVisible();
+    expect(audioUploads).toEqual([]);
+    await page.getByRole("button", { name: "Send audio", exact: true }).click();
+    await expect.poll(() => audioSends).toEqual([{ body: "", mediaUrl: "https://example.test/recorded-audio.m4a", mediaType: "audio" }]);
+    expect(audioUploads).toEqual([{ type: expect.stringMatching(/^audio\/(mp4|ogg)$/), size: expect.any(Number) }]);
+    expect(audioUploads[0].size).toBeGreaterThan(0);
+    await expect(composer).toHaveValue("Keep my draft");
+    await expect(page.getByLabel("Audio recording preview")).toHaveCount(0);
+  });
 });
 
 test("Inbox Quick replies support slash selection and search without sending a message", async ({ page, baseURL }) => {

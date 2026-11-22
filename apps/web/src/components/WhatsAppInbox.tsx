@@ -13,7 +13,9 @@ import { FollowUpComposer } from "./FollowUpComposer";
 import { BrowserPushSettings } from "./BrowserPushSettings";
 import { useInboxDesktopAlerts } from "../hooks/useInboxDesktopAlerts";
 import { InboxAssignment } from "./InboxAssignment";
+import { InboxAudioRecorder } from "./InboxAudioRecorder";
 import { InboxCustomerActivity } from "./InboxCustomerActivity";
+import { InboxEmojiPicker } from "./InboxEmojiPicker";
 import { InboxTemplatePicker } from "./InboxTemplatePicker";
 import { InboxPaymentRequest } from "./InboxPaymentRequest";
 import { refreshHeaderInbox } from "./HeaderAccountActions";
@@ -34,11 +36,11 @@ import {
   MessageCircle,
   Moon,
   Paperclip,
+  PenLine,
   RefreshCw,
   Reply,
   Search,
   Send,
-  Smile,
   SmilePlus,
   Sparkles,
   Sun,
@@ -101,6 +103,7 @@ interface ThreadMessage {
 interface ConvoDetail {
   id: string;
   channel?: ConvoListItem["channel"];
+  signatureRequired?: boolean;
   isActive?: boolean;
   lastInboundAt?: string | null;
   chatbotPaused?: boolean;
@@ -204,50 +207,6 @@ function linkify(text: string) {
     );
   });
 }
-
-// A small, dependency-free set of common emojis for the composer picker.
-const EMOJIS = [
-  "😀",
-  "😂",
-  "🙂",
-  "😍",
-  "😊",
-  "😉",
-  "😎",
-  "🤔",
-  "😅",
-  "😢",
-  "😭",
-  "😡",
-  "🥳",
-  "😴",
-  "🙈",
-  "👀",
-  "👍",
-  "🙏",
-  "👏",
-  "🙌",
-  "👋",
-  "💪",
-  "🤝",
-  "✍️",
-  "❤️",
-  "🔥",
-  "✅",
-  "💯",
-  "⭐",
-  "🎉",
-  "🚀",
-  "💡",
-  "📌",
-  "📷",
-  "📞",
-  "📍",
-  "⏰",
-  "💐",
-  "🎯",
-  "🥰",
-];
 
 // Quick reactions offered on a message (WhatsApp's default reaction row).
 const REACT_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
@@ -445,9 +404,13 @@ export function WhatsAppInbox({
   const selectedId = selection?.id ?? null;
   const currentConversationId = useRef(selectedId);
   const currentSelection = useRef(selection);
-  useEffect(() => {
+  useLayoutEffect(() => {
     currentConversationId.current = selectedId;
     currentSelection.current = selection;
+    return () => {
+      currentConversationId.current = null;
+      currentSelection.current = null;
+    };
   }, [selectedId, selection]);
 
   const [loadedThread, setThread] = useState<ConvoDetail | null>(null);
@@ -487,12 +450,21 @@ export function WhatsAppInbox({
   const [sending, setSending] = useState(false);
   const sendingText = useRef(false);
   const [uploading, setUploading] = useState(false);
-  const [sendingLocation, setSendingLocation] = useState(false);
+  const uploadInFlight = useRef(false);
+  const [pendingLocation, setPendingLocation] = useState<InboxSelection | null>(null);
+  const gettingLocation = useRef<InboxSelection | null>(null);
+  const sendingLocation = pendingLocation !== null && pendingLocation === selection;
   const [attachErr, setAttachErr] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
-  const [showEmoji, setShowEmoji] = useState(false);
+  const signaturePreferenceKey = `nx-inbox-signature:v1:${user.tenantId ?? ""}:${user.id}`;
+  const [signaturePreference, setSignaturePreference] = useState<{ key: string; enabled: boolean } | null>(null);
+  useEffect(() => {
+    let enabled = false;
+    try { enabled = localStorage.getItem(signaturePreferenceKey) === "true"; } catch { /* Storage is optional. */ }
+    setSignaturePreference({ key: signaturePreferenceKey, enabled });
+  }, [signaturePreferenceKey]);
   const [reactTarget, setReactTarget] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<ThreadMessage | null>(null);
   const [suggesting, setSuggesting] = useState(false);
@@ -888,6 +860,7 @@ export function WhatsAppInbox({
     // wrong contact. Reset both when the selected conversation changes.
     setDraft("");
     setReplyTo(null);
+    setAttachErr(null);
     setQuickReplyPickerId(null);
     setQuickReplyReview(null);
     setSequence(null);
@@ -954,11 +927,34 @@ export function WhatsAppInbox({
   );
 
   const selectedThread = thread;
+  const threadReady = selectedThread !== null;
+  const signatureRequired = selectedThread?.signatureRequired === true;
+  const signatureEnabled = signatureRequired || (signaturePreference?.key === signaturePreferenceKey && signaturePreference.enabled);
   const selectedHistory = selectedThread && history?.selection === selection ? history : null;
   const olderCursor = selectedHistory ? selectedHistory.cursor : selectedThread?.olderMessagesCursor;
   const quickReplyContact = selectedThread?.contact ?? selectedConvo?.contact;
   const quickReplyContext = { contactName: quickReplyContact?.name, contactPhone: quickReplyContact?.phoneNumber, agentName: user.name };
   const isWhatsApp = (selectedThread?.channel ?? selectedConvo?.channel) === "WHATSAPP";
+
+  function toggleSignature() {
+    if (!threadReady || signatureRequired) return;
+    const enabled = !signatureEnabled;
+    setSignaturePreference({ key: signaturePreferenceKey, enabled });
+    try { localStorage.setItem(signaturePreferenceKey, String(enabled)); } catch { /* Current session still works. */ }
+  }
+
+  function insertEmoji(emoji: string) {
+    const input = composer.current;
+    if (!input || !selection || currentSelection.current !== selection) return;
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    setDraft((current) => `${current.slice(0, start)}${emoji}${current.slice(end)}`);
+    requestAnimationFrame(() => {
+      if (currentSelection.current !== selection || composer.current !== input) return;
+      input.focus();
+      input.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  }
   // Both APIs expose the conversation timestamp independently of the paginated
   // messages. The list can see a new inbound first during the polling fallback.
   const lastInboundAt = Math.max(
@@ -1107,7 +1103,7 @@ export function WhatsAppInbox({
     [selectedId, isWhatsApp, sendingFormId, freeFormWindowExpired, loadThread, refresh],
   );
 
-  const sendText = useCallback(async (conversationId: string, body: string, replyToMessageId?: string) => {
+  const sendText = useCallback(async (conversationId: string, body: string, replyToMessageId?: string, includeSignature?: boolean) => {
     if (sendingText.current || freeFormWindowExpired()) return null;
     if (body.length > MAX_TEXT_MESSAGE_LENGTH) {
       setErr(`Shorten the message to ${MAX_TEXT_MESSAGE_LENGTH} characters before sending.`);
@@ -1120,6 +1116,7 @@ export function WhatsAppInbox({
       await api.post(`/api/v1/conversations/${conversationId}/messages`, {
         body,
         ...(replyToMessageId ? { replyToMessageId } : {}),
+        ...(includeSignature ? { includeSignature: true } : {}),
       });
       void loadThread(conversationId, undefined, true);
       void currentRefresh.current();
@@ -1135,7 +1132,7 @@ export function WhatsAppInbox({
   async function send() {
     const body = draft.trim();
     if (!selection || currentSelection.current !== selection || !body || activeSequence) return;
-    const result = await sendText(selection.id, body, replyTo?.id);
+    const result = await sendText(selection.id, body, replyTo?.id, isWhatsApp && signatureEnabled);
     if (!result || currentSelection.current !== selection) return;
     if (result.ok) {
       setDraft((current) => current === draft ? "" : current);
@@ -1173,85 +1170,99 @@ export function WhatsAppInbox({
     if (!result.ok) void loadThread(activeSequence.selection.id, undefined, true);
   }
 
-  // Attach + send a media message (image / video / document). Uploads to the
-  // public media store, then sends via /reply (which accepts mediaUrl). The
-  // current draft, if any, rides along as the caption.
+  // Upload media and send it to the conversation that selected it.
   const handleAttach = useCallback(
     async (file: File) => {
-      if (!selectedId || activeSequence || uploading || freeFormWindowExpired()) return;
+      if (!selection || currentSelection.current !== selection || activeSequence || uploadInFlight.current || freeFormWindowExpired()) return false;
       const kind = resolveSendKind(file.type);
       if (!kind) {
         setAttachErr(
           "Unsupported file type. Send a JPG/PNG image, MP4/3GP video, MP3/OGG/AAC/M4A/AMR audio, or PDF / Word / Excel / TXT document.",
         );
-        return;
+        return false;
       }
+      uploadInFlight.current = true;
       setUploading(true);
       setAttachErr(null);
       try {
         const { url } = await uploadInboxMedia(file, kind);
-        if (freeFormWindowExpired()) return;
+        if (currentSelection.current !== selection || freeFormWindowExpired()) return false;
         // WhatsApp (and Meta) do NOT support a caption on audio. So for audio we
         // never consume the composer text as a caption — it would be stripped on
         // the wire and hidden in the thread (silent loss). Instead we send the
         // voice note alone and LEAVE the draft in the composer so the agent can
         // send it as a separate text message. Image/video/document keep captions.
         const caption = kind === "audio" ? "" : draft.trim();
-        await api.post(`/api/v1/conversations/${selectedId}/reply`, {
+        await api.post(`/api/v1/conversations/${selection.id}/reply`, {
           body: caption,
           mediaUrl: url,
           mediaType: kind,
           ...(replyTo ? { replyToMessageId: replyTo.id } : {}),
         });
-        if (kind !== "audio") setDraft("");
-        setReplyTo(null);
-        await loadThread(selectedId);
-        void refresh();
+        if (currentSelection.current === selection) {
+          if (kind !== "audio") setDraft((current) => current === draft ? "" : current);
+          setReplyTo((current) => current === replyTo ? null : current);
+          void loadThread(selection.id, undefined, true);
+        }
+        void currentRefresh.current();
+        return true;
       } catch (e) {
-        setAttachErr(
-          e instanceof Error ? e.message : "Failed to send attachment.",
-        );
+        if (currentSelection.current === selection) {
+          setAttachErr(e instanceof Error ? e.message : "Failed to send attachment.");
+        }
+        return false;
       } finally {
+        uploadInFlight.current = false;
         setUploading(false);
       }
     },
-    [selectedId, activeSequence, uploading, draft, replyTo, freeFormWindowExpired, loadThread, refresh, setDraft],
+    [selection, activeSequence, draft, replyTo, freeFormWindowExpired, loadThread, setDraft],
   );
 
   // Share the agent's current location as a WhatsApp location pin.
-  const sendLocation = useCallback(() => {
-    if (!selectedId || sendingLocation || freeFormWindowExpired()) return;
-    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+  function sendLocation() {
+    if (!selection || currentSelection.current !== selection || !threadReady || !isWhatsApp || gettingLocation.current === selection || freeFormWindowExpired()) return;
+    if (!navigator.geolocation) {
       setAttachErr("Location isn't available in this browser.");
       return;
     }
-    setSendingLocation(true);
+    gettingLocation.current = selection;
+    setPendingLocation(selection);
     setAttachErr(null);
+    const finish = () => {
+      if (gettingLocation.current !== selection) return;
+      gettingLocation.current = null;
+      setPendingLocation(null);
+    };
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         try {
-          if (freeFormWindowExpired()) return;
-          await api.post(`/api/v1/conversations/${selectedId}/location`, {
+          if (currentSelection.current !== selection || freeFormWindowExpired()) return;
+          await api.post(`/api/v1/conversations/${selection.id}/location`, {
             latitude: pos.coords.latitude,
             longitude: pos.coords.longitude,
           });
-          await loadThread(selectedId);
-          void refresh();
+          if (currentSelection.current === selection) void loadThread(selection.id, undefined, true);
+          void currentRefresh.current();
         } catch (e) {
-          setAttachErr(
-            e instanceof Error ? e.message : "Failed to send location.",
-          );
+          if (currentSelection.current === selection) {
+            setAttachErr(e instanceof Error ? e.message : "Failed to send location.");
+          }
         } finally {
-          setSendingLocation(false);
+          finish();
         }
       },
       (err) => {
-        setAttachErr(err.message || "Could not get your location.");
-        setSendingLocation(false);
+        if (currentSelection.current === selection) {
+          setAttachErr(err.code === 1
+            ? "Allow location access for this site to send your current location."
+            : "Could not get your current location. Check your device location settings and try again.");
+        }
+        finish();
       },
       { enableHighAccuracy: false, timeout: 10000 },
     );
-  }, [selectedId, sendingLocation, freeFormWindowExpired, loadThread, refresh]);
+  }
 
   // React to a message with an emoji (empty string removes the agent's reaction).
   const react = useCallback(
@@ -2132,26 +2143,54 @@ export function WhatsAppInbox({
                   e.target.value = "";
                 }}
               />
+              <InboxEmojiPicker
+                key={`emoji:${selectedId}`}
+                dark={dark}
+                disabled={windowExpired}
+                buttonClassName={INBOX_TOOL_BUTTON}
+                onSelect={insertEmoji}
+              />
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading || sending || windowExpired}
-                title="Attach image, video or document"
+                title="Attach an image, video, audio file, or document"
                 aria-label="Attach"
                 className={INBOX_TOOL_BUTTON}
               >
                 {uploading ? "…" : <Paperclip className="h-4 w-4" />}
               </button>
-              <button
-                type="button"
-                onClick={sendLocation}
-                disabled={sendingLocation || sending || windowExpired}
-                title="Send your current location"
-                aria-label="Send location"
-                className={INBOX_TOOL_BUTTON}
-              >
-                {sendingLocation ? "…" : <MapPin className="h-4 w-4" />}
-              </button>
+              {isWhatsApp && (
+                <>
+                  <InboxAudioRecorder
+                    key={`audio:${selectedId}:${windowExpired}`}
+                    disabled={!threadReady || uploading || sending || windowExpired}
+                    buttonClassName={INBOX_TOOL_BUTTON}
+                    onSend={handleAttach}
+                  />
+                  <button
+                    type="button"
+                    onClick={sendLocation}
+                    disabled={!threadReady || sendingLocation || sending || windowExpired}
+                    title="Send your current location as a pin"
+                    aria-label="Send location"
+                    className={INBOX_TOOL_BUTTON}
+                  >
+                    {sendingLocation ? "…" : <MapPin aria-hidden="true" className="size-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleSignature}
+                    disabled={!threadReady || signatureRequired || windowExpired}
+                    aria-pressed={signatureEnabled}
+                    aria-label="Include agent signature"
+                    title={signatureRequired ? "Agent signature required by workspace" : "Include agent signature on text replies"}
+                    className={`${INBOX_TOOL_BUTTON} ${signatureEnabled ? "!border-emerald-500 !text-emerald-700 dark:!text-emerald-300" : ""}`}
+                  >
+                    <PenLine aria-hidden="true" className="size-4" />
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={suggest}
@@ -2162,35 +2201,6 @@ export function WhatsAppInbox({
               >
                 {suggesting ? "…" : <Sparkles className="h-4 w-4" />}
               </button>
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setShowEmoji((v) => !v)}
-                  title="Emoji"
-                  aria-label="Emoji"
-                  disabled={windowExpired}
-                  className={INBOX_TOOL_BUTTON}
-                >
-                  <Smile className="h-4 w-4" />
-                </button>
-                {showEmoji && !windowExpired && (
-                  <div className="absolute bottom-full left-3 z-10 grid w-64 max-w-[calc(100%-1.5rem)] grid-cols-8 gap-0.5 rounded-lg border border-[#e9edef] bg-white p-2 shadow-lg dark:border-[#2a3942] dark:bg-[#233138]">
-                    {EMOJIS.map((e) => (
-                      <button
-                        key={e}
-                        type="button"
-                        onClick={() => {
-                          setDraft((d) => d + e);
-                          setShowEmoji(false);
-                        }}
-                        className="rounded p-1 text-lg hover:bg-black/5 dark:hover:bg-white/10"
-                      >
-                        {e}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
               <div className="flex min-w-36 flex-1 items-end gap-2">
                 <textarea
                   ref={composer}

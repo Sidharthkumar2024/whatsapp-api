@@ -29,6 +29,14 @@ it("sends the existing server contract once with reply context and a live accoun
   jest.mocked(useAuth.getState).mockReturnValue({ user: null } as ReturnType<typeof useAuth.getState>);
   expect(guard()).toBe(false);
 });
+it("keeps the original signature opt-in when dispatching saved text", async () => {
+  await sendOutboxText({ ...item, includeSignature: true });
+  expect(api.postOnce).toHaveBeenCalledWith(
+    "/api/v1/conversations/chat%2F1/messages",
+    { body: "Draft", replyToMessageId: "parent-message", includeSignature: true },
+    expect.any(Function),
+  );
+});
 it("distinguishes a known pre-dispatch account change from an ambiguous network error", async () => {
   jest.mocked(api.postOnce).mockRejectedValueOnce(new ApiClientError("ACCOUNT_CHANGED", 0, "Changed"));
   await expect(sendOutboxText(item)).rejects.toBeInstanceOf(OutboxNotSentError);

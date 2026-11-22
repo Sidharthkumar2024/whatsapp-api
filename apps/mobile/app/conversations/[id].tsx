@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import NetInfo from "@react-native-community/netinfo";
 import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
+import * as Location from "expo-location";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import {
   ActivityIndicator,
@@ -23,8 +25,11 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { ComposerEmojiTray } from "../../src/components/ComposerEmojiTray";
+import { InboxTemplateSheet } from "../../src/components/InboxTemplateSheet";
 import { OutboxReview } from "../../src/components/OutboxReview";
-import { Avatar } from "../../src/components/ui";
+import { VoiceRecordingSheet } from "../../src/components/VoiceRecordingSheet";
+import { Avatar, PrimaryButton } from "../../src/components/ui";
 import { API_BASE, api, ApiClientError, uploadMobileMedia } from "../../src/lib/api";
 import { appendEmoji, messageDayLabel } from "../../src/lib/chatFormat";
 import { mergeConversationMessages } from "../../src/lib/conversationMessages";
@@ -61,6 +66,7 @@ interface MessageRow {
 interface ConversationDetail {
   id: string;
   isActive: boolean;
+  signatureRequired?: boolean;
   contact: { id: string; name: string; phoneNumber: string; avatar?: string | null };
   messages: MessageRow[];
 }
@@ -69,14 +75,8 @@ interface ReplyResponse {
   message: MessageRow;
 }
 
-const COMPOSER_EMOJIS = [
-  "😀", "😂", "😊", "😍", "🥰", "😎", "🤔", "😅",
-  "🥳", "😢", "😭", "😡", "👍", "🙏", "👏", "🙌",
-  "👋", "🤝", "💪", "👀", "❤️", "🔥", "✅", "💯",
-  "⭐", "🎉", "🚀", "💡", "📌", "📷", "📞", "📍",
-  "⏰", "💐", "🎯", "✨", "🤗", "👌", "😉", "🙂",
-];
 const REACTION_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+const nativeAudioRecording = Platform.OS === "android" || Platform.OS === "ios";
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -109,27 +109,6 @@ function DeliveryStatus({ status, color }: { status?: string | null; color: stri
   return <Ionicons color={color} name="checkmark" size={14} />;
 }
 
-function EmojiTray({ onPick }: { onPick: (emoji: string) => void }) {
-  const colors = usePalette();
-  return (
-    <View style={[styles.emojiTray, { backgroundColor: colors.elevated, borderTopColor: colors.border }]}>
-      <Text style={[styles.trayTitle, { color: colors.textMuted }]}>EMOJIS</Text>
-      <ScrollView contentContainerStyle={styles.emojiList} horizontal showsHorizontalScrollIndicator={false}>
-        {COMPOSER_EMOJIS.map((emoji) => (
-          <Pressable
-            key={emoji}
-            accessibilityLabel={`Insert ${emoji}`}
-            onPress={() => onPick(emoji)}
-            style={({ pressed }) => [styles.emojiButton, pressed && styles.pressed]}
-          >
-            <Text style={styles.emoji}>{emoji}</Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-    </View>
-  );
-}
-
 export default function ConversationRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const user = useAuth(state => state.user);
@@ -154,14 +133,30 @@ function ConversationDetailScreen() {
   const [suggesting, setSuggesting] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
+  const [tool, setTool] = useState<"voice" | "template" | "location" | null>(null);
+  const [toolError, setToolError] = useState<string | null>(null);
+  const [position, setPosition] = useState<Location.LocationObjectCoords | null>(null);
+  const [signature, setSignature] = useState(false);
+  const [signatureReady, setSignatureReady] = useState(false);
   const [actionMessage, setActionMessage] = useState<MessageRow | null>(null);
   const [replyingTo, setReplyingTo] = useState<MessageRow | null>(null);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const listRef = useRef<FlatList<MessageRow>>(null);
   const inputRef = useRef<TextInput>(null);
   const sendingText = useRef(false);
+  const sendingRichReply = useRef(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
+  const signatureKey = `nexaflow_inbox_signature:${JSON.stringify([tenantId, userId])}`;
+  useEffect(() => {
+    if (!tenantId || !userId) return;
+    let active = true;
+    void AsyncStorage.getItem(signatureKey).then((value) => {
+      if (active) setSignature(value === "enabled");
+    }).catch(() => undefined).finally(() => { if (active) setSignatureReady(true); });
+    return () => { active = false; };
+  }, [signatureKey, tenantId, userId]);
 
   const load = useCallback(async () => {
     if (!conversationId || !tenantId || !userId) return false;
@@ -290,7 +285,7 @@ function ConversationDetailScreen() {
     sendingText.current = true; setSending(true); setError(null);
     try {
       // Persist before attempting HTTP; a lost response is held, never requeued as a fresh send.
-      await queueTextMessage({ ...account, conversationId: conversation.id, body, replyToMessageId });
+      await queueTextMessage({ ...account, conversationId: conversation.id, body, replyToMessageId, ...(signature ? { includeSignature: true } : {}) });
       if (!stillHere()) return;
       setDraft(""); setReplyingTo(null); setSuggestions(null); setEmojiOpen(false);
       const connection = await NetInfo.fetch();
@@ -327,28 +322,133 @@ function ConversationDetailScreen() {
     uri: string;
     fileName: string;
     mimeType: string;
-    kind: "image" | "video" | "document";
+    kind: "image" | "video" | "audio" | "document";
   }) {
-    if (!conversation) return;
+    const current = () => mounted.current && isOutboxAccountCurrent({ tenantId, userId });
+    if (!conversation || !online || !current() || sendingRichReply.current) return;
+    sendingRichReply.current = true;
+    const voice = input.kind === "audio";
     setAttachmentsOpen(false);
     setUploading(true);
     setError(null);
+    setToolError(null);
     try {
       const uploaded = await uploadMobileMedia(input);
-      const result = await api.post<ReplyResponse>(`/api/v1/conversations/${conversation.id}/reply`, {
-        body: draft.trim(),
+      if (!current()) return;
+      const result = await api.postOnce<ReplyResponse>(`/api/v1/conversations/${conversation.id}/reply`, {
+        body: voice ? "" : draft.trim(),
         mediaUrl: uploaded.url,
         mediaType: input.kind,
         ...(replyingTo ? { replyToMessageId: replyingTo.id } : {}),
-      });
+      }, current);
+      if (!current()) return;
       appendMessage(result.message);
-      setDraft("");
+      if (voice) setTool(null);
+      else setDraft("");
       setReplyingTo(null);
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     } catch (caught) {
-      setError(errorMessage(caught, "Attachment could not be sent."));
+      if (current()) {
+        const message = errorMessage(caught, "Attachment could not be sent. Check the conversation before trying again.");
+        if (voice) setToolError(message);
+        else setError(message);
+      }
     } finally {
-      setUploading(false);
+      sendingRichReply.current = false;
+      if (current()) setUploading(false);
+    }
+  }
+
+  function openTool(next: "voice" | "template" | "location") {
+    if (!conversation || !online || uploading) return;
+    setPosition(null);
+    setAttachmentsOpen(false);
+    setEmojiOpen(false);
+    setSuggestions(null);
+    setToolError(null);
+    setTool(next);
+  }
+
+  async function locate() {
+    const current = () => mounted.current && isOutboxAccountCurrent({ tenantId, userId });
+    if (sendingRichReply.current || !current()) return;
+    sendingRichReply.current = true;
+    setUploading(true);
+    setToolError(null);
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!current()) return;
+      if (!permission.granted) {
+        setToolError("Allow location access before sharing your current position.");
+        if (!permission.canAskAgain && Platform.OS !== "web") {
+          Alert.alert("Location access needed", "Allow location access in Settings to share your current position.", [
+            { text: "Cancel", style: "cancel" },
+            { text: "Open Settings", onPress: () => void Linking.openSettings() },
+          ]);
+        }
+        return;
+      }
+      if (!await Location.hasServicesEnabledAsync()) {
+        if (current()) setToolError("Turn on location services and try again.");
+        return;
+      }
+      const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      if (current()) setPosition(coords);
+    } catch {
+      if (current()) setToolError("Could not find your current location. Check location services and try again.");
+    } finally {
+      sendingRichReply.current = false;
+      if (current()) setUploading(false);
+    }
+  }
+
+  async function sendToolReply(path: "reply" | "location", body: object) {
+    const current = () => mounted.current && isOutboxAccountCurrent({ tenantId, userId });
+    if (!conversation || !online || !current() || sendingRichReply.current) return;
+    sendingRichReply.current = true;
+    setUploading(true);
+    setToolError(null);
+    try {
+      const result = await api.postOnce<ReplyResponse>(`/api/v1/conversations/${conversation.id}/${path}`, body, current);
+      if (!current()) return;
+      appendMessage(result.message);
+      setPosition(null);
+      setTool(null);
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    } catch (caught) {
+      if (current()) setToolError(errorMessage(caught, "Send was not confirmed. Check the conversation before trying again."));
+    } finally {
+      sendingRichReply.current = false;
+      if (current()) setUploading(false);
+    }
+  }
+
+  async function toggleSignature() {
+    if (!signatureReady || conversation?.signatureRequired) return;
+    const next = !signature;
+    setSignature(next);
+    setSignatureReady(false);
+    try {
+      await AsyncStorage.setItem(signatureKey, next ? "enabled" : "disabled");
+    } catch {
+      if (mounted.current) { setSignature(!next); setError("Could not save your signature preference."); }
+    } finally {
+      if (mounted.current) setSignatureReady(true);
+    }
+  }
+
+  async function performAttachAction(action: "camera" | "gallery" | "document" | "location" | "template" | "signature") {
+    try {
+      switch (action) {
+        case "camera": await takePhoto(); break;
+        case "gallery": await pickGallery(); break;
+        case "document": await pickDocument(); break;
+        case "location": openTool("location"); break;
+        case "template": openTool("template"); break;
+        case "signature": await toggleSignature(); break;
+      }
+    } catch (caught) {
+      if (mounted.current) setError(errorMessage(caught, "Could not open this action. Try again."));
     }
   }
 
@@ -434,6 +534,15 @@ function ConversationDetailScreen() {
   }
 
   const contact = conversation?.contact;
+  const attachActions = [
+    { label: "Camera", icon: "camera", color: "#923AB1", action: "camera", disabled: !online },
+    { label: "Gallery", icon: "images", color: "#6945BC", action: "gallery", disabled: !online },
+    { label: "Document", icon: "document-text", color: "#2563A9", action: "document", disabled: !online },
+    { label: "Current location", icon: "location", color: "#047B63", action: "location", disabled: !online },
+    { label: "WhatsApp template", icon: "chatbox-ellipses", color: "#2B6F8C", action: "template", disabled: !online },
+    { label: conversation?.signatureRequired ? "Signature required" : signature ? "Signature on" : "Signature off", icon: "create", color: "#655591", action: "signature", disabled: !signatureReady || Boolean(conversation?.signatureRequired) },
+  ] as const;
+  const canRecord = nativeAudioRecording && !draft.trim();
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.chatBackground }]}>
@@ -598,12 +707,15 @@ function ConversationDetailScreen() {
           <View style={[styles.attachmentTray, { backgroundColor: colors.elevated, borderTopColor: colors.border }]}>
             <Text style={[styles.trayTitle, { color: colors.textMuted }]}>SHARE</Text>
             <View style={styles.attachmentActions}>
-              {[
-                { label: "Camera", icon: "camera" as const, color: "#D946EF", action: takePhoto },
-                { label: "Gallery", icon: "images" as const, color: "#7C3AED", action: pickGallery },
-                { label: "Document", icon: "document-text" as const, color: "#2563EB", action: pickDocument },
-              ].map((item) => (
-                <Pressable key={item.label} onPress={() => void item.action()} style={styles.attachmentAction}>
+              {attachActions.map((item) => (
+                <Pressable
+                  key={item.icon}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: item.disabled }}
+                  disabled={item.disabled}
+                  onPress={() => void performAttachAction(item.action)}
+                  style={[styles.attachmentAction, item.disabled && styles.disabled]}
+                >
                   <View style={[styles.attachmentIcon, { backgroundColor: item.color }]}>
                     <Ionicons color="#FFFFFF" name={item.icon} size={24} />
                   </View>
@@ -614,7 +726,7 @@ function ConversationDetailScreen() {
           </View>
         ) : null}
 
-        {emojiOpen ? <EmojiTray onPick={(emoji) => setDraft((current) => appendEmoji(current, emoji))} /> : null}
+        {emojiOpen ? <ComposerEmojiTray onPick={(emoji) => setDraft((current) => appendEmoji(current, emoji))} /> : null}
 
         {replyingTo && conversation ? (
           <View style={[styles.replyBar, { backgroundColor: colors.elevated, borderLeftColor: colors.primary }]}>
@@ -655,22 +767,68 @@ function ConversationDetailScreen() {
           </View>
           <Pressable
             accessibilityLabel="Attach"
-            disabled={uploading || !online}
+            disabled={uploading || !conversation}
             onPress={() => { setAttachmentsOpen((open) => !open); setEmojiOpen(false); }}
             style={styles.composerButton}
           >
             {uploading ? <ActivityIndicator color={colors.primary} size="small" /> : <Ionicons color={attachmentsOpen ? colors.primary : colors.textMuted} name="attach" size={24} />}
           </Pressable>
-          <Pressable
-            accessibilityLabel="Send message"
-            disabled={sending || !draft.trim() || !conversation}
-            onPress={() => void sendText()}
-            style={[styles.sendButton, { backgroundColor: colors.primary }, (!draft.trim() || !conversation) && styles.disabled]}
-          >
-            {sending ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Ionicons color="#FFFFFF" name="send" size={19} />}
-          </Pressable>
+          {canRecord ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Record voice message" disabled={!online || uploading || !conversation} onPress={() => openTool("voice")} style={[styles.sendButton, { backgroundColor: colors.primary }, (!online || !conversation) && styles.disabled]}>
+              <Ionicons color="#FFFFFF" name="mic" size={20} />
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Send message"
+              disabled={sending || uploading || !draft.trim() || !conversation}
+              onPress={() => void sendText()}
+              style={[styles.sendButton, { backgroundColor: colors.primary }, (!draft.trim() || !conversation) && styles.disabled]}
+            >
+              {sending ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Ionicons color="#FFFFFF" name="send" size={19} />}
+            </Pressable>
+          )}
         </View>
       </KeyboardAvoidingView>
+
+      {tool === "template" && conversation ? (
+        <InboxTemplateSheet
+          conversationId={conversation.id}
+          disabled={!online}
+          sending={uploading}
+          sendError={toolError}
+          onClose={() => setTool(null)}
+          onSend={(templateId, bodyParams) => void sendToolReply("reply", { templateId, bodyParams })}
+        />
+      ) : null}
+      {tool === "voice" && conversation ? (
+        <VoiceRecordingSheet
+          disabled={!online}
+          sending={uploading}
+          sendError={toolError}
+          onClose={() => setTool(null)}
+          onSend={(uri) => void sendAttachment({ uri, fileName: "voice-message.m4a", mimeType: "audio/mp4", kind: "audio" })}
+        />
+      ) : null}
+      <Modal animationType="fade" onRequestClose={() => { if (!uploading) setTool(null); }} transparent visible={tool === "location" && Boolean(conversation)}>
+        <View style={[styles.actionBackdrop, { backgroundColor: colors.overlay }]}>
+          <View accessibilityViewIsModal style={[styles.actionSheet, styles.locationSheet, { backgroundColor: colors.elevated }]}>
+            <View style={styles.suggestionHeader}>
+              <Text accessibilityRole="header" style={[styles.locationTitle, { color: colors.text }]}>Current location</Text>
+              <Pressable accessibilityLabel="Close location sharing" accessibilityRole="button" disabled={uploading} onPress={() => setTool(null)} style={styles.composerButton}>
+                <Ionicons color={colors.textMuted} name="close" size={24} />
+              </Pressable>
+            </View>
+            <Text style={[styles.locationDescription, { color: colors.textMuted }]}>
+              {position ? `Pin ready: ${position.latitude.toFixed(5)}, ${position.longitude.toFixed(5)}${position.accuracy ? ` · ±${Math.round(position.accuracy)} m` : ""}` : "Find your current position, then share it in this conversation as a single map pin."}
+            </Text>
+            {toolError ? <Text accessibilityLiveRegion="polite" style={{ color: colors.danger }}>{toolError}</Text> : null}
+            {position ? (
+              <PrimaryButton busy={uploading} disabled={!online || uploading} icon="location" label="Send location pin" onPress={() => void sendToolReply("location", { latitude: position.latitude, longitude: position.longitude, name: "Current location" })} />
+            ) : <PrimaryButton busy={uploading} disabled={!online || uploading} icon="locate" label="Get current location" onPress={() => void locate()} />}
+          </View>
+        </View>
+      </Modal>
 
       <Modal animationType="fade" onRequestClose={() => setActionMessage(null)} transparent visible={Boolean(actionMessage && conversation)}>
         <Pressable onPress={() => setActionMessage(null)} style={[styles.actionBackdrop, { backgroundColor: colors.overlay }]}>
@@ -753,15 +911,11 @@ const styles = StyleSheet.create({
   suggestion: { width: 210, borderRadius: radius.md, paddingHorizontal: 11, paddingVertical: 9 },
   suggestionText: { fontSize: 11, lineHeight: 16 },
   trayTitle: { fontSize: 9, fontWeight: "900", letterSpacing: 1, marginBottom: 7 },
-  emojiTray: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10, paddingTop: 9, paddingBottom: 5 },
-  emojiList: { alignItems: "center", gap: 1 },
-  emojiButton: { width: 42, height: 42, alignItems: "center", justifyContent: "center" },
-  emoji: { fontSize: 25 },
   attachmentTray: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 18, paddingVertical: 12 },
-  attachmentActions: { flexDirection: "row", justifyContent: "space-around" },
-  attachmentAction: { minWidth: 76, alignItems: "center", gap: 7 },
+  attachmentActions: { flexDirection: "row", flexWrap: "wrap", rowGap: 12 },
+  attachmentAction: { width: "33.3333%", alignItems: "center", gap: 6 },
   attachmentIcon: { width: 52, height: 52, borderRadius: 18, alignItems: "center", justifyContent: "center" },
-  attachmentLabel: { fontSize: 10.5, fontWeight: "800" },
+  attachmentLabel: { fontSize: 10.5, fontWeight: "800", textAlign: "center" },
   replyBar: { minHeight: 56, marginHorizontal: 9, borderLeftWidth: 3, borderTopLeftRadius: radius.sm, borderTopRightRadius: radius.sm, paddingHorizontal: 11, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 10 },
   replyCopy: { flex: 1 },
   replyAuthor: { fontSize: 10.5, fontWeight: "900" },
@@ -773,9 +927,11 @@ const styles = StyleSheet.create({
   inputAction: { width: 36, height: 42, alignItems: "center", justifyContent: "center" },
   sendButton: { width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center" },
   disabled: { opacity: 0.38 },
-  pressed: { opacity: 0.65 },
   actionBackdrop: { flex: 1, justifyContent: "flex-end", padding: 12 },
   actionSheet: { borderRadius: radius.xl, padding: 12, ...shadow },
+  locationSheet: { gap: 10 },
+  locationTitle: { fontSize: 20, fontWeight: "800" },
+  locationDescription: { fontSize: 14, lineHeight: 19 },
   reactionRow: { minHeight: 58, flexDirection: "row", alignItems: "center", justifyContent: "space-around" },
   quickReaction: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" },
   quickReactionText: { fontSize: 27 },

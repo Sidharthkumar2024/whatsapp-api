@@ -2,12 +2,15 @@ import type { RemoteMessage } from "@react-native-firebase/messaging";
 import Constants from "expo-constants";
 import type { Href } from "expo-router";
 import { PermissionsAndroid, Platform } from "react-native";
-import { api, ApiClientError } from "./api";
+import { api, ApiClientError, authSession } from "./api";
 import { useNotification } from "../store/notification";
 
 interface PushRouter {
   push: (href: Href) => void;
 }
+
+type NotificationPermission = "allowed" | "blocked" | "unavailable" | "unknown";
+type RegistrationResult = "registered" | "denied" | "unavailable" | "failed" | "session-changed";
 
 function getNativeMessaging() {
   if (Platform.OS !== "android" && Platform.OS !== "ios") return null;
@@ -37,22 +40,40 @@ async function ensurePermission({ sdk, messaging }: NonNullable<ReturnType<typeo
   return status === sdk.AuthorizationStatus.AUTHORIZED || status === sdk.AuthorizationStatus.PROVISIONAL;
 }
 
-export async function registerThisDevice(): Promise<void> {
+export async function getNotificationPermission(): Promise<NotificationPermission> {
   const native = getNativeMessaging();
-  if (!native) return;
+  if (!native) return "unavailable";
   try {
-    if (!(await ensurePermission(native))) return;
+    const { sdk, messaging } = native;
+    const status = await sdk.hasPermission(messaging);
+    return status === sdk.AuthorizationStatus.AUTHORIZED || status === sdk.AuthorizationStatus.PROVISIONAL
+      ? "allowed"
+      : "blocked";
+  } catch {
+    return "unknown";
+  }
+}
+
+export async function registerThisDevice(): Promise<RegistrationResult> {
+  const generation = authSession.generation();
+  const native = getNativeMessaging();
+  if (!native) return "unavailable";
+  try {
+    if (!(await ensurePermission(native))) return "denied";
     const fcmToken = await native.sdk.getToken(native.messaging);
-    if (!fcmToken) return;
+    if (authSession.generation() !== generation) return "session-changed";
+    if (!fcmToken) return "failed";
     await api.post("/api/v1/devices", {
       fcmToken,
       platform: Platform.OS === "ios" ? "IOS" : "ANDROID",
     });
+    return authSession.generation() === generation ? "registered" : "session-changed";
   } catch (error) {
     console.warn(
       "[push] device registration failed",
       error instanceof ApiClientError ? error.status : undefined,
     );
+    return "failed";
   }
 }
 

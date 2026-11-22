@@ -11,11 +11,23 @@
       "expo-router",
       "@react-native-firebase/app",
       [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow Nexa Flow to record voice messages when you tap Record."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Nexa Flow to find your current location when you choose to share it."
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "photosPermission": "Allow Nexa Flow to attach images to WhatsApp conversations.",
           "cameraPermission": "Allow Nexa Flow to take a photo for this WhatsApp conversation.",
-          "microphonePermission": "Allow Nexa Flow to use your microphone only when you answer a WhatsApp audio call."
+          "microphonePermission": "Allow Nexa Flow to record voice messages and answer WhatsApp audio calls."
         }
       ],
       [
@@ -44,7 +56,7 @@
       [
         "@config-plugins/react-native-webrtc",
         {
-          "microphonePermission": "Allow Nexa Flow to use your microphone only when you answer a WhatsApp audio call."
+          "microphonePermission": "Allow Nexa Flow to record voice messages and answer WhatsApp audio calls."
         }
       ]
     ],

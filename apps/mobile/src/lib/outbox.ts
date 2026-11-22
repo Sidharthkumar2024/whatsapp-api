@@ -11,6 +11,7 @@ export interface QueuedTextMessage {
   conversationId: string;
   body: string;
   replyToMessageId?: string;
+  includeSignature?: boolean;
   createdAt: string;
   state?: "queued" | "sending" | "held";
   lastError?: string;
@@ -55,7 +56,7 @@ export function subscribeOutbox(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 export function queueTextMessage(input: OutboxAccount & {
-  conversationId: string; body: string; replyToMessageId?: string;
+  conversationId: string; body: string; replyToMessageId?: string; includeSignature?: boolean;
 }): Promise<QueuedTextMessage> {
   return serialized(async () => {
     if (!input.userId || !input.tenantId || !input.conversationId || !input.body.trim() || input.body.trim().length > 4096) {

@@ -2,13 +2,14 @@ import * as messaging from "@react-native-firebase/messaging";
 import Constants from "expo-constants";
 import { PermissionsAndroid, Platform } from "react-native";
 import { useNotification } from "../store/notification";
-import { api } from "./api";
-import { registerThisDevice, unregisterThisDevice, wirePushHandlers } from "./push";
+import { api, authSession } from "./api";
+import { getNotificationPermission, registerThisDevice, unregisterThisDevice, wirePushHandlers } from "./push";
 
 jest.mock("@react-native-firebase/messaging", () => ({
   __esModule: true,
   AuthorizationStatus: { AUTHORIZED: 1, PROVISIONAL: 2 },
   getMessaging: jest.fn(() => ({})),
+  hasPermission: jest.fn(),
   getToken: jest.fn(),
   requestPermission: jest.fn(),
   onMessage: jest.fn(),
@@ -21,6 +22,7 @@ jest.mock("expo-constants", () => ({
 }));
 jest.mock("./api", () => ({
   api: { post: jest.fn(), delete: jest.fn() },
+  authSession: { generation: jest.fn(() => 0) },
   ApiClientError: class extends Error {},
 }));
 
@@ -61,6 +63,23 @@ it("does not register an Android device whose notification permission was denied
   await registerThisDevice();
 
   expect(messaging.getToken).not.toHaveBeenCalled();
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it("reads the phone's permission without asking for it or registering the device", async () => {
+  jest.mocked(messaging.hasPermission).mockResolvedValue(messaging.AuthorizationStatus.AUTHORIZED);
+  expect(await getNotificationPermission()).toBe("allowed");
+  jest.mocked(messaging.hasPermission).mockResolvedValue(0);
+  expect(await getNotificationPermission()).toBe("blocked");
+  expect(PermissionsAndroid.request).not.toHaveBeenCalled();
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it("does not register the device if the active account changes during setup", async () => {
+  jest.mocked(authSession.generation).mockReturnValueOnce(1).mockReturnValueOnce(2);
+  jest.mocked(PermissionsAndroid.check).mockResolvedValue(true);
+  jest.mocked(messaging.getToken).mockResolvedValue("android-token");
+  expect(await registerThisDevice()).toBe("session-changed");
   expect(api.post).not.toHaveBeenCalled();
 });
 

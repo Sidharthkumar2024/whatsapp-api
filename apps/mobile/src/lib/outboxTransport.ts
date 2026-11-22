@@ -11,7 +11,9 @@ export async function sendOutboxText(item: QueuedTextMessage): Promise<void> {
   if (!current()) throw new OutboxNotSentError("Account changed before submission. This draft has not been sent.");
   try {
     const message = await api.postOnce<{ id?: unknown }>(`/api/v1/conversations/${encodeURIComponent(item.conversationId)}/messages`, {
-      body: item.body, ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
+      body: item.body,
+      ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
+      ...(item.includeSignature === true ? { includeSignature: true } : {}),
     }, current);
     if (!message || typeof message.id !== "string" || !message.id.trim()) throw new Error("The server did not confirm a message reference. Check the conversation before retrying.");
   } catch (error) {
