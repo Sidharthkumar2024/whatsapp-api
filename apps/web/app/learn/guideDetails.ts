@@ -49,7 +49,7 @@ export const GUIDE_DETAILS: Readonly<Record<string, LearnGuideDetails>> = {
   },
   mobile: {
     prerequisites: ["A workspace account and a supported browser on your phone."], roles: ["All workspace members"],
-    stepTitles: ["Open your mobile Inbox", "Get the right app for your phone", "Set up Android Inbox alerts"],
+    stepTitles: ["Open your mobile Inbox", "Get the right app for your phone", "Complete Android Welcome", "Set up Android Inbox alerts"],
     checks: ["Sign in to the same workspace and confirm the expected conversations.", "After registering the device, receive a test WhatsApp message in an accessible conversation and check that tapping the alert opens the correct chat."], relatedGuideIds: ["account", "team"],
   },
   "contacts-and-audience": {

@@ -58,7 +58,8 @@ export default function MobilePage() {
               <ShieldCheck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#34571b]" />
               <div className="space-y-2">
                 <p>Android may ask you to allow APK installs from your browser. Calling requires an enabled workspace and the app to stay open.</p>
-                <p>For WhatsApp message alerts, sign in and open <strong>Notification settings</strong> from the Inbox account menu. Tap <strong>Set up alerts</strong> and allow notifications. Alerts follow your workspace access.</p>
+                <p>Swipe between the Welcome screens. Android 13 or later may ask for notification permission when you first open the app.</p>
+                <p>To set up WhatsApp message alerts later, sign in, open <strong>Notification settings</strong> from the Inbox account menu, then tap <strong>Set up alerts</strong>. Alerts follow your workspace access.</p>
               </div>
             </div>
           </article>

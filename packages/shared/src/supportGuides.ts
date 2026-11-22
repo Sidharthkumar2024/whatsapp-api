@@ -55,7 +55,8 @@ export const SUPPORT_GUIDES = [
     steps: [
       "Open the inbox in your phone's browser and sign in with the same workspace account.",
       "For Android, download the standalone Inbox preview from the mobile guide. On iPhone, use Safari or ask Support about a signed native build.",
-      "On Android, sign in and open Notification settings from the Inbox account menu. Tap Set up alerts and allow notifications. WhatsApp message alerts depend on device permission, server notification setup, and the conversations your account can access.",
+      "Swipe between Android Welcome screens. Android 13 or later may ask for notification permission when you first open the app.",
+      "To set up alerts later, sign in, open Notification settings from the Inbox account menu, then tap Set up alerts. WhatsApp message alerts depend on device permission, server notification setup, and the conversations your account can access.",
     ],
     links: [
       { label: "Download Android preview", href: "/mobile" },
