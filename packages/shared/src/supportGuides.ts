@@ -55,7 +55,7 @@ export const SUPPORT_GUIDES = [
     steps: [
       "Open the inbox in your phone's browser and sign in with the same workspace account.",
       "For Android, download the standalone Inbox preview from the mobile guide. On iPhone, use Safari or ask Support about a signed native build.",
-      "Push notifications are unavailable in the public Android preview. Other builds depend on device permission and workspace notification setup.",
+      "On Android, sign in and open Notification settings from the Inbox account menu. Tap Set up alerts and allow notifications. WhatsApp message alerts depend on device permission, server notification setup, and the conversations your account can access.",
     ],
     links: [
       { label: "Download Android preview", href: "/mobile" },

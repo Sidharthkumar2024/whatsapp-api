@@ -56,7 +56,10 @@ export default function MobilePage() {
             </a>
             <div className="mt-5 flex items-start gap-2 rounded-xl bg-white p-3 text-xs leading-5 text-[#565663]">
               <ShieldCheck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#34571b]" />
-              <p>Android may ask you to allow APK installs from your browser. Calling requires an enabled workspace and the app to stay open. Push notifications are unavailable in this preview.</p>
+              <div className="space-y-2">
+                <p>Android may ask you to allow APK installs from your browser. Calling requires an enabled workspace and the app to stay open.</p>
+                <p>For WhatsApp message alerts, sign in and open <strong>Notification settings</strong> from the Inbox account menu. Tap <strong>Set up alerts</strong> and allow notifications. Alerts follow your workspace access.</p>
+              </div>
             </div>
           </article>
           <article aria-labelledby="iphone-mobile-heading" className="flex min-w-0 flex-col rounded-2xl border border-[#e4e4eb] bg-white p-5 sm:p-7">

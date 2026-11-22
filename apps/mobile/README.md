@@ -93,7 +93,7 @@ privacy metadata and platform review are separate release requirements.
 
 Generate the Android project in a disposable checkout. The preview uses
 `com.nexaflow.ai.preview`, bundles the JavaScript, and signs the APK with
-Gradle's local debug key. Native push is disabled in this variant. It can
+Gradle's local debug key. Native push is disabled by default. The preview can
 run alongside the customer app without a Firebase configuration file.
 
 ```sh
@@ -110,6 +110,34 @@ relative to `apps/mobile`. Verify it with Android SDK `apksigner verify`.
 A signed iPhone device build uses the `preview-device` EAS profile and Apple
 provisioning. The public [Nexa Flow mobile guide](https://whatsapp.nexadly.com/mobile)
 also covers access through the iPhone Home Screen.
+
+### Android preview with push enabled
+
+Register `com.nexaflow.ai.preview` as an Android app in the same Nexadly
+Firebase project used by the API FCM sender. Download its Android client
+configuration. Put it at the ignored `apps/mobile/google-services.json` path
+so the APK's Expo metadata uses a relative filename. The client identifiers
+are bundled in the APK. The FCM service-account JSON belongs only in the API
+environment as `FIREBASE_SERVICE_ACCOUNT_JSON`.
+
+Build in a disposable checkout with a fresh Android project.
+
+```sh
+cd apps/mobile
+export APP_ENV=preview NEXAFLOW_MOBILE_PREVIEW=1 NEXAFLOW_ANDROID_PREVIEW_PUSH=1
+export GOOGLE_SERVICES_JSON=./google-services.json
+export EXPO_PUBLIC_API_URL=https://api.nexadly.com
+npx expo prebuild --platform android --no-install
+cd android
+./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64
+```
+
+Verify the same package and signing certificate as the published preview and
+an Android version code above the published build. On a physical Android
+phone, sign in to a test workspace, grant notifications, and send an incoming
+WhatsApp message from its approved test number while Nexa Flow is backgrounded.
+Confirm that the notification appears and tapping it opens the correct
+conversation. iOS preview notifications require a separate build and setup.
 
 ## Current release boundary
 

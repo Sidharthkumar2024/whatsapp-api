@@ -49,8 +49,8 @@ export const GUIDE_DETAILS: Readonly<Record<string, LearnGuideDetails>> = {
   },
   mobile: {
     prerequisites: ["A workspace account and a supported browser on your phone."], roles: ["All workspace members"],
-    stepTitles: ["Open your mobile Inbox", "Get the right app for your phone", "Check notification availability"],
-    checks: ["Sign in to the same workspace and confirm the expected conversations.", "On a build with push support, grant device permission and check a controlled notification."], relatedGuideIds: ["account", "team"],
+    stepTitles: ["Open your mobile Inbox", "Get the right app for your phone", "Set up Android Inbox alerts"],
+    checks: ["Sign in to the same workspace and confirm the expected conversations.", "After registering the device, receive a test WhatsApp message in an accessible conversation and check that tapping the alert opens the correct chat."], relatedGuideIds: ["account", "team"],
   },
   "contacts-and-audience": {
     prerequisites: ["Permission to manage contacts and campaigns.", "A contact file and a recorded basis for WhatsApp opt-in."], roles: ["Authorized campaign operator"],

@@ -95,6 +95,24 @@ it("does not initialize Firebase or ask for notifications in a standalone previe
   expect(api.post).not.toHaveBeenCalled();
 });
 
+it("allows Firebase registration only on Android when preview push is opted in", async () => {
+  jest.spyOn(Constants, "expoConfig", "get").mockReturnValue({
+    name: "Nexa Flow Preview", slug: "nexaflow-ai",
+    extra: { nativePushEnabled: false, previewAndroidPushEnabled: true },
+  });
+  jest.mocked(PermissionsAndroid.check).mockResolvedValue(true);
+  jest.mocked(messaging.getToken).mockResolvedValue("android-preview-token");
+  await expect(registerThisDevice()).resolves.toBe("registered");
+  expect(api.post).toHaveBeenCalledWith("/api/v1/devices", { fcmToken: "android-preview-token", platform: "ANDROID" });
+
+  Object.defineProperty(Platform, "OS", { configurable: true, value: "ios" });
+  jest.mocked(messaging.getMessaging).mockClear();
+  jest.mocked(api.post).mockClear();
+  await expect(registerThisDevice()).resolves.toBe("unavailable");
+  expect(messaging.getMessaging).not.toHaveBeenCalled();
+  expect(api.post).not.toHaveBeenCalled();
+});
+
 it("registers and unregisters an iOS device with the modular Firebase API", async () => {
   Object.defineProperty(Platform, "OS", { configurable: true, value: "ios" });
   jest.mocked(messaging.requestPermission).mockResolvedValue(messaging.AuthorizationStatus.PROVISIONAL);

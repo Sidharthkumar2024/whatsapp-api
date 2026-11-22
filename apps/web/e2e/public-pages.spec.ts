@@ -68,7 +68,7 @@ test.describe("public pages render without auth", () => {
     await expect(page.getByRole("figure", { name: /Team Inbox/ })).toBeVisible();
     await expect(page.getByRole("link", { name: "Nexa Flow by Nexadly home" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Create free account" }).first()).toHaveAttribute("href", /\/signup$/);
-    await expect(page.getByRole("link", { name: "Download Android APK", exact: true })).toHaveAttribute("href", "https://whatsapp.nexadly.com/downloads/Nexa-Flow-Inbox-Preview-0.2.2.apk");
+    await expect(page.getByRole("link", { name: "Download Android APK", exact: true })).toHaveAttribute("href", "https://whatsapp.nexadly.com/downloads/Nexa-Flow-Inbox-Preview-0.2.3.apk");
   });
 
   test("desktop landing menus open and close by pointer and keyboard", async ({ page }) => {

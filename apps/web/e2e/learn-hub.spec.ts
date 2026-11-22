@@ -59,7 +59,7 @@ test("Calling guide exposes current availability, original UI examples and usefu
   const availability = page.getByRole("region", { name: "Feature availability" });
   await expect(availability).toContainText("off by default");
   await expect(availability).toContainText("Live Meta call delivery and audio have not been verified");
-  await expect(availability).toContainText("native Android 0.2.2 foreground preview");
+  await expect(availability).toContainText("native Android 0.2.3 foreground preview");
   await expect(availability).toContainText("physical-device Android acceptance is still required");
   await expect(availability).toContainText("background, locked-phone and killed-app calling are not supported");
   await expect(page.getByRole("heading", { name: "Choose your own panel and browser ringtone", exact: true })).toBeVisible();

@@ -14,7 +14,8 @@ type RegistrationResult = "registered" | "denied" | "unavailable" | "failed" | "
 
 function getNativeMessaging() {
   if (Platform.OS !== "android" && Platform.OS !== "ios") return null;
-  if (Constants.expoConfig?.extra?.nativePushEnabled === false) return null;
+  const extra = Constants.expoConfig?.extra;
+  if (extra?.nativePushEnabled === false && !(Platform.OS === "android" && extra.previewAndroidPushEnabled === true)) return null;
   try {
     // Resolve lazily so the web preview and Expo Go can open without Firebase.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
