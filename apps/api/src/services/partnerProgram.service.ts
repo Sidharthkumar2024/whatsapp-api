@@ -177,10 +177,23 @@ export async function payTierFeeInTransaction(
  * Allowed when overdue or in the last 30 days; the new term starts where the
  * paid one ends, so paying early never loses days.
  */
-export async function payTierFee(partnerTenantId: string, actorUserId?: string, now = new Date()) {
+export async function payTierFee(
+  partnerTenantId: string,
+  actorUserId?: string,
+  now = new Date(),
+  expected?: { tierId: string; amountPaise: number; termMonths: number; paidUntil: Date | null },
+) {
   const pay = () => serializable(async (tx) => {
     const partner = await partnerWithTier(tx, partnerTenantId);
     if (!partner) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your account has no partner tier yet.");
+    const tier = partner.partnerTier;
+    if (tier && !tier.isActive) {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "Your assigned partner tier is inactive. Contact Support before paying.");
+    }
+    if (expected && (!tier || tier.id !== expected.tierId || tier.feePaise !== expected.amountPaise ||
+        tier.termMonths !== expected.termMonths || partner.partnerTierPaidUntil?.getTime() !== expected.paidUntil?.getTime())) {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "Your partner plan terms changed. Refresh your plan and review the price and term before paying.");
+    }
     const receipt = await payTierFeeInTransaction(tx, partner, actorUserId, now);
     return { receipt, firstPaidTerm: partner.partnerTierPaidUntil === null };
   });

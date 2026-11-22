@@ -13,7 +13,9 @@ import { AccountBundleCapacity, type AccountBundleCapacityStatus } from "../../.
 import { ManagedResellerAddress } from "../../../src/components/partner/ManagedResellerAddress";
 
 interface Tier {
+  id: string;
   code?: string;
+  isActive?: boolean;
   name: string; description: string | null; feePaise: number; termMonths: number; whiteLabel: boolean;
   basicPricePaise: number; fullPricePaise: number; freeAccounts: number; maxTrials: number; trialDays: number;
   includedFullAccounts?: number;
@@ -70,14 +72,23 @@ export default function PartnerPlanPage() {
   }, [user]);
 
   async function payFee() {
+    const tier = status?.tier;
     const fee = status?.tierFee;
-    if (paying || !fee?.canPay || !window.confirm(`Pay ${rupees(fee.feePaise)} from your partner wallet? Your tier will be paid until ${day(fee.nextPaidUntil)}.`)) return;
+    if (paying || !tier?.id || tier.isActive === false || !fee?.canPay) return;
+    const quote = {
+      tierId: tier.id,
+      amountPaise: fee.feePaise,
+      termMonths: tier.termMonths,
+      paidUntil: fee.paidUntil,
+    };
+    if (!window.confirm(`Pay ${rupees(quote.amountPaise)} from your partner wallet for ${tier.name} (${quote.termMonths} months)? Your tier will be paid until ${day(fee.nextPaidUntil)}.`)) return;
     setErr(null); setNotice(null); setPaying(true);
     try {
-      const res = await api.post<{ paidUntil: string }>("/api/v1/partner/program/pay-tier-fee", {});
+      const res = await api.post<{ paidUntil: string }>("/api/v1/partner/program/pay-tier-fee", quote);
       setNotice(`Tier fee paid. Next due ${day(res.paidUntil)}.`);
       await loadStatus();
     } catch (e) {
+      if (e instanceof ApiClientError && e.status === 409) await loadStatus();
       setErr(e instanceof ApiClientError ? e.message : "Unable to pay the tier fee.");
     } finally {
       setPaying(false);
@@ -95,6 +106,8 @@ export default function PartnerPlanPage() {
 
   if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
   const tier = status?.tier;
+  const tierFee = status?.tierFee;
+  const whiteLabelPaymentLabel = tierFee?.paidUntil ? "Renew plan" : "Buy now";
 
   return (
     <PartnerShell user={user} signOut={signOut}>
@@ -117,22 +130,32 @@ export default function PartnerPlanPage() {
       {tier && status && (
         <div className="space-y-6">
           {tier.code === "RESELLER" && <ManagedResellerAddress key={`${user.tenantId}:${user.id}`} />}
-          {status.tierFee && status.tierFee.feePaise > 0 && (
-            <section aria-labelledby="tier-fee-heading" className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 ${status.tierFee.overdue ? "border-red-200 bg-red-50" : "border-[var(--nx-border)] bg-[var(--nx-surface)]"}`}>
+          {tierFee && tierFee.feePaise > 0 && (
+            <section aria-labelledby="tier-fee-heading" className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 ${tierFee.overdue ? "border-red-200 bg-red-50" : "border-[var(--nx-border)] bg-[var(--nx-surface)]"}`}>
               <div>
-                <h2 id="tier-fee-heading" className="text-sm font-semibold text-[var(--nx-text)]">Tier fee · {rupees(status.tierFee.feePaise)} per {tier.termMonths} months</h2>
-                <p className={`text-sm ${status.tierFee.overdue ? "font-medium text-red-700" : "text-[var(--nx-muted)]"}`}>
-                  {status.tierFee.overdue
+                <h2 id="tier-fee-heading" className="text-sm font-semibold text-[var(--nx-text)]">Tier fee · {rupees(tierFee.feePaise)} per {tier.termMonths} months</h2>
+                <p className={`text-sm ${tierFee.overdue ? "font-medium text-red-700" : "text-[var(--nx-muted)]"}`}>
+                  {tierFee.overdue
                     ? "Overdue. Activating and renewing customers is paused until it's paid."
-                    : status.tierFee.paidUntil
-                      ? `Paid until ${day(status.tierFee.paidUntil)}.`
-                      : `First payment due by ${day(status.tierFee.dueBy)}. After that, activating and renewing customers pauses until it's paid.`}
+                    : tierFee.paidUntil
+                      ? `Paid until ${day(tierFee.paidUntil)}.`
+                      : `First payment due by ${day(tierFee.dueBy)}. After that, activating and renewing customers pauses until it's paid.`}
                 </p>
               </div>
-              {status.tierFee.canPay && (
-                <button type="button" disabled={paying} onClick={() => void payFee()} className="min-h-12 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
-                  {paying ? "Paying…" : `Pay ${rupees(status.tierFee.feePaise)} from wallet`}
-                </button>
+              {tier.isActive === false && <p className="text-sm text-[var(--nx-muted)]">Contact support to switch to an active plan.</p>}
+              {tier.id && tier.isActive !== false && tierFee.canPay && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={paying}
+                    onClick={() => void payFee()}
+                    aria-describedby={tier.whiteLabel ? "tier-fee-heading tier-fee-method" : undefined}
+                    className="min-h-12 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                  >
+                    {paying ? "Paying…" : tier.whiteLabel ? whiteLabelPaymentLabel : `Pay ${rupees(tierFee.feePaise)} from wallet`}
+                  </button>
+                  {tier.whiteLabel && <span id="tier-fee-method" className="text-xs text-[var(--nx-muted)]">Pay from your partner wallet</span>}
+                </div>
               )}
             </section>
           )}

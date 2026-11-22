@@ -79,7 +79,7 @@ const models = [
 
 const launchSteps = [
   { title: "Create your partner account", description: "Resellers can register and verify their email to get started. For Referral and White-label, apply and use your invitation once approved." },
-  { title: "Review your plan and pay", description: "Sign in and open Partner plan to see your confirmed tier, included accounts and renewal term. Pay any assigned tier fee from your partner wallet." },
+  { title: "Review your plan and pay", description: "After approval, open Partner plan to review your assigned tier, its confirmed fee and term. Use Buy now to pay a White-label plan fee from your partner wallet." },
   { title: "Onboard your first client", description: "Referral partners can copy their referral link from Partner plan. Resellers can activate accounts in Customers. White-label partners can also connect their own domain." },
 ] as const;
 
@@ -235,6 +235,12 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
           </div>
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             {plans.slice(3).map((plan) => <PartnerPlanCard key={plan.name} plan={plan} />)}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e4e4eb] bg-[#f7f7fa] px-4 py-3">
+            <p className="text-sm leading-6 text-[#5f5f6b]">Already approved for White-label? Your confirmed fee and term are in Partner plan.</p>
+            <Link href={partnerPortalHref("/partner/plan")} prefetch={false} className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-[#d7d4f5] bg-white px-4 py-2 text-sm font-semibold text-[#5147c3] hover:bg-[#eeedff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]">
+              Open Partner plan <ArrowRight aria-hidden="true" className="h-4 w-4" />
+            </Link>
           </div>
         </div>
       </section>

@@ -982,10 +982,21 @@ router.post("/program/account-bundles", requirePartnerCapability(PartnerCapabili
   } catch (error) { next(error); }
 });
 
+const tierFeePaymentBody = z.union([
+  z.object({
+    tierId: z.string().trim().min(1).max(120),
+    amountPaise: z.number().int().positive().max(1_000_000_000),
+    termMonths: z.number().int().min(1).max(60),
+    paidUntil: z.string().datetime({ offset: true }).pipe(z.coerce.date()).nullable(),
+  }).strict(),
+  z.object({}).strict().transform(() => undefined),
+]);
+
 router.post("/program/pay-tier-fee", requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
+    const quote = tierFeePaymentBody.parse(req.body === undefined ? {} : req.body);
     const partner = await assertPartnerTenant(req.tenantId!);
-    const { receipt, firstPaidTerm } = await payTierFee(partner.id, req.userId);
+    const { receipt, firstPaidTerm } = await payTierFee(partner.id, req.userId, undefined, quote);
     await logAudit({
       tenantId: partner.id, userId: req.userId!, action: "UPDATE", resource: "PartnerTierFee", resourceId: partner.id,
       newValues: receipt, ...extractRequestMeta(req),

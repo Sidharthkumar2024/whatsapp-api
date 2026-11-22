@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ transaction: vi.fn(), applyWalletEntry: vi.fn() }));
 vi.mock("./wallet.service", () => ({ applyWalletEntryInTransaction: mocks.applyWalletEntry }));
@@ -12,6 +12,8 @@ import { FEE_GRACE_DAYS, payTierFee, tierFeeStatus } from "./partnerProgram.serv
 const tier = { feePaise: 1_999_900, termMonths: 12 };
 const now = new Date("2026-11-12T00:00:00Z");
 const days = (n: number) => new Date(now.getTime() + n * 86_400_000);
+
+beforeEach(() => vi.resetAllMocks());
 
 describe("tierFeeStatus", () => {
   it("has nothing due for free tiers", () => {
@@ -44,7 +46,7 @@ it.each([
 ])("keeps the Partner plan receipt and flags the first term as $firstPaidTerm", async ({ paidFrom, previousPaidUntil, firstPaidTerm }) => {
   const partner = {
     id: "partner-1",
-    partnerTier: { ...tier, id: "tier-1", name: "White label" },
+    partnerTier: { ...tier, id: "tier-1", name: "White label", isActive: true },
     partnerTierPaidUntil: previousPaidUntil,
     partnerTierSince: days(-300),
   };
@@ -65,4 +67,44 @@ it.each([
     metadata: { tierId: "tier-1", paidFrom: paidFrom.toISOString(), paidUntil: paidUntil.toISOString() },
   }));
   expect(tx.tenant.update).toHaveBeenCalledWith({ where: { id: partner.id }, data: { partnerTierPaidUntil: paidUntil } });
+});
+
+describe("confirmed Partner plan terms", () => {
+  const previousPaidUntil = days(20);
+  const confirmed = { tierId: "tier-1", amountPaise: tier.feePaise, termMonths: tier.termMonths, paidUntil: previousPaidUntil };
+  const partner = {
+    id: "partner-1", partnerTier: { ...tier, id: confirmed.tierId, name: "White label", isActive: true },
+    partnerTierPaidUntil: previousPaidUntil, partnerTierSince: days(-300),
+  };
+  const setup = (record: typeof partner) => {
+    const tx = { tenant: { findFirst: vi.fn().mockResolvedValue(record), update: vi.fn() } };
+    mocks.transaction.mockImplementation(async work => work(tx));
+    return tx;
+  };
+
+  it("charges the exact amount and keeps the existing receipt when the quote matches", async () => {
+    const tx = setup(partner);
+    mocks.applyWalletEntry.mockResolvedValue({ transaction: { id: "ledger-1" } });
+    const result = await payTierFee(partner.id, "owner-1", now, confirmed);
+    expect(result).toMatchObject({ receipt: { chargedPaise: confirmed.amountPaise, walletTransactionId: "ledger-1" }, firstPaidTerm: false });
+    expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
+    expect(mocks.applyWalletEntry).toHaveBeenCalledTimes(1);
+    expect(mocks.applyWalletEntry).toHaveBeenCalledWith(tx, expect.objectContaining({ amountCredits: confirmed.amountPaise }));
+  });
+
+  it.each([
+    { tierId: "old-tier" }, { amountPaise: tier.feePaise - 1 }, { termMonths: tier.termMonths - 1 }, { paidUntil: null },
+  ])("does not debit the wallet when a confirmed field changed: %j", async (oldTerms) => {
+    const tx = setup(partner);
+    await expect(payTierFee(partner.id, "owner-1", now, { ...confirmed, ...oldTerms })).rejects.toMatchObject({ statusCode: 409 });
+    expect(mocks.applyWalletEntry).not.toHaveBeenCalled();
+    expect(tx.tenant.update).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, confirmed])("blocks a deactivated tier whether or not a quote was supplied", async (expected) => {
+    const tx = setup({ ...partner, partnerTier: { ...partner.partnerTier, isActive: false } });
+    await expect(payTierFee(partner.id, "owner-1", now, expected)).rejects.toMatchObject({ statusCode: 409 });
+    expect(mocks.applyWalletEntry).not.toHaveBeenCalled();
+    expect(tx.tenant.update).not.toHaveBeenCalled();
+  });
 });

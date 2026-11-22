@@ -3,6 +3,7 @@ import type { Server } from "node:http";
 import { Prisma } from "@nexaflow/db";
 import { ApiError } from "@nexaflow/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ZodError } from "zod";
 import partners from "./partner.routes";
 
 const mocks = vi.hoisted(() => ({
@@ -77,8 +78,8 @@ beforeAll(async () => {
     next();
   });
   app.use("/partner", partners);
-  app.use((error: ApiError, _req: Request, res: Response, _next: NextFunction) => {
-    res.status(error.statusCode ?? 500).json({ message: error.message });
+  app.use((error: ApiError | ZodError, _req: Request, res: Response, _next: NextFunction) => {
+    res.status(error instanceof ZodError ? 400 : error.statusCode ?? 500).json({ message: error.message });
   });
   await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
   const address = server.address();
@@ -118,6 +119,37 @@ beforeEach(() => {
 function write(url: string, method: "POST" | "PATCH" | "DELETE", data: unknown, role = "OWNER") {
   return fetch(url, { method, headers: { "content-type": "application/json", "x-test-role": role }, body: JSON.stringify(data) });
 }
+
+describe("partner tier wallet checkout", () => {
+  const payment = () => base.replace("/customers", "/program/pay-tier-fee");
+
+  it.each(["ADMIN", "STAFF"])("blocks %s before assessing a wallet charge", async (role) => {
+    expect((await write(payment(), "POST", {}, role)).status).toBe(403);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { tierId: "tier_paid_wl" },
+    { tierId: "tier_paid_wl", amountPaise: 1999900, termMonths: 12, paidUntil: "tomorrow" },
+  ])("rejects invalid or incomplete confirmation without falling back to the old contract", async (body) => {
+    expect((await write(payment(), "POST", body)).status).toBe(400);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it("passes ISO paid-through dates to the transaction and rejects changed terms", async () => {
+    mocks.customerLookup.mockResolvedValue({
+      id: "partner-1", partnerTier: { id: "tier_paid_wl", feePaise: 1999900, termMonths: 12, isActive: true },
+      partnerTierPaidUntil: new Date("2027-12-01T00:00:00.000Z"),
+    });
+    const reply = await write(payment(), "POST", {
+      tierId: "tier_paid_wl", amountPaise: 1999900, termMonths: 12, paidUntil: "2027-11-01T00:00:00.000Z",
+    });
+    expect(reply.status).toBe(409);
+    expect(await reply.json()).toMatchObject({ message: expect.stringContaining("terms changed") });
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    expect(mocks.tenantUpdate).not.toHaveBeenCalled();
+  });
+});
 
 describe("partner customer provisioning", () => {
   it("requires finance capability before an account bundle purchase", async () => {

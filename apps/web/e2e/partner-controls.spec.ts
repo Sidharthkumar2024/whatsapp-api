@@ -182,21 +182,26 @@ test("domain owner retries a failed settings load and uses scoped health control
   expect(repairs).toBe(1);
 });
 
-test("partner plan controls distinguish payment, trial-plan and clipboard results", async ({ page, baseURL }) => {
-  const tier = { name: "Reseller", whiteLabel: true, feePaise: 20000, termMonths: 12, basicPricePaise: 25000, fullPricePaise: 40000, freeAccounts: 3, maxTrials: 4, trialDays: 14, referralPercent: 5, referralMonths: 12, volumeDiscounts: [] };
-  const fee = { feePaise: 20000, paidUntil: null, dueBy: "2027-01-01", overdue: true, canPay: true, nextPaidUntil: "2028-01-01" };
+test("White-label checkout confirms the current quote before wallet payment", async ({ page, baseURL }) => {
+  const tier = { id: "tier_paid_wl", name: "White-label Growth", whiteLabel: true, isActive: true, feePaise: 20000, termMonths: 12, basicPricePaise: 25000, fullPricePaise: 40000, freeAccounts: 3, maxTrials: 4, trialDays: 14, referralPercent: 5, referralMonths: 12, volumeDiscounts: [] };
+  const fee = { paidUntil: null, dueBy: "2027-01-01", overdue: true, canPay: true, nextPaidUntil: "2028-01-01" };
+  let feePaise = 20000;
   const plans = [{ id: "basic", displayName: "Basic", partnerLevel: "BASIC" }, { id: "full", displayName: "Full", partnerLevel: "FULL" }];
   const referralLink = "https://example.test/partner-referral";
   let paid = false;
-  let payRequests = 0;
+  const payRequests: unknown[] = [];
   let chargesRequests = 0;
   let trialPlan: string | null = null;
   await partnerFixture(page, baseURL!, (path, req) => {
     switch (path) {
       case "/api/v1/partner/program":
-        return { data: { tier, tierFee: paid ? { ...fee, paidUntil: fee.nextPaidUntil, overdue: false, canPay: false } : fee, wallet: { balanceCredits: 30000 }, domainSleep: { requiresLivePaidCustomer: true, asleep: true } } };
+        return { data: { tier: { ...tier, feePaise }, tierFee: { ...fee, feePaise, ...(paid ? { paidUntil: fee.nextPaidUntil, overdue: false, canPay: false } : {}) }, wallet: { balanceCredits: 30000 }, domainSleep: { requiresLivePaidCustomer: true, asleep: true } } };
       case "/api/v1/partner/program/pay-tier-fee":
-        payRequests += 1;
+        payRequests.push(req.postDataJSON());
+        if (payRequests.length === 1) {
+          feePaise = 23000;
+          return { status: 409, error: "Your partner plan changed. Review the updated price before paying." };
+        }
         paid = true;
         return { data: { paidUntil: fee.nextPaidUntil } };
       case "/api/v1/partner/program/signup-plan":
@@ -223,15 +228,29 @@ test("partner plan controls distinguish payment, trial-plan and clipboard result
   await page.getByRole("combobox", { name: "Trial plan" }).selectOption("");
   await expect(page.getByRole("option", { name: "Automatic (Basic)" })).toBeAttached();
 
-  const pay = page.getByRole("button", { name: /Pay .* from wallet/ });
-  page.once("dialog", (dialog) => void dialog.dismiss());
+  const pay = page.getByRole("button", { name: "Buy now", exact: true });
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("₹200 from your partner wallet for White-label Growth (12 months)");
+    await dialog.dismiss();
+  });
   await pay.click();
-  expect(payRequests).toBe(0);
+  expect(payRequests).toHaveLength(0);
   page.once("dialog", (dialog) => void dialog.accept());
+  await pay.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Review the updated price" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tier fee · ₹230 per 12 months" })).toBeVisible();
+  expect(payRequests).toHaveLength(1);
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("₹230 from your partner wallet");
+    await dialog.accept();
+  });
   await pay.click();
   await expect(page.getByText(/Tier fee paid/)).toBeVisible();
   await expect(pay).toHaveCount(0);
-  expect(payRequests).toBe(1);
+  expect(payRequests).toEqual([
+    { tierId: tier.id, amountPaise: 20000, termMonths: 12, paidUntil: null },
+    { tierId: tier.id, amountPaise: 23000, termMonths: 12, paidUntil: null },
+  ]);
   await page.evaluate(() => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
       writeText: () => Promise.reject(new Error("clipboard blocked")),

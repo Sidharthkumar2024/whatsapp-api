@@ -223,6 +223,7 @@ test.describe("public pages render without auth", () => {
     });
 
     await page.goto("/partners");
+    await expect(page.getByRole("link", { name: "Open Partner plan" })).toHaveAttribute("href", /\/partner\/plan$/);
     const form = page.getByRole("form", { name: "Partner application" });
     const tier = form.getByRole("combobox", { name: "How do you want to partner?" });
     await expect(tier).toHaveValue("");
