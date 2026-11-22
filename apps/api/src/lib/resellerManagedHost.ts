@@ -21,6 +21,9 @@ export function managedResellerDomainsEnabled(): boolean {
 }
 
 export function assertUnmanagedHostname(normalizedHostname: string): void {
+  if (`https://${normalizedHostname}` === NEXADLY_ORIGINS.partner) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This hostname is reserved for the Nexadly partner portal.");
+  }
   if (normalizedHostname.startsWith(RESELLER_HOST_PREFIX) && normalizedHostname.endsWith(RESELLER_HOST_SUFFIX)) {
     const label = normalizedHostname.slice(0, -RESELLER_HOST_SUFFIX.length);
     if (!label.includes(".")) {

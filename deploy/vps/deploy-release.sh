@@ -117,7 +117,7 @@ unset effective_environment postgres_secret jwt_secret encryption_key web_origin
 
 probe_https() {
   local url=$1 status
-  status=$(curl --silent --show-error --retry 5 --retry-connrefused --max-time 12 \
+  status=$(curl --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 --max-time 12 \
     --output /dev/null --write-out '%{http_code}' --proto '=https' "$url")
   [[ "$status" = 200 ]] || fail "Expected HTTP 200 from $url, got $status."
   printf 'HTTPS 200 %s\n' "$url"
@@ -131,6 +131,9 @@ verify_https() {
     probe_https "https://login.$split_domain/login"
     probe_https "https://signup.$split_domain/signup"
     probe_https "https://inbox.$split_domain/inbox"
+    if [[ "$split_domain" = "nexadly.com" ]]; then
+      probe_https "https://partner.$split_domain/partner/dashboard"
+    fi
   else
     probe_https "https://$web_host/login"
   fi

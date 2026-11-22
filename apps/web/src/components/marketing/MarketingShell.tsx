@@ -19,6 +19,7 @@ const resourceItems = [
   { label: "Cost calculator", href: "/whatsapp-cost-calculator", description: "Estimate your WhatsApp messaging charges" },
   { label: "Compare options", href: "/compare", description: "Find the right WhatsApp setup for your team" },
   { label: "Android & iPhone", href: "/mobile", description: "Set up the team inbox on your phone" },
+  { label: "Partner program", href: "/partners", description: "Compare partner plans and apply" },
 ] as const;
 
 const navigationLink = "rounded-xl px-3 py-2.5 transition hover:bg-[#eef4e9] hover:text-[#233c15] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]";
@@ -42,6 +43,7 @@ const featureItems = [
 export function MarketingHeader() {
   const loginHref = customerPortalHref("/login");
   const signupHref = customerPortalHref("/signup");
+  const partnerHref = partnerPortalHref("/partner/dashboard");
   const demoHref = "/contact-us";
 
   return (
@@ -83,7 +85,7 @@ export function MarketingHeader() {
               ))}
             </div>
           </MarketingMenu>
-          <Link href="/partners" className={navigationLink}>Partners</Link>
+          <Link href={partnerHref} prefetch={false} className={navigationLink}>Partner Portal</Link>
         </nav>
         <div className="flex items-center gap-2">
           <a
@@ -98,9 +100,18 @@ export function MarketingHeader() {
           >
             Book demo
           </Link>
+          <Link
+            href={partnerHref}
+            prefetch={false}
+            aria-label="Partner Portal"
+            className="inline-flex min-h-11 items-center whitespace-nowrap rounded-xl px-2.5 text-sm font-semibold text-[#34571b] hover:bg-[#eef4e9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b] lg:hidden"
+          >
+            <span className="sm:hidden">Partner</span>
+            <span className="hidden sm:inline">Partner Portal</span>
+          </Link>
           <a
             href={signupHref}
-            className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-[#34571b] px-3 py-2.5 text-sm font-bold text-white transition hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b] sm:px-4"
+            className="hidden min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-[#34571b] px-3 py-2.5 text-sm font-bold text-white transition hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b] min-[375px]:inline-flex sm:px-4"
           >
             Start free
             <ArrowRight aria-hidden="true" className="hidden h-4 w-4 sm:block" />
@@ -115,7 +126,6 @@ export function MarketingHeader() {
                 { label: "Industries", href: "/industries" },
                 { label: "Pricing", href: "/pricing" },
                 ...resourceItems,
-                { label: "Partners", href: "/partners" },
                 { label: "Book demo", href: demoHref },
               ].map((item) => (
                 <Link key={`${item.label}-${item.href}`} href={item.href} className="block rounded-xl px-3 py-3 text-sm font-semibold text-[#555560] hover:bg-[#f7f7fa] hover:text-[#17171f]">
@@ -126,8 +136,11 @@ export function MarketingHeader() {
               <a href={loginHref} className="block rounded-xl px-3 py-3 text-sm font-semibold text-[#555560] hover:bg-[#f7f7fa]">
                 Log in
               </a>
-              <Link href={partnerPortalHref("/login")} className="flex items-center gap-2 rounded-xl px-3 py-3 text-sm font-semibold text-[#5147c3] hover:bg-[#eeedff]">
-                <Users className="h-4 w-4" /> Partner login
+              <a href={signupHref} className="block rounded-xl px-3 py-3 text-sm font-semibold text-[#34571b] hover:bg-[#eef4e9] min-[375px]:hidden">
+                Start free
+              </a>
+              <Link href={partnerHref} prefetch={false} className="flex items-center gap-2 rounded-xl px-3 py-3 text-sm font-semibold text-[#5147c3] hover:bg-[#eeedff]">
+                <Users aria-hidden="true" className="h-4 w-4" /> Partner Portal
               </Link>
             </nav>
           </MarketingMenu>
@@ -179,7 +192,7 @@ export function MarketingFooter() {
             links={[
               ["Customer login", customerPortalHref("/login")],
               ["Create account", customerPortalHref("/signup")],
-              ["Partner login", partnerPortalHref("/login")],
+              ["Partner login", partnerPortalHref("/partner/dashboard")],
               ["Account support", customerPortalHref("/dashboard/support")],
             ]}
           />

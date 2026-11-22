@@ -296,10 +296,14 @@ describe("split platform session", () => {
     expect(cookie).not.toContain("Domain=");
     const Cookie = cookie.split(";")[0];
     expect((await post("access", NEXADLY_ORIGINS.inbox, { Cookie })).status).toBe(200);
+    expect((await post("access", NEXADLY_ORIGINS.partner, { Cookie })).status).toBe(200);
+    expect((await post("access", NEXADLY_ORIGINS.partner + ".attacker.example", { Cookie })).status).toBe(403);
+    expect((await post("establish", NEXADLY_ORIGINS.partner, { Authorization: nexadlyTokens.Authorization }, { refreshToken: nexadlyTokens.refreshToken })).status).toBe(403);
     expect((await post("logout", NEXADLY_ORIGINS.whatsapp, { Cookie })).status).toBe(200);
     expect((await post("access", NEXADLY_ORIGINS.inbox, { Cookie })).status).toBe(401);
 
     vi.stubEnv("API_URL", NEXTEDLY_ORIGINS.api);
     expect((await post("access", NEXTEDLY_ORIGINS.inbox, { Cookie: legacyCookie })).status).toBe(200);
+    expect((await post("access", NEXADLY_ORIGINS.partner, { Cookie: legacyCookie })).status).toBe(403);
   });
 });

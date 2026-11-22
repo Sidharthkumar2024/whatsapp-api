@@ -24,11 +24,15 @@ function legacyWebOrigin(): string {
 export const loginWebOrigin = () => getSplitWebOrigins()?.login ?? legacyWebOrigin();
 export const signupWebOrigin = () => getSplitWebOrigins()?.signup ?? legacyWebOrigin();
 export const workspaceWebOrigin = () => getSplitWebOrigins()?.whatsapp ?? legacyWebOrigin();
+export const partnerWebOrigin = () => getSplitWebOrigins()?.partner ?? workspaceWebOrigin();
 
 export function getAllowedWebOrigins(): string[] {
   const origins = [legacyWebOrigin(), ...(process.env.WEB_ORIGINS ?? "").split(",")];
   const split = getSplitWebOrigins();
-  if (split) origins.push(split.home, split.whatsapp, split.login, split.signup, split.inbox);
+  if (split) {
+    origins.push(split.home, split.whatsapp, split.login, split.signup, split.inbox);
+    if (split.partner) origins.push(split.partner);
+  }
   return [...new Set(origins.map((origin) => origin.trim()).filter((origin) => {
     try {
       const url = new URL(origin);

@@ -161,8 +161,9 @@ describe("managed reseller reservations", () => {
 });
 
 describe("managed reseller namespace", () => {
-  it("reserves only first-level reseller names even without split configuration", () => {
+  it("reserves first-level reseller names and the dedicated partner hostname even without split configuration", () => {
     vi.stubEnv("NEXTEDLY_SPLIT_ORIGINS", "false");
+    expect(() => assertUnmanagedHostname("partner.nexadly.com")).toThrow(/reserved/);
     expect(() => assertUnmanagedHostname("reseller-taken.nexadly.com")).toThrow(/reserved/);
     expect(() => assertUnmanagedHostname("reseller-taken.example.test")).not.toThrow();
     expect(() => assertUnmanagedHostname("external.nexadly.com")).not.toThrow();

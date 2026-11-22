@@ -81,6 +81,7 @@ test.describe("public pages render without auth", () => {
     const inbox = navigation.getByRole("link", { name: /Shared inbox/ });
     const docs = navigation.getByRole("link", { name: /Developer docs/ });
 
+    await expect(navigation.getByRole("link", { name: "Partner Portal", exact: true })).toHaveAttribute("href", /\/partner\/dashboard$/);
     await product.focus();
     await page.keyboard.press("Enter");
     await expect(inbox).toBeVisible();
@@ -93,6 +94,7 @@ test.describe("public pages render without auth", () => {
     await product.click();
     await resources.click();
     await expect(docs).toBeVisible();
+    await expect(navigation.getByRole("link", { name: /Partner program/ })).toHaveAttribute("href", "/partners");
     await expect(inbox).toBeHidden();
     await page.getByRole("heading", { level: 1 }).click();
     await expect(docs).toBeHidden();
@@ -124,9 +126,10 @@ test.describe("public pages render without auth", () => {
     const button = page.locator('summary[aria-label="Site navigation"]');
     const menu = page.getByRole("navigation", { name: "Mobile navigation" });
 
+    await expect(page.getByRole("banner").getByRole("link", { name: "Partner Portal", exact: true })).toHaveAttribute("href", /\/partner\/dashboard$/);
     await button.click();
     await expect(menu).toBeVisible();
-    await expect(menu.getByRole("link", { name: "Partner login" })).toBeVisible();
+    await expect(menu.getByRole("link", { name: "Partner program", exact: true })).toHaveAttribute("href", "/partners");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
@@ -140,6 +143,17 @@ test.describe("public pages render without auth", () => {
     await expect(comparison.getByRole("columnheader")).toHaveCount(5);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
     expect(await comparison.evaluate((table) => table.scrollWidth > table.clientWidth)).toBe(true);
+  });
+
+  test("Partner Portal stays visible on a narrow phone", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto("/");
+    const portal = page.getByRole("banner").getByRole("link", { name: "Partner Portal", exact: true });
+    await expect(portal).toHaveAttribute("href", /\/partner\/dashboard$/);
+    await expect(portal).toBeInViewport();
+    await page.locator('summary[aria-label="Site navigation"]').click();
+    const menu = page.getByRole("navigation", { name: "Mobile navigation" });
+    await expect(menu.getByRole("link", { name: "Start free", exact: true })).toHaveAttribute("href", /\/signup$/);
   });
 
   test("landing walkthrough and all FAQs respond to clicks and keyboard focus", async ({ page }) => {

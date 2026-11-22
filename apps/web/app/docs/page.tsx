@@ -193,7 +193,7 @@ export default function DocumentationPage() {
           <div className="mt-6 grid gap-3 md:grid-cols-3">
             {[
               ["Customer portal", "Inbox, campaigns, templates, automation and settings", customerPortalHref("/login")],
-              ["Partner portal", "Customers, wallet, branding, domains and team access", partnerPortalHref("/login")],
+              ["Partner portal", "Customers, wallet, branding, domains and team access", partnerPortalHref("/partner/dashboard")],
               ["Agent portal", "Assigned inbox, tasks, leads and schedule", customerPortalHref("/login")],
             ].map(([title, description, href]) => (
               <Link key={title} href={href} className="rounded-xl border border-[#e4e4eb] bg-[#fbfbfd] p-4 hover:border-[#bdb9f2] hover:bg-white">

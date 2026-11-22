@@ -1,6 +1,6 @@
 import { prisma, type Prisma } from "@nexaflow/db";
 import { getDomainHealthQueue, makeBullJobId, type WhiteLabelSetupEmailJob } from "../lib/queue";
-import { workspaceWebOrigin } from "../lib/webOrigins";
+import { partnerWebOrigin } from "../lib/webOrigins";
 import { getDomainRecordInstructions, paidWhiteLabelSetupAvailable } from "./domain.service";
 import { sendEmail } from "./email.service";
 
@@ -118,7 +118,7 @@ export async function deliverWhiteLabelSetupEmail(input: SetupEmailRecipient): P
         `Your setup for ${recipient.domain.domain} is saved.`,
         "Add these records at your DNS provider:",
         ...records.map(({ type, host, value }) => `${type} ${host} → ${value}`),
-        `Check DNS, HTTPS and login readiness in ${workspaceWebOrigin()}/partner/whitelabel.`,
+        `Check DNS, HTTPS and login readiness in ${partnerWebOrigin()}/partner/whitelabel.`,
       ].join("\n\n"),
       requireDelivery: true,
       idempotencyKey: jobId(input),

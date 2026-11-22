@@ -8,7 +8,7 @@ vi.mock("../lib/queue", () => ({
   getDomainHealthQueue: () => ({ add: mocks.add, getJob: mocks.getJob }),
   makeBullJobId: (...parts: string[]) => parts.join("-"),
 }));
-vi.mock("../lib/webOrigins", () => ({ workspaceWebOrigin: () => "https://portal.example.test" }));
+vi.mock("../lib/webOrigins", () => ({ partnerWebOrigin: () => "https://portal.example.test" }));
 vi.mock("./domain.service", () => ({
   paidWhiteLabelSetupAvailable: () => true,
   getDomainRecordInstructions: (row: { cnameHost: string; cnameValue: string; txtHost: string; txtValue: string }) => [

@@ -1,6 +1,7 @@
 import { platformOriginsFor, platformWebHost, type NextedlyWebHost, type UserRole } from "@nexaflow/shared";
 
 const routeUnder = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
+export const isPartnerPath = (path: string) => routeUnder(path, "/partner");
 
 export function platformPathHost(path: string): NextedlyWebHost | null {
   if (routeUnder(path, "/login") || routeUnder(path, "/reset-password")) return "login";
@@ -15,9 +16,9 @@ export function currentWebOrigin(): string {
 
 export function platformHref(path: string, target: NextedlyWebHost, origin = currentWebOrigin()): string {
   if (!path.startsWith("/") || path.startsWith("//") || /[\\\s]/.test(path)) return "/";
-  const family = platformOriginsFor(origin);
+  const destination = platformOriginsFor(origin)?.[target];
   const host = platformWebHost(origin);
-  return family && host && host !== target ? new URL(path, family[target]).href : path;
+  return destination && host && host !== target ? new URL(path, destination).href : path;
 }
 
 export const signupHref = (path = "/signup", origin = currentWebOrigin()) => platformHref(path, "signup", origin);
@@ -26,6 +27,12 @@ export const whatsappHref = (path = "/", origin = currentWebOrigin()) => platfor
 
 export function platformAppHref(path: string, origin = currentWebOrigin()): string {
   const pathname = path.split(/[?#]/, 1)[0];
+  const host = platformWebHost(origin);
+  // Existing partner and support sessions on the workspace host use
+  // origin-bound tokens. Fresh canonical sign-ins can use the partner host.
+  if (isPartnerPath(pathname) && host !== "whatsapp" && platformOriginsFor(origin)?.partner) {
+    return platformHref(path, "partner", origin);
+  }
   return platformHref(path, platformPathHost(pathname) ?? "whatsapp", origin);
 }
 
@@ -37,7 +44,7 @@ export function inboxDestination(role: UserRole, requested: boolean): string | n
 
 export function isPlatformSessionOrigin(origin = currentWebOrigin()): boolean {
   const host = platformWebHost(origin);
-  return host === "login" || host === "whatsapp" || host === "inbox";
+  return host === "login" || host === "whatsapp" || host === "inbox" || host === "partner";
 }
 
 export function navigatePlatform(href: string, navigate: (path: string) => void): void {

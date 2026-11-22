@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NEXADLY_ORIGINS, NEXTEDLY_ORIGINS } from "@nexaflow/shared";
-import { getAllowedWebOrigins, getSplitWebOrigins, loginWebOrigin, signupWebOrigin, workspaceWebOrigin } from "./webOrigins";
+import { getAllowedWebOrigins, getSplitWebOrigins, loginWebOrigin, partnerWebOrigin, signupWebOrigin, workspaceWebOrigin } from "./webOrigins";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -15,11 +15,16 @@ describe("platform web origins", () => {
     vi.stubEnv("WEB_URL", selected.whatsapp);
     vi.stubEnv("WEB_ORIGINS", " https://workspace.example, http://localhost:3000, https://attacker.example/path ");
     expect(getSplitWebOrigins()).toEqual(selected);
-    expect(getAllowedWebOrigins()).toEqual([selected.whatsapp, "https://workspace.example", selected.home, selected.login, selected.signup, selected.inbox]);
+    const partner = "partner" in selected ? selected.partner : undefined;
+    expect(getAllowedWebOrigins()).toEqual([
+      selected.whatsapp, "https://workspace.example", selected.home, selected.login, selected.signup, selected.inbox,
+      ...(partner ? [partner] : []),
+    ]);
     expect(getAllowedWebOrigins()).not.toContain(foreign.login);
     expect(loginWebOrigin()).toBe(selected.login);
     expect(signupWebOrigin()).toBe(selected.signup);
     expect(workspaceWebOrigin()).toBe(selected.whatsapp);
+    expect(partnerWebOrigin()).toBe(partner ?? selected.whatsapp);
   });
 
   it.each(["https://whatsapp.nexadly.com", "https://api.nexadly.com.evil.example", "https://api.nexadly.com/path", "http://localhost:3001"])(
