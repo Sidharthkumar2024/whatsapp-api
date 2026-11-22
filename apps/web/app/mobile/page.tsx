@@ -2,7 +2,7 @@ import { ArrowRight, Download, ExternalLink, ShieldCheck, Smartphone } from "luc
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
 import { MobileInboxPreview } from "../../src/components/marketing/MobileInboxPreview";
 import { PRODUCT_NAME } from "../../src/lib/brand";
-import { ANDROID_INBOX_PREVIEW_APK_URL, ANDROID_PREVIEW_APK_URL, customerPortalHref } from "../../src/lib/portalLinks";
+import { ANDROID_PREVIEW_APK_URL, ANDROID_PREVIEW_VERSION, customerPortalHref } from "../../src/lib/portalLinks";
 
 const primaryAction = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#34571b] px-5 py-3 text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b]";
 const secondaryAction = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#bdcead] bg-white px-5 py-3 text-sm font-semibold text-[#34571b] hover:bg-[#eaf2e3] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b]";
@@ -47,22 +47,16 @@ export default function MobilePage() {
           <article aria-labelledby="android-mobile-heading" className="flex min-w-0 flex-col rounded-2xl border border-[#d7e6ca] bg-[#f7faf2] p-5 sm:p-7">
             <div className="flex items-center justify-between gap-3">
               <Smartphone aria-hidden="true" className="h-7 w-7 text-[#34571b]" />
-              <span className="rounded-full border border-[#d7e6ca] bg-white px-3 py-1 text-xs font-semibold text-[#34571b]">Preview 0.2.1</span>
+              <span className="rounded-full border border-[#d7e6ca] bg-white px-3 py-1 text-xs font-semibold text-[#34571b]">Preview {ANDROID_PREVIEW_VERSION}</span>
             </div>
             <h3 id="android-mobile-heading" className="nx-display mt-5 text-2xl text-[#17171f]">Android</h3>
             <p className="mt-3 text-sm leading-6 text-[#565663]">Download the APK, open it on your Android phone and sign in with your existing workspace account.</p>
             <a href={ANDROID_PREVIEW_APK_URL} className={`${primaryAction} mt-5 sm:self-start`}>
               <Download aria-hidden="true" className="h-4 w-4 shrink-0" /> Download Android APK
             </a>
-            <a href={ANDROID_INBOX_PREVIEW_APK_URL} aria-describedby="inbox-preview-details" className={`${secondaryAction} mt-3 sm:self-start`}>
-              <Download aria-hidden="true" className="h-4 w-4 shrink-0" /> Download Inbox preview (ARM64)
-            </a>
-            <p id="inbox-preview-details" className="mt-2 text-sm leading-6 text-[#565663]">
-              Test the new Inbox on an ARM64 Android phone. Push notifications are unavailable in this build.
-            </p>
             <div className="mt-5 flex items-start gap-2 rounded-xl bg-white p-3 text-xs leading-5 text-[#565663]">
               <ShieldCheck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#34571b]" />
-              <p>Android may ask you to allow APK installs from your browser. Calling requires an enabled workspace and the app to stay open. Background push is disabled in this preview.</p>
+              <p>Android may ask you to allow APK installs from your browser. Calling requires an enabled workspace and the app to stay open. Push notifications are unavailable in this preview.</p>
             </div>
           </article>
           <article aria-labelledby="iphone-mobile-heading" className="flex min-w-0 flex-col rounded-2xl border border-[#e4e4eb] bg-white p-5 sm:p-7">

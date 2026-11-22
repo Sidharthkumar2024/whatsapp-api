@@ -54,10 +54,13 @@ export const SUPPORT_GUIDES = [
     keywords: "mobile android ios iphone ipad apk app install download native device store push notifications browser",
     steps: [
       "Open the inbox in your phone's browser and sign in with the same workspace account.",
-      "For a native Android or iOS installation, ask support about a signed build available to your workspace.",
-      "Push notifications depend on the installed build, device permission, and the workspace's notification setup.",
+      "For Android, download the standalone Inbox preview from the mobile guide. On iPhone, use Safari or ask Support about a signed native build.",
+      "Push notifications are unavailable in the public Android preview. Other builds depend on device permission and workspace notification setup.",
     ],
-    links: [{ label: "Open the mobile-friendly inbox", href: "/inbox" }],
+    links: [
+      { label: "Download Android preview", href: "/mobile" },
+      { label: "Open the mobile-friendly inbox", href: "/inbox" },
+    ],
   },
   {
     id: "api",

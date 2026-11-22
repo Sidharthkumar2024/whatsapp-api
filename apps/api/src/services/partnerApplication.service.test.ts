@@ -10,9 +10,10 @@ const m = vi.hoisted(() => ({
 vi.mock("@nexaflow/db", async (orig) => {
   const actual = await orig<typeof import("@nexaflow/db")>();
   const app = { findFirst: m.appFindFirst, create: m.appCreate, findUnique: m.appFindUnique, updateMany: m.appUpdateMany, update: m.appUpdate };
-  const tx = { partnerApplication: app, partnerTier: { findFirst: m.tierFindFirst }, tenant: { create: m.tenantCreate }, user: { create: m.userCreate }, passwordResetToken: { create: m.tokenCreate } };
+  const tx = { partnerApplication: app, partnerTier: { findFirst: m.tierFindFirst }, tenant: { create: m.tenantCreate }, user: { create: m.userCreate, findFirst: m.userFindFirst }, passwordResetToken: { create: m.tokenCreate } };
   return {
     PartnerModel: actual.PartnerModel,
+    Prisma: actual.Prisma,
     prisma: {
       partnerApplication: app,
       partnerTier: { findFirst: m.tierFindFirst },

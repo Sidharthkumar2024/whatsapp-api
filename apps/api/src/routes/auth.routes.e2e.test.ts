@@ -37,6 +37,7 @@ interface FakeUser {
   authSessionVersion: number;
   name: string;
   role: string;
+  partnerRole?: string;
   status: string;
   tenantId: string | null;
   emailVerified: Date | null;
@@ -108,9 +109,10 @@ const userModel = {
       authSessionVersion: 0,
       name: data.name!,
       role: data.role!,
+      partnerRole: data.partnerRole,
       status: data.status!,
       tenantId: data.tenantId ?? null,
-      emailVerified: null,
+      emailVerified: data.emailVerified ?? null,
       twoFactorEnabled: false,
       lastLoginAt: null,
     };
@@ -213,8 +215,8 @@ const auditLogModel = {
 };
 
 const passwordResetTokenModel = {
-  create: vi.fn(async ({ data }: { data: Omit<FakeEmailVerificationToken, "id" | "usedAt"> }) => {
-    const row = { ...data, id: `reset_${++tokenSeq}`, usedAt: null };
+  create: vi.fn(async ({ data }: { data: Omit<FakeEmailVerificationToken, "id" | "usedAt"> & { usedAt?: Date } }) => {
+    const row = { ...data, id: `reset_${++tokenSeq}`, usedAt: data.usedAt ?? null };
     resetTokens.set(row.id, row);
     return row;
   }),
@@ -275,6 +277,8 @@ const fakePrisma = {
   loginEvent: loginEventModel,
   user: userModel,
   tenant: tenantModel,
+  partnerTier: { findFirst: vi.fn(async () => ({ id: "reseller-tier" })) },
+  partnerApplication: { findFirst: vi.fn(async () => null), create: vi.fn(async () => ({ id: "application" })) },
   plan: planModel,
   subscription: subscriptionModel,
   emailVerificationToken: emailVerificationTokenModel,
@@ -291,7 +295,11 @@ const fakePrisma = {
   }),
 };
 
-vi.mock("@nexaflow/db", () => ({ prisma: fakePrisma }));
+vi.mock("@nexaflow/db", async (original) => ({ ...await original<typeof import("@nexaflow/db")>(), prisma: fakePrisma }));
+const reserveResellerDomain = vi.fn();
+vi.mock("../services/managedResellerSubdomain.service", () => ({
+  reserveManagedResellerSubdomainInTransaction: (...args: unknown[]) => reserveResellerDomain(...args),
+}));
 
 // ---------------------------------------------------------------------------
 // Redis — in-memory fakes for the refresh-token store + login throttle +
@@ -318,7 +326,18 @@ const redisMocks = {
   setAuthContext: async () => {},
   getRedis: async () => ({
     get: async (key: string) => sessionValues.get(key) ?? null,
-    set: async (key: string, value: string) => sessionValues.set(key, value),
+    set: async (key: string, value: string, options?: { NX?: boolean }) => {
+      if (options?.NX && sessionValues.has(key)) return null;
+      sessionValues.set(key, value);
+      return "OK";
+    },
+    del: async (key: string) => sessionValues.delete(key),
+    incr: async (key: string) => {
+      const next = Number(sessionValues.get(key) ?? "0") + 1;
+      sessionValues.set(key, String(next));
+      return next;
+    },
+    expire: async () => true,
   }),
   clearLoginFails: vi.fn(async (email: string) => {
     loginFailCounts.delete(email.toLowerCase());
@@ -391,6 +410,7 @@ let baseUrl: string;
 beforeAll(async () => {
   const express = (await import("express")).default;
   const { default: authRoutes } = await import("./auth.routes");
+  const { publicPartnerApplicationRouter } = await import("./partner-applications.routes");
   const { default: browserSessions } = await import("./platform-session.routes");
   const { authMiddleware, requireAuth } = await import("../middleware/auth");
   const { errorHandler } = await import("../middleware/errorHandler");
@@ -408,6 +428,7 @@ beforeAll(async () => {
   });
   app.use("/api/v1/auth/platform-session", browserSessions);
   app.use("/api/v1/auth", authRoutes);
+  app.use("/api/v1/public/partner-applications", publicPartnerApplicationRouter);
   app.use(errorHandler);
 
   server = app.listen(0);
@@ -450,6 +471,37 @@ const SIGNUP_BODY = {
   name: "Ada Founder",
   companyName: "Ada Co",
 };
+
+it("activates a reseller after an emailed setup link and signs in to the partner role", async () => {
+  const url = new URL("/api/v1/public/partner-applications/register-reseller", baseUrl);
+  const registration = { name: "Reseller Owner", company: "Example Agency", email: "owner@example.test" };
+  const request = (body: unknown) => fetch(url, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  expect((await request({ ...registration, feePaise: 1 })).status).toBe(400);
+  const registered = await request(registration);
+  expect(registered.status).toBe(202);
+  expect(await registered.json()).toEqual({ success: true, data: { received: true } });
+  expect(users.size).toBe(0);
+  expect(tenants.size).toBe(0);
+  expect(reserveResellerDomain).not.toHaveBeenCalled();
+
+  const mail = vi.mocked(sendEmail).mock.lastCall?.[0];
+  expect(mail?.to).toBe(registration.email);
+  const link = new URL(mail!.text!.split("\n").find((line) => line.startsWith("http"))!);
+  const credentials = { token: link.searchParams.get("token"), newPassword: "long-secret-password" };
+  expect((await post("/reset-password", credentials, "unrelated-tenant")).status).toBe(401);
+  expect((await post("/reset-password", credentials)).status).toBe(200);
+  expect((await post("/reset-password", credentials)).status).toBe(401);
+  expect(reserveResellerDomain).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(sendEmail)).toHaveBeenCalledTimes(1);
+
+  const login = await post("/login", { email: registration.email, password: credentials.newPassword });
+  expect(login.status).toBe(200);
+  expect(login.json.data.user).toMatchObject({ role: "WHITE_LABEL_ADMIN", partnerRole: "OWNER", status: "ACTIVE" });
+  expect((await request(registration)).status).toBe(202);
+  expect(vi.mocked(sendEmail)).toHaveBeenCalledTimes(1);
+});
 
 describe("auth E2E: signup → verify → login → refresh → logout", () => {
   it("binds login, refresh and recovery to the customer portal workspace", async () => {

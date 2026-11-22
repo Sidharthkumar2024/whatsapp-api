@@ -17,6 +17,7 @@ import { logAudit, extractRequestMeta } from "../services/audit.service";
 import {
   approvePartnerApplication, listPartnerApplications, rejectPartnerApplication, submitPartnerApplication,
 } from "../services/partnerApplication.service";
+import { requestResellerRegistration } from "../services/resellerRegistration.service";
 
 const applySchema = z.object({
   name: z.string().trim().min(2).max(80),
@@ -32,6 +33,11 @@ const applySchema = z.object({
   companyFax: z.string().max(200).optional(),
 });
 
+const resellerRegistrationSchema = applySchema.pick({ name: true, email: true, company: true, companyFax: true }).extend({
+  phone: applySchema.shape.phone.optional(),
+  website: z.string().trim().max(200).optional(),
+}).strict();
+
 export const publicPartnerApplicationRouter = Router();
 
 publicPartnerApplicationRouter.post("/", async (req: Request, res: Response, next: NextFunction) => {
@@ -40,6 +46,16 @@ publicPartnerApplicationRouter.post("/", async (req: Request, res: Response, nex
     // Bots get the same reply as people, but nothing is stored.
     if (!companyFax) await submitPartnerApplication(body, req.ip);
     res.status(201).json({ success: true, data: { received: true } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+publicPartnerApplicationRouter.post("/register-reseller", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { companyFax, ...body } = resellerRegistrationSchema.parse(req.body);
+    if (!companyFax) await requestResellerRegistration(body);
+    res.status(202).json({ success: true, data: { received: true } });
   } catch (err) {
     next(err);
   }

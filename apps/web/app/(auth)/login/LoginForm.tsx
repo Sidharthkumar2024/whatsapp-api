@@ -70,10 +70,12 @@ export function LoginForm({
   billingIntent,
   createAccountHref,
   inboxRequested = false,
+  partnerPortal,
 }: {
   billingIntent: BillingIntent;
   createAccountHref: string;
   inboxRequested?: boolean;
+  partnerPortal?: "partner" | "reseller";
 }) {
   const router = useRouter();
   const { t } = useI18n();
@@ -163,15 +165,17 @@ export function LoginForm({
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">{t("auth.login.title")}</h1>
+        <h1 className="text-xl font-semibold">
+          {partnerPortal === "reseller" ? "Reseller portal sign in" : partnerPortal === "partner" ? "Partner portal sign in" : t("auth.login.title")}
+        </h1>
         <Link
           href={createAccountHref}
           className="inline-flex min-h-10 items-center rounded-lg border border-[#ccd9c5] px-3 text-sm font-semibold text-[#34571b] hover:bg-[#f5f8ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]"
         >
-          {t("auth.login.createAccount")}
+          {partnerPortal === "partner" ? "Apply for a partner account" : t("auth.login.createAccount")}
         </Link>
       </div>
-      <div role="group" aria-label="Sign-in mode" className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-[#edf2e8] p-1">
+      {!partnerPortal ? <div role="group" aria-label="Sign-in mode" className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-[#edf2e8] p-1">
         {(["workspace", "agent"] as const).map((mode) => (
           <button
             key={mode}
@@ -186,9 +190,11 @@ export function LoginForm({
             {mode === "workspace" ? "Account owner" : "Agent"}
           </button>
         ))}
-      </div>
+      </div> : null}
       <p className="mt-2 text-sm leading-6 text-[#526053]">
-        {signInMode === "agent"
+        {partnerPortal
+          ? "Use the email and password for your partner account."
+          : signInMode === "agent"
           ? "Use the account your administrator gave you to open the team inbox."
           : t("auth.login.subtitle")}
       </p>

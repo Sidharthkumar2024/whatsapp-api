@@ -31,7 +31,7 @@ const plans = [
     fee: 0,
     term: "platform fee",
     clientRates: { inbox: 1499, automation: 2299 },
-    cta: "Enquire about reseller access",
+    cta: "Apply for reseller access",
   },
   {
     tierCode: "FREE_WHITE_LABEL",
@@ -69,6 +69,7 @@ const plans = [
 ] as const;
 
 type PartnerPlan = (typeof plans)[number];
+const resellerPortal = partnerPortalHref("/partner/dashboard?portal=reseller");
 
 const models = [
   { title: "Refer", description: "Introduce businesses that can benefit from a shared WhatsApp inbox.", Icon: Users },
@@ -77,7 +78,7 @@ const models = [
 ] as const;
 
 const launchSteps = [
-  { title: "Apply for a partner account", description: "Choose Referral, Reseller or White-label and tell us about your business. After approval, use the email link to set your password." },
+  { title: "Create your partner account", description: "Resellers can register and verify their email to get started. For Referral and White-label, apply and use your invitation once approved." },
   { title: "Review your plan and pay", description: "Sign in and open Partner plan to see your confirmed tier, included accounts and renewal term. Pay any assigned tier fee from your partner wallet." },
   { title: "Onboard your first client", description: "Referral partners can copy their referral link from Partner plan. Resellers can activate accounts in Customers. White-label partners can also connect their own domain." },
 ] as const;
@@ -155,11 +156,21 @@ function PartnerPlanCard({ plan }: { plan: PartnerPlan }) {
           </dl>
         </div>
       )}
-      <div className="mt-auto pt-6">
+      <div className="mt-auto space-y-2 pt-6">
+        {plan.tierCode === "RESELLER" ? (
+          <Link href="/partners/reseller" prefetch={false} className="inline-flex min-h-11 w-full items-center justify-between gap-3 rounded-xl bg-[#34571b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]">
+            Buy now <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
+          </Link>
+        ) : null}
         <Link href={`/partners?tier=${plan.tierCode}#apply`} prefetch={false} className="inline-flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-[#d7d4f5] px-4 py-2 text-sm font-semibold text-[#5147c3] hover:bg-[#f1efff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]">
           {plan.cta}
           <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
         </Link>
+        {plan.tierCode === "RESELLER" ? (
+          <Link href={resellerPortal} prefetch={false} className="inline-flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-[#d7d4f5] px-4 py-2 text-sm font-semibold text-[#5147c3] hover:bg-[#f1efff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]">
+            Open reseller portal <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
+          </Link>
+        ) : null}
       </div>
     </article>
   );
@@ -173,6 +184,7 @@ export const metadata: Metadata = {
 export default async function PartnersPage({ searchParams }: { searchParams: Promise<{ tier?: string | string[] }> }) {
   const { tier } = await searchParams;
   const selectedTier = plans.find((plan) => plan.tierCode === tier)?.tierCode ?? "";
+  const resellerApplication = selectedTier === "RESELLER";
   return (
     <MarketingPageShell>
       <section className="border-b border-[#e4e4eb] bg-[radial-gradient(circle_at_top_left,#eeedff,transparent_58%),#fbfbfd] px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
@@ -187,7 +199,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
               <a href="#apply" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#34571b] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]">
                 Apply for a partner account <ArrowRight aria-hidden="true" className="h-4 w-4" />
               </a>
-              <Link href={partnerPortalHref("/login")} className="inline-flex min-h-11 items-center rounded-xl border border-[#dedbea] bg-white px-5 py-2.5 text-sm font-semibold text-[#454550] hover:bg-[#f7f7fa] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]">
+              <Link href={partnerPortalHref("/partner/dashboard")} prefetch={false} className="inline-flex min-h-11 items-center rounded-xl border border-[#dedbea] bg-white px-5 py-2.5 text-sm font-semibold text-[#454550] hover:bg-[#f7f7fa] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]">
                 Partner sign in
               </Link>
               <a href="#partner-plans" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#dedbea] bg-white px-5 py-2.5 text-sm font-semibold text-[#454550] hover:bg-[#f7f7fa] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]">
@@ -246,10 +258,25 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
         <div className="mx-auto grid max-w-7xl gap-8 lg:grid-cols-[0.75fr_1.25fr] lg:gap-14">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#5147c3]">Become a partner</p>
-            <h2 id="partner-apply-heading" className="nx-display mt-3 text-3xl text-[#17171f] sm:text-4xl">Apply in two minutes</h2>
+            <h2 id="partner-apply-heading" className="nx-display mt-3 text-3xl text-[#17171f] sm:text-4xl">
+              {resellerApplication ? "Apply for reseller access" : "Apply in two minutes"}
+            </h2>
             <p className="mt-3 max-w-sm text-base leading-7 text-[#5f5f6b]">
               Tell us about your business. After approval, you’ll receive an email to set your password and sign in to the partner portal.
             </p>
+            {resellerApplication && (
+              <Link href="/partners/reseller" prefetch={false} className="mr-2 mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#34571b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]">
+                Create a reseller account <ArrowRight aria-hidden="true" className="h-4 w-4" />
+              </Link>
+            )}
+            <Link
+              href={resellerApplication ? resellerPortal : partnerPortalHref("/partner/dashboard")}
+              prefetch={false}
+              className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#d7d4f5] bg-white px-4 py-2 text-sm font-semibold text-[#5147c3] hover:bg-[#f1efff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]"
+            >
+              {resellerApplication ? "Open reseller portal" : "Sign in to your partner portal"}
+              <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
+            </Link>
           </div>
           <PartnerApplyForm selectedTier={selectedTier} />
         </div>

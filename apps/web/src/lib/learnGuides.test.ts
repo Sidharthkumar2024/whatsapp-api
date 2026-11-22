@@ -25,7 +25,7 @@ describe("Learn content integrity", () => {
     const guide = LEARN_GUIDES.find((item) => item.id === "whatsapp-calling")!;
     const availability = guide.details?.availability?.description ?? "";
     expect(availability).toContain("off by default");
-    expect(availability).toContain("native Android 0.2.1 foreground preview");
+    expect(availability).toContain("native Android 0.2.2 foreground preview");
     expect(availability).toContain("Live Meta call delivery and audio have not been verified");
     expect(availability).toContain("physical-device Android acceptance is still required");
     expect(availability).toContain("background, locked-phone and killed-app calling are not supported");

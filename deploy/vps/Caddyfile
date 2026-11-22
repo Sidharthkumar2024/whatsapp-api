@@ -74,8 +74,16 @@ import sites/{$CADDY_WHITE_LABEL_SITE:white-label-disabled.caddy}
 {$DOMAIN_WEB} {
 	import common
 
-	@androidInboxPreview path /downloads/Nexa-Flow-Inbox-Preview-0.2.1-arm64.apk
+	@androidInboxPreview path /downloads/Nexa-Flow-Inbox-Preview-0.2.2.apk
 	handle @androidInboxPreview {
+		root * /data/nexaflow-downloads
+		header Content-Type application/vnd.android.package-archive
+		header Content-Disposition "attachment; filename=Nexa-Flow-Inbox-Preview-0.2.2.apk"
+		file_server
+	}
+
+	@androidInboxArm64Preview path /downloads/Nexa-Flow-Inbox-Preview-0.2.1-arm64.apk
+	handle @androidInboxArm64Preview {
 		root * /data/nexaflow-downloads
 		header Content-Type application/vnd.android.package-archive
 		header Content-Disposition "attachment; filename=Nexa-Flow-Inbox-Preview-0.2.1-arm64.apk"

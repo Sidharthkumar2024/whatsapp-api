@@ -1,3 +1,5 @@
+import { ANDROID_PREVIEW_VERSION } from "../../src/lib/portalLinks";
+
 export type LearnGuideDetails = {
   goal?: string;
   prerequisites?: readonly string[];
@@ -47,8 +49,8 @@ export const GUIDE_DETAILS: Readonly<Record<string, LearnGuideDetails>> = {
   },
   mobile: {
     prerequisites: ["A workspace account and a supported browser on your phone."], roles: ["All workspace members"],
-    stepTitles: ["Open your mobile Inbox", "Check native build availability", "Allow device notifications"],
-    checks: ["Sign in to the same workspace and confirm the expected conversations.", "Check a controlled notification after granting device permission."], relatedGuideIds: ["account", "team"],
+    stepTitles: ["Open your mobile Inbox", "Get the right app for your phone", "Check notification availability"],
+    checks: ["Sign in to the same workspace and confirm the expected conversations.", "On a build with push support, grant device permission and check a controlled notification."], relatedGuideIds: ["account", "team"],
   },
   "contacts-and-audience": {
     prerequisites: ["Permission to manage contacts and campaigns.", "A contact file and a recorded basis for WhatsApp opt-in."], roles: ["Authorized campaign operator"],
@@ -102,9 +104,9 @@ export const GUIDE_DETAILS: Readonly<Record<string, LearnGuideDetails>> = {
   },
   "whatsapp-calling": {
     goal: "Prepare a number’s calling hours, routing and panel preferences; then answer an authorized incoming call after activation and distinguish confirmed provider results from previews.",
-    prerequisites: ["Calling activated by the platform administrator after Meta eligibility, signed calls-webhook subscription and audio transport checks. It is off by default.", "An eligible connected Meta number, the call-answer permission and access to its conversation and receiving number. Existing custom roles need the call-answer permission explicitly. Support sessions cannot receive or control calls.", "A supported HTTPS browser with microphone permission and working audio devices, or native Android 0.2.1 with Calling support. Only a Business Admin with WhatsApp configuration permission can change a number’s calling policy."],
+    prerequisites: ["Calling activated by the platform administrator after Meta eligibility, signed calls-webhook subscription and audio transport checks. It is off by default.", "An eligible connected Meta number, the call-answer permission and access to its conversation and receiving number. Existing custom roles need the call-answer permission explicitly. Support sessions cannot receive or control calls.", `A supported HTTPS browser with microphone permission and working audio devices, or the native Android ${ANDROID_PREVIEW_VERSION} Inbox preview. Only a Business Admin with WhatsApp configuration permission can change a number’s calling policy.`],
     roles: ["Business administrator", "Team lead", "Agent"],
-    availability: { title: "Browser and Android foreground preview: activation required", description: "Browser calling and the native Android 0.2.1 foreground preview require an administrator-controlled setting that is off by default. Live Meta call delivery and audio have not been verified for this release, and physical-device Android acceptance is still required. Keep the Android app open: background, locked-phone and killed-app calling are not supported. iPhone native calling and signing/distribution remain separate. Meta number settings and the no-audio demo do not activate the audio feature." },
+    availability: { title: "Browser and Android foreground preview: activation required", description: `Browser calling and the native Android ${ANDROID_PREVIEW_VERSION} foreground preview require an administrator-controlled setting that is off by default. Live Meta call delivery and audio have not been verified for this release, and physical-device Android acceptance is still required. Keep the Android app open: background, locked-phone and killed-app calling are not supported. iPhone native calling and signing/distribution remain separate. Meta number settings and the no-audio demo do not activate the audio feature.` },
     stepTitles: ["Confirm calling and device readiness", "Check the number’s Meta calling setting", "Set hours, time zone and local closed dates", "Choose a team and unavailable-call behavior", "Choose your own panel and browser ringtone", "Answer, mute and hang up", "Review the bounded call history", "Try the separate simulated controls"],
     checks: ["The intended number’s status is reported only after Meta answers. A settings check, deployed portal or APK alone does not verify live audio.", "Save requires an exact provider readback of the owned icon/hours settings and preservation of existing known settings and holiday overrides. A pending confirmation must not be treated as Saved.", "Test the selected time zone, local closed date and team/member routing with authorized test participants after activation. Ring my panel and browser sound are personal preferences, not permission grants.", "Confirm the receiving number, actual two-way audio, mute behavior and final provider outcome on the supported browser and native Android device. Local microphone shutdown is not proof of remote hangup.", "The demo and controlled screenshots are illustrative. They do not prove Meta approval, live call delivery, background ringing or native iPhone readiness."],
     troubleshooting: [

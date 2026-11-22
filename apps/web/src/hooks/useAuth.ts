@@ -31,9 +31,14 @@ export function useAuth(opts: { required?: boolean; roles?: RoleName[] } = {}) {
 
   useEffect(() => {
     let cancelled = false;
-    const loginTarget = () => loginHref(
-      isPlatformSessionOrigin() && platformPathHost(window.location.pathname) === "inbox" ? "/login?continue=inbox" : "/login",
-    );
+    const loginTarget = () => {
+      const { pathname, search } = window.location;
+      if (pathname.startsWith("/partner/")) {
+        const portal = new URLSearchParams(search).get("portal") === "reseller" ? "reseller" : "partner";
+        return loginHref(`/login?portal=${portal}`);
+      }
+      return loginHref(isPlatformSessionOrigin() && platformPathHost(pathname) === "inbox" ? "/login?continue=inbox" : "/login");
+    };
     (async () => {
       const initialSession = captureBrowserSession();
       const access = await getBrowserAccessToken(false, initialSession);

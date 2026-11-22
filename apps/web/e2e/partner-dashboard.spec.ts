@@ -30,7 +30,8 @@ test("Partner dashboard uses real fixture totals and readable theme controls", a
     }
   });
   await page.setViewportSize({ width: 1280, height: 820 });
-  await page.goto("/partner/dashboard");
+  await page.goto("/partners");
+  await page.getByRole("link", { name: "Open reseller portal" }).click();
   const heading = page.getByRole("heading", { name: "Welcome back, Partner fixture" });
   await expect(heading).toBeVisible();
   await expect(heading).toHaveCSS("color", "rgb(23, 23, 31)");
@@ -73,4 +74,28 @@ test("Partner dashboard uses real fixture totals and readable theme controls", a
   await expect(menu).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");
   await expect(menu).toHaveAttribute("aria-expanded", "false");
+});
+
+test("partner staff entering through the reseller link go to Tickets", async ({ page, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  let dashboardRequests = 0;
+  await page.addInitScript(() => localStorage.setItem("nx_access", "partner-staff-fixture"));
+  await page.route("**/api/v1/**", (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    const headers = {
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+    };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (pathname.startsWith("/api/v1/partner/dashboard")) dashboardRequests++;
+    const data = pathname === "/api/v1/auth/me"
+      ? { user: { id: "staff", tenantId: "reseller", role: "WHITE_LABEL_ADMIN", partnerRole: "STAFF", name: "Test Staff" } }
+      : [];
+    return route.fulfill({ headers, json: { success: true, data } });
+  });
+  await page.goto("/partners");
+  await page.getByRole("link", { name: "Open reseller portal" }).click();
+  await expect(page).toHaveURL(/\/partner\/tickets$/);
+  expect(dashboardRequests).toBe(0);
 });

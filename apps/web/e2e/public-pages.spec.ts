@@ -68,7 +68,7 @@ test.describe("public pages render without auth", () => {
     await expect(page.getByRole("figure", { name: /Team Inbox/ })).toBeVisible();
     await expect(page.getByRole("link", { name: "Nexa Flow by Nexadly home" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Create free account" }).first()).toHaveAttribute("href", /\/signup$/);
-    await expect(page.getByRole("link", { name: "Download Android APK", exact: true })).toHaveAttribute("href", /^https:\/\/whatsapp\.nexadly\.com\/downloads\/Nexa-Flow-Preview-[\d.]+\.apk$/);
+    await expect(page.getByRole("link", { name: "Download Android APK", exact: true })).toHaveAttribute("href", "https://whatsapp.nexadly.com/downloads/Nexa-Flow-Inbox-Preview-0.2.2.apk");
   });
 
   test("desktop landing menus open and close by pointer and keyboard", async ({ page }) => {
@@ -228,7 +228,7 @@ test.describe("public pages render without auth", () => {
     await expect(tier).toHaveValue("");
     const choices = [
       ["Ask about referrals", "REFERRAL"],
-      ["Enquire about reseller access", "RESELLER"],
+      ["Apply for reseller access", "RESELLER"],
       ["Enquire about Starter", "FREE_WHITE_LABEL"],
       ["Request a Growth quote", "PAID_WHITE_LABEL"],
       ["Request a Scale quote", "WHITE_LABEL_2_YEAR"],
@@ -246,5 +246,62 @@ test.describe("public pages render without auth", () => {
     await form.getByRole("button", { name: "Apply to partner" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Application received" })).toBeVisible();
     expect(submissions).toMatchObject([{ tierCode: "WHITE_LABEL_2_YEAR", company: "Local test company" }]);
+  });
+
+  test("reseller Buy now opens zero-fee registration and the portal has its own sign-in", async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const registrations: unknown[] = [];
+    const passwordSetups: unknown[] = [];
+    await page.route("**/api/v1/**", (route) => {
+      const request = route.request();
+      const pathname = new URL(request.url()).pathname;
+      const headers = {
+        "Access-Control-Allow-Origin": new URL(baseURL!).origin,
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization",
+        "Access-Control-Allow-Credentials": "true",
+      };
+      if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+      if (pathname.endsWith("/partner-applications/register-reseller")) {
+        registrations.push(request.postDataJSON());
+        return route.fulfill({ status: 202, headers, json: { success: true, data: { received: true } } });
+      }
+      if (pathname.endsWith("/auth/reset-password")) {
+        passwordSetups.push(request.postDataJSON());
+        return route.fulfill({ status: 200, headers, json: { success: true, data: { message: "Password set" } } });
+      }
+      return route.fulfill({ status: 401, headers, json: { success: false } });
+    });
+
+    await page.goto("/partners");
+    const reseller = page.locator("article").filter({ has: page.getByRole("heading", { name: "Reseller", exact: true }) });
+    await expect(reseller.getByRole("link", { name: "Open reseller portal" })).toHaveAttribute("href", /\/partner\/dashboard\?portal=reseller$/);
+    await reseller.getByRole("link", { name: "Buy now", exact: true }).click();
+    await expect(page).toHaveURL(/\/partners\/reseller$/);
+    await expect(page.getByRole("heading", { name: "Create a reseller account" })).toBeVisible();
+    await expect(page.getByText("₹0", { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    const form = page.getByRole("form", { name: "Reseller registration" });
+    await form.getByLabel("Your name").fill("Local Tester");
+    await form.getByLabel("Company").fill("Local test company");
+    await form.getByLabel("Work email").fill("reseller@example.test");
+    await form.getByRole("button", { name: "Create account" }).click();
+    await expect(page.getByRole("heading", { name: "Check your work email" })).toBeVisible();
+    expect(registrations).toEqual([{ name: "Local Tester", company: "Local test company", email: "reseller@example.test" }]);
+
+    await page.goto("/reset-password?token=fixture-token&invite=1&portal=reseller");
+    await expect(page.getByRole("heading", { name: "Set your reseller password" })).toBeVisible();
+    await page.getByLabel("New password").fill("Fixture-password-12");
+    await page.locator("form").getByRole("button", { name: "Update password" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Your reseller account is active" })).toBeVisible();
+    expect(passwordSetups).toEqual([{ token: "fixture-token", newPassword: "Fixture-password-12" }]);
+    await page.getByRole("link", { name: "Sign in to the reseller portal" }).click();
+    await expect(page.getByRole("heading", { name: "Reseller portal sign in" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Create account", exact: true })).toHaveAttribute("href", /\/partners\/reseller$/);
+
+    await page.goto("/partners?tier=RESELLER#apply");
+    await page.locator("#apply").getByRole("link", { name: "Open reseller portal" }).click();
+    await expect(page).toHaveURL(/\/login\?portal=reseller$/);
+    await expect(page.getByRole("heading", { name: "Reseller portal sign in" })).toBeVisible();
   });
 });

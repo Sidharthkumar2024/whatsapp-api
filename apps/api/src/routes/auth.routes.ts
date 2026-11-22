@@ -33,6 +33,7 @@ import {
 } from "../services/email.service";
 import { getWebUrl } from "../services/platformSettings.service";
 import { requireAuth, RequestWithAuth , PARTNER_PAUSED_MESSAGE } from "../middleware/auth";
+import { redisRateLimit } from "../middleware/redisRateLimit";
 import {
   gateTwoFactor,
   verifyUserToken,
@@ -49,8 +50,10 @@ import { attachReferral } from "../services/partnerReferral.service";
 import { sessionOverLimit } from "../services/customRole.service";
 import { asleepPartnerForOrigin, partnerForOrigin, pausedMessage } from "../services/partnerDomainSleep.service";
 import { buildPartnerVerifyEmail, provisionPartnerTrialWorkspace, SIGNUPS_CLOSED } from "../services/partnerSignup.service";
+import { activateResellerRegistration, isResellerSetupToken } from "../services/resellerRegistration.service";
 
 const router = Router();
+const resellerActivationLimit = redisRateLimit({ name: "reseller-activation", windowMs: 60_000, max: 10 });
 
 // ----------------------------------------------------------------------------
 // Validation schemas
@@ -758,9 +761,21 @@ router.post(
 
 router.post(
   "/reset-password",
+  (req: Request, res: Response, next: NextFunction) => {
+    if (typeof req.body?.token === "string" && isResellerSetupToken(req.body.token)) {
+      return resellerActivationLimit(req, res, next);
+    }
+    return next();
+  },
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { token, newPassword } = parseBody(resetSchema, req.body);
+      if (isResellerSetupToken(token)) {
+        if (getCustomerWebOrigin(req)) throw invalidPasswordResetLink();
+        await activateResellerRegistration(token, newPassword, extractRequestMeta(req));
+        res.json({ success: true, data: { message: "Reseller account activated. You can now sign in." } });
+        return;
+      }
       const hash = authService.hashOpaqueToken(token);
 
       const record = await prisma.passwordResetToken.findUnique({

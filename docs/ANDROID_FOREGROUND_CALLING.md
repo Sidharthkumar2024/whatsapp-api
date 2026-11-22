@@ -2,6 +2,8 @@
 
 ## Scope
 
+The [mobile guide](https://whatsapp.nexadly.com/mobile) links to the current standalone Inbox preview with foreground Calling support. Native preview push and background calling remain unavailable.
+
 Version0.2.1/versionCode2 adds a foreground-only Android audio adapter and controls using the existing gated Calling API. The preview keeps `com.nexaflow.ai.preview`; the production identity remains `com.nexaflow.ai`. Native push is disabled in the standalone preview as before. The backend `WHATSAPP_CALLING_ENABLED` flag defaults off, so deployment or installing the APK does not activate calling. Eligible Meta setup, the browser/API Calling migration, current chat/number permission and explicit feature activation are still required.
 
 The native Calling surface appears only on supported Android builds when discovery authorizes the signed-in workspace member. It offers Answer, Decline, Not now, Mute/Unmute, Hang up, linked chat and the latest50visible calls. This is separate from the settings/demo screen. The iOS/web platform adapter stays unavailable and does not claim native calling.

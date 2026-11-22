@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { api, ApiClientError } from "../../../src/lib/api";
+import { navigatePlatform, platformAppHref } from "../../../src/lib/platformOrigins";
 
 const USAGE_PERIOD_LABELS = {
   "7d": "Last 7 days",
@@ -79,6 +81,7 @@ interface PartnerAssistantSummary {
 }
 
 export default function PartnerDashboardPage() {
+  const router = useRouter();
   const { user, loading, signOut } = useAuth({
     required: true,
     roles: ["WHITE_LABEL_ADMIN"],
@@ -91,7 +94,8 @@ export default function PartnerDashboardPage() {
     useState<PartnerAssistantSummary | null>(null);
   const [assistantLoading, setAssistantLoading] = useState(false);
   const [selectedPeriod, setSelectedPeriod] = useState<UsagePeriod>("30d");
-  const requestKey = user ? `${user.id}:${user.tenantId}:${selectedPeriod}:${retry}` : null;
+  const staff = user?.partnerRole === "STAFF";
+  const requestKey = user && !staff ? `${user.id}:${user.tenantId}:${selectedPeriod}:${retry}` : null;
   const dashboard = dashboardResult?.key === requestKey ? dashboardResult : null;
   const data = dashboard?.data;
 
@@ -121,14 +125,18 @@ export default function PartnerDashboardPage() {
   }, [requestKey, selectedPeriod]);
 
   useEffect(() => {
-    if (!user) return;
+    if (staff) navigatePlatform(platformAppHref("/partner/tickets"), router.replace);
+  }, [router, staff]);
+
+  useEffect(() => {
+    if (!user || staff) return;
     api.get<CustomerHealthRow[]>("/api/v1/partner/customer-health?limit=6")
       .then(setHealthRows)
       .catch(() => setHealthRows([]));
     refreshAssistantSummary();
-  }, [user]);
+  }, [staff, user]);
 
-  if (loading || !user) {
+  if (loading || !user || staff) {
     return <div className="p-10 text-center text-sm text-[var(--nx-muted)]">Loading Agency Dashboard…</div>;
   }
 
