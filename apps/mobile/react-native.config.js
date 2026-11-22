@@ -3,9 +3,14 @@ const previewFirebasePlatforms = process.env.NEXAFLOW_ANDROID_PREVIEW_PUSH === "
   ? { ios: null }
   : { android: null, ios: null };
 
-module.exports = standalonePreview ? {
+const partnerAndroid = Boolean(process.env.NEXAFLOW_PARTNER_ANDROID_MANIFEST);
+const firebasePlatforms = partnerAndroid
+  ? process.env.NEXAFLOW_PARTNER_ANDROID_FIREBASE === "1" ? { ios: null } : { android: null, ios: null }
+  : previewFirebasePlatforms;
+
+module.exports = standalonePreview || partnerAndroid ? {
   dependencies: {
-    "@react-native-firebase/app": { platforms: previewFirebasePlatforms },
-    "@react-native-firebase/messaging": { platforms: previewFirebasePlatforms },
+    "@react-native-firebase/app": { platforms: firebasePlatforms },
+    "@react-native-firebase/messaging": { platforms: firebasePlatforms },
   },
 } : {};

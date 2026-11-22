@@ -270,7 +270,7 @@ export default function InboxScreen() {
                   {pinned ? <Ionicons color={colors.textMuted} name="pin" size={15} /> : null}
                   {unreadCount > 0 ? (
                     <View style={[styles.unread, { backgroundColor: colors.primary }]}>
-                      <Text style={styles.unreadText}>{unreadCount > 99 ? "99+" : unreadCount}</Text>
+                      <Text style={[styles.unreadText, { color: colors.onPrimary }]}>{unreadCount > 99 ? "99+" : unreadCount}</Text>
                     </View>
                   ) : null}
                 </View>

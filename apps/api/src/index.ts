@@ -26,6 +26,8 @@ import {
   blockDangerousImpersonationActions,
 } from "./middleware/auth";
 import { requestLoggerMiddleware, logger } from "./lib/logger";
+import partnerAndroidDownloadRoutes from "./routes/partnerAndroidDownload.routes";
+import { startPartnerAndroidBuildWorker, stopPartnerAndroidBuildWorker } from "./services/partnerAndroidBuild.worker";
 import authRoutes from "./routes/auth.routes";
 import platformSessionRoutes from "./routes/platform-session.routes";
 import tenantsRoutes from "./routes/tenants.routes";
@@ -349,6 +351,7 @@ app.use(helmet());
 // Caddy calls this on the private Docker network before forwarding a branded
 // page or asset. The public API site blocks this route.
 app.get(CUSTOMER_PORTAL_HOST_CHECK, verifyCustomerPortalHost);
+app.use("/app", partnerAndroidDownloadRoutes);
 app.get(MANAGED_RESELLER_READY_CHECK, verifyManagedResellerReadinessHost);
 
 app.use((req, res, next) => {
@@ -704,9 +707,11 @@ async function startWorkers(): Promise<void> {
   await startAiVisibilityWorker();
   await startTemplateStatusSyncWorker();
   await startSheetRowSendWorker();
+  startPartnerAndroidBuildWorker();
 }
 
 function stopWorkers(): void {
+  stopPartnerAndroidBuildWorker();
   stopWhatsAppCallWorker();
   stopSheetRowSendWorker();
   stopCampaignWorker();

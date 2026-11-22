@@ -43,6 +43,15 @@ http://:8080 {
 		}
 		redir @resellerHome /login 302
 
+		@brandedAndroid path /app/android /app/android.apk
+		handle @brandedAndroid {
+			reverse_proxy {$API_UPSTREAM} {
+				header_up Host {http.request.hostport}
+				header_up -Cookie
+				header_up -Authorization
+			}
+		}
+
 		reverse_proxy {$WEB_UPSTREAM} {
 			header_up Host {http.request.hostport}
 			header_up X-Forwarded-Proto https

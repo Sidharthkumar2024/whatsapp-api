@@ -8,7 +8,7 @@
 // surfaces (login) never establish a socket.
 
 import { io, Socket } from "socket.io-client";
-import { API_BASE, authSession, refreshAccessToken, tokenStore } from "./api";
+import { API_BASE, NATIVE_PARTNER_ORIGIN_HEADERS, authSession, refreshAccessToken, tokenStore } from "./api";
 import { isSocketAuthFailure } from "./socketAuth";
 
 export type RealtimeEvent =
@@ -42,6 +42,7 @@ async function connect(): Promise<Socket | null> {
     const s = io(API_BASE, {
       path: "/realtime",
       transports: ["websocket"],
+      extraHeaders: NATIVE_PARTNER_ORIGIN_HEADERS,
       auth: { token },
       reconnection: true,
       reconnectionAttempts: Infinity,

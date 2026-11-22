@@ -5,6 +5,7 @@ import { logAudit } from "./audit.service";
 import { buildDomainRecords, normalizeDomain, paidWhiteLabelSetupAvailable } from "./domain.service";
 import { partnerCommerceTransaction } from "./partnerCommerceTransaction";
 import { payTierFeeInTransaction, tierFeeStatus } from "./partnerProgram.service";
+import { assertPartnerFirstTermPaid, firstTermPaymentSelect } from "./partnerFirstTerm.service";
 
 /**
  * White-Label Service - Partner branding customization
@@ -95,7 +96,7 @@ export async function prepareWhiteLabelSetup(
         status: true,
         domainAsleepSince: true,
         partnerTierSince: true,
-        partnerTierPaidUntil: true,
+        ...firstTermPaymentSelect,
         partnerTier: { select: { id: true, name: true, whiteLabel: true, isActive: true, feePaise: true, termMonths: true } },
       },
     });
@@ -111,6 +112,7 @@ export async function prepareWhiteLabelSetup(
       tier.feePaise !== quote.amountPaise || tier.termMonths !== quote.termMonths)) {
       throw new ApiError(ErrorCodes.CONFLICT, 409, "The partner plan fee or term changed. Refresh your plan before paying.");
     }
+    if (!paymentRequest) assertPartnerFirstTermPaid(partner);
     const fee = tierFeeStatus(tier, partner.partnerTierPaidUntil, now, partner.partnerTierSince);
     if (fee.overdue && !paymentRequest) {
       throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Pay the overdue fee from Partner plan to continue.");

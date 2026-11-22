@@ -3,6 +3,7 @@ import Constants from "expo-constants";
 import type { Href } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { AppState, PermissionsAndroid, Platform } from "react-native";
+import { PARTNER_APP_BRAND } from "./appBrand";
 import { api, ApiClientError, authSession } from "./api";
 import { useNotification } from "../store/notification";
 
@@ -165,7 +166,7 @@ export async function wirePushHandlers(router: PushRouter, signal: AbortSignal):
     if (signal.aborted) return;
     useNotification.getState().show({
       title: message.notification?.title ?? "New WhatsApp message",
-      body: message.notification?.body ?? "Open NexaFlow to reply.",
+      body: message.notification?.body ?? `Open ${PARTNER_APP_BRAND?.appName ?? "NexaFlow"} to reply.`,
       conversationId: getConversationId(message),
     });
   });

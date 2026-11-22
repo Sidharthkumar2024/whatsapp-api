@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { MarketingPageShell } from "../../../src/components/marketing/MarketingShell";
 import { partnerPortalHref } from "../../../src/lib/portalLinks";
-import { ResellerRegistrationForm } from "./ResellerRegistrationForm";
+import { PartnerRegistrationForm } from "../../../src/components/marketing/PartnerRegistrationForm";
 
 export const metadata: Metadata = {
   title: "Create a reseller account",
@@ -38,7 +38,7 @@ export default function ResellerRegistrationPage() {
               Already registered? Open reseller portal
             </Link>
           </div>
-          <ResellerRegistrationForm />
+          <PartnerRegistrationForm mode="reseller" />
         </div>
       </section>
     </MarketingPageShell>

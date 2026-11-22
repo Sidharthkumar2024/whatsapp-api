@@ -27,7 +27,10 @@ const setupMocks = vi.hoisted(() => ({
 
 vi.mock("@nexaflow/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@nexaflow/db")>()),
-  prisma: { branding: mocks, $transaction: setupMocks.transaction, domain: { findFirst: setupMocks.readDomainStatus } },
+  prisma: {
+    branding: mocks, $transaction: setupMocks.transaction,
+    domain: { findFirst: setupMocks.readDomainStatus }, tenant: { findFirst: setupMocks.partner },
+  },
 }));
 vi.mock("../services/domain.service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/domain.service")>()),
@@ -187,6 +190,19 @@ describe("White Label customer portal setup", () => {
     setupMocks.readWallet.mockResolvedValue(wallet);
     setupMocks.previousFee.mockResolvedValue(null);
     setupMocks.createFee.mockImplementation(async ({ data }) => ({ id: "fee-1", ...data }));
+  });
+
+  it("rejects setup and branding changes before the first White-label fee is paid", async () => {
+    setupMocks.partner.mockResolvedValue({
+      ...paidTierPartner, partnerTierSince: new Date(), partnerFirstTermPaymentRequired: true,
+    });
+    const response = await setup({ domain: pending.domain, applyDns: true });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: expect.stringContaining("first White-label term") });
+    expect((await reset({ scope: "theme" })).status).toBe(403);
+    expect(setupMocks.createDomain).not.toHaveBeenCalled();
+    expect(setupMocks.applyDns).not.toHaveBeenCalled();
+    expect(mocks.upsert).not.toHaveBeenCalled();
   });
 
   it("reserves an exact hostname, saves the brand and returns DNS instructions without writes to Cloudflare by default", async () => {

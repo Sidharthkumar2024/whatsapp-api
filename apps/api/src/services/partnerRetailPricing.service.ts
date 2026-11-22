@@ -2,10 +2,18 @@ import { prisma, Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { z } from "zod";
 import { logAudit } from "./audit.service";
+import { assertPartnerFirstTermPaid, firstTermPaymentRequired, firstTermPaymentSelect } from "./partnerFirstTerm.service";
 import { publicPlan, type PublicPlan } from "./planCatalog.service";
 
 /** Retail prices are partner-owned offers; Plan still owns entitlements and direct prices. */
 export const partnerRetailPriceInput = z.object({
+  displayName: z.string()
+    .refine((value) => !/[\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]/u.test(value), "Use a single-line customer plan name.")
+    .transform((value) => value.trim().replace(/\p{Zs}+/gu, " "))
+    .pipe(z.string().max(80))
+    .transform((value) => value || null)
+    .nullable()
+    .optional(),
   priceInPaisa: z.number().int().min(0).max(1_000_000_000),
   currency: z.literal("INR"),
   isActive: z.boolean(),
@@ -22,8 +30,8 @@ export type EffectiveRetailPlan = PublicPlan & {
 };
 
 const partnerSelect = {
-  id: true, name: true, type: true, status: true,
-  partnerTier: { select: { whiteLabel: true, isActive: true } },
+  id: true, name: true, type: true, status: true, ...firstTermPaymentSelect,
+  partnerTier: { select: { code: true, whiteLabel: true, isActive: true } },
 } satisfies Prisma.TenantSelect;
 
 function supportedCycle(cycle: string) {
@@ -36,6 +44,7 @@ async function requireRetailPartner(partnerTenantId: string, db: PricingDb) {
       !partner.partnerTier?.whiteLabel || !partner.partnerTier.isActive) {
     throw new ApiError(ErrorCodes.FORBIDDEN, 403, "An active white-label partner plan is required to configure customer prices.");
   }
+  assertPartnerFirstTermPaid(partner);
   return partner;
 }
 
@@ -62,6 +71,7 @@ export async function savePartnerRetailPrice(input: RetailInput & {
   ipAddress?: string; userAgent?: string;
 }) {
   const parsed = partnerRetailPriceInput.parse({
+    displayName: input.displayName,
     priceInPaisa: input.priceInPaisa, currency: input.currency, isActive: input.isActive,
     expectedUpdatedAt: input.expectedUpdatedAt,
   });
@@ -73,11 +83,15 @@ export async function savePartnerRetailPrice(input: RetailInput & {
       if (!supportedCycle(plan.billingCycle)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Retail prices support monthly and yearly customer plans.");
       const key = { partnerTenantId: input.partnerTenantId, planId: plan.id };
       const before = await tx.partnerRetailPrice.findUnique({ where: { partnerTenantId_planId: key } });
-      if (before && before.priceInPaisa === parsed.priceInPaisa && before.currency === parsed.currency && before.isActive === parsed.isActive) return before;
+      if (before && before.priceInPaisa === parsed.priceInPaisa && before.currency === parsed.currency &&
+          before.isActive === parsed.isActive && (parsed.displayName === undefined || before.displayName === parsed.displayName)) return before;
       if ((before?.updatedAt.toISOString() ?? null) !== parsed.expectedUpdatedAt) {
         throw new ApiError(ErrorCodes.CONFLICT, 409, "This customer price changed. Reload prices before saving again.");
       }
-      const data = { priceInPaisa: parsed.priceInPaisa, currency: parsed.currency, isActive: parsed.isActive, updatedByUserId: input.updatedByUserId };
+      const data = {
+        priceInPaisa: parsed.priceInPaisa, currency: parsed.currency, isActive: parsed.isActive, updatedByUserId: input.updatedByUserId,
+        ...(parsed.displayName !== undefined ? { displayName: parsed.displayName } : {}),
+      };
       const saved = await tx.partnerRetailPrice.upsert({
         where: { partnerTenantId_planId: key }, create: { ...key, ...data }, update: data,
       });
@@ -98,6 +112,7 @@ export async function savePartnerRetailPrice(input: RetailInput & {
 
 export async function resolveCustomerPlanCatalog(tenantId: string, db: PricingDb = prisma): Promise<{
   source: "DIRECT" | "PARTNER"; partnerTenantId: string | null; plans: EffectiveRetailPlan[];
+  partnerCatalogMode?: "RESELLER";
 }> {
   const tenant = await db.tenant.findUnique({
     where: { id: tenantId }, select: { id: true, type: true, status: true, parentTenantId: true },
@@ -111,22 +126,35 @@ export async function resolveCustomerPlanCatalog(tenantId: string, db: PricingDb
     })) };
   }
   const partnerTenantId = tenant.parentTenantId;
-  // A managed workspace never falls back to NexaFlow direct prices.
   const partner = await db.tenant.findUnique({ where: { id: partnerTenantId }, select: partnerSelect });
   if (tenant.status !== "ACTIVE" || !partner || partner.type !== "WHITE_LABEL" || partner.status !== "ACTIVE" ||
-      !partner.partnerTier?.whiteLabel || !partner.partnerTier.isActive) {
+      !partner.partnerTier?.isActive || firstTermPaymentRequired(partner)) {
     return { source: "PARTNER", partnerTenantId, plans: [] };
   }
+  if (tenant.type === "BUSINESS" && partner.partnerTier.code === "RESELLER" && !partner.partnerTier.whiteLabel) {
+    const plans = await db.plan.findMany({ orderBy: [{ priceInPaisa: "asc" }, { name: "asc" }, { id: "asc" }] });
+    return {
+      source: "PARTNER", partnerTenantId, partnerCatalogMode: "RESELLER",
+      plans: plans.filter((plan) => supportedCycle(plan.billingCycle)).map((plan) => ({
+        ...publicPlan(plan)!, catalogSource: "PARTNER", currency: "INR", retailPriceId: null, retailPriceUpdatedAt: null,
+      })),
+    };
+  }
+  if (!partner.partnerTier.whiteLabel) return { source: "PARTNER", partnerTenantId, plans: [] };
   const prices = await db.partnerRetailPrice.findMany({
     where: { partnerTenantId, isActive: true, currency: "INR" },
     include: { plan: true }, orderBy: [{ priceInPaisa: "asc" }, { planId: "asc" }],
   });
   return { source: "PARTNER", partnerTenantId, plans: prices
     .filter((price) => supportedCycle(price.plan.billingCycle))
-    .map((price) => ({
-      ...publicPlan(price.plan)!, catalogSource: "PARTNER", currency: "INR",
-      priceInPaisa: price.priceInPaisa, retailPriceId: price.id, retailPriceUpdatedAt: price.updatedAt,
-    })) };
+    .map((price) => {
+      const plan = publicPlan(price.plan)!;
+      return {
+        ...plan, displayName: price.displayName ?? plan.displayName, catalogSource: "PARTNER", currency: "INR",
+        features: plan.features.filter((feature) => feature !== "Nexa Flow branding"),
+        priceInPaisa: price.priceInPaisa, retailPriceId: price.id, retailPriceUpdatedAt: price.updatedAt,
+      };
+    }) };
 }
 
 /** Checkout must call this with its transaction and snapshot the returned offer. */

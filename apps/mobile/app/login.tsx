@@ -15,12 +15,13 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ErrorBanner, PrimaryButton } from "../src/components/ui";
+import { MOBILE_DISPLAY_NAME, PARTNER_APP_BRAND } from "../src/lib/appBrand";
 import { API_BASE } from "../src/lib/api";
 import { resolveAuthWebLinks } from "../src/lib/authWebLinks";
 import { radius, shadow, space, usePalette } from "../src/theme";
 import { useAuth } from "../src/store/auth";
 
-const authWebLinks = resolveAuthWebLinks(API_BASE, __DEV__);
+const authWebLinks = resolveAuthWebLinks(API_BASE, __DEV__, PARTNER_APP_BRAND?.portalOrigin);
 
 export default function LoginScreen() {
   const colors = usePalette();
@@ -89,7 +90,7 @@ export default function LoginScreen() {
             <View style={styles.cardHeading}>
               <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.text }]}>Welcome back</Text>
               <Text style={[styles.cardSubtitle, { color: colors.textMuted }]}>
-                Sign in to Nexadly Inbox.
+                Sign in to {MOBILE_DISPLAY_NAME}.
               </Text>
             </View>
 

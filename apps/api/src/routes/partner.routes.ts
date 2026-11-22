@@ -75,6 +75,7 @@ import {
   summarizePartnerBilling,
 } from "../services/partnerDashboard.service";
 import { publicPlan } from "../services/planCatalog.service";
+import { getPartnerPricingCatalog } from "../services/partnerPricingCatalog.service";
 import { getWebUrl } from "../services/platformSettings.service";
 import {
   assertPartnerCanGrantProduct,
@@ -99,9 +100,13 @@ import { signupPlanFor } from "../services/partnerSignup.service";
 import { getSplitWebOrigins, signupWebOrigin } from "../lib/webOrigins";
 import { normalizeDomain, paidWhiteLabelSetupAvailable } from "../services/domain.service";
 import partnerRetailPricingRoutes from "./partner-retail-pricing.routes";
+import partnerAndroidAppRoutes from "./partner-android-app.routes";
+import partnerWalletTopUpRoutes from "./partner-wallet-top-up.routes";
 import { lockTenantPlans } from "../services/customerPlanCheckout.service";
 import { getManagedResellerSubdomain, reserveManagedResellerSubdomain } from "../services/managedResellerSubdomain.service";
 import { requestSavedWhiteLabelSetupEmails } from "../services/whiteLabelSetupEmail.service";
+import { requirePartnerFirstTermPaid } from "../middleware/partnerFirstTerm";
+import { assertPartnerFirstTermPaid, firstTermPaymentSelect } from "../services/partnerFirstTerm.service";
 
 const router = Router();
 
@@ -110,7 +115,10 @@ router.use(
   requireTenantScope,
   requireRole(UserRole.WHITE_LABEL_ADMIN),
 );
+router.use(["/customers", "/domains", "/coupons", "/menu-config", "/program/signup-plan"], requirePartnerFirstTermPaid);
 router.use("/retail-prices", partnerRetailPricingRoutes);
+router.use("/android-app", partnerAndroidAppRoutes);
+router.use("/wallet-top-up", partnerWalletTopUpRoutes);
 router.use("/customers/:customerId/whatsapp-connection", partnerCustomerWhatsAppConnectionRouter);
 
 async function assertPartnerTenant(tenantId: string) {
@@ -800,6 +808,12 @@ router.post(
       });
 
       const created = await prisma.$transaction(async (tx) => {
+        const currentPartner = await tx.tenant.findFirst({
+          where: { id: partner.id, type: TenantType.WHITE_LABEL, status: TenantStatus.ACTIVE },
+          select: firstTermPaymentSelect,
+        });
+        if (!currentPartner) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "An active partner workspace is required.");
+        assertPartnerFirstTermPaid(currentPartner);
         // Login resolves accounts by email. Keep the existence check and the
         // customer/admin inserts in the same serializable transaction.
         const existing = await tx.user.findFirst({
@@ -948,6 +962,15 @@ router.post("/program/managed-subdomain", requirePartnerCapability(PartnerCapabi
       ...extractRequestMeta(req),
     });
     res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/pricing-catalog", requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE), requirePermission(Permissions.BILLING_VIEW), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const partner = await assertPartnerTenant(req.tenantId!);
+    res.json({ success: true, data: await getPartnerPricingCatalog(partner) });
   } catch (err) {
     next(err);
   }

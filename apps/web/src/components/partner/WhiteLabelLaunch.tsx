@@ -49,10 +49,10 @@ interface LaunchResult extends LaunchStatus {
   payment?: TierPaymentReceipt | null;
 }
 
-interface PartnerPlan {
+export interface WhiteLabelPartnerPlan {
   tier: { id: string; name: string; whiteLabel: boolean; isActive: boolean; termMonths: number } | null;
   paidWhiteLabelSetupAvailable?: boolean;
-  tierFee?: { overdue: boolean; canPay: boolean; feePaise: number; paidUntil: string | null; dueBy: string | null };
+  tierFee?: { overdue: boolean; canPay: boolean; feePaise: number; paidUntil: string | null; dueBy: string | null; firstPaymentRequired?: boolean };
   wallet?: { balanceCredits: number; billingMode: string; creditLimit: number } | null;
   domainSleep?: { asleep: boolean };
   renewalsDueIn30Days?: number;
@@ -64,7 +64,7 @@ const dateLabel = (date: string) => new Date(date).toLocaleDateString(undefined,
 const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 const rupees = (paise: number) => inr.format(paise / 100);
 
-function walletSetupOffer(plan: PartnerPlan | null) {
+function walletSetupOffer(plan: WhiteLabelPartnerPlan) {
   const tier = plan?.tier;
   const fee = plan?.tierFee;
   if (!tier?.whiteLabel || !tier.isActive || !tier.id || !Number.isSafeInteger(tier.termMonths) || tier.termMonths < 1 ||
@@ -74,12 +74,13 @@ function walletSetupOffer(plan: PartnerPlan | null) {
   return { payment: { tierId: tier.id, amountPaise: fee.feePaise, termMonths: tier.termMonths }, availablePaise };
 }
 
-export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disabled, onSave }: {
+export function WhiteLabelLaunch({ tenantId, initialPlan, initialBrandName, branding, disabled, onSave }: {
   tenantId: string;
+  initialPlan: WhiteLabelPartnerPlan;
   initialBrandName: string;
   branding: SetupBranding;
   disabled: boolean;
-  onSave: (brandName: string | null | undefined) => void;
+  onSave: (brandName: string | null | undefined, paidUntil?: string) => void;
 }) {
   const [host, setHost] = useState("");
   const [brandNameDraft, setBrandNameDraft] = useState<string>();
@@ -87,7 +88,7 @@ export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disable
   const [result, setResult] = useState<LaunchResult | null>(null);
   const [savedDomain, setSavedDomain] = useState<PortalDomain | null>(null);
   const [domainLoadError, setDomainLoadError] = useState(false);
-  const [plan, setPlan] = useState<PartnerPlan | null>(null);
+  const [refreshedPlan, setRefreshedPlan] = useState<WhiteLabelPartnerPlan | null>(null);
   const [isOwnAccount, setIsOwnAccount] = useState(false);
   const [payWithWallet, setPayWithWallet] = useState(false);
   const [receipt, setReceipt] = useState<TierPaymentReceipt | null>(null);
@@ -96,17 +97,15 @@ export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disable
   const [busy, setBusy] = useState(false);
   const [emailBusy, setEmailBusy] = useState(false);
   const mountedSession = useRef<BrowserSessionSnapshot | null>(null);
+  const plan = refreshedPlan ?? initialPlan;
+  const firstPaymentRequired = plan.tierFee?.firstPaymentRequired === true;
 
   useEffect(() => {
     let current = true;
     const session = captureBrowserSession();
     mountedSession.current = session;
-    void api.get<PartnerPlan>("/api/v1/partner/program").then((data) => {
-      if (current && browserSessionIsCurrent(session)) {
-        setPlan(data);
-        setIsOwnAccount(!isImpersonating(session.access));
-      }
-    }).catch(() => {});
+    setIsOwnAccount(!isImpersonating(session.access));
+    if (firstPaymentRequired) return () => { mountedSession.current = null; };
     const query = new URLSearchParams({ tenantId, portalType: "CUSTOMER" });
     void api.get<PortalDomain[]>(`/api/v1/domains?${query}`).then(([first]) => {
       if (current && browserSessionIsCurrent(session) && first) {
@@ -117,7 +116,7 @@ export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disable
       if (current && browserSessionIsCurrent(session)) setDomainLoadError(true);
     });
     return () => { current = false; mountedSession.current = null; };
-  }, [tenantId]);
+  }, [tenantId, firstPaymentRequired]);
 
   const tierBlocked = plan?.tier?.whiteLabel === false || plan?.tier?.isActive === false;
   const fee = plan?.tierFee;
@@ -189,15 +188,17 @@ export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disable
       if (data.payment) {
         const confirmed = data.payment;
         setReceipt(confirmed);
-        setPlan((previous) => previous?.tierFee ? ({
-          ...previous,
-          tierFee: { ...previous.tierFee, overdue: false, canPay: false, paidUntil: confirmed.paidUntil },
-        }) : previous);
+        if (plan.tierFee) {
+          setRefreshedPlan({
+            ...plan,
+            tierFee: { ...plan.tierFee, overdue: false, canPay: false, firstPaymentRequired: false, paidUntil: confirmed.paidUntil },
+          });
+        }
       }
       setDomainLoadError(false);
       setHost(data.domain.domain);
       if (event) {
-        onSave(data.branding?.brandName);
+        onSave(data.branding?.brandName, data.payment?.paidUntil);
         setBrandNameDraft(undefined);
       }
     } catch (err) {
@@ -206,8 +207,8 @@ export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disable
       if (selectedPayment && browserSessionIsCurrent(session)) {
         setPayWithWallet(false);
         try {
-          const updatedPlan = await api.get<PartnerPlan>("/api/v1/partner/program");
-          if (browserSessionIsCurrent(session)) setPlan(updatedPlan);
+          const updatedPlan = await api.get<WhiteLabelPartnerPlan>("/api/v1/partner/program");
+          if (browserSessionIsCurrent(session)) setRefreshedPlan(updatedPlan);
         } catch { /* The setup response preserves any confirmed payment receipt. */ }
       }
       setBusy(false);
@@ -245,16 +246,22 @@ export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disable
   }
 
   return (
-    <section aria-labelledby="white-label-launch-title" className="nx-surface mb-6 p-4 sm:p-6">
+    <section id="white-label-launch" aria-labelledby="white-label-launch-title" className="nx-surface mb-6 scroll-mt-4 p-4 sm:p-6">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 id="white-label-launch-title" className="font-semibold text-[var(--nx-text)]">Set up your branded customer portal</h2>
-          <p className="mt-1 text-sm text-[var(--nx-muted)]">Save the branding above and connect your customer login domain.</p>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">
+            {firstPaymentRequired ? "Pay for your first term and connect your customer login domain in one step." : "Save your branding and connect your customer login domain."}
+          </p>
         </div>
         <Link href="/partner/plan" className={button}>{plan?.tier?.name ?? "Partner plan"} ↗</Link>
       </div>
       {tierBlocked && <p className="mb-3 text-sm text-[var(--nx-text)]">White-label setup requires an active white-label tier.</p>}
-      {!tierBlocked && fee?.overdue && !offer && <p className="mb-3 text-sm text-[var(--nx-text)]">Pay the overdue fee from Partner plan to continue.</p>}
+      {!tierBlocked && fee?.overdue && !offer && (
+        <p className="mb-3 text-sm text-[var(--nx-text)]">
+          {firstPaymentRequired ? "Pay your first term from Partner plan to continue." : "Pay the overdue fee from Partner plan to continue."}
+        </p>
+      )}
       {domainLoadError && <p role="status" className="mb-3 text-sm text-[var(--nx-muted)]">Saved domains could not load. Enter your domain to check it.</p>}
       {fee && fee.feePaise > 0 && !fee.overdue && (
         <p className="mb-3 text-sm text-[var(--nx-muted)]">
@@ -279,13 +286,15 @@ export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disable
           <input type="checkbox" checked={applyDns} onChange={(event) => setApplyDns(event.target.checked)} disabled={busy} />
           Add DNS records through my connected Cloudflare zone
         </label>
-        {applyDns && <Link href="/partner/domains" className="inline-block text-sm font-medium text-[var(--ag-green-strong)] underline underline-offset-2">Manage Cloudflare connection</Link>}
+        {applyDns && !firstPaymentRequired && <Link href="/partner/domains" className="inline-block text-sm font-medium text-[var(--ag-green-strong)] underline underline-offset-2">Manage Cloudflare connection</Link>}
         {offer && (
           <fieldset disabled={disabled || busy || emailBusy} className="max-w-lg rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
             <legend className="px-1 text-sm font-semibold text-[var(--nx-text)]">Partner tier fee</legend>
             <p className="text-sm text-[var(--nx-muted)]">{rupees(offer.payment.amountPaise)} for {offer.payment.termMonths} months from your partner wallet.</p>
             {!walletSetupAvailable ? (
-              <p className="mt-2 text-sm text-[var(--nx-text)]">Wallet checkout for portal setup will be available when domain hosting is ready.</p>
+              <p className="mt-2 text-sm text-[var(--nx-text)]">
+                Pay your fee from <Link href="/partner/plan" className="font-medium underline underline-offset-2">Partner plan</Link> while domain hosting is being set up.
+              </p>
             ) : canFund ? (
               <label className="mt-2 flex min-h-11 items-center gap-2 text-sm font-medium text-[var(--nx-text)]">
                 <input type="checkbox" checked={payWithWallet} onChange={(event) => setPayWithWallet(event.target.checked)} />

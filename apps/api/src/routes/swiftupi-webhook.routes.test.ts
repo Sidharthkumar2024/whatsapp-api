@@ -4,11 +4,21 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import router from "./swiftupi-webhook.routes";
 
-const mocks = vi.hoisted(() => ({ checkout: vi.fn(), addOn: vi.fn(), credential: vi.fn(), settle: vi.fn(), settleBlueTick: vi.fn() }));
-vi.mock("@nexaflow/db", () => ({ prisma: { customerPlanCheckout: { findFirst: mocks.checkout }, customerBlueTickOrder: { findUnique: mocks.addOn } } }));
+const mocks = vi.hoisted(() => ({
+  checkout: vi.fn(), addOn: vi.fn(), androidOrder: vi.fn(), walletOrder: vi.fn(), credential: vi.fn(),
+  settle: vi.fn(), settleBlueTick: vi.fn(), settleAndroid: vi.fn(), settleWallet: vi.fn(),
+}));
+vi.mock("@nexaflow/db", () => ({ prisma: {
+  customerPlanCheckout: { findFirst: mocks.checkout },
+  customerBlueTickOrder: { findUnique: mocks.addOn },
+  partnerAndroidOrder: { findUnique: mocks.androidOrder },
+  paymentOrder: { findFirst: mocks.walletOrder },
+} }));
 vi.mock("../services/platformSwiftUpiSettings.service", () => ({ loadPlatformSwiftUpiCredentials: mocks.credential }));
 vi.mock("../services/customerPlanCheckout.service", () => ({ handlePaidCustomerPlanSwiftUpiOrder: mocks.settle }));
 vi.mock("../services/customerBlueTick.service", () => ({ handlePaidBlueTickSwiftUpiOrder: mocks.settleBlueTick }));
+vi.mock("../services/partnerAndroidPurchase.service", () => ({ handlePaidPartnerAndroidOrder: mocks.settleAndroid }));
+vi.mock("../services/partnerWalletTopUp.service", () => ({ handlePaidPartnerWalletTopUp: mocks.settleWallet }));
 
 const reference = `c${"a".repeat(24)}`;
 const credentialId = "old-credential-version";
@@ -43,6 +53,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.checkout.mockResolvedValue({ id: reference, gatewayCredentialId: credentialId });
   mocks.addOn.mockResolvedValue(null);
+  mocks.androidOrder.mockResolvedValue(null);
+  mocks.walletOrder.mockResolvedValue(null);
   mocks.credential.mockResolvedValue({ credentialId, value: { webhookSecret, mode: "live" } });
 });
 
@@ -73,6 +85,33 @@ describe("platform SwiftUPI payment callback", () => {
     expect(mocks.settle).not.toHaveBeenCalled();
   });
 
+  it("settles the APK order only after authenticating with its original gateway credential", async () => {
+    mocks.checkout.mockResolvedValue(null);
+    mocks.addOn.mockResolvedValue(null);
+    mocks.androidOrder.mockResolvedValue({ id: reference, gatewayCredentialId: credentialId });
+    expect((await send(success, "another-secret")).status).toBe(403);
+    expect(mocks.settleAndroid).not.toHaveBeenCalled();
+    expect((await send(success)).status).toBe(200);
+    expect(mocks.credential).toHaveBeenLastCalledWith({ credentialId });
+    expect(mocks.settleAndroid).toHaveBeenCalledExactlyOnceWith(reference, providerOrderId, credentialId);
+    expect(mocks.settleBlueTick).not.toHaveBeenCalled();
+    expect(mocks.settle).not.toHaveBeenCalled();
+  });
+
+  it("settles only an authenticated partner wallet top-up with the original credential", async () => {
+    mocks.checkout.mockResolvedValue(null);
+    mocks.walletOrder.mockResolvedValue({ id: reference, swiftUpiCredentialId: credentialId });
+    expect((await send(success, "another-secret")).status).toBe(403);
+    expect(mocks.settleWallet).not.toHaveBeenCalled();
+    expect((await send(success)).status).toBe(200);
+    expect(mocks.walletOrder).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { id: reference, gateway: "SWIFTUPI", walletType: "PARTNER_CREDIT" },
+    }));
+    expect(mocks.credential).toHaveBeenLastCalledWith({ credentialId });
+    expect(mocks.settleWallet).toHaveBeenCalledExactlyOnceWith(reference, providerOrderId, credentialId);
+    expect(mocks.settleAndroid).not.toHaveBeenCalled();
+  });
+
   it("acknowledges the provider's test-mode dashboard event using the active live secret", async () => {
     const dashboardTest = {
       event: "webhook.test", mode: "test",
@@ -83,6 +122,8 @@ describe("platform SwiftUPI payment callback", () => {
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.credential).toHaveBeenCalledExactlyOnceWith({ forExistingOrder: true });
     expect(mocks.checkout).not.toHaveBeenCalled();
+    expect(mocks.androidOrder).not.toHaveBeenCalled();
+    expect(mocks.walletOrder).not.toHaveBeenCalled();
     expect(mocks.settle).not.toHaveBeenCalled();
   });
 

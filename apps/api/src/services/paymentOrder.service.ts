@@ -45,8 +45,8 @@ import {
 
 /** Bounds for amount sanitization. Currency-agnostic — caller is
  *  responsible for unit conversion (paise vs cents) before invoking. */
-const MIN_AMOUNT_UNITS = 100; // ₹1 / $1 smallest unit floor
-const MAX_AMOUNT_UNITS = 10_000_000; // ₹1,00,000 / $1,00,000 ceiling
+export const MIN_AMOUNT_UNITS = 100; // ₹1 / $1 smallest unit floor
+export const MAX_AMOUNT_UNITS = 10_000_000; // ₹1,00,000 / $1,00,000 ceiling
 
 const TERMINAL_STATUSES: readonly PaymentOrderStatus[] = [
   "SUCCEEDED",
@@ -634,6 +634,7 @@ export async function sweepStalePaymentOrders(
   // next scheduled run picks up the remainder.
   const candidates = await prisma.paymentOrder.findMany({
     where: {
+      gateway: { not: "SWIFTUPI" },
       status: { in: ["CREATED", "PENDING"] },
       createdAt: { lt: cutoff },
       NOT: { idempotencyKey: { startsWith: AUTO_RECHARGE_ORDER_PREFIX } },

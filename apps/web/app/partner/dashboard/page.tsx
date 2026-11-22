@@ -89,23 +89,19 @@ export default function PartnerDashboardPage() {
 
   const [dashboardResult, setDashboardResult] = useState<DashboardResult | null>(null);
   const [retry, setRetry] = useState(0);
-  const [healthRows, setHealthRows] = useState<CustomerHealthRow[]>([]);
-  const [assistantSummary, setAssistantSummary] =
-    useState<PartnerAssistantSummary | null>(null);
-  const [assistantLoading, setAssistantLoading] = useState(false);
+  const [customerHealth, setCustomerHealth] = useState<{ workspace: string; rows: CustomerHealthRow[] } | null>(null);
+  const [assistant, setAssistant] = useState<{ key: string; summary: PartnerAssistantSummary | null } | null>(null);
+  const [assistantRevision, setAssistantRevision] = useState(0);
   const [selectedPeriod, setSelectedPeriod] = useState<UsagePeriod>("30d");
   const staff = user?.partnerRole === "STAFF";
-  const requestKey = user && !staff ? `${user.id}:${user.tenantId}:${selectedPeriod}:${retry}` : null;
+  const workspace = user && !staff ? `${user.id}:${user.tenantId}` : null;
+  const requestKey = workspace ? `${workspace}:${selectedPeriod}:${retry}` : null;
+  const assistantKey = workspace ? `${workspace}:${assistantRevision}` : null;
   const dashboard = dashboardResult?.key === requestKey ? dashboardResult : null;
+  const healthRows = customerHealth?.workspace === workspace ? customerHealth.rows : [];
+  const assistantSummary = assistant?.key === assistantKey ? assistant.summary : null;
+  const assistantLoading = Boolean(assistantKey && assistant?.key !== assistantKey);
   const data = dashboard?.data;
-
-  function refreshAssistantSummary() {
-    setAssistantLoading(true);
-    api.get<PartnerAssistantSummary>("/api/v1/partner/assistant/summary")
-      .then(setAssistantSummary)
-      .catch(() => setAssistantSummary(null))
-      .finally(() => setAssistantLoading(false));
-  }
 
   useEffect(() => {
     if (!requestKey) return;
@@ -129,12 +125,30 @@ export default function PartnerDashboardPage() {
   }, [router, staff]);
 
   useEffect(() => {
-    if (!user || staff) return;
-    api.get<CustomerHealthRow[]>("/api/v1/partner/customer-health?limit=6")
-      .then(setHealthRows)
-      .catch(() => setHealthRows([]));
-    refreshAssistantSummary();
-  }, [staff, user]);
+    if (!workspace) return;
+    const controller = new AbortController();
+    void api.get<CustomerHealthRow[]>("/api/v1/partner/customer-health?limit=6", { signal: controller.signal })
+      .then((rows) => {
+        if (!controller.signal.aborted) setCustomerHealth({ workspace, rows });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCustomerHealth({ workspace, rows: [] });
+      });
+    return () => controller.abort();
+  }, [workspace]);
+
+  useEffect(() => {
+    if (!assistantKey) return;
+    const controller = new AbortController();
+    void api.get<PartnerAssistantSummary>("/api/v1/partner/assistant/summary", { signal: controller.signal })
+      .then((summary) => {
+        if (!controller.signal.aborted) setAssistant({ key: assistantKey, summary });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAssistant({ key: assistantKey, summary: null });
+      });
+    return () => controller.abort();
+  }, [assistantKey]);
 
   if (loading || !user || staff) {
     return <div className="p-10 text-center text-sm text-[var(--nx-muted)]">Loading Agency Dashboard…</div>;
@@ -157,14 +171,13 @@ export default function PartnerDashboardPage() {
 
   return (
     <PartnerShell user={user} signOut={signOut}>
-      {/* Upper header action board */}
-      <div className="mb-7 flex flex-col justify-between gap-5 xl:flex-row xl:items-center">
+      <header className="nx-surface mb-5 flex flex-col justify-between gap-5 p-5 sm:p-6 xl:flex-row xl:items-center">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">
             Welcome back, {data?.partnerName ?? user.name}
           </h1>
-          <p className="text-sm text-[var(--nx-muted)]">
-            Your customers, account health and agency revenue in one place.
+          <p className="mt-1.5 text-sm leading-6 text-[var(--nx-muted)]">
+            Manage client workspaces and review their usage and account health.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -191,7 +204,7 @@ export default function PartnerDashboardPage() {
             Review usage
           </Link>
         </div>
-      </div>
+      </header>
 
       {dashboard?.error && (
         <div role="alert" className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-[var(--nx-warning)]/30 bg-[var(--nx-warning-soft)] p-4 text-sm text-[var(--nx-warning)]">
@@ -255,7 +268,7 @@ export default function PartnerDashboardPage() {
           </div>
           <button
             type="button"
-            onClick={refreshAssistantSummary}
+            onClick={() => setAssistantRevision((value) => value + 1)}
             disabled={assistantLoading}
             className="nx-workspace-button min-h-12 w-full px-4 sm:w-auto disabled:cursor-not-allowed"
           >

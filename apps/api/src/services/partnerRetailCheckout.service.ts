@@ -24,7 +24,7 @@ export function assertMerchantPaymentMatches(row: Pick<PartnerRetailCheckout, "i
 }
 
 function publicCheckout(row: PartnerRetailCheckout) {
-  return { id: row.id, planId: row.planId, gateway: row.gateway, status: row.status,
+  return { id: row.id, planId: row.planId, planDisplayName: row.planDisplayName, gateway: row.gateway, status: row.status,
     subtotalInPaisa: row.subtotalInPaisa, taxInPaisa: row.taxInPaisa, amountInPaisa: row.amountInPaisa,
     currency: row.currency, expiresAt: row.expiresAt, paidAt: row.paidAt, createdAt: row.createdAt,
     paymentUrl: row.status === "PENDING" && row.expiresAt > new Date() ? row.paymentUrl : null,
@@ -34,14 +34,17 @@ function publicCheckout(row: PartnerRetailCheckout) {
 export async function getPartnerRetailCheckoutCatalog(tenantId: string) {
   const catalog = await resolveCustomerPlanCatalog(tenantId);
   if (catalog.source !== "PARTNER" || !catalog.partnerTenantId) throw failure("Your workspace uses direct customer billing.");
-  // Standard reseller customers can still read their payment history. Merchant
-  // configuration is white-label-only and there is no catalog to quote here.
-  const gateways = catalog.plans.length ? await listMerchantGateways(catalog.partnerTenantId) : [];
-  const current = await currentSubscription(prisma, tenantId);
-  const plans = catalog.plans.map(plan => ({ ...plan, checkoutAvailable: plan.priceInPaisa > 0 && !!current && current.planId === plan.id && ["annual", "yearly"].includes(plan.billingCycle.toLowerCase()) &&
+  // Resellers' standard catalog is a price reference. Checkout requires a
+  // published merchant offer and existing payment history stays accessible.
+  const retailPlans = catalog.plans.filter(plan => plan.retailPriceId !== null);
+  const [gateways, current, checkouts] = await Promise.all([
+    retailPlans.length ? listMerchantGateways(catalog.partnerTenantId) : [],
+    retailPlans.length ? currentSubscription(prisma, tenantId) : null,
+    prisma.partnerRetailCheckout.findMany({ where: { tenantId, partnerTenantId: catalog.partnerTenantId }, orderBy: { createdAt: "desc" }, take: 30 }),
+  ]);
+  const plans = retailPlans.map(plan => ({ ...plan, checkoutAvailable: plan.priceInPaisa > 0 && !!current && current.planId === plan.id && ["annual", "yearly"].includes(plan.billingCycle.toLowerCase()) &&
     (current.isTrial || current.status !== "ACTIVE" || current.currentPeriodEnd.getTime() - Date.now() <= 30 * 86_400_000) }));
-  const checkouts = await prisma.partnerRetailCheckout.findMany({ where: { tenantId, partnerTenantId: catalog.partnerTenantId }, orderBy: { createdAt: "desc" }, take: 30 });
-  return { enabled: partnerRetailCheckoutEnabled(), plans,
+  return { enabled: catalog.partnerCatalogMode !== "RESELLER" && partnerRetailCheckoutEnabled(), plans,
     gateways: gateways.filter(row => row.enabled && (process.env.NODE_ENV !== "production" || row.mode === "live")), checkouts: checkouts.map(publicCheckout) };
 }
 
@@ -197,7 +200,8 @@ export async function beginPartnerRetailCheckout(input: { tenantId: string; user
     const amount = offer.priceInPaisa + tax;
     if (offer.priceInPaisa <= 0 || amount > 2_147_483_647 || amount !== input.expectedAmountInPaisa) throw failure("The price changed. Reload your provider's payment options.");
     const saved = await tx.partnerRetailCheckout.create({ data: { tenantId: input.tenantId, partnerTenantId: offer.partnerTenantId,
-      planId: input.planId, retailPriceId: offer.retailPriceId!, gateway: value.gateway, credentialId: input.credentialId, idempotencyKey: input.idempotencyKey,
+      planId: input.planId, retailPriceId: offer.retailPriceId!, planDisplayName: offer.displayName,
+      gateway: value.gateway, credentialId: input.credentialId, idempotencyKey: input.idempotencyKey,
       subtotalInPaisa: offer.priceInPaisa, taxInPaisa: tax, amountInPaisa: amount, currency: offer.currency, periodMonths: 12,
       createdByUserId: input.userId, expiresAt: new Date(Date.now() + 60 * 60_000) } });
     await logAudit({ tenantId: input.tenantId, userId: input.userId, action: "CREATE", resource: "PartnerRetailCheckout", resourceId: saved.id,

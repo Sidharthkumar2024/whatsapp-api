@@ -42,8 +42,9 @@ test("Partner dashboard uses real fixture totals and readable theme controls", a
   await expect(page.getByRole("link", { name: "+ Onboard Client" })).toHaveCSS("min-height", "48px");
   await expect(page.getByRole("heading", { name: "Customer Health Radar" })).toBeVisible();
   await expect(page.getByText("Studio Bloom", { exact: true })).toBeVisible();
+  const requestsBeforeRefresh = assistantRequests;
   await page.getByRole("button", { name: "Refresh assistant" }).click();
-  await expect.poll(() => assistantRequests).toBe(2);
+  await expect.poll(() => assistantRequests).toBe(requestsBeforeRefresh + 1);
   await expect(assistant).toBeVisible();
   await expect(page.getByText("321 Cr", { exact: true })).toBeVisible();
   await expect(page.getByText("4,520 Credits", { exact: true })).toHaveCount(0);

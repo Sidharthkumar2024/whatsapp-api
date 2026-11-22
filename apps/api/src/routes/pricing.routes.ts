@@ -2,9 +2,18 @@ import { Router, Response, NextFunction } from "express";
 import { prismaRead } from "@nexaflow/db";
 import { RequestWithAuth } from "../middleware/auth";
 import { publicPlan } from "../services/planCatalog.service";
+import { listPublicPartnerTierTerms } from "../services/partnerProgram.service";
 import { blueTickName, blueTickOffer } from "../services/customerBlueTickPricing";
 
 const router = Router();
+
+router.get("/partner-tiers", async (_req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.set("Cache-Control", "public, max-age=60").json({ success: true, data: await listPublicPartnerTierTerms() });
+  } catch (err) {
+    next(err);
+  }
+});
 
 const customerAddOns = [
   {

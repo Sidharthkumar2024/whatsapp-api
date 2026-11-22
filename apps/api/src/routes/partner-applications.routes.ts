@@ -17,7 +17,9 @@ import { logAudit, extractRequestMeta } from "../services/audit.service";
 import {
   approvePartnerApplication, listPartnerApplications, rejectPartnerApplication, submitPartnerApplication,
 } from "../services/partnerApplication.service";
-import { requestResellerRegistration } from "../services/resellerRegistration.service";
+import {
+  listPaidWhiteLabelRegistrationTiers, requestResellerRegistration, requestWhiteLabelRegistration,
+} from "../services/resellerRegistration.service";
 
 const applySchema = z.object({
   name: z.string().trim().min(2).max(80),
@@ -37,6 +39,9 @@ const resellerRegistrationSchema = applySchema.pick({ name: true, email: true, c
   phone: applySchema.shape.phone.optional(),
   website: z.string().trim().max(200).optional(),
 }).strict();
+const whiteLabelRegistrationSchema = resellerRegistrationSchema.extend({
+  tierCode: z.string().trim().min(1).max(40),
+});
 
 export const publicPartnerApplicationRouter = Router();
 
@@ -58,6 +63,25 @@ publicPartnerApplicationRouter.post("/register-reseller", async (req: Request, r
     res.status(202).json({ success: true, data: { received: true } });
   } catch (err) {
     next(err);
+  }
+});
+
+publicPartnerApplicationRouter.get("/white-label-tiers", async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const data = await listPaidWhiteLabelRegistrationTiers();
+    res.set("Cache-Control", "no-store").json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+publicPartnerApplicationRouter.post("/register-white-label", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { companyFax, ...input } = whiteLabelRegistrationSchema.parse(req.body);
+    if (!companyFax) await requestWhiteLabelRegistration(input);
+    res.status(202).json({ success: true, data: { received: true } });
+  } catch (error) {
+    next(error);
   }
 });
 

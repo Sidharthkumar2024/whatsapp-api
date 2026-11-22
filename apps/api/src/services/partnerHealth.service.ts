@@ -48,7 +48,7 @@ export async function getPartnerHealth(now = new Date()): Promise<HealthRow[]> {
     orderBy: { name: "asc" },
     take: 2000,
     select: {
-      id: true, name: true, status: true, createdAt: true, partnerTierSince: true, partnerTierPaidUntil: true,
+      id: true, name: true, status: true, createdAt: true, partnerTierSince: true, partnerTierPaidUntil: true, partnerFirstTermPaymentRequired: true,
       noLivePaidSince: true, domainSleepWarnedAt: true, domainAsleepSince: true,
       partnerTier: { select: { id: true, name: true, feePaise: true, termMonths: true, maxTrials: true, requiresLivePaidCustomer: true } },
     },
@@ -80,7 +80,7 @@ export async function getPartnerHealth(now = new Date()): Promise<HealthRow[]> {
 
   return partners.map((p) => {
     const c = subBy.get(p.id) ?? { live: 0, trials: 0 };
-    const fee = tierFeeStatus(p.partnerTier, p.partnerTierPaidUntil, now, p.partnerTierSince);
+    const fee = tierFeeStatus(p.partnerTier, p.partnerTierPaidUntil, now, p.partnerTierSince, p.partnerFirstTermPaymentRequired);
     const sleep = sleepDecision({
       requires: !!p.partnerTier?.requiresLivePaidCustomer, liveCount: c.live,
       noLivePaidSince: p.noLivePaidSince, warnedAt: p.domainSleepWarnedAt, asleepSince: p.domainAsleepSince,

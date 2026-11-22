@@ -46,6 +46,7 @@ async function mockPlans(page: Page, baseURL: string, options: {
   checkoutOffer?: typeof checkoutOffer & { creditInPaisa?: number; planPriceInPaisa?: number };
   checkoutGateways?: Array<"RAZORPAY" | "SWIFTUPI">;
   catalogSource?: "DIRECT" | "PARTNER";
+  partnerCatalogMode?: "RESELLER";
   partnerCheckout?: { confirmation: Promise<void> };
   downgrade?: { eligiblePlanIds: string[]; scheduled?: ScheduledDowngrade };
   submitDowngrade?: Promise<void>;
@@ -59,6 +60,7 @@ async function mockPlans(page: Page, baseURL: string, options: {
   const supportRequests: Array<{ subject: string; initialMessage: string }> = [];
   const invoiceDownloads: Array<string | undefined> = [];
   const checkoutRequests: Array<{ planId: string; expectedAmountInPaisa: number; idempotencyKey: string; gateway?: string }> = [];
+  const directCheckoutStatusChecks: string[] = [];
   const partnerCheckoutRequests: Array<{ planId: string; credentialId: string; expectedAmountInPaisa: number; idempotencyKey: string }> = [];
   const partnerStatusChecks: string[] = [];
   const downgradeRequests: Array<{ method: string; planId?: string }> = [];
@@ -121,6 +123,7 @@ async function mockPlans(page: Page, baseURL: string, options: {
           previousSubscription: options.previousSubscription,
           plans: billingPlans,
           catalogSource: options.catalogSource ?? "DIRECT",
+          partnerCatalogMode: options.partnerCatalogMode,
           connectedNumbersUsed: 1,
           templatesDeliveredThisMonth: 24,
           templateDeliveryFees: options.fees,
@@ -135,6 +138,7 @@ async function mockPlans(page: Page, baseURL: string, options: {
           gateway: checkout.gateway, paymentUrl: checkout.gateway === "SWIFTUPI" ? swiftUpiUrl : razorpayUrl });
       }
       case `/api/v1/billing/plan-checkouts/${checkoutId}/check-status`:
+        directCheckoutStatusChecks.push(checkoutId);
         checkoutPaid = true;
         return success({ ...purchaseOffer, id: checkoutId, planName: purchasedPlan.displayName, status: "PAID", paymentUrl: null });
       case "/api/v1/billing/plan-downgrade": {
@@ -211,7 +215,7 @@ async function mockPlans(page: Page, baseURL: string, options: {
         return route.fulfill({ headers, status: 404, json: { success: false, error: { message: "Outside this fixture." } } });
     }
   });
-  return { requests, supportRequests, invoiceDownloads, checkoutRequests, partnerCheckoutRequests, partnerStatusChecks,
+  return { requests, supportRequests, invoiceDownloads, checkoutRequests, directCheckoutStatusChecks, partnerCheckoutRequests, partnerStatusChecks,
     downgradeRequests, blueTickPurchases, blueTickStatusChecks, blueTickDetails };
 }
 
@@ -633,6 +637,51 @@ test("Managed customer Billing shows only the partner catalog and one partner pa
   await expect(available).not.toContainText("₹5,999");
   await expect(page.getByRole("button", { name: "Buy Now", exact: true })).toHaveCount(0);
   expect(downgradeRequests).toEqual([]);
+});
+
+test("Reseller customers can review platform plans and send a plan request through their reseller's support inbox", async ({ page, baseURL }) => {
+  const { requests, checkoutRequests, directCheckoutStatusChecks, supportRequests, downgradeRequests } = await mockPlans(page, baseURL!, {
+    catalogSource: "PARTNER", partnerCatalogMode: "RESELLER", billingPlans: [free, solo, growth], checkoutEnabled: true,
+  });
+  await page.setViewportSize({ width: 390, height: 840 });
+  await page.goto(`/dashboard/billing?checkout=${checkoutId}`);
+  await expect(page.getByRole("heading", { name: "Nexa Flow reseller plans", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Partner payment options", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Buy Now", exact: true })).toHaveCount(0);
+  const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Growth", exact: true }) });
+  await expect(card.getByText("₹5,999 / year", { exact: true })).toBeVisible();
+  await card.getByRole("button", { name: "Review plan", exact: true }).click();
+  await page.getByRole("link", { name: "Contact reseller about this plan", exact: true }).click();
+  await expect(page).toHaveURL(`/dashboard/support?resellerPlan=${growth.id}`);
+  await expect(page.getByRole("textbox", { name: "Subject" })).toHaveValue("Plan request: Growth");
+  expect(supportRequests).toEqual([]);
+  await page.getByRole("button", { name: "Submit ticket", exact: true }).click();
+  await expect.poll(() => supportRequests).toEqual([expect.objectContaining({ subject: "Plan request: Growth" })]);
+  expect([requests, checkoutRequests, directCheckoutStatusChecks, downgradeRequests]).toEqual([[], [], [], []]);
+});
+
+test("A reseller plan support draft only opens for a plan in the signed-in customer's catalog", async ({ page, baseURL }) => {
+  await mockPlans(page, baseURL!, { catalogSource: "PARTNER", partnerCatalogMode: "RESELLER", billingPlans: [solo] });
+  await page.goto(`/dashboard/support?resellerPlan=${growth.id}`);
+  await expect(page.getByText("This plan is unavailable for a reseller request. Review the catalog in Billing.")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Subject" })).toHaveCount(0);
+});
+
+test("A branded Starter subscription retains its name and expiry after its offer is unpublished", async ({ page, baseURL }) => {
+  await mockPlans(page, baseURL!, {
+    catalogSource: "PARTNER",
+    billingPlans: [],
+    currentSubscription: {
+      ...freeSubscription,
+      currentPeriodEnd: "2000-01-01T00:00:00.000Z",
+      plan: { ...free, displayName: "Bloom Inbox membership" },
+    },
+  });
+  await page.goto("/dashboard/billing");
+  await expect(page.getByRole("heading", { name: "Bloom Inbox membership" })).toBeVisible();
+  await expect(page.getByText("Period ended", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ask about renewal" })).toBeVisible();
+  await expect(page.getByText("Free plan", { exact: true })).toHaveCount(0);
 });
 
 test("Managed customer checks SwiftUPI status only after returning to their own payment", async ({ page, baseURL }) => {

@@ -152,6 +152,25 @@ describe("partner tier wallet checkout", () => {
 });
 
 describe("partner customer provisioning", () => {
+  it("blocks customer access and provisioning for a new unpaid White-label owner", async () => {
+    mocks.partnerLookup.mockResolvedValue({
+      id: "partner-1", partnerFirstTermPaymentRequired: true, partnerTierPaidUntil: null,
+    });
+    expect((await fetch(base)).status).toBe(403);
+    const response = await write(base, "POST", payload);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ message: expect.stringContaining("first White-label term") });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(mocks.tenantCreate).not.toHaveBeenCalled();
+  });
+
+  it("allows customer access after the first White-label term is paid", async () => {
+    mocks.partnerLookup.mockResolvedValue({
+      id: "partner-1", partnerFirstTermPaymentRequired: true, partnerTierPaidUntil: new Date("2027-11-21T00:00:00Z"),
+    });
+    expect((await fetch(base)).status).toBe(200);
+  });
+
   it("requires finance capability before an account bundle purchase", async () => {
     const response = await write(base.replace("/customers", "/program/account-bundles"), "POST", {}, "STAFF");
     expect(response.status).toBe(403);

@@ -172,7 +172,7 @@ export function LoginForm({
           href={createAccountHref}
           className="inline-flex min-h-10 items-center rounded-lg border border-[#ccd9c5] px-3 text-sm font-semibold text-[#34571b] hover:bg-[#f5f8ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]"
         >
-          {partnerPortal === "partner" ? "Apply for a partner account" : t("auth.login.createAccount")}
+          {partnerPortal === "partner" ? "Create a partner account" : t("auth.login.createAccount")}
         </Link>
       </div>
       {!partnerPortal ? <div role="group" aria-label="Sign-in mode" className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-[#edf2e8] p-1">

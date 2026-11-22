@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { prisma, loadCredentials, checkOrder } = vi.hoisted(() => ({
-  prisma: { customerPlanCheckout: { findUnique: vi.fn() }, $transaction: vi.fn() },
+  prisma: { customerPlanCheckout: { findUnique: vi.fn(), findFirst: vi.fn() }, $transaction: vi.fn() },
   loadCredentials: vi.fn(),
   checkOrder: vi.fn(),
 }));
@@ -13,7 +13,7 @@ vi.mock("./subscriptionLifecycle.service", () => ({ queueSubscriptionLifecycleEm
 vi.mock("./audit.service", () => ({ logAudit: vi.fn() }));
 vi.mock("./platformSettings.service", () => ({ getWebUrl: vi.fn() }));
 
-import { beginCustomerPlanCheckout, handlePaidCustomerPlanSwiftUpiOrder } from "./customerPlanCheckout.service";
+import { beginCustomerPlanCheckout, getCustomerPlanCheckout, handlePaidCustomerPlanSwiftUpiOrder } from "./customerPlanCheckout.service";
 
 const referenceId = "c" + "a".repeat(24);
 const orderId = "ORD123";
@@ -102,5 +102,21 @@ describe("customer plan checkout pricing changes", () => {
     await expect(beginCustomerPlanCheckout(input)).resolves.toMatchObject({ status: "PAID", amountInPaisa: input.expectedAmountInPaisa });
     expect(tx.platformSetting.findUnique).not.toHaveBeenCalled();
     expect(tx.customerPlanCheckout.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects starting direct checkout for a workspace managed by a reseller", async () => {
+    const tx = configureTransaction(null);
+    tx.tenant.findUnique.mockResolvedValue({ type: "BUSINESS", status: "ACTIVE", parentTenantId: "reseller" });
+    await expect(beginCustomerPlanCheckout(input)).rejects.toMatchObject({ statusCode: 403 });
+    expect(tx.customerPlanCheckout.create).not.toHaveBeenCalled();
+  });
+
+  it("hides any pending direct payment link after a workspace becomes reseller-managed", async () => {
+    prisma.customerPlanCheckout.findFirst.mockResolvedValue({
+      ...checkout, expiresAt: new Date(Date.now() + 60_000), paymentUrl: "https://app.swiftupi.com/pay/order",
+      tenant: { type: "BUSINESS", status: "ACTIVE", parentTenantId: "reseller" },
+    });
+    await expect(getCustomerPlanCheckout("managed", referenceId)).resolves.toMatchObject({ status: "PENDING", paymentUrl: null });
+    expect(checkOrder).not.toHaveBeenCalled();
   });
 });

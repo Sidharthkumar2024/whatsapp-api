@@ -1,6 +1,7 @@
 /* global __dirname */
 const { readFileSync } = require("node:fs");
 const { resolve } = require("node:path");
+const { validatePartnerManifest } = require("./partner-build-config.cjs");
 
 const PREVIEW_ANDROID_PACKAGE = "com.nexaflow.ai.preview";
 const POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS";
@@ -38,7 +39,76 @@ function androidPreviewGoogleServices(file) {
   return file;
 }
 
+function configurePartnerAndroid(config, filename) {
+  const brand = validatePartnerManifest(JSON.parse(readFileSync(filename, "utf8")));
+  const asset = "./assets/icon.png";
+  const push = process.env.NEXAFLOW_PARTNER_ANDROID_FIREBASE === "1";
+  const plugins = config.plugins.flatMap((plugin) => {
+    const name = Array.isArray(plugin) ? plugin[0] : plugin;
+    // Android prebuild configures Google Services from the client file.
+    if (name === "@react-native-firebase/app" || name === "expo-dev-client") return [];
+    if (!Array.isArray(plugin)) return [plugin];
+    const options = { ...plugin[1] };
+    for (const key of ["microphonePermission", "locationWhenInUsePermission", "photosPermission", "cameraPermission"]) {
+      if (typeof options[key] === "string") options[key] = options[key].replace("Nexa Flow", brand.appName);
+    }
+    if (name === "expo-splash-screen") {
+      options.image = asset;
+      options.dark = { ...options.dark, image: asset };
+    }
+    if (name === "expo-build-properties") {
+      options.android = {
+        ...options.android,
+        enableMinifyInReleaseBuilds: true,
+        enableShrinkResourcesInReleaseBuilds: true,
+        // The pinned WebRTC AAR contains a generated stub for its omitted AV1 decoder.
+        extraProguardRules: [options.android?.extraProguardRules, "-dontwarn org.webrtc.Dav1dDecoder$Natives"].filter(Boolean).join("\n"),
+      };
+    }
+    return [[name, options]];
+  });
+  const isNotificationPermission = (name) => name === POST_NOTIFICATIONS || name === "POST_NOTIFICATIONS";
+  const blockedPermissions = config.android.blockedPermissions?.filter((name) => !isNotificationPermission(name)) ?? [];
+  return {
+    ...config,
+    name: brand.appName,
+    slug: brand.packageName.replace(/[._]/g, "-"),
+    scheme: brand.packageName,
+    version: brand.versionName,
+    platforms: ["android"],
+    icon: asset,
+    plugins,
+    android: {
+      ...config.android,
+      package: brand.packageName,
+      versionCode: brand.versionCode,
+      adaptiveIcon: { foregroundImage: asset, backgroundColor: brand.brandColor },
+      allowBackup: false,
+      googleServicesFile: push ? "./google-services.json" : undefined,
+      permissions: push ? config.android.permissions : config.android.permissions?.filter((name) => !isNotificationPermission(name)),
+      blockedPermissions: push ? blockedPermissions : [...blockedPermissions, POST_NOTIFICATIONS],
+    },
+    extra: {
+      ...config.extra,
+      nativePushEnabled: push,
+      partnerAndroid: {
+        appName: brand.appName,
+        brandColor: brand.brandColor,
+        welcomeText: brand.welcomeText,
+        portalOrigin: brand.portalOrigin,
+        apiOrigin: brand.apiOrigin,
+      },
+    },
+  };
+}
+
 module.exports = ({ config }) => {
+  if (process.env.NEXAFLOW_PARTNER_ANDROID_MANIFEST) {
+    if (process.env.APP_ENV !== "production" || process.env.NEXAFLOW_MOBILE_PREVIEW === "1") {
+      throw new Error("A partner Android manifest requires a non-preview production build.");
+    }
+    return configurePartnerAndroid(config, process.env.NEXAFLOW_PARTNER_ANDROID_MANIFEST);
+  }
   const preview = process.env.NEXAFLOW_MOBILE_PREVIEW === "1";
   const previewAndroidPushEnabled = process.env.NEXAFLOW_ANDROID_PREVIEW_PUSH === "1";
   if (preview && process.env.APP_ENV !== "preview") {

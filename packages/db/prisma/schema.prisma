@@ -99,6 +99,7 @@ model Tenant {
   planCheckouts CustomerPlanCheckout[]
   planDowngrade CustomerPlanDowngrade?
   blueTickOrders CustomerBlueTickOrder[]
+  partnerAndroidOrders PartnerAndroidOrder[]
 
   // Partner model (Claude Final Corrected Billing §4). partnerModel +
   // partnerMarginEnabled are set on the WHITE_LABEL partner tenant.
@@ -331,6 +332,8 @@ model Tenant {
   partnerTierSince      DateTime?
   /// Tier fee is paid up to this date (null = never paid). Paid tiers can't activate customers once it passes.
   partnerTierPaidUntil  DateTime?
+  /// Self-serve paid White-label registration requires a settled first term.
+  partnerFirstTermPaymentRequired Boolean @default(false)
   partnerRetailPrices   PartnerRetailPrice[]
   retailPlanCheckouts   PartnerRetailCheckout[] @relation("RetailCheckoutCustomer")
   partnerRetailCheckouts PartnerRetailCheckout[] @relation("RetailCheckoutPartner")
@@ -2634,6 +2637,72 @@ model CustomerBlueTickOrder {
   @@index([tenantId, status])
 }
 
+enum PartnerAndroidBuildStatus {
+  QUEUED
+  BUILDING
+  PUBLISHED
+  FAILED
+}
+
+/// The platform checkout for one partner-specific Android app entitlement.
+model PartnerAndroidOrder {
+  id                  String @id @default(cuid())
+  tenantId            String
+  tenant              Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdByUserId     String
+  idempotencyKey      String
+  gatewayCredentialId String
+  gatewayOrderId      String? @unique
+  paymentUrl          String?
+  status              CustomerPlanCheckoutStatus @default(CREATED)
+  amountPaise         Int
+  subtotalPaise       Int
+  taxPaise            Int
+  brandDomainId       String
+  brandDomain         String
+  expiresAt           DateTime
+  nextCheckAt         DateTime @default(now())
+  paidAt              DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  build               PartnerAndroidBuild?
+
+  @@unique([tenantId, idempotencyKey])
+  @@unique([id, tenantId])
+  @@index([tenantId, status])
+  @@index([status, nextCheckAt])
+}
+
+/// A durable build request inserted in the verified payment transaction.
+model PartnerAndroidBuild {
+  id              String @id @default(cuid())
+  orderId         String @unique
+  tenantId        String
+  order           PartnerAndroidOrder @relation(fields: [orderId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  brandDomainId   String
+  brandDomain     String
+  status          PartnerAndroidBuildStatus @default(QUEUED)
+  attempts        Int @default(0)
+  nextAttemptAt   DateTime @default(now())
+  leaseUntil      DateTime?
+  leaseToken      String?
+  failureMessage  String?
+  artifactFile    String?
+  artifactSha256  String?
+  artifactSignerSha256 String?
+  artifactBytes   Int?
+  androidPackage  String?
+  versionCode     Int @default(1)
+  publishedAt     DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([orderId, tenantId])
+  @@index([tenantId, status])
+  @@index([status, nextAttemptAt])
+  @@index([leaseUntil])
+}
+
 /// A partner's customer-facing price. Plan entitlements and billing cycle remain on Plan.
 model PartnerRetailPrice {
   id                String   @id @default(cuid())
@@ -2641,6 +2710,7 @@ model PartnerRetailPrice {
   partner           Tenant   @relation(fields: [partnerTenantId], references: [id], onDelete: Cascade)
   planId            String
   plan              Plan     @relation(fields: [planId], references: [id], onDelete: Restrict)
+  displayName       String?
   priceInPaisa      Int
   currency          String   @default("INR")
   isActive          Boolean  @default(false)
@@ -2663,6 +2733,7 @@ model PartnerRetailCheckout {
   planId            String
   plan              Plan     @relation(fields: [planId], references: [id], onDelete: Restrict)
   retailPriceId     String
+  planDisplayName   String?
   gateway           String
   credentialId      String
   idempotencyKey    String
@@ -2809,6 +2880,7 @@ model Wallet {
 enum PaymentGateway {
   RAZORPAY
   STRIPE
+  SWIFTUPI
   // PAYPAL, MANUAL_BANK_TRANSFER added later in their own slices.
 }
 
@@ -2852,6 +2924,11 @@ model PaymentOrder {
 
   /// Gateway's order/intent id — never null after a successful create.
   gatewayOrderId String?
+  /// SwiftUPI snapshots are only present for partner wallet funding.
+  swiftUpiCredentialId String?
+  swiftUpiCheckoutUrl   String?
+  swiftUpiExpiresAt     DateTime?
+  swiftUpiNextCheckAt   DateTime?
   /// Client-supplied idempotency key. UNIQUE per tenant — two POSTs
   /// with the same key resolve to the same PaymentOrder row.
   idempotencyKey String
@@ -2877,6 +2954,7 @@ model PaymentOrder {
   @@index([tenantId])
   @@index([walletId])
   @@index([status, createdAt])
+  @@index([gateway, status, swiftUpiNextCheckAt])
   @@index([couponId])
 }
 
@@ -3381,6 +3459,7 @@ model Invoice {
   autoRechargeTransactionId String? @unique
   planCheckoutId String? @unique
   blueTickOrderId String? @unique
+  partnerAndroidOrderId String? @unique
 
   razorpayInvoiceId String?
   stripeInvoiceId   String?

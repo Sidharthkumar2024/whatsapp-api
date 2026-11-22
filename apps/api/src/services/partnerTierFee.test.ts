@@ -26,6 +26,18 @@ describe("tierFeeStatus", () => {
     expect(tierFeeStatus(tier, null, now, days(-FEE_GRACE_DAYS))).toMatchObject({ overdue: true, canPay: true });
   });
 
+  it("requires payment immediately for a self-registered White-label plan while leaving the fee payable", () => {
+    expect(tierFeeStatus(tier, null, now, days(-1), true)).toMatchObject({
+      dueBy: days(-1), overdue: true, canPay: true, firstPaymentRequired: true,
+    });
+    expect(tierFeeStatus(tier, days(60), now, days(-1), true)).toMatchObject({
+      overdue: false, canPay: false, firstPaymentRequired: false,
+    });
+    expect(tierFeeStatus(tier, days(-1), now, days(-60), true)).toMatchObject({
+      overdue: true, canPay: true, firstPaymentRequired: false,
+    });
+  });
+
   it("lets a paid partner renew only in the last 30 days, extending from the paid date", () => {
     expect(tierFeeStatus(tier, days(60), now)).toMatchObject({ overdue: false, canPay: false });
     const early = tierFeeStatus(tier, days(20), now);
@@ -49,6 +61,7 @@ it.each([
     partnerTier: { ...tier, id: "tier-1", name: "White label", isActive: true },
     partnerTierPaidUntil: previousPaidUntil,
     partnerTierSince: days(-300),
+    partnerFirstTermPaymentRequired: firstPaidTerm,
   };
   const tx = {
     tenant: { findFirst: vi.fn().mockResolvedValue(partner), update: vi.fn() },

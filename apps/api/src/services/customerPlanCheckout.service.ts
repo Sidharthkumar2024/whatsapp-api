@@ -403,8 +403,14 @@ export async function getOpenCustomerPlanCheckout(tenantId: string) {
 }
 
 export async function getCustomerPlanCheckout(tenantId: string, id: string) {
-  const checkout = await prisma.customerPlanCheckout.findFirst({ where: { id, tenantId } });
+  const checkout = await prisma.customerPlanCheckout.findFirst({
+    where: { id, tenantId },
+    include: { tenant: { select: { type: true, parentTenantId: true, status: true } } },
+  });
   if (!checkout) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Plan checkout not found.");
+  // The worker still reconciles old payments after a workspace switches to
+  // managed billing. This status endpoint can no longer open or expose a link.
+  if (!allowsPlanCheckout(checkout.tenant)) return { ...publicStatus(checkout), paymentUrl: null };
   if (checkout.status !== "CREATED" && checkout.status !== "PENDING") return publicStatus(checkout);
   if (checkout.gateway === "RAZORPAY" && !configuredPlatformRazorpay()) return publicStatus(checkout);
   const now = new Date();

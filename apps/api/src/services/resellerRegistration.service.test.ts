@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  tier: vi.fn(), user: vi.fn(), transaction: vi.fn(), send: vi.fn(), reserve: vi.fn(),
+  tier: vi.fn(), tiers: vi.fn(), user: vi.fn(), transaction: vi.fn(), send: vi.fn(), reserve: vi.fn(),
   createUser: vi.fn(), createTenant: vi.fn(), usedToken: vi.fn(), audit: vi.fn(),
   findApplication: vi.fn(), createApplication: vi.fn(), updateApplication: vi.fn(),
   redisGet: vi.fn(), redisSet: vi.fn(), redisDelete: vi.fn(), password: vi.fn(),
@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@nexaflow/db", async (original) => ({
   ...await original<typeof import("@nexaflow/db")>(),
-  prisma: { partnerTier: { findFirst: mocks.tier }, user: { findFirst: mocks.user }, $transaction: mocks.transaction },
+  prisma: { partnerTier: { findFirst: mocks.tier, findMany: mocks.tiers }, user: { findFirst: mocks.user }, $transaction: mocks.transaction },
 }));
 vi.mock("../lib/redis", () => ({
   getRedis: async () => ({ get: mocks.redisGet, set: mocks.redisSet, del: mocks.redisDelete }),
@@ -27,7 +27,10 @@ vi.mock("./email.service", () => ({ sendEmail: mocks.send }));
 vi.mock("./managedResellerSubdomain.service", () => ({ reserveManagedResellerSubdomainInTransaction: mocks.reserve }));
 
 import { Prisma } from "@nexaflow/db";
-import { activateResellerRegistration, requestResellerRegistration } from "./resellerRegistration.service";
+import {
+  activateResellerRegistration, activateWhiteLabelRegistration, listPaidWhiteLabelRegistrationTiers,
+  requestResellerRegistration, requestWhiteLabelRegistration,
+} from "./resellerRegistration.service";
 
 const fixture = { name: "Alex West", email: "ALEX@EXAMPLE.TEST", company: "Agency", website: "https://example.test" };
 const meta = { ipAddress: "192.0.2.10", userAgent: "Test Browser" };
@@ -66,6 +69,61 @@ beforeEach(() => {
   mocks.password.mockResolvedValue("test-password-hash");
   mocks.send.mockResolvedValue(undefined);
   mocks.transaction.mockImplementation((work: (client: typeof tx) => Promise<unknown>) => work(tx));
+});
+
+describe("self-serve White-label registration", () => {
+  const tierCode = "PAID_WHITE_LABEL";
+  const paidTier = { code: tierCode, isActive: true, whiteLabel: true, feePaise: { gt: 0 } };
+
+  async function requestWhiteLabelLink() {
+    await requestWhiteLabelRegistration({ ...fixture, tierCode });
+    const text = mocks.send.mock.lastCall?.[0].text as string;
+    const url = new URL(text.split("\n").find(line => line.startsWith("https://"))!);
+    expect(url.pathname).toBe("/reset-password");
+    expect(url.searchParams.get("portal")).toBe("partner");
+    expect(url.searchParams.get("invite")).toBe("1");
+    return url.searchParams.get("token")!;
+  }
+
+  it("lists only configured active paid White-label tiers", async () => {
+    const tiers = [{ code: tierCode, name: "Example White-label", feePaise: 500_000, termMonths: 12 }];
+    mocks.tiers.mockResolvedValue(tiers);
+    expect(await listPaidWhiteLabelRegistrationTiers()).toEqual({ tiers });
+    expect(mocks.tiers).toHaveBeenCalledWith(expect.objectContaining({
+      where: { isActive: true, whiteLabel: true, feePaise: { gt: 0 } },
+    }));
+  });
+
+  it("creates an owner and an unpaid branded tier after email verification without an approval or reseller hostname", async () => {
+    mocks.tier.mockResolvedValue({ id: "white-label-tier" });
+    const token = await requestWhiteLabelLink();
+    expect(token).toMatch(/^whitelabel_/);
+    expect(mocks.createTenant).not.toHaveBeenCalled();
+    await expect(activateResellerRegistration(token, "New password", meta)).rejects.toMatchObject({ statusCode: 401 });
+    await activateWhiteLabelRegistration(token, "New password", meta);
+    expect(mocks.tier).toHaveBeenCalledTimes(2);
+    expect(mocks.tier).toHaveBeenCalledWith({ where: paidTier, select: { id: true } });
+    const created = mocks.createTenant.mock.lastCall?.[0].data;
+    expect(created).toMatchObject({
+      type: "WHITE_LABEL", partnerTierId: "white-label-tier", status: "ACTIVE", partnerFirstTermPaymentRequired: true,
+    });
+    expect(created).not.toHaveProperty("partnerTierPaidUntil");
+    expect(mocks.findApplication).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ tierCode }) }));
+    expect(mocks.createUser).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+      partnerRole: "OWNER", emailVerified: expect.any(Date),
+    }) }));
+    expect(mocks.reserve).not.toHaveBeenCalled();
+    await expect(activateWhiteLabelRegistration(token, "New password", meta)).rejects.toMatchObject({ statusCode: 401 });
+    expect(mocks.createTenant).toHaveBeenCalledTimes(1);
+  });
+
+  it("rechecks the selected tier at activation so a withdrawn or free tier grants no access", async () => {
+    const token = await requestWhiteLabelLink();
+    mocks.tier.mockResolvedValue(null);
+    await expect(activateWhiteLabelRegistration(token, "New password", meta)).rejects.toMatchObject({ statusCode: 409 });
+    expect(mocks.createUser).not.toHaveBeenCalled();
+    expect(mocks.reserve).not.toHaveBeenCalled();
+  });
 });
 
 describe("reseller registration", () => {
@@ -107,6 +165,7 @@ describe("reseller registration", () => {
     expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
     expect(mocks.createTenant).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
       type: "WHITE_LABEL", partnerModel: "RESELLER", partnerTierId: "reseller-tier", status: "ACTIVE",
+      partnerFirstTermPaymentRequired: false,
     }) }));
     expect(mocks.createUser).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
       role: "WHITE_LABEL_ADMIN", partnerRole: "OWNER", status: "ACTIVE", emailVerified: expect.any(Date), password: "test-password-hash",

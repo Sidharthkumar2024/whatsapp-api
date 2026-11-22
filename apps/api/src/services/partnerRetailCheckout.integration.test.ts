@@ -54,7 +54,7 @@ describe.skipIf(!gated)("partner retail payment on isolated PostgreSQL", () => {
     await brandDomain(otherCustomerId, `unverified.${prefix}.example.test`, false);
     const actor = await prisma.user.create({ data: { tenantId: customerId, name: "Verification admin", email: `${prefix}@example.test`, password: "not-a-login-hash", role: "BUSINESS_ADMIN" } }); actorId = actor.id;
     await prisma.subscription.create({ data: { tenantId: customerId, planId, isTrial: true, trialEndsAt: new Date(Date.now() + 86400000), currentPeriodStart: new Date(), currentPeriodEnd: new Date(Date.now() + 86400000) } });
-    await prisma.partnerRetailPrice.create({ data: { partnerTenantId: partnerId, planId, priceInPaisa: 120000, currency: "INR", isActive: true } });
+    await prisma.partnerRetailPrice.create({ data: { partnerTenantId: partnerId, planId, displayName: "Studio Inbox", priceInPaisa: 120000, currency: "INR", isActive: true } });
     const gateway = await saveMerchantGateway(partnerId, actorId, { gateway: "SWIFTUPI", enabled: true, mode: "test", apiSecret: "sk_test_verification-only", webhookSecret: "verification-webhook-secret", baseUrl: "https://payments.example.test", issuerName: "Verification partner issuer", taxBps: 0, autoChargeWholesale: false }); credentialId = gateway.id;
   });
   afterAll(async () => {
@@ -81,11 +81,11 @@ describe.skipIf(!gated)("partner retail payment on isolated PostgreSQL", () => {
       await prisma.partnerTier.update({ where: { id: tierId }, data: { whiteLabel: true } });
     }
   });
-  it("snapshots partner price and tax, reconciles duplicates once and issues the partner's invoice", async () => {
+  it("snapshots the offer name, price and tax and issues one invoice despite later edits and concurrent confirmation", async () => {
     const key = randomUUID();
     const input = { tenantId: customerId, userId: actorId, planId, credentialId, expectedAmountInPaisa: 120000, idempotencyKey: key };
     const opened = await beginPartnerRetailCheckout(input);
-    expect(opened.status).toBe("PENDING");
+    expect(opened).toMatchObject({ status: "PENDING", planDisplayName: "Studio Inbox" });
     expect(createMerchantIntent).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
       returnUrl: `https://${customerDomain}/billing/partner-payments?checkout=${opened.id}`,
     }));
@@ -93,7 +93,11 @@ describe.skipIf(!gated)("partner retail payment on isolated PostgreSQL", () => {
     expect(updatedGateway).toMatchObject({ id: credentialId, taxBps: 250 });
     expect(await beginPartnerRetailCheckout(input)).toMatchObject({ id: opened.id, amountInPaisa: 120000, taxInPaisa: 0 });
     await expect(checkPartnerRetailCheckout(otherCustomerId, opened.id)).rejects.toMatchObject({ statusCode: 404 });
-    await prisma.partnerRetailPrice.updateMany({ where: { partnerTenantId: partnerId, planId }, data: { priceInPaisa: 140000 } });
+    await prisma.partnerRetailPrice.updateMany({
+      where: { partnerTenantId: partnerId, planId }, data: { displayName: "Studio Inbox Plus", priceInPaisa: 140000 },
+    });
+    expect((await getPartnerRetailCheckoutCatalog(customerId)).plans[0]).toMatchObject({ displayName: "Studio Inbox Plus" });
+    expect(await beginPartnerRetailCheckout(input)).toMatchObject({ id: opened.id, planDisplayName: "Studio Inbox", amountInPaisa: 120000 });
     await saveMerchantGateway(partnerId, actorId, { gateway: "SWIFTUPI", enabled: true, mode: "test", apiSecret: "sk_test_rotated-verification", webhookSecret: "rotated-verification-secret", baseUrl: "https://payments.example.test", issuerName: "New issuer after rotation", taxBps: 0, autoChargeWholesale: false });
     const stored = await prisma.partnerRetailCheckout.findUniqueOrThrow({ where: { id: opened.id } });
     const payment = provider.orders.get(stored.gatewayOrderId!)!; payment.paid = true;
@@ -101,7 +105,7 @@ describe.skipIf(!gated)("partner retail payment on isolated PostgreSQL", () => {
     expect(results.every(row => row.status === "PAID")).toBe(true);
     const invoice = await prisma.invoice.findFirstOrThrow({ where: { tenantId: customerId, planCheckoutId: `partner-retail:${opened.id}` } });
     expect(invoice.amountInPaisa).toBe(120000);
-    expect(invoice.renderSnapshot).toMatchObject({ issuerName: "Verification partner issuer" });
+    expect(invoice.renderSnapshot).toMatchObject({ issuerName: "Verification partner issuer", planDisplayName: "Studio Inbox" });
     expect(await prisma.invoice.count({ where: { tenantId: customerId } })).toBe(1);
     expect(await prisma.partnerAccountCharge.count({ where: { customerTenantId: customerId } })).toBe(1);
     expect(await prisma.walletTransaction.count({ where: { tenantId: customerId } })).toBe(0);

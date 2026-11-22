@@ -75,6 +75,9 @@ test.describe("public pages render without auth", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
 
+    const header = page.getByRole("banner");
+    await expect(header.getByRole("link", { name: "Create an account", exact: true })).toHaveAttribute("href", /\/signup$/);
+    await expect(header.getByRole("link", { name: "Login", exact: true })).toHaveAttribute("href", /\/login$/);
     const navigation = page.getByRole("navigation", { name: "Main navigation" });
     const product = navigation.locator("summary").filter({ hasText: "Product" });
     const resources = navigation.locator("summary").filter({ hasText: "Resources" });
@@ -145,15 +148,17 @@ test.describe("public pages render without auth", () => {
     expect(await comparison.evaluate((table) => table.scrollWidth > table.clientWidth)).toBe(true);
   });
 
-  test("Partner Portal stays visible on a narrow phone", async ({ page }) => {
+  test("account actions stay visible on a narrow phone", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
     await page.goto("/");
     const portal = page.getByRole("banner").getByRole("link", { name: "Partner Portal", exact: true });
     await expect(portal).toHaveAttribute("href", /\/partner\/dashboard$/);
     await expect(portal).toBeInViewport();
-    await page.locator('summary[aria-label="Site navigation"]').click();
-    const menu = page.getByRole("navigation", { name: "Mobile navigation" });
-    await expect(menu.getByRole("link", { name: "Start free", exact: true })).toHaveAttribute("href", /\/signup$/);
+    const account = page.getByRole("navigation", { name: "Account access" });
+    await expect(account.getByRole("link", { name: "Create an account", exact: true })).toHaveAttribute("href", /\/signup$/);
+    await expect(account.getByRole("link", { name: "Login", exact: true })).toHaveAttribute("href", /\/login$/);
+    await expect(account.getByRole("link", { name: "Create an account", exact: true })).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   });
 
   test("landing walkthrough and all FAQs respond to clicks and keyboard focus", async ({ page }) => {
@@ -289,6 +294,9 @@ test.describe("public pages render without auth", () => {
     });
 
     await page.goto("/partners");
+    const partnerOptions = page.getByRole("list", { name: "Partner account options" });
+    await expect(partnerOptions.getByRole("link", { name: "Create a reseller account" })).toHaveAttribute("href", "/partners/reseller");
+    await expect(partnerOptions.getByRole("link", { name: "Create a White-label account" })).toHaveAttribute("href", "/partners/white-label");
     const reseller = page.locator("article").filter({ has: page.getByRole("heading", { name: "Reseller", exact: true }) });
     await expect(reseller.getByRole("link", { name: "Open reseller portal" })).toHaveAttribute("href", /\/partner\/dashboard\?portal=reseller$/);
     await reseller.getByRole("link", { name: "Buy now", exact: true }).click();

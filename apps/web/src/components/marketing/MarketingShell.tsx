@@ -1,10 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import {
-  ArrowRight,
   ChevronDown,
   Menu,
-  Users,
 } from "lucide-react";
 import { COMPANY_BRAND, LEGAL_OPERATOR, PLATFORM_SUPPORT_EMAIL, PUBLIC_BRAND } from "../../lib/brand";
 import { customerPortalHref, partnerPortalHref } from "../../lib/portalLinks";
@@ -87,65 +85,47 @@ export function MarketingHeader() {
           </MarketingMenu>
           <Link href={partnerHref} prefetch={false} className={navigationLink}>Partner Portal</Link>
         </nav>
-        <div className="flex items-center gap-2">
-          <a
-            href={loginHref}
-            className="hidden rounded-xl px-3.5 py-2.5 text-sm font-semibold text-[#555560] hover:bg-[#f4f4f8] hover:text-[#17171f] sm:inline-flex"
-          >
-            Log in
-          </a>
-          <Link
-            href={demoHref}
-            className="hidden rounded-xl border border-[#d9d9e2] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#555560] hover:border-[#bdb9f2] hover:text-[#17171f] xl:inline-flex"
-          >
+        <div className="hidden shrink-0 items-center gap-2 lg:flex">
+          <a href={loginHref} className={`${navigationLink} text-sm font-semibold text-[#555560]`}>Login</a>
+          <Link href={demoHref}
+            className="hidden rounded-xl border border-[#d9d9e2] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#555560] hover:border-[#bdb9f2] hover:text-[#17171f] xl:inline-flex">
             Book demo
           </Link>
-          <Link
-            href={partnerHref}
-            prefetch={false}
-            aria-label="Partner Portal"
-            className="inline-flex min-h-11 items-center whitespace-nowrap rounded-xl px-2.5 text-sm font-semibold text-[#34571b] hover:bg-[#eef4e9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b] lg:hidden"
-          >
-            <span className="sm:hidden">Partner</span>
-            <span className="hidden sm:inline">Partner Portal</span>
-          </Link>
-          <a
-            href={signupHref}
-            className="hidden min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-[#34571b] px-3 py-2.5 text-sm font-bold text-white transition hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b] min-[375px]:inline-flex sm:px-4"
-          >
-            Start free
-            <ArrowRight aria-hidden="true" className="hidden h-4 w-4 sm:block" />
+          <a href={signupHref}
+            className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-[#34571b] px-3 py-2.5 text-sm font-bold text-white transition hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b] sm:px-4">
+            Create an account
           </a>
-          <MarketingMenu className="group relative lg:hidden">
-            <summary className="inline-flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-xl border border-[#e4e4eb] text-[#5c5c68] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]" aria-label="Site navigation">
-              <Menu aria-hidden="true" className="h-5 w-5" />
-            </summary>
-            <nav aria-label="Mobile navigation" className="absolute end-0 top-12 max-h-[calc(100dvh-5rem)] w-[min(88vw,340px)] overflow-y-auto rounded-2xl border border-[#e4e4eb] bg-white p-3 shadow-[0_24px_70px_rgba(31,29,73,.16)]">
-              {[
-                { label: "Product", href: "/#product" },
-                { label: "Industries", href: "/industries" },
-                { label: "Pricing", href: "/pricing" },
-                ...resourceItems,
-                { label: "Book demo", href: demoHref },
-              ].map((item) => (
-                <Link key={`${item.label}-${item.href}`} href={item.href} className="block rounded-xl px-3 py-3 text-sm font-semibold text-[#555560] hover:bg-[#f7f7fa] hover:text-[#17171f]">
-                  {item.label}
-                </Link>
-              ))}
-              <div className="my-2 h-px bg-[#ececf2]" />
-              <a href={loginHref} className="block rounded-xl px-3 py-3 text-sm font-semibold text-[#555560] hover:bg-[#f7f7fa]">
-                Log in
-              </a>
-              <a href={signupHref} className="block rounded-xl px-3 py-3 text-sm font-semibold text-[#34571b] hover:bg-[#eef4e9] min-[375px]:hidden">
-                Start free
-              </a>
-              <Link href={partnerHref} prefetch={false} className="flex items-center gap-2 rounded-xl px-3 py-3 text-sm font-semibold text-[#5147c3] hover:bg-[#eeedff]">
-                <Users aria-hidden="true" className="h-4 w-4" /> Partner Portal
-              </Link>
-            </nav>
-          </MarketingMenu>
         </div>
+        <MarketingMenu className="group relative lg:hidden">
+          <summary className="inline-flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-xl border border-[#e4e4eb] text-[#5c5c68] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]" aria-label="Site navigation">
+            <Menu aria-hidden="true" className="h-5 w-5" />
+          </summary>
+          <nav aria-label="Mobile navigation" className="absolute end-0 top-12 max-h-[calc(100dvh-5rem)] w-[min(88vw,340px)] overflow-y-auto rounded-2xl border border-[#e4e4eb] bg-white p-3 shadow-[0_24px_70px_rgba(31,29,73,.16)]">
+            {[
+              { label: "Product", href: "/#product" },
+              { label: "Industries", href: "/industries" },
+              { label: "Pricing", href: "/pricing" },
+              ...resourceItems,
+              { label: "Book demo", href: demoHref },
+            ].map((item) => (
+              <Link key={`${item.label}-${item.href}`} href={item.href} className="block rounded-xl px-3 py-3 text-sm font-semibold text-[#555560] hover:bg-[#f7f7fa] hover:text-[#17171f]">
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+        </MarketingMenu>
       </div>
+      <nav aria-label="Account access" className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.65fr)] items-stretch gap-2 px-4 pb-3 sm:px-6 lg:hidden">
+        <a href={signupHref} className="flex min-h-11 items-center justify-center rounded-xl bg-[#34571b] px-2 text-center text-xs font-bold leading-4 text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b] sm:text-sm">
+          Create an account
+        </a>
+        <Link href={partnerHref} prefetch={false} className="flex min-h-11 items-center justify-center rounded-xl border border-[#d5e2cc] px-2 text-center text-xs font-semibold leading-4 text-[#34571b] hover:bg-[#eef4e9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b] sm:text-sm">
+          Partner Portal
+        </Link>
+        <a href={loginHref} className="flex min-h-11 items-center justify-center rounded-xl border border-[#e4e4eb] px-2 text-center text-xs font-semibold text-[#555560] hover:bg-[#f7f7fa] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b] sm:text-sm">
+          Login
+        </a>
+      </nav>
     </header>
   );
 }

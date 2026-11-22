@@ -50,7 +50,9 @@ import { attachReferral } from "../services/partnerReferral.service";
 import { sessionOverLimit } from "../services/customRole.service";
 import { asleepPartnerForOrigin, partnerForOrigin, pausedMessage } from "../services/partnerDomainSleep.service";
 import { buildPartnerVerifyEmail, provisionPartnerTrialWorkspace, SIGNUPS_CLOSED } from "../services/partnerSignup.service";
-import { activateResellerRegistration, isResellerSetupToken } from "../services/resellerRegistration.service";
+import {
+  activateResellerRegistration, activateWhiteLabelRegistration, isResellerSetupToken, isWhiteLabelSetupToken,
+} from "../services/resellerRegistration.service";
 
 const router = Router();
 const resellerActivationLimit = redisRateLimit({ name: "reseller-activation", windowMs: 60_000, max: 10 });
@@ -203,7 +205,7 @@ async function sendFreshVerificationEmail(
   // A sign-up on a partner's domain verifies on that domain, in its name.
   const verifyUrl = `${partnerSite?.origin ?? signupWebOrigin()}/verify-email?${params}`;
   const email = partnerSite
-    ? { ...buildPartnerVerifyEmail(user.email, verifyUrl, partnerSite.brandName), tenantId: user.tenantId ?? undefined }
+    ? { ...buildPartnerVerifyEmail(user.email, verifyUrl, partnerSite.brandName), tenantId: user.tenantId ?? undefined, brandedAuthentication: true }
     : buildVerifyEmailEmail(user.email, verifyUrl);
   try {
     await sendEmail({ ...email, authentication: true });
@@ -728,8 +730,15 @@ router.post(
             expiresAt: new Date(Date.now() + 30 * 60 * 1000),
           },
         });
-        const resetUrl = `${loginWebOrigin()}/reset-password?token=${raw}`;
-        await sendEmail({ ...buildPasswordResetEmail(user.email, resetUrl), authentication: true }).catch(() => {
+        const partner = site?.partnerPortal ? await partnerForOrigin(req.get("origin")) : null;
+        const brand = partner?.branding?.brandName || partner?.name;
+        const resetOrigin = partner ? new URL(req.get("origin")!).origin : loginWebOrigin();
+        const resetUrl = `${resetOrigin}/reset-password?token=${raw}`;
+        await sendEmail({
+          ...buildPasswordResetEmail(user.email, resetUrl, brand),
+          authentication: true,
+          ...(partner && { tenantId: user.tenantId ?? undefined, brandedAuthentication: true }),
+        }).catch(() => {
           console.warn("[auth] Password reset email delivery was unavailable.");
         });
         if (user.tenantId) {
@@ -762,7 +771,7 @@ router.post(
 router.post(
   "/reset-password",
   (req: Request, res: Response, next: NextFunction) => {
-    if (typeof req.body?.token === "string" && isResellerSetupToken(req.body.token)) {
+    if (typeof req.body?.token === "string" && (isResellerSetupToken(req.body.token) || isWhiteLabelSetupToken(req.body.token))) {
       return resellerActivationLimit(req, res, next);
     }
     return next();
@@ -770,10 +779,14 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { token, newPassword } = parseBody(resetSchema, req.body);
-      if (isResellerSetupToken(token)) {
+      const resellerSetup = isResellerSetupToken(token);
+      if (resellerSetup || isWhiteLabelSetupToken(token)) {
         if (getCustomerWebOrigin(req)) throw invalidPasswordResetLink();
-        await activateResellerRegistration(token, newPassword, extractRequestMeta(req));
-        res.json({ success: true, data: { message: "Reseller account activated. You can now sign in." } });
+        const activate = resellerSetup ? activateResellerRegistration : activateWhiteLabelRegistration;
+        await activate(token, newPassword, extractRequestMeta(req));
+        res.json({ success: true, data: { message: resellerSetup
+          ? "Reseller account activated. You can now sign in."
+          : "White-label account activated. Sign in to fund the wallet and pay for your plan." } });
         return;
       }
       const hash = authService.hashOpaqueToken(token);

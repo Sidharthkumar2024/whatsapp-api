@@ -277,7 +277,11 @@ const fakePrisma = {
   loginEvent: loginEventModel,
   user: userModel,
   tenant: tenantModel,
-  partnerTier: { findFirst: vi.fn(async () => ({ id: "reseller-tier" })) },
+  partnerTier: {
+    findFirst: vi.fn(async ({ where }: { where: { whiteLabel: boolean } }) => ({
+      id: where.whiteLabel ? "white-label-tier" : "reseller-tier",
+    })),
+  },
   partnerApplication: { findFirst: vi.fn(async () => null), create: vi.fn(async () => ({ id: "application" })) },
   plan: planModel,
   subscription: subscriptionModel,
@@ -501,6 +505,36 @@ it("activates a reseller after an emailed setup link and signs in to the partner
   expect(login.json.data.user).toMatchObject({ role: "WHITE_LABEL_ADMIN", partnerRole: "OWNER", status: "ACTIVE" });
   expect((await request(registration)).status).toBe(202);
   expect(vi.mocked(sendEmail)).toHaveBeenCalledTimes(1);
+});
+
+it("opens a White-label workspace after its email setup link without paying the tier or reserving a reseller hostname", async () => {
+  const url = new URL("/api/v1/public/partner-applications/register-white-label", baseUrl);
+  const registration = {
+    name: "White Label Owner", company: "Example Branded Agency", email: "branded-owner@example.test",
+    tierCode: "PAID_WHITE_LABEL",
+  };
+  const response = await fetch(url, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(registration),
+  });
+  expect(response.status).toBe(202);
+  expect(tenants.size).toBe(0);
+
+  const mail = vi.mocked(sendEmail).mock.lastCall?.[0];
+  expect(mail?.to).toBe(registration.email);
+  const link = new URL(mail!.text!.split("\n").find(line => line.startsWith("http"))!);
+  expect(link.searchParams.get("portal")).toBe("partner");
+  const credentials = { token: link.searchParams.get("token"), newPassword: "long-secret-password" };
+  expect((await post("/reset-password", credentials, "unrelated-tenant")).status).toBe(401);
+  expect((await post("/reset-password", credentials)).status).toBe(200);
+  expect((await post("/reset-password", credentials)).status).toBe(401);
+  const tenant = tenantModel.create.mock.lastCall?.[0].data;
+  expect(tenant).toMatchObject({ type: "WHITE_LABEL", partnerTierId: "white-label-tier" });
+  expect(tenant).not.toHaveProperty("partnerTierPaidUntil");
+  expect(reserveResellerDomain).not.toHaveBeenCalled();
+
+  const login = await post("/login", { email: registration.email, password: credentials.newPassword });
+  expect(login.status).toBe(200);
+  expect(login.json.data.user).toMatchObject({ role: "WHITE_LABEL_ADMIN", partnerRole: "OWNER", status: "ACTIVE" });
 });
 
 describe("auth E2E: signup → verify → login → refresh → logout", () => {

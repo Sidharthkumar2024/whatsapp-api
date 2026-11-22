@@ -6,6 +6,7 @@ import { lockTenantPlans } from "./customerPlanCheckout.service";
 import { consumePrepaidAccount, findBundlePurchaseReplay, findPrepaidAccount, getAccountBundleStatus, lockPartnerAccountEntitlements, purchaseAccountBundleInTransaction, type AccountBundlePurchaseInput } from "./partnerAccountBundles.service";
 import { invalidatePartnerCustomerAuth, restorePaidPartnerCustomer } from "./partnerAccountLifecycle.service";
 import { partnerCommerceTransaction as serializable } from "./partnerCommerceTransaction";
+import { assertPartnerFirstTermPaid, firstTermPaymentRequired, firstTermPaymentSelect } from "./partnerFirstTerm.service";
 import { levelOf, normalizeDiscounts, quoteUpgrade, quoteYear, type PartnerLevel, type Quote } from "./partnerPricing";
 
 /**
@@ -38,6 +39,14 @@ export async function listPartnerTiers() {
   return prisma.partnerTier.findMany({
     orderBy: { sortOrder: "asc" },
     include: { _count: { select: { partners: true } }, accountBundles: { orderBy: { createdAt: "asc" } } },
+  });
+}
+
+export async function listPublicPartnerTierTerms() {
+  return prisma.partnerTier.findMany({
+    where: { isActive: true, code: { in: ["REFERRAL", "RESELLER", "FREE_WHITE_LABEL", "PAID_WHITE_LABEL", "WHITE_LABEL_2_YEAR"] } },
+    orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
+    select: { code: true, feePaise: true, termMonths: true, freeAccounts: true, includedFullAccounts: true },
   });
 }
 
@@ -98,7 +107,7 @@ async function counts(db: Tx | typeof prisma, partner: { id: string; partnerTier
 async function partnerWithTier(db: Tx | typeof prisma, partnerTenantId: string) {
   return db.tenant.findFirst({
     where: { id: partnerTenantId, type: "WHITE_LABEL" },
-    select: { id: true, status: true, partnerTierSince: true, partnerTierPaidUntil: true, partnerTier: true },
+    select: { id: true, status: true, partnerTierSince: true, ...firstTermPaymentSelect, partnerTier: true },
   });
 }
 
@@ -111,20 +120,28 @@ const FEE_PAY_WINDOW_DAYS = 30;
 export const FEE_GRACE_DAYS = 7;
 
 /** Pure: whether the partner's own tier fee is due, and whether it can be paid now. */
-export function tierFeeStatus(tier: { feePaise: number; termMonths: number } | null, paidUntil: Date | null, now: Date, tierSince: Date | null = null) {
+export function tierFeeStatus(
+  tier: { feePaise: number; termMonths: number } | null,
+  paidUntil: Date | null,
+  now: Date,
+  tierSince: Date | null = null,
+  partnerFirstTermPaymentRequired = false,
+) {
+  const firstPaymentRequired = firstTermPaymentRequired({ partnerFirstTermPaymentRequired, partnerTierPaidUntil: paidUntil });
   const feePaise = tier?.feePaise ?? 0;
-  if (!tier || feePaise <= 0) return { feePaise: 0, paidUntil, dueBy: null as Date | null, overdue: false, canPay: false, nextPaidUntil: null as Date | null };
-  const dueBy = paidUntil ?? new Date((tierSince ?? now).getTime() + FEE_GRACE_DAYS * 86_400_000);
-  const overdue = dueBy <= now;
+  if (!tier || feePaise <= 0) return { feePaise: 0, paidUntil, dueBy: null as Date | null, overdue: false, canPay: false, nextPaidUntil: null as Date | null, firstPaymentRequired };
+  const dueBy = paidUntil ?? (firstPaymentRequired ? tierSince ?? now : new Date((tierSince ?? now).getTime() + FEE_GRACE_DAYS * 86_400_000));
+  const overdue = firstPaymentRequired || dueBy <= now;
   const paidAhead = !!paidUntil && paidUntil > now;
   const canPay = !paidAhead || paidUntil!.getTime() - now.getTime() <= FEE_PAY_WINDOW_DAYS * 86_400_000;
   const start = paidAhead ? paidUntil! : now;
-  return { feePaise, paidUntil, dueBy, overdue, canPay, nextPaidUntil: addMonths(start, tier.termMonths) };
+  return { feePaise, paidUntil, dueBy, overdue, canPay, nextPaidUntil: addMonths(start, tier.termMonths), firstPaymentRequired };
 }
 
 const FEE_DUE_MESSAGE = "Your partner tier fee is due. Pay it from Partner plan to activate or renew customers.";
 
-function assertTierFeePaid(partner: { partnerTierPaidUntil: Date | null; partnerTierSince: Date | null; partnerTier: { feePaise: number; termMonths: number } | null }, now: Date) {
+function assertTierFeePaid(partner: NonNullable<Awaited<ReturnType<typeof partnerWithTier>>>, now: Date) {
+  assertPartnerFirstTermPaid(partner);
   if (tierFeeStatus(partner.partnerTier, partner.partnerTierPaidUntil, now, partner.partnerTierSince).overdue) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, FEE_DUE_MESSAGE);
   }
@@ -237,7 +254,7 @@ export async function getPartnerProgramStatus(partnerTenantId: string, now = new
   return {
     tier,
     wallet,
-    tierFee: tierFeeStatus(tier, partner.partnerTierPaidUntil, now, partner.partnerTierSince),
+    tierFee: tierFeeStatus(tier, partner.partnerTierPaidUntil, now, partner.partnerTierSince, partner.partnerFirstTermPaymentRequired),
     domainSleep: await getPartnerDomainSleepStatus(partner.id, now),
     paidCustomers: c.paidCustomers,
     activeTrials: c.activeTrials,
@@ -268,7 +285,9 @@ export async function getPartnerProgramStatus(partnerTenantId: string, now = new
 export async function trialSubscriptionFields(tx: Tx, partnerTenantId: string, now = new Date()) {
   const partner = await partnerWithTier(tx, partnerTenantId);
   const tier = partner?.partnerTier;
-  if (!partner || !tier) return null;
+  if (!partner) return null;
+  assertPartnerFirstTermPaid(partner);
+  if (!tier) return null;
   const c = await counts(tx, partner, tier.termMonths, now);
   if (c.activeTrials >= tier.maxTrials) {
     throw new ApiError(ErrorCodes.CONFLICT, 409, `Your tier allows ${tier.maxTrials} trials at a time. Activate or let a trial end first.`);
@@ -313,7 +332,7 @@ export async function purchasePartnerAccountBundle(partnerTenantId: string, inpu
 export async function trialSlotsLeft(partnerTenantId: string, now = new Date()): Promise<number> {
   const partner = await partnerWithTier(prisma, partnerTenantId);
   const tier = partner?.partnerTier;
-  if (!partner || !tier) return 0;
+  if (!partner || !tier || firstTermPaymentRequired(partner)) return 0;
   const c = await counts(prisma, partner, tier.termMonths, now);
   return Math.max(0, tier.maxTrials - c.activeTrials);
 }
@@ -520,7 +539,9 @@ export async function planChangeForTierPartner(tx: Tx, args: {
   const now = args.now ?? new Date();
   const partner = await partnerWithTier(tx, args.partnerTenantId);
   const tier = partner?.partnerTier;
-  if (!partner || !tier) return null;
+  if (!partner) return null;
+  assertPartnerFirstTermPaid(partner);
+  if (!tier) return null;
   if (!args.current || args.current.currentPeriodEnd <= now || (args.current.isTrial && args.current.trialEndsAt && args.current.trialEndsAt <= now)) {
     throw new ApiError(ErrorCodes.CONFLICT, 409, "Activate or renew this customer before changing their plan.");
   }

@@ -56,9 +56,9 @@ describe("partner retail pricing boundaries", () => {
   });
 
   it("binds saved prices and audit attribution to JWT context", async () => {
-    const response = await fetch(`${origin}/retail-prices/${planId}`, { method: "PUT", headers: ownerHeaders, body: JSON.stringify(body) });
+    const response = await fetch(`${origin}/retail-prices/${planId}`, { method: "PUT", headers: ownerHeaders, body: JSON.stringify({ ...body, displayName: "  Studio   Growth  " }) });
     expect(response.status).toBe(200);
-    expect(m.save).toHaveBeenCalledWith(expect.objectContaining({ ...body, planId, partnerTenantId: "jwt-partner", updatedByUserId: "authenticated-owner" }));
+    expect(m.save).toHaveBeenCalledWith(expect.objectContaining({ ...body, displayName: "Studio Growth", planId, partnerTenantId: "jwt-partner", updatedByUserId: "authenticated-owner" }));
   });
 
   it("rejects tenant overrides and unsupported currency before writing", async () => {

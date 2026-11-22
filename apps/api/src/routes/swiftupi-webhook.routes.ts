@@ -4,6 +4,8 @@ import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { handlePaidCustomerPlanSwiftUpiOrder } from "../services/customerPlanCheckout.service";
 import { handlePaidBlueTickSwiftUpiOrder } from "../services/customerBlueTick.service";
+import { handlePaidPartnerAndroidOrder } from "../services/partnerAndroidPurchase.service";
+import { handlePaidPartnerWalletTopUp } from "../services/partnerWalletTopUp.service";
 import { verifySwiftMerchantWebhook } from "../services/partnerMerchantClient";
 import { loadPlatformSwiftUpiCredentials } from "../services/platformSwiftUpiSettings.service";
 
@@ -40,7 +42,15 @@ router.post("/", async (req, res, next) => {
     const addOn = !checkout && !dashboardTest && reference.success ? await prisma.customerBlueTickOrder.findUnique({
       where: { id: reference.data }, select: { id: true, gatewayCredentialId: true },
     }) : null;
-    const expectedCredentialId = checkout?.gatewayCredentialId ?? addOn?.gatewayCredentialId;
+    const androidOrder = !checkout && !addOn && !dashboardTest && reference.success ? await prisma.partnerAndroidOrder.findUnique({
+      where: { id: reference.data }, select: { id: true, gatewayCredentialId: true },
+    }) : null;
+    const walletOrder = !checkout && !addOn && !androidOrder && !dashboardTest && reference.success ? await prisma.paymentOrder.findFirst({
+      where: { id: reference.data, gateway: "SWIFTUPI", walletType: "PARTNER_CREDIT" },
+      select: { id: true, swiftUpiCredentialId: true },
+    }) : null;
+    const expectedCredentialId = checkout?.gatewayCredentialId ?? addOn?.gatewayCredentialId ??
+      androidOrder?.gatewayCredentialId ?? walletOrder?.swiftUpiCredentialId;
     const credential = await loadPlatformSwiftUpiCredentials(expectedCredentialId
       ? { credentialId: expectedCredentialId } : { forExistingOrder: true });
     if (!credential || (!dashboardTest && credential.value.mode !== mode) ||
@@ -53,6 +63,12 @@ router.post("/", async (req, res, next) => {
     }
     if (type === "payment.success" && addOn && data?.order_id) {
       await handlePaidBlueTickSwiftUpiOrder(addOn.id, data.order_id, addOn.gatewayCredentialId);
+    }
+    if (type === "payment.success" && androidOrder && data?.order_id) {
+      await handlePaidPartnerAndroidOrder(androidOrder.id, data.order_id, androidOrder.gatewayCredentialId);
+    }
+    if (type === "payment.success" && walletOrder?.swiftUpiCredentialId && data?.order_id) {
+      await handlePaidPartnerWalletTopUp(walletOrder.id, data.order_id, walletOrder.swiftUpiCredentialId);
     }
     res.set("Cache-Control", "no-store").json({ success: true });
   } catch (error) { next(error); }

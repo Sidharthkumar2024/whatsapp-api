@@ -22,6 +22,7 @@ import {
   Package,
   Palette,
   Settings,
+  Smartphone,
   Sparkles,
   Tag,
   Users,
@@ -50,6 +51,7 @@ type MenuConfig = Partial<
     | "CustomerPricing"
     | "PaymentGateways"
     | "Whitelabel"
+    | "AndroidApp"
     | "Domains"
     | "Theme"
     | "Menu"
@@ -76,7 +78,7 @@ interface ServerMenuConfig {
 type PartnerTierSummary = { code: string; name: string; whiteLabel: boolean; isActive: boolean };
 
 const WHITE_LABEL_MENU_KEYS = new Set<keyof MenuConfig>([
-  "Whitelabel", "Domains", "Theme", "Menu",
+  "Whitelabel", "AndroidApp", "Domains", "Theme", "Menu",
 ]);
 
 const ADMIN_MENU_KEYS = new Set<keyof MenuConfig>([
@@ -228,8 +230,8 @@ export function PartnerShell({
     group:
       | "Workspace"
       | "Sales & billing"
-      | "Customer tools"
       | "Team & support"
+      | "Advanced tools"
       | "White-label workspace";
   }> = [
     {
@@ -272,14 +274,14 @@ export function PartnerShell({
       href: "/partner/coupons",
       label: "Coupons",
       icon: Tag,
-      group: "Sales & billing",
+      group: "Advanced tools",
     },
     {
       key: "Proposals",
       href: "/partner/proposals",
       label: "Proposals",
       icon: FileText,
-      group: "Sales & billing",
+      group: "Advanced tools",
     },
     {
       key: "PartnerPlan",
@@ -295,21 +297,21 @@ export function PartnerShell({
       icon: WalletCards,
       group: "Sales & billing",
     },
-    { key: "CustomerPricing", href: "/partner/pricing", label: retailUnavailable ? "Messaging rates" : "Customer pricing", icon: Tag, group: "Sales & billing" },
+    { key: "CustomerPricing", href: "/partner/pricing", label: tier?.code === "RESELLER" && tier.isActive !== false ? "Reseller pricing" : retailUnavailable ? "Messaging rates" : "Customer pricing", icon: Tag, group: "Sales & billing" },
     { key: "PaymentGateways", href: "/partner/payment-gateways", label: "Payment gateways", icon: CreditCard, group: "Sales & billing" },
     {
       key: "Channels",
       href: "/partner/channels",
       label: "Customer connections",
       icon: MessageSquare,
-      group: "Customer tools",
+      group: "Advanced tools",
     },
     {
       key: "AI",
       href: "/partner/ai",
       label: "Customer insights",
       icon: Bot,
-      group: "Customer tools",
+      group: "Advanced tools",
     },
     {
       key: "Team",
@@ -347,6 +349,13 @@ export function PartnerShell({
       group: "White-label workspace",
     },
     {
+      key: "AndroidApp",
+      href: "/partner/android-app",
+      label: "Branded Android app",
+      icon: Smartphone,
+      group: "White-label workspace",
+    },
+    {
       key: "Domains",
       href: "/partner/domains",
       label: "Domain health",
@@ -372,14 +381,14 @@ export function PartnerShell({
       href: "/partner/products",
       label: "Product Access",
       icon: Package,
-      group: "Customer tools",
+      group: "Advanced tools",
     },
     {
       key: "Audit",
       href: "/partner/audit",
       label: "Audit Log",
       icon: ClipboardList,
-      group: "Team & support",
+      group: "Advanced tools",
     },
   ];
 
@@ -400,6 +409,7 @@ export function PartnerShell({
     if (effectivePartnerRole === "STAFF" && !STAFF_MENU_KEYS.has(item.key)) {
       return false;
     }
+    if (item.key === "AndroidApp" && (!tier?.whiteLabel || !tier.isActive)) return false;
     if (whiteLabelUnavailable && WHITE_LABEL_MENU_KEYS.has(item.key)) return false;
     if (retailUnavailable && item.key === "PaymentGateways") return false;
     const override = menuConfig[item.key];
@@ -421,7 +431,11 @@ export function PartnerShell({
     existing.push(item);
     groupedNavigation.set(item.group, existing);
   }
-  const navGroups = Array.from(groupedNavigation.entries());
+  const groupOrder = ["Workspace", "Sales & billing", "White-label workspace", "Team & support", "Advanced tools"];
+  const navGroups = groupOrder.flatMap((group) => {
+    const items = groupedNavigation.get(group);
+    return items?.length ? [{ group, items }] : [];
+  });
   const currentDestination = navItems.find(({ href }) => pathMatches(pathname, href))?.label ?? "Partner portal";
 
   useEffect(() => {
@@ -490,7 +504,7 @@ export function PartnerShell({
         </div>
       )}
       <nav aria-label="Partner pages" className="space-y-2">
-        {navGroups.map(([group, items], groupIndex) => {
+        {navGroups.map(({ group, items }, groupIndex) => {
           const groupActive = items.some(({ href }) => pathMatches(pathname, href));
           const open = groupActive || groupIndex === 0 || (pathname === "/partner/dashboard" && priorityGroup === group);
           return (

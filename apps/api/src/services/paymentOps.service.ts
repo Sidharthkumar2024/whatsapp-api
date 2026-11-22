@@ -21,7 +21,7 @@ import {
 } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 
-const GATEWAYS: readonly PaymentGateway[] = ["RAZORPAY", "STRIPE"];
+const GATEWAYS: readonly PaymentGateway[] = ["RAZORPAY", "STRIPE", "SWIFTUPI"];
 const ORDER_STATUSES: readonly PaymentOrderStatus[] = [
   "CREATED",
   "PENDING",

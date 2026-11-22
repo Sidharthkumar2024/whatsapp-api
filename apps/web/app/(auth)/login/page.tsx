@@ -19,7 +19,7 @@ export default async function LoginPage({
     ? resolvedSearchParams.portal : undefined;
   const billingIntent = readBillingIntentFromSearchParams(partnerPortal ? {} : resolvedSearchParams);
   const createAccountHref = partnerPortal
-    ? whatsappHref(partnerPortal === "reseller" ? "/partners/reseller" : "/partners#apply", origin)
+    ? whatsappHref(partnerPortal === "reseller" ? "/partners/reseller" : "/partners#partner-account", origin)
     : signupHref(billingIntentHref("/signup", billingIntent), origin);
   return (
     <PartnerPortalGate mode="signin">

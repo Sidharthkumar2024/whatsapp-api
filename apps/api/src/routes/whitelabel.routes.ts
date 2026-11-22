@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { ApiError, DomainStatus, ErrorCodes, Permissions, UserRole } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
+import { requirePartnerFirstTermPaid } from "../middleware/partnerFirstTerm";
 import {
   PartnerCapabilities,
   partnerRoleHasCapability,
@@ -131,7 +132,7 @@ async function readSetupStatus(current: SetupDomain, paused: boolean, checkFaile
   };
 }
 
-router.get("/setup/:id", async (req: RequestWithAuth, res, next) => {
+router.get("/setup/:id", requirePartnerFirstTermPaid, async (req: RequestWithAuth, res, next) => {
   try {
     if (req.userRole !== UserRole.WHITE_LABEL_ADMIN || !req.tenantId) {
       throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Partner owner access is required.");
@@ -203,6 +204,9 @@ router.post("/setup", async (req: RequestWithAuth, res, next) => {
     next(error);
   }
 });
+
+// The setup POST above checks payment inside the same transaction as setup.
+router.use(requirePartnerFirstTermPaid);
 
 router.post("/setup/:id/email", async (req: RequestWithAuth, res, next) => {
   try {

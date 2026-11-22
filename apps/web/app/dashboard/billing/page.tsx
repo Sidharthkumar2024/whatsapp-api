@@ -9,12 +9,14 @@ import {
   billingLabel,
   formatConnectedNumberLimit,
   formatCurrencyFromPaisa,
+  isCustomPlan,
   type PublicPlan as Plan,
 } from "../../../src/components/marketing/pricingCatalog";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError, tokenStore } from "../../../src/lib/api";
 import { PRODUCT_NAME } from "../../../src/lib/brand";
 import { isImpersonating } from "../../../src/lib/jwtDecode";
+import { resellerPlanSupportHref } from "../../../src/lib/resellerPlanSupport";
 import { useI18n } from "../../../src/i18n/I18nProvider";
 
 interface CurrentSubscription {
@@ -35,6 +37,7 @@ interface TemplateDeliveryFees {
 
 interface TenantBillingResponse {
   catalogSource?: "DIRECT" | "PARTNER";
+  partnerCatalogMode?: "RESELLER";
   tenant: {
     id: string;
     name: string;
@@ -107,8 +110,13 @@ function formatCompact(value: number) {
   return new Intl.NumberFormat("en-IN", { notation: "compact" }).format(value);
 }
 
-function formatPlanPrice(plan: Plan) {
-  const price = formatCurrencyFromPaisa(plan.priceInPaisa);
+const exactPlanCurrency = new Intl.NumberFormat("en-IN", {
+  style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2,
+});
+
+function formatPlanPrice(plan: Plan, resellerCatalog = false) {
+  const price = resellerCatalog ? exactPlanCurrency.format(plan.priceInPaisa / 100) : formatCurrencyFromPaisa(plan.priceInPaisa);
+  if (resellerCatalog && isCustomPlan(plan)) return plan.priceInPaisa > 0 ? `From ${price}` : "Custom quote";
   return plan.priceInPaisa === 0 ? price : `${price} / ${billingLabel(plan.billingCycle)}`;
 }
 
@@ -149,11 +157,11 @@ function hostedPlanPaymentUrl(checkout: PlanCheckout) {
   }
 }
 
-function subscriptionTerm(subscription: CurrentSubscription) {
+function subscriptionTerm(subscription: CurrentSubscription, directCatalog: boolean) {
   const end = new Date(subscription.currentPeriodEnd);
   const dateAvailable = Number.isFinite(end.getTime());
   const ended = dateAvailable && end.getTime() <= Date.now();
-  const free = subscription.plan.name === "STARTER" && subscription.plan.priceInPaisa === 0;
+  const free = directCatalog && subscription.plan.name === "STARTER" && subscription.plan.priceInPaisa === 0;
   const active = subscription.status === "ACTIVE" && (free || !ended);
   const labels: Record<string, string> = {
     ACTIVE: active ? "Active" : "Period ended",
@@ -242,8 +250,10 @@ export default function DashboardBillingPage() {
       const monthlyAvailable = plans.some(plan => plan.priceInPaisa > 0 && billingLabel(plan.billingCycle) === "month");
       setCycle(preferredCycle === "month" || (preferredCycle !== "year" && monthlyAvailable && !yearlyAvailable) ? "month" : "year");
       setSelectedPlanId(initial?.id ?? plans[0]?.id ?? "");
+      return data.catalogSource !== "PARTNER";
     } catch (e) {
       setErr({ message: e instanceof ApiClientError ? e.message : undefined, fallback: "billing.loadFailed" });
+      return false;
     } finally {
       setBillingLoading(false);
     }
@@ -310,7 +320,7 @@ export default function DashboardBillingPage() {
   }
 
   async function requestPlan(plan: Plan) {
-    if (requestInFlight.current || plan.id === currentPlanId) return;
+    if (requestInFlight.current || plan.id === currentPlanId || resellerCatalog) return;
     requestInFlight.current = true;
     setErr(null);
     setNotice(null);
@@ -365,8 +375,8 @@ export default function DashboardBillingPage() {
       }
       window.history.replaceState(null, "", url.toString());
     }
-    void loadBilling(plan).then(() => {
-      if (checkoutId && /^c[a-z0-9]{24}$/.test(checkoutId)) void checkCheckoutStatus(checkoutId);
+    void loadBilling(plan).then((directCheckout) => {
+      if (directCheckout && checkoutId && /^c[a-z0-9]{24}$/.test(checkoutId)) void checkCheckoutStatus(checkoutId);
     });
   }, [checkCheckoutStatus, loadBilling, userId]);
 
@@ -374,6 +384,7 @@ export default function DashboardBillingPage() {
     plan => plan.priceInPaisa === 0 || billingLabel(plan.billingCycle) === cycle,
   ), [billing?.plans, cycle]);
   const selectedPlan = visiblePlans.find(plan => plan.id === selectedPlanId) ?? visiblePlans[0] ?? null;
+  const resellerCatalog = billing?.partnerCatalogMode === "RESELLER";
   const checkoutGateways = billing?.catalogSource === "PARTNER" || impersonating ? [] :
     billing?.planCheckoutGateways ?? (billing?.planCheckoutOffers?.length ? ["RAZORPAY"] as const : []);
   const selectedGateway = checkoutGateways.includes(preferredGateway) ? preferredGateway : checkoutGateways[0];
@@ -382,7 +393,7 @@ export default function DashboardBillingPage() {
   const openCheckoutUrl = openCheckout && hostedPlanPaymentUrl(openCheckout);
   const currentPlan = billing?.currentSubscription?.plan;
   const displayedSubscription = billing?.currentSubscription ?? billing?.previousSubscription;
-  const term = displayedSubscription ? subscriptionTerm(displayedSubscription) : null;
+  const term = displayedSubscription ? subscriptionTerm(displayedSubscription, billing?.catalogSource !== "PARTNER") : null;
   const currentPlanId = currentPlan?.id ?? null;
   const hasActivePaidPlan = Boolean(currentPlan && currentPlan.priceInPaisa > 0 && term?.active);
   const downgrade = canManageDowngrades && downgradeRead?.billing === billing ? downgradeRead?.data : undefined;
@@ -442,8 +453,17 @@ export default function DashboardBillingPage() {
       )}
       {billing?.catalogSource === "PARTNER" && (
         <section className="nx-surface mb-5 flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center" aria-label="Partner billing">
-          <div><h2 className="font-semibold text-[var(--nx-text)]">Your partner’s customer plans</h2><p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">The prices below are published by your partner. Your partner manages account activation, renewals and payment options.</p></div>
-          <a href="/billing/partner-payments" className="nx-workspace-button nx-workspace-button-primary min-h-12 px-4">Partner payment options</a>
+          {resellerCatalog ? (
+            <div>
+              <h2 className="font-semibold text-[var(--nx-text)]">Nexa Flow reseller plans</h2>
+              <p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">These are Nexa Flow list prices. Ask your reseller to confirm your total, activate a plan or renew your workspace.</p>
+            </div>
+          ) : (
+            <>
+              <div><h2 className="font-semibold text-[var(--nx-text)]">Your partner’s customer plans</h2><p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">The prices below are published by your partner. Your partner manages account activation, renewals and payment options.</p></div>
+              <a href="/billing/partner-payments" className="nx-workspace-button nx-workspace-button-primary min-h-12 px-4">Partner payment options</a>
+            </>
+          )}
         </section>
       )}
       {requestedPlan && billing && (
@@ -536,7 +556,13 @@ export default function DashboardBillingPage() {
                 )}
               </div>
               {term && !term.free && user.role === "BUSINESS_ADMIN" && (
-                <a href="/dashboard/support" className="nx-workspace-button mt-4 min-h-10">Ask about renewal</a>
+                <a
+                  href={resellerCatalog && displayedSubscription && billing.plans.some(plan => plan.id === displayedSubscription.plan.id)
+                    ? resellerPlanSupportHref(displayedSubscription.plan.id) : "/dashboard/support"}
+                  className="nx-workspace-button mt-4 min-h-10"
+                >
+                  {resellerCatalog ? "Ask reseller about renewal" : "Ask about renewal"}
+                </a>
               )}
 
               <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -575,7 +601,8 @@ export default function DashboardBillingPage() {
                     {t("billing.selectedPlan")}
                   </h2>
                   <p className="text-sm text-[var(--nx-muted)]">
-                    {selectedOffer ? "Review the total and payment provider before continuing."
+                    {resellerCatalog ? "Review the plan before contacting your reseller."
+                      : selectedOffer ? "Review the total and payment provider before continuing."
                       : canScheduleSelected ? "Review the change before scheduling it."
                         : t("billing.selectedPlanHint")}
                   </p>
@@ -587,7 +614,7 @@ export default function DashboardBillingPage() {
                     {selectedPlan.displayName}
                   </div>
                   <div className="mt-1 text-sm text-[var(--nx-muted)]">
-                    {formatPlanPrice(selectedPlan)}
+                    {formatPlanPrice(selectedPlan, resellerCatalog)}
                   </div>
                   {selectedPlan.priceInPaisa > 0 && <p className="mt-1 text-xs text-[var(--nx-muted)]">Before applicable GST</p>}
                   <dl className="mt-3 flex flex-wrap items-baseline justify-between gap-2 text-sm">
@@ -626,7 +653,15 @@ export default function DashboardBillingPage() {
                       <p>Scheduling does not charge you or issue a refund.</p>
                     </div>
                   )}
-                  <button
+                  {resellerCatalog ? (
+                    <a
+                      href={resellerPlanSupportHref(selectedPlan.id)}
+                      className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-11 w-full gap-2 px-4 font-semibold"
+                    >
+                      <Send aria-hidden="true" className="h-4 w-4" />
+                      Contact reseller about this plan
+                    </a>
+                  ) : <button
                     type="button"
                     onClick={() => {
                       if (selectedOffer && selectedGateway) void buyPlan(selectedOffer, selectedGateway);
@@ -649,7 +684,7 @@ export default function DashboardBillingPage() {
                       : currentPlanId === selectedPlan.id
                         ? t("billing.current")
                         : t("billing.requestThis")}
-                  </button>
+                  </button>}
                 </div>
               ) : (
                 <div className="mt-5 text-sm text-[var(--nx-muted)]">Choose another billing period to see its plans.</div>
@@ -720,7 +755,7 @@ export default function DashboardBillingPage() {
                     )}
                   </div>
                   <div className="mt-4 text-2xl font-semibold text-[var(--nx-text)]">
-                    {formatPlanPrice(plan)}
+                    {formatPlanPrice(plan, resellerCatalog)}
                   </div>
                   {plan.priceInPaisa > 0 && <p className="mt-1 text-xs text-[var(--nx-muted)]">Before applicable GST</p>}
                   <p className="mt-3 min-h-[3rem] text-sm leading-6 text-[var(--nx-muted)]">

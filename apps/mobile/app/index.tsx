@@ -6,6 +6,7 @@ import { ActivityIndicator, I18nManager, Image, Pressable, ScrollView, StyleShee
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { FadeInUp, ReduceMotion } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { MOBILE_DISPLAY_NAME, PARTNER_APP_BRAND } from "../src/lib/appBrand";
 import { PrimaryButton } from "../src/components/ui";
 import { useAuth } from "../src/store/auth";
 import { radius, space, usePalette } from "../src/theme";
@@ -14,8 +15,8 @@ const WELCOME_KEY = "nexadly_inbox_welcome_completed_v3";
 const ENTER_SLIDE = FadeInUp.duration(420).reduceMotion(ReduceMotion.System);
 const slides = [
   {
-    title: "Welcome to Nexadly Inbox",
-    description: "Your all-in-one conversation assistant. Chat smarter. Work faster.",
+    title: `Welcome to ${MOBILE_DISPLAY_NAME}`,
+    description: PARTNER_APP_BRAND?.welcomeText ?? "Your all-in-one conversation assistant. Chat smarter. Work faster.",
     icon: null,
   },
   {
@@ -83,7 +84,7 @@ function Welcome({ destination }: { destination: "/(tabs)/inbox" | "/login" }) {
   if (welcome === "loading") {
     return (
       <View style={[styles.loading, { backgroundColor: colors.background }]}>
-        <ActivityIndicator accessibilityLabel="Loading Nexadly Inbox" color={colors.primary} />
+        <ActivityIndicator accessibilityLabel={`Loading ${MOBILE_DISPLAY_NAME}`} color={colors.primary} />
       </View>
     );
   }

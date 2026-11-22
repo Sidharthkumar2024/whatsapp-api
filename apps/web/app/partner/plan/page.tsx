@@ -29,7 +29,7 @@ interface Status {
   renewalsDueIn30Days?: number; prices?: { BASIC: Quote; FULL: Quote };
   includedFullAccountsLeft?: number; accountBundles?: AccountBundleCapacityStatus; activationPolicy?: { enabled: boolean; graceDays: number };
   domainSleep?: { requiresLivePaidCustomer: boolean; livePaidCustomers: number; asleep: boolean; asleepSince: string | null; sleepsAt: string | null } | null;
-  tierFee?: { feePaise: number; paidUntil: string | null; dueBy: string | null; overdue: boolean; canPay: boolean; nextPaidUntil: string | null };
+  tierFee?: { feePaise: number; paidUntil: string | null; dueBy: string | null; overdue: boolean; canPay: boolean; nextPaidUntil: string | null; firstPaymentRequired?: boolean };
 }
 interface Referrals {
   eligible: boolean; code: string | null; link: string | null; referralPercent: number; referralMonths: number;
@@ -108,6 +108,7 @@ export default function PartnerPlanPage() {
   const tier = status?.tier;
   const tierFee = status?.tierFee;
   const whiteLabelPaymentLabel = tierFee?.paidUntil ? "Renew plan" : "Buy now";
+  const firstPaymentRequired = tierFee?.firstPaymentRequired === true;
 
   return (
     <PartnerShell user={user} signOut={signOut}>
@@ -116,7 +117,17 @@ export default function PartnerPlanPage() {
           <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Partner plan</h1>
           <p className="mt-1 text-sm text-[var(--nx-muted)]">Your tier, account pricing and upcoming renewals.</p>
         </div>
-        {tier?.whiteLabel && <Link href="/partner/whitelabel" className="nx-button nx-button-secondary nx-header-action">White-label setup</Link>}
+        {tier && !firstPaymentRequired && (tier.whiteLabel || tier.code === "RESELLER") && (
+          <div className="flex flex-wrap gap-2">
+            {(user.partnerRole ?? "OWNER") === "OWNER" ? (
+              <Link href="/partner/pricing" className="nx-button nx-button-secondary nx-header-action">{tier.whiteLabel ? "Customer pricing" : "Reseller pricing"}</Link>
+            ) : null}
+            {tier.whiteLabel ? <Link href="/partner/whitelabel" className="nx-button nx-button-secondary nx-header-action">White-label setup</Link> : null}
+            {tier.whiteLabel && tier.isActive && (user.partnerRole ?? "OWNER") === "OWNER" ? (
+              <Link href="/partner/android-app" className="nx-button nx-button-secondary nx-header-action">Branded Android app</Link>
+            ) : null}
+          </div>
+        )}
       </header>
       {err && <p role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</p>}
       {err && !status && (
@@ -131,15 +142,17 @@ export default function PartnerPlanPage() {
         <div className="space-y-6">
           {tier.code === "RESELLER" && <ManagedResellerAddress key={`${user.tenantId}:${user.id}`} />}
           {tierFee && tierFee.feePaise > 0 && (
-            <section aria-labelledby="tier-fee-heading" className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 ${tierFee.overdue ? "border-red-200 bg-red-50" : "border-[var(--nx-border)] bg-[var(--nx-surface)]"}`}>
+            <section aria-labelledby="tier-fee-heading" className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--nx-border)] p-4 ${tierFee.overdue ? "bg-[var(--nx-warning-soft)]" : "bg-[var(--nx-surface)]"}`}>
               <div>
                 <h2 id="tier-fee-heading" className="text-sm font-semibold text-[var(--nx-text)]">Tier fee · {rupees(tierFee.feePaise)} per {tier.termMonths} months</h2>
-                <p className={`text-sm ${tierFee.overdue ? "font-medium text-red-700" : "text-[var(--nx-muted)]"}`}>
-                  {tierFee.overdue
-                    ? "Overdue. Activating and renewing customers is paused until it's paid."
-                    : tierFee.paidUntil
-                      ? `Paid until ${day(tierFee.paidUntil)}.`
-                      : `First payment due by ${day(tierFee.dueBy)}. After that, activating and renewing customers pauses until it's paid.`}
+                <p className={`text-sm ${tierFee.overdue ? "font-medium text-[var(--nx-text)]" : "text-[var(--nx-muted)]"}`}>
+                  {firstPaymentRequired
+                    ? "Pay your first term to unlock White-label setup, customer accounts and retail pricing."
+                    : tierFee.overdue
+                      ? "Overdue. Activating and renewing customers is paused until it's paid."
+                      : tierFee.paidUntil
+                        ? `Paid until ${day(tierFee.paidUntil)}.`
+                        : `First payment due by ${day(tierFee.dueBy)}. After that, activating and renewing customers pauses until it's paid.`}
                 </p>
               </div>
               {tier.isActive === false && <p className="text-sm text-[var(--nx-muted)]">Contact support to switch to an active plan.</p>}
@@ -155,11 +168,14 @@ export default function PartnerPlanPage() {
                     {paying ? "Paying…" : tier.whiteLabel ? whiteLabelPaymentLabel : `Pay ${rupees(tierFee.feePaise)} from wallet`}
                   </button>
                   {tier.whiteLabel && <span id="tier-fee-method" className="text-xs text-[var(--nx-muted)]">Pay from your partner wallet</span>}
+                  {firstPaymentRequired && (
+                    <Link href="/partner/wallet" className="nx-button nx-button-secondary nx-header-action">Fund partner wallet</Link>
+                  )}
                 </div>
               )}
             </section>
           )}
-          {status.domainSleep?.requiresLivePaidCustomer && (status.domainSleep.asleep || status.domainSleep.sleepsAt) && (
+          {!firstPaymentRequired && status.domainSleep?.requiresLivePaidCustomer && (status.domainSleep.asleep || status.domainSleep.sleepsAt) && (
             <section role="status" className={`rounded-lg border p-4 ${status.domainSleep.asleep ? "border-red-200 bg-red-50" : "border-amber-200 bg-amber-50"}`}>
               <h2 className="text-sm font-semibold text-[var(--nx-text)]">
                 {status.domainSleep.asleep ? "Your custom domain is paused" : `Your custom domain pauses on ${day(status.domainSleep.sleepsAt)}`}
@@ -212,10 +228,10 @@ export default function PartnerPlanPage() {
             ))}
           </section>
 
-          {status.accountBundles && <AccountBundleCapacity value={status.accountBundles} onPurchased={loadStatus} />}
-          {status.activationPolicy?.enabled && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">New customer accounts must be activated within {status.activationPolicy.graceDays} days. An unpaid account pauses at its saved deadline; funded activation restores an automatic payment pause. Paid accounts and saved customer data are preserved.</p>}
+          {!firstPaymentRequired && status.accountBundles && <AccountBundleCapacity value={status.accountBundles} onPurchased={loadStatus} />}
+          {!firstPaymentRequired && status.activationPolicy?.enabled && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">New customer accounts must be activated within {status.activationPolicy.graceDays} days. An unpaid account pauses at its saved deadline; funded activation restores an automatic payment pause. Paid accounts and saved customer data are preserved.</p>}
 
-          {status.prices && (
+          {!firstPaymentRequired && status.prices && (
             <p className="text-sm text-[var(--nx-muted)]">
               Your next account costs {rupees(status.prices.BASIC.chargedPaise)} (basic) or {rupees(status.prices.FULL.chargedPaise)} (full) for a year
               {status.prices.FULL.discountPercent > 0 ? `, including your ${status.prices.FULL.discountPercent}% volume discount` : ""}.
@@ -223,7 +239,9 @@ export default function PartnerPlanPage() {
             </p>
           )}
 
-          <SignupPlanPicker trialDays={status.activationPolicy?.enabled ? status.activationPolicy.graceDays : tier.trialDays} />
+          {!firstPaymentRequired && (
+            <SignupPlanPicker trialDays={status.activationPolicy?.enabled ? status.activationPolicy.graceDays : tier.trialDays} />
+          )}
 
           {referrals?.eligible && referrals.link && (
             <section aria-labelledby="referrals-heading" className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">

@@ -80,7 +80,7 @@ ENV PORT=3001
 # Non-root user.
 RUN addgroup --system --gid 1001 nodejs \
   && adduser --system --uid 1001 nexaflow \
-  && install -d -m 0750 -o nexaflow -g nodejs /tmp/nexaflow-media
+  && install -d -m 0750 -o nexaflow -g nodejs /tmp/nexaflow-media /var/lib/nexaflow/partner-apks
 
 # Copy the focused production tree; Expo, React Native, Next.js, linters and
 # test runners are intentionally absent from the live API image.

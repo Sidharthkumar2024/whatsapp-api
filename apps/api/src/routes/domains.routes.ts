@@ -13,6 +13,7 @@ import {
   UserRole,
 } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
+import { requirePartnerFirstTermPaid } from "../middleware/partnerFirstTerm";
 import {
   PartnerCapabilities,
   requirePartnerCapability,
@@ -58,6 +59,7 @@ router.use(
   requireAuth,
   requirePermission(Permissions.WHITELABEL_CONFIG),
   requirePartnerCapability(PartnerCapabilities.BRANDING_MANAGE),
+  requirePartnerFirstTermPaid,
 );
 
 async function getManageableTenantId(

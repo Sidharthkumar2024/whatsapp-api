@@ -415,7 +415,11 @@ test("white-label owner saves readable branding and tests only saved sender sett
 });
 
 test("white-label wallet setup charges only an explicitly confirmed quote and keeps email retry separate", async ({ page, baseURL }) => {
-  const tier = { id: "paid-tier", name: "White-label annual", whiteLabel: true, isActive: true, termMonths: 12 };
+  const tier = {
+    id: "paid-tier", name: "White-label annual", whiteLabel: true, isActive: true, termMonths: 12,
+    feePaise: 123_456, basicPricePaise: 25000, fullPricePaise: 40000, freeAccounts: 3,
+    maxTrials: 4, trialDays: 14, referralPercent: 0, volumeDiscounts: [],
+  };
   const portalDomain = {
     id: "customer-domain", domain: "app.example.test", status: "PENDING_DNS", lastError: null,
     records: [{ type: "CNAME", host: "app.example.test", value: "customers.nexaflow.test" }],
@@ -429,15 +433,20 @@ test("white-label wallet setup charges only an explicitly confirmed quote and ke
   const payment = { tierId: tier.id, amountPaise: 123_456, termMonths: tier.termMonths };
   let paid = false;
   let emailRequests = 0;
+  const earlyConfigurationRequests: string[] = [];
   await partnerFixture(page, baseURL!, (path, req) => {
+    const configurationPath = path === "/api/v1/domains" || path === "/api/v1/partner/program/signup-plan" ||
+      (path.startsWith("/api/v1/partner/whitelabel") && path !== "/api/v1/partner/whitelabel/setup");
+    if (!paid && configurationPath) earlyConfigurationRequests.push(path);
     switch (path) {
       case "/api/v1/partner/program":
         return { data: {
           tier,
           paidWhiteLabelSetupAvailable: true,
           wallet: { billingMode: "PREPAID", balanceCredits: 150_000, creditLimit: 0 },
-          tierFee: { overdue: !paid, canPay: !paid, feePaise: payment.amountPaise, paidUntil: paid ? paidUntil : null, dueBy: paidUntil },
+          tierFee: { overdue: !paid, canPay: !paid, feePaise: payment.amountPaise, paidUntil: paid ? paidUntil : null, dueBy: paidUntil, firstPaymentRequired: !paid },
         } };
+      case "/api/v1/partner/account-charges": return { data: [] };
       case "/api/v1/partner/whitelabel": return { data: branding };
       case "/api/v1/domains": return { data: [] };
       case "/api/v1/partner/whitelabel/setup": {
@@ -457,12 +466,19 @@ test("white-label wallet setup charges only an explicitly confirmed quote and ke
     }
   });
 
+  await page.goto("/partner/plan");
+  await expect(page.getByText("Pay your first term to unlock White-label setup, customer accounts and retail pricing.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Fund partner wallet" })).toHaveAttribute("href", "/partner/wallet");
+  await expect(page.getByRole("button", { name: "Buy now", exact: true })).toBeVisible();
+
   await page.goto("/partner/whitelabel");
   const setup = page.getByRole("region", { name: "Set up your branded customer portal" });
   await setup.getByRole("textbox", { name: "Customer portal domain" }).fill(portalDomain.domain);
   const optIn = setup.getByRole("checkbox", { name: "Pay the tier fee and set up this portal" });
   await expect(optIn).not.toBeChecked();
   await expect(setup.getByText("₹1,234.56 for 12 months from your partner wallet.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Branding", exact: true })).toHaveCount(0);
+  expect(earlyConfigurationRequests).toEqual([]);
   await expect(setup.getByRole("button", { name: "Set up white label" })).toBeDisabled();
   await optIn.check();
   const pay = setup.getByRole("button", { name: "Pay ₹1,234.56 and set up" });
@@ -477,6 +493,7 @@ test("white-label wallet setup charges only an explicitly confirmed quote and ke
   await Promise.all([page.waitForEvent("dialog").then((dialog) => dialog.accept()), pay.click()]);
   await expect(setup.getByText(/₹1,234.56 paid from your partner wallet/)).toBeVisible();
   await expect(setup.getByText("Waiting for DNS")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Branding", exact: true })).toBeVisible();
   expect(requests).toHaveLength(1);
   expect(requests[0]).toMatchObject({ domain: portalDomain.domain, payment });
 

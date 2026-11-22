@@ -775,7 +775,7 @@ function ConversationDetailScreen() {
           </Pressable>
           {canRecord ? (
             <Pressable accessibilityRole="button" accessibilityLabel="Record voice message" disabled={!online || uploading || !conversation} onPress={() => openTool("voice")} style={[styles.sendButton, { backgroundColor: colors.primary }, (!online || !conversation) && styles.disabled]}>
-              <Ionicons color="#FFFFFF" name="mic" size={20} />
+              <Ionicons color={colors.onPrimary} name="mic" size={20} />
             </Pressable>
           ) : (
             <Pressable
@@ -785,7 +785,7 @@ function ConversationDetailScreen() {
               onPress={() => void sendText()}
               style={[styles.sendButton, { backgroundColor: colors.primary }, (!draft.trim() || !conversation) && styles.disabled]}
             >
-              {sending ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Ionicons color="#FFFFFF" name="send" size={19} />}
+              {sending ? <ActivityIndicator color={colors.onPrimary} size="small" /> : <Ionicons color={colors.onPrimary} name="send" size={19} />}
             </Pressable>
           )}
         </View>

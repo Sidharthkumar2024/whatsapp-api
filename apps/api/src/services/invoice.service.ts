@@ -150,6 +150,7 @@ const invoiceSourceName = {
   autoRechargeTransactionId: "auto_recharge",
   planCheckoutId: "plan_checkout",
   blueTickOrderId: "blue_tick_order",
+  partnerAndroidOrderId: "partner_android_order",
 };
 
 type InvoiceSourceField = keyof typeof invoiceSourceName;
@@ -167,6 +168,7 @@ interface PaidInvoiceInput {
   tax?: number;
   template?: InvoiceTemplate;
   planUpgrade?: InvoicePlanUpgrade;
+  planDisplayName?: string;
 }
 
 async function writePaidInvoice(tx: Prisma.TransactionClient, input: PaidInvoiceInput): Promise<{ invoice: Invoice; created: boolean }> {
@@ -198,7 +200,8 @@ async function writePaidInvoice(tx: Prisma.TransactionClient, input: PaidInvoice
       tenantId, invoiceNumber, subscriptionId, amountInPaisa: amount, subtotalInPaisa: subtotal, taxInPaisa: tax,
       currency, status: "paid", ...source, dueAt: paidAt, paidAt,
       renderSnapshot: { ...template, tenantName: tenant?.name ?? null, gstin: billingProfile?.gstin ?? null,
-        ...(input.planUpgrade ? { planUpgrade: input.planUpgrade } : {}) },
+        ...(input.planUpgrade ? { planUpgrade: input.planUpgrade } : {}),
+        ...(input.planDisplayName ? { planDisplayName: input.planDisplayName } : {}) },
     },
   });
   await tx.invoiceCurrency.create({
@@ -213,6 +216,7 @@ async function writePaidInvoice(tx: Prisma.TransactionClient, input: PaidInvoice
         autoRechargeTransactionId: "autoRechargeTransactionId" in source ? source.autoRechargeTransactionId : null,
         ...("planCheckoutId" in source ? { planCheckoutId: source.planCheckoutId } : {}),
         ...("blueTickOrderId" in source ? { blueTickOrderId: source.blueTickOrderId } : {}),
+        ...("partnerAndroidOrderId" in source ? { partnerAndroidOrderId: source.partnerAndroidOrderId } : {}),
         ...(input.planUpgrade ? { planUpgrade: input.planUpgrade } : {}),
       },
     },
@@ -274,9 +278,22 @@ export async function createInvoiceForBlueTickOrder(tx: Prisma.TransactionClient
   return invoice;
 }
 
+/** Record the standalone Android APK purchase in the verified payment transaction. */
+export async function createInvoiceForPartnerAndroidOrder(tx: Prisma.TransactionClient, input: {
+  id: string; tenantId: string; amountPaise: number; subtotalPaise: number; taxPaise: number; paidAt: Date;
+}): Promise<Invoice> {
+  const { id, tenantId, amountPaise, subtotalPaise, taxPaise, paidAt } = input;
+  const { invoice } = await writePaidInvoice(tx, {
+    tenantId, amount: amountPaise, subtotal: subtotalPaise, tax: taxPaise,
+    currency: "INR", paidAt, source: { partnerAndroidOrderId: id },
+  });
+  return invoice;
+}
+
 /** Retail invoices belong to the collecting partner, never to the platform. */
 export async function createInvoiceForPartnerRetailCheckout(tx: Prisma.TransactionClient, input: {
   id: string; tenantId: string; partnerTenantId: string; subscriptionId: string | null;
+  planDisplayName?: string | null;
   amountInPaisa: number; subtotalInPaisa: number; taxInPaisa: number; currency: string;
   paidAt: Date; issuerName: string;
 }): Promise<Invoice> {
@@ -290,6 +307,7 @@ export async function createInvoiceForPartnerRetailCheckout(tx: Prisma.Transacti
     tenantId: input.tenantId, subscriptionId: input.subscriptionId, amount: input.amountInPaisa,
     subtotal: input.subtotalInPaisa, tax: input.taxInPaisa, currency: input.currency, paidAt: input.paidAt,
     source: { planCheckoutId: `partner-retail:${input.id}` },
+    planDisplayName: input.planDisplayName ?? undefined,
     template: { issuerName: input.issuerName.trim(), footerText: "Payment collected by your service provider. Contact the issuer for payment and tax enquiries." },
   });
   return invoice;
@@ -302,6 +320,16 @@ export async function createInvoiceForPaymentOrder(
     throw new ApiError(ErrorCodes.CONFLICT, 409, "A captured, credited payment is required to issue an invoice.");
   }
   return createPaidInvoice({ ...order, paidAt: order.paidAt, source: { paymentOrderId: order.id } });
+}
+
+export async function createInvoiceForPartnerWalletTopUp(tx: Prisma.TransactionClient, input: {
+  id: string; tenantId: string; amount: number; paidAt: Date;
+}): Promise<Invoice> {
+  const { id, tenantId, amount, paidAt } = input;
+  const { invoice } = await writePaidInvoice(tx, {
+    tenantId, amount, paidAt, currency: "INR", source: { paymentOrderId: id },
+  });
+  return invoice;
 }
 
 export async function createInvoiceForRechargeRequest(
@@ -351,6 +379,7 @@ function invoiceRenderOptions(invoice: Invoice) {
     footerText: typeof snapshot.footerText === "string" ? snapshot.footerText : undefined,
     tenantName: typeof snapshot.tenantName === "string" ? snapshot.tenantName : undefined,
     gstin: typeof snapshot.gstin === "string" ? snapshot.gstin : undefined,
+    planDisplayName: typeof snapshot.planDisplayName === "string" ? snapshot.planDisplayName : undefined,
     planUpgrade,
   };
 }
