@@ -34,6 +34,7 @@ export function HubOrbit({ outer, inner, label }: { outer: ReadonlyArray<Badge>;
       <div className={styles.orbitRing} style={{ inset: "35%" }} aria-hidden="true" />
       <Ring items={outer} size={88} />
       <Ring items={inner} size={56} reverse offset={30} />
+      <div aria-hidden="true" className="absolute inset-[30%]"><span className={styles.ripple} /><span className={styles.ripple} /></div>
       <div className="absolute inset-[39%] grid place-items-center rounded-full bg-white shadow-[0_16px_40px_rgba(10,10,11,.14)] ring-1 ring-black/5">
         <Image src="/brand/nexadly-mark.png" width={44} height={44} alt="" />
       </div>

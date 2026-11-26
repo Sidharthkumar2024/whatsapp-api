@@ -9,6 +9,7 @@ import { ArrowRight, Check, ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../../../lib/api";
 import { pricingSignupHref } from "../../../lib/billingIntent";
+import styles from "./landing.module.css";
 import { customerPortalHref } from "../../../lib/portalLinks";
 import { billingLabel, fallbackPublicPlans, formatCurrencyFromPaisa, isCustomPlan, type PublicPlan } from "../pricingCatalog";
 
@@ -36,16 +37,26 @@ const PRIMARY = ["STARTER", "SOLO", "GROWTH", "PRO"];
 const FEATURED = "GROWTH";
 const SHOWN = 6;
 
+function Benefit({ text }: { text: string }) {
+  return (
+    <li className="flex gap-2.5 text-sm leading-5 text-[#3f3f46]">
+      <Check aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#22a35a]" />
+      {text}
+    </li>
+  );
+}
+
 function PlanCard({ plan }: { plan: PublicPlan }) {
   const [all, setAll] = useState(false);
   const custom = isCustomPlan(plan);
   const free = plan.priceInPaisa === 0;
   const featured = plan.name === FEATURED;
   const href = custom ? "/contact-us" : customerPortalHref(free ? "/signup" : pricingSignupHref(plan.name));
-  const features = all ? plan.features : plan.features.slice(0, SHOWN);
+  const shown = plan.features.slice(0, SHOWN);
+  const more = plan.features.slice(SHOWN);
 
   return (
-    <article className={`flex flex-col rounded-[26px] border bg-white p-2 ${featured ? "border-[#0a0a0b]/15 shadow-[0_24px_60px_rgba(10,10,11,.12)]" : "border-[#e6e6ea] shadow-[0_1px_2px_rgba(10,10,11,.04)]"}`}>
+    <article className={`flex flex-col rounded-[26px] border bg-white p-2 ${featured ? `${styles.featured} border-transparent shadow-[0_24px_60px_rgba(10,10,11,.12)]` : "border-[#e6e6ea] shadow-[0_1px_2px_rgba(10,10,11,.04)]"}`}>
       <div className="rounded-[20px] bg-[#0a0a0b] p-6 text-white">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xl font-bold tracking-tight">{plan.displayName}</h3>
@@ -66,13 +77,13 @@ function PlanCard({ plan }: { plan: PublicPlan }) {
       <div className="flex flex-1 flex-col px-4 pb-4 pt-5">
         <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#8b8b94]">Includes</p>
         <ul className="mt-3 space-y-2.5">
-          {features.map((feature) => (
-            <li key={feature} className="flex gap-2.5 text-sm leading-5 text-[#3f3f46]">
-              <Check aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#22a35a]" />
-              {feature}
-            </li>
-          ))}
+          {shown.map((feature) => <Benefit key={feature} text={feature} />)}
         </ul>
+        {more.length > 0 && (
+          <div className={styles.collapse} data-open={all}>
+            <div><ul className="space-y-2.5 pt-2.5">{more.map((feature) => <Benefit key={feature} text={feature} />)}</ul></div>
+          </div>
+        )}
         {plan.features.length > SHOWN && (
           <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)}
             className="mx-auto mt-4 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-[#55555f] hover:text-[#0a0a0b]">

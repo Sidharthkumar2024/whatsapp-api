@@ -9,7 +9,6 @@ import {
   Wand2, Workflow, Zap,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import type { DotScene } from "./DotMatrix";
 
 /** One feature section: heading in two tones, text, four points and chips. */
 export interface Story {
@@ -18,8 +17,6 @@ export interface Story {
   title: string;
   highlight: string;
   text: string;
-  scene?: DotScene;
-  caption?: string;
   points: ReadonlyArray<{ title: string; text: string; Icon: LucideIcon }>;
   chipsLabel?: string;
   chips?: readonly string[];
@@ -67,8 +64,6 @@ export const STORIES: Story[] = [
     title: "AI that answers",
     highlight: "from your own facts.",
     text: "Give it your price list, FAQs and documents. It replies in the customer's language, books slots and hands the chat to a person when it isn't sure.",
-    scene: "chat",
-    caption: "Answers first · hands over when unsure",
     points: [
       { Icon: BrainCircuit, title: "Knowledge base", text: "Answers come only from the documents and pages you add." },
       { Icon: Users, title: "Hand-over to people", text: "Unsure or upset customers go straight to your team with the full chat." },
@@ -84,8 +79,6 @@ export const STORIES: Story[] = [
     title: "Build chatbots",
     highlight: "by dragging steps.",
     text: "Questions, buttons, bookings, payments, AI replies and hand-over in one visual builder. Test with a “hi” before anything goes live.",
-    scene: "flow",
-    caption: "A message moving through a chatbot",
     points: [
       { Icon: Wand2, title: "Ready for your trade", text: "Start from a chatbot written for clinics, salons, stores, schools and more." },
       { Icon: Zap, title: "Starts on its own", text: "Keywords, first messages, tags, dates, new orders and failed payments." },
@@ -101,8 +94,6 @@ export const STORIES: Story[] = [
     title: "Messages that go out",
     highlight: "right on time.",
     text: "Schedule broadcasts once or on repeat, aim them at filters re-checked before every send, and let reminders handle appointments, EMIs, renewals and carts.",
-    scene: "bars",
-    caption: "Delivered · read · replied",
     points: [
       { Icon: Repeat, title: "Scheduled or repeating", text: "Daily, weekly, monthly or until you stop it, in your local time." },
       { Icon: Target, title: "Audiences that stay current", text: "Tags and activity filters are checked again before each send." },
@@ -118,8 +109,6 @@ export const STORIES: Story[] = [
     title: "Turn ads and comments",
     highlight: "into conversations.",
     text: "Click-to-WhatsApp ads open a chat with your bot, Instagram comments and DMs get keyword replies, and the ads report shows which campaigns start real chats.",
-    scene: "hub",
-    caption: "Ads and comments flowing into chats",
     points: [
       { Icon: Target, title: "Click-to-WhatsApp report", text: "See which Meta ads start conversations." },
       { Icon: Camera, title: "Instagram keyword replies", text: "Answer a comment publicly or by DM when it contains your keyword." },
@@ -135,8 +124,6 @@ export const STORIES: Story[] = [
     title: "Plan posts and",
     highlight: "publish on time.",
     text: "Write once, choose your Facebook Page and Instagram account, then schedule it or publish right away — all from one queue.",
-    scene: "posts",
-    caption: "A month of posts, scheduled",
     points: [
       { Icon: PenSquare, title: "One composer", text: "Write a post once for every account you choose." },
       { Icon: CalendarCheck, title: "Schedule or publish now", text: "Pick the time, or send it out straight away." },
@@ -152,8 +139,6 @@ export const STORIES: Story[] = [
     title: "A pipeline that",
     highlight: "keeps itself current.",
     text: "Chats, forms and orders land on the contact. Deals move across your own stages, and the team can see what's closing this month.",
-    scene: "kanban",
-    caption: "A deal moving to the next stage",
     points: [
       { Icon: Kanban, title: "Several pipelines", text: "Your own stages and deal fields for sales, renewals or admissions." },
       { Icon: Tag, title: "Everything on the contact", text: "Tags, custom fields, notes, orders and forms in one profile." },
@@ -169,8 +154,6 @@ export const STORIES: Story[] = [
     title: "Bookings straight",
     highlight: "from the chat.",
     text: "Customers pick a free slot — and who they see — with no double bookings. Confirmed visits get a reminder the day before and a review request after.",
-    scene: "calendar",
-    caption: "A free slot, picked and confirmed",
     points: [
       { Icon: CalendarCheck, title: "A calendar per person", text: "Each person's own hours, services and time off; bookings go to someone free." },
       { Icon: Bell, title: "Day-before reminders", text: "Sent only for confirmed bookings, never for cancelled ones." },
@@ -184,8 +167,6 @@ export const STORIES: Story[] = [
     title: "Sell and get paid",
     highlight: "inside the chat.",
     text: "Share your Meta catalog, take cart orders in the inbox, send Razorpay payment links and keep customers posted until delivery.",
-    scene: "cart",
-    caption: "A cart filling up in WhatsApp",
     points: [
       { Icon: ShoppingBag, title: "Catalog and cart orders", text: "Carts customers send become orders you can pack and update." },
       { Icon: CreditCard, title: "Payment links", text: "UPI or card; the chatbot carries on once it's paid." },

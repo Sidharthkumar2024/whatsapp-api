@@ -7,15 +7,8 @@ import {
   BarChart3, Bell, CalendarCheck, Code2, CreditCard, FileText, Gauge, Globe, KeyRound, Mail, Megaphone,
   QrCode, ShieldCheck, Smartphone, Target, Users, Webhook,
 } from "lucide-react";
-import type { DotScene } from "../v2/DotMatrix";
+import type { SceneName } from "./pixel/scenes";
 import type { GlyphSpec } from "./Glyph";
-
-export const NAV_LINKS = [
-  { label: "Features", href: "#features" },
-  { label: "AI agents", href: "#ai" },
-  { label: "Pricing", href: "#pricing" },
-  { label: "FAQ", href: "#faq" },
-] as const;
 
 export const HERO = {
   lead: "Every chat, every sale,",
@@ -26,15 +19,29 @@ export const HERO = {
   note: ["Free plan", "No card needed", "Official WhatsApp Cloud API"],
 } as const;
 
-/** Scenes the hero cycles through, with what each one shows. */
-export const HERO_SCENES: ReadonlyArray<{ scene: DotScene; caption: string }> = [
+export type ArtScene = { scene: SceneName; caption: string };
+
+/** Pictures the hero cycles through, with what each one shows. */
+export const HERO_SCENES: ReadonlyArray<ArtScene> = [
   { scene: "hub", caption: "Every channel, one inbox" },
-  { scene: "chat", caption: "AI agent answering a customer" },
+  { scene: "phone", caption: "AI agent answering a customer" },
   { scene: "flow", caption: "A chatbot taking the next step" },
   { scene: "calendar", caption: "A free slot, booked" },
   { scene: "bars", caption: "Campaign replies coming in" },
   { scene: "cart", caption: "An order placed in chat" },
 ];
+
+/** Pictures for each feature section (by story id), clickable in turn. */
+export const STORY_ART: Readonly<Record<string, ReadonlyArray<ArtScene>>> = {
+  ai: [{ scene: "phone", caption: "Answers first, hands over when unsure" }, { scene: "docs", caption: "Answers from your own documents" }],
+  chatbots: [{ scene: "flow", caption: "A message moving through a chatbot" }, { scene: "branch", caption: "One question, two paths" }],
+  campaigns: [{ scene: "bars", caption: "Delivered, read, replied" }, { scene: "broadcast", caption: "One message, many customers" }],
+  ads: [{ scene: "ad", caption: "Ad tapped, chat opened" }, { scene: "qr", caption: "Scan to start a chat" }],
+  social: [{ scene: "posts", caption: "A month of posts, scheduled" }, { scene: "clock", caption: "Published on time" }],
+  pipeline: [{ scene: "kanban", caption: "A deal moving to the next stage" }, { scene: "funnel", caption: "Leads in, qualified leads out" }],
+  bookings: [{ scene: "calendar", caption: "A free slot, picked and confirmed" }, { scene: "clock", caption: "A reminder the day before" }],
+  commerce: [{ scene: "cart", caption: "A cart filling up in WhatsApp" }, { scene: "payment", caption: "Paid by link, confirmed" }],
+};
 
 /** Channels your team works from: brand marks where the channel has one. */
 export const CHANNEL_STRIP: ReadonlyArray<{ label: string; glyph: GlyphSpec }> = [

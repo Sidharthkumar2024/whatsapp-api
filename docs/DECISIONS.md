@@ -2339,6 +2339,20 @@ Format:
     sit uncommitted in public/ai-providers and public/integrations). Plans load
     straight from the public catalog endpoint. Animations draw crisp shapes on
     plain black, and every scene shows a full picture from its first frame.
+  - **Motion, matched in behaviour** (our own code and drawings): a 48×48
+    pixel engine (`v3/pixel/`) where positive values are white and negative
+    are green, and every pixel eases toward the next frame, so movement trails
+    and one picture morphs into the next. The hero cycles six pictures; each
+    feature card has two. Hover pauses, click (or Enter) shows the next.
+    Text and cards rise out of a blur as they scroll in; the hero parts enter
+    one after another; the FAQ and plan benefits open smoothly; a ripple
+    pulses behind the orbit; the featured plan has a turning green edge. All
+    of it stops for visitors who ask for reduced motion.
+  - **Every public page shares the look**: `MarketingPageShell` now renders
+    `v3/SiteShell` (the home page header and dark footer). Pages keep their
+    markup; `v3/site.module.css` turns each page's first section into the dark
+    top band (white heading, green eyebrow and highlights, green and
+    see-through buttons) and makes the old green buttons black elsewhere.
   - Not copied because we can't back them: a monthly/annual switch (our plans
     have one billing cycle each) and a currency switch (we sell in INR).
   - The previous home page is kept at `/landing-classic` (not indexed);
@@ -2346,7 +2360,7 @@ Format:
   - Optional floating "Chat with us on WhatsApp" button, shown only when
     `NEXT_PUBLIC_SALES_WHATSAPP` (digits) is set.
 - **Consequences**:
-  - Other marketing pages still use the older header and footer; the home
-    page has its own. Aligning them is a separate change.
+  - The old `MarketingHeader` and `MarketingFooter` stay exported but no page
+    uses them now.
   - The dot-matrix canvases only draw while on screen and show a still frame
     for reduced-motion visitors.

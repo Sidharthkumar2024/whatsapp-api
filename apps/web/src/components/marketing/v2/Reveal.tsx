@@ -20,7 +20,7 @@ export function Reveal({ children, className = "", delay = 0 }: { children: Reac
       if (!entry.isIntersecting) return;
       el.dataset.reveal = "shown";
       io.disconnect();
-    }, { rootMargin: "0px 0px -8% 0px" });
+    }, { threshold: 0.25 });
     io.observe(el);
     return () => io.disconnect();
   }, []);

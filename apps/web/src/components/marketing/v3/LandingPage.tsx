@@ -3,26 +3,24 @@
 // FAQ, a closing band and a dark footer. Copy lives in ./content.ts and
 // ../v2/landingContent.ts; every claim there maps to a shipped feature.
 
-import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, ChevronDown, MessageCircle, Sparkles } from "lucide-react";
-import { COMPANY_BRAND, LEGAL_OPERATOR, PRODUCT_NAME } from "../../../lib/brand";
-import { customerPortalHref, partnerPortalHref } from "../../../lib/portalLinks";
-import { DotMatrix } from "../v2/DotMatrix";
+import { ArrowRight, Sparkles } from "lucide-react";
+import { PRODUCT_NAME } from "../../../lib/brand";
+import { customerPortalHref } from "../../../lib/portalLinks";
 import { FAQS, MARQUEE, STORIES, type Story } from "../v2/landingContent";
 import { Reveal } from "../v2/Reveal";
-import { CHANNEL_STRIP, CHIP_GLYPHS, CLOSING, FAQ_COPY, GRID, GRID_COPY, HERO, HERO_SCENES, NAV_LINKS, ORBIT_INNER, PRICING_COPY } from "./content";
+import { CHANNEL_STRIP, CHIP_GLYPHS, STORY_ART, CLOSING, FAQ_COPY, GRID, GRID_COPY, HERO, HERO_SCENES, ORBIT_INNER, PRICING_COPY } from "./content";
+import { Faq } from "./Faq";
 import { Glyph } from "./Glyph";
-import { HeroScenes } from "./HeroScenes";
 import { HubOrbit } from "./HubOrbit";
 import { LandingHeader } from "./LandingHeader";
+import { SalesChatButton, SITE_LINKS, SiteFooter } from "./SiteChrome";
+import { PixelArt } from "./PixelArt";
 import { PricingCards } from "./PricingCards";
 import styles from "./landing.module.css";
 
 const SIGN_IN = customerPortalHref("/login");
 const START = customerPortalHref("/signup");
-/** Digits only, e.g. 919876543210. Unset = no floating chat button. */
-const SALES_WHATSAPP = (process.env.NEXT_PUBLIC_SALES_WHATSAPP ?? "").replace(/\D/g, "");
 
 function TwoTone({ id, lead, rest, tone, className = "" }: {
   id?: string; lead: string; rest: string; tone: "hero" | "light" | "closing"; className?: string;
@@ -87,30 +85,15 @@ function StorySection({ story, graphicFirst, tint }: { story: Story; graphicFirs
           <Chips label={story.chipsLabel} chips={story.chips} />
         </div>
         <Reveal className={graphicFirst ? "lg:order-first" : ""}>
-          <figure className={`${styles.blackCard} mx-auto w-full max-w-[520px] rounded-[28px] p-7 sm:p-9`}>
-            <div className="mx-auto aspect-square w-full max-w-[360px]">
-              {story.scene && <DotMatrix scene={story.scene} cols={24} rows={24} tone="duo" />}
-            </div>
-            {story.caption && <figcaption className="mt-5 text-center text-xs font-semibold tracking-wide text-white/45">{story.caption}</figcaption>}
-          </figure>
+          <div className={`${styles.blackCard} mx-auto w-full max-w-[520px] rounded-[28px] p-7 sm:p-9`}>
+            <PixelArt scenes={STORY_ART[story.id] ?? []} interval={5000} className="max-w-[360px]" />
+          </div>
         </Reveal>
       </div>
     </section>
   );
 }
 
-function FooterColumn({ title, links }: { title: string; links: ReadonlyArray<readonly [string, string]> }) {
-  return (
-    <div>
-      <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-white/45">{title}</h3>
-      <ul className="mt-4 space-y-2.5">
-        {links.map(([label, href]) => (
-          <li key={label}><a href={href} className="text-sm text-white/70 transition-colors hover:text-white">{label}</a></li>
-        ))}
-      </ul>
-    </div>
-  );
-}
 
 export function LandingPage() {
   const [inbox, ...stories] = STORIES;
@@ -119,7 +102,7 @@ export function LandingPage() {
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:font-semibold">
         Skip to content
       </a>
-      <LandingHeader productName={PRODUCT_NAME} links={NAV_LINKS} signInHref={SIGN_IN} startHref={START} />
+      <LandingHeader productName={PRODUCT_NAME} links={SITE_LINKS} signInHref={SIGN_IN} startHref={START} />
 
       <main id="main-content" tabIndex={-1}>
         {/* Hero */}
@@ -127,20 +110,20 @@ export function LandingPage() {
           <div className="mx-auto grid w-full max-w-7xl flex-1 items-center gap-12 px-4 py-10 sm:px-6 lg:grid-cols-[1.08fr_0.92fr] lg:px-8">
             <div>
               <h1 id="hero-title" className={`${styles.heading} text-[clamp(2.2rem,5.4vw,4.75rem)]`}>
-                <span className={`block [text-wrap:balance] ${styles.muted}`}>{HERO.lead}</span>
-                <span className="block [text-wrap:balance] text-white">{HERO.rest}</span>
+                <span className={`block [text-wrap:balance] ${styles.muted} ${styles.enter}`}>{HERO.lead}</span>
+                <span className={`block [text-wrap:balance] text-white ${styles.enter}`} style={{ animationDelay: "120ms" }}>{HERO.rest}</span>
               </h1>
-              <p className="mt-6 max-w-xl text-base leading-7 text-white/60 sm:text-lg sm:leading-8">{HERO.text}</p>
-              <div className="mt-9 flex flex-wrap gap-3">
+              <p style={{ animationDelay: "240ms" }} className={`${styles.enter} mt-6 max-w-xl text-base leading-7 text-white/60 sm:text-lg sm:leading-8`}>{HERO.text}</p>
+              <div style={{ animationDelay: "360ms" }} className={`${styles.enter} mt-9 flex flex-wrap gap-3`}>
                 <a href={START} className={styles.primaryButton}>{HERO.primary}<ArrowRight aria-hidden="true" className="h-4 w-4" /></a>
                 <a href="#features" className={styles.ghostButton}>{HERO.secondary}<ArrowRight aria-hidden="true" className="h-4 w-4" /></a>
               </div>
-              <p className="mt-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-white/45">
+              <p style={{ animationDelay: "480ms" }} className={`${styles.enter} mt-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-white/45`}>
                 <Sparkles aria-hidden="true" className="h-3.5 w-3.5 text-[#4ade80]" />
                 {HERO.note.join(" · ")}
               </p>
             </div>
-            <HeroScenes scenes={HERO_SCENES} />
+            <div style={{ animationDelay: "300ms" }} className={styles.enter}><PixelArt scenes={HERO_SCENES} className="max-w-[460px]" /></div>
           </div>
           <div className="border-t border-white/[0.06] py-5">
             <div className={`${styles.marquee} overflow-hidden`}>
@@ -246,17 +229,7 @@ export function LandingPage() {
               <TwoTone id="faq-title" lead={FAQ_COPY.lead} rest={FAQ_COPY.rest} tone="light" className="text-[clamp(2.1rem,4vw,3.5rem)]" />
               <p className="mt-5 max-w-md text-base leading-7 text-[#55555f]">{FAQ_COPY.text}</p>
             </Reveal>
-            <div className="divide-y divide-[#ececf0] rounded-[22px] border border-[#ececf0] bg-white">
-              {FAQS.map(({ q, a }) => (
-                <details key={q} className={`${styles.faq} group px-5 sm:px-6`}>
-                  <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-4 text-[15px] font-bold text-[#0a0a0b]">
-                    {q}
-                    <ChevronDown aria-hidden="true" className={`${styles.chevron} h-4 w-4 shrink-0 text-[#8b8b94] transition-transform`} />
-                  </summary>
-                  <p className="pb-5 text-sm leading-6 text-[#55555f]">{a}</p>
-                </details>
-              ))}
-            </div>
+            <Faq items={FAQS} />
           </div>
         </section>
 
@@ -275,44 +248,9 @@ export function LandingPage() {
         </section>
       </main>
 
-      <footer className="border-t border-white/[0.06] bg-[#0a0a0b] px-4 pb-8 pt-16 text-white sm:px-6 lg:px-8">
-        <div className="mx-auto grid max-w-7xl gap-12 md:grid-cols-[1.3fr_2fr]">
-          <div>
-            <Link href="/" className="inline-flex items-center gap-2">
-              <Image src="/brand/nexadly-mark.png" width={30} height={30} alt="" />
-              <span className="text-base font-extrabold tracking-tight">{PRODUCT_NAME}</span>
-            </Link>
-            <p className="mt-4 max-w-sm text-sm leading-6 text-white/55">
-              WhatsApp-first inbox, AI agents, chatbots, campaigns and bookings for growing businesses — by {COMPANY_BRAND}.
-            </p>
-          </div>
-          <div className="grid gap-10 sm:grid-cols-3">
-            <FooterColumn title="Platform" links={[
-              ["Shared inbox", "/features/inbox"], ["Campaigns", "/features/campaigns"], ["AI agents", "/features/ai-agents"],
-              ["Workflows", "/features/workflows"], ["Pricing", "/pricing"],
-            ]} />
-            <FooterColumn title="Resources" links={[
-              ["Industries", "/industries"], ["WhatsApp cost calculator", "/whatsapp-cost-calculator"], ["Compare options", "/compare"],
-              ["Developer docs", "/docs"], ["Android & iPhone", "/mobile"],
-            ]} />
-            <FooterColumn title="Company & account" links={[
-              ["Contact us", "/contact-us"], ["Privacy policy", "/privacy-policy"], ["Partner program", "/partners"],
-              ["Customer login", SIGN_IN], ["Partner login", partnerPortalHref("/login")],
-            ]} />
-          </div>
-        </div>
-        <p className="mx-auto mt-14 max-w-7xl border-t border-white/[0.06] pt-6 text-xs text-white/40">
-          © {new Date().getFullYear()} {LEGAL_OPERATOR}. WhatsApp, Instagram and Messenger are trademarks of Meta Platforms, Inc.
-        </p>
-      </footer>
+      <SiteFooter />
+      <SalesChatButton />
 
-      {SALES_WHATSAPP && (
-        <a href={`https://wa.me/${SALES_WHATSAPP}`} target="_blank" rel="noopener noreferrer"
-          className="fixed bottom-5 end-5 z-40 grid h-14 w-14 place-items-center rounded-full bg-[#22c55e] text-white shadow-[0_14px_34px_rgba(34,197,94,.45)] transition hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#22c55e]">
-          <MessageCircle aria-hidden="true" className="h-6 w-6" />
-          <span className="sr-only">Chat with us on WhatsApp</span>
-        </a>
-      )}
     </div>
   );
 }

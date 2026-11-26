@@ -12,6 +12,7 @@ import { COMPANY_BRAND, LEGAL_OPERATOR, PUBLIC_BRAND } from "../../lib/brand";
 import { customerPortalHref, partnerPortalHref } from "../../lib/portalLinks";
 import { MarketingMenu } from "./MarketingMenu";
 import { PublicBrandLockup } from "./PublicBrandLockup";
+import { SiteShell } from "./v3/SiteShell";
 
 const navItems = [
   { label: "Industries", href: "/industries" },
@@ -183,17 +184,9 @@ export function MarketingFooter() {
   );
 }
 
+/** Every public page uses the home page's header, footer and look (ADR-092). */
 export function MarketingPageShell({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="min-h-full bg-[#f7f7fa] text-[#17171f]">
-      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:font-semibold">
-        Skip to content
-      </a>
-      <MarketingHeader />
-      <main id="main-content" tabIndex={-1}>{children}</main>
-      <MarketingFooter />
-    </div>
-  );
+  return <SiteShell>{children}</SiteShell>;
 }
 
 export function SectionHeader({
