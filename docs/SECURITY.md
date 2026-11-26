@@ -59,7 +59,8 @@ platform-wide operations (admin routes).
 - Public endpoints (`/public/booking/:tenantId`): the tenant id in the URL is the
   intended one; the data returned is only what's safe for public booking (active
   services, basic tenant brand). Authentication-bypass is the _feature_; data
-  exposure must be deliberate.
+  exposure must be deliberate. Booking staff appear there only as the opaque
+  `BookingStaff.id` and the name customers see, never user ids (ADR-091).
 - SuperAdmin routes that cross tenants must always log to `AuditLog` so we can
   trace who looked at what.
 

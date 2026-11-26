@@ -1,4 +1,5 @@
 import { prisma, LeadStatus } from "@nexaflow/db";
+import { assertSlotBookable, withBookingLock } from "./booking.service";
 import { pickNextAgent } from "./routing.service";
 import { getOrder } from "./order.service";
 
@@ -150,7 +151,7 @@ async function bookAppointment(
   // Tenant-scope check — the service must belong to the same tenant or
   // the agent could book against another tenant's services.
   const service = await prisma.service.findFirst({
-    where: { id: serviceId, tenantId: ctx.tenantId },
+    where: { id: serviceId, tenantId: ctx.tenantId, isActive: true },
   });
   if (!service) {
     return fail(
@@ -158,22 +159,31 @@ async function bookAppointment(
       "Service not found or belongs to another tenant.",
     );
   }
-  const durationMinutes =
-    typeof args.durationMinutes === "number"
-      ? Math.floor(args.durationMinutes)
-      : service.durationMinutes;
+  // The service sets the length; the model can't stretch or shrink a booking.
+  const durationMinutes = service.durationMinutes;
+  const contactId = ctx.contactId;
   try {
-    const appointment = await prisma.appointment.create({
-      data: {
-        tenantId: ctx.tenantId,
-        contactId: ctx.contactId,
-        serviceId: service.id,
-        scheduledAt,
-        durationMinutes,
-        status: "PENDING",
-        source: "WHATSAPP_FLOW",
-        notes: readString(args, "notes") ?? undefined,
-      },
+    // Same guard as every other booking path (ADR-091): under the tenant's
+    // booking lock, only a free time is taken, and with booking staff it goes
+    // to the fairest free person. A refusal goes back to the model as an error
+    // so it can offer another time.
+    const appointment = await withBookingLock(ctx.tenantId, async (tx) => {
+      const { staffUserId } = await assertSlotBookable(tx, ctx.tenantId, {
+        startsAt: scheduledAt, durationMinutes, serviceId: service.id,
+      });
+      return tx.appointment.create({
+        data: {
+          tenantId: ctx.tenantId,
+          contactId,
+          serviceId: service.id,
+          scheduledAt,
+          durationMinutes,
+          status: "PENDING",
+          source: "WHATSAPP_FLOW",
+          assignedAgentId: staffUserId,
+          notes: readString(args, "notes") ?? undefined,
+        },
+      });
     });
     return ok("BOOK_APPOINTMENT", {
       appointmentId: appointment.id,

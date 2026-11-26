@@ -2227,3 +2227,87 @@ Format:
     verified, dated facts about each competitor and a legal read.
   - The calculator shows nothing useful until a Super Admin publishes META
     rates on `/rates`.
+
+## ADR-091 — Per-staff calendars for bookings
+
+- **Date**: 2026-11-26
+- **Status**: Accepted (WhatsOmni gap plan, task 4)
+- **Context**: Availability was per account: one weekly schedule and a
+  "customers at the same time" number. Clinics and salons need each
+  person's own hours, services and leave, and customers want to pick who
+  they see.
+- **Decision**:
+  - **Model** (additive migration `20261126190000_booking_staff`):
+    `BookingStaff` (tenant, user — unique per tenant —, name customers see,
+    takes bookings on/off, `weekly` (null = business hours), `serviceIds`
+    (empty = every service), capacity, order). `BookingBlock.staffUserId`
+    (null = whole business) and `BookingHold.staffUserId`. Bookable people
+    are active agents, team leads and business admins (owners often see
+    customers too), checked when added and again on every read, so a
+    deactivated member is never offered. At most 100 per workspace.
+  - **Staff mode** starts when a workspace has at least one active booking
+    person. A time is free when at least one person who does the service is
+    working then, is under their capacity and has no time off; `remaining`
+    adds up across them. The account settings still give the time zone, slot
+    length, gap, notice, horizon and hold length. Without booking staff
+    nothing changes, and one person's time off never closes the business.
+  - **Who gets the booking**: `assertSlotBookable` stays the one guard (under
+    the per-tenant advisory lock) and now returns `staffUserId`. A chosen
+    person must be booking staff (400) and free (409). "Anyone" goes to the
+    free person with the fewest bookings that day, then staff order. Every
+    path stores it in `Appointment.assignedAgentId`: admin create, the
+    public page, chat holds (the hold keeps the person; at confirm, if they
+    can no longer take it, another free person gets it, because the customer
+    didn't choose), and admin moves (the booking keeps its person when they
+    are free; with no person, the fairest free one). Giving an upcoming
+    booking to someone else checks that person is free. Changing the person
+    on past or closed bookings, and removing the person, are record changes
+    with no check.
+  - **Who may hold a booking** (`assertAppointmentAssignee`): agents and
+    team leads follow the workforce rule (`assertAssignableWorkforceMember`,
+    unchanged, also used for chats). A business admin can be added to
+    booking staff, or given a booking, only by a business admin, and is
+    given bookings only while they are active booking staff.
+  - **Pure engine** (`bookingSlots.ts`): `listStaffSlots` runs the existing
+    `listSlots` for each person (their week and capacity, their bookings and
+    holds, business and own time off) and merges by start time; `pickStaff`
+    is the fairness rule.
+  - **Bookings with no person** hold nobody's time in staff mode (we can't
+    know whose it is). The Booking staff dialog shows how many upcoming
+    bookings have no person and asks to assign them; once staff mode is on,
+    the assignment list offers only booking staff.
+  - **API**: `GET /api/v1/appointments/staff` (CONTACT_READ; list plus the
+    unassigned count, and for TEAM_MANAGE callers the `candidates` who can be
+    added), `PUT`/`DELETE /staff/:userId` (TEAM_MANAGE; member check through
+    `assertAppointmentAssignee`; audited as `BookingStaff`).
+    `GET /slots?staffUserId=` also returns `staff` and `staffMode`.
+    `POST /blocks` takes `staffUserId`. `GET`/`POST`/`DELETE /my-time-off`
+    (CONTACT_READ) let booking staff list, add and remove their own time off
+    only: the person is always the caller, and adding needs active booking
+    staff (403 otherwise); audited with `actorScope: "SELF"`. Public:
+    `GET /public/booking/:tenantId` returns `staff: [{ id, name, serviceIds }]`
+    where `id` is the opaque `BookingStaff.id` — user ids never leave;
+    `/slots?staffId=`; `POST` takes `staffId` and returns `staffName`. Public
+    slot responses still carry only start, date and time.
+  - **Notifications and webhooks**: the person a booking lands with gets an
+    in-app notification, and `APPOINTMENT_BOOKED` carries `staffUserId` and
+    `staffName` (null when no one is assigned) — admin, public and chat
+    bookings.
+  - **Chat**: Book appointment still needs saved account availability. The
+    step may name a person (`staffUserId`); otherwise, or once that person
+    stops taking bookings, it offers anyone free (noted as `staffFallback`
+    in the run trail). `{{appointment_staff}}` holds the name after Booked.
+  - **Web**: Appointments → Booking staff dialog (admins can add themselves);
+    "With" on New appointment; "Who" on Block time; person filter and names
+    on the calendar; "With" on the public booking page; "My booking time off"
+    for agents (My workday) and team leads (Appointments); "With" on the
+    chatbot Book appointment step.
+- **Consequences**:
+  - Apply the migration before deploying. It only adds a table and two
+    nullable columns.
+  - Admins became bookable on 2026-11-26 (owner's decision); conversation
+    assignment rules are unchanged.
+  - The AI agent's "book appointment" tool now books the same way: under the
+    booking lock, through `assertSlotBookable`, with the service's own length
+    (the model can't set one) and the person the guard picks. A refused time
+    goes back to the model as an error so it can offer another.

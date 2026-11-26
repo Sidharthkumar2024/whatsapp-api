@@ -1387,11 +1387,18 @@ const bookAppointmentHandler: NodeHandler = {
     const { listFreeSlots } = await import("../booking.service");
     const days = Math.min(30, Math.max(1, Number(getConfig<unknown>(node, "days", 7)) || 7));
     const serviceId = getConfig<string>(node, "serviceId", "").trim() || null;
-    const { settings, slots } = await listFreeSlots(ctx.tenantId, { serviceId, days });
+    // ADR-091: an optional fixed person. If they no longer take bookings (or
+    // don't do this service), offer anyone free instead.
+    const wanted = getConfig<string>(node, "staffUserId", "").trim() || null;
+    let found = await listFreeSlots(ctx.tenantId, { serviceId, days, ...(wanted ? { staffUserId: wanted } : {}) });
+    const staffFallback = !!wanted && !found.staff.some((s) => s.userId === wanted);
+    if (staffFallback) found = await listFreeSlots(ctx.tenantId, { serviceId, days });
+    const { settings, slots } = found;
+    const staffUserId = wanted && !staffFallback ? wanted : null;
     if (!settings.configured) throw new FlowRuntimeError("Save appointment availability before using Book appointment.", node.id);
     if (!serviceId && !settings.defaultServiceId) throw new FlowRuntimeError("Choose a service on the step or a default service in Availability.", node.id);
     if (!settings.selfBookingEnabled || slots.length === 0) {
-      return { nextNodeId: node.branches?.no_time ?? null, vars: { bookingOutcome: "no_time" }, trail: { noTime: true } };
+      return { nextNodeId: node.branches?.no_time ?? null, vars: { bookingOutcome: "no_time" }, trail: { noTime: true, ...(staffFallback ? { staffFallback: true } : {}) } };
     }
     const offers = slots.slice(0, 10).map((s) => ({ startsAt: s.startsAt, label: bookingSlotLabel(s.localDate, s.localTime) }));
     const sent = await sendBookingTimes(node, ctx, offers);
@@ -1402,8 +1409,8 @@ const bookAppointmentHandler: NodeHandler = {
       nextNodeId: node.next ?? null,
       waitForReply: true,
       waitUntil: minutes > 0 ? new Date(Date.now() + Math.min(minutes, 1440) * 60_000) : undefined,
-      vars: { __booking: { stage: "choose", offers, serviceId, attempts: 0 } },
-      trail: { ...sent.trail, waiting: true },
+      vars: { __booking: { stage: "choose", offers, serviceId, attempts: 0, ...(staffUserId ? { staffUserId } : {}) } },
+      trail: { ...sent.trail, waiting: true, ...(staffFallback ? { staffFallback: true } : {}) },
     };
   },
 };

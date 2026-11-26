@@ -10,6 +10,7 @@ import {
   Star,
 } from "lucide-react";
 import { AgentShell } from "../../../src/components/AgentShell";
+import { MyBookingTimeOff } from "../../../src/components/MyBookingTimeOff";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
 
@@ -323,6 +324,9 @@ export default function AgentAppointmentsPage() {
           </div>
         </div>
       </section>
+
+      {/* ADR-091: shown only to people who take bookings. */}
+      <MyBookingTimeOff className="mb-5" />
 
       {workforce && workforce.config.timeOff.length > 0 && (
         <section className="mb-5 rounded-2xl border border-amber-200 bg-amber-50/60 p-4">

@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   confirmHold: vi.fn(),
   settings: vi.fn(),
   webhook: vi.fn(),
+  notify: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({ prisma: { flowRun: { updateMany: m.updateMany } } }));
@@ -26,6 +27,7 @@ vi.mock("../booking.service", () => ({
   getBookingSettings: m.settings,
 }));
 vi.mock("../webhook.service", () => ({ emitWebhookEvent: m.webhook }));
+vi.mock("../notification.service", () => ({ createNotification: m.notify }));
 
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { confirmChoice, pickOffer, resumeBookingRun, type BookingState } from "./bookingResume";
@@ -122,5 +124,45 @@ describe("resumeBookingRun", () => {
     await expect(resumeBookingRun({ ...base, run: runWith(choose), text: "1", execute: vi.fn() })).resolves.toBe(false);
     expect(m.releaseHold).toHaveBeenCalledWith("t1", "h2");
     expect(m.sendConfirm).not.toHaveBeenCalled();
+  });
+});
+
+describe("a step's fixed person (ADR-091)", () => {
+  const withPerson: BookingState = { ...choose, staffUserId: "ua" };
+
+  it("holds with the person, or with anyone free once they stop taking bookings", async () => {
+    m.createHold
+      .mockRejectedValueOnce(new ApiError(ErrorCodes.BAD_REQUEST, 400, "That person doesn't take bookings."))
+      .mockResolvedValueOnce({ id: "h3", expiresAt: new Date() });
+    await resumeBookingRun({ ...base, run: runWith(withPerson), text: "1", execute: vi.fn() });
+    expect(m.createHold).toHaveBeenNthCalledWith(1, "t1", expect.objectContaining({ staffUserId: "ua", serviceId: "s1" }));
+    expect(m.createHold.mock.calls[1][1]).not.toHaveProperty("staffUserId");
+    expect(JSON.parse(lastData().context).__booking).toMatchObject({ stage: "confirm", holdId: "h3" });
+  });
+
+  it("re-offers the person's times while they take bookings, then anyone's", async () => {
+    const confirming: BookingState = { ...withPerson, stage: "confirm", holdId: "h3" };
+    m.listFreeSlots.mockResolvedValueOnce({ slots: [{ startsAt: "2026-11-16T05:00:00.000Z", localDate: "2026-11-16", localTime: "10:30" }], staff: [{ userId: "ua" }] });
+    await resumeBookingRun({ ...base, run: runWith(confirming), text: "book:change", execute: vi.fn() });
+    expect(m.listFreeSlots).toHaveBeenLastCalledWith("t1", { serviceId: "s1", days: 7, staffUserId: "ua" });
+    expect(JSON.parse(lastData().context).__booking).toMatchObject({ stage: "choose", staffUserId: "ua" });
+
+    m.listFreeSlots.mockResolvedValueOnce({ slots: [], staff: [] });
+    await resumeBookingRun({ ...base, run: runWith(confirming), text: "book:change", execute: vi.fn() });
+    expect(m.listFreeSlots).toHaveBeenLastCalledWith("t1", { serviceId: "s1", days: 7 });
+    expect(JSON.parse(lastData().context).__booking).not.toHaveProperty("staffUserId");
+  });
+
+  it("names the person in the variables, the webhook and a notification", async () => {
+    m.notify.mockResolvedValue({});
+    m.confirmHold.mockResolvedValue({
+      id: "a1", scheduledAt: new Date("2026-11-16T03:30:00Z"), durationMinutes: 30, serviceId: "s1", serviceName: "Consultation",
+      staffUserId: "ub", staffName: "Dr Ben",
+    });
+    const state: BookingState = { ...choose, stage: "confirm", holdId: "h1", startsAt: offers[0].startsAt, label: offers[0].label };
+    await resumeBookingRun({ ...base, run: runWith(state), text: "book:confirm", execute: vi.fn().mockResolvedValue(undefined) });
+    expect(JSON.parse(lastData().context)).toMatchObject({ appointment_staff: "Dr Ben" });
+    expect(m.webhook).toHaveBeenCalledWith("t1", "APPOINTMENT_BOOKED", expect.objectContaining({ staffUserId: "ub", staffName: "Dr Ben" }));
+    await vi.waitFor(() => expect(m.notify).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1", userId: "ub", type: "APPOINTMENT_ASSIGNED" })));
   });
 });

@@ -3472,10 +3472,33 @@ model BookingBlock {
   startsAt    DateTime
   endsAt      DateTime
   reason      String?
+  /// ADR-091: one person's time off; null = the whole business.
+  staffUserId String?
   createdById String?
   createdAt   DateTime @default(now())
 
   @@index([tenantId, startsAt])
+}
+
+/// A team member customers can book (ADR-091): their own weekly hours (null =
+/// the business hours), the services they do (empty = all) and how many
+/// customers they see at once. Relation-free userId, like
+/// Appointment.assignedAgentId, which holds the same user for each booking.
+model BookingStaff {
+  id          String   @id @default(cuid())
+  tenantId    String
+  userId      String
+  displayName String
+  active      Boolean  @default(true)
+  weekly      Json?
+  serviceIds  String[] @default([])
+  capacity    Int      @default(1)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, userId])
+  @@index([tenantId, active])
 }
 
 /// A time a customer picked in a chat, held until they confirm or it expires.
@@ -3486,6 +3509,8 @@ model BookingHold {
   serviceId       String?
   contactId       String?
   flowRunId       String?
+  /// ADR-091: the person the held time is with.
+  staffUserId     String?
   startsAt        DateTime
   durationMinutes Int
   expiresAt       DateTime

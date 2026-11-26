@@ -178,3 +178,93 @@ export function isSlotOpen(input: Parameters<typeof listSlots>[0] & { startsAt: 
   return listSlots({ ...input, fromDate: date, days: 1 })
     .some((slot) => slot.startsAt === input.startsAt.toISOString());
 }
+
+// ---------------------------------------------------------------------------
+// Per-staff calendars (ADR-091)
+// ---------------------------------------------------------------------------
+
+/** One bookable person: their own week (already resolved), capacity and services. */
+export interface StaffCalendar {
+  userId: string;
+  weekly: WeeklyDay[];
+  capacity: number;
+  /** Services this person does; empty = every service. */
+  serviceIds: readonly string[];
+}
+
+export interface StaffBusy extends Busy {
+  /** null = not assigned to anyone (counts against nobody). */
+  staffUserId: string | null;
+}
+
+export interface StaffBlock extends Block {
+  /** null = the whole business is closed. */
+  staffUserId: string | null;
+}
+
+export interface StaffSlot extends Slot {
+  /** People free at this time, in the staff order. */
+  staffUserIds: string[];
+}
+
+/** Pure: does this person take bookings for the service? */
+export function staffDoesService(staff: Pick<StaffCalendar, "serviceIds">, serviceId: string | null | undefined): boolean {
+  return staff.serviceIds.length === 0 || !serviceId || staff.serviceIds.includes(serviceId);
+}
+
+/**
+ * Free slots when people have their own calendars: each person's slots are
+ * worked out from their own week, bookings, holds and time off (plus the
+ * business's blocked time), then merged by start time. `remaining` is the
+ * total room across the people free at that time.
+ */
+export function listStaffSlots(input: Omit<Parameters<typeof listSlots>[0], "busy" | "blocks"> & {
+  staff: readonly StaffCalendar[];
+  serviceId?: string | null;
+  busy: readonly StaffBusy[];
+  blocks: readonly StaffBlock[];
+  /** Only this person's slots. */
+  onlyUserId?: string | null;
+}): StaffSlot[] {
+  const merged = new Map<string, StaffSlot>();
+  for (const person of input.staff) {
+    if (input.onlyUserId && person.userId !== input.onlyUserId) continue;
+    if (!staffDoesService(person, input.serviceId)) continue;
+    const slots = listSlots({
+      settings: { ...input.settings, weekly: person.weekly, capacity: person.capacity },
+      serviceMinutes: input.serviceMinutes,
+      now: input.now,
+      fromDate: input.fromDate,
+      days: input.days,
+      busy: input.busy.filter((b) => b.staffUserId === person.userId),
+      blocks: input.blocks.filter((b) => b.staffUserId === null || b.staffUserId === person.userId),
+    });
+    for (const slot of slots) {
+      const existing = merged.get(slot.startsAt);
+      if (existing) {
+        existing.remaining += slot.remaining;
+        existing.staffUserIds.push(person.userId);
+      } else {
+        merged.set(slot.startsAt, { ...slot, staffUserIds: [person.userId] });
+      }
+    }
+  }
+  return [...merged.values()].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+}
+
+/**
+ * Pure: who gets an "any free person" booking — the free person with the
+ * fewest bookings that day, then the staff order. Spreads work fairly.
+ */
+export function pickStaff(freeUserIds: readonly string[], bookingsThatDay: ReadonlyMap<string, number>): string | null {
+  let best: string | null = null;
+  let bestCount = Number.POSITIVE_INFINITY;
+  for (const userId of freeUserIds) {
+    const count = bookingsThatDay.get(userId) ?? 0;
+    if (count < bestCount) {
+      best = userId;
+      bestCount = count;
+    }
+  }
+  return best;
+}

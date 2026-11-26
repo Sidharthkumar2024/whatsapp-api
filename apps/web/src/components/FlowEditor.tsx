@@ -3277,15 +3277,18 @@ function BookingStepForm({
   patch: (p: Record<string, unknown>) => void;
 }) {
   const [services, setServices] = useState<Array<{ id: string; name: string; durationMinutes: number; isActive: boolean }>>([]);
+  // ADR-091: booking staff for the optional "With" person.
+  const [staff, setStaff] = useState<Array<{ userId: string; displayName: string; active: boolean; memberActive: boolean }>>([]);
   useEffect(() => {
     api.get<typeof services>("/api/v1/services").then((list) => setServices(list.filter((s) => s.isActive))).catch(() => setServices([]));
+    api.get<{ staff: typeof staff }>("/api/v1/appointments/staff").then((r) => setStaff(r.staff.filter((s) => s.active && s.memberActive))).catch(() => setStaff([]));
   }, []);
   const str = (k: string) => (typeof config[k] === "string" ? (config[k] as string) : "");
   return (
     <div className="space-y-2">
       <p className="text-[11px] text-[var(--nx-muted)]">
         Offers up to 10 free times from Appointments → Availability, holds the chosen one while the customer confirms, then books it without double-booking.
-        Use {"{{appointment_day}}"}, {"{{appointment_time}}"} and {"{{appointment_service}}"} after Booked.
+        Use {"{{appointment_day}}"}, {"{{appointment_time}}"}, {"{{appointment_service}}"} and {"{{appointment_staff}}"} (who it is with) after Booked.
       </p>
       <label className="block text-xs font-medium text-[var(--nx-muted)]">Message above the list
         <textarea rows={2} value={str("question")} onChange={(e) => patch({ question: e.target.value })} className={fieldInput} />
@@ -3296,6 +3299,17 @@ function BookingStepForm({
           {services.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.durationMinutes} min</option>)}
         </select>
       </label>
+      {(staff.length > 0 || str("staffUserId")) && (
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">With
+          <select value={str("staffUserId")} onChange={(e) => patch({ staffUserId: e.target.value })} className={fieldInput}>
+            <option value="">Anyone free (fairest share)</option>
+            {staff.map((s) => <option key={s.userId} value={s.userId}>{s.displayName}</option>)}
+            {str("staffUserId") && !staff.some((s) => s.userId === str("staffUserId")) && (
+              <option value={str("staffUserId")}>Someone no longer taking bookings (anyone free is offered)</option>
+            )}
+          </select>
+        </label>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <label className="block text-xs font-medium text-[var(--nx-muted)]">Offer days ahead
           <input type="number" min={1} max={30} value={Number(config.days ?? 7)} onChange={(e) => patch({ days: Math.min(30, Math.max(1, Number(e.target.value) || 1)) })} className={fieldInput} />

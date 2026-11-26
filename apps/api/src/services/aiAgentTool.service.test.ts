@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   whatsAppTemplateFindFirst: vi.fn(),
   orderFindFirst: vi.fn(),
   pickNextAgent: vi.fn(),
+  assertSlotBookable: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
@@ -30,6 +31,13 @@ vi.mock("@nexaflow/db", () => ({
 
 vi.mock("./routing.service", () => ({
   pickNextAgent: mocks.pickNextAgent,
+}));
+
+// Bookings go through the shared booking guard (ADR-091).
+vi.mock("./booking.service", () => ({
+  withBookingLock: (_tenantId: string, fn: (tx: unknown) => unknown) =>
+    fn({ appointment: { create: mocks.appointmentCreate } }),
+  assertSlotBookable: mocks.assertSlotBookable,
 }));
 
 import { dispatchAgentTool } from "./aiAgentTool.service";
@@ -167,6 +175,7 @@ describe("aiAgentTool.dispatchAgentTool", () => {
   });
 
   it("BOOK_APPOINTMENT happy path writes scheduledAt + durationMinutes", async () => {
+    mocks.assertSlotBookable.mockResolvedValue({ staffUserId: "user_staff" });
     mocks.serviceFindFirst.mockResolvedValue({
       id: "service_1",
       tenantId: "tenant_1",
@@ -192,6 +201,25 @@ describe("aiAgentTool.dispatchAgentTool", () => {
       "WHATSAPP_FLOW",
     );
     expect(out.ok === true && out.result.appointmentId).toBe("appt_1");
+    // Checked against free times with the service's own length, then given
+    // to the person the guard picked.
+    expect(mocks.serviceFindFirst.mock.calls[0][0].where).toMatchObject({ tenantId: "tenant_1", isActive: true });
+    expect(mocks.assertSlotBookable).toHaveBeenCalledWith(expect.anything(), "tenant_1", expect.objectContaining({
+      startsAt: new Date("2026-06-01T10:00:00Z"), durationMinutes: 45, serviceId: "service_1",
+    }));
+    expect(mocks.appointmentCreate.mock.calls[0][0].data).toMatchObject({ durationMinutes: 45, assignedAgentId: "user_staff" });
+  });
+
+  it("BOOK_APPOINTMENT refuses a time that is not free and books nothing", async () => {
+    mocks.serviceFindFirst.mockResolvedValue({ id: "service_1", tenantId: "tenant_1", durationMinutes: 45 });
+    mocks.assertSlotBookable.mockRejectedValue(new Error("That time is not available. Choose one of the free times."));
+    const out = await dispatchAgentTool(baseCtx, {
+      tool: "BOOK_APPOINTMENT",
+      arguments: { serviceId: "service_1", scheduledAt: "2026-06-01T10:00:00Z", durationMinutes: 600 },
+    });
+    expect(out.ok).toBe(false);
+    expect(out.ok === false && out.error).toMatch(/not available/);
+    expect(mocks.appointmentCreate).not.toHaveBeenCalled();
   });
 
   it("BOOK_APPOINTMENT rejects unparseable scheduledAt", async () => {

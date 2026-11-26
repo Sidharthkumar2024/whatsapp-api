@@ -542,6 +542,7 @@ export default function ApiDocsPage() {
           <li><code>X-NexaFlow-Delivery</code> is the same on every retry of one delivery: use it to ignore repeats. Delivery is at least once and not in order.</li>
           <li>Answer with any 2xx within 8 seconds. Redirects count as failures. Failed deliveries are retried after 1 min, 5 min, 30 min, 2 h, 6 h and 12 h (about 21 hours).</li>
           <li>Events: {WEBHOOK_EVENTS.map((e, i) => <span key={e}>{i ? ", " : ""}<code>{e}</code></span>)}. Send test delivers a <code>TEST</code> event.</li>
+          <li><code>APPOINTMENT_BOOKED</code> data: <code>appointmentId</code>, <code>contactId</code>, <code>serviceId</code>, <code>serviceName</code>, <code>scheduledAt</code>, <code>source</code>, and who the booking is with: <code>staffUserId</code> and <code>staffName</code> (both <code>null</code> when no one is assigned).</li>
         </ul>
         {user.role === "BUSINESS_ADMIN" && <Link href="/webhooks" className="mt-3 inline-block text-sm font-semibold text-[#5147c3] hover:underline">Manage outgoing webhooks and delivery logs</Link>}
         <div className="mt-3">
