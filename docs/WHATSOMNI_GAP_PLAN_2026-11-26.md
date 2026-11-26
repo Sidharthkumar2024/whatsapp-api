@@ -54,18 +54,48 @@ our own animated illustrations. Not yet on `/`.
 
 ## 3. Client workspace
 
-_Pending: reviewed after signing in with the demo's tenant button._
+Menu: dashboard, shared inbox, AI chatbots, automation flows, comment to DM,
+knowledge base, channels, social posts, campaigns, WhatsApp Flows, quick
+replies, templates, voice (live monitor, call logs, voice campaigns, AI voice
+bots), e-commerce (stores, products, orders, WhatsApp catalog), Meta ads (ads
+manager, accounts, analytics, leads), contacts, staff, pipelines, calendar,
+developer (keys, webhooks, docs, logs), billing, integrations, settings
+(general, device sessions, AI providers, team).
 
-## 4. Candidate tasks (first cut)
+| Area | WhatsOmni | Nexa Flow | Gap / task |
+|---|---|---|---|
+| Shared inbox: assignee filter, open / pending / resolved, labels, ad-lead labels | Yes | Have (plus SLA, roles, number views) | — |
+| Channels in one place: Cloud API, Instagram, Messenger, Telegram bot, SMS (Twilio), email (SMTP + IMAP), website chat | Yes | Partial: WhatsApp, Instagram, Messenger, website chat in the inbox; SMS and email as separate modules | **Telegram**; **email and SMS in the shared inbox** |
+| Comment to DM: per post, Instagram **and Facebook**, keywords **or AI intent**, reply by DM or start a chatbot, hit counts | Yes | Partial: Instagram keyword replies by comment or DM | Facebook comments, AI intent, start a chatbot, per-post rules, stats |
+| Social posts: composer, published / scheduled / drafts / failed | Yes (+ LinkedIn, TikTok) | Have for Facebook and Instagram | LinkedIn / TikTok publishing, calendar view, AI captions |
+| AI chatbots with a knowledge base and chosen channels | Yes | Have | — |
+| Knowledge base: documents and website pages, chunk counts, **test-search sandbox** | Yes | Have (file, page, website, FAQ, text) · Check: test search | Retrieval test box if missing |
+| Voice: AI voice bots (persona, phone line, Gemini Live voice, knowledge base), call campaigns (concurrency, calls per second, caller ID), live monitor with minutes and supervisor listen-in, call logs | Yes | Partial: voice-agent settings (5-step wizard) and call log; **live AI calling not built** | AI voice agents end to end (provider decision needed) |
+| E-commerce: connected stores with product and abandoned-cart sync, products, orders, WhatsApp catalog | Yes | Have: catalog, cart orders, Shopify/Woo order events, cart reminders · Missing: product sync from stores | Shopify/Woo product sync into the catalog |
+| Meta ads: **create and manage click-to-WhatsApp campaigns** (budget, spend, conversations, cost per conversation, CTR), ad sets, leads | Yes | Partial: ad account connection, reports, lead forms, custom audiences | Campaign creation and editing from the panel |
+| Calendar: month view, **per-staff calendars and availability**, scheduling links | Yes | Partial: bookings, public booking page, account-level hours | Per-staff availability and calendars |
+| Contacts, pipelines, staff directory | Yes | Have | — |
+| Developer: keys, webhooks, API reference, API logs | Yes | Have | — |
+| Device sessions | Yes | Have (trusted devices) | — |
+| Billing: subscription, upgrade | Yes | Have | — |
 
-Ordered by value for an India-first WhatsApp business, each needing its own plan:
+## 4. Candidate tasks
 
-1. **Email as an inbox channel** (SMTP send + IMAP receive into the shared inbox).
-2. **Telegram channel** (bot token, inbox, chatbots).
-3. **Social publishing beyond Facebook/Instagram**: LinkedIn and TikTok posting, a calendar view, AI captions.
-4. **Instagram comment-to-DM with a public reply in parallel**, plus AI intent detection.
-5. **Meta Conversions API** (send purchase/lead events back to Meta from chats).
-6. **Zoom / Teams links** on appointments; confirm Google Calendar two-way sync.
-7. **API module switches** and platform default rate limits for the developer API.
-8. **AI voice agents** (inbound receptionist, outbound call campaigns) — large; needs a provider decision.
-9. **Plan limits** for AI tokens, commerce and ad accounts; multi-currency pricing if selling abroad.
+Ordered by value for an India-first WhatsApp business. Each needs its own plan
+(schema, permissions, events, tests) before building.
+
+| # | Task | Size | Notes |
+|---|---|---|---|
+| 1 | **Comment to DM v2**: Facebook page comments, AI intent, start a chatbot, per-post rules, hit counts | M | Builds on our Instagram replies |
+| 2 | **Email in the shared inbox** (SMTP send + IMAP receive, threads) | L | New channel type |
+| 3 | **Telegram channel** (bot token, inbox, chatbots) | M | Simple official API |
+| 4 | **Per-staff calendars**: availability per person, pick a person when booking | M | Clinics and salons ask for it |
+| 5 | **Shopify / WooCommerce product sync** into the WhatsApp catalog | M | Needs store API keys |
+| 6 | **Meta ads campaign creation** (click-to-WhatsApp: budget, audience, creative) | L | Needs Meta app review for ads management |
+| 7 | **Social publishing to LinkedIn and TikTok**, calendar view, AI captions | L | Needs each platform's app approval |
+| 8 | **SMS in the shared inbox** (two-way, Twilio / Indian providers) | M | DLT rules apply in India |
+| 9 | **AI voice agents** (inbound answer, outbound call campaigns, live monitor) | XL | Provider choice: Exotel/Plivo/Twilio + Gemini Live/OpenAI Realtime |
+| 10 | Developer API module switches; platform default rate limits | S | Super admin |
+| 11 | Central per-feature AI model matrix; platform AI token telemetry | M | Super admin |
+| 12 | Plan limits for AI tokens, commerce, ad accounts; multi-currency prices | M | Only if selling abroad |
+| — | WhatsApp Web QR (Baileys) | — | **Won't build** (unofficial, against WhatsApp's terms) |
