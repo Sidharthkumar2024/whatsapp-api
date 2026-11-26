@@ -4,10 +4,11 @@
 
 import type { LucideIcon } from "lucide-react";
 import {
-  BarChart3, Bell, CalendarCheck, Camera, Code2, CreditCard, FileText, Gauge, Globe, ImagePlus, KeyRound, Mail,
-  MessageCircle, MessagesSquare, ShieldCheck, Smartphone, Users,
+  BarChart3, Bell, CalendarCheck, Code2, CreditCard, FileText, Gauge, Globe, KeyRound, Mail, Megaphone,
+  QrCode, ShieldCheck, Smartphone, Target, Users, Webhook,
 } from "lucide-react";
 import type { DotScene } from "../v2/DotMatrix";
+import type { GlyphSpec } from "./Glyph";
 
 export const NAV_LINKS = [
   { label: "Features", href: "#features" },
@@ -17,8 +18,8 @@ export const NAV_LINKS = [
 ] as const;
 
 export const HERO = {
-  lead: "One workspace to",
-  rest: "sell, support and automate on WhatsApp.",
+  lead: "Every chat, every sale,",
+  rest: "one WhatsApp workspace.",
   text: "A shared inbox, AI agents, chatbots, campaigns, bookings and payments on the official WhatsApp Cloud API — with Instagram, Messenger and your website chat in the same place.",
   primary: "Start free",
   secondary: "See how it works",
@@ -35,17 +36,39 @@ export const HERO_SCENES: ReadonlyArray<{ scene: DotScene; caption: string }> = 
   { scene: "cart", caption: "An order placed in chat" },
 ];
 
-/** Channels your team works from, with a colour that hints at each one. */
-export const CHANNEL_STRIP: ReadonlyArray<{ label: string; Icon: LucideIcon; color: string }> = [
-  { label: "WhatsApp", Icon: MessageCircle, color: "#16a34a" },
-  { label: "Instagram", Icon: Camera, color: "#d62976" },
-  { label: "Messenger", Icon: MessagesSquare, color: "#2563eb" },
-  { label: "Website chat", Icon: Globe, color: "#0f766e" },
-  { label: "Email", Icon: Mail, color: "#b45309" },
-  { label: "SMS", Icon: Smartphone, color: "#52525b" },
-  { label: "Facebook posts", Icon: ImagePlus, color: "#1d4ed8" },
-  { label: "Instagram posts", Icon: Camera, color: "#9333ea" },
+/** Channels your team works from: brand marks where the channel has one. */
+export const CHANNEL_STRIP: ReadonlyArray<{ label: string; glyph: GlyphSpec }> = [
+  { label: "WhatsApp", glyph: { brand: "whatsapp" } },
+  { label: "Instagram", glyph: { brand: "instagram" } },
+  { label: "Messenger", glyph: { brand: "messenger" } },
+  { label: "Facebook", glyph: { brand: "facebook" } },
+  { label: "Website chat", glyph: { Icon: Globe, color: "#0f766e" } },
+  { label: "Email", glyph: { Icon: Mail, color: "#b45309" } },
+  { label: "SMS", glyph: { Icon: Smartphone, color: "#52525b" } },
+  { label: "Click-to-WhatsApp ads", glyph: { Icon: Target, color: "#7c3aed" } },
 ];
+
+/** Inner ring of the channel orbit. */
+export const ORBIT_INNER: ReadonlyArray<{ label: string; glyph: GlyphSpec }> = [
+  { label: "SMS", glyph: { Icon: Smartphone, color: "#52525b" } },
+  { label: "Click-to-WhatsApp ads", glyph: { Icon: Target, color: "#7c3aed" } },
+  { label: "Campaigns", glyph: { Icon: Megaphone, color: "#0f766e" } },
+];
+
+/**
+ * Marks shown beside "works with" names; names without one show as text.
+ * Partner logos are left out until their files are part of the app's committed
+ * assets (public/ai-providers and public/integrations are not yet).
+ */
+export const CHIP_GLYPHS: Readonly<Record<string, GlyphSpec>> = {
+  WhatsApp: { brand: "whatsapp" },
+  Instagram: { brand: "instagram" },
+  Messenger: { brand: "messenger" },
+  Facebook: { brand: "facebook" },
+  "Website chat": { Icon: Globe, color: "#0f766e" },
+  "QR codes": { Icon: QrCode, color: "#3f3f46" },
+  Webhooks: { Icon: Webhook, color: "#3f3f46" },
+};
 
 /** "Everything else" grid under the feature sections. */
 export const GRID: ReadonlyArray<{ Icon: LucideIcon; title: string; text: string }> = [

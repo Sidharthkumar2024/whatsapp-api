@@ -2332,6 +2332,13 @@ Format:
     reference. Every claim maps to a shipped feature (copy in
     `v3/content.ts` and `v2/landingContent.ts`, tested for duplicates and
     working header links).
+  - Channel and "works with" marks, as on the reference: WhatsApp, Instagram,
+    Messenger and Facebook marks use Simple Icons path data (CC0; the marks
+    are Meta's trademarks, used only to name channels we support). AI-provider
+    and store names show as text until their logo files are committed (they
+    sit uncommitted in public/ai-providers and public/integrations). Plans load
+    straight from the public catalog endpoint. Animations draw crisp shapes on
+    plain black, and every scene shows a full picture from its first frame.
   - Not copied because we can't back them: a monthly/annual switch (our plans
     have one billing cycle each) and a currency switch (we sell in INR).
   - The previous home page is kept at `/landing-classic` (not indexed);

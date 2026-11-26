@@ -27,7 +27,7 @@ export function HeroScenes({ scenes, intervalMs = 5600 }: {
       <div className="relative aspect-square w-full">
         {scenes.map((item, i) => (
           <div key={item.scene} className={styles.scene} data-active={i === index}>
-            {i === index && <DotMatrix scene={item.scene} cols={28} rows={28} tone="duo" />}
+            {i === index && <DotMatrix scene={item.scene} cols={34} rows={34} tone="duo" />}
           </div>
         ))}
       </div>

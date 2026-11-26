@@ -2,14 +2,35 @@
 
 // Plan cards (landing v3): a black panel with the price and the button, then
 // what the plan includes. Plans, prices and features come from the live
-// public catalog, so nothing here can drift from Billing.
+// public catalog (GET /api/v1/pricing/plans), so nothing here can drift from
+// Billing. Until it answers, the free plan from the fallback list shows.
 
 import { ArrowRight, Check, ChevronDown } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { api } from "../../../lib/api";
 import { pricingSignupHref } from "../../../lib/billingIntent";
 import { customerPortalHref } from "../../../lib/portalLinks";
-import { usePublicPricingCatalog } from "../PublicPricingCatalog";
-import { billingLabel, formatCurrencyFromPaisa, isCustomPlan, type PublicPlan } from "../pricingCatalog";
+import { billingLabel, fallbackPublicPlans, formatCurrencyFromPaisa, isCustomPlan, type PublicPlan } from "../pricingCatalog";
+
+type Catalog = { plans: PublicPlan[]; status: "loading" | "live" | "unavailable" };
+
+function usePlans(): Catalog {
+  const [catalog, setCatalog] = useState<Catalog>(() => ({ plans: fallbackPublicPlans(), status: "loading" }));
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get<PublicPlan[]>("/api/v1/pricing/plans", { auth: false, signal: controller.signal })
+      .then((plans) => {
+        if (controller.signal.aborted) return;
+        setCatalog(plans.length > 0 ? { plans, status: "live" } : (current) => ({ ...current, status: "unavailable" }));
+      })
+      .catch(() => {
+        // The free signup path stays available when the catalog can't load.
+        if (!controller.signal.aborted) setCatalog((current) => ({ ...current, status: "unavailable" }));
+      });
+    return () => controller.abort();
+  }, []);
+  return catalog;
+}
 
 const PRIMARY = ["STARTER", "SOLO", "GROWTH", "PRO"];
 const FEATURED = "GROWTH";
@@ -68,7 +89,7 @@ function PlanCard({ plan }: { plan: PublicPlan }) {
 }
 
 export function PricingCards() {
-  const { plans, status } = usePublicPricingCatalog();
+  const { plans, status } = usePlans();
   const visible = plans.filter((plan) => PRIMARY.includes(plan.name));
   return (
     <div>

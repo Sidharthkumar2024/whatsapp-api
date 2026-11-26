@@ -2,10 +2,10 @@
 // badges counter-turn so icons stay upright. Pure CSS motion.
 
 import Image from "next/image";
-import type { LucideIcon } from "lucide-react";
+import { Glyph, type GlyphSpec } from "./Glyph";
 import styles from "./landing.module.css";
 
-type Badge = { label: string; Icon: LucideIcon; color: string };
+type Badge = { label: string; glyph: GlyphSpec };
 
 function Ring({ items, size, reverse = false, offset = 0 }: { items: ReadonlyArray<Badge>; size: number; reverse?: boolean; offset?: number }) {
   const radius = size / 2;
@@ -13,12 +13,12 @@ function Ring({ items, size, reverse = false, offset = 0 }: { items: ReadonlyArr
     <>
       <div className={styles.orbitRing} style={{ inset: `${50 - radius}%` }} aria-hidden="true" />
       <div className={`${styles.orbitSpin} ${reverse ? styles.orbitSpinReverse : ""}`}>
-        {items.map(({ label, Icon, color }, i) => {
+        {items.map(({ label, glyph }, i) => {
           const angle = ((360 / items.length) * i + offset) * (Math.PI / 180);
           return (
             <span key={label} className={`${styles.orbitBadge} grid h-12 w-12 place-items-center rounded-full bg-white shadow-[0_10px_28px_rgba(10,10,11,.12)] ring-1 ring-black/5`}
               style={{ left: `${50 + radius * Math.cos(angle)}%`, top: `${50 + radius * Math.sin(angle)}%` }}>
-              <Icon aria-hidden="true" className="h-5 w-5" style={{ color }} />
+              <Glyph spec={glyph} className="h-[22px] w-[22px]" />
               <span className="sr-only">{label}</span>
             </span>
           );

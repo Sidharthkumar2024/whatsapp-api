@@ -5,14 +5,14 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, ChevronDown, Megaphone, MessageCircle, Sparkles } from "lucide-react";
+import { ArrowRight, ChevronDown, MessageCircle, Sparkles } from "lucide-react";
 import { COMPANY_BRAND, LEGAL_OPERATOR, PRODUCT_NAME } from "../../../lib/brand";
 import { customerPortalHref, partnerPortalHref } from "../../../lib/portalLinks";
-import { PublicPricingCatalog } from "../PublicPricingCatalog";
 import { DotMatrix } from "../v2/DotMatrix";
 import { FAQS, MARQUEE, STORIES, type Story } from "../v2/landingContent";
 import { Reveal } from "../v2/Reveal";
-import { CHANNEL_STRIP, CLOSING, FAQ_COPY, GRID, GRID_COPY, HERO, HERO_SCENES, NAV_LINKS, PRICING_COPY } from "./content";
+import { CHANNEL_STRIP, CHIP_GLYPHS, CLOSING, FAQ_COPY, GRID, GRID_COPY, HERO, HERO_SCENES, NAV_LINKS, ORBIT_INNER, PRICING_COPY } from "./content";
+import { Glyph } from "./Glyph";
 import { HeroScenes } from "./HeroScenes";
 import { HubOrbit } from "./HubOrbit";
 import { LandingHeader } from "./LandingHeader";
@@ -31,8 +31,8 @@ function TwoTone({ id, lead, rest, tone, className = "" }: {
   const restClass = tone === "hero" ? "text-white" : styles.green;
   return (
     <h2 id={id} className={`${styles.heading} ${className}`}>
-      <span className={`block ${leadClass}`}>{lead}</span>
-      <span className={`block ${restClass}`}>{rest}</span>
+      <span className={`block [text-wrap:balance] ${leadClass}`}>{lead}</span>
+      <span className={`block [text-wrap:balance] ${restClass}`}>{rest}</span>
     </h2>
   );
 }
@@ -60,9 +60,14 @@ function PointCards({ points, onTint }: { points: Story["points"]; onTint: boole
 function Chips({ label, chips }: { label?: string; chips?: readonly string[] }) {
   if (!chips?.length) return null;
   return (
-    <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2">
+    <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2.5">
       {label && <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#8b8b94]">{label}</span>}
-      {chips.map((chip) => <span key={chip} className="text-sm font-semibold text-[#3f3f46]">{chip}</span>)}
+      {chips.map((chip) => (
+        <span key={chip} className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#3f3f46]">
+          {CHIP_GLYPHS[chip] && <Glyph spec={CHIP_GLYPHS[chip]} className="h-4 w-4 shrink-0" />}
+          {chip}
+        </span>
+      ))}
     </div>
   );
 }
@@ -122,8 +127,8 @@ export function LandingPage() {
           <div className="mx-auto grid w-full max-w-7xl flex-1 items-center gap-12 px-4 py-10 sm:px-6 lg:grid-cols-[1.08fr_0.92fr] lg:px-8">
             <div>
               <h1 id="hero-title" className={`${styles.heading} text-[clamp(2.2rem,5.4vw,4.75rem)]`}>
-                <span className={`block ${styles.muted}`}>{HERO.lead}</span>
-                <span className="block text-white">{HERO.rest}</span>
+                <span className={`block [text-wrap:balance] ${styles.muted}`}>{HERO.lead}</span>
+                <span className="block [text-wrap:balance] text-white">{HERO.rest}</span>
               </h1>
               <p className="mt-6 max-w-xl text-base leading-7 text-white/60 sm:text-lg sm:leading-8">{HERO.text}</p>
               <div className="mt-9 flex flex-wrap gap-3">
@@ -158,9 +163,9 @@ export function LandingPage() {
         <section aria-labelledby="channels-title" className="border-b border-[#ececf0] bg-white px-4 py-12 sm:px-6 lg:px-8">
           <h2 id="channels-title" className="text-center text-[11px] font-bold uppercase tracking-[0.16em] text-[#8b8b94]">Channels your team works from</h2>
           <ul className="mx-auto mt-8 grid max-w-5xl grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-4">
-            {CHANNEL_STRIP.map(({ label, Icon, color }) => (
-              <li key={label} className="flex items-center justify-center gap-2.5 text-[15px] font-bold text-[#0a0a0b]">
-                <Icon aria-hidden="true" className="h-5 w-5 shrink-0" style={{ color }} />{label}
+            {CHANNEL_STRIP.map(({ label, glyph }) => (
+              <li key={label} className="flex items-center justify-center gap-2.5 text-center text-[15px] font-bold text-[#0a0a0b]">
+                <Glyph spec={glyph} className="h-5 w-5 shrink-0" />{label}
               </li>
             ))}
           </ul>
@@ -180,8 +185,8 @@ export function LandingPage() {
             <Reveal>
               <HubOrbit
                 outer={CHANNEL_STRIP.slice(0, 6)}
-                inner={[...CHANNEL_STRIP.slice(6), { label: "Campaigns", Icon: Megaphone, color: "#0f766e" }]}
-                label="WhatsApp, Instagram, Messenger, website chat, email, SMS and social posts around one workspace"
+                inner={ORBIT_INNER}
+                label="WhatsApp, Instagram, Messenger, Facebook, website chat, email, SMS, ads and campaigns around one workspace"
               />
             </Reveal>
           </div>
@@ -221,7 +226,7 @@ export function LandingPage() {
               <p className="rounded-xl border border-[#e6e6ea] bg-white px-3.5 py-2 text-xs font-semibold text-[#55555f]">Prices in INR</p>
             </div>
             <div className="mt-12">
-              <PublicPricingCatalog><PricingCards /></PublicPricingCatalog>
+              <PricingCards />
             </div>
             <div className="mt-10 flex flex-wrap justify-center gap-3">
               <Link href="/pricing" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#e6e6ea] bg-white px-4 text-sm font-semibold text-[#0a0a0b] hover:border-[#d4d4d8]">

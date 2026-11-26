@@ -54,30 +54,31 @@ const hub: Painter = (f, cols, rows, t) => {
   });
 };
 
-/** A conversation: bubbles appear in turn, the last one is typing. */
+/** A phone with a conversation: the newest reply pops in, the AI is typing. */
 const chat: Painter = (f, cols, rows, t) => {
-  const cycle = frac(t / 7) * 7;
-  const w = Math.floor(cols * 0.55);
-  const h = Math.max(3, Math.floor(rows / 6));
-  const bubbles = [
-    { x: 2, y: 2, right: false }, { x: cols - w - 2, y: 2 + h + 2, right: true },
-    { x: 2, y: 2 + (h + 2) * 2, right: false }, { x: cols - w - 2, y: 2 + (h + 2) * 3, right: true },
-  ];
-  bubbles.forEach((b, i) => {
-    if (b.y + h >= rows) return;
-    const shown = cycle > i * 1.4;
-    if (!shown) return;
-    const age = clamp((cycle - i * 1.4) / 0.4);
-    rect(f, cols, rows, b.x, b.y, w, h, 0.85 * age, b.right ? 0.3 * age : 0.12 * age);
-    const typing = i === bubbles.length - 1 || cycle < (i + 1) * 1.4;
-    if (typing) {
-      for (let d = 0; d < 3; d++) {
-        set(f, cols, rows, b.x + 2 + d * 2, b.y + Math.floor(h / 2), 0.35 + 0.65 * clamp(Math.sin(t * 6 - d * 0.9)));
-      }
-    } else {
-      for (let x = b.x + 2; x < b.x + w - 2 - (i % 2) * 3; x++) set(f, cols, rows, x, b.y + Math.floor(h / 2), 0.55 * age);
-    }
+  const fx = Math.floor(cols * 0.18);
+  const fy = 1;
+  const fw = cols - fx * 2;
+  const fh = rows - 2;
+  rect(f, cols, rows, fx, fy, fw, fh, 0.55, 0);
+  const mid = fx + Math.floor(fw / 2);
+  for (let x = mid - 2; x <= mid + 2; x++) set(f, cols, rows, x, fy + 1, 0.4);
+  const bw = Math.floor((fw - 4) * 0.72);
+  const bh = 3;
+  const msgs = [{ right: false, len: 0.9 }, { right: true, len: 0.7 }, { right: false, len: 0.8 }, { right: true, len: 0.62 }];
+  const fresh = clamp((frac(t / 6) * 6) / 0.6);
+  msgs.forEach((m, i) => {
+    const y = fy + 3 + i * (bh + 2);
+    if (y + bh >= fy + fh - 4) return;
+    const w = Math.max(5, Math.round(bw * m.len));
+    const x = m.right ? fx + fw - 2 - w : fx + 2;
+    const a = i === msgs.length - 1 ? fresh : 1;
+    rect(f, cols, rows, x, y, w, bh, (m.right ? 0.9 : 0.6) * a, m.right ? 0.25 * a : 0.12 * a);
+    if (m.right && i === msgs.length - 1 && a >= 1) set(f, cols, rows, x + w - 2, y + 1, 1);
   });
+  const ty = fy + fh - 4;
+  rect(f, cols, rows, fx + 2, ty, 9, 3, 0.45, 0.1);
+  for (let d = 0; d < 3; d++) set(f, cols, rows, fx + 4 + d * 2, ty + 1, 0.35 + 0.65 * clamp(Math.sin(t * 6 - d * 0.9)));
 };
 
 /** A chatbot: steps light up as a message passes through them. */
@@ -105,7 +106,7 @@ const bars: Painter = (f, cols, rows, t) => {
   const n = Math.floor((cols - 4) / 3);
   for (let b = 0; b < n; b++) {
     const target = 0.25 + 0.65 * (0.5 + 0.5 * Math.sin(b * 0.9 + 1.3));
-    const grow = clamp((frac(t / 6) * 6 - b * 0.15) / 0.8);
+    const grow = 0.35 + 0.65 * clamp((frac(t / 6) * 6 - b * 0.15) / 0.8);
     const h = Math.round((rows - 4) * target * grow);
     for (let y = 0; y < h; y++) {
       const v = 0.3 + 0.7 * (y / Math.max(1, h));
@@ -245,9 +246,10 @@ export function DotMatrix({
       for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
           const v = field[y * cols + x];
+          if (tone === "duo" && v < 0.05) continue;
           ctx.fillStyle = tone === "duo" && v >= 0.92
             ? `rgba(${HIGHLIGHT.r},${HIGHLIGHT.g},${HIGHLIGHT.b},1)`
-            : `rgba(${r},${g},${b},${(tone === "duo" ? 0.06 + 0.78 * v : 0.07 + 0.93 * v).toFixed(3)})`;
+            : `rgba(${r},${g},${b},${(tone === "duo" ? 0.16 + 0.84 * v : 0.07 + 0.93 * v).toFixed(3)})`;
           ctx.fillRect(x * cw + (cw - s) / 2, y * ch + (ch - s) / 2, s, s);
         }
       }
