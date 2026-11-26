@@ -1,0 +1,193 @@
+/* Landing page v2: motion and dark-surface styling. Colours follow the
+   marketing palette (#34571b green, #a9d38b lime, #5147c3 violet). */
+
+.hero {
+  background:
+    radial-gradient(ellipse 60% 55% at 78% 30%, rgba(122, 176, 74, 0.22), transparent 70%),
+    radial-gradient(ellipse 50% 60% at 10% 90%, rgba(81, 71, 195, 0.18), transparent 70%),
+    linear-gradient(160deg, #0b120d 0%, #0f1a12 55%, #0b0f14 100%);
+}
+
+.dotGrid {
+  background-image: radial-gradient(rgba(169, 211, 139, 0.12) 1px, transparent 1px);
+  background-size: 22px 22px;
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 40%, #000 30%, transparent 80%);
+}
+
+.glowText {
+  background: linear-gradient(90deg, #d8f0c4, #a9d38b 45%, #7dc0a0);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.highlight {
+  background: linear-gradient(90deg, #34571b, #4f8a2a 55%, #159669);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Primary button with a slow light sweep. */
+.shineButton {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.shineButton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: shine 4.5s ease-in-out infinite;
+}
+@keyframes shine {
+  0%, 55% { transform: translateX(-120%); }
+  85%, 100% { transform: translateX(120%); }
+}
+
+/* Feature marquee. Two copies of the list; the track slides by one copy. */
+.marquee {
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+}
+.marqueeTrack {
+  display: flex;
+  width: max-content;
+  animation: marquee 42s linear infinite;
+}
+.marquee:hover .marqueeTrack {
+  animation-play-state: paused;
+}
+@keyframes marquee {
+  to { transform: translateX(-50%); }
+}
+
+/* Channel orbit: rings turn, icons stay upright. */
+.orbit {
+  position: relative;
+  width: min(100%, 420px);
+  aspect-ratio: 1;
+  margin-inline: auto;
+  container-type: inline-size;
+}
+.ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 1px dashed rgba(52, 87, 27, 0.25);
+  animation: spin 48s linear infinite;
+}
+.ringInner {
+  inset: 18%;
+  animation-direction: reverse;
+  animation-duration: 36s;
+}
+.satellite {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+}
+/* Placed with an inline rotate(a) translateX(r) rotate(-a); the icon then
+   counter-spins against its ring so it always stays upright. */
+.satelliteIcon {
+  position: absolute;
+  translate: -50% -50%;
+  animation: spin 48s linear infinite reverse;
+}
+.ringInner .satelliteIcon {
+  animation-direction: normal;
+  animation-duration: 36s;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Gentle float for cards in the hero. */
+.float {
+  animation: float 6s ease-in-out infinite;
+}
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+
+/* Live dot. */
+.ping {
+  position: relative;
+}
+.ping::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  border: 2px solid currentColor;
+  opacity: 0;
+  animation: ping 2.2s ease-out infinite;
+}
+@keyframes ping {
+  0% { transform: scale(0.6); opacity: 0.7; }
+  100% { transform: scale(1.8); opacity: 0; }
+}
+
+/* Scroll reveal (see Reveal.tsx). */
+.reveal {
+  transition: opacity 700ms ease, transform 700ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.reveal[data-reveal="pending"] {
+  opacity: 0;
+  transform: translateY(22px);
+}
+.reveal[data-reveal="shown"] {
+  opacity: 1;
+  transform: none;
+}
+
+/* Dark graphic card. */
+.screen {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(122, 176, 74, 0.16), transparent 65%),
+    #0d140f;
+  box-shadow: 0 30px 80px rgba(17, 32, 14, 0.28), inset 0 0 0 1px rgba(169, 211, 139, 0.12);
+}
+
+/* Animated border for the featured card. */
+.borderGlow {
+  position: relative;
+  isolation: isolate;
+}
+.borderGlow::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  background: conic-gradient(from var(--nx-angle, 0deg), #a9d38b, #34571b, #5147c3, #a9d38b);
+  animation: borderTurn 6s linear infinite;
+}
+@property --nx-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+@keyframes borderTurn {
+  to { --nx-angle: 360deg; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marqueeTrack,
+  .ring,
+  .satelliteIcon,
+  .float,
+  .ping::after,
+  .shineButton::after,
+  .borderGlow::before {
+    animation: none !important;
+  }
+  .reveal {
+    transition: none;
+  }
+}
