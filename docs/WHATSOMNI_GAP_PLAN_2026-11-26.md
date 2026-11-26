@@ -19,15 +19,20 @@ strip, a channel orbit, and alternating feature sections (graphic plus four
 points plus "works with" logos), then pricing with monthly/annual and currency
 switches, an FAQ and a floating WhatsApp support button.
 
-Ours: built at `/landing-preview` (commit `eb3546f3`) with original copy and
-our own animated illustrations. Not yet on `/`.
+Ours: the home page `/` now follows the same layout and motion (landing v3,
+`apps/web/src/components/marketing/v3`): black hero with cycling dot-matrix
+scenes and a feature strip, a channel strip, a channel orbit, alternating
+feature sections with black animated cards, an "everything else" grid, plan
+cards with a black price panel, a two-column FAQ, a dotted closing band and a
+dark footer. Copy, logo and illustrations are our own. The old home page is
+kept at `/landing-classic` (not indexed); `/landing-preview` redirects to `/`.
 
 | Item | Status | Next step |
 |---|---|---|
-| Animated hero, marquee, orbit, feature sections | Have (preview) | Owner review, then replace `/` |
+| Animated hero, marquee, orbit, feature sections | Have (on `/`) | — |
 | Monthly / annual switch on pricing | Check | Add if plans have annual prices |
 | Currency switch on pricing | Missing | Only if we sell outside India |
-| Floating "chat with us on WhatsApp" button | Missing on landing | Use our own chat-widget feature on the site |
+| Floating "chat with us on WhatsApp" button | Have (shows when `NEXT_PUBLIC_SALES_WHATSAPP` is set) | Set the sales number |
 | "Compare all features & limits" table | Partial (`/compare`, `/pricing`) | Per-plan limits table |
 
 ## 2. Super admin
@@ -73,7 +78,7 @@ developer (keys, webhooks, docs, logs), billing, integrations, settings
 | Voice: AI voice bots (persona, phone line, Gemini Live voice, knowledge base), call campaigns (concurrency, calls per second, caller ID), live monitor with minutes and supervisor listen-in, call logs | Yes | Partial: voice-agent settings (5-step wizard) and call log; **live AI calling not built** | AI voice agents end to end (provider decision needed) |
 | E-commerce: connected stores with product and abandoned-cart sync, products, orders, WhatsApp catalog | Yes | Have: catalog, cart orders, Shopify/Woo order events, cart reminders · Missing: product sync from stores | Shopify/Woo product sync into the catalog |
 | Meta ads: **create and manage click-to-WhatsApp campaigns** (budget, spend, conversations, cost per conversation, CTR), ad sets, leads | Yes | Partial: ad account connection, reports, lead forms, custom audiences | Campaign creation and editing from the panel |
-| Calendar: month view, **per-staff calendars and availability**, scheduling links | Yes | Partial: bookings, public booking page, account-level hours | Per-staff availability and calendars |
+| Calendar: month view, **per-staff calendars and availability**, scheduling links | Yes | Have: bookings, public booking page, per-staff hours, services, time off and "With" choice (ADR-091) · Missing: month view | Month view |
 | Contacts, pipelines, staff directory | Yes | Have | — |
 | Developer: keys, webhooks, API reference, API logs | Yes | Have | — |
 | Device sessions | Yes | Have (trusted devices) | — |
@@ -89,7 +94,7 @@ Ordered by value for an India-first WhatsApp business. Each needs its own plan
 | 1 | **Comment to DM v2**: Facebook page comments, AI intent, start a chatbot, per-post rules, hit counts | M | Builds on our Instagram replies |
 | 2 | **Email in the shared inbox** (SMTP send + IMAP receive, threads) | L | New channel type |
 | 3 | **Telegram channel** (bot token, inbox, chatbots) | M | Simple official API |
-| 4 | **Per-staff calendars**: availability per person, pick a person when booking | M | Clinics and salons ask for it |
+| 4 | ~~**Per-staff calendars**~~ — **done** (ADR-091) | M | Apply migration `20261126190000_booking_staff` |
 | 5 | **Shopify / WooCommerce product sync** into the WhatsApp catalog | M | Needs store API keys |
 | 6 | **Meta ads campaign creation** (click-to-WhatsApp: budget, audience, creative) | L | Needs Meta app review for ads management |
 | 7 | **Social publishing to LinkedIn and TikTok**, calendar view, AI captions | L | Needs each platform's app approval |

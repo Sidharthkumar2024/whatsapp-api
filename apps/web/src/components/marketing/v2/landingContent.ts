@@ -1,5 +1,6 @@
-// Copy for the landing page (v2). Original wording; every claim maps to a
-// feature in the product today. Edit here, not in the page.
+// Copy for the landing page's marquee, feature sections and FAQ (used by
+// v3). Original wording; every claim maps to a feature in the product today.
+// Edit here, not in the page.
 
 import {
   BarChart3, Bell, Bot, BrainCircuit, CalendarCheck, Camera, Clock, Code2, CreditCard, FileText, Gauge, Globe,
@@ -7,7 +8,22 @@ import {
   QrCode, Repeat, ShieldCheck, ShoppingBag, ShoppingCart, Smartphone, Sparkles, Star, Tag, Target, Users,
   Wand2, Workflow, Zap,
 } from "lucide-react";
-import type { Story } from "./FeatureStory";
+import type { LucideIcon } from "lucide-react";
+import type { DotScene } from "./DotMatrix";
+
+/** One feature section: heading in two tones, text, four points and chips. */
+export interface Story {
+  id: string;
+  eyebrow: string;
+  title: string;
+  highlight: string;
+  text: string;
+  scene?: DotScene;
+  caption?: string;
+  points: ReadonlyArray<{ title: string; text: string; Icon: LucideIcon }>;
+  chipsLabel?: string;
+  chips?: readonly string[];
+}
 
 export const MARQUEE = [
   { label: "Shared inbox", Icon: Inbox },
@@ -28,15 +44,6 @@ export const MARQUEE = [
   { label: "Reports", Icon: BarChart3 },
 ] as const;
 
-export const CHANNELS = [
-  { label: "WhatsApp", Icon: MessageCircle },
-  { label: "Instagram", Icon: Camera },
-  { label: "Messenger", Icon: MessagesSquare },
-  { label: "Website chat", Icon: Globe },
-  { label: "SMS", Icon: Smartphone },
-  { label: "Email", Icon: Mail },
-  { label: "Facebook & Instagram posts", Icon: ImagePlus },
-] as const;
 
 export const STORIES: Story[] = [
   {
@@ -161,11 +168,11 @@ export const STORIES: Story[] = [
     eyebrow: "Appointments",
     title: "Bookings straight",
     highlight: "from the chat.",
-    text: "Customers pick a free slot from your hours with no double bookings. Confirmed visits get a reminder the day before and a review request after.",
+    text: "Customers pick a free slot — and who they see — with no double bookings. Confirmed visits get a reminder the day before and a review request after.",
     scene: "calendar",
     caption: "A free slot, picked and confirmed",
     points: [
-      { Icon: CalendarCheck, title: "Free slots only", text: "Your hours, breaks, holidays and how many bookings fit in a slot." },
+      { Icon: CalendarCheck, title: "A calendar per person", text: "Each person's own hours, services and time off; bookings go to someone free." },
       { Icon: Bell, title: "Day-before reminders", text: "Sent only for confirmed bookings, never for cancelled ones." },
       { Icon: Star, title: "Review requests", text: "Ask happy customers for a review once the visit is done." },
       { Icon: Bot, title: "AI receptionist", text: "Answers, books and collects payment on its own, around the clock." },
@@ -190,16 +197,6 @@ export const STORIES: Story[] = [
   },
 ];
 
-export const EVERYTHING = [
-  { Icon: Code2, title: "Developer API", text: "Send messages and get signed webhooks for every event." },
-  { Icon: Gauge, title: "Number health", text: "Quality rating and messaging limits for every number." },
-  { Icon: ShieldCheck, title: "Opt-out safety", text: "STOP works everywhere: chatbots, reminders and campaigns." },
-  { Icon: KeyRound, title: "Secure sign-in", text: "Two-step sign-in, passkeys, trusted devices and an audit log." },
-  { Icon: Users, title: "Partners & white label", text: "Resell under your own brand, domain and prices." },
-  { Icon: Smartphone, title: "On your phone", text: "Add the inbox to your home screen for alerts on the go." },
-  { Icon: Mail, title: "Email and SMS", text: "Reach customers outside WhatsApp from the same workspace." },
-  { Icon: Globe, title: "Landing pages", text: "Generate a simple page for an offer or a launch." },
-] as const;
 
 export const FAQS = [
   { q: "Is this the official WhatsApp API?", a: "Yes. Numbers connect through Meta's own sign-up window to the WhatsApp Cloud API — no WhatsApp Web automation and no risk of a ban for using unofficial tools." },

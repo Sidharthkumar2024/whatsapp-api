@@ -195,7 +195,10 @@ const SCENES: Record<DotScene, Painter> = { hub, chat, flow, bars, calendar, car
 const TONES = {
   lime: { r: 169, g: 211, b: 139 },
   violet: { r: 184, g: 179, b: 255 },
+  /** White structure with green highlights (landing v3). */
+  duo: { r: 255, g: 255, b: 255 },
 } as const;
+const HIGHLIGHT = { r: 74, g: 222, b: 128 };
 
 export function DotMatrix({
   scene,
@@ -242,7 +245,9 @@ export function DotMatrix({
       for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
           const v = field[y * cols + x];
-          ctx.fillStyle = `rgba(${r},${g},${b},${(0.07 + 0.93 * v).toFixed(3)})`;
+          ctx.fillStyle = tone === "duo" && v >= 0.92
+            ? `rgba(${HIGHLIGHT.r},${HIGHLIGHT.g},${HIGHLIGHT.b},1)`
+            : `rgba(${r},${g},${b},${(tone === "duo" ? 0.06 + 0.78 * v : 0.07 + 0.93 * v).toFixed(3)})`;
           ctx.fillRect(x * cw + (cw - s) / 2, y * ch + (ch - s) / 2, s, s);
         }
       }

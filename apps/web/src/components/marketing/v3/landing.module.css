@@ -1,0 +1,210 @@
+/* Landing page v3: near-black hero and closing band, light content sections,
+   bright green accents. Plus Jakarta Sans is loaded in the root layout. */
+
+.page {
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  color: #0a0a0b;
+  background: #ffffff;
+  -webkit-font-smoothing: antialiased;
+}
+
+.heading {
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.04;
+}
+
+/* Hero: black with a soft green glow in the top right. */
+.hero {
+  background:
+    radial-gradient(ellipse 55% 60% at 78% 18%, rgba(74, 222, 128, 0.16), transparent 70%),
+    radial-gradient(ellipse 40% 45% at 12% 100%, rgba(74, 222, 128, 0.06), transparent 70%),
+    #0a0a0b;
+}
+
+.muted {
+  color: #8b8b94;
+}
+
+/* Second half of two-tone headings. */
+.green {
+  background: linear-gradient(90deg, #3b9f61 0%, #4fbf78 45%, #7fdca5 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.primaryButton {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.625rem;
+  background: #4ade80;
+  padding: 0.625rem 1.25rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: #052e16;
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+.primaryButton:hover {
+  background: #6ee7a0;
+}
+.primaryButton:focus-visible,
+.ghostButton:focus-visible,
+.pill:focus-visible {
+  outline: 2px solid #4ade80;
+  outline-offset: 3px;
+}
+
+.ghostButton {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.625rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  padding: 0.625rem 1.25rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: #f4f4f5;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.ghostButton:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.pill {
+  display: inline-flex;
+  min-height: 2.5rem;
+  align-items: center;
+  border-radius: 0.625rem;
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+/* Header: clear over the hero, white once the page scrolls. */
+.header {
+  transition: background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+}
+.header[data-solid="true"] {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: #ececf0;
+  box-shadow: 0 1px 0 rgba(10, 10, 11, 0.02);
+  backdrop-filter: saturate(160%) blur(12px);
+  -webkit-backdrop-filter: saturate(160%) blur(12px);
+}
+
+/* Hero illustration: scenes fade into each other. */
+.scene {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 900ms ease;
+}
+.scene[data-active="true"] {
+  opacity: 1;
+}
+
+/* Feature strip at the foot of the hero. */
+.marquee {
+  mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+}
+.marqueeTrack {
+  display: flex;
+  width: max-content;
+  animation: marquee 48s linear infinite;
+}
+.marquee:hover .marqueeTrack {
+  animation-play-state: paused;
+}
+@keyframes marquee {
+  to { transform: translateX(-50%); }
+}
+
+/* Black graphic card used by the feature sections. */
+.blackCard {
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 40%, rgba(74, 222, 128, 0.07), transparent 70%),
+    #0a0a0b;
+  box-shadow: 0 30px 70px rgba(10, 10, 11, 0.18);
+}
+
+/* Orbit of channels around the inbox. */
+.orbit {
+  position: relative;
+  width: min(100%, 460px);
+  aspect-ratio: 1;
+  margin-inline: auto;
+  container-type: inline-size;
+}
+.orbitRing {
+  position: absolute;
+  border-radius: 9999px;
+  border: 1px solid #e2e2e8;
+}
+.orbitSpin {
+  position: absolute;
+  inset: 0;
+  animation: spin 60s linear infinite;
+}
+.orbitSpinReverse {
+  animation-direction: reverse;
+  animation-duration: 44s;
+}
+.orbitBadge {
+  position: absolute;
+  translate: -50% -50%;
+  animation: spin 60s linear infinite reverse;
+}
+.orbitSpinReverse .orbitBadge {
+  animation-direction: normal;
+  animation-duration: 44s;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Closing band: dot grid with a green glow. */
+.closing {
+  background:
+    radial-gradient(ellipse 45% 60% at 50% 70%, rgba(74, 222, 128, 0.18), transparent 70%),
+    #0a0a0b;
+}
+.closingDots {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1.2px);
+  background-size: 18px 18px;
+  mask-image: radial-gradient(ellipse 85% 80% at 50% 50%, #000 35%, transparent 85%);
+  animation: twinkle 7s ease-in-out infinite;
+}
+@keyframes twinkle {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
+
+/* FAQ chevron turns when open. */
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+.faq[open] .chevron {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marqueeTrack,
+  .orbitSpin,
+  .orbitBadge,
+  .closingDots {
+    animation: none !important;
+  }
+  .scene,
+  .header {
+    transition: none;
+  }
+}

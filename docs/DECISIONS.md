@@ -2311,3 +2311,35 @@ Format:
     booking lock, through `assertSlotBookable`, with the service's own length
     (the model can't set one) and the person the guard picks. A refused time
     goes back to the model as an error so it can offer another.
+
+## ADR-092 — Home page rebuilt in the WhatsOmni layout (landing v3)
+
+- **Date**: 2026-11-26
+- **Status**: Accepted (owner asked for the home page to look like the
+  WhatsOmni demo's landing page and approved replacing `/`)
+- **Context**: The v2 preview (`/landing-preview`) followed the reference
+  page's ideas loosely. The owner wanted the same layout and motion.
+- **Decision**:
+  - `/` renders `src/components/marketing/v3/LandingPage.tsx`: a black hero
+    with a two-tone heading, cycling dot-matrix scenes and a feature strip; a
+    channel strip; the shared inbox with a channel orbit; feature sections
+    alternating white and grey with black animated cards and 2×2 point cards;
+    an "everything else" grid; plan cards with a black price panel fed by the
+    live public catalog; a two-column FAQ; a dotted closing band; a dark
+    footer. Plus Jakarta Sans (already loaded) and a bright green accent.
+  - **Same layout and motion, our own content.** Copy, logo, icons and the
+    dot-matrix scenes are ours; no text, images or code are taken from the
+    reference. Every claim maps to a shipped feature (copy in
+    `v3/content.ts` and `v2/landingContent.ts`, tested for duplicates and
+    working header links).
+  - Not copied because we can't back them: a monthly/annual switch (our plans
+    have one billing cycle each) and a currency switch (we sell in INR).
+  - The previous home page is kept at `/landing-classic` (not indexed);
+    `/landing-preview` redirects to `/` (308).
+  - Optional floating "Chat with us on WhatsApp" button, shown only when
+    `NEXT_PUBLIC_SALES_WHATSAPP` (digits) is set.
+- **Consequences**:
+  - Other marketing pages still use the older header and footer; the home
+    page has its own. Aligning them is a separate change.
+  - The dot-matrix canvases only draw while on screen and show a still frame
+    for reduced-motion visitors.
