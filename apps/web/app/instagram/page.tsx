@@ -2,11 +2,15 @@
 
 // Instagram automation — connect an IG account and manage keyword auto-replies
 // (DM bot, comment replies, comment→DM). Includes a live rule tester.
+// Comment to DM (ADR-095): comment rules can cover Instagram and/or the
+// Facebook Page connected in Social, limit to posts, add a public note, and
+// show how often they fired plus recent replies.
 
 import { useEffect, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
+import { formatRelativeTime } from "../../src/lib/utils";
 
 interface Account {
   connected: boolean;
@@ -26,7 +30,25 @@ interface Rule {
   responseText: string;
   enabled: boolean;
   order: number;
+  platform?: string;
+  postIds?: string[];
+  publicReply?: string | null;
+  hitCount?: number;
+  lastHitAt?: string | null;
 }
+interface CommentReply {
+  id: string;
+  platform: string;
+  commentId: string;
+  postId: string | null;
+  ruleId: string | null;
+  status: string;
+  error: string | null;
+  createdAt: string;
+}
+
+const PLATFORMS: Array<[string, string]> = [["INSTAGRAM", "Instagram"], ["FACEBOOK", "Facebook Page"], ["ALL", "Instagram and Facebook"]];
+const platformLabel = (value?: string) => PLATFORMS.find(([key]) => key === value)?.[1] ?? "Instagram";
 
 const TRIGGERS = ["DM", "COMMENT"];
 const REPLY_VIA = ["DM", "COMMENT"];
@@ -56,6 +78,10 @@ export default function InstagramPage() {
   const [rMatch, setRMatch] = useState("CONTAINS");
   const [rKeywords, setRKeywords] = useState("");
   const [rResponse, setRResponse] = useState("");
+  const [rPlatform, setRPlatform] = useState("INSTAGRAM");
+  const [rPublicReply, setRPublicReply] = useState("");
+  const [rPostIds, setRPostIds] = useState("");
+  const [replies, setReplies] = useState<CommentReply[]>([]);
 
   // tester
   const [testText, setTestText] = useState("");
@@ -65,10 +91,12 @@ export default function InstagramPage() {
   async function refresh() {
     try {
       setErr(null);
-      const [a, r] = await Promise.all([
+      const [a, r, log] = await Promise.all([
         api.get<Account>("/api/v1/instagram/account"),
         api.get<Rule[]>("/api/v1/instagram/rules"),
+        api.get<CommentReply[]>("/api/v1/instagram/comment-replies?limit=10").catch(() => [] as CommentReply[]),
       ]);
+      setReplies(log);
       setAccount(a);
       setUsername(a.username ?? "");
       setIgUserId(a.igUserId ?? "");
@@ -129,10 +157,17 @@ export default function InstagramPage() {
         matchType: rMatch,
         keywords: rKeywords.split(",").map((k) => k.trim()).filter(Boolean),
         responseText: rResponse.trim(),
+        ...(rTrigger === "COMMENT" ? {
+          platform: rPlatform,
+          publicReply: rReplyVia === "DM" && rPublicReply.trim() ? rPublicReply.trim() : null,
+          postIds: rPostIds.split(/[\s,]+/).map((id) => id.trim()).filter(Boolean),
+        } : {}),
       });
       setRName("");
       setRKeywords("");
       setRResponse("");
+      setRPublicReply("");
+      setRPostIds("");
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to add rule.");
@@ -180,9 +215,9 @@ export default function InstagramPage() {
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-6">
-        <h1 className="text-2xl font-semibold text-slate-950">Instagram Automation</h1>
+        <h1 className="text-2xl font-semibold text-slate-950">Instagram and Facebook automation</h1>
         <p className="text-sm text-slate-500">
-          Connect Instagram and auto-reply to DMs and comments with keyword rules.
+          Auto-reply to Instagram DMs, and turn comments on Instagram or your Facebook Page into a private DM (comment to DM).
         </p>
       </header>
 
@@ -237,10 +272,17 @@ export default function InstagramPage() {
                 <div className="min-w-0">
                   <p className="font-medium text-slate-900">{rule.name}</p>
                   <p className="text-xs text-slate-500">
-                    On {rule.trigger === "DM" ? "DM" : "comment"} → reply via {rule.replyVia} ·{" "}
+                    On {rule.trigger === "DM" ? "DM" : `${platformLabel(rule.platform)} comment`} → reply via {rule.replyVia} ·{" "}
                     {rule.matchType === "ANY" ? "any message" : `${rule.matchType.toLowerCase()}: ${rule.keywords.join(", ")}`}
+                    {rule.trigger === "COMMENT" && (rule.postIds?.length ? ` · ${rule.postIds.length} post${rule.postIds.length === 1 ? "" : "s"}` : " · all posts")}
                   </p>
                   <p className="mt-1 truncate text-sm text-slate-600">{rule.responseText}</p>
+                  {rule.trigger === "COMMENT" && rule.publicReply && <p className="truncate text-xs text-slate-500">Public note: {rule.publicReply}</p>}
+                  {rule.trigger === "COMMENT" && (
+                    <p className="mt-1 text-xs font-medium text-slate-500">
+                      {rule.hitCount ? `Fired ${rule.hitCount.toLocaleString()} ${rule.hitCount === 1 ? "time" : "times"}${rule.lastHitAt ? ` · last ${formatRelativeTime(rule.lastHitAt)}` : ""}` : "Not fired yet"}
+                    </p>
+                  )}
                 </div>
                 <div className="flex shrink-0 items-center gap-2 text-xs">
                   <button onClick={() => toggleRule(rule)}
@@ -275,8 +317,26 @@ export default function InstagramPage() {
               <input value={rKeywords} onChange={(e) => setRKeywords(e.target.value)}
                 placeholder="Keywords (comma-separated)" disabled={rMatch === "ANY"}
                 className="rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-50" />
-              <textarea value={rResponse} onChange={(e) => setRResponse(e.target.value)} placeholder="Response message"
+              <textarea value={rResponse} onChange={(e) => setRResponse(e.target.value)} placeholder="Response message ({{name}} = their first name)"
                 rows={2} className="rounded-md border border-slate-300 px-3 py-2 text-sm sm:col-span-2" />
+              {rTrigger === "COMMENT" && (
+                <>
+                  <select aria-label="Comments on" value={rPlatform} onChange={(e) => setRPlatform(e.target.value)}
+                    className="rounded-md border border-slate-300 px-2 py-2 text-sm">
+                    {PLATFORMS.map(([value, text]) => <option key={value} value={value}>Comments on {text}</option>)}
+                  </select>
+                  <input value={rPostIds} onChange={(e) => setRPostIds(e.target.value)} placeholder="Only these post IDs (optional, comma-separated)"
+                    className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                  {rReplyVia === "DM" && (
+                    <input value={rPublicReply} onChange={(e) => setRPublicReply(e.target.value)} maxLength={500}
+                      placeholder="Public note under the comment (optional), e.g. Sent you a DM, {{name}}!"
+                      className="rounded-md border border-slate-300 px-3 py-2 text-sm sm:col-span-2" />
+                  )}
+                  <p className="text-xs text-slate-500 sm:col-span-2">
+                    Each comment gets one reply. Facebook comments use the Page connected in Social. In your Meta app, subscribe Instagram to “comments” and the Page to “feed”.
+                  </p>
+                </>
+              )}
               <button onClick={addRule} disabled={busy}
                 className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60 sm:col-start-2">
                 Add rule
@@ -301,6 +361,26 @@ export default function InstagramPage() {
           </button>
           {testResult && (
             <div className="mt-3 rounded-md bg-slate-50 p-3 text-xs text-slate-700">{testResult}</div>
+          )}
+
+          <h2 className="mb-2 mt-6 font-medium text-slate-900">Recent comment replies</h2>
+          {replies.length === 0 ? (
+            <p className="text-xs text-slate-500">None yet. Replies to comments show here with how they went.</p>
+          ) : (
+            <ul className="space-y-2">
+              {replies.map((reply) => (
+                <li key={reply.id} className="rounded-md bg-slate-50 p-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-800">{reply.platform === "FACEBOOK" ? "Facebook" : "Instagram"}</span>
+                    <span className={`rounded-full px-2 py-0.5 font-semibold ${reply.status === "SENT" ? "bg-emerald-100 text-emerald-800" : reply.status === "FAILED" ? "bg-red-100 text-red-800" : "bg-slate-200 text-slate-700"}`}>
+                      {reply.status === "SENT" ? "Sent" : reply.status === "FAILED" ? "Failed" : "Sending"}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-slate-500">{rules.find((r) => r.id === reply.ruleId)?.name ?? "Rule removed"} · {formatRelativeTime(reply.createdAt)}</p>
+                  {reply.error && <p className="mt-0.5 break-words text-red-700">{reply.error}</p>}
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       </div>

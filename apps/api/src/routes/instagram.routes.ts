@@ -3,7 +3,7 @@
 // Gated by TEAM_MANAGE.
 // ============================================================================
 
-import { Router, Response, NextFunction } from "express";
+import { Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
@@ -23,6 +23,9 @@ import {
   updateRule,
   upsertAccount,
 } from "../services/instagram.service";
+import { COMMENT_PLATFORMS, handleCommentEvents, listCommentReplies, parseInstagramComments } from "../services/commentAutomation.service";
+import { verifyMetaSignature } from "../services/whatsappWebhook.service";
+import { getMetaAppCredentials } from "../services/platformSettings.service";
 
 const router = Router();
 
@@ -41,13 +44,28 @@ router.get("/webhook", async (req, res) => {
   res.sendStatus(403);
 });
 
-// Inbound DM/comment events → match auto-reply rules. Always 200 quickly so Meta
-// doesn't retry; processing errors are swallowed.
-router.post("/webhook", async (req, res) => {
+/** ADR-095: reject anything Meta didn't sign (same rule as the WhatsApp webhook). */
+async function signedByMeta(req: Request): Promise<boolean> {
+  const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+  const signature = req.headers["x-hub-signature-256"] as string | undefined;
+  const secret = (await getMetaAppCredentials()).appSecret ?? undefined;
+  return verifyMetaSignature(rawBody, signature, { secret });
+}
+
+// Inbound DM/comment events. Unsigned payloads get 403; signed ones are
+// acknowledged at once (Meta retries otherwise) and processed after. Comments
+// go to Comment to DM (one reply per comment); DMs keep the DM rules path.
+router.post("/webhook", async (req: Request, res) => {
+  if (!(await signedByMeta(req))) {
+    res.sendStatus(403);
+    return;
+  }
   res.sendStatus(200);
   try {
-    const events = parseInstagramWebhook(req.body);
-    if (events.length > 0) await processInstagramEvents(events);
+    const dms = parseInstagramWebhook(req.body).filter((event) => event.trigger === "DM");
+    if (dms.length > 0) await processInstagramEvents(dms);
+    const comments = parseInstagramComments(req.body);
+    if (comments.length > 0) await handleCommentEvents(comments);
   } catch {
     // best-effort; Meta already got its 200
   }
@@ -73,6 +91,10 @@ const ruleSchema = z.object({
   responseText: z.string().trim().min(1).max(2000),
   enabled: z.boolean().optional(),
   order: z.number().int().optional(),
+  // ADR-095 comment rules.
+  platform: z.enum(COMMENT_PLATFORMS).optional(),
+  postIds: z.array(z.string().trim().regex(/^[A-Za-z0-9_]{1,64}$/)).max(20).optional(),
+  publicReply: z.string().trim().max(500).nullable().optional(),
 });
 const ruleUpdateSchema = ruleSchema.partial();
 const testSchema = z.object({
@@ -132,6 +154,16 @@ router.delete("/rules/:id", async (req: RequestWithAuth, res: Response, next: Ne
   try {
     await deleteRule(req.tenantId!, req.params.id);
     res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Recent comment replies and how they went (ADR-095).
+router.get("/comment-replies", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const limit = z.coerce.number().int().min(1).max(50).default(20).parse(req.query.limit);
+    res.json({ success: true, data: await listCommentReplies(req.tenantId!, limit) });
   } catch (err) {
     next(err);
   }

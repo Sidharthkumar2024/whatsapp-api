@@ -129,6 +129,7 @@ When the Partner Portal ships, partner staff get their own role split
 - POST verification: `X-Hub-Signature-256` is HMAC-SHA256 over the raw request body, compared with `crypto.timingSafeEqual`. Without a real `META_APP_SECRET`, the verifier returns `true` in dev and **fails closed in production** (ADR-014).
 - Idempotent on the provider message id: `Message.metaMessageId` is unique. `services/whatsappWebhook.service.ts:hasProcessedMetaMessage` short-circuits before any side effect (contact upsert, flow trigger, outbound webhook emit). The create itself is wrapped in `createInboundMessageOnce` — a P2002 race returns `null` rather than retrying.
 - Handlers respond `200 EVENT_RECEIVED` immediately and process async. A bad signature returns `403 Forbidden` before any work.
+- The Instagram (`/api/v1/instagram/webhook`) and Facebook Page (`/api/v1/facebook/webhook`) webhooks use the same signature check (ADR-095; they had none before). Comment to DM claims each comment in `CommentReplyLog` (unique platform + comment id) before sending, so retries never reply twice, and ignores the account's own comments.
 
 ### Outbound (us → tenant's URL)
 

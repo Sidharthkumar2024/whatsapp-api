@@ -129,7 +129,12 @@ export interface RuleInput {
   responseText: string;
   enabled?: boolean;
   order?: number;
+  platform?: string;
+  postIds?: string[];
+  publicReply?: string | null;
 }
+
+const RULE_PLATFORMS = ["INSTAGRAM", "FACEBOOK", "ALL"] as const;
 
 function oneOf(value: unknown, allowed: readonly string[], fallback: string): string {
   const v = String(value ?? "").toUpperCase();
@@ -152,6 +157,9 @@ export async function createRule(tenantId: string, input: RuleInput) {
       responseText: input.responseText.trim(),
       enabled: input.enabled ?? true,
       order: input.order ?? 0,
+      platform: oneOf(input.platform, RULE_PLATFORMS, "INSTAGRAM"),
+      postIds: [...new Set((input.postIds ?? []).map((p) => p.trim()).filter(Boolean))].slice(0, 20),
+      publicReply: input.publicReply?.trim() || null,
     },
   });
 }
@@ -171,6 +179,9 @@ export async function updateRule(tenantId: string, id: string, input: Partial<Ru
   if (input.responseText !== undefined) data.responseText = input.responseText.trim();
   if (input.enabled !== undefined) data.enabled = input.enabled;
   if (input.order !== undefined) data.order = input.order;
+  if (input.platform !== undefined) data.platform = oneOf(input.platform, RULE_PLATFORMS, "INSTAGRAM");
+  if (input.postIds !== undefined) data.postIds = [...new Set(input.postIds.map((p) => p.trim()).filter(Boolean))].slice(0, 20);
+  if (input.publicReply !== undefined) data.publicReply = input.publicReply?.trim() || null;
   return prisma.instagramAutoReply.update({ where: { id }, data });
 }
 

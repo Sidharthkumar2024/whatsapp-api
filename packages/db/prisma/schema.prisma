@@ -6173,10 +6173,36 @@ model InstagramAutoReply {
   responseText String
   enabled      Boolean  @default(true)
   order        Int      @default(0)
+  /// Comment rules (ADR-095): INSTAGRAM | FACEBOOK | ALL.
+  platform     String   @default("INSTAGRAM")
+  /// Only comments on these posts; empty = every post.
+  postIds      String[] @default([])
+  /// Optional public answer under the comment when the reply goes by DM.
+  publicReply  String?
+  hitCount     Int      @default(0)
+  lastHitAt    DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   @@index([tenantId])
+}
+
+/// One row per comment we acted on (ADR-095). The unique key makes each
+/// comment get at most one reply, as Meta allows one private reply per comment.
+model CommentReplyLog {
+  id        String   @id @default(cuid())
+  tenantId  String
+  platform  String // INSTAGRAM | FACEBOOK
+  commentId String
+  postId    String?
+  ruleId    String?
+  status    String   @default("PENDING") // PENDING | SENT | FAILED
+  error     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([platform, commentId])
+  @@index([tenantId, createdAt])
 }
 
 // AI Call Assistant — a configured voice agent that answers calls. The 5-step

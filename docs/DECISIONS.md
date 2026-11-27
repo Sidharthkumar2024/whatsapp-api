@@ -2425,3 +2425,37 @@ Format:
     still reviews and saves in the editor.
 - **Consequences**: Every successful draft costs AI credits like other AI
   features. A quick reply draft asks before replacing an unsaved one.
+
+## ADR-095 — Comment to DM (Instagram and Facebook), slice 1
+
+- **Date**: 2026-11-27
+- **Status**: Accepted (step 4, task 1 of the WhatsOmni gap plan)
+- **Context**: Instagram comment rules matched but never sent anything, the
+  Instagram and Facebook webhooks did not check Meta's signature, and
+  Facebook Page comments were not read at all. Auto-sending on top of that
+  would let anyone trigger messages from a tenant's account.
+- **Decision**:
+  - Both webhooks verify `X-Hub-Signature-256` with the same rule as the
+    WhatsApp webhook (403 before any work; dev bypass only without a secret,
+    never in production).
+  - `commentAutomation.service.ts` reads Instagram `comments` and Facebook
+    Page `feed` comment events. The tenant comes only from the connected
+    account (IG account or Social Page) that received the comment.
+  - Comment rules (still `InstagramAutoReply`, trigger COMMENT) gain
+    `platform` (INSTAGRAM / FACEBOOK / ALL), `postIds` (empty = all posts),
+    `publicReply`, `hitCount` and `lastHitAt`.
+  - Reply by DM uses Meta's Private Replies (`/{page-id}/messages` with
+    `recipient.comment_id`); reply by comment, or the optional public note,
+    goes under the comment (`/replies` on Instagram, `/comments` on Facebook).
+    `{{name}}` is the commenter's first name.
+  - `CommentReplyLog` (unique platform + comment id) is written before
+    sending, so a retried webhook never replies twice and Meta's one private
+    reply per comment holds. Status SENT / FAILED with the error; the rules
+    screen shows recent replies and hit counts.
+  - The account's own comments are ignored. Errors are logged, never thrown;
+    Meta always gets its 200 once the signature is valid.
+- **Not in this slice**: AI intent matching, starting a chatbot from a
+  comment, and a post picker fed by Meta (slice 2, its own plan). Instagram
+  DM rules still only match; sending them is separate work.
+- **Migration**: `20261127120000_comment_to_dm` (new columns with defaults,
+  new table). Existing rules keep working as Instagram rules.
