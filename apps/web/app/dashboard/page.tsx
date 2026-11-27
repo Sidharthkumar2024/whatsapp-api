@@ -18,6 +18,7 @@ import {
 import { PUBLIC_BRAND } from "../../src/lib/brand";
 import { platformAppHref } from "../../src/lib/platformOrigins";
 import { ModernActionCard } from "../../src/components/ui/ModernUI";
+import { HomeUpcomingBookings } from "../../src/components/HomeUpcomingBookings";
 import {
   Users,
   Megaphone,
@@ -833,7 +834,10 @@ function HomeWorkspaceAnalytics({ report, retry, numberId, campaignsEnabled }: {
               <p className="mt-2 text-xs leading-5 text-[var(--nx-muted)]">Open counts exclude snoozed chats. Closed chats were updated in this period.</p>
             </section>
           </div>
-          {campaignsEnabled && data.recentCampaigns && <HomeCampaigns campaigns={data.recentCampaigns} />}
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            {campaignsEnabled && data.recentCampaigns && <HomeCampaigns campaigns={data.recentCampaigns} />}
+            <HomeUpcomingBookings />
+          </div>
         </>
       )}
     </section>
