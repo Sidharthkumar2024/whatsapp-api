@@ -1,0 +1,204 @@
+/* Console look (customer, partner and super admin panels), matching the
+   public site: light by default — white sidebar, near-black text and primary
+   buttons, green accents — and a near-black dark mode with bright green.
+   Loaded by AppShell after globals.css; rules here are unlayered so they win
+   over the component layer. The shell root carries `.nx-console`. */
+
+/* ---------- Tokens ---------- */
+.nx-console,
+.nx-console[data-portal-appearance="light"] {
+  --nx-canvas: #f6f6f7;
+  --nx-surface: #ffffff;
+  --nx-surface-raised: #fafafa;
+  --nx-border: #ececf0;
+  --nx-border-strong: #dcdce2;
+  --nx-text: #0a0a0b;
+  --nx-ink: #0a0a0b;
+  --nx-muted: #66666f;
+  --nx-subtle: #8b8b94;
+  --nx-live: #16a34a;
+  --nx-live-soft: #ecfdf3;
+  --nx-control-selected: #ecfdf3;
+  --nx-control-selected-border: #86efac;
+  --ag-green-strong: #15803d;
+  --nx-console-sidebar: #ffffff;
+  --nx-console-nav-active-bg: #0a0a0b;
+  --nx-console-nav-active-text: #ffffff;
+  --nx-console-nav-hover: #f4f4f5;
+  --nx-console-primary-bg: #0a0a0b;
+  --nx-console-primary-text: #ffffff;
+  --nx-console-primary-hover: #2a2a30;
+  --nx-console-accent: #16a34a;
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  background-color: var(--nx-canvas) !important;
+}
+
+.nx-console[data-portal-appearance="dark"],
+body:has(.nx-console[data-portal-appearance="dark"]) [data-portal-appearance-overlay] {
+  --nx-canvas: #0a0a0b;
+  --nx-surface: #141416;
+  --nx-surface-raised: #1b1b1f;
+  --nx-border: #26262b;
+  --nx-border-strong: #34343a;
+  --nx-text: #f4f4f5;
+  --nx-ink: #f4f4f5;
+  --nx-muted: #a1a1aa;
+  --nx-subtle: #8b8b94;
+  --nx-live: #4ade80;
+  --nx-live-soft: #12261a;
+  --nx-control-selected: #16301f;
+  --nx-control-selected-border: #2f6b44;
+  --ag-green-strong: #86efac;
+  --nx-console-sidebar: #0f0f11;
+  --nx-console-nav-active-bg: #1d1d21;
+  --nx-console-nav-active-text: #4ade80;
+  --nx-console-nav-hover: #18181b;
+  --nx-console-primary-bg: #4ade80;
+  --nx-console-primary-text: #052e16;
+  --nx-console-primary-hover: #6ee7a0;
+  --nx-console-accent: #4ade80;
+}
+
+/* ---------- Sidebar ---------- */
+.nx-console aside {
+  background: var(--nx-console-sidebar) !important;
+  border-color: var(--nx-border) !important;
+}
+.nx-console aside > div:first-child {
+  background: var(--nx-console-sidebar) !important;
+  border-color: var(--nx-border) !important;
+}
+.nx-console aside [class*="text-[#"] {
+  color: var(--nx-muted) !important;
+}
+.nx-console aside [class*="font-extrabold"],
+.nx-console aside [class*="font-black"] {
+  color: var(--nx-text) !important;
+}
+.nx-console aside [class*="uppercase"] {
+  color: var(--nx-subtle) !important;
+  letter-spacing: 0.12em;
+}
+.nx-console aside a[data-nav-active] {
+  color: var(--nx-muted) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-weight: 600;
+}
+.nx-console aside a[data-nav-active]:hover {
+  background: var(--nx-console-nav-hover) !important;
+  color: var(--nx-text) !important;
+}
+.nx-console aside a[data-nav-active="true"],
+.nx-console aside a[data-nav-active="true"]:hover {
+  background: var(--nx-console-nav-active-bg) !important;
+  color: var(--nx-console-nav-active-text) !important;
+}
+.nx-console aside a[data-nav-active] svg {
+  color: currentColor !important;
+}
+.nx-console aside [class*="bg-[#0b8560]"],
+.nx-console aside [class*="bg-[#5c52d6]"] {
+  background: var(--nx-console-primary-bg) !important;
+  color: var(--nx-console-primary-text) !important;
+}
+.nx-console aside [class*="border-[#"] {
+  border-color: var(--nx-border) !important;
+}
+.nx-console aside button[class*="hover:bg-[#"]:hover,
+.nx-console aside a[class*="hover:bg-[#"]:not([data-nav-active]):hover {
+  background: var(--nx-console-nav-hover) !important;
+  color: var(--nx-text) !important;
+}
+
+/* Old dark-green panels inside the sidebar (account card, collapse button). */
+.nx-console aside :is(div, button)[class*="bg-[#172c24]"] {
+  background: var(--nx-console-nav-hover) !important;
+  border-color: var(--nx-border) !important;
+}
+.nx-console aside :is(div, button)[class*="bg-[#172c24]"] [class*="text-[#"] {
+  color: var(--nx-text) !important;
+}
+
+/* ---------- Top bar: page title in capitals, like a console ---------- */
+.nx-console header.sticky {
+  background: color-mix(in srgb, var(--nx-surface) 92%, transparent) !important;
+  border-color: var(--nx-border) !important;
+  backdrop-filter: saturate(160%) blur(12px);
+}
+.nx-console header.sticky .min-w-0.flex-1 > div:first-child {
+  color: var(--nx-text) !important;
+  font-family: inherit !important;
+  font-size: 0.8125rem !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.06em !important;
+  text-transform: uppercase;
+}
+
+/* ---------- Buttons, tabs, fields ---------- */
+.nx-console .nx-workspace-button {
+  border-color: var(--nx-border);
+  background: var(--nx-surface);
+  color: var(--nx-text);
+  font-weight: 600;
+}
+.nx-console .nx-workspace-button:hover {
+  background: var(--nx-console-nav-hover);
+}
+.nx-console .nx-workspace-button-primary,
+.nx-console .nx-workspace-button-primary:active {
+  border-color: var(--nx-console-primary-bg) !important;
+  background: var(--nx-console-primary-bg) !important;
+  color: var(--nx-console-primary-text) !important;
+  font-weight: 700;
+}
+.nx-console .nx-workspace-button-primary:hover {
+  border-color: var(--nx-console-primary-hover) !important;
+  background: var(--nx-console-primary-hover) !important;
+}
+.nx-console .nx-workspace-tabs {
+  background: color-mix(in srgb, var(--nx-text) 6%, transparent);
+}
+.nx-console .nx-workspace-tab {
+  color: var(--nx-muted);
+  font-weight: 600;
+}
+.nx-console .nx-workspace-tab:is([aria-pressed="true"], [aria-selected="true"]) {
+  background: var(--nx-surface);
+  color: var(--nx-text);
+}
+.nx-console .nx-workspace-field {
+  border-color: var(--nx-border-strong);
+  background: var(--nx-surface);
+  color: var(--nx-text);
+}
+.nx-console .nx-workspace-field:focus,
+.nx-console .nx-workspace-field:focus-visible {
+  border-color: var(--nx-console-accent);
+  outline-color: var(--nx-console-accent);
+}
+
+/* ---------- Tables: upper-case headers like a console ---------- */
+.nx-console main thead th {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--nx-subtle) !important;
+}
+
+/* ---------- Headings ---------- */
+.nx-console main h1 {
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+/* Pages with their own solid green action buttons get the primary style. */
+.nx-console main :is(a, button):is([class*="bg-emerald-600"], [class*="bg-emerald-700"], [class*="bg-[#0b8560]"], [class*="bg-[#34571b]"], [class*="bg-[#168362]"]):is([class*="text-white"]) {
+  background: var(--nx-console-primary-bg) !important;
+  color: var(--nx-console-primary-text) !important;
+  border-color: var(--nx-console-primary-bg) !important;
+}
+.nx-console main :is(a, button):is([class*="bg-emerald-600"], [class*="bg-emerald-700"], [class*="bg-[#0b8560]"], [class*="bg-[#34571b]"], [class*="bg-[#168362]"]):is([class*="text-white"]):hover {
+  background: var(--nx-console-primary-hover) !important;
+}
