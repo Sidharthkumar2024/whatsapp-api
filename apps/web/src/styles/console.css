@@ -90,7 +90,9 @@ body:has(.nx-console[data-portal-appearance="dark"]) [data-portal-appearance-ove
   color: var(--nx-text) !important;
 }
 .nx-console aside a[data-nav-active="true"],
-.nx-console aside a[data-nav-active="true"]:hover {
+.nx-console aside a[data-nav-active="true"]:hover,
+.nx-console aside a[aria-current="page"],
+.nx-console aside a[aria-current="page"]:hover {
   background: var(--nx-console-nav-active-bg) !important;
   color: var(--nx-console-nav-active-text) !important;
 }
