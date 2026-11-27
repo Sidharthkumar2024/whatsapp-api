@@ -111,7 +111,7 @@ template as the customer panel in step 1 below.
 3. **AI command bar** (draft campaigns, replies and chatbot steps from one
    box), using the existing AI provider setup and limits.
    *Done (27 Nov, ADR-094):* drafts broadcasts, quick replies and template
-   bodies; chatbots hand off to the flow generator. Next: pre-fill the
-   campaign, quick reply and template editors from a draft.
+   bodies; chatbots hand off to the flow generator. Drafts open the quick
+   reply, template and campaign editors already filled in.
 4. **Bigger features from the gap plan**: comment-to-DM v2, product sync,
    ads campaign creation, email/SMS/Telegram in the inbox, voice agents.
