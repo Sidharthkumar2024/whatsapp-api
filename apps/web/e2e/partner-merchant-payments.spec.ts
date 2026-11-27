@@ -101,7 +101,7 @@ test("partner admin sees the owner boundary without credential inputs", async ({
 test("disabled checkout and ineligible plans cannot initiate a customer payment", async ({ page, baseURL }) => {
   const writes = await fixture(page, baseURL!, { role: "BUSINESS_ADMIN", enabled: false });
   await page.goto("/billing/partner-payments");
-  await expect(page.getByText("Your provider is preparing online payments.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Online payments are currently unavailable.", { exact: false })).toBeVisible();
   for (const buy of await page.getByRole("button", { name: "Buy now", exact: true }).all()) await expect(buy).toBeDisabled();
   expect(writes).toHaveLength(0);
 });
@@ -115,14 +115,14 @@ test("uncertain creation reloads history and check-status retries without anothe
   await expect(unavailable.getByRole("button", { name: "Buy now" })).toBeDisabled();
   await plan.getByRole("button", { name: "Buy now" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "provider timed out" })).toBeVisible();
-  const history = page.getByRole("heading", { name: "Payment history" }).locator("..");
-  await expect(history).toContainText("CREATED");
+  const history = page.getByRole("region", { name: "Payment history", exact: true });
+  await expect(history).toContainText("Payment request created");
   await expect(plan.getByRole("button", { name: "Buy now" })).toBeDisabled();
   expect(writes).toEqual([expect.objectContaining({ planId, credentialId, expectedAmountInPaisa: 118000, idempotencyKey: expect.stringMatching(/^[a-f0-9-]{36}$/) })]);
   await history.getByRole("button", { name: "Check status" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Temporarily unable to verify payment" })).toBeVisible();
   await history.getByRole("button", { name: "Check status" }).click();
-  await expect(page.getByRole("status")).toContainText("Payment confirmed. Your provider needs to complete account activation");
+  await expect(page.getByRole("status")).toContainText("Payment received. Contact your provider about activation before paying again.");
   await expect(history).toContainText("Payment received · Activation pending");
   await expect(plan.getByRole("button", { name: "Buy now" })).toBeDisabled();
   await expect(history.getByRole("link", { name: "Continue payment" })).toHaveCount(0);
