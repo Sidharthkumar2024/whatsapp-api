@@ -2,12 +2,12 @@ import type { AuthUserPublic } from "@nexaflow/shared";
 
 const operatorLinks = {
   OPERATIONS: new Set([
-    "/dashboard", "/tenants", "/partner-overview", "/platform-settings",
+    "/dashboard", "/tenants", "/white-label-customers", "/partner-overview", "/platform-settings",
     "/display-name-status", "/number-migrations", "/platform-health",
     "/platform-monitor", "/provider-routes", "/platform-operations", "/audit-logs",
     "/platform-staff", "/platform-support", "/domains", "/secret-vault", "/partner-health",
     "/storage-config", "/google-login-config", "/smtp-config",
-    "/template-starters", "/ai-providers", "/ai-routing", "/ai-prompts", "/ai-template-categories", "/cms", "/languages",
+    "/template-starters", "/chatbot-starters", "/ai-providers", "/ai-routing", "/ai-prompts", "/ai-template-categories", "/cms", "/languages",
   ]),
   FINANCE: new Set([
     "/dashboard", "/partner-overview", "/billing", "/wallets", "/rates",
@@ -16,7 +16,7 @@ const operatorLinks = {
     "/partner-tiers", "/partner-commissions", "/credit-rules", "/customer-referrals",
   ]),
   SUPPORT: new Set([
-    "/dashboard", "/tenants", "/partner-overview", "/number-migrations",
+    "/dashboard", "/tenants", "/white-label-customers", "/partner-overview", "/number-migrations",
     "/platform-monitor", "/audit-logs", "/platform-staff", "/platform-support", "/partner-health", "/platform-health",
   ]),
 };

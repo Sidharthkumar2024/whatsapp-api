@@ -7,12 +7,13 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
+import { ManagedResellerAddress } from "../../../src/components/partner/ManagedResellerAddress";
 import { api, ApiClientError } from "../../../src/lib/api";
 import { SignupPlanPicker } from "../../../src/components/partner/SignupPlanPicker";
 import { AccountBundleCapacity, type AccountBundleCapacityStatus } from "../../../src/components/partner/AccountBundleCapacity";
 
 interface Tier {
-  id: string; isActive?: boolean;
+  id: string; code?: string; isActive?: boolean;
   name: string; description: string | null; feePaise: number; termMonths: number; whiteLabel: boolean;
   basicPricePaise: number; fullPricePaise: number; freeAccounts: number; maxTrials: number; trialDays: number;
   includedFullAccounts?: number;
@@ -109,6 +110,7 @@ export default function PartnerPlanPage() {
         </div>
         {tier?.whiteLabel && !firstPaymentRequired && <Link href="/partner/whitelabel" className="nx-button nx-button-secondary nx-header-action">White-label setup</Link>}
       </header>
+      {status?.tier?.code === "RESELLER" && <div className="mb-6"><ManagedResellerAddress key={`${user.tenantId}:${user.id}`} /></div>}
       {err && <p role="alert" className="mb-4 rounded-md border border-red-500 bg-[var(--nx-surface)] p-3 text-sm text-[var(--nx-text)]">{err}</p>}
       {err && !status && (
         <button type="button" onClick={() => { setErr(null); void loadStatus(); }} className="nx-button nx-button-secondary nx-header-action">Retry loading plan</button>

@@ -1,9 +1,11 @@
-import { assertUnmanagedHostname } from "../lib/resellerManagedHost";
-import { assertPartnerFirstTermPaid, firstTermPaymentSelect } from "./partnerFirstTerm.service";
 import { prisma, Prisma } from "@nexaflow/db";
-import { ApiError, DomainPortalType, DomainStatus, ErrorCodes, TenantType } from "@nexaflow/shared";
-import { buildDomainRecords, normalizeDomain } from "./domain.service";
-import { tierFeeStatus } from "./partnerProgram.service";
+import { ApiError, DomainPortalType, DomainStatus, ErrorCodes, TenantType, WalletTransactionDirection, WalletTransactionType, WalletType } from "@nexaflow/shared";
+import { assertUnmanagedHostname } from "../lib/resellerManagedHost";
+import { logAudit } from "./audit.service";
+import { buildDomainRecords, normalizeDomain, paidWhiteLabelSetupAvailable } from "./domain.service";
+import { partnerCommerceTransaction } from "./partnerCommerceTransaction";
+import { payTierFeeInTransaction, tierFeeStatus } from "./partnerProgram.service";
+import { assertPartnerFirstTermPaid, firstTermPaymentSelect } from "./partnerFirstTerm.service";
 
 /**
  * White-Label Service - Partner branding customization
@@ -39,24 +41,63 @@ type SetupBranding = Pick<BrandingInput,
   "primaryColor" | "secondaryColor" | "accentColor" | "fontFamily"
 > & { brandName?: string };
 
+interface SetupPayment {
+  tierId: string;
+  amountPaise: number;
+  termMonths: number;
+}
+
+interface SetupPaymentRequest {
+  quote: SetupPayment;
+  userId: string;
+  ipAddress?: string;
+  userAgent?: string;
+}
+
+type SetupPaymentReceipt = Awaited<ReturnType<typeof payTierFeeInTransaction>> & { replayed: boolean };
+
+function replaySetupPayment(
+  transaction: { id: string; amountCredits: number; metadata: string | null },
+  quote: SetupPayment,
+  paidUntil: Date | null,
+  now: Date,
+): SetupPaymentReceipt {
+  let terms: { tierId?: string; termMonths?: number; paidUntil?: string } | null = null;
+  try {
+    terms = JSON.parse(transaction.metadata ?? "null");
+  } catch {
+    // A receipt without readable terms cannot authorize a repeat debit.
+  }
+  if (!paidUntil || paidUntil <= now || terms?.paidUntil !== paidUntil.toISOString() ||
+    terms?.tierId !== quote.tierId || terms.termMonths !== quote.termMonths || transaction.amountCredits !== quote.amountPaise) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "This setup payment was already used. Refresh your plan, or renew from Partner plan if the term has expired.");
+  }
+  return { paidUntil, chargedPaise: transaction.amountCredits, walletTransactionId: transaction.id, replayed: true };
+}
+
 /** Save the brand and reserve its exact customer hostname together. */
 export async function prepareWhiteLabelSetup(
   tenantId: string,
   hostname: string,
   branding: SetupBranding,
   now = new Date(),
+  paymentRequest?: SetupPaymentRequest,
 ) {
   const domain = normalizeDomain(hostname);
   assertUnmanagedHostname(domain);
-  const run = () => prisma.$transaction(async (tx) => {
+  if (paymentRequest && !paidWhiteLabelSetupAvailable()) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "Wallet checkout for a branded portal is unavailable while platform domain setup is pending.");
+  }
+  const run = () => partnerCommerceTransaction(async (tx) => {
     const partner = await tx.tenant.findFirst({
       where: { id: tenantId, type: TenantType.WHITE_LABEL },
       select: {
+        id: true,
         status: true,
         domainAsleepSince: true,
         partnerTierSince: true,
         ...firstTermPaymentSelect,
-        partnerTier: { select: { whiteLabel: true, isActive: true, feePaise: true, termMonths: true } },
+        partnerTier: { select: { id: true, name: true, whiteLabel: true, isActive: true, feePaise: true, termMonths: true } },
       },
     });
     if (!partner || partner.status !== "ACTIVE") {
@@ -65,9 +106,15 @@ export async function prepareWhiteLabelSetup(
     if (partner.partnerTier && (!partner.partnerTier.whiteLabel || !partner.partnerTier.isActive)) {
       throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Your partner plan does not include white-label setup.");
     }
-    assertPartnerFirstTermPaid(partner);
-    const fee = tierFeeStatus(partner.partnerTier, partner.partnerTierPaidUntil, now, partner.partnerTierSince);
-    if (fee.overdue) {
+    const tier = partner.partnerTier;
+    const quote = paymentRequest?.quote;
+    if (quote && (!tier || tier.id !== quote.tierId || tier.feePaise <= 0 ||
+      tier.feePaise !== quote.amountPaise || tier.termMonths !== quote.termMonths)) {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "The partner plan fee or term changed. Refresh your plan before paying.");
+    }
+    if (!paymentRequest) assertPartnerFirstTermPaid(partner);
+    const fee = tierFeeStatus(tier, partner.partnerTierPaidUntil, now, partner.partnerTierSince);
+    if (fee.overdue && !paymentRequest) {
       throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Pay the overdue fee from Partner plan to continue.");
     }
 
@@ -79,6 +126,25 @@ export async function prepareWhiteLabelSetup(
       throw new ApiError(ErrorCodes.CONFLICT, 409, "Reactivate this hostname from Manage domains first.");
     }
 
+    let payment: SetupPaymentReceipt | undefined;
+    // The ledger survives domain deletion, so a delayed submission for the
+    // same hostname cannot pay another term after the original one expires.
+    const paymentReference = `${tenantId}:setup:${domain}`;
+    if (quote) {
+      const previous = await tx.walletTransaction.findFirst({
+        where: {
+          tenantId, wallet: { type: WalletType.PARTNER_CREDIT },
+          type: WalletTransactionType.PARTNER_TIER_FEE, direction: WalletTransactionDirection.DEBIT,
+          referenceType: "partner_tier_fee", referenceId: paymentReference,
+        },
+        select: { id: true, amountCredits: true, metadata: true },
+      });
+      if (previous) payment = replaySetupPayment(previous, quote, partner.partnerTierPaidUntil, now);
+      else if (partner.partnerTierPaidUntil && partner.partnerTierPaidUntil > now) {
+        throw new ApiError(ErrorCodes.CONFLICT, 409, "Your tier already has an active paid term. Refresh your plan and continue setup without paying.");
+      }
+    }
+
     const savedDomain = existing ?? await tx.domain.create({
       data: { tenantId, ...buildDomainRecords(domain, DomainPortalType.CUSTOMER) },
     });
@@ -87,13 +153,24 @@ export async function prepareWhiteLabelSetup(
       create: { tenantId, ...THEME_DEFAULTS, ...branding },
       update: branding,
     });
-    return { domain: savedDomain, branding: savedBranding, created: !existing, asleep: Boolean(partner.domainAsleepSince) };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    // The setup form can start a term. Renewing an active term remains a
+    // separate operation from Partner plan, even when renewal is available.
+    if (paymentRequest && !payment) {
+      const { userId, ipAddress, userAgent } = paymentRequest;
+      payment = { ...await payTierFeeInTransaction(tx, partner, userId, now, paymentReference), replayed: false };
+      await logAudit({
+        tenantId, userId, ipAddress, userAgent,
+        action: "UPDATE", resource: "PartnerTierFee", resourceId: tenantId,
+        newValues: { ...payment, tierId: paymentRequest.quote.tierId, domainId: savedDomain.id },
+      }, tx);
+    }
+    return { domain: savedDomain, branding: savedBranding, created: !existing, asleep: Boolean(partner.domainAsleepSince), payment };
+  });
 
   try {
     return await run();
   } catch (error) {
-    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || !["P2002", "P2034"].includes(error.code)) throw error;
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
     return run();
   }
 }

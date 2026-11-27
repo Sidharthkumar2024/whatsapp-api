@@ -36,12 +36,14 @@ const router = Router();
 
 const listSchema = z.object({
   tenantId: z.string().cuid().optional(),
+  search: z.string().trim().min(1).max(120).optional(),
   walletType: z.nativeEnum(WalletType).default(WalletType.WHATSAPP_USAGE),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
 
 const transactionQuerySchema = z.object({
+  direction: z.nativeEnum(WalletTransactionDirection).optional(),
   walletType: z.nativeEnum(WalletType).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),
@@ -105,8 +107,8 @@ router.use(
 
 const requireFinanceCapability = requirePlatformCapability(PlatformCapabilities.FINANCE_MUTATE);
 
-function requirePartnerWalletFinance(req: RequestWithAuth, res: Response, next: NextFunction) {
-  if (req.body?.walletType === WalletType.PARTNER_CREDIT) {
+function requireWalletTransferFinance(req: RequestWithAuth, res: Response, next: NextFunction) {
+  if (req.userRole === UserRole.SUPER_ADMIN || req.body?.walletType === WalletType.PARTNER_CREDIT) {
     return requireFinanceCapability(req, res, next);
   }
   next();
@@ -224,7 +226,10 @@ router.get(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const q = listSchema.parse(req.query);
-      const where = tenantWhereForUser(req, q.tenantId);
+      const where = {
+        ...tenantWhereForUser(req, q.tenantId),
+        ...(q.search ? { name: { contains: q.search, mode: "insensitive" as const } } : {}),
+      };
 
       const [total, tenants] = await prisma.$transaction([
         prisma.tenant.count({ where }),
@@ -232,7 +237,7 @@ router.get(
           where,
           skip: (q.page - 1) * q.limit,
           take: q.limit,
-          orderBy: { createdAt: "desc" },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           include: { wallets: true },
         }),
       ]);
@@ -307,6 +312,7 @@ router.get(
       const q = transactionQuerySchema.parse(req.query);
       const where = {
         tenantId: req.params.tenantId,
+        ...(q.direction ? { direction: q.direction } : {}),
         ...(q.walletType ? { wallet: { type: q.walletType } } : {}),
       };
       const [total, items] = await prisma.$transaction([
@@ -317,7 +323,7 @@ router.get(
           where,
           skip: (q.page - 1) * q.limit,
           take: q.limit,
-          orderBy: { createdAt: "desc" },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           include: {
             actorUser: {
               select: { id: true, name: true, email: true, role: true },
@@ -426,7 +432,7 @@ router.post(
 router.post(
   "/transfer",
   requirePermission(Permissions.WALLET_MANAGE),
-  requirePartnerWalletFinance,
+  requireWalletTransferFinance,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = transferSchema.parse(req.body);

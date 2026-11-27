@@ -27,6 +27,7 @@ import {
   updatePaymentNotificationTemplate,
 } from "../services/paymentOps.service";
 import { getInvoiceTemplate, loadInvoicePdfBytes, renderInvoiceTemplatePreview, updateInvoiceTemplate } from "../services/invoice.service";
+import { customerPlanCheckoutTaxPatch, getCustomerPlanCheckoutTax, setCustomerPlanCheckoutTax } from "../services/customerPlanCheckoutTax.service";
 
 const router = Router();
 router.use(requireAuth, requireRole(UserRole.SUPER_ADMIN));
@@ -59,6 +60,22 @@ function requireInvoiceReadAccess(req: RequestWithAuth, _res: Response, next: Ne
   }
   next();
 }
+
+router.get("/settings/checkout-tax", requireInvoiceReadAccess, excludeSupportSession, async (req: RequestWithAuth, res, next) => {
+  try {
+    const tax = await getCustomerPlanCheckoutTax();
+    const canManage = platformRoleHasCapability(req.platformRole, PlatformCapabilities.FINANCE_MUTATE);
+    res.set("Cache-Control", "no-store").json({ success: true, data: { ...tax, canManage } });
+  } catch (error) { next(error); }
+});
+
+router.patch("/settings/checkout-tax", excludeSupportSession, requirePlatformCapability(PlatformCapabilities.FINANCE_MUTATE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const input = customerPlanCheckoutTaxPatch.parse(req.body);
+    const tax = await setCustomerPlanCheckoutTax(input, { userId: req.userId!, ...extractRequestMeta(req) });
+    res.set("Cache-Control", "no-store").json({ success: true, data: { ...tax, canManage: true } });
+  } catch (error) { next(error); }
+});
 
 const invoiceTemplatePatchSchema = z.object({
   issuerName: z.string().trim().min(1).max(120).refine((text) => !/[\x00-\x1f\x7f]/.test(text), "Enter a single-line issuer name.").optional(),

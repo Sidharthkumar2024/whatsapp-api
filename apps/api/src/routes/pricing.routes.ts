@@ -4,6 +4,7 @@ import { RequestWithAuth } from "../middleware/auth";
 import { publicPlan } from "../services/planCatalog.service";
 
 import { listPublicPartnerTierTerms } from "../services/partnerProgram.service";
+import { blueTickName, blueTickOffer } from "../services/customerBlueTickPricing";
 
 const router = Router();
 
@@ -43,7 +44,16 @@ router.get("/add-ons", (_req, res) => {
       ? [{ ...addOn, priceInPaisa }]
       : [];
   });
-  res.json({ success: true, data });
+  res.json({ success: true, data: [
+    ...data,
+    {
+      key: "blue-tick",
+      name: blueTickName,
+      description: "Get help preparing and submitting your WhatsApp badge request. Meta decides eligibility and approval.",
+      priceInPaisa: blueTickOffer.amountInPaisa,
+      priceIncludesTax: true,
+    },
+  ] });
 });
 
 // GET /api/v1/pricing/plans

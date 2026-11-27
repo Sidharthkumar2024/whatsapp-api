@@ -3,8 +3,11 @@ import {
   AiProviderKey,
   AiProviderKind,
   AiProviderStatus,
+  Prisma,
+  SecretScope,
 } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { CUSTOMER_AI_MODULES, type CustomerAiModule, voiceReasoningVendor } from "../lib/aiProviderModules";
 import { type SecretContext, safeParseMetadata } from "./secretVault.service";
 
 // =====================================================================
@@ -43,6 +46,7 @@ export interface SafeProviderConfig {
   isDefault: boolean;
   status: AiProviderStatus;
   metadata: unknown;
+  modules?: CustomerAiModule[] | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -66,11 +70,63 @@ interface ProviderRow {
   updatedAt: Date;
 }
 
+const modulesMetadataKey = "nexaFlowCustomerModulesV1";
+
+function isCustomerText(scope: string, kind: AiProviderKind): boolean {
+  return scope === SecretScope.CUSTOMER && kind === AiProviderKind.TEXT;
+}
+
+function metadataRecord(metadata: unknown): Record<string, unknown> | null {
+  return metadata !== null && typeof metadata === "object" && !Array.isArray(metadata)
+    ? metadata as Record<string, unknown>
+    : null;
+}
+
+function modulesFromMetadata(metadata: unknown): CustomerAiModule[] | null {
+  const modules = metadataRecord(metadata)?.[modulesMetadataKey];
+  return Array.isArray(modules) ? CUSTOMER_AI_MODULES.filter((module) => modules.includes(module)) : null;
+}
+
+function publicMetadata(metadata: unknown): unknown {
+  const record = metadataRecord(metadata);
+  if (!record || !Object.prototype.hasOwnProperty.call(record, modulesMetadataKey)) return metadata;
+  const { [modulesMetadataKey]: _reserved, ...ordinary } = record;
+  return Object.keys(ordinary).length ? ordinary : null;
+}
+
+function writeMetadata(previous: string | null, metadata: unknown, modules: CustomerAiModule[] | null | undefined): string | null {
+  const current = safeParseMetadata(previous);
+  const ordinary = publicMetadata(metadata === undefined ? current : metadata);
+  const selection = modules === undefined ? modulesFromMetadata(current) : modules;
+  if (selection === null) return ordinary == null ? null : JSON.stringify(ordinary);
+  return JSON.stringify({
+    ...metadataRecord(ordinary),
+    [modulesMetadataKey]: CUSTOMER_AI_MODULES.filter((module) => selection.includes(module)),
+  });
+}
+
+function assertModuleAssignment(
+  scope: SecretScope,
+  kind: AiProviderKind,
+  provider: AiProviderKey,
+  baseUrl: string | null | undefined,
+  modules: CustomerAiModule[] | null | undefined,
+) {
+  if (modules === undefined) return;
+  if (!isCustomerText(scope, kind)) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Module selection is available for customer text providers.");
+  }
+  if (modules?.includes("VOICE_PREVIEW") && !voiceReasoningVendor(provider, baseUrl)) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Voice Preview requires an OpenAI, Claude, or Gemini connection on its standard endpoint.");
+  }
+}
+
 // ---------------------------------------------------------------------
 // Pure helpers (unit-tested without a DB)
 // ---------------------------------------------------------------------
 
 export function toSafeProviderConfig(row: ProviderRow): SafeProviderConfig {
+  const metadata = safeParseMetadata(row.metadata);
   return {
     id: row.id,
     scope: row.scope,
@@ -86,7 +142,8 @@ export function toSafeProviderConfig(row: ProviderRow): SafeProviderConfig {
     priority: row.priority,
     isDefault: row.isDefault,
     status: row.status,
-    metadata: safeParseMetadata(row.metadata),
+    metadata: publicMetadata(metadata),
+    ...(isCustomerText(row.scope, row.kind) ? { modules: modulesFromMetadata(metadata) } : {}),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -171,6 +228,7 @@ export interface CreateProviderInput {
   isDefault?: boolean;
   status?: AiProviderStatus;
   metadata?: unknown;
+  modules?: CustomerAiModule[] | null;
   createdByUserId?: string;
 }
 
@@ -183,6 +241,7 @@ export async function createProvider(
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "A label is required.");
   }
   const kind = input.kind ?? AiProviderKind.TEXT;
+  assertModuleAssignment(ctx.scope, kind, input.provider, input.baseUrl, input.modules);
   await assertSecretOwned(ctx, input.secretId);
 
   const clash = await prisma.aiProviderConfig.findFirst({
@@ -217,8 +276,7 @@ export async function createProvider(
       priority: input.priority ?? 100,
       isDefault: input.isDefault ?? false,
       status: input.status,
-      metadata:
-        input.metadata == null ? null : JSON.stringify(input.metadata),
+      metadata: writeMetadata(null, input.metadata, input.modules),
       createdByUserId: input.createdByUserId ?? null,
     },
   });
@@ -264,6 +322,7 @@ export interface UpdateProviderInput {
   priority?: number;
   status?: AiProviderStatus;
   metadata?: unknown;
+  modules?: CustomerAiModule[] | null;
 }
 
 export async function updateProvider(
@@ -271,12 +330,26 @@ export async function updateProvider(
   id: string,
   input: UpdateProviderInput,
 ): Promise<SafeProviderConfig> {
-  await findOwnedOrThrow(ctx, id);
+  const current = await findOwnedOrThrow(ctx, id);
+  const effectiveModules = input.modules === undefined && input.baseUrl !== undefined
+    ? modulesFromMetadata(safeParseMetadata(current.metadata)) ?? undefined
+    : input.modules;
+  assertModuleAssignment(
+    ctx.scope, current.kind, current.provider,
+    input.baseUrl === undefined ? current.baseUrl : input.baseUrl, effectiveModules,
+  );
   if (input.secretId !== undefined) {
     await assertSecretOwned(ctx, input.secretId);
   }
+  const writesMetadata = input.metadata !== undefined || input.modules !== undefined;
   const row = await prisma.aiProviderConfig.update({
-    where: { id },
+    where: {
+      id,
+      scope: ctx.scope,
+      tenantId: ctx.tenantId,
+      ...(writesMetadata || input.baseUrl !== undefined ? { metadata: current.metadata } : {}),
+      ...(input.modules?.includes("VOICE_PREVIEW") ? { baseUrl: current.baseUrl } : {}),
+    },
     data: {
       ...(input.label !== undefined ? { label: input.label.trim() } : {}),
       ...(input.secretId !== undefined ? { secretId: input.secretId } : {}),
@@ -287,13 +360,13 @@ export async function updateProvider(
       ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl } : {}),
       ...(input.priority !== undefined ? { priority: input.priority } : {}),
       ...(input.status !== undefined ? { status: input.status } : {}),
-      ...(input.metadata !== undefined
-        ? {
-            metadata:
-              input.metadata == null ? null : JSON.stringify(input.metadata),
-          }
-        : {}),
+      ...(writesMetadata ? { metadata: writeMetadata(current.metadata, input.metadata, input.modules) } : {}),
     },
+  }).catch((error: unknown) => {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "Provider settings changed. Refresh and try again.");
+    }
+    throw error;
   });
   return toSafeProviderConfig(row);
 }
@@ -347,6 +420,7 @@ export interface ProviderChainEntry {
 export async function resolveProviderChain(
   ctx: SecretContext,
   kind: AiProviderKind = AiProviderKind.TEXT,
+  module?: CustomerAiModule,
 ): Promise<ProviderChainEntry[]> {
   const rows = await prisma.aiProviderConfig.findMany({
     where: {
@@ -356,7 +430,13 @@ export async function resolveProviderChain(
       status: AiProviderStatus.ACTIVE,
     },
   });
-  return orderProviderChain(rows).map((row) => ({
+  const eligible = module && isCustomerText(ctx.scope, kind)
+    ? rows.filter((row) => {
+        const modules = modulesFromMetadata(safeParseMetadata(row.metadata));
+        return modules === null || modules.includes(module);
+      })
+    : rows;
+  return orderProviderChain(eligible).map((row) => ({
     id: row.id,
     label: row.label,
     provider: row.provider,

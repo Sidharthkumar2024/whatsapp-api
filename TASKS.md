@@ -1,5 +1,22 @@
 # TASKS.md
 
+## Authorized portal and channel review — 27 November 2026
+
+The owner authorized the WhatsOmni/Zoko capability comparison, updates to the
+existing UI and all portal roles, shared channel availability, Android Inbox
+alignment, and additive reconciliation with the existing live release.
+
+- Local implementation and verification are tracked in
+  [the reference review](docs/WHATSOMNI_SCREEN_REVIEW_2026-11-27.md),
+  [channel/pricing comparison](docs/CHANNEL_PLAN_COMPARISON_2026-11-27.md), and
+  [release verification](docs/PORTAL_RELEASE_VERIFICATION_2026-11-27.md).
+- Preserve the current UI, tenant isolation, financial ledger and existing
+  provider contracts. Restore missing known-live billing/domain/branded-app
+  dependencies additively; do not replace the schema or API entry point.
+- Source and local acceptance are separate from VPS deployment, real provider
+  delivery and physical-device acceptance. Production activation remains
+  gated by those checks and usable hosting access.
+
 ## Authorized release work — 20 November 2026
 
 1. **Partner/Agent/mobile UI:** published and deployed; production Web build and

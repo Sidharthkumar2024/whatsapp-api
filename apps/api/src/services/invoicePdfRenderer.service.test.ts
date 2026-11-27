@@ -94,6 +94,13 @@ describe("buildStubBodyLines", () => {
     expect(lines).toEqual(expect.arrayContaining(["Subtotal: INR 100.00", "Tax: INR 18.00", "Total: INR 118.00", "Plan checkout: checkout-1"]));
   });
 
+  it("shows the snapshotted White-label plan name on the receipt line item", () => {
+    const invoice = { ...fixtureInvoice({ paymentOrderId: null }), planCheckoutId: "partner-retail:checkout-1" };
+    const lines = buildStubBodyLines({ invoice: invoice as never, planDisplayName: "Studio Inbox" });
+    expect(lines).toContain("Item: Studio Inbox");
+    expect(buildStubBodyLines({ invoice: invoice as never })).not.toContain("Item: Studio Inbox");
+  });
+
   it("issuer defaults to NexaFlow AI", () => {
     const lines = buildStubBodyLines({
       invoice: fixtureInvoice() as never,

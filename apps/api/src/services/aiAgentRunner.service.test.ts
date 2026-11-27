@@ -426,10 +426,10 @@ describe("own provider keys (ADR-078)", () => {
     mocks.chatViaHub.mockResolvedValue({ provider: "GROQ", model: "llama-3.1-8b-instant", text: "Yes, until 8pm.", inputTokens: 50, outputTokens: 7 });
     const out = await runAgent(input);
     expect(out).toMatchObject({ escalated: false, reply: "Yes, until 8pm.", providerUsed: "groq", modelUsed: "llama-3.1-8b-instant", ownKey: true });
-    expect(mocks.ownChain).toHaveBeenCalledWith({ scope: "CUSTOMER", tenantId: "tenant_1" }, "TEXT");
+    expect(mocks.ownChain).toHaveBeenCalledWith({ scope: "CUSTOMER", tenantId: "tenant_1" }, "TEXT", "AI_AGENTS");
     const [ctx, chat] = mocks.chatViaHub.mock.calls[0];
     expect(ctx).toEqual({ scope: "CUSTOMER", tenantId: "tenant_1" });
-    expect(chat).toMatchObject({ feature: "ai_agent:agent_1", maxTokens: 400, temperature: 0.5, messages: [{ role: "user", content: "Are you open today?" }] });
+    expect(chat).toMatchObject({ feature: "ai_agent:agent_1", module: "AI_AGENTS", maxTokens: 400, temperature: 0.5, messages: [{ role: "user", content: "Are you open today?" }] });
     expect(chat.system).toContain("friendly sales assistant");
     expect(mocks.assertSpend).toHaveBeenCalledWith("tenant_1");
     expect(mocks.assertCanAffordAi).not.toHaveBeenCalled();

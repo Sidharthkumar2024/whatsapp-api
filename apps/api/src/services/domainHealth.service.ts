@@ -42,7 +42,10 @@ import {
   trackWorker,
   type DomainHealthJobData,
 } from "../lib/queue";
+import { MANAGED_RESELLER_TOKEN_PREFIX } from "../lib/resellerManagedHost";
 import { checkDomain, checkSslCertificate } from "./domain.service";
+import { retryPendingManagedResellerDomains } from "./managedResellerSubdomain.service";
+import { deliverWhiteLabelSetupEmail } from "./whiteLabelSetupEmail.service";
 
 const SCAN_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const SCAN_JOB_NAME = "domain-health-scan";
@@ -317,6 +320,8 @@ export async function scanDomainHealth(partnerTenantId?: string): Promise<{ scan
       ...(partnerTenantId ? partnerDomainScope(partnerTenantId) : {}),
       status: { in: HEALTHY_STATES },
       tenant: { status: TenantStatus.ACTIVE, domainAsleepSince: null },
+      // Managed reseller CNAMEs are proxied and do not use the customer TXT workflow.
+      NOT: { verificationToken: { startsWith: MANAGED_RESELLER_TOKEN_PREFIX } },
     },
     select: {
       id: true,
@@ -456,7 +461,13 @@ export async function startDomainHealthWorker(): Promise<void> {
   domainHealthWorker = new Worker<DomainHealthJobData>(
     QueueNames.DOMAIN_HEALTH,
     async (job) => {
-      if (job.data.kind === "setup-retry") return retryPendingCustomerDomainSetup();
+      if (job.data.kind === "setup-retry") {
+        const [customers, managedResellers] = await Promise.all([
+          retryPendingCustomerDomainSetup(), retryPendingManagedResellerDomains(),
+        ]);
+        return { ...customers, managedResellers };
+      }
+      if (job.data.kind === "setup-email") return deliverWhiteLabelSetupEmail(job.data);
       // Return the result so BullMQ stores it on Job.returnvalue —
       // getLastDomainHealthScan reads this without parallel state.
       return scanDomainHealth();

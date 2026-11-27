@@ -33,7 +33,7 @@ function parseAnswer(text: string): unknown {
 export async function runCommentIntentJson(input: { tenantId: string; system: string; prompt: string }): Promise<unknown> {
   const ctx = { scope: SecretScope.CUSTOMER, tenantId: input.tenantId };
   const { resolveProviderChain } = await import("./aiProviderHub.service");
-  const ownChain = (await resolveProviderChain(ctx, AiProviderKind.TEXT)).filter((entry) => entry.hasKey);
+  const ownChain = (await resolveProviderChain(ctx, AiProviderKind.TEXT, "AI_AGENTS")).filter((entry) => entry.hasKey);
 
   if (ownChain.length > 0) {
     const { assertAiSpendAllowed } = await import("./aiLimits.service");
@@ -42,7 +42,7 @@ export async function runCommentIntentJson(input: { tenantId: string; system: st
     let result: Awaited<ReturnType<typeof import("./aiGateway.service").chatViaHub>> | null = null;
     try {
       const { chatViaHub } = await import("./aiGateway.service");
-      result = await chatViaHub(ctx, { system: input.system, prompt: input.prompt, feature: FEATURE, maxTokens: 60, temperature: 0 });
+      result = await chatViaHub(ctx, { system: input.system, prompt: input.prompt, feature: FEATURE, module: "AI_AGENTS", maxTokens: 60, temperature: 0 });
     } catch {
       // Provider errors may use the existing metered platform fallback below.
       // Never log provider errors here: they may contain request credentials.

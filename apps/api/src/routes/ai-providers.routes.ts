@@ -2,7 +2,8 @@ import { listKeyEvents, logKeyEvent } from "../services/aiProviderKeyLog.service
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { AiProviderKey, AiProviderKind, AiProviderStatus } from "@nexaflow/db";
-import { Permissions } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
+import { CUSTOMER_AI_MODULES, type CustomerAiModule } from "../lib/aiProviderModules";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
@@ -37,6 +38,14 @@ const listSchema = z.object({
   includeDisabled: z.coerce.boolean().optional(),
 });
 
+const modulesSchema = z.array(z.enum(CUSTOMER_AI_MODULES)).max(CUSTOMER_AI_MODULES.length).nullable().optional();
+
+function assertCanWriteModules(req: RequestWithAuth, modules: CustomerAiModule[] | null | undefined): void {
+  if (modules !== undefined && (req.actorUserId || req.impersonating)) {
+    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "AI provider module settings cannot be changed during a support session.");
+  }
+}
+
 const createSchema = z.object({
   provider: z.nativeEnum(AiProviderKey),
   kind: z.nativeEnum(AiProviderKind).optional(),
@@ -49,6 +58,7 @@ const createSchema = z.object({
   isDefault: z.boolean().optional(),
   status: z.nativeEnum(AiProviderStatus).optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
+  modules: modulesSchema,
 });
 
 const updateSchema = z
@@ -61,6 +71,7 @@ const updateSchema = z
     priority: z.number().int().min(0).max(10_000).optional(),
     status: z.nativeEnum(AiProviderStatus).optional(),
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
+    modules: modulesSchema,
   })
   .refine((b) => Object.keys(b).length > 0, {
     message: "PATCH body must include at least one field.",
@@ -94,6 +105,7 @@ router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction)
   try {
     const ctx = contextFor(req);
     const body = createSchema.parse(req.body);
+    assertCanWriteModules(req, body.modules);
     const config = await createProvider(ctx, { ...body, createdByUserId: req.userId });
     await logKeyEvent({ ctx, config, action: "created", detail: config.secretId ? "Key linked" : "No key linked", userId: req.userId });
     await logAudit({
@@ -102,7 +114,10 @@ router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction)
       action: "CREATE",
       resource: "AiProviderConfig",
       resourceId: config.id,
-      newValues: { provider: config.provider, kind: config.kind, label: config.label },
+      newValues: {
+        provider: config.provider, kind: config.kind, label: config.label,
+        ...(body.modules !== undefined ? { modules: config.modules } : {}),
+      },
       ...extractRequestMeta(req),
     });
     res.status(201).json({ success: true, data: config });
@@ -207,6 +222,7 @@ router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunct
   try {
     const ctx = contextFor(req);
     const body = updateSchema.parse(req.body);
+    assertCanWriteModules(req, body.modules);
     const config = await updateProvider(ctx, req.params.id, body);
     await logKeyEvent({
       ctx, config, userId: req.userId,
@@ -219,7 +235,10 @@ router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunct
       action: "UPDATE",
       resource: "AiProviderConfig",
       resourceId: config.id,
-      newValues: { fieldsUpdated: Object.keys(body) },
+      newValues: {
+        fieldsUpdated: Object.keys(body),
+        ...(body.modules !== undefined ? { modules: config.modules } : {}),
+      },
       ...extractRequestMeta(req),
     });
     res.json({ success: true, data: config });

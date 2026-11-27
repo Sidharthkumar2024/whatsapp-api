@@ -252,6 +252,7 @@ const platformActions = [
   { title: "Customers", description: "Manage business accounts and their access.", href: "/tenants", icon: Building2 },
   { title: "Partners", description: "Review agencies and their customer accounts.", href: "/partner-overview", icon: Users },
   { title: "WhatsApp setup", description: "Configure Meta onboarding and verify webhook readiness.", href: "/platform-settings", icon: Smartphone },
+  { title: "Payment gateways", description: "Manage checkout settings and payment activity.", href: "/payments", icon: CreditCard },
   { title: "Plans & billing", description: "Set software plans and manage subscriptions.", href: "/billing", icon: CreditCard },
   { title: "Customer support", description: "Respond to support tickets across accounts.", href: "/platform-support", icon: LifeBuoy },
   { title: "Platform health", description: "Check service availability and job queues.", href: "/platform-health", icon: HeartPulse },
@@ -271,18 +272,19 @@ function SuperAdminCards({
   onRetry: () => void;
 }) {
   const { t } = useI18n();
-  const totals = summary?.totals;
+  const totals = summary?.scope === "platform" ? summary.totals : undefined;
+  const invalidScope = summary !== null && summary.scope !== "platform";
   const actions = platformActions.filter(({ href }) => showPlatformLink(platformRole, href));
   const workflows = actions.filter(({ href }) => ["/tenants", "/partner-overview", "/platform-settings", "/billing"].includes(href));
   const operations = actions.filter(action => !workflows.includes(action));
   return (
     <>
-      {failed ? (
+      {failed || invalidScope ? (
         <div className="nx-surface flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
           <p role="status">Platform activity could not be loaded.</p>
           <button type="button" className="nx-workspace-button min-h-9" onClick={onRetry}>Retry platform activity</button>
         </div>
-      ) : <div aria-busy={!summary} className="grid gap-4 md:grid-cols-3">
+      ) : <div aria-busy={!summary} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label={t("dashboard.tenants")}
           value={totals?.tenants?.toString() ?? "—"}
@@ -293,11 +295,13 @@ function SuperAdminCards({
           value={totals?.messagesToday?.toString() ?? "—"}
           hint={t("dashboard.nThisMonth", { n: totals?.messagesMonth ?? "—" })}
         />
-        <StatCard
+        <StatCard label="Active conversations" value={totals?.activeConversations?.toString() ?? "—"}
+          hint={totals?.conversations === undefined ? undefined : `${totals.conversations} total`} />
+        {showPlatformLink(platformRole, "/billing") && <StatCard
           label={t("dashboard.mrr")}
           value={formatCurrencyFromPaisa(totals?.mrrInPaisa)}
           hint={t("dashboard.fromActiveSubs")}
-        />
+        />}
       </div>}
       <div className="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(17rem,23rem)]">
         {workflows.length > 0 && <section aria-labelledby="platform-actions-heading">

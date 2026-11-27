@@ -16,6 +16,9 @@ vi.mock("@nexaflow/db", () => ({ prisma: {
 } }));
 vi.mock("../services/platformSwiftUpiSettings.service", () => ({ loadPlatformSwiftUpiCredentials: mocks.credential }));
 vi.mock("../services/partnerWalletTopUp.service", () => ({ handlePaidPartnerWalletTopUp: mocks.settleWallet }));
+vi.mock("../services/customerPlanCheckout.service", () => ({ handlePaidCustomerPlanSwiftUpiOrder: mocks.settle }));
+vi.mock("../services/customerBlueTick.service", () => ({ handlePaidBlueTickSwiftUpiOrder: mocks.settleBlueTick }));
+vi.mock("../services/partnerAndroidPurchase.service", () => ({ handlePaidPartnerAndroidOrder: mocks.settleAndroid }));
 
 const reference = `c${"a".repeat(24)}`;
 const credentialId = "old-credential-version";
@@ -48,7 +51,7 @@ beforeAll(async () => {
 afterAll(async () => { await new Promise<void>(resolve => server.close(() => resolve())); });
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.checkout.mockResolvedValue({ id: reference, gatewayCredentialId: credentialId });
+  mocks.checkout.mockResolvedValue(null);
   mocks.addOn.mockResolvedValue(null);
   mocks.androidOrder.mockResolvedValue(null);
   mocks.walletOrder.mockResolvedValue(null);
@@ -91,5 +94,22 @@ describe("signed SwiftUPI partner wallet callback", () => {
     mocks.walletOrder.mockResolvedValue({ id: reference, swiftUpiCredentialId: credentialId });
     mocks.settleWallet.mockRejectedValueOnce(new Error("provider unavailable"));
     expect((await send(success)).status).toBe(500);
+  });
+});
+
+describe("signed SwiftUPI customer and APK dispatch", () => {
+  it.each(["checkout", "addOn", "androidOrder"] as const)("binds a %s callback to its stored credential and provider order", async kind => {
+    mocks[kind].mockResolvedValue({ id: reference, gatewayCredentialId: credentialId });
+    expect((await send(success)).status).toBe(200);
+    const handler = kind === "checkout" ? mocks.settle : kind === "addOn" ? mocks.settleBlueTick : mocks.settleAndroid;
+    expect(handler).toHaveBeenCalledExactlyOnceWith(reference, providerOrderId, credentialId);
+    expect(mocks.credential).toHaveBeenCalledExactlyOnceWith({ credentialId }); expect(mocks.settleWallet).not.toHaveBeenCalled();
+  });
+  it("does not accept an unbound key version, wrong mode or refund as customer settlement", async () => {
+    mocks.checkout.mockResolvedValue({ id: reference, gatewayCredentialId: credentialId });
+    mocks.credential.mockResolvedValueOnce(null); expect((await send(success)).status).toBe(403);
+    expect((await send({ ...success, mode: "test" })).status).toBe(403);
+    expect((await send({ ...success, event: "payment.refunded" })).status).toBe(200);
+    expect(mocks.settle).not.toHaveBeenCalled(); expect(mocks.settleBlueTick).not.toHaveBeenCalled(); expect(mocks.settleAndroid).not.toHaveBeenCalled();
   });
 });

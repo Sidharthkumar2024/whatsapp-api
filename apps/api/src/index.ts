@@ -10,7 +10,7 @@ import { closeRedis, pingRedis } from "./lib/redis";
 import { closeQueues } from "./lib/queue";
 import { attachRealtime, closeRealtime } from "./lib/realtime";
 import { getAllowedWebOrigins } from "./lib/webOrigins";
-import { customerPortalCors } from "./lib/customerWebOrigin";
+import { CUSTOMER_PORTAL_HOST_CHECK, MANAGED_RESELLER_READY_CHECK, customerPortalCors, verifyCustomerPortalHost, verifyManagedResellerReadinessHost } from "./lib/customerWebOrigin";
 import {
   initSentry,
   httpMetricsMiddleware,
@@ -23,6 +23,8 @@ import {
   blockDangerousImpersonationActions,
 } from "./middleware/auth";
 import { requestLoggerMiddleware, logger } from "./lib/logger";
+import partnerAndroidDownloadRoutes from "./routes/partnerAndroidDownload.routes";
+import { startPartnerAndroidBuildWorker, stopPartnerAndroidBuildWorker } from "./services/partnerAndroidBuild.worker";
 import authRoutes from "./routes/auth.routes";
 import platformSessionRoutes from "./routes/platform-session.routes";
 import tenantsRoutes from "./routes/tenants.routes";
@@ -73,6 +75,7 @@ import productsRoutes from "./routes/products.routes";
 import adminProductsRoutes from "./routes/admin-products.routes";
 import adminPlatformSettingsRoutes from "./routes/admin-platform-settings.routes";
 import adminTemplateStartersRoutes from "./routes/admin-template-starters.routes";
+import adminChatbotStartersRoutes from "./routes/admin-chatbot-starters.routes";
 import reviewRequestsRoutes from "./routes/review-requests.routes";
 import adminReviewRequestsRoutes from "./routes/admin-review-requests.routes";
 import whatsappNotificationsRoutes from "./routes/whatsapp-notifications.routes";
@@ -343,6 +346,11 @@ function configuredTrustProxy(): number | false {
 app.set("trust proxy", configuredTrustProxy());
 app.use(helmet());
 
+// Private reverse-proxy checks use the actual Host before browser CORS.
+// The public API listener rejects these paths.
+app.get(CUSTOMER_PORTAL_HOST_CHECK, verifyCustomerPortalHost);
+app.get(MANAGED_RESELLER_READY_CHECK, verifyManagedResellerReadinessHost);
+
 app.use((req, res, next) => {
   const origin = req.headers.origin;
   if (
@@ -358,6 +366,9 @@ app.use((req, res, next) => {
 // RED metrics — runs before all route handlers so it captures every
 // request, including 404s and rate-limited bounces.
 app.use(httpMetricsMiddleware);
+
+// The download handler verifies the requesting branded host and paid build.
+app.use("/app", partnerAndroidDownloadRoutes);
 
 // Structured request logging with correlation IDs
 app.use(requestLoggerMiddleware());
@@ -500,6 +511,7 @@ app.use("/api/v1/support-access", supportAccessRoutes);
 app.use("/api/v1/admin/products", adminProductsRoutes);
 app.use("/api/v1/admin/platform-settings", adminPlatformSettingsRoutes);
 app.use("/api/v1/admin/template-starters", adminTemplateStartersRoutes);
+app.use("/api/v1/admin/chatbot-starters", adminChatbotStartersRoutes);
 app.use("/api/v1/admin/review-requests", adminReviewRequestsRoutes);
 app.use("/api/v1/channel-availability", channelAvailabilityRoutes);
 app.use("/api/v1/admin/channel-availability", adminChannelAvailabilityRouter);
@@ -704,9 +716,11 @@ async function startWorkers(): Promise<void> {
   await startAiVisibilityWorker();
   await startTemplateStatusSyncWorker();
   await startSheetRowSendWorker();
+  startPartnerAndroidBuildWorker();
 }
 
 function stopWorkers(): void {
+  stopPartnerAndroidBuildWorker();
   stopWhatsAppCallWorker();
   stopSheetRowSendWorker();
   stopCampaignWorker();

@@ -4,6 +4,7 @@ import { buildPasswordResetEmail, buildVerifyEmailEmail, buildWelcomeEmail, send
 const mocks = vi.hoisted(() => ({
   getActiveSmtpCreds: vi.fn(), sendMail: vi.fn(),
   activePartnerSmtpFor: vi.fn(), sendViaPartnerSmtp: vi.fn(), recordPartnerSmtpFailure: vi.fn(),
+  requiresPartnerAppSmtp: vi.fn(),
 }));
 vi.mock("nodemailer", () => ({ default: { createTransport: () => ({ sendMail: mocks.sendMail }) } }));
 vi.mock("./smtpConfig.service", () => ({ getActiveSmtpCreds: mocks.getActiveSmtpCreds }));
@@ -12,6 +13,7 @@ vi.mock("./partnerSmtp.service", () => ({
   activePartnerSmtpFor: mocks.activePartnerSmtpFor,
   sendViaPartnerSmtp: mocks.sendViaPartnerSmtp,
   recordPartnerSmtpFailure: mocks.recordPartnerSmtpFailure,
+  requiresPartnerAppSmtp: mocks.requiresPartnerAppSmtp,
 }));
 
 const otp = { to: "user@example.test", subject: "Two-factor code", text: "One-time code: 921084", authentication: true };
@@ -23,6 +25,7 @@ beforeEach(() => {
   mocks.activePartnerSmtpFor.mockReset().mockResolvedValue(null);
   mocks.sendViaPartnerSmtp.mockReset();
   mocks.recordPartnerSmtpFailure.mockReset();
+  mocks.requiresPartnerAppSmtp.mockReset().mockResolvedValue(false);
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -73,6 +76,17 @@ describe("partner SMTP", () => {
     user: "u", pass: "partner-secret", fromEmail: "hi@partner.test", fromName: "Partner",
   };
   const platform = { host: "smtp.example.test", port: 587, secure: false, user: "f", pass: "f", fromName: "NexaFlow", fromEmail: "auth@example.test" };
+
+  it("keeps branded app email on the partner sender when that sender is unavailable", async () => {
+    mocks.requiresPartnerAppSmtp.mockResolvedValue(true);
+    mocks.activePartnerSmtpFor.mockResolvedValue(partner);
+    mocks.sendViaPartnerSmtp.mockRejectedValue(new Error("Temporary SMTP interruption"));
+    mocks.getActiveSmtpCreds.mockResolvedValue(platform);
+    await expect(sendEmail({ ...otp, tenantId: "customer-1", brandedAuthentication: true }))
+      .rejects.toThrow("Branded authentication email requires working partner SMTP.");
+    expect(mocks.recordPartnerSmtpFailure).toHaveBeenCalledWith("p1", expect.any(Error), partner.pass);
+    expect(mocks.getActiveSmtpCreds).not.toHaveBeenCalled();
+  });
 
   it("sends a customer's email through its partner's server", async () => {
     mocks.activePartnerSmtpFor.mockResolvedValue(partner);

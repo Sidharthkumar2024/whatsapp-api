@@ -95,7 +95,8 @@ export type WalletRiskJobData = { kind: "scan" } | { kind: "assess"; tenantId: s
 export type PlatformMonitorJobData =
   | { kind: "scan" }
   | { kind: "summary" };
-export type DomainHealthJobData = { kind: "scan" } | { kind: "setup-retry" };
+export type WhiteLabelSetupEmailJob = { kind: "setup-email"; tenantId: string; domainId: string; ownerId: string };
+export type DomainHealthJobData = { kind: "scan" } | { kind: "setup-retry" } | WhiteLabelSetupEmailJob;
 export type AnalyticsReportJobData =
   | { kind: "scan" }
   | { kind: "send"; scheduleId: string };

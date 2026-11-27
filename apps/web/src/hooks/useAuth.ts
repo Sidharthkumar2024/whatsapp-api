@@ -31,19 +31,28 @@ export function useAuth(opts: { required?: boolean; roles?: RoleName[] } = {}) {
 
   useEffect(() => {
     let cancelled = false;
-    const loginTarget = () => loginHref(
-      isPlatformSessionOrigin() && platformPathHost(window.location.pathname) === "inbox" ? "/login?continue=inbox" : "/login",
-    );
+    const loginTarget = () => {
+      const { pathname, search } = window.location;
+      if (pathname.startsWith("/partner/")) {
+        const portal = new URLSearchParams(search).get("portal") === "reseller" ? "reseller" : "partner";
+        return loginHref(`/login?portal=${portal}`);
+      }
+      return loginHref(isPlatformSessionOrigin() && platformPathHost(pathname) === "inbox" ? "/login?continue=inbox" : "/login");
+    };
     (async () => {
-      const initialSession = captureBrowserSession();
-      const access = await getBrowserAccessToken(false, initialSession);
-      if (cancelled || !browserSessionIsCurrent(initialSession)) return;
-      const session = initialSession;
-      let me = access ? await fetchMeFull() : null;
-      if (!me && access && isPlatformSessionOrigin() && await getBrowserAccessToken(true, session)) me = await fetchMeFull();
+      const session = captureBrowserSession();
+      const platform = isPlatformSessionOrigin();
+      const authGate = { acceptSessionClear: true };
+      const access = await getBrowserAccessToken(false, session, authGate);
+      if (cancelled || !browserSessionIsCurrent(session)) return;
+      let me = access ? await fetchMeFull(platform ? { token: access, session } : undefined) : null;
+      if (!me && access && platform && !cancelled && browserSessionIsCurrent(session)) {
+        const renewed = await getBrowserAccessToken(true, session, authGate);
+        if (renewed && !cancelled) me = await fetchMeFull({ token: renewed, session });
+      }
       if (cancelled || !browserSessionIsCurrent(session)) return;
       if (!me) {
-        tokenStore.clear();
+        if (tokenStore.getAccess() !== null || tokenStore.getRefresh() !== null) tokenStore.clear();
         setLoading(false);
         if (required) navigatePlatform(loginTarget(), router.replace);
         return;

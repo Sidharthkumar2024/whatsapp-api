@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { prisma, type Prisma, type SubscriptionLifecycleEmail } from "@nexaflow/db";
 import { SubscriptionStatus, TenantType, UserRole, UserStatus } from "@nexaflow/shared";
 import { sendEmail } from "./email.service";
+import { applyDueFreePlanDowngrade } from "./customerPlanDowngrade.service";
+import { lockTenantPlans } from "./customerPlanLock.service";
 
 type Event = "ACTIVATED" | "EXPIRED";
 type SubscriptionSnapshot = {
@@ -63,6 +65,7 @@ export async function expireDirectSubscriptions(now = new Date()) {
   for (const subscription of candidates) {
     try {
       await prisma.$transaction(async tx => {
+        await lockTenantPlans(tx, subscription.tenantId);
         const transition = await tx.subscription.updateMany({
           where: {
             ...directPaid, id: subscription.id, tenantId: subscription.tenantId, planId: subscription.planId,
@@ -70,7 +73,9 @@ export async function expireDirectSubscriptions(now = new Date()) {
           },
           data: { status: SubscriptionStatus.EXPIRED },
         });
-        if (transition.count) await queueSubscriptionLifecycleEmail(tx, subscription, "EXPIRED", now);
+        if (transition.count && !await applyDueFreePlanDowngrade(tx, subscription, now)) {
+          await queueSubscriptionLifecycleEmail(tx, subscription, "EXPIRED", now);
+        }
       });
     } catch (error) {
       console.warn("[subscription-lifecycle] expiry transition failed", subscription.id, error instanceof Error ? error.name : "UnknownError");

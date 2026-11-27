@@ -16,6 +16,6 @@ nexadly.com {
 	}
 }
 
-login.nexadly.com, signup.nexadly.com, inbox.nexadly.com {
+login.nexadly.com, signup.nexadly.com, inbox.nexadly.com, partner.nexadly.com {
 	import split-web
 }

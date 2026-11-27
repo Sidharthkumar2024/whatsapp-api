@@ -1,5 +1,6 @@
 import { AiProviderKey, AiProviderKind } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import type { CustomerAiModule } from "../lib/aiProviderModules";
 import {
   getProvider,
   resolveProviderChain,
@@ -444,6 +445,7 @@ export interface ChatInput {
   /** For the key activity log, e.g. "hub_chat" or "ai_agent:<id>". */
   feature?: string;
   userId?: string;
+  module?: CustomerAiModule;
 }
 
 /**
@@ -454,7 +456,7 @@ export async function chatViaHub(
   ctx: SecretContext,
   input: ChatInput,
 ): Promise<ChatResult> {
-  const chain = await resolveProviderChain(ctx, input.kind ?? AiProviderKind.TEXT);
+  const chain = await resolveProviderChain(ctx, input.kind ?? AiProviderKind.TEXT, input.module);
   const feature = input.feature ?? "hub_chat";
 
   return runChatViaChain(chain, {

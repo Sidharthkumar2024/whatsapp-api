@@ -1,0 +1,26 @@
+# Optional private runner. Start only on a Linux AMD64 build host with enough
+# storage and memory for the Android SDK and Gradle. Never publish its port.
+services:
+  partner-android-runner:
+    platform: linux/amd64
+    build:
+      context: ../..
+      dockerfile: deploy/vps/partner-android-runner.Dockerfile
+    image: nexaflow-partner-android-runner:local
+    init: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      PARTNER_ANDROID_RUNNER_TOKEN: ${PARTNER_ANDROID_RUNNER_TOKEN:?Set a private runner token}
+      PARTNER_ANDROID_SIGNER_MASTER_KEY: ${PARTNER_ANDROID_SIGNER_MASTER_KEY:?Set a persistent signer master key}
+    volumes:
+      - partner_android_signers:/var/lib/nexaflow-android/signers
+      - partner_android_gradle:/var/lib/nexaflow-android/gradle
+      - partner_android_npm:/var/lib/nexaflow-android/npm
+    networks: [internal]
+
+volumes:
+  partner_android_signers:
+  partner_android_gradle:
+  partner_android_npm:

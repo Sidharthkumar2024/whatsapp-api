@@ -97,6 +97,20 @@ Point `WHITELABEL_CUSTOMER_CNAME_TARGET` at the Cloudflare for SaaS fallback tar
 
 Partner Owners enter the hostname in White-label Setup. The portal gives them a CNAME and ownership TXT to add at their DNS provider. With a connected Cloudflare zone and automation enabled, they can add the records from the same form. Pending DNS and TLS are checked automatically. Before opening access, verify that a test hostname shows the correct brand, the partner's customer can sign in, and credentials from a different workspace are refused. Confirm a partner fee or customer renewal through the existing billing flows.
 
+### Enable automatic White-label Android builds
+
+The APK is a separate ₹35,000 platform SwiftUPI purchase. A partner owner needs an active paid White-label term, a verified customer hostname and an enabled, verified partner SMTP connection. The signed payment and build request are recorded together. Temporary failures retry the same order. The partner receives a portal notification when the artifact is published.
+
+Deploy the API, worker and Tunnel configuration together. The API reads APKs from the shared `partner_apk_data` volume and the worker writes to it. The private Tunnel exposes `/app/android` and `/app/android.apk` only through the verified branded hostname. Keep the artifact volume in the release backup policy.
+
+Provision the Android runner on a non-public Linux AMD64 build network. The optional `docker-compose.partner-android.yml` supplement builds the SDK image and attaches the runner to the Compose network. Use a persistent restricted signing volume and stable signer master key. Back up the signer volume and master key independently of the release archives. [Android app signing](https://developer.android.com/studio/publish/app-signing)
+
+Configure `PARTNER_ANDROID_RUNNER_URL` and a private `PARTNER_ANDROID_RUNNER_TOKEN` in the API and worker. On the runner, configure the same token and `PARTNER_ANDROID_SIGNER_MASTER_KEY`, a persistent 32-byte hexadecimal key. The runner validates the release package, version, signer and checksum before returning the APK.
+
+In the API and worker, set `PARTNER_ANDROID_FCM_PROVISIONER_JSON` to a server-side service account restricted to Android app management in the Firebase project used by `FIREBASE_SERVICE_ACCOUNT_JSON`. The runner receives the generated Android client config for the exact package. Verify provider permissions and capacity for adding apps before opening checkout. [Firebase Management API](https://firebase.google.com/docs/reference/firebase-management/rest/v1beta1/projects.androidApps)
+
+Keep `PARTNER_ANDROID_BUILD_ENABLED=false` until the private runner readiness check, a test signed build and a branded HTTPS download work. Enable it in the API and worker together. Verify device login, WhatsApp push and SMTP from a paid test workspace before opening access to partners.
+
 ### Publish the customer plans
 
 After deploying the reviewed API and web release, publish the launch catalog on the VPS during a maintenance window with signup and plan assignments paused. The operation creates missing Solo, Growth and Pro plans and audits changes. It can apply the new terms to recognized prior launch plans only when they have no linked subscriptions. Exact launch terms are safe to rerun. Customized, ambiguous, or subscribed rows that would need a change require review of their existing terms before publishing.

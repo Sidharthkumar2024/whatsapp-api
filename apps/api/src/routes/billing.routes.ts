@@ -16,16 +16,22 @@ import {
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
-import { publicPlan } from "../services/planCatalog.service";
+import { publicPlan, type PlanCatalogRecord } from "../services/planCatalog.service";
 import { resolveCustomerPlanCatalog, resolvePartnerRetailOfferForCustomer } from "../services/partnerRetailPricing.service";
 import { TEMPLATE_DELIVERY_FEE_IN_PAISA, templateDeliveryFeeEnabled } from "../services/templateDeliveryFee.service";
 import { getWhatsAppNumberUsage } from "../services/whatsappNumberEntitlement.service";
 import {
+  availableCustomerPlanCheckoutGateways,
   availableCustomerPlanCheckouts,
+  customerPlanCheckoutGateways,
   beginCustomerPlanCheckout,
   getCustomerPlanCheckout,
   getOpenCustomerPlanCheckout,
 } from "../services/customerPlanCheckout.service";
+import { getCustomerPlanCheckoutTax } from "../services/customerPlanCheckoutTax.service";
+import customerBlueTickRouter from "./customer-blue-tick.routes";
+import { cancelCustomerPlanDowngrade, getCustomerPlanDowngrade, scheduleCustomerPlanDowngrade } from "../services/customerPlanDowngrade.service";
+import { readUpgradeFunding } from "../services/customerPlanUpgrade.service";
 
 const router = Router();
 
@@ -72,7 +78,7 @@ router.use(requireAuth, requireTenantScope, requirePermission(Permissions.BILLIN
 
 const checkoutRequest = z.object({
   planId: z.string().cuid(), expectedAmountInPaisa: z.number().int().positive().max(2_147_483_647),
-  idempotencyKey: z.string().uuid(),
+  idempotencyKey: z.string().uuid(), gateway: z.enum(customerPlanCheckoutGateways).optional(),
 }).strict();
 
 function canCheckOut(req: RequestWithAuth) {
@@ -84,6 +90,36 @@ function requirePlanCheckoutAccess(req: RequestWithAuth, _res: Response, next: N
   next();
 }
 
+const downgradeRequest = z.object({ planId: z.string().cuid() }).strict();
+
+router.route("/plan-downgrade").all(requirePlanCheckoutAccess, requirePermission(Permissions.BILLING_MANAGE))
+  .get(async (req: RequestWithAuth, res, next) => {
+    try {
+      const data = await getCustomerPlanDowngrade(req.tenantId!);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  })
+  .put(async (req: RequestWithAuth, res, next) => {
+    try {
+      const { planId } = downgradeRequest.parse(req.body);
+      const data = await scheduleCustomerPlanDowngrade(req.tenantId!, planId, { userId: req.userId!, ...extractRequestMeta(req) });
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  })
+  .delete(async (req: RequestWithAuth, res, next) => {
+    try {
+      const data = await cancelCustomerPlanDowngrade(req.tenantId!, { userId: req.userId!, ...extractRequestMeta(req) });
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
 router.post("/plan-checkouts", requirePlanCheckoutAccess, async (req: RequestWithAuth, res, next) => {
   try {
     const data = await beginCustomerPlanCheckout({ ...checkoutRequest.parse(req.body), tenantId: req.tenantId!, userId: req.userId! });
@@ -92,6 +128,8 @@ router.post("/plan-checkouts", requirePlanCheckoutAccess, async (req: RequestWit
     next(error);
   }
 });
+
+router.use("/blue-tick", requirePlanCheckoutAccess, customerBlueTickRouter);
 
 router.post("/plan-checkouts/:id/check-status", requirePlanCheckoutAccess, async (req: RequestWithAuth, res, next) => {
   try {
@@ -103,7 +141,7 @@ router.post("/plan-checkouts/:id/check-status", requirePlanCheckoutAccess, async
 });
 
 // GET /api/v1/billing
-// Direct workspaces use Plan; managed workspaces see their own parent's retail offers.
+// Standard resellers use platform reference rates. White-label clients see their parent's published retail offers.
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const tenantId = req.tenantId!;
@@ -163,19 +201,44 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
     const catalog = tenant.parentTenantId
       ? await resolveCustomerPlanCatalog(tenantId, prismaRead)
       : { source: "DIRECT" as const, plans: plans.map(publicPlan).filter(Boolean) };
-
     const previousSubscription = currentSubscription ? null : await prismaRead.subscription.findFirst({
       where: { tenantId, status: { not: SubscriptionStatus.ACTIVE } },
       orderBy: [{ currentPeriodEnd: "desc" }, { updatedAt: "desc" }],
       include: { plan: true },
     });
-    const checkoutAccess = canCheckOut(req);
+    const displayedSubscription = currentSubscription ?? previousSubscription;
+    const resellerCatalog = "partnerCatalogMode" in catalog && catalog.partnerCatalogMode === "RESELLER";
+    const paidOffer = displayedSubscription && tenant.parentTenantId && catalog.source === "PARTNER" && !resellerCatalog
+      ? await prismaRead.partnerRetailCheckout.findFirst({
+        where: {
+          tenantId, partnerTenantId: tenant.parentTenantId, subscriptionId: displayedSubscription.id,
+          planId: displayedSubscription.plan.id, status: "PAID", planDisplayName: { not: null },
+        },
+        orderBy: [{ paidAt: "desc" }, { id: "desc" }],
+        select: { planDisplayName: true },
+      })
+      : null;
+    const subscriptionPlan = (plan: PlanCatalogRecord) => {
+      const base = publicPlan(plan);
+      if (!base || catalog.source === "DIRECT") return base;
+      const offer = catalog.plans.find(entry => entry?.id === plan.id);
+      const name = paidOffer?.planDisplayName || offer?.displayName || base.displayName;
+      const features = offer?.features ?? (paidOffer ? base.features.filter(feature => feature !== "Nexa Flow branding") : base.features);
+      return { ...base, displayName: name, features };
+    };
+    const checkoutAccess = canCheckOut(req) && catalog.source === "DIRECT";
+    const checkoutTaxBps = checkoutAccess ? (await getCustomerPlanCheckoutTax()).taxBps : null;
+    const planCheckoutGateways = checkoutAccess ? await availableCustomerPlanCheckoutGateways(tenant, checkoutTaxBps) : [];
+    const upgradeFunding = planCheckoutGateways.length
+      ? await readUpgradeFunding(prismaRead, tenantId, currentSubscription, now)
+      : null;
 
     res.json({
       success: true,
       data: {
         tenant,
         catalogSource: catalog.source,
+        ...(resellerCatalog && { partnerCatalogMode: "RESELLER" }),
         templatesDeliveredThisMonth,
         connectedNumbersUsed,
         templateDeliveryFees: {
@@ -191,18 +254,19 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
               status: currentSubscription.status,
               currentPeriodStart: currentSubscription.currentPeriodStart,
               currentPeriodEnd: currentSubscription.currentPeriodEnd,
-              plan: publicPlan(currentSubscription.plan),
+              plan: subscriptionPlan(currentSubscription.plan),
             }
           : null,
         previousSubscription: previousSubscription ? {
           id: previousSubscription.id,
           status: previousSubscription.status,
           currentPeriodEnd: previousSubscription.currentPeriodEnd,
-          plan: publicPlan(previousSubscription.plan),
+          plan: subscriptionPlan(previousSubscription.plan),
         } : null,
         plans: catalog.plans,
-        planCheckoutOffers: checkoutAccess && catalog.source === "DIRECT" ? availableCustomerPlanCheckouts(tenant, plans, currentSubscription, now) : [],
-        pendingPlanCheckout: checkoutAccess && catalog.source === "DIRECT" ? await getOpenCustomerPlanCheckout(tenantId) : null,
+        planCheckoutGateways,
+        planCheckoutOffers: availableCustomerPlanCheckouts(tenant, plans, currentSubscription, checkoutTaxBps, now, planCheckoutGateways, upgradeFunding),
+        pendingPlanCheckout: checkoutAccess ? await getOpenCustomerPlanCheckout(tenantId) : null,
       },
     });
   } catch (err) {
@@ -228,6 +292,7 @@ router.post(
       const retailOffer = tenant.parentTenantId
         ? await resolvePartnerRetailOfferForCustomer(tenantId, requestedPlan.id)
         : null;
+      const requestedDisplayName = retailOffer?.displayName ?? requestedPlan.displayName;
 
       const currentSubscription = await prisma.subscription.findFirst({
         where: { tenantId, status: SubscriptionStatus.ACTIVE },
@@ -253,7 +318,7 @@ router.post(
           newValues: {
             requestedPlanId: requestedPlan.id,
             requestedPlanName: requestedPlan.name,
-            requestedDisplayName: requestedPlan.displayName,
+            requestedDisplayName,
             priceInPaisa: retailOffer?.priceInPaisa ?? requestedPlan.priceInPaisa,
             billingCycle: requestedPlan.billingCycle,
             ...(retailOffer ? { catalogSource: "PARTNER", partnerTenantId: retailOffer.partnerTenantId, retailPriceId: retailOffer.retailPriceId, retailPriceUpdatedAt: retailOffer.retailPriceUpdatedAt } : {}),
@@ -276,9 +341,9 @@ router.post(
               }
             : null,
           message: alreadyActive
-            ? `${requestedPlan.displayName} is already active for this tenant.`
-            : retailOffer ? `Plan change requested for ${requestedPlan.displayName}. Contact your partner to review this change.`
-            : `Plan change requested for ${requestedPlan.displayName}. The platform admin can activate it from Billing.`,
+            ? `${requestedDisplayName} is already active for this tenant.`
+            : retailOffer ? `Plan change requested for ${requestedDisplayName}. Contact your partner to review this change.`
+            : `Plan change requested for ${requestedDisplayName}. The platform admin can activate it from Billing.`,
         },
       });
     } catch (err) {

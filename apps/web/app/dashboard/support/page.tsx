@@ -6,6 +6,7 @@ import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
 import { CUSTOMER_ADD_ON_REQUEST_PARAM, CUSTOMER_ADD_ONS_ENDPOINT, type CustomerAddOn } from "../../../src/lib/customerAddOns";
+import { resellerPlanSupportParam } from "../../../src/lib/resellerPlanSupport";
 import { isWorkspaceNumberId, numberHealthReportParam } from "../../../src/lib/whatsappNumberSupport";
 import { SupportGuides } from "./SupportGuides";
 import { useSupportThread } from "./useSupportThread";
@@ -116,6 +117,11 @@ export default function SupportPage() {
     const businessAdmin = user.role === "BUSINESS_ADMIN";
     const reportNumber = businessAdmin ? params.get(numberHealthReportParam) : null;
     const addOnKey = businessAdmin ? params.get(CUSTOMER_ADD_ON_REQUEST_PARAM) : null;
+    const resellerPlanId = businessAdmin ? params.get(resellerPlanSupportParam) : null;
+    if (addOnKey === "blue-tick" && reportNumber === null) {
+      window.location.replace("/dashboard/billing/blue-tick");
+      return;
+    }
     if (addOnKey !== null && reportNumber === null) {
       void loadTickets();
       const controller = new AbortController();
@@ -136,6 +142,28 @@ export default function SupportPage() {
         .catch(() => {
           if (!controller.signal.aborted && detailRequest.current === 0) setErr(unavailable);
         });
+      return () => controller.abort();
+    }
+    if (resellerPlanId !== null && reportNumber === null) {
+      void loadTickets();
+      const controller = new AbortController();
+      const unavailable = "This plan is unavailable for a reseller request. Review the catalog in Billing.";
+      void api.get<{ partnerCatalogMode?: "RESELLER"; plans: Array<{ id: string; displayName: string }> }>("/api/v1/billing", {
+        signal: controller.signal,
+      }).then(({ partnerCatalogMode, plans }) => {
+        if (controller.signal.aborted || detailRequest.current !== 0) return;
+        const plan = partnerCatalogMode === "RESELLER" ? plans.find(({ id }) => id === resellerPlanId) : null;
+        if (!plan) {
+          setErr(unavailable);
+          return;
+        }
+        startCompose(
+          `I’m interested in ${plan.displayName} for this workspace. Please confirm the total and help me activate or renew the plan.`,
+          `Plan request: ${plan.displayName}`.slice(0, 160),
+        );
+      }).catch(() => {
+        if (!controller.signal.aborted && detailRequest.current === 0) setErr(unavailable);
+      });
       return () => controller.abort();
     }
     if (reportNumber === null) {

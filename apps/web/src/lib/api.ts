@@ -225,7 +225,12 @@ export const api = {
     request<T>(path, { ...opts, method: "DELETE" }),
 };
 
-type PendingAccess = { session: BrowserSessionSnapshot; bootstrap?: BrowserSessionSnapshot; promise: Promise<string | null> };
+type PendingAccess = {
+  session: BrowserSessionSnapshot;
+  bootstrap?: BrowserSessionSnapshot;
+  cleared?: BrowserSessionSnapshot;
+  promise: Promise<string | null>;
+};
 let browserAccessRequest: PendingAccess | undefined;
 
 function accessTokenIsFresh(token: string): boolean {
@@ -282,7 +287,11 @@ export async function refreshLocalAccessToken(): Promise<string | null> {
   return request.promise;
 }
 
-export async function getBrowserAccessToken(force = false, origin?: BrowserSessionSnapshot): Promise<string | null> {
+export async function getBrowserAccessToken(
+  force = false,
+  origin?: BrowserSessionSnapshot,
+  options: { acceptSessionClear?: boolean } = {},
+): Promise<string | null> {
   const session = captureBrowserSession(), local = session.access;
   if (origin && !sameBrowserSession(origin, session)) return null;
   if (!isPlatformSessionOrigin()) {
@@ -295,7 +304,9 @@ export async function getBrowserAccessToken(force = false, origin?: BrowserSessi
     return local;
   }
   if (!force && local && (accessTokenIsFresh(local) || (isImpersonating(local) && (secondsLeft(local) ?? 0) > 10))) return local;
-  if (browserAccessRequest && sessionMatchesExactly(browserAccessRequest.session)) return finishBrowserAccess(browserAccessRequest, origin);
+  if (browserAccessRequest && sessionMatchesExactly(browserAccessRequest.session)) {
+    return finishBrowserAccess(browserAccessRequest, origin, options.acceptSessionClear);
+  }
   const request: PendingAccess = { session, promise: Promise.resolve(null) };
   request.promise = api.post<{ accessToken: string }>("/api/v1/auth/platform-session/access", {}, {
     auth: false, credentials: "include", cache: "no-store",
@@ -316,22 +327,37 @@ export async function getBrowserAccessToken(force = false, origin?: BrowserSessi
     }
     return browserSessionIsCurrent(request.bootstrap ?? session) ? tokenStore.getAccess() : null;
   }).catch(() => {
-    if (sessionMatchesExactly(session)) tokenStore.clear();
+    if (sessionMatchesExactly(session) && (session.access !== null || session.refresh !== null)) {
+      // Keep proof of this request's own clear, without adopting a different
+      // clear or account replacement triggered by the storage event handlers.
+      request.cleared = { generation: session.generation + 1, access: null, refresh: null, identity: null };
+      tokenStore.clear();
+    }
     return browserSessionIsCurrent(session) ? tokenStore.getAccess() : null;
   }).finally(() => { if (browserAccessRequest === request) browserAccessRequest = undefined; });
   browserAccessRequest = request;
-  return finishBrowserAccess(request, origin);
+  return finishBrowserAccess(request, origin, options.acceptSessionClear);
 }
 
-/** Only a caller that joined this successful empty-storage CAS may adopt it. */
-async function finishBrowserAccess(request: PendingAccess, origin?: BrowserSessionSnapshot): Promise<string | null> {
+async function finishBrowserAccess(
+  request: PendingAccess,
+  origin?: BrowserSessionSnapshot,
+  acceptSessionClear?: boolean,
+): Promise<string | null> {
   const token = await request.promise;
   if (!origin || browserSessionIsCurrent(origin)) return token;
-  const proof = request.bootstrap;
-  if (!token || !proof || !sameBrowserSession(origin, request.session) ||
-      !browserSessionIsCurrent(proof) || tokenIdentity(token) !== proof.identity) return null;
-  Object.assign(origin, proof);
-  return token;
+  if (!sameBrowserSession(origin, request.session)) return null;
+  if (token && request.bootstrap && browserSessionIsCurrent(request.bootstrap) && tokenIdentity(token) === request.bootstrap.identity) {
+    // Only callers that joined this successful empty-storage bootstrap may adopt it.
+    Object.assign(origin, request.bootstrap);
+    return token;
+  }
+  if (!token && acceptSessionClear && request.cleared && browserSessionIsCurrent(request.cleared)) {
+    // An auth gate can redirect after this clear. An account-scoped request
+    // must still discard its action when the originating session is gone.
+    Object.assign(origin, request.cleared);
+  }
+  return null;
 }
 
 export async function saveSignInTokens(tokens: AuthTokens, session = captureBrowserSession()): Promise<void> {
@@ -605,9 +631,13 @@ export async function fetchMe(): Promise<AuthUserPublic | null> {
   }
 }
 
-export async function fetchMeFull(): Promise<MeResponse | null> {
+export async function fetchMeFull(platformAccess?: { token: string; session: BrowserSessionSnapshot }): Promise<MeResponse | null> {
   try {
-    const me = await api.get<MeResponse>("/api/v1/auth/me");
+    const me = platformAccess
+      ? await request<MeResponse>("/api/v1/auth/me", {
+        method: "GET", auth: false, headers: { Authorization: `Bearer ${platformAccess.token}` },
+      }, false, platformAccess.session)
+      : await api.get<MeResponse>("/api/v1/auth/me");
     try {
       if (me.readOnlyReason) window.sessionStorage.setItem(READ_ONLY_REASON_KEY, me.readOnlyReason);
       else window.sessionStorage.removeItem(READ_ONLY_REASON_KEY);

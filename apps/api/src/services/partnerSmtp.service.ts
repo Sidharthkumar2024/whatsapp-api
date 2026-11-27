@@ -162,6 +162,14 @@ export async function activePartnerSmtpFor(tenantId: string): Promise<PartnerSmt
   return credsFromRow(row);
 }
 
+export async function requiresPartnerAppSmtp(tenantId: string): Promise<boolean> {
+  const partnerId = await smtpPartnerFor(tenantId);
+  if (!partnerId) return false;
+  return Boolean(await prisma.partnerAndroidOrder.findFirst({
+    where: { tenantId: partnerId, status: "PAID" }, select: { id: true },
+  }));
+}
+
 export async function recordPartnerSmtpFailure(partnerTenantId: string, err: unknown, secret?: string) {
   await prisma.partnerSmtpConfig.update({
     where: { partnerTenantId },

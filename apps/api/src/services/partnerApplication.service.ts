@@ -9,6 +9,8 @@ import { prisma, PartnerModel } from "@nexaflow/db";
 import { ApiError, ErrorCodes, TenantStatus, TenantType, UserRole, UserStatus } from "@nexaflow/shared";
 import { authService } from "./auth.service";
 import { sendEmail } from "./email.service";
+import { reserveManagedResellerSubdomainInTransaction } from "./managedResellerSubdomain.service";
+import { partnerCommerceTransaction } from "./partnerCommerceTransaction";
 
 const WEB_URL = process.env.WEB_URL ?? "http://localhost:3000";
 const INVITE_HOURS = 72;
@@ -110,17 +112,17 @@ export async function approvePartnerApplication(id: string, reviewerId: string, 
   const app = await prisma.partnerApplication.findUnique({ where: { id } });
   if (!app) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Application not found.");
   if (app.status !== "PENDING") throw new ApiError(ErrorCodes.CONFLICT, 409, `This application was already ${app.status.toLowerCase()}.`);
-  if (await prisma.user.findFirst({ where: { email: app.email }, select: { id: true } })) {
-    throw new ApiError(ErrorCodes.CONFLICT, 409, "This email already has an account. Reject the application or ask them to use another email.");
-  }
   const tierCode = opts.tierCode === undefined ? app.tierCode : opts.tierCode;
-  const tier = tierCode ? await prisma.partnerTier.findFirst({ where: { code: tierCode }, select: { id: true } }) : null;
-  if (tierCode && !tier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Unknown partner tier.");
 
   const password = await authService.hashPassword(crypto.randomBytes(48).toString("base64url"));
   const { raw, hash } = authService.generateUrlSafeToken();
 
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await partnerCommerceTransaction(async (tx) => {
+    if (await tx.user.findFirst({ where: { email: app.email }, select: { id: true } })) {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "This email already has an account. Reject the application or ask them to use another email.");
+    }
+    const tier = tierCode ? await tx.partnerTier.findFirst({ where: { code: tierCode, isActive: true }, select: { id: true } }) : null;
+    if (tierCode && !tier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose an active partner tier before approving this application.");
     const claimed = await tx.partnerApplication.updateMany({
       where: { id, status: "PENDING" },
       data: { status: "APPROVED", reviewedById: reviewerId, reviewedAt: new Date(), reviewNote: opts.note ?? null },
@@ -153,7 +155,9 @@ export async function approvePartnerApplication(id: string, reviewerId: string, 
       data: { userId: owner.id, tenantId: tenant.id, tokenHash: hash, expiresAt: new Date(Date.now() + INVITE_HOURS * 3600_000) },
     });
     await tx.partnerApplication.update({ where: { id }, data: { partnerTenantId: tenant.id } });
-    return { tenant, owner };
+    const managedSubdomain = tierCode === "RESELLER" && tenant.partnerModel === PartnerModel.RESELLER
+      ? await reserveManagedResellerSubdomainInTransaction(tx, tenant.id, { userId: reviewerId }) : null;
+    return { tenant, owner, managedSubdomain };
   });
 
   const inviteUrl = `${WEB_URL}/reset-password?token=${raw}&invite=1`;

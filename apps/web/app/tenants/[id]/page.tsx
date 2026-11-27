@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
+import { CustomerWhatsAppConnectionDialog } from "../../../src/components/CustomerWhatsAppConnectionDialog";
 import { api, ApiClientError } from "../../../src/lib/api";
 import {
   SupportAccessDialog,
@@ -14,6 +15,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   CreditCard,
+  MessageCircle,
   PauseCircle,
   PlayCircle,
   Save,
@@ -26,6 +28,7 @@ interface TenantDetail {
   name: string;
   type: string;
   status: string;
+  customerScope: "direct" | "white-label" | null;
   partnerModel: PartnerModel | null;
   partnerMarginEnabled: boolean;
   domain: string | null;
@@ -110,6 +113,7 @@ export default function TenantDetailPage() {
   const [err, setErr] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showWhatsAppConnection, setShowWhatsAppConnection] = useState(false);
   const [supportCustomer, setSupportCustomer] =
     useState<SupportAccessCustomer | null>(null);
   const [featureRegistry, setFeatureRegistry] = useState<
@@ -315,6 +319,12 @@ export default function TenantDetailPage() {
   if (!tenant && !err)
     return <div className="p-10 text-sm text-slate-500">Loading tenant…</div>;
 
+  const directory = tenant?.type === "WHITE_LABEL"
+    ? { href: "/partner-overview", label: "Partners" }
+    : tenant?.customerScope === "white-label"
+      ? { href: "/white-label-customers", label: "White-label customers" }
+      : { href: "/tenants", label: "Customers" };
+
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!id) return;
@@ -379,7 +389,7 @@ export default function TenantDetailPage() {
       return;
     try {
       await api.delete(`/api/v1/tenants/${id}`);
-      router.push("/tenants");
+      router.push(directory.href);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Delete failed");
     }
@@ -390,7 +400,7 @@ export default function TenantDetailPage() {
       <header className="nx-surface mb-6 flex flex-col gap-4 bg-gradient-to-br from-white to-[#f8f7ff] p-5 lg:flex-row lg:items-start lg:justify-between">
         <div>
           <Link
-            href="/tenants"
+            href={directory.href}
             className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-[#5c52d6]"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -405,6 +415,11 @@ export default function TenantDetailPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {tenant && ["BUSINESS", "DIRECT"].includes(tenant.type) && tenant.status !== "DELETED" && (
+            <button type="button" onClick={() => setShowWhatsAppConnection(true)} className="nx-workspace-button inline-flex min-h-11 items-center gap-2 px-3">
+              <MessageCircle aria-hidden="true" className="h-4 w-4" /> WhatsApp connection
+            </button>
+          )}
           {tenant?.status === "ACTIVE" && (
             <button
               type="button"
@@ -844,7 +859,7 @@ export default function TenantDetailPage() {
         </section>
 
         <div className="flex justify-end gap-2">
-          <Link href="/tenants" className="nx-button nx-button-secondary">
+          <Link href={directory.href} className="nx-button nx-button-secondary">
             <XCircle className="h-4 w-4" />
             Cancel
           </Link>
@@ -1074,6 +1089,14 @@ export default function TenantDetailPage() {
           </div>
         )}
       </section>
+      {tenant && showWhatsAppConnection && (
+        <CustomerWhatsAppConnectionDialog
+          key={tenant.id}
+          name={tenant.name}
+          endpoint={`/api/v1/tenants/${encodeURIComponent(tenant.id)}/whatsapp-connection`}
+          onClose={() => setShowWhatsAppConnection(false)}
+        />
+      )}
       <SupportAccessDialog
         customer={supportCustomer}
         onClose={() => setSupportCustomer(null)}

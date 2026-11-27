@@ -1,8 +1,14 @@
 import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { getAllowedWebOrigins } from "./webOrigins";
+import {
+  isManagedResellerHostname,
+  MANAGED_RESELLER_TENANT_WHERE,
+  MANAGED_RESELLER_TOKEN_PREFIX,
+  managedResellerDomainsEnabled,
+} from "./resellerManagedHost";
 import type { CorsOptionsDelegate } from "cors";
-import type { Request } from "express";
+import type { Request, RequestHandler } from "express";
 
 const HOST_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
@@ -59,11 +65,69 @@ export async function resolveCustomerWebOrigin(origin: string): Promise<Customer
   return { tenantId: tenant.id, partnerPortal: false, asleep: Boolean(parent.domainAsleepSince) };
 }
 
+export const CUSTOMER_PORTAL_HOST_CHECK = "/_internal/nexaflow/white-label-host";
+export const MANAGED_RESELLER_READY_CHECK = "/_internal/nexaflow/managed-reseller-ready";
+
+async function resolveManagedResellerHost(host: string, readinessProbe = false) {
+  if (!managedResellerDomainsEnabled() || !isManagedResellerHostname(host)) return null;
+  return prisma.domain.findUnique({
+    where: {
+      domain: host,
+      portalType: "PARTNER",
+      verificationToken: { startsWith: MANAGED_RESELLER_TOKEN_PREFIX },
+      partnerTenantId: null,
+      tenant: MANAGED_RESELLER_TENANT_WHERE,
+      ...(readinessProbe
+        ? { status: { not: "SUSPENDED" } }
+        : { status: "LIVE", dnsStatus: "TXT_VERIFIED", sslStatus: "ACTIVE" }),
+    },
+    select: { tenantId: true },
+  });
+}
+
+async function resolvePortalWebOrigin(origin: string): Promise<CustomerWebOrigin | false | null> {
+  const host = httpsOriginHostname(origin);
+  if (host && isManagedResellerHostname(host)) {
+    const reseller = await resolveManagedResellerHost(host);
+    // Managed reseller addresses are platform sign-ins for the partner's own
+    // staff. The broader white-label customer/signup scope does not apply.
+    return reseller ? { tenantId: reseller.tenantId, partnerPortal: false, asleep: false } : false;
+  }
+  return resolveCustomerWebOrigin(origin);
+}
+
+/** Called by the private Tunnel listener before forwarding to the web app. */
+export const verifyCustomerPortalHost: RequestHandler = async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  // Use the actual Host, never client-supplied forwarding headers or query values.
+  const host = req.get("host")?.toLowerCase();
+  try {
+    const scope = host && await resolvePortalWebOrigin(`https://${host}`);
+    res.status(scope ? 204 : 404).end();
+  } catch {
+    res.status(503).end();
+  }
+};
+
+/** Authorizes only the readiness path while a reserved hostname is being set up. */
+export const verifyManagedResellerReadinessHost: RequestHandler = async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const host = req.get("host")?.toLowerCase();
+  try {
+    const reseller = host && await resolveManagedResellerHost(host, true);
+    res.status(reseller ? 204 : 404).end();
+  } catch {
+    res.status(503).end();
+  }
+};
+
 export async function browserOriginAccess(origin: string | undefined, staticOrigins = getAllowedWebOrigins()): Promise<
   { allowed: true; scope?: CustomerWebOrigin } | { allowed: false }
 > {
-  if (origin === undefined || staticOrigins.includes(origin)) return { allowed: true as const };
-  const scope = await resolveCustomerWebOrigin(origin);
+  if (origin === undefined) return { allowed: true as const };
+  const host = httpsOriginHostname(origin);
+  if (staticOrigins.includes(origin) && !(host && isManagedResellerHostname(host))) return { allowed: true as const };
+  const scope = await resolvePortalWebOrigin(origin);
   return scope ? { allowed: true as const, scope } : { allowed: false as const };
 }
 

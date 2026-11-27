@@ -1,3 +1,6 @@
+import { getPartnerPricingCatalog } from "../services/partnerPricingCatalog.service";
+import { getManagedResellerSubdomain, reserveManagedResellerSubdomain } from "../services/managedResellerSubdomain.service";
+import { paidWhiteLabelSetupAvailable } from "../services/domain.service";
 import partnerWalletTopUpRoutes from "./partner-wallet-top-up.routes";
 import { requirePartnerFirstTermPaid } from "../middleware/partnerFirstTerm";
 import { assertPartnerFirstTermPaid, firstTermPaymentSelect } from "../services/partnerFirstTerm.service";
@@ -91,7 +94,7 @@ import {
 } from "../services/partnerCoupon.service";
 
 import {
-  activateCustomerAccount, getPartnerProgramStatus, listPartnerCharges, payTierFee, planChangeForTierPartner, renewCustomerAccount,
+  activateCustomerAccount, getPartnerProgramStatus, listPartnerCharges, payTierFee, planChangeForTierPartner, renewCustomerAccount, reviewYearlyCustomerAccount,
   trialSubscriptionFields,
   recordPartnerActivationDeadline,
   purchasePartnerAccountBundle,
@@ -101,6 +104,8 @@ import { signupPlanFor } from "../services/partnerSignup.service";
 import { getSplitWebOrigins, signupWebOrigin } from "../lib/webOrigins";
 import { normalizeDomain } from "../services/domain.service";
 import partnerRetailPricingRoutes from "./partner-retail-pricing.routes";
+import partnerAndroidAppRoutes from "./partner-android-app.routes";
+import { partnerCustomerWhatsAppConnectionRouter } from "./customer-whatsapp-connection.routes";
 import { lockTenantPlans } from "../services/customerPlanCheckout.service";
 
 const router = Router();
@@ -112,6 +117,8 @@ router.use(
 );
 router.use(["/customers", "/domains", "/coupons", "/menu-config", "/program/signup-plan"], requirePartnerFirstTermPaid);
 router.use("/retail-prices", partnerRetailPricingRoutes);
+router.use("/android-app", partnerAndroidAppRoutes);
+router.use("/customers/:customerId/whatsapp-connection", partnerCustomerWhatsAppConnectionRouter);
 router.use("/wallet-top-up", partnerWalletTopUpRoutes);
 
 async function assertPartnerTenant(tenantId: string) {
@@ -935,10 +942,45 @@ router.post(
 // Partner programme: tier status, activation, renewal and charges
 // ---------------------------------------------------------------------------
 
+router.get("/program/managed-subdomain", requirePartnerCapability(PartnerCapabilities.PORTFOLIO_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const data = await getManagedResellerSubdomain(req.tenantId!);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/program/managed-subdomain", requirePartnerCapability(PartnerCapabilities.PORTFOLIO_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    if (req.actorUserId || req.impersonating) {
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Use your own partner account to reserve a subdomain.");
+    }
+    const data = await reserveManagedResellerSubdomain(req.tenantId!, {
+      userId: req.userId!,
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/pricing-catalog", requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE), requirePermission(Permissions.BILLING_VIEW), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const partner = await assertPartnerTenant(req.tenantId!);
+    res.json({ success: true, data: await getPartnerPricingCatalog(partner) });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get("/program", requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const partner = await assertPartnerTenant(req.tenantId!);
-    res.json({ success: true, data: await getPartnerProgramStatus(partner.id) });
+    const program = await getPartnerProgramStatus(partner.id);
+    res.json({ success: true, data: { ...program, paidWhiteLabelSetupAvailable: paidWhiteLabelSetupAvailable() } });
   } catch (err) {
     next(err);
   }
@@ -1029,18 +1071,39 @@ router.get("/referrals", requirePartnerCapability(PartnerCapabilities.FINANCE_MA
   }
 });
 
+const yearlyCustomerAccountApproval = z.object({
+  expectedQuote: z.object({
+    subscriptionId: z.string().cuid(),
+    planId: z.string().cuid(),
+    currentPeriodEnd: z.string().datetime(),
+    level: z.enum(["BASIC", "FULL"]),
+    chargedPaise: z.number().int().min(0).max(2_147_483_647),
+    funding: z.enum(["INCLUDED", "PREPAID", "WALLET", "NO_CHARGE"]),
+  }).strict().optional(),
+});
+
 for (const action of ["activate", "renew"] as const) {
-  router.post(
-    `/customers/:customerId/${action}`,
+  router.route(`/customers/:customerId/${action}`).all(
     requirePermission(Permissions.CLIENT_CREATE),
     requirePartnerCapability(PartnerCapabilities.PORTFOLIO_MANAGE),
     requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE),
+  ).get(async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const partner = await assertPartnerTenant(req.tenantId!);
+      const review = await reviewYearlyCustomerAccount(partner.id, req.params.customerId, action);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.json({ success: true, data: review });
+    } catch (err) {
+      next(err);
+    }
+  }).post(
     async (req: RequestWithAuth, res: Response, next: NextFunction) => {
       try {
         const partner = await assertPartnerTenant(req.tenantId!);
+        const approval = yearlyCustomerAccountApproval.parse(req.body ?? {});
         const result = action === "activate"
-          ? await activateCustomerAccount(partner.id, req.params.customerId, req.userId)
-          : await renewCustomerAccount(partner.id, req.params.customerId, req.userId);
+          ? await activateCustomerAccount(partner.id, req.params.customerId, req.userId, undefined, approval)
+          : await renewCustomerAccount(partner.id, req.params.customerId, req.userId, undefined, approval);
         await logAudit({
           tenantId: partner.id, userId: req.userId!, action: "UPDATE", resource: "PartnerCustomerAccount",
           resourceId: req.params.customerId,
@@ -2236,6 +2299,7 @@ const PARTNER_MENU_KEYS = [
   "Wallet",
   "Coupons",
   "Whitelabel",
+  "AndroidApp",
   "Theme",
   "Menu",
   "Products",

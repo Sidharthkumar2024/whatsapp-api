@@ -18,7 +18,7 @@ router.use((req, res, next) => {
   res.vary("Origin");
   const origins = getSplitWebOrigins();
   if (!origins || req.hostname !== new URL(origins.api).hostname ||
-      ![origins.login, origins.whatsapp, origins.inbox].includes(req.get("Origin") ?? "")) {
+      ![origins.login, origins.whatsapp, origins.inbox, origins.partner].includes(req.get("Origin") ?? "")) {
     return next(new ApiError(ErrorCodes.FORBIDDEN, 403, "Browser session origin is not allowed."));
   }
   next();

@@ -14,6 +14,8 @@ interface EmailPayload {
   attachments?: EmailAttachment[];
   /** Authentication email must use a real transport in production. */
   authentication?: boolean;
+  /** Paid branded apps send authentication messages through their partner's SMTP. */
+  brandedAuthentication?: boolean;
   requireDelivery?: boolean;
   idempotencyKey?: string;
   /**
@@ -194,6 +196,9 @@ function sendViaConsole(payload: EnrichedPayload): void {
 export async function sendEmail(payload: EmailPayload): Promise<void> {
   const authenticationDelivery = payload.authentication === true && process.env.NODE_ENV === "production";
   const requiredDelivery = authenticationDelivery || payload.requireDelivery === true;
+  const requiresPartner = payload.brandedAuthentication && payload.tenantId
+    ? await (await import("./partnerSmtp.service")).requiresPartnerAppSmtp(payload.tenantId)
+    : false;
   // T-041: tenant custom-from override. Resolve once + stash on
   // payload so the per-provider implementations can read it. We
   // lazy-import emailDomain.service to avoid the circular dep
@@ -234,9 +239,10 @@ export async function sendEmail(payload: EmailPayload): Promise<void> {
         const svc = await import("./partnerSmtp.service");
         await svc.recordPartnerSmtpFailure(partnerSmtp.partnerTenantId, err, partnerSmtp.pass);
       }
-      console.warn("[email] partner SMTP failed; using platform delivery");
+      if (!requiresPartner) console.warn("[email] partner SMTP failed; using platform delivery");
     }
   }
+  if (requiresPartner) throw new Error("Branded authentication email requires working partner SMTP.");
 
   // SuperAdmin platform SMTP, when configured + enabled, takes precedence over
   // the env/provider path (covers 2FA email OTP and all platform mail).
@@ -301,13 +307,15 @@ export function escapeEmailHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => EMAIL_HTML_ENTITIES[character]);
 }
 
-export function renderAuthEmailHtml(title: string, bodyHtml: string): string {
+export function renderAuthEmailHtml(title: string, bodyHtml: string, partnerBrand?: string): string {
+  const displayBrand = escapeEmailHtml(partnerBrand || AUTH_EMAIL_BRAND);
+  const footer = partnerBrand ? displayBrand : "Nexadly Technologies Private Limited";
   return `
     <div style="max-width:560px;margin:0 auto;padding:24px;font-family:Arial,sans-serif;line-height:1.6;color:#111827">
-      <p style="margin:0 0 20px;color:#047857;font-size:16px;font-weight:bold">${AUTH_EMAIL_BRAND}</p>
+      <p style="margin:0 0 20px;color:#047857;font-size:16px;font-weight:bold">${displayBrand}</p>
       <h1 style="margin:0 0 16px;font-size:24px;line-height:1.3">${escapeEmailHtml(title)}</h1>
       ${bodyHtml}
-      <p style="margin:24px 0 0;padding-top:16px;border-top:1px solid #e5e7eb;color:#4b5563;font-size:13px">Nexadly Technologies Private Limited</p>
+      <p style="margin:24px 0 0;padding-top:16px;border-top:1px solid #e5e7eb;color:#4b5563;font-size:13px">${footer}</p>
     </div>
   `;
 }
@@ -319,20 +327,21 @@ function authEmailButton(url: string, label: string): string {
 export function buildPasswordResetEmail(
   to: string,
   resetUrl: string,
+  partnerBrand?: string,
 ): EmailPayload {
-  const subject = "Reset your Nexa Flow password";
+  const subject = `Reset your ${partnerBrand || "Nexa Flow"} password`;
   const intro = "We received a request to reset your password.";
   const expiry = "This link expires in 30 minutes.";
   const notice = "If you didn't request a reset, you can ignore this email.";
   return {
     to,
     subject,
-    text: `${AUTH_EMAIL_BRAND}\n\n${intro}\n\nReset password\n${resetUrl}\n\n${expiry} ${notice}`,
+    text: `${partnerBrand || AUTH_EMAIL_BRAND}\n\n${intro}\n\nReset password\n${resetUrl}\n\n${expiry} ${notice}`,
     html: renderAuthEmailHtml(subject, `
       <p>${intro}</p>
       <p>${authEmailButton(resetUrl, "Reset password")}</p>
       <p>${expiry} ${notice}</p>
-    `),
+    `, partnerBrand),
   };
 }
 

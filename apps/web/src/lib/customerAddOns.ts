@@ -6,4 +6,5 @@ export interface CustomerAddOn {
   name: string;
   description: string;
   priceInPaisa: number;
+  priceIncludesTax?: boolean;
 }

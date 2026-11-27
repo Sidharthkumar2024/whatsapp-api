@@ -242,6 +242,7 @@ const SUPER_ADMIN_NAV_GROUPS = [
     items: [
       { href: "/dashboard", label: "Dashboard" },
       { href: "/tenants", label: "Customers" },
+      { href: "/white-label-customers", label: "White-label customers" },
       { href: "/partner-overview", label: "Partners" },
       { href: "/partner-health", label: "Partner health" },
       { href: "/trials", label: "Trials" },
@@ -271,6 +272,7 @@ const SUPER_ADMIN_NAV_GROUPS = [
     items: [
       { href: "/platform-settings", label: "WhatsApp setup" },
       { href: "/template-starters", label: "Template library" },
+      { href: "/chatbot-starters", label: "Chatbot starters" },
       { href: "/display-name-status", label: "Display names" },
       { href: "/number-migrations", label: "Number migrations" },
       { href: "/domains", label: "Custom domains" },
@@ -957,6 +959,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/template-starters",
         label: "Template library",
         icon: FileText,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/chatbot-starters",
+        label: "Chatbot starters",
+        icon: Workflow,
         roles: ["SUPER_ADMIN"],
       },
       {

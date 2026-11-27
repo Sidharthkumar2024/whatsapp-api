@@ -59,18 +59,20 @@ export async function purchaseAccountBundleInTransaction(tx: Tx, args: {
 }
 
 /** A paid entitlement remains usable even if its original offer is later disabled. */
-export async function consumePrepaidAccount(tx: Tx, partnerTenantId: string, level: PartnerLevel) {
-  const purchase = await tx.partnerAccountBundlePurchase.findFirst({
+export function findPrepaidAccount(tx: Tx, partnerTenantId: string, level: PartnerLevel) {
+  return tx.partnerAccountBundlePurchase.findFirst({
     where: { partnerTenantId, level, walletTransactionId: { not: null }, usedQuantity: { lt: tx.partnerAccountBundlePurchase.fields.quantity } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, usedQuantity: true },
   });
-  if (!purchase) return null;
+}
+
+export async function consumePrepaidAccount(tx: Tx, partnerTenantId: string, purchase: { id: string; usedQuantity: number }) {
   const claimed = await tx.partnerAccountBundlePurchase.updateMany({
     where: { id: purchase.id, partnerTenantId, usedQuantity: purchase.usedQuantity },
     data: { usedQuantity: { increment: 1 } },
   });
   if (claimed.count !== 1) throw new ApiError(ErrorCodes.CONFLICT, 409, "Account capacity changed. Try activation again.");
-  return purchase.id;
 }
 
 export async function getAccountBundleStatus(partnerTenantId: string, tier: { id: string; accountBundlesEnabled: boolean }) {

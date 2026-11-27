@@ -1,0 +1,60 @@
+# Cloudflare Tunnel connects here over the private Docker network. Keep this
+# port unpublished and leave cloudflared's HTTP Host Header override empty.
+(verify-tunnel-portal-host) {
+	forward_auth {$API_UPSTREAM} {
+		uri {args[0]}?
+		header_up Host {http.request.hostport}
+		header_up -Cookie
+		header_up -Authorization
+		header_up -Origin
+		header_up -Referer
+		header_up X-Forwarded-Uri {args[0]}
+	}
+}
+
+http://:8080 {
+	import common
+	@authPages path /login /login/* /signup /signup/* /verify-email /reset-password /auth/google/callback
+	header @authPages >Referrer-Policy "no-referrer"
+
+	@resellerProbe path /_nexaflow/managed-reseller-ready
+	handle @resellerProbe {
+		route {
+			import verify-tunnel-portal-host /_internal/nexaflow/managed-reseller-ready
+			rewrite * /api/white-label-ready?
+			reverse_proxy {$WEB_UPSTREAM} {
+				header_up Host {http.request.hostport}
+				header_up X-Forwarded-Proto https
+				@ready status 200
+				handle_response @ready {
+					header Cache-Control "no-store"
+					header X-Nexaflow-Managed-Reseller "ready"
+					respond 204
+				}
+			}
+		}
+	}
+
+	route {
+		import verify-tunnel-portal-host /_internal/nexaflow/white-label-host
+		@resellerHome {
+			path /
+			expression {http.request.host}.matches('^reseller-[a-z0-9-]+[.]nexadly[.]com$')
+		}
+		redir @resellerHome /login 302
+
+		@brandedAndroid path /app/android /app/android.apk
+		handle @brandedAndroid {
+			reverse_proxy {$API_UPSTREAM} {
+				header_up Host {http.request.hostport}
+				header_up -Cookie
+				header_up -Authorization
+			}
+		}
+
+		reverse_proxy {$WEB_UPSTREAM} {
+			header_up Host {http.request.hostport}
+			header_up X-Forwarded-Proto https
+		}
+	}
+}

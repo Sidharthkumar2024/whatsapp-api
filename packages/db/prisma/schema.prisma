@@ -97,6 +97,9 @@ model Tenant {
   resellChildren Tenant[]     @relation("ResellChildren")
   customerInvoiceProfile CustomerInvoiceProfile?
   planCheckouts CustomerPlanCheckout[]
+  planDowngrade CustomerPlanDowngrade?
+  blueTickOrders CustomerBlueTickOrder[]
+  partnerAndroidOrders PartnerAndroidOrder[]
 
   // Partner model (Claude Final Corrected Billing §4). partnerModel +
   // partnerMarginEnabled are set on the WHITE_LABEL partner tenant.
@@ -2568,7 +2571,11 @@ model CustomerPlanCheckout {
   createdByUserId  String
   idempotencyKey   String
   status           CustomerPlanCheckoutStatus @default(CREATED)
+  gateway          CustomerPlanCheckoutGateway @default(RAZORPAY)
+  gatewayCredentialId String?
   subtotalInPaisa  Int
+  creditInPaisa    Int      @default(0)
+  planPriceInPaisa Int?
   taxInPaisa       Int
   amountInPaisa    Int
   currency         String @default("INR")
@@ -2579,13 +2586,123 @@ model CustomerPlanCheckout {
   expiresAt        DateTime
   nextCheckAt      DateTime @default(now())
   paidAt           DateTime?
+  paidPeriodStart  DateTime?
+  paidPeriodEnd    DateTime?
+  upgradeFrom     Json?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
   @@unique([tenantId, idempotencyKey])
   @@index([tenantId, status])
+  @@index([tenantId, subscriptionId, status])
   @@index([planId])
   @@index([status, nextCheckAt])
+}
+
+enum CustomerPlanCheckoutGateway {
+  RAZORPAY
+  SWIFTUPI
+}
+
+model CustomerPlanDowngrade {
+  tenantId        String   @id
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  subscriptionId  String
+  sourcePlanId    String
+  targetPlanId    String
+  effectiveAt     DateTime
+  createdByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([effectiveAt])
+}
+
+model CustomerBlueTickOrder {
+  id                     String @id @default(cuid())
+  tenantId               String
+  tenant                 Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdByUserId        String
+  idempotencyKey         String
+  status                 CustomerPlanCheckoutStatus @default(CREATED)
+  gatewayCredentialId    String
+  amountInPaisa          Int
+  subtotalInPaisa        Int
+  taxInPaisa             Int
+  gatewayOrderId         String? @unique
+  paymentUrl             String?
+  supportTicketId        String? @unique
+  expiresAt              DateTime
+  paidAt                 DateTime?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, status])
+}
+
+enum PartnerAndroidBuildStatus {
+  QUEUED
+  BUILDING
+  PUBLISHED
+  FAILED
+}
+
+model PartnerAndroidOrder {
+  id                  String @id @default(cuid())
+  tenantId            String
+  tenant              Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdByUserId     String
+  idempotencyKey      String
+  gatewayCredentialId String
+  gatewayOrderId      String? @unique
+  paymentUrl          String?
+  status              CustomerPlanCheckoutStatus @default(CREATED)
+  amountPaise         Int
+  subtotalPaise       Int
+  taxPaise            Int
+  brandDomainId       String
+  brandDomain         String
+  expiresAt           DateTime
+  nextCheckAt         DateTime @default(now())
+  paidAt              DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  build               PartnerAndroidBuild?
+
+  @@unique([tenantId, idempotencyKey])
+  @@unique([id, tenantId])
+  @@index([tenantId, status])
+  @@index([status, nextCheckAt])
+}
+
+model PartnerAndroidBuild {
+  id              String @id @default(cuid())
+  orderId         String @unique
+  tenantId        String
+  order           PartnerAndroidOrder @relation(fields: [orderId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  brandDomainId   String
+  brandDomain     String
+  status          PartnerAndroidBuildStatus @default(QUEUED)
+  attempts        Int @default(0)
+  nextAttemptAt   DateTime @default(now())
+  leaseUntil      DateTime?
+  leaseToken      String?
+  failureMessage  String?
+  artifactFile    String?
+  artifactSha256  String?
+  artifactSignerSha256 String?
+  artifactBytes   Int?
+  androidPackage  String?
+  versionCode     Int @default(1)
+  publishedAt     DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([orderId, tenantId])
+  @@index([tenantId, status])
+  @@index([status, nextAttemptAt])
+  @@index([leaseUntil])
 }
 
 /// A partner's customer-facing price. Plan entitlements and billing cycle remain on Plan.
@@ -2595,6 +2712,7 @@ model PartnerRetailPrice {
   partner           Tenant   @relation(fields: [partnerTenantId], references: [id], onDelete: Cascade)
   planId            String
   plan              Plan     @relation(fields: [planId], references: [id], onDelete: Restrict)
+  displayName       String?
   priceInPaisa      Int
   currency          String   @default("INR")
   isActive          Boolean  @default(false)
@@ -2617,6 +2735,7 @@ model PartnerRetailCheckout {
   planId            String
   plan              Plan     @relation(fields: [planId], references: [id], onDelete: Restrict)
   retailPriceId     String
+  planDisplayName   String?
   gateway           String
   credentialId      String
   idempotencyKey    String
@@ -3342,6 +3461,8 @@ model Invoice {
   rechargeRequestId String?
   autoRechargeTransactionId String? @unique
   planCheckoutId String? @unique
+  blueTickOrderId String? @unique
+  partnerAndroidOrderId String? @unique
 
   razorpayInvoiceId String?
   stripeInvoiceId   String?
@@ -6810,6 +6931,8 @@ model PlatformSetting {
   apiUrl String?
   invoiceIssuerName String?
   invoiceFooterText String?
+  // Applied to new direct software plan checkouts, in basis points.
+  customerPlanCheckoutTaxBps Int?
 
   // Meta app-level credentials (WhatsApp Embedded Signup + webhooks).
   metaAppId                        String?

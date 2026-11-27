@@ -23,6 +23,7 @@ import {
   Package,
   Palette,
   Settings,
+  Smartphone,
   Sparkles,
   Tag,
   Users,
@@ -52,6 +53,7 @@ type MenuConfig = Partial<
     | "CustomerPricing"
     | "PaymentGateways"
     | "Whitelabel"
+    | "AndroidApp"
     | "Domains"
     | "Theme"
     | "Menu"
@@ -74,6 +76,11 @@ type MenuConfig = Partial<
 interface ServerMenuConfig {
   items: Array<{ key: string; label: string; icon: string; enabled: boolean }>;
 }
+
+type PartnerTierSummary = { code: string; name: string; whiteLabel: boolean; isActive: boolean };
+const WHITE_LABEL_MENU_KEYS = new Set<keyof MenuConfig>([
+  "Whitelabel", "AndroidApp", "Domains", "Theme", "Menu",
+]);
 
 const ADMIN_MENU_KEYS = new Set<keyof MenuConfig>([
   "Dashboard",
@@ -158,6 +165,25 @@ export function PartnerShell({
   const [brandName, setBrandName] = useState<string>("");
   const [mobileOpen, setMobileOpen] = useState(false);
   const mobileNavigation = useRef<HTMLElement>(null);
+  const effectivePartnerRole = user.partnerRole ?? "OWNER";
+  const accountKey = `${user.id}:${user.tenantId}`;
+  const [tierProfile, setTierProfile] = useState<{ accountKey: string; tier: PartnerTierSummary | null } | null>(null);
+  const currentProfile = effectivePartnerRole === "OWNER" && tierProfile?.accountKey === accountKey ? tierProfile : null;
+  const tier = currentProfile?.tier ?? null;
+  const whiteLabelUnavailable = Boolean(tier && (!tier.whiteLabel || tier.isActive === false));
+  const retailUnavailable = whiteLabelUnavailable || Boolean(currentProfile && !tier);
+
+  useEffect(() => {
+    if (effectivePartnerRole !== "OWNER") return;
+    const controller = new AbortController();
+    void api.get<{ tier: PartnerTierSummary | null }>("/api/v1/partner/program", { signal: controller.signal })
+      .then(program => {
+        if (!controller.signal.aborted) setTierProfile(program && "tier" in program ? { accountKey, tier: program.tier } : null);
+      })
+      .catch(() => { if (!controller.signal.aborted) setTierProfile(null); });
+    return () => controller.abort();
+  }, [effectivePartnerRole, accountKey]);
+
 
   const loadMenuConfig = useCallback(async () => {
     try {
@@ -262,7 +288,7 @@ export function PartnerShell({
     {
       key: "PartnerPlan",
       href: "/partner/plan",
-      label: "Partner plan",
+      label: tier?.code === "REFERRAL" ? "Referral program" : tier?.code === "RESELLER" ? "Plan & sign-in address" : "Partner plan",
       icon: Coins,
       group: "Commerce",
     },
@@ -273,7 +299,7 @@ export function PartnerShell({
       icon: WalletCards,
       group: "Commerce",
     },
-    { key: "CustomerPricing", href: "/partner/pricing", label: "Customer pricing", icon: Tag, group: "Commerce" },
+    { key: "CustomerPricing", href: "/partner/pricing", label: tier?.code === "RESELLER" && tier.isActive !== false ? "Reseller pricing" : retailUnavailable ? "Messaging rates" : "Customer pricing", icon: Tag, group: "Commerce" },
     { key: "PaymentGateways", href: "/partner/payment-gateways", label: "Payment gateways", icon: CreditCard, group: "Commerce" },
     {
       key: "Channels",
@@ -325,6 +351,13 @@ export function PartnerShell({
       group: "White label",
     },
     {
+      key: "AndroidApp",
+      href: "/partner/android-app",
+      label: "Branded Android app",
+      icon: Smartphone,
+      group: "White label",
+    },
+    {
       key: "Domains",
       href: "/partner/domains",
       label: "Domain Health",
@@ -368,7 +401,7 @@ export function PartnerShell({
     },
   ];
 
-  const effectivePartnerRole = user.partnerRole ?? "OWNER";
+
 
   useEffect(() => {
     if (!partnerPathAllowed(effectivePartnerRole, pathname)) {
@@ -381,6 +414,8 @@ export function PartnerShell({
   }, [effectivePartnerRole, pathname, router]);
 
   const navItems = DEFAULT_NAV.filter((item) => {
+    if (whiteLabelUnavailable && WHITE_LABEL_MENU_KEYS.has(item.key)) return false;
+    if (retailUnavailable && item.key === "PaymentGateways") return false;
     if (effectivePartnerRole === "ADMIN" && !ADMIN_MENU_KEYS.has(item.key)) {
       return false;
     }

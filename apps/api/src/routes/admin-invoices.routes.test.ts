@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 import payments from "./admin-payments.routes";
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), lookup: vi.fn(), pdf: vi.fn(), template: vi.fn(), update: vi.fn(), preview: vi.fn(), audit: vi.fn() }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), lookup: vi.fn(), pdf: vi.fn(), template: vi.fn(), update: vi.fn(), preview: vi.fn(), audit: vi.fn(), tax: vi.fn(), setTax: vi.fn() }));
 vi.mock("@nexaflow/db", () => ({
   prisma: { invoice: { findUnique: mocks.lookup } }, prismaRead: { invoice: { findMany: mocks.list } },
 }));
@@ -14,6 +14,10 @@ vi.mock("../services/audit.service", () => ({ extractRequestMeta: () => ({}), lo
 vi.mock("../services/invoice.service", () => ({
   getInvoiceTemplate: mocks.template, updateInvoiceTemplate: mocks.update, renderInvoiceTemplatePreview: mocks.preview, loadInvoicePdfBytes: mocks.pdf,
 }));
+vi.mock("../services/customerPlanCheckoutTax.service", async importOriginal => ({
+  ...await importOriginal<typeof import("../services/customerPlanCheckoutTax.service")>(),
+  getCustomerPlanCheckoutTax: mocks.tax, setCustomerPlanCheckoutTax: mocks.setTax,
+}));
 
 let api: string;
 let server: Server;
@@ -21,7 +25,7 @@ let server: Server;
 beforeAll(async () => {
   const app = express();
   app.use(express.json(), (req, _res, next) => {
-    Object.assign(req, { userId: "test-finance", userRole: req.get("x-role") ?? UserRole.SUPER_ADMIN, platformRole: req.get("x-platform-role") });
+    Object.assign(req, { userId: "test-finance", userRole: req.get("x-role") ?? UserRole.SUPER_ADMIN, platformRole: req.get("x-platform-role"), actorUserId: req.get("x-support") });
     next();
   });
   app.use("/api/v1/admin/payments", payments);
@@ -36,6 +40,19 @@ beforeAll(async () => {
 
 beforeEach(() => vi.resetAllMocks());
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+it("restricts checkout tax to finance authority and requires explicit valid values", async () => {
+  mocks.tax.mockResolvedValue({ taxBps: 1800, source: "saved" }); mocks.setTax.mockResolvedValue({ taxBps: 0, source: "saved" });
+  const patch = (role: string, body: unknown, extra = {}) => fetch(`${api}/settings/checkout-tax`, { method: "PATCH", headers: { "Content-Type": "application/json", "x-platform-role": role, ...extra }, body: JSON.stringify(body) });
+  const read = await fetch(`${api}/settings/checkout-tax`, { headers: { "x-platform-role": "AUDITOR" } });
+  expect(read.status).toBe(200); expect(await read.json()).toEqual({ success: true, data: { taxBps: 1800, source: "saved", canManage: false } });
+  for (const role of ["OPERATIONS", "SUPPORT", "AUDITOR"]) expect((await patch(role, { taxBps: 0 })).status).toBe(403);
+  expect((await patch("FINANCE", { taxBps: 0 }, { "x-support": "operator" })).status).toBe(403);
+  for (const body of [{ taxBps: -1 }, { taxBps: 10001 }, { taxBps: "1800" }, { taxBps: 1800, tenantId: "foreign" }]) expect((await patch("FINANCE", body)).status).toBe(400);
+  expect(mocks.setTax).not.toHaveBeenCalled();
+  const response = await patch("FINANCE", { taxBps: 0 }); expect(response.status).toBe(200); expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(mocks.setTax).toHaveBeenCalledExactlyOnceWith({ taxBps: 0 }, { userId: "test-finance" });
+});
 
 it("lists invoice rows for finance and audit with deterministic pagination and JSON-safe amounts", async () => {
   mocks.list.mockResolvedValue([{ id: "invoice2", currencySnapshot: { displayCurrency: "INR", exchangeRateMicros: 1_000_000n } }]);

@@ -4,14 +4,16 @@ const m = vi.hoisted(() => ({
   appFindFirst: vi.fn(), appCreate: vi.fn(), appFindUnique: vi.fn(), appUpdateMany: vi.fn(), appUpdate: vi.fn(),
   tierFindFirst: vi.fn(), userFindFirst: vi.fn(), tenantCreate: vi.fn(), userCreate: vi.fn(), tokenCreate: vi.fn(),
   sendEmail: vi.fn(),
+  reserveManaged: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", async (orig) => {
   const actual = await orig<typeof import("@nexaflow/db")>();
   const app = { findFirst: m.appFindFirst, create: m.appCreate, findUnique: m.appFindUnique, updateMany: m.appUpdateMany, update: m.appUpdate };
-  const tx = { partnerApplication: app, tenant: { create: m.tenantCreate }, user: { create: m.userCreate }, passwordResetToken: { create: m.tokenCreate } };
+  const tx = { partnerApplication: app, partnerTier: { findFirst: m.tierFindFirst }, tenant: { create: m.tenantCreate }, user: { create: m.userCreate, findFirst: m.userFindFirst }, passwordResetToken: { create: m.tokenCreate } };
   return {
     PartnerModel: actual.PartnerModel,
+    Prisma: actual.Prisma,
     prisma: {
       partnerApplication: app,
       partnerTier: { findFirst: m.tierFindFirst },
@@ -24,6 +26,7 @@ vi.mock("./auth.service", () => ({
   authService: { hashPassword: vi.fn(async () => "hash"), generateUrlSafeToken: () => ({ raw: "raw-token", hash: "token-hash" }) },
 }));
 vi.mock("./email.service", () => ({ sendEmail: m.sendEmail }));
+vi.mock("./managedResellerSubdomain.service", () => ({ reserveManagedResellerSubdomainInTransaction: m.reserveManaged }));
 
 import { approvePartnerApplication, submitPartnerApplication } from "./partnerApplication.service";
 
@@ -40,6 +43,7 @@ beforeEach(() => {
   m.tenantCreate.mockResolvedValue({ id: "t1", name: "Agency", partnerModel: "RESELLER", partnerTierId: "tier_reseller" });
   m.userCreate.mockResolvedValue({ id: "u1", email: "owner@agency.test" });
   m.sendEmail.mockResolvedValue(undefined);
+  m.reserveManaged.mockResolvedValue({ hostname: "reseller-agency.nexadly.com", status: "PENDING_INFRASTRUCTURE", loginUrl: "https://login.nexadly.com/login" });
 });
 
 describe("submitPartnerApplication", () => {
@@ -65,8 +69,24 @@ describe("approvePartnerApplication", () => {
     expect(m.tenantCreate.mock.calls[0][0].data).toMatchObject({ type: "WHITE_LABEL", partnerTierId: "tier_reseller", partnerModel: "RESELLER" });
     expect(m.userCreate.mock.calls[0][0].data).toMatchObject({ role: "WHITE_LABEL_ADMIN", partnerRole: "OWNER", status: "PENDING_EMAIL_VERIFICATION", tenantId: "t1" });
     expect(m.tokenCreate.mock.calls[0][0].data).toMatchObject({ userId: "u1", tenantId: "t1", tokenHash: "token-hash" });
+    expect(m.reserveManaged).toHaveBeenCalledWith(expect.any(Object), "t1", { userId: "admin" });
+    expect(res.managedSubdomain).toMatchObject({ status: "PENDING_INFRASTRUCTURE" });
     expect(res.inviteUrl).toContain("token=raw-token&invite=1");
     expect(res.emailed).toBe(true);
+  });
+
+  it("reserves a managed name only for the reseller tier", async () => {
+    expect((await approvePartnerApplication("a1", "admin", { tierCode: "REFERRAL" })).managedSubdomain).toBeNull();
+    expect(m.reserveManaged).not.toHaveBeenCalled();
+  });
+
+  it("leaves the application pending when its requested tier is no longer active", async () => {
+    m.tierFindFirst.mockResolvedValue(null);
+    await expect(approvePartnerApplication("a1", "admin", {})).rejects.toMatchObject({ statusCode: 400 });
+    expect(m.tierFindFirst).toHaveBeenCalledWith({ where: { code: "RESELLER", isActive: true }, select: { id: true } });
+    expect(m.appUpdateMany).not.toHaveBeenCalled();
+    expect(m.tenantCreate).not.toHaveBeenCalled();
+    expect(m.sendEmail).not.toHaveBeenCalled();
   });
 
   it("refuses an email that already has an account", async () => {

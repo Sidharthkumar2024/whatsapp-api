@@ -29,10 +29,10 @@ describe("comment intent AI provider selection", () => {
   it("uses only the tenant's own text-provider scope without a platform key or wallet debit", async () => {
     m.chain.mockResolvedValue([{ hasKey: true }]);
     expect(await runCommentIntentJson(input)).toEqual({ rule: "R1", confidence: 0.9 });
-    expect(m.chain).toHaveBeenCalledWith({ scope: "CUSTOMER", tenantId: "tenant-1" }, "TEXT");
+    expect(m.chain).toHaveBeenCalledWith({ scope: "CUSTOMER", tenantId: "tenant-1" }, "TEXT", "AI_AGENTS");
     expect(m.spend).toHaveBeenCalledWith("tenant-1");
     expect(m.chat).toHaveBeenCalledWith({ scope: "CUSTOMER", tenantId: "tenant-1" }, {
-      system: "Classify", prompt: "price?", feature: "comment_intent", maxTokens: 60, temperature: 0,
+      system: "Classify", prompt: "price?", feature: "comment_intent", module: "AI_AGENTS", maxTokens: 60, temperature: 0,
     });
     expect(m.usage).toHaveBeenCalledWith({ data: { tenantId: "tenant-1", model: "gpt-4o-mini", feature: "comment_intent", inputTokens: 50, outputTokens: 12, costInCents: 1, ownKey: true } });
     expect(m.platform).not.toHaveBeenCalled();

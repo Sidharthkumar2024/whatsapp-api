@@ -121,12 +121,16 @@ export interface AssistantInput {
   role?: string | null;
   greeting?: string | null;
   systemPrompt?: string | null;
-  model?: string;
+  model?: string | null;
   voiceProvider?: string;
   voiceId?: string | null;
   tools?: unknown;
   recordCalls?: boolean;
   status?: string;
+}
+
+function normalizeModel(value: AssistantInput["model"]): string {
+  return value === null ? "" : value?.trim() || "gemini-1.5-flash";
 }
 
 export async function createAssistant(tenantId: string, input: AssistantInput) {
@@ -137,7 +141,7 @@ export async function createAssistant(tenantId: string, input: AssistantInput) {
       role: input.role?.trim() || null,
       greeting: input.greeting?.trim() || null,
       systemPrompt: input.systemPrompt?.trim() || null,
-      model: input.model?.trim() || "gemini-1.5-flash",
+      model: normalizeModel(input.model),
       voiceProvider: normalizeProvider(input.voiceProvider),
       voiceId: input.voiceId?.trim() || null,
       tools: normalizeTools(input.tools),
@@ -155,7 +159,7 @@ export async function updateAssistant(tenantId: string, id: string, input: Parti
   if (input.role !== undefined) data.role = input.role?.trim() || null;
   if (input.greeting !== undefined) data.greeting = input.greeting?.trim() || null;
   if (input.systemPrompt !== undefined) data.systemPrompt = input.systemPrompt?.trim() || null;
-  if (input.model !== undefined) data.model = input.model?.trim() || "gemini-1.5-flash";
+  if (input.model !== undefined) data.model = normalizeModel(input.model);
   if (input.voiceProvider !== undefined) data.voiceProvider = normalizeProvider(input.voiceProvider);
   if (input.voiceId !== undefined) data.voiceId = input.voiceId?.trim() || null;
   if (input.tools !== undefined) data.tools = normalizeTools(input.tools);

@@ -15,9 +15,12 @@ import {
 } from "../../src/components/SettingsConsoleFrame";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { showPlatformLink } from "../../src/lib/platformNavigation";
+import { SwiftUpiGatewayCard, type SwiftUpiSettings } from "./SwiftUpiGatewayCard";
+import { CheckoutTaxRateCard } from "./CheckoutTaxRateCard";
 
 type Tab = "orders" | "webhooks";
-type Gateway = "RAZORPAY" | "STRIPE";
+type Gateway = "RAZORPAY" | "STRIPE" | "SWIFTUPI";
 type OrderStatus =
   | "CREATED"
   | "PENDING"
@@ -120,6 +123,8 @@ export default function PaymentsPage() {
   });
 
   const [settings, setSettings] = useState<PaymentSettingsResponse | null>(null);
+  const [swiftUpi, setSwiftUpi] = useState<SwiftUpiSettings | null>(null);
+  const canManage = user?.platformRole == null || user.platformRole === "OWNER" || user.platformRole === "FINANCE";
   const [expandedGateway, setExpandedGateway] = useState("RAZORPAY");
   const [expandedNotification, setExpandedNotification] = useState("PAYMENT_SUCCESS");
   const [tab, setTab] = useState<Tab>("orders");
@@ -131,8 +136,8 @@ export default function PaymentsPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const enabledGatewayCount = useMemo(
-    () => settings?.gateways.filter((item) => item.enabled).length ?? 0,
-    [settings],
+    () => (settings?.gateways.filter((item) => item.gateway !== "SWIFTUPI" && item.enabled).length ?? 0) + Number(Boolean(swiftUpi?.enabled && swiftUpi.configured)),
+    [settings, swiftUpi],
   );
   const notificationsEnabled = useMemo(
     () => settings?.notifications.some((item) => item.enabled) ?? false,
@@ -178,6 +183,7 @@ export default function PaymentsPage() {
     gateway: string,
     patch: Partial<PaymentGatewaySetting>,
   ) {
+    if (!canManage || busyKey) return;
     setBusyKey(`gateway:${gateway}`);
     setErr(null);
     setNotice(null);
@@ -208,6 +214,7 @@ export default function PaymentsPage() {
     event: string,
     patch: Partial<PaymentNotificationTemplate>,
   ) {
+    if (!canManage || busyKey) return;
     setBusyKey(`notification:${event}`);
     setErr(null);
     setNotice(null);
@@ -246,6 +253,10 @@ export default function PaymentsPage() {
       signOut={signOut}
     >
       <SettingsConsoleFrame activeKey="payments" navItems={ADMIN_SETTINGS_NAV}>
+        <SwiftUpiGatewayCard settings={swiftUpi} onSettings={setSwiftUpi}
+          open={expandedGateway === "SWIFTUPI"}
+          onToggle={() => setExpandedGateway(expandedGateway === "SWIFTUPI" ? "" : "SWIFTUPI")} />
+        {(canManage || user.platformRole === "AUDITOR") && <CheckoutTaxRateCard />}
         {err && (
           <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
             {err}
@@ -296,6 +307,7 @@ export default function PaymentsPage() {
                   item={item}
                   open={open}
                   saving={saving}
+                  canManage={canManage}
                   onToggle={() =>
                     setExpandedNotification(open ? "" : item.event)
                   }
@@ -324,7 +336,7 @@ export default function PaymentsPage() {
           </div>
 
           <div className="divide-y divide-slate-100">
-            {(settings?.gateways ?? []).map((item) => {
+            {(settings?.gateways ?? []).filter(item => item.gateway !== "SWIFTUPI").map((item) => {
               const open = expandedGateway === item.gateway;
               const saving = busyKey === `gateway:${item.gateway}`;
               return (
@@ -333,6 +345,8 @@ export default function PaymentsPage() {
                   item={item}
                   open={open}
                   saving={saving}
+                  canManage={canManage}
+                  canOpenVault={showPlatformLink(user.platformRole, "/secret-vault")}
                   onToggle={() => setExpandedGateway(open ? "" : item.gateway)}
                   onSave={(patch) => void patchGateway(item.gateway, patch)}
                 />
@@ -389,12 +403,14 @@ function NotificationCard({
   item,
   open,
   saving,
+  canManage,
   onToggle,
   onSave,
 }: {
   item: PaymentNotificationTemplate;
   open: boolean;
   saving: boolean;
+  canManage: boolean;
   onToggle: () => void;
   onSave: (patch: Partial<PaymentNotificationTemplate>) => void;
 }) {
@@ -435,7 +451,7 @@ function NotificationCard({
 
       {open && (
         <div className="space-y-4 border-t border-slate-100 p-4">
-          <fieldset>
+          <fieldset disabled={saving || !canManage}>
             <legend className="text-sm font-semibold text-slate-700">
               Email status
             </legend>
@@ -467,6 +483,7 @@ function NotificationCard({
             </span>
             <input
               value={subject}
+              disabled={saving || !canManage}
               onChange={(event) => setSubject(event.target.value)}
               className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
             />
@@ -478,6 +495,7 @@ function NotificationCard({
             </span>
             <textarea
               value={message}
+              disabled={saving || !canManage}
               onChange={(event) => setMessage(event.target.value)}
               rows={5}
               className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm leading-6 outline-none focus:border-emerald-500"
@@ -486,7 +504,7 @@ function NotificationCard({
 
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || !canManage}
             onClick={() => onSave({ enabled, subject, message })}
             className="rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
           >
@@ -502,12 +520,16 @@ function GatewayCard({
   item,
   open,
   saving,
+  canManage,
+  canOpenVault,
   onToggle,
   onSave,
 }: {
   item: PaymentGatewaySetting;
   open: boolean;
   saving: boolean;
+  canManage: boolean;
+  canOpenVault: boolean;
   onToggle: () => void;
   onSave: (patch: Partial<PaymentGatewaySetting>) => void;
 }) {
@@ -549,7 +571,7 @@ function GatewayCard({
       {open && (
         <div className="grid gap-4 border-t border-slate-100 p-5 lg:grid-cols-2">
           <div className="rounded-lg border border-slate-200 p-4">
-            <fieldset>
+            <fieldset disabled={saving || !canManage}>
               <legend className="text-sm font-semibold text-slate-700">
                 Gateway status
               </legend>
@@ -581,6 +603,7 @@ function GatewayCard({
               </span>
               <select
                 value={mode}
+              disabled={saving || !canManage}
                 onChange={(event) => setMode(event.target.value)}
                 className="w-full rounded-lg border border-slate-200 px-3 py-2.5 outline-none focus:border-emerald-500"
               >
@@ -592,7 +615,7 @@ function GatewayCard({
 
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || !canManage}
               onClick={() => onSave({ enabled, mode, instructions })}
               className="mt-4 rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
             >
@@ -613,18 +636,19 @@ function GatewayCard({
               </span>
               <textarea
                 value={instructions}
+              disabled={saving || !canManage}
                 onChange={(event) => setInstructions(event.target.value)}
                 rows={5}
                 className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm leading-6 outline-none focus:border-emerald-500"
               />
             </label>
-            <Link
+            {canOpenVault && <Link
               href="/secret-vault"
               className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-800"
             >
               Open Secret Vault
               <ExternalLink className="h-4 w-4" />
-            </Link>
+            </Link>}
           </div>
         </div>
       )}

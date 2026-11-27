@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainHealthOutcome, PlatformActionSeverity } from "@nexaflow/db";
+import { MANAGED_RESELLER_TOKEN_PREFIX } from "../lib/resellerManagedHost";
 import { decideEscalation, explainDomainError, listPartnerDomainHealth, retryPendingCustomerDomainSetup, scanDomainHealth, startDomainHealthWorker, stopDomainHealthWorker } from "./domainHealth.service";
 
 const mocks = vi.hoisted(() => ({
@@ -150,6 +151,7 @@ describe("pending customer domain setup", () => {
     await expect(scanDomainHealth()).resolves.toEqual({ scanned: 0, escalated: 0 });
     expect(mocks.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: {
       status: { in: ["LIVE", "SSL_ACTIVE"] }, tenant: { status: "ACTIVE", domainAsleepSince: null },
+      NOT: { verificationToken: { startsWith: MANAGED_RESELLER_TOKEN_PREFIX } },
     } }));
     expect(mocks.checkDomain).not.toHaveBeenCalled();
   });
@@ -158,7 +160,8 @@ describe("pending customer domain setup", () => {
     const scope = { OR: [{ tenantId: "partner-1" }, { partnerTenantId: "partner-1" }, { tenant: { parentTenantId: "partner-1" } }] };
     await expect(scanDomainHealth("partner-1")).resolves.toEqual({ scanned: 0, escalated: 0 });
     expect(mocks.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      where: { ...scope, status: { in: ["LIVE", "SSL_ACTIVE"] }, tenant: { status: "ACTIVE", domainAsleepSince: null } },
+      where: { ...scope, status: { in: ["LIVE", "SSL_ACTIVE"] }, tenant: { status: "ACTIVE", domainAsleepSince: null },
+        NOT: { verificationToken: { startsWith: MANAGED_RESELLER_TOKEN_PREFIX } } },
     }));
     expect(mocks.prune).not.toHaveBeenCalled();
 
@@ -182,7 +185,8 @@ describe("pending customer domain setup", () => {
         name: "domain-setup-retry", data: { kind: "setup-retry" }, opts: { removeOnComplete: true, removeOnFail: true },
       });
       const process = mocks.worker.mock.calls[0][1];
-      await expect(process({ data: { kind: "setup-retry" } })).resolves.toEqual({ checked: 0, live: 0, failed: 0 });
+      await expect(process({ data: { kind: "setup-retry" } })).resolves.toEqual({ checked: 0, live: 0, failed: 0,
+        managedResellers: { checked: 0, live: 0, failed: 0 } });
       await expect(process({ data: { kind: "scan" } })).resolves.toEqual({ scanned: 0, escalated: 0 });
     } finally {
       stopDomainHealthWorker();

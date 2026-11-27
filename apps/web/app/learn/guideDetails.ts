@@ -112,6 +112,18 @@ export const GUIDE_DETAILS: Readonly<Record<string, LearnGuideDetails>> = {
     checks: ["The status endpoint succeeds with the intended key scope.", "Webhook delivery history shows the expected event and your endpoint verifies its signature."],
     troubleshooting: [{ issue: "The API returns 401 or 403", resolution: "Check key validity, expiry, permissions and WhatsApp number scope. Keep credentials out of screenshots and Support messages." }], relatedGuideIds: ["integrations", "account"],
   },
+  "ai-voice-preview": {
+    roles: ["Business administrator"],
+    prerequisites: ["Voice Preview access for your workspace, Sarvam configured by the platform administrator and an active workspace AI provider.", "A browser with microphone permission on the secure Nexa Flow site."],
+    availability: { title: "Browser preview with workspace access", description: "Voice Preview tests one spoken exchange. Live AI calls and recording are currently unavailable." },
+    stepTitles: ["Connect an AI provider", "Choose a saved assistant", "Record and send a sample", "Listen to the reply"],
+    checks: ["The transcript matches your sample, the reply follows the saved instructions and the audio plays.", "Use sample speech without customer information. Sarvam receives the clip and the selected AI provider receives its transcript."],
+    troubleshooting: [
+      { issue: "Voice Preview is unavailable", resolution: "Check the status in Test voice. Ask your platform administrator about workspace access and speech setup, then confirm your active text model and key in AI providers." },
+      { issue: "The recording does not start", resolution: "Allow microphone access in the browser’s site controls and check your input device. Close and reopen the preview before trying again." },
+    ],
+    relatedGuideIds: ["knowledge-base", "whatsapp-calling"],
+  },
   "whatsapp-calling": {
     goal: "Prepare a number’s calling hours, routing and panel preferences; then answer an authorized incoming call after activation and distinguish confirmed provider results from previews.",
     prerequisites: ["Calling activated by the platform administrator after Meta eligibility, signed calls-webhook subscription and audio transport checks. It is off by default.", "An eligible connected Meta number, the call-answer permission and access to its conversation and receiving number. Existing custom roles need the call-answer permission explicitly. Support sessions cannot receive or control calls.", "A supported HTTPS browser with microphone permission and working audio devices, or native Android 0.2.1 with Calling support. Only a Business Admin with WhatsApp configuration permission can change a number’s calling policy."],

@@ -4,6 +4,7 @@ import type { Prisma } from "@nexaflow/db";
 const mocks = vi.hoisted(() => ({
   candidates: vi.fn(), transition: vi.fn(), transaction: vi.fn(), queue: vi.fn(), events: vi.fn(), claim: vi.fn(),
   subscription: vi.fn(), replacementPlan: vi.fn(), recipient: vi.fn(), send: vi.fn(),
+  lock: vi.fn(), applyDowngrade: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({ prisma: {
@@ -12,6 +13,8 @@ vi.mock("@nexaflow/db", () => ({ prisma: {
   user: { findFirst: mocks.recipient }, $transaction: mocks.transaction,
 } }));
 vi.mock("./email.service", () => ({ sendEmail: mocks.send }));
+vi.mock("./customerPlanLock.service", () => ({ lockTenantPlans: mocks.lock }));
+vi.mock("./customerPlanDowngrade.service", () => ({ applyDueFreePlanDowngrade: mocks.applyDowngrade }));
 
 import { buildSubscriptionLifecycleEmail, dispatchSubscriptionLifecycleEmails, expireDirectSubscriptions, queueSubscriptionLifecycleEmail } from "./subscriptionLifecycle.service";
 
@@ -78,6 +81,15 @@ describe("direct paid subscription lifecycle", () => {
     mocks.candidates.mockResolvedValue([subscription]);
     mocks.transition.mockResolvedValue({ count: 0 });
     await expireDirectSubscriptions(afterExpiry);
+    expect(mocks.queue).not.toHaveBeenCalled();
+  });
+
+  it("applies a due Free plan in the same locked expiry transaction without a stale renewal notice", async () => {
+    mocks.candidates.mockResolvedValue([subscription]);
+    mocks.applyDowngrade.mockResolvedValue(true);
+    await expireDirectSubscriptions(afterExpiry);
+    expect(mocks.lock).toHaveBeenCalledWith(tx, subscription.tenantId);
+    expect(mocks.applyDowngrade).toHaveBeenCalledWith(tx, subscription, afterExpiry);
     expect(mocks.queue).not.toHaveBeenCalled();
   });
 

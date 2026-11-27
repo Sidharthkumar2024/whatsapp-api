@@ -72,6 +72,18 @@ export const LEARN_TOPICS = [
         "In the separate Calling demo, choose Simulate incoming call. Try Answer, Mute, Unmute and End call, or Decline while it is ringing. The demo uses no audio or WhatsApp connection. It does not verify real browser or Android calls, Meta eligibility or an iPhone build.",
       ],
       links: [{ label: "Open WhatsApp Numbers", href: "/whatsapp-numbers" }, { label: "Review WhatsApp connection", href: "/whatsapp-settings" }, { label: "Open Business hours", href: "/settings/business-hours" }, { label: "Get the native app", href: "/mobile" }],
+    }, {
+      id: "ai-voice-preview", title: "Test an AI Call Assistant’s voice",
+      summary: "Speak a short sample and listen to a reply using your assistant’s instructions.",
+      keywords: "ai calling voice preview microphone sarvam shubh hindi english openai chatgpt claude gemini speech text transcript",
+      level: "beginner", tutorial: true,
+      steps: [
+        "Ask your platform administrator for Voice Preview access. In Integrations → AI providers, choose OpenAI, Claude or Gemini. Save your workspace API key, choose a chat model and select Voice Preview under Modules.",
+        "Open Account → AI Call Assistants → New assistant. Choose a role and a connected AI model, or leave the model at Choose later to save a draft. Add the instructions you want to try, save, then choose Test voice for that assistant.",
+        "Select Hindi or English and the AI model. Choose Record voice, grant microphone access and speak a short sample. Stop recording when you finish. Choose Send for preview to share the clip, or Discard clip to clear it.",
+        "Read the transcript and the assistant’s reply, then play the audio. Voice Preview uses Sarvam Shubh for speech and your selected model for the reply. Customer calls and actions are outside this browser test.",
+      ],
+      links: [{ label: "Open AI Call Assistants", href: "/call-assistants" }, { label: "Open AI providers", href: "/ai-providers" }],
     }],
   },
   {
@@ -253,7 +265,7 @@ export const LEARN_CATEGORIES = [
   { id: "campaigns-analytics", title: "Campaigns & analytics", guideIds: ["campaigns"] },
   { id: "automation", title: "Automation & chatbot builder", guideIds: ["greetings-and-away", "chatbot-builder", "comment-to-dm"] },
   { id: "whatsapp-flows", title: "WhatsApp Flows", guideIds: ["whatsapp-forms"] },
-  { id: "ai-knowledge", title: "AI & knowledge base", guideIds: ["knowledge-base"] },
+  { id: "ai-knowledge", title: "AI & knowledge base", guideIds: ["knowledge-base", "ai-voice-preview"] },
   { id: "sales-pipeline", title: "Sales pipeline", guideIds: ["sales-pipeline"] },
   { id: "commerce-payments", title: "Commerce & payments", guideIds: ["commerce", "shopify-commerce"] },
   { id: "integrations", title: "Integrations", guideIds: ["integrations", "shopify-commerce", "connected-channels", "comment-to-dm"] },

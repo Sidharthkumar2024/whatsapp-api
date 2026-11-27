@@ -56,6 +56,29 @@ async function partnerFixture(page: Page, baseURL: string, handle: (path: string
   await page.setViewportSize({ width: 390, height: 840 });
 }
 
+test("a reseller reserves an address explicitly and keeps the canonical sign-in until DNS is ready", async ({ page, baseURL }) => {
+  test.setTimeout(60_000);
+  let reserved = false; const writes: string[] = [];
+  await partnerFixture(page, baseURL!, (path, request) => {
+    if (path === "/api/v1/partner/program") return { data: { tier: { code: "RESELLER", name: "Reseller", whiteLabel: false, feePaise: 0, termMonths: 12, basicPricePaise: 1000, fullPricePaise: 2000, freeAccounts: 0, maxTrials: 2, trialDays: 7, volumeDiscounts: [] }, wallet: { balanceCredits: 0 }, prices: { BASIC: { chargedPaise: 1000 }, FULL: { chargedPaise: 2000 } } } };
+    if (path === "/api/v1/partner/program/managed-subdomain") {
+      if (request.method() === "POST") { writes.push(path); reserved = true; }
+      return { data: { status: reserved ? "PENDING_INFRASTRUCTURE" : "NOT_RESERVED", hostname: reserved ? "reseller-fixture.nexadly.com" : null, loginUrl: "https://login.nexadly.com/login" } };
+    }
+    if (["/api/v1/partner/account-charges", "/api/v1/partner/referrals"].includes(path)) return { data: [] };
+    return {};
+  });
+  await page.goto("/partner/plan", { waitUntil: "domcontentloaded", timeout: 30_000 });
+  const address = page.getByRole("region", { name: "Reseller sign-in address", exact: true });
+  await expect(address.getByRole("button", { name: "Reserve address", exact: true })).toBeVisible({ timeout: 20_000 });
+  expect(writes).toHaveLength(0);
+  await address.getByRole("button", { name: "Reserve address", exact: true }).click();
+  await expect(address.getByRole("status")).toContainText("DNS, HTTPS and portal routing are pending");
+  await expect(address.getByRole("link", { name: "Open Nexa Flow sign-in", exact: true })).toHaveAttribute("href", "https://login.nexadly.com/login");
+  await expect(address.getByRole("link", { name: "Open reseller sign-in", exact: true })).toHaveCount(0);
+  expect(writes).toHaveLength(1);
+});
+
 test("customer connections support business search and health filters without technical setup controls", async ({ page, baseURL }) => {
   await partnerFixture(page, baseURL!, (path) => path === "/api/v1/partner/channels" ? { data: [
     { id: "salon", name: "Salon customer", status: "ACTIVE", wabaPhoneNumber: "+919800000001", wabaBusinessName: "Salon", isConnected: true, tokenExpired: false, tokenExpiringSoon: false, _count: { conversations: 8, contacts: 12 } },
@@ -279,12 +302,11 @@ test("unpaid White-label owners see purchase steps before protected setup reques
 });
 
 test("White-label setup fails closed when the plan check fails and can retry", async ({ page, baseURL }) => {
-  let planLoads = 0;
+  let planCheckUnavailable = true;
   let protectedRequests = 0;
   await partnerFixture(page, baseURL!, path => {
     if (path === "/api/v1/partner/program") {
-      planLoads += 1;
-      return planLoads === 1 ? { status: 503, error: "Plan check unavailable." } : { data: {
+      return planCheckUnavailable ? { status: 503, error: "Plan check unavailable." } : { data: {
         tier: { name: "White-label", whiteLabel: true, isActive: true }, tierFee: { firstPaymentRequired: true },
       } };
     }
@@ -293,6 +315,9 @@ test("White-label setup fails closed when the plan check fails and can retry", a
   });
   await page.goto("/partner/whitelabel");
   await expect(page.getByRole("heading", { name: "Your plan could not load" })).toBeVisible();
+  // Both the shell and setup screen read the program. Availability changes
+  // on an explicit retry, independent of which initial request arrives first.
+  planCheckUnavailable = false;
   await page.getByRole("button", { name: "Retry plan check" }).click();
   await expect(page.getByRole("heading", { name: "Buy your White-label plan to begin" })).toBeVisible();
   expect(protectedRequests).toBe(0);

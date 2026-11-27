@@ -108,7 +108,7 @@ export function platformCapabilityForRequest(
   if (
     (verb === "POST" && /^\/api\/v1\/admin\/partner-health\/[^/]+\/domain-countdown\/?$/.test(path)) ||
     /\/api\/v1\/tenants(\/|$)/.test(path) ||
-    /\/admin\/(products|managed-services|credit-rules|languages|cms|ai-prompts|ai-template-categories|template-starters)(\/|$)/.test(
+    /\/admin\/(products|managed-services|credit-rules|languages|cms|ai-prompts|ai-template-categories|template-starters|chatbot-starters)(\/|$)/.test(
       path,
     )
   ) {

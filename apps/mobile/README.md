@@ -8,7 +8,10 @@ JWT/RBAC boundary.
 
 - Secure email/password + TOTP sign-in, refresh-token rotation, iOS Keychain /
   Android Keystore storage and device-only sign-out.
-- Realtime WhatsApp Inbox with search, unread filtering and conversation timelines.
+- Channel-aware Inbox with search, unread filtering and conversation timelines.
+  The picker reads tenant channel availability and keeps Agent assignment scope.
+  WhatsApp, Instagram, Messenger and website chat are separate filters; unknown
+  or disabled channels do not expose reply tools. Telegram is not implemented.
 - Agents and team leads can open **Tasks** from the Inbox to see their own assigned
   work, refresh the list, and update task status. Managers create and assign tasks
   in the web workspace.
@@ -107,6 +110,24 @@ cd android
 
 The Android package is `android/app/build/outputs/apk/release/app-release.apk`
 relative to `apps/mobile`. Verify it with Android SDK `apksigner verify`.
+
+For the existing Android Firebase client, `NEXAFLOW_ANDROID_PREVIEW_PUSH=1`
+opts the preview into native Android push. `GOOGLE_SERVICES_JSON` must contain
+exactly one Android client for `com.nexaflow.ai.preview`; a production-package
+client or server service-account file is rejected. This option keeps iOS
+Firebase disabled. The usual preview remains push-disabled without this opt-in.
+An installed receiver or generated bundle does not prove physical-device delivery.
+
+The first Android 13+ notification permission attempt waits until the app is
+active and records its install-level attempt. A later retry remains available in
+Notification settings. The three-screen Welcome tour retains swipe, Next, Skip,
+RTL and reduced-motion behavior, including when updating an existing sign-in.
+
+Conversation reads, realtime listeners, AI suggestions and asynchronous media
+pickers are scoped to the current account and focus visit. Returning to a chat
+rechecks channel availability before enabling replies. Instagram and Messenger
+offer text and images only; WhatsApp voice, locations, templates, quotes and
+reactions stay on WhatsApp. Website chat retains its existing rich attachments.
 A signed iPhone device build uses the `preview-device` EAS profile and Apple
 provisioning. The public [Nexa Flow mobile guide](https://whatsapp.nexadly.com/mobile)
 also covers access through the iPhone Home Screen.

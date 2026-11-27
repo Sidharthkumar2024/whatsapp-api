@@ -33,6 +33,7 @@ import {
 } from "../services/email.service";
 import { getWebUrl } from "../services/platformSettings.service";
 import { requireAuth, RequestWithAuth , PARTNER_PAUSED_MESSAGE } from "../middleware/auth";
+import { redisRateLimit } from "../middleware/redisRateLimit";
 import {
   gateTwoFactor,
   verifyUserToken,
@@ -49,9 +50,9 @@ import { attachReferral } from "../services/partnerReferral.service";
 import { sessionOverLimit } from "../services/customRole.service";
 import { asleepPartnerForOrigin, partnerForOrigin, pausedMessage } from "../services/partnerDomainSleep.service";
 import { buildPartnerVerifyEmail, provisionPartnerTrialWorkspace, SIGNUPS_CLOSED } from "../services/partnerSignup.service";
-
-import { redisRateLimit } from "../middleware/redisRateLimit";
-import { activateResellerRegistration, activateWhiteLabelRegistration, isResellerSetupToken, isWhiteLabelSetupToken } from "../services/resellerRegistration.service";
+import {
+  activateResellerRegistration, activateWhiteLabelRegistration, isResellerSetupToken, isWhiteLabelSetupToken,
+} from "../services/resellerRegistration.service";
 
 const router = Router();
 const resellerActivationLimit = redisRateLimit({ name: "reseller-activation", windowMs: 60_000, max: 10 });
@@ -204,7 +205,7 @@ async function sendFreshVerificationEmail(
   // A sign-up on a partner's domain verifies on that domain, in its name.
   const verifyUrl = `${partnerSite?.origin ?? signupWebOrigin()}/verify-email?${params}`;
   const email = partnerSite
-    ? { ...buildPartnerVerifyEmail(user.email, verifyUrl, partnerSite.brandName), tenantId: user.tenantId ?? undefined }
+    ? { ...buildPartnerVerifyEmail(user.email, verifyUrl, partnerSite.brandName), tenantId: user.tenantId ?? undefined, brandedAuthentication: true }
     : buildVerifyEmailEmail(user.email, verifyUrl);
   try {
     await sendEmail({ ...email, authentication: true });
@@ -729,8 +730,15 @@ router.post(
             expiresAt: new Date(Date.now() + 30 * 60 * 1000),
           },
         });
-        const resetUrl = `${loginWebOrigin()}/reset-password?token=${raw}`;
-        await sendEmail({ ...buildPasswordResetEmail(user.email, resetUrl), authentication: true }).catch(() => {
+        const partner = site?.partnerPortal ? await partnerForOrigin(req.get("origin")) : null;
+        const brand = partner?.branding?.brandName || partner?.name;
+        const resetOrigin = partner ? new URL(req.get("origin")!).origin : loginWebOrigin();
+        const resetUrl = `${resetOrigin}/reset-password?token=${raw}`;
+        await sendEmail({
+          ...buildPasswordResetEmail(user.email, resetUrl, brand),
+          authentication: true,
+          ...(partner && { tenantId: user.tenantId ?? undefined, brandedAuthentication: true }),
+        }).catch(() => {
           console.warn("[auth] Password reset email delivery was unavailable.");
         });
         if (user.tenantId) {
