@@ -13,6 +13,7 @@ import { resolvePublicWebhookDestination } from "../lib/ssrfGuard";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { requireFeature } from "../services/features.service";
 import { retryWebhookDelivery, sendTestWebhook } from "../services/webhook.service";
+import { webhookHealth } from "../lib/webhookHealth";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requireFeature("webhooks"));
@@ -68,12 +69,40 @@ router.get(
         orderBy: { createdAt: "desc" },
         select: webhookPublicFields,
       });
-      res.json({ success: true, data: items });
+      res.json({ success: true, data: await withHealth(items) });
     } catch (err) {
       next(err);
     }
   },
 );
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Adds delivery health to each webhook: latest attempt plus delivered and
+ * failed attempts in the last 24 hours. Ids come from the caller's
+ * tenant-scoped list, so the log reads stay inside that tenant.
+ */
+async function withHealth<T extends { id: string }>(items: T[]) {
+  if (items.length === 0) return [];
+  const ids = items.map((item) => item.id);
+  const recent = { webhookId: { in: ids }, createdAt: { gte: new Date(Date.now() - DAY_MS) } };
+  const [latest, delivered, attempted] = await Promise.all([
+    Promise.all(ids.map((webhookId) => prisma.webhookLog.findFirst({
+      where: { webhookId },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true, statusCode: true },
+    }))),
+    prisma.webhookLog.groupBy({ by: ["webhookId"], where: { ...recent, statusCode: { gte: 200, lt: 300 } }, _count: { _all: true } }),
+    prisma.webhookLog.groupBy({ by: ["webhookId"], where: recent, _count: { _all: true } }),
+  ]);
+  const count = (rows: Array<{ webhookId: string; _count: { _all: number } }>, id: string) =>
+    rows.find((row) => row.webhookId === id)?._count._all ?? 0;
+  return items.map((item, index) => {
+    const ok = count(delivered, item.id);
+    return { ...item, health: webhookHealth({ latest: latest[index], delivered24h: ok, failed24h: count(attempted, item.id) - ok }) };
+  });
+}
 
 router.get("/events", (_req, res) => {
   res.json({ success: true, data: EVENT_VALUES });

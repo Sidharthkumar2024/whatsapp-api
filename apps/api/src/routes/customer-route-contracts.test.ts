@@ -35,6 +35,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
       findMany: mocks.webhookList,
       update: mocks.webhookUpdate,
     },
+    webhookLog: { findFirst: async () => null, groupBy: async () => [] },
   },
 }));
 vi.mock("../middleware/auth", () => ({

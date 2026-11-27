@@ -2420,6 +2420,9 @@ model WebhookLog {
   deliveryId  String?
 
   createdAt DateTime @default(now())
+
+  // Delivery log and endpoint health read one webhook's newest attempts.
+  @@index([webhookId, createdAt])
 }
 
 // ============================================================================

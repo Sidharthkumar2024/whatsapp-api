@@ -2364,3 +2364,26 @@ Format:
     uses them now.
   - The dot-matrix canvases only draw while on screen and show a still frame
     for reduced-motion visitors.
+
+## ADR-093 — Webhook endpoint health
+
+- **Date**: 2026-11-27
+- **Status**: Accepted (step 2 of the WhatsOmni screen review)
+- **Context**: Customers could only see whether a webhook was switched on,
+  not whether their endpoint was actually taking deliveries. The delivery
+  log had no index, so per-endpoint reads scanned the whole table.
+- **Decision**:
+  - `GET /api/v1/webhooks` adds `health` to each endpoint: the latest attempt
+    (time and HTTP code) plus delivered and failed attempts in the last 24
+    hours. Every attempt, first try or retry, is one `WebhookLog` row; only
+    2xx counts as delivered.
+  - Status rule (`apps/api/src/lib/webhookHealth.ts`): no attempts →
+    *No deliveries yet*; latest attempt failed or got no answer → *Failing*;
+    latest worked but something failed in 24 h → *Some failures*; otherwise
+    *Healthy*.
+  - Log reads use only webhook ids from the caller's tenant-scoped list.
+  - New index `WebhookLog(webhookId, createdAt)` (migration
+    `20261127100000_webhook_log_index`) serves this and the delivery-log tab.
+- **Consequences**: One small query per endpoint plus two grouped counts on
+  each list load; tenants have a handful of endpoints, so this stays cheap.
+  No alerting yet: health is shown, not pushed.
