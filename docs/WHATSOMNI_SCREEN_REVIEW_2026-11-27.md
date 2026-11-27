@@ -93,6 +93,14 @@ template as the customer panel in step 1 below.
    Pipelines got number cards and coloured stage headers; Contacts got
    search and a stage filter; Campaigns show delivered / read / failed as a
    share of sent. Home, Inbox and Appointments needed no layout change.
+
+   *Step 2 progress (27 Nov):* done — calendar month view; booking links per
+   service and per person; webhook health (ADR-093); knowledge-base test
+   search as its own box; quick-reply usage counts; API examples in cURL,
+   Node.js, Python and PHP; this month's API calls per key. The API request
+   log already existed (time, request, status, latency, IP per key). Not
+   done: a monthly API allowance on plans (a plan-limit change, left for the
+   super admin plan-limits work) and the Home KPI dashboard.
 2. **Small screen gaps**: Home KPI dashboard; pipeline KPI cards, priority
    and coloured stages; calendar month view and several booking links;
    knowledge-base search sandbox; quick-reply usage counts; webhook health;
