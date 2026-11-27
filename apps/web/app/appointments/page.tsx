@@ -12,6 +12,8 @@ import {
 } from "../../src/components/AppointmentTools";
 import { BookingStaffDialog, type BookingStaff } from "../../src/components/BookingStaffDialog";
 import { MyBookingTimeOff } from "../../src/components/MyBookingTimeOff";
+import { AppointmentMonth } from "../../src/components/AppointmentMonth";
+import { monthGrid, monthStart, shiftMonth } from "../../src/lib/monthGrid";
 
 type Status = "PENDING" | "CONFIRMED" | "CANCELLED" | "COMPLETED" | "NO_SHOW";
 
@@ -62,6 +64,20 @@ const STATUS_LABELS: Record<Status, string> = {
   NO_SHOW: "No show",
 };
 
+const PAGE_SIZE = 200;
+// A month can hold more bookings than one page; read up to 1,000 of them.
+const MONTH_PAGES = 5;
+
+async function loadMonth(query: string, signal: AbortSignal) {
+  const items: Appointment[] = [];
+  for (let page = 1; page <= MONTH_PAGES; page += 1) {
+    const batch = await api.get<Appointment[]>(`/api/v1/appointments?${query}&page=${page}`, { signal });
+    items.push(...batch);
+    if (batch.length < PAGE_SIZE) return { items, truncated: false };
+  }
+  return { items, truncated: true };
+}
+
 function groupByDate(items: Appointment[], timezone: string): Array<[string, Appointment[]]> {
   const groups = new Map<string, Appointment[]>();
   for (const a of items) {
@@ -80,7 +96,7 @@ export default function AppointmentsPage() {
   const [items, setItems] = useState<Appointment[]>([]);
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [err, setErr] = useState<string | null>(null);
-  const [filter, setFilter] = useState<"upcoming" | "day" | "week" | "all">(
+  const [filter, setFilter] = useState<"upcoming" | "day" | "week" | "month" | "all">(
     "upcoming",
   );
   const [dialog, setDialog] = useState<"availability" | "block" | "new" | "staff" | null>(null);
@@ -106,9 +122,14 @@ export default function AppointmentsPage() {
   const [calendarDate, setCalendarDate] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const timezone = availability?.timezone ?? "UTC";
-  const calendar = filter === "day" || filter === "week";
-  const date = calendarDate || appointmentDateAt(new Date(), timezone);
-  const days = filter === "week" ? 7 : 1;
+  const calendar = filter === "day" || filter === "week" || filter === "month";
+  const today = appointmentDateAt(new Date(), timezone);
+  const date = calendarDate || today;
+  const month = monthStart(date);
+  const grid = useMemo(() => monthGrid(month), [month]);
+  const rangeStart = filter === "month" ? grid.start : date;
+  const days = filter === "month" ? grid.days.length : filter === "week" ? 7 : 1;
+  const [truncated, setTruncated] = useState(false);
   const grouped = useMemo(() => groupByDate(items, timezone), [items, timezone]);
   const activeRequest = useRef<AbortController | null>(null);
 
@@ -118,20 +139,23 @@ export default function AppointmentsPage() {
     activeRequest.current = controller;
     try {
       setErr(null);
-      const range = calendar ? `calendarStart=${date}&calendarDays=${days}` : "";
+      const range = calendar ? `calendarStart=${rangeStart}&calendarDays=${days}` : "";
       const who = person ? `&assignedAgentId=${encodeURIComponent(person)}` : "";
-      const query = `limit=${calendar ? 200 : 100}${range ? `&${range}` : filter === "upcoming" ? `&from=${new Date().toISOString()}` : ""}${who}`;
-      const [data, unavailable] = await Promise.all([
-        api.get<Appointment[]>(`/api/v1/appointments?${query}`, { signal: controller.signal }),
+      const query = `limit=${calendar ? PAGE_SIZE : 100}${range ? `&${range}` : filter === "upcoming" ? `&from=${new Date().toISOString()}` : ""}${who}`;
+      const [loaded, unavailable] = await Promise.all([
+        filter === "month"
+          ? loadMonth(query, controller.signal)
+          : api.get<Appointment[]>(`/api/v1/appointments?${query}`, { signal: controller.signal }).then((list) => ({ items: list, truncated: false })),
         range ? api.get<BlockedTime[]>(`/api/v1/appointments/blocks?${range}`, { signal: controller.signal }) : [],
       ]);
       if (controller.signal.aborted) return;
-      setItems(data);
+      setItems(loaded.items);
+      setTruncated(loaded.truncated);
       setBlocks(person ? unavailable.filter((b) => !b.staffUserId || b.staffUserId === person) : unavailable);
     } catch (e) {
       if (!controller.signal.aborted) setErr(e instanceof ApiClientError ? e.message : "Load failed");
     }
-  }, [calendar, date, days, filter, person]);
+  }, [calendar, rangeStart, days, filter, person]);
 
   useEffect(() => {
     if (!user) return;
@@ -251,7 +275,7 @@ export default function AppointmentsPage() {
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2.5 sm:p-3">
         <div role="group" aria-label="Appointment date range" className="nx-workspace-tabs max-w-full flex-wrap gap-0.5">
-          {(["upcoming", "day", "week", "all"] as const).map((f) => (
+          {(["upcoming", "day", "week", "month", "all"] as const).map((f) => (
             <button
               key={f}
               type="button"
@@ -259,7 +283,7 @@ export default function AppointmentsPage() {
               onClick={() => setFilter(f)}
               className="nx-workspace-tab min-h-9"
             >
-              {f === "upcoming" ? "Upcoming" : f === "day" ? "Day" : f === "week" ? "Week" : "All"}
+              {f === "upcoming" ? "Upcoming" : f === "day" ? "Day" : f === "week" ? "Week" : f === "month" ? "Month" : "All"}
             </button>
           ))}
         </div>
@@ -297,15 +321,28 @@ export default function AppointmentsPage() {
       {calendar && <section aria-label="Appointment calendar" className="mb-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div role="group" aria-label="Calendar navigation" className="flex flex-wrap gap-1.5">
-            <button type="button" className={button} onClick={() => setCalendarDate(moveAppointmentDate(date, -days))}><ChevronLeft aria-hidden="true" className="size-4 rtl:rotate-180" />Previous</button>
-            <button type="button" className={button} onClick={() => setCalendarDate(appointmentDateAt(new Date(), timezone))}>Today</button>
-            <button type="button" className={button} onClick={() => setCalendarDate(moveAppointmentDate(date, days))}>Next<ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" /></button>
+            <button type="button" className={button} onClick={() => setCalendarDate(filter === "month" ? shiftMonth(date, -1) : moveAppointmentDate(date, -days))}><ChevronLeft aria-hidden="true" className="size-4 rtl:rotate-180" />Previous</button>
+            <button type="button" className={button} onClick={() => setCalendarDate(today)}>Today</button>
+            <button type="button" className={button} onClick={() => setCalendarDate(filter === "month" ? shiftMonth(date, 1) : moveAppointmentDate(date, days))}>Next<ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" /></button>
           </div>
+          {filter === "month" && (
+            <h2 className="text-base font-extrabold tracking-tight text-[var(--nx-text)]">
+              {new Date(`${month}T00:00:00Z`).toLocaleDateString(undefined, { timeZone: "UTC", month: "long", year: "numeric" })}
+            </h2>
+          )}
           <label className="flex flex-wrap items-center gap-2 text-sm text-[var(--nx-muted)]">Calendar date
             <input type="date" className="nx-workspace-field min-h-10 rounded-xl" value={date} onChange={(event) => setCalendarDate(event.target.value)} />
           </label>
         </div>
-        <AppointmentCalendar start={date} count={days} timezone={timezone} appointments={items} blocks={blocks} staffNames={staffNames} />
+        {filter === "month" ? (
+          <>
+            <AppointmentMonth month={month} today={today} timezone={timezone} appointments={items} blocks={blocks}
+              onPickDay={(day) => { setCalendarDate(day); setFilter("day"); }} />
+            {truncated && <p className="mt-2 text-xs text-[var(--nx-muted)]">Showing the first 1,000 bookings this month. Open a day or week to see the rest.</p>}
+          </>
+        ) : (
+          <AppointmentCalendar start={date} count={days} timezone={timezone} appointments={items} blocks={blocks} staffNames={staffNames} />
+        )}
       </section>}
 
       {err && (

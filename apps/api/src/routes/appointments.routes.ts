@@ -259,6 +259,9 @@ publicBookingRouter.post(
 const router = Router();
 router.use(requireAuth, requireTenantScope, requireFeature("appointments"));
 
+// Day, week or a month grid (up to six weeks).
+const MAX_CALENDAR_DAYS = 42;
+
 const listQuerySchema = z.object({
   status: z
     .enum(["PENDING", "CONFIRMED", "CANCELLED", "COMPLETED", "NO_SHOW"])
@@ -266,7 +269,7 @@ const listQuerySchema = z.object({
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
   calendarStart: z.string().date().optional(),
-  calendarDays: z.coerce.number().int().min(1).max(7).optional(),
+  calendarDays: z.coerce.number().int().min(1).max(MAX_CALENDAR_DAYS).optional(),
   assignedAgentId: z.string().cuid().optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -317,7 +320,7 @@ const availabilitySchema = z.object({
   defaultServiceId: z.string().cuid().nullable().optional(),
 }).strict();
 const blocksQuerySchema = z.object({ from: z.string().datetime(), to: z.string().datetime() });
-const calendarQuerySchema = z.object({ calendarStart: z.string().date(), calendarDays: z.coerce.number().int().min(1).max(7) });
+const calendarQuerySchema = z.object({ calendarStart: z.string().date(), calendarDays: z.coerce.number().int().min(1).max(MAX_CALENDAR_DAYS) });
 
 async function calendarBounds(tenantId: string, start: string, days: number) {
   const { timezone } = await getBookingSettings(tenantId);

@@ -159,6 +159,18 @@ describe("appointment calendar", () => {
     expect((await fetch(`${origin}/api/v1/appointments/blocks${query}`)).status).toBe(200);
     expect(mocks.blocks).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "tenant-a", startsAt: { lt: new Date(to) }, endsAt: { gt: new Date(from) } } }));
   });
+
+  it("reads a six-week month grid and nothing longer", async () => {
+    const month = "?calendarStart=2026-10-26&calendarDays=42";
+    expect((await fetch(`${origin}/api/v1/appointments${month}`)).status).toBe(200);
+    expect(mocks.bookings).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "tenant-a", scheduledAt: { gte: new Date("2026-10-26T04:00:00.000Z"), lt: new Date("2026-12-07T05:00:00.000Z") } } }));
+    expect((await fetch(`${origin}/api/v1/appointments/blocks${month}`)).status).toBe(200);
+    mocks.bookings.mockClear();
+    const tooLong = "?calendarStart=2026-10-26&calendarDays=43";
+    expect((await fetch(`${origin}/api/v1/appointments${tooLong}`)).status).toBeGreaterThanOrEqual(400);
+    expect((await fetch(`${origin}/api/v1/appointments/blocks${tooLong}`)).status).toBeGreaterThanOrEqual(400);
+    expect(mocks.bookings).not.toHaveBeenCalled();
+  });
 });
 
 describe("authenticated whole-day blocks", () => {
