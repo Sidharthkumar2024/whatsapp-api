@@ -8,6 +8,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { API_BASE, api, ApiClientError, getBrowserAccessToken } from "../../src/lib/api";
 import { resolveApiBase } from "../../src/lib/apiBase";
 import { DEFAULT_API_KEY_RATE_LIMIT } from "@nexaflow/shared";
+import { ApiUsageMeter } from "../../src/components/ApiUsageMeter";
 
 interface WaNumber { id: string; label: string | null; displayPhoneNumber: string | null; isPrimary: boolean }
 const numberName = (n: WaNumber) => `${n.label || n.displayPhoneNumber || "WhatsApp number"}${n.isPrimary ? " (main)" : ""}`;
@@ -279,6 +280,7 @@ export default function DeveloperPage() {
         ))}
       </nav>
 
+      <ApiUsageMeter />
       {usage && (
         <div className="mb-5 rounded-md border border-slate-200 bg-white p-4 text-sm shadow-sm">
           <div className="font-semibold text-slate-950">API usage (7 days)</div>
