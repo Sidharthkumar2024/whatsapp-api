@@ -86,6 +86,13 @@ template as the customer panel in step 1 below.
    with the busiest screens: Home, Inbox, Campaigns, Contacts, Pipelines,
    Appointments. *Many of these pages also hold another agent's uncommitted
    edits; each page is done and committed separately.*
+
+   *Progress (27 Nov):* console look live in the customer panel and super
+   admin; the partner portal's two lines wait for the other agent's
+   partner light/dark work (it replaces the old four-theme switch).
+   Pipelines got number cards and coloured stage headers; Contacts got
+   search and a stage filter; Campaigns show delivered / read / failed as a
+   share of sent. Home, Inbox and Appointments needed no layout change.
 2. **Small screen gaps**: Home KPI dashboard; pipeline KPI cards, priority
    and coloured stages; calendar month view and several booking links;
    knowledge-base search sandbox; quick-reply usage counts; webhook health;
