@@ -3394,6 +3394,10 @@ model CannedReply {
   mode               String   @default("EDIT")
   /// WhatsApp numbers this reply shows on. Empty = every number.
   wabaNumberIds      String[] @default([])
+  /// Times agents used this reply in the inbox (sent, or put in the
+  /// composer to edit), and when it was last used.
+  useCount           Int       @default(0)
+  lastUsedAt         DateTime?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 

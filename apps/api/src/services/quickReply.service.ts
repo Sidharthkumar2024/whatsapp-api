@@ -72,6 +72,22 @@ export function renderStep(step: Step, ctx: VarContext): Step {
 }
 
 /** Sends a reply's steps in order on a conversation; stops at the first failure. */
+/**
+ * Counts one use of a quick reply (shown on the Quick replies screen).
+ * Scoped by tenant; a failed count never fails the send it follows.
+ */
+export async function recordQuickReplyUse(tenantId: string, replyId: string): Promise<boolean> {
+  try {
+    const { count } = await prisma.cannedReply.updateMany({
+      where: { id: replyId, tenantId },
+      data: { useCount: { increment: 1 }, lastUsedAt: new Date() },
+    });
+    return count > 0;
+  } catch {
+    return false;
+  }
+}
+
 export async function sendQuickReply(args: {
   tenantId: string; replyId: string; conversationId: string; actorUserId: string; actorName?: string | null;
   scope: Record<string, unknown>;
@@ -113,9 +129,11 @@ export async function sendQuickReply(args: {
         sent.push((await sendConversationInteractive({ ...base, message: { kind: "location_request", body: step.text } })).message.id);
       }
     } catch (err) {
+      if (sent.length) await recordQuickReplyUse(args.tenantId, reply.id);
       return { sent: sent.length, total: stepsOf(reply).length, error: err instanceof Error ? err.message : "Send failed", messageIds: sent };
     }
   }
+  if (sent.length) await recordQuickReplyUse(args.tenantId, reply.id);
   return { sent: sent.length, total: sent.length, error: null as string | null, messageIds: sent };
 }
 

@@ -1025,6 +1025,8 @@ export function WhatsAppInbox({
       setQuickReplyReview({ selection, reply });
       return;
     }
+    // Count this use for the Quick replies screen (sends are counted by the API).
+    void api.post(`/api/v1/canned-replies/${reply.id}/used`, {}).catch(() => undefined);
     const savedTexts = reply.steps?.length ? reply.steps.map((step) => step.text ?? "") : [reply.body, ...(reply.additionalMessages ?? [])];
     if (savedTexts.length > 1) {
       const messages = savedTexts.map((text) => renderQuickReply(text, quickReplyContext));

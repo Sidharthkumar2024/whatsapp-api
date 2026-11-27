@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ reply: vi.fn(), convo: vi.fn(), number: vi.fn(), text: vi.fn(), interactive: vi.fn(), location: vi.fn() }));
+const m = vi.hoisted(() => ({ reply: vi.fn(), convo: vi.fn(), number: vi.fn(), text: vi.fn(), interactive: vi.fn(), location: vi.fn(), used: vi.fn() }));
 vi.mock("@nexaflow/db", () => ({
-  prisma: { cannedReply: { findFirst: m.reply }, conversation: { findFirst: m.convo }, wabaNumber: { findFirst: m.number } },
+  prisma: { cannedReply: { findFirst: m.reply, updateMany: m.used }, conversation: { findFirst: m.convo }, wabaNumber: { findFirst: m.number } },
 }));
 vi.mock("./conversationSend.service", () => ({
   sendConversationReply: m.text, sendConversationInteractive: m.interactive, sendConversationLocation: m.location,
@@ -86,6 +86,22 @@ describe("sendQuickReply", () => {
     let n = 0;
     const ok = async () => ({ message: { id: `m${++n}` } });
     m.text.mockImplementation(ok); m.interactive.mockImplementation(ok); m.location.mockImplementation(ok);
+    m.used.mockResolvedValue({ count: 1 });
+  });
+
+  it("counts a use once something went out, inside the tenant", async () => {
+    await sendQuickReply(args);
+    expect(m.used).toHaveBeenCalledTimes(1);
+    expect(m.used.mock.calls[0][0]).toMatchObject({ where: { id: "r1", tenantId: "t1" }, data: { useCount: { increment: 1 } } });
+    m.text.mockRejectedValueOnce(new Error("window closed"));
+    m.used.mockClear();
+    expect(await sendQuickReply(args)).toMatchObject({ sent: 0 });
+    expect(m.used).not.toHaveBeenCalled();
+  });
+
+  it("still reports the send when counting fails", async () => {
+    m.used.mockRejectedValue(new Error("db down"));
+    expect(await sendQuickReply(args)).toMatchObject({ sent: 5, error: null });
   });
 
   it("sends every message in order with variables filled, in the agent's own chats only", async () => {

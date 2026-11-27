@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   delete: vi.fn(),
+  updateMany: vi.fn(),
   audit: vi.fn(),
 }));
 
@@ -261,5 +262,22 @@ describe("Quick Reply routes", () => {
     expect(mocks.findMany.mock.calls.map(([args]) => args.where)).toEqual(Array.from({ length: 2 }, () => ({
       tenantId: "tenant-1", OR: [{ wabaNumberIds: { isEmpty: true } }, { wabaNumberIds: { hasSome: ["number-1"] } }],
     })));
+  });
+});
+
+describe("Quick Reply usage", () => {
+  it("counts an inbox use inside the caller's tenant", async () => {
+    mocks.updateMany.mockResolvedValue({ count: 1 });
+    const res = await write("POST", "reply-1/used", {}, "AGENT");
+    expect(res.status).toBe(200);
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: { id: "reply-1", tenantId: "tenant-1" },
+      data: { useCount: { increment: 1 }, lastUsedAt: expect.any(Date) },
+    });
+  });
+
+  it("says not found for a reply outside the workspace", async () => {
+    mocks.updateMany.mockResolvedValue({ count: 0 });
+    expect((await write("POST", "reply-other/used", {})).status).toBe(404);
   });
 });
