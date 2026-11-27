@@ -8,6 +8,7 @@ import { Permissions, RolePermissions, validateMediaUpload, WA_MEDIA } from "@ne
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { api, ApiClientError, uploadCampaignGif, uploadInboxMedia } from "../../../src/lib/api";
+import { takeAiDraft } from "../../../src/lib/aiDraftHandoff";
 
 interface TemplateButtonLite {
   type: string;
@@ -369,6 +370,11 @@ export default function CreateBroadcastPage() {
   const [lastVisitedStep, setLastVisitedStep] = useState(0);
   const [clock, setClock] = useState(() => Date.now());
   const [name, setName] = useState("");
+  // AI command bar handoff (ADR-094): start with the drafted campaign name.
+  useEffect(() => {
+    const ai = takeAiDraft("campaign");
+    if (ai) setName(ai.name);
+  }, []);
   const [rawNumbers, setRawNumbers] = useState("");
   const [countryId, setCountryId] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);

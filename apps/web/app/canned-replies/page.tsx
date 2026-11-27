@@ -16,6 +16,7 @@ import { api, ApiClientError, API_BASE, tokenStore } from "../../src/lib/api";
 import { QUICK_REPLY_VARIABLES, renderQuickReply } from "../../src/lib/quickReplyVariables";
 import { platformAppHref } from "../../src/lib/platformOrigins";
 import { formatRelativeTime } from "../../src/lib/utils";
+import { takeAiDraft } from "../../src/lib/aiDraftHandoff";
 
 type StepType = "text" | "image" | "video" | "document" | "audio" | "buttons" | "list" | "contact" | "location" | "location_request";
 interface Step {
@@ -77,6 +78,12 @@ const sample = (text = "") => renderQuickReply(text, sampleContext);
 const emptyDraft: Draft = {
   shortcut: "/", title: "", mode: "EDIT", numberScope: "ALL", wabaNumberIds: [], steps: [{ ...blank("text"), editorId: 0 }],
 };
+
+function isEmptyDraft(value: StoredDraft) {
+  const draft = restoreDraft(value);
+  return draft.shortcut === "/" && !draft.title.trim() && draft.mode === "EDIT" && draft.numberScope === "ALL"
+    && !draft.wabaNumberIds.length && draft.steps.length === 1 && draft.steps[0].type === "text" && !draft.steps[0].text?.trim();
+}
 
 function draftFromReply(reply: Reply): Draft {
   const wabaNumberIds = reply.wabaNumberIds ?? [];
@@ -160,11 +167,7 @@ export default function QuickRepliesPage() {
   const [storedDraft, saveDraft, draftStatus, clearDraft] = useAutoSave<StoredDraft>(
     `canned-replies-form:${user?.tenantId ?? "anon"}:${user?.id ?? "anon"}`,
     emptyDraft,
-    { isEmpty: (value) => {
-      const draft = restoreDraft(value as StoredDraft);
-      return draft.shortcut === "/" && !draft.title.trim() && draft.mode === "EDIT" && draft.numberScope === "ALL"
-        && !draft.wabaNumberIds.length && draft.steps.length === 1 && draft.steps[0].type === "text" && !draft.steps[0].text?.trim();
-    } },
+    { isEmpty: (value) => isEmptyDraft(value as StoredDraft) },
   );
   const editorDraft = editor?.kind === "edit" ? editor.draft : restoreDraft(storedDraft);
   const numberScope = availableNumbers?.canUseAll === false ? "CHOOSE" : editorDraft.numberScope;
@@ -196,6 +199,17 @@ export default function QuickRepliesPage() {
       window.history.replaceState(window.history.state, "", url);
     }
   }, [user]);
+
+  // AI command bar handoff (ADR-094): open the new-reply editor with the draft.
+  useEffect(() => {
+    if (!user) return;
+    const ai = takeAiDraft("quick_reply");
+    if (!ai) return;
+    if (!isEmptyDraft(storedDraft) && !window.confirm("Replace your unsaved quick reply with the AI draft?")) return;
+    saveDraft({ ...emptyDraft, shortcut: ai.shortcut || "/", title: ai.title, steps: [{ type: "text", text: ai.body, editorId: 0 }] });
+    opener.current = newReplyButton.current;
+    setEditor({ kind: "new" });
+  }, [user, storedDraft, saveDraft]);
 
   const load = useCallback(async () => {
     try {

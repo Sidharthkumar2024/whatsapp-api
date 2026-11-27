@@ -2,13 +2,16 @@
 
 // AI command bar (ADR-094): a floating "Draft with AI" bar on console screens
 // (⌘J / Ctrl+J). It drafts a broadcast, a quick reply or a template body via
-// POST /api/v1/ai/command; nothing is sent or saved. A chatbot request only
-// creates an inactive draft flow when the user clicks "Create draft chatbot".
+// POST /api/v1/ai/command; nothing is sent or saved. The buttons open the
+// matching editor already filled in (aiDraftHandoff); the user still reviews
+// and saves there. A chatbot request only creates an inactive draft flow when
+// the user clicks "Create draft chatbot".
 
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, Loader2, Sparkles, X } from "lucide-react";
 import { api, ApiClientError } from "../lib/api";
+import { handOffAiDraft, templateFromBroadcast } from "../lib/aiDraftHandoff";
 
 type Kind = "auto" | "broadcast" | "quick_reply" | "template";
 type Result =
@@ -201,9 +204,13 @@ export function AiCommandBar() {
                 <Field label="Broadcast · name">{result.draft.title}</Field>
                 <Field label="Message"><p className="whitespace-pre-wrap">{result.draft.message}</p></Field>
                 {result.draft.audienceHint && <Field label="Send to">{result.draft.audienceHint}</Field>}
+                <p className="text-[11px] text-[var(--nx-subtle)]">Broadcasts go out as approved templates. Make this a template for Meta review, then pick it in a campaign.</p>
                 <div className="flex flex-wrap gap-2">
+                  <Link href="/templates/create" onClick={() => { handOffAiDraft("template", templateFromBroadcast(result.draft.title, result.draft.message)); setOpen(false); }}
+                    className="nx-workspace-button nx-workspace-button-primary min-h-9 rounded-lg px-3 text-xs">Make it a template</Link>
+                  <Link href="/broadcast/create" onClick={() => { handOffAiDraft("campaign", { name: result.draft.title }); setOpen(false); }}
+                    className="nx-workspace-button min-h-9 rounded-lg px-3 text-xs">Start campaign</Link>
                   <CopyButton value={result.draft.message} label="Copy message" />
-                  <Link href="/campaigns" onClick={() => setOpen(false)} className="nx-workspace-button min-h-9 rounded-lg px-3 text-xs">Open Campaigns</Link>
                 </div>
               </>
             )}
@@ -212,8 +219,9 @@ export function AiCommandBar() {
                 <Field label="Quick reply"><code className="me-2 rounded bg-[var(--nx-surface)] px-1.5">{result.draft.shortcut}</code>{result.draft.title}</Field>
                 <Field label="Reply"><p className="whitespace-pre-wrap">{result.draft.body}</p></Field>
                 <div className="flex flex-wrap gap-2">
+                  <Link href="/canned-replies" onClick={() => { handOffAiDraft("quick_reply", result.draft); setOpen(false); }}
+                    className="nx-workspace-button nx-workspace-button-primary min-h-9 rounded-lg px-3 text-xs">Open in Quick replies</Link>
                   <CopyButton value={result.draft.body} label="Copy reply" />
-                  <Link href="/canned-replies" onClick={() => setOpen(false)} className="nx-workspace-button min-h-9 rounded-lg px-3 text-xs">Open Quick replies</Link>
                 </div>
               </>
             )}
@@ -224,8 +232,9 @@ export function AiCommandBar() {
                 {result.draft.examples.length > 0 && <Field label="Sample values">{result.draft.examples.map((e, i) => `{{${i + 1}}} ${e}`).join(" · ")}</Field>}
                 <p className="text-[11px] text-[var(--nx-subtle)]">Meta reviews every template before it can be used.</p>
                 <div className="flex flex-wrap gap-2">
+                  <Link href="/templates/create" onClick={() => { handOffAiDraft("template", { ...result.draft, category: result.draft.category === "UTILITY" ? "UTILITY" : "MARKETING" }); setOpen(false); }}
+                    className="nx-workspace-button nx-workspace-button-primary min-h-9 rounded-lg px-3 text-xs">Open in template editor</Link>
                   <CopyButton value={result.draft.body} label="Copy body" />
-                  <Link href="/templates/create" onClick={() => setOpen(false)} className="nx-workspace-button min-h-9 rounded-lg px-3 text-xs">Open template editor</Link>
                 </div>
               </>
             )}

@@ -2417,6 +2417,11 @@ Format:
   - Chatbot requests return `{ kind: "flow" }` without a model call. The bar
     then offers "Create draft chatbot", which calls the existing
     `POST /flows/generate` (flow permission, inactive draft, audited).
-- **Consequences**: Drafts are opened on their screens by copy and paste for
-  now; pre-filling the campaign, quick reply and template editors is a
-  follow-up. Every successful draft costs AI credits like other AI features.
+  - The buttons open the matching editor already filled in: the quick reply
+    editor, the template editor, and for broadcasts "Make it a template"
+    (broadcasts go out as approved templates) or "Start campaign" (name
+    only). The draft travels in this tab's sessionStorage, is read once and
+    expires after 10 minutes, so nothing goes in the address bar. The user
+    still reviews and saves in the editor.
+- **Consequences**: Every successful draft costs AI credits like other AI
+  features. A quick reply draft asks before replacing an unsaved one.
