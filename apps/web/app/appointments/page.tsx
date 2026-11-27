@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowUpRight, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, Clock3, Plus, Users, X } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, Clock3, Link2, Plus, Users, X } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -13,6 +13,7 @@ import {
 import { BookingStaffDialog, type BookingStaff } from "../../src/components/BookingStaffDialog";
 import { MyBookingTimeOff } from "../../src/components/MyBookingTimeOff";
 import { AppointmentMonth } from "../../src/components/AppointmentMonth";
+import { BookingLinksDialog } from "../../src/components/BookingLinksDialog";
 import { monthGrid, monthStart, shiftMonth } from "../../src/lib/monthGrid";
 
 type Status = "PENDING" | "CONFIRMED" | "CANCELLED" | "COMPLETED" | "NO_SHOW";
@@ -99,7 +100,7 @@ export default function AppointmentsPage() {
   const [filter, setFilter] = useState<"upcoming" | "day" | "week" | "month" | "all">(
     "upcoming",
   );
-  const [dialog, setDialog] = useState<"availability" | "block" | "new" | "staff" | null>(null);
+  const [dialog, setDialog] = useState<"availability" | "block" | "new" | "staff" | "links" | null>(null);
   // ADR-091: booking staff, and the calendar's person filter ("" = everyone).
   const [staff, setStaff] = useState<BookingStaff[]>([]);
   const [person, setPerson] = useState("");
@@ -267,6 +268,9 @@ export default function AppointmentsPage() {
               <Clock3 aria-hidden="true" className="size-4" />Block time
             </button>
           )}
+          <button type="button" aria-haspopup="dialog" aria-expanded={dialog === "links"} onClick={() => setDialog("links")} className={button}>
+            <Link2 aria-hidden="true" className="size-4" />Booking links
+          </button>
           <button type="button" aria-haspopup="dialog" aria-expanded={dialog === "new"} onClick={() => setDialog("new")} className={`${button} nx-workspace-button-primary`}>
             <Plus aria-hidden="true" className="size-4" />New appointment
           </button>
@@ -315,6 +319,8 @@ export default function AppointmentsPage() {
         members={members.filter((m) => m.role === "AGENT" || m.role === "TEAM_LEAD")} services={services} businessWeekly={availability?.weekly ?? null} />
       {/* Team leads can't block the business; they manage their own booking time off. */}
       {user.role === "TEAM_LEAD" && <MyBookingTimeOff className="mb-4" />}
+      {user.tenantId && <BookingLinksDialog open={dialog === "links"} onClose={() => setDialog(null)} tenantId={user.tenantId} services={services}
+        staff={bookable.map((s) => ({ id: s.id, name: s.displayName }))} />}
       <NewAppointmentDialog open={dialog === "new"} onClose={() => setDialog(null)} services={services}
         defaultServiceId={availability?.defaultServiceId ?? null} onSaved={() => void refresh()} />
 

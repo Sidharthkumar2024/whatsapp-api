@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { API_BASE } from "../../../src/lib/api";
 import { PUBLIC_BRAND } from "../../../src/lib/brand";
 import { peopleForService } from "../../../src/lib/bookingStaff";
+import { applyBookingLink, readBookingLink } from "../../../src/lib/bookingLinks";
 
 interface TenantPublic {
   id: string;
@@ -73,6 +74,11 @@ export default function PublicBookingPage() {
 
   const [serviceId, setServiceId] = useState("");
   const [staffId, setStaffId] = useState("");
+  // Booking links (?service= / ?person=): a fixed person, and whether the
+  // business has booking staff at all (times then come from their calendars).
+  const [lockedPerson, setLockedPerson] = useState("");
+  const [hasStaff, setHasStaff] = useState(false);
+  const [staleLink, setStaleLink] = useState(false);
   const [scheduledAtLocal, setScheduledAtLocal] = useState(defaultSlotIso);
   const [slotDate, setSlotDate] = useState("");
   const [selectedSlot, setSelectedSlot] = useState("");
@@ -105,12 +111,18 @@ export default function PublicBookingPage() {
           setLoadErr(json.error?.message ?? "Could not load booking page.");
           return;
         }
+        const allStaff: PublicStaff[] = Array.isArray(json.data.staff) ? json.data.staff : [];
+        const link = applyBookingLink(json.data.services as Service[], allStaff, readBookingLink(window.location.search));
         setTenant(json.data.tenant);
-        setServices(json.data.services);
+        setServices(link.services);
         setAvailability(json.data.availability ?? null);
-        setStaff(Array.isArray(json.data.staff) ? json.data.staff : []);
-        if (json.data.services.length > 0) {
-          setServiceId(json.data.services[0].id);
+        setStaff(link.staff);
+        setHasStaff(allStaff.length > 0);
+        setStaffId(link.personId);
+        setLockedPerson(link.personId);
+        setStaleLink(link.stale);
+        if (link.services.length > 0) {
+          setServiceId(link.services[0].id);
         }
       } catch {
         if (!controller.signal.aborted) setLoadErr("Network error. Try again in a moment.");
@@ -120,7 +132,7 @@ export default function PublicBookingPage() {
   }, [tenantId]);
 
   // With booking staff, times always come from their calendars.
-  const useSlots = availability?.configured === true || staff.length > 0;
+  const useSlots = availability?.configured === true || hasStaff;
   const timezone = availability?.timezone ?? "UTC";
   const workspaceToday = useSlots ? dateAt(new Date(), timezone) : "";
   const day = slotDate || workspaceToday;
@@ -279,6 +291,11 @@ export default function PublicBookingPage() {
             onSubmit={submit}
             className="space-y-5 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
           >
+            {staleLink && (
+              <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                Part of this booking link is no longer offered, so all available choices are shown.
+              </p>
+            )}
             <div>
               <label className="block text-sm font-medium text-slate-700">
                 Service
@@ -323,7 +340,9 @@ export default function PublicBookingPage() {
 
             {useSlots ? (
               <div className="space-y-3">
-                {people.length > 0 && (
+                {lockedPerson && people.length > 0 ? (
+                  <p className="text-sm font-medium text-slate-700">With <span className="font-semibold">{people.find((p) => p.id === lockedPerson)?.name}</span></p>
+                ) : people.length > 0 && (
                   <label className="block text-sm font-medium text-slate-700">
                     With
                     <select value={staffId} onChange={(event) => { setStaffId(event.target.value); setSelectedSlot(""); setError(null); }}
