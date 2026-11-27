@@ -95,6 +95,28 @@ describe("partner SMTP", () => {
   });
 });
 
+describe("durable subscription email delivery", () => {
+  const notice = { to: "owner@example.test", subject: "Plan active", text: "Your plan is active.", requireDelivery: true, idempotencyKey: "subscription-fixture" };
+
+  it("persists a stable provider identity across sends and rejects a provider failure", async () => {
+    vi.stubEnv("EMAIL_PROVIDER", "resend");
+    vi.stubEnv("RESEND_API_KEY", "fixture");
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(sendEmail(notice)).rejects.toThrow(/rejected delivery/i);
+    expect(fetch).toHaveBeenCalledWith("https://api.resend.com/emails", expect.objectContaining({
+      headers: expect.objectContaining({ "Idempotency-Key": notice.idempotencyKey }),
+    }));
+  });
+
+  it("does not treat console output as durable delivery", async () => {
+    vi.stubEnv("EMAIL_PROVIDER", "console");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await expect(sendEmail(notice)).rejects.toThrow(/transport is not configured/i);
+    expect(log).not.toHaveBeenCalled();
+  });
+});
+
 describe("account email templates", () => {
   it.each([
     { build: buildVerifyEmailEmail, route: "verify-email", expiry: "24 hours" },

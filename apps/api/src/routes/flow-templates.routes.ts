@@ -12,6 +12,7 @@ import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { nodeRegistry } from "../services/flow/nodes";
 import { requireFeature } from "../services/features.service";
 import { loadCustomizedDefinition } from "../services/flowTemplateInstaller.service";
+import { findPublicFlowTemplate, listPublicFlowTemplates } from "../services/flowTemplateCatalog.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requireFeature("flows"));
@@ -19,18 +20,7 @@ router.use(requireAuth, requireTenantScope, requireFeature("flows"));
 // GET /api/v1/flow-templates
 router.get("/", async (_req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    const templates = await prisma.flowTemplate.findMany({
-      where: { isPublic: true },
-      orderBy: [{ industry: "asc" }, { name: "asc" }],
-      select: {
-        id: true,
-        slug: true,
-        name: true,
-        industry: true,
-        description: true,
-        createdAt: true,
-      },
-    });
+    const templates = await listPublicFlowTemplates();
     res.json({ success: true, data: templates });
   } catch (err) {
     next(err);
@@ -40,9 +30,7 @@ router.get("/", async (_req: RequestWithAuth, res: Response, next: NextFunction)
 // GET /api/v1/flow-templates/:slug
 router.get("/:slug", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    const tpl = await prisma.flowTemplate.findFirst({
-      where: { slug: req.params.slug, isPublic: true },
-    });
+    const tpl = await findPublicFlowTemplate(req.params.slug);
     if (!tpl) {
       throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Template not found.");
     }
@@ -68,8 +56,12 @@ const starterTriggerSchema = z.object({
       "tag_added",
       "appointment_booked",
       "first_message",
+      "shopify_order_created",
       "shopify_order_paid",
       "shopify_order_fulfilled",
+      "shopify_payment_failed",
+      "woo_order_created",
+      "woo_order_completed",
     ])
     .optional(),
   triggerKeywords: z.array(z.string().min(1).max(40)).max(20).optional(),
@@ -113,9 +105,7 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = installSchema.parse(req.body ?? {});
-      const tpl = await prisma.flowTemplate.findFirst({
-        where: { slug: req.params.slug, isPublic: true },
-      });
+      const tpl = await findPublicFlowTemplate(req.params.slug);
       if (!tpl) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Template not found.");
       }

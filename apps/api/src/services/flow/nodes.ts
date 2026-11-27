@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "@nexaflow/db";
-import { ApiError, LeadStatus, MessageDirection, MessageStatus } from "@nexaflow/shared";
+import { ApiError, LeadStatus, MessageDirection, MessageStatus, TemplateStatus } from "@nexaflow/shared";
 import {
   sendWhatsAppText,
   sendWhatsAppTemplate,
@@ -215,11 +215,14 @@ const sendTemplateHandler: NodeHandler = {
   type: "SEND_TEMPLATE",
   label: "Send WhatsApp template",
   async run(node, ctx): Promise<NodeRunResult> {
-    const templateName = getConfig<string>(node, "templateName", "");
-    if (!templateName) {
+    const configuredName = getConfig<string>(node, "templateName", "");
+    const configuredLanguage = getConfig<string>(node, "languageCode", "en");
+    const starterTemplateId = getConfig<string>(node, "commerceStarterTemplateId", "");
+    const keepStarterBinding = starterTemplateId && node.config.commerceStarterTemplateName === configuredName &&
+      node.config.commerceStarterTemplateLanguage === configuredLanguage;
+    if (!configuredName && !keepStarterBinding) {
       throw new FlowRuntimeError("SEND_TEMPLATE missing 'templateName'", node.id);
     }
-    const languageCode = getConfig<string>(node, "languageCode", "en");
     const rawParams = getConfig<string[]>(node, "bodyParams", []);
     const bodyParams = rawParams.map((p) => interpolate(String(p), ctx.vars));
 
@@ -235,14 +238,29 @@ const sendTemplateHandler: NodeHandler = {
       };
     }
 
+    if (starterTemplateId && !contact.optedInAt) {
+      return { nextNodeId: node.next ?? null, trail: { skipped: "No recorded WhatsApp opt-in for this commerce starter" } };
+    }
+
     // Template names are scoped to the primary WhatsApp business account.
     const sender = await resolveChatbotSender({ ...ctx, contactId: ctx.contactId }, { primaryOnly: true });
     if ("reason" in sender) {
       return { nextNodeId: node.next ?? null, trail: { skipped: chatbotSenderSkip[sender.reason] } };
     }
-    const template = await prisma.whatsAppTemplate.findFirst({
-      where: { tenantId: ctx.tenantId, name: templateName, language: languageCode },
-      select: { headerType: true },
+    const approvedStarter = starterTemplateId ? await prisma.whatsAppTemplate.findFirst({
+      where: {
+        tenantId: ctx.tenantId, status: TemplateStatus.APPROVED,
+        ...(keepStarterBinding ? { id: starterTemplateId } : { name: configuredName, language: configuredLanguage }),
+      },
+      select: { name: true, language: true, headerType: true },
+    }) : null;
+    if (starterTemplateId && !approvedStarter) {
+      return { nextNodeId: node.next ?? null, trail: { skipped: "Configure an approved WhatsApp template for this commerce starter" } };
+    }
+    const templateName = approvedStarter?.name ?? configuredName;
+    const languageCode = approvedStarter?.language ?? configuredLanguage;
+    const template = approvedStarter ?? await prisma.whatsAppTemplate.findFirst({
+      where: { tenantId: ctx.tenantId, name: templateName, language: languageCode }, select: { headerType: true },
     });
     const unsupportedHeader = bodyOnlyTemplateHeaderError(template?.headerType);
     if (unsupportedHeader) return { nextNodeId: node.next ?? null, trail: { error: unsupportedHeader } };

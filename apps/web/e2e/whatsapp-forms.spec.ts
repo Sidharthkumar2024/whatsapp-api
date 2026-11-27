@@ -18,6 +18,8 @@ async function mockForms(page: Page, baseURL: string, published = false) {
     },
     previewMethods: [] as string[],
     responsePages: [] as number[],
+    importPages: [] as Array<string | null>,
+    importedFlows: [] as string[],
     saves: 0,
   };
   await page.addInitScript(() => localStorage.setItem("nx_access", "mock-workspace-access"));
@@ -46,8 +48,22 @@ async function mockForms(page: Page, baseURL: string, published = false) {
     if (pathname === formsPath) {
       if (request.method() !== "POST") return success([state.form]);
       const draft = request.postDataJSON();
-      state.form = { ...draft, questions: draft.screens?.flatMap((screen: FixtureScreen) => screen.questions) ?? draft.questions, id: "form-1", status: "DRAFT", metaFlowId: null };
+      const withIds = (fields: typeof questions = [], prefix = "question") => fields.map((field, index) => ({ ...field, id: field.id ?? `${prefix}-${index}` }));
+      const screens = draft.screens?.map((screen: FixtureScreen) => ({ ...screen, questions: withIds(screen.questions, screen.id) }));
+      state.form = { ...draft, screens, questions: screens?.flatMap((screen: FixtureScreen) => screen.questions) ?? withIds(draft.questions), id: "form-1", status: "DRAFT", metaFlowId: null };
       return success(state.form);
+    }
+    if (pathname === `${formsPath}/meta-flows`) {
+      const after = searchParams.get("after");
+      state.importPages.push(after);
+      if (!after) return success({ configured: true, flows: [{ id: "111111", name: "First flow", status: "PUBLISHED" }], nextCursor: "x+y/=" });
+      if (state.importPages.length === 2) return route.fulfill({ status: 502, headers, json: { success: false, error: { message: "WhatsApp did not answer. Try again shortly." } } });
+      return success({ configured: true, flows: [{ id: "111111", name: "First flow", status: "PUBLISHED" }, { id: "222222", name: "Later flow", status: "DRAFT" }], nextCursor: null });
+    }
+    if (pathname === `${formsPath}/import` && request.method() === "POST") {
+      state.importedFlows.push(request.postDataJSON().metaFlowId);
+      state.form = { ...state.form, id: "form-imported", name: "Later flow", status: "DRAFT", metaFlowId: null };
+      return success({ form: state.form, skipped: ["Image", "City (options loaded from data)"] });
     }
     if (pathname === `${formsPath}/${state.form.id}/flow-json`) {
       state.previewMethods.push(request.method());
@@ -87,12 +103,37 @@ test("searches form templates and creates an editable Shopify draft", async ({ p
   await library.getByRole("button", { name: "Commerce", exact: true }).click();
   await expect(library.getByRole("button", { name: /Appointment request/i })).toHaveCount(0);
   await expect(library.getByRole("button", { name: /^Order enquiry/i })).toContainText("3 fields · 1 screen");
-  await library.getByRole("searchbox").fill("Shopify");
+  const search = library.getByRole("searchbox");
+  await search.fill("WooCommerce");
+  await expect(library.getByRole("button", { name: /WooCommerce return request/i })).toBeVisible();
+  await search.fill("Shiprocket");
+  await expect(library.getByRole("button", { name: /Shiprocket delivery retry request/i })).toBeVisible();
+  await search.fill("Shopify");
   await expect(library.getByRole("button", { name: /^Order enquiry/i })).toHaveCount(0);
   await library.getByRole("button", { name: /Shopify order enquiry/i }).click();
   await expect(page.getByRole("button", { name: "Save draft" })).toBeEnabled();
   expect(state.form).toMatchObject({ name: "Shopify order enquiry", status: "DRAFT", metaFlowId: null });
   expect(state.form.questions).toEqual(expect.arrayContaining([expect.objectContaining({ label: "Order number", required: true })]));
+});
+
+test("keeps the earlier Meta flows while retrying a page and imports an editable draft with omissions", async ({ page, baseURL }) => {
+  if (!baseURL) throw new Error("The forms test requires a base URL.");
+  const state = await mockForms(page, baseURL);
+  await page.getByRole("button", { name: "Import from WhatsApp" }).click();
+  const picker = page.getByRole("region", { name: "Import a flow from WhatsApp" });
+  await expect(picker.getByText("First flow")).toBeVisible();
+  await picker.getByRole("button", { name: "Load more flows" }).click();
+  await expect(picker.getByRole("alert")).toHaveText("WhatsApp did not answer. Try again shortly.");
+  await expect(picker.getByText("First flow")).toBeVisible();
+  await picker.getByRole("button", { name: "Retry loading flows" }).click();
+  await expect(picker.getByText("First flow")).toHaveCount(1);
+  await expect(picker.getByRole("button", { name: "Load more flows" })).toHaveCount(0);
+  await picker.getByRole("listitem").filter({ hasText: "Later flow" }).getByRole("button", { name: "Import", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Imported as a new draft" })).toContainText("Image; City (options loaded from data)");
+  await expect(page.getByRole("button", { name: "Save draft" })).toBeEnabled();
+  await expect(picker).toHaveCount(0);
+  expect(state.importPages).toEqual([null, "x+y/=", "x+y/="]);
+  expect(state.importedFlows).toEqual(["222222"]);
 });
 
 test("maps a form answer to a compatible contact field, persists the selection and can remove it", async ({ page, baseURL }) => {
@@ -251,6 +292,7 @@ test("starts a form, publishes the edited draft, and shows the resulting locked 
   if (!baseURL) throw new Error("The forms test requires a base URL.");
   const state = await mockForms(page, baseURL);
   await page.getByRole("button", { name: "New form", exact: true }).click();
+  await page.getByRole("dialog", { name: "New form" }).getByRole("button", { name: /^Blank form/ }).click();
   const title = page.getByRole("textbox", { name: "Form title" });
   await title.fill("Website enquiry");
   await page.getByRole("button", { name: "Text input", exact: true }).click();

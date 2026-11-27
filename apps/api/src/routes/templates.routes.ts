@@ -57,8 +57,8 @@ const createSchema = z.object({
   headerMediaUrl: z.string().url().max(2000).optional(),
   bodyText: z.string().min(1).max(1024),
   footerText: z.string().max(60).optional(),
-  buttons: z.array(z.record(z.unknown())).max(10).optional(),
-  carousel: z.array(z.record(z.unknown())).max(10).optional(),
+  buttons: z.array(z.record(z.string(), z.unknown())).max(10).optional(),
+  carousel: z.array(z.record(z.string(), z.unknown())).max(10).optional(),
   samples: z
     .object({
       body: z.array(z.string()).max(20).optional(),
@@ -226,7 +226,7 @@ router.post(
   },
 );
 
-const updateDraftSchema = createSchema.pick({ bodyText: true, footerText: true, samples: true });
+const updateDraftSchema = createSchema.pick({ bodyText: true, footerText: true, samples: true, headerType: true, headerText: true, headerMediaUrl: true, buttons: true });
 
 // POST /templates/:id/clone — copy a template into another language as a new
 // DRAFT (ADR-074). Meta treats each language as its own template under the
@@ -336,7 +336,21 @@ router.patch("/:id", requirePermission(Permissions.TEMPLATE_SUBMIT), async (req:
     if (body.samples?.authentication && !authentication) {
       throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "OTP settings require an Authentication template.");
     }
-    assertTemplateContentPolicy({ ...current, ...body });
+    const standard = !authentication && (current.templateType ?? "CUSTOM") === "CUSTOM";
+    const headerType = body.headerType;
+    if (!standard && (headerType !== undefined || body.buttons !== undefined || body.headerText !== undefined || body.headerMediaUrl !== undefined)) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Header and button editing is available on Standard drafts.");
+    }
+    if (headerType === "GIF" && current.category !== "MARKETING") {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "GIF headers are available on Standard Marketing templates.");
+    }
+    const header = headerType !== undefined ? {
+      headerType,
+      headerText: headerType === "TEXT" ? body.headerText ?? null : null,
+      headerMediaUrl: isTemplateMediaHeader(headerType) ? body.headerMediaUrl ?? null : null,
+    } : {};
+    const buttons = body.buttons === undefined ? undefined : validateTemplateButtons(body.buttons);
+    assertTemplateContentPolicy({ ...current, ...body, ...header });
     if (current.templateType === LTO_TYPE) {
       if ((body.bodyText ?? current.bodyText).length > LTO_LIMITS.body) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `The offer message must be ${LTO_LIMITS.body} characters or fewer.`);
       if (body.footerText?.trim()) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Limited-time offers can't have a footer.");
@@ -349,6 +363,8 @@ router.patch("/:id", requirePermission(Permissions.TEMPLATE_SUBMIT), async (req:
     const saved = await prisma.whatsAppTemplate.updateMany({
       where: { ...where, ...writableDraft, updatedAt: current.updatedAt },
       data: {
+        ...header,
+        ...(buttons !== undefined && { buttons: buttons as unknown as Prisma.InputJsonValue }),
         bodyText: body.bodyText,
         footerText: authentication && body.footerText === undefined ? current.footerText : body.footerText || null,
         samples,

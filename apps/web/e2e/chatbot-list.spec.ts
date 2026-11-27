@@ -34,7 +34,7 @@ test("Chatbots opens authorized tools and filters, edits and activates saved bot
   await expect(tools.getByRole("link", { name: "Flow Builder" })).toHaveCount(0);
   await expect(tools.getByRole("link", { name: "Auto reminders" })).toHaveAttribute("href", "/auto-reminders");
   await expect(tools.getByRole("link", { name: "WhatsApp Flows" })).toHaveAttribute("href", "/whatsapp-forms");
-  await expect(tools.getByRole("link", { name: "Inbox rules" })).toHaveAttribute("href", "/settings/automation");
+  await expect(tools.getByRole("link", { name: "Auto-assign rules" })).toHaveAttribute("href", "/settings/automation");
   await expect(page.getByRole("link", { name: "New rule", exact: true })).toHaveAttribute("href", "/settings/automation?new=1");
   await expect(tools.getByRole("link", { name: "AI & Knowledge" })).toHaveCount(0);
   const list = page.getByRole("region", { name: "Saved chatbots" });
@@ -75,6 +75,12 @@ test("New chatbot creates a blank draft or installs an existing library template
       { slug: "salon-booking", name: "Salon booking assistant", industry: "salon", description: "Captures booking intent." },
       { slug: "clinic-reminders", name: "Clinic reminders", industry: "clinic", description: "Send a clinic appointment reminder with the date, time, and a short message explaining how to reschedule." },
     ]);
+    if (request.method() === "GET" && path === "/api/v1/flow-templates/salon-booking") return ok({ definition: {
+      nodes: [
+        { id: "start", type: "START", isEntry: true, config: {}, next: "hello" },
+        { id: "hello", type: "MESSAGE", config: { text: "Welcome to our salon!" } },
+      ],
+    } });
     if (request.method() === "POST" && ["/api/v1/flows", "/api/v1/flow-templates/salon-booking/install"].includes(path)) {
       writes.push({ path, data: request.postDataJSON() });
       return ok(path === "/api/v1/flows" ? { id: "blank-draft" } : { flowId: "salon-draft" });
@@ -86,7 +92,7 @@ test("New chatbot creates a blank draft or installs an existing library template
   const templates = page.getByRole("dialog", { name: "Chatbot templates" });
   await page.getByRole("button", { name: "Templates", exact: true }).click();
   await expect(templates.getByLabel("Industry")).toHaveValue("");
-  await expect(templates.getByLabel("Industry")).toHaveCSS("min-height", "40px");
+  await expect(templates.getByLabel("Industry")).toHaveCSS("min-height", "48px");
   const starterCards = templates.getByRole("list", { name: "Chatbot starter templates" });
   await expect(starterCards.getByRole("listitem")).toHaveCount(2);
   const cardSizes = await starterCards.getByRole("listitem").evaluateAll((cards) => cards.map((card) => {
@@ -123,7 +129,13 @@ test("New chatbot creates a blank draft or installs an existing library template
   expect(writes).toEqual([]);
   await trigger.click();
   await page.getByRole("button", { name: "Start from template" }).click();
-  await templates.getByRole("button", { name: "Use template: Salon booking assistant" }).click();
+  await templates.getByRole("button", { name: "Preview template: Salon booking assistant" }).click();
+  const preview = page.getByRole("dialog", { name: "Salon booking assistant" });
+  await expect(preview.getByText("Welcome to our salon!")).toBeVisible();
+  await preview.getByRole("button", { name: "Chatbot diagram" }).click();
+  await expect(preview.getByRole("region", { name: "Chatbot diagram" })).toBeVisible();
+  expect(writes).toEqual([]);
+  await preview.getByRole("button", { name: "Use this template" }).click();
   await expect(page).toHaveURL(/\/flows\/salon-draft\/edit$/, { timeout: 20_000 });
   await page.goto("/chatbot", { waitUntil: "domcontentloaded" });
   await trigger.click();
@@ -176,6 +188,13 @@ test("Automation follows custom permissions and opens the rule editor for author
   await page.goto("/chatbot");
   await page.getByRole("link", { name: "New rule", exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/automation\?new=1$/, { timeout: 20_000 });
-  await expect(page.getByRole("textbox", { name: "Name", exact: true })).toBeFocused({ timeout: 10_000 });
+  const ruleEditor = page.getByRole("dialog", { name: "New rule" });
+  await expect(ruleEditor.getByRole("textbox", { name: "Name", exact: true })).toBeFocused({ timeout: 10_000 });
+  await ruleEditor.getByRole("button", { name: "Add condition" }).click();
+  await expect(ruleEditor.getByPlaceholder("Field (e.g. priority)")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(ruleEditor).toBeHidden();
+  await page.getByRole("button", { name: "New rule", exact: true }).click();
+  await expect(ruleEditor.getByPlaceholder("Field (e.g. priority)")).toHaveCount(0);
   expect(protectedRequests).toBe(1);
 });

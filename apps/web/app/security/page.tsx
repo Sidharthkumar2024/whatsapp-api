@@ -8,6 +8,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { GoogleAuthIcon } from "../(auth)/GoogleAuthIcon";
+import { PasskeysPanel } from "./PasskeysPanel";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -47,15 +48,6 @@ interface LoginActivity {
   createdAt: string;
 }
 
-interface Passkey {
-  id: string;
-  name: string;
-  site: string;
-  synced: boolean;
-  createdAt: string;
-  lastUsedAt: string | null;
-}
-
 interface TrustedDevice {
   id: string;
   label: string;
@@ -70,6 +62,7 @@ const METHOD_LABELS: Record<string, string> = {
   trusted_device: "Password on a trusted device",
   google: "Google",
   google_2fa: "Google and code",
+  passkey: "Passkey",
 };
 
 function activityTitle(a: LoginActivity) {
@@ -92,8 +85,9 @@ interface EnrollmentChallenge {
   qrCodeDataUrl?: string | null;
 }
 
-const securityLink = "nx-workspace-button min-h-10";
-const codeField = "nx-workspace-field mt-1 block w-44 py-2 font-mono text-lg tracking-widest";
+const securityLink = "nx-workspace-button min-h-11 gap-2 px-3 font-semibold";
+const destructiveAction = `${securityLink} nx-action-danger`;
+const codeField = "nx-workspace-field mt-2 block min-h-11 w-44 max-w-full py-2 font-mono text-lg tracking-widest";
 
 export default function SecurityPage() {
   const { user, features, loading, signOut } = useAuth({ required: true });
@@ -106,6 +100,7 @@ export default function SecurityPage() {
   const [emailEnrolling, setEmailEnrolling] = useState(false);
   const [disabling, setDisabling] = useState(false);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [recoveryFeedback, setRecoveryFeedback] = useState<{ copied: boolean; text: string } | null>(null);
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
   const [googleAvailable, setGoogleAvailable] = useState<boolean | null>(null);
   const [linkGoogle, setLinkGoogle] = useState(false);
@@ -114,13 +109,6 @@ export default function SecurityPage() {
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [activity, setActivity] = useState<LoginActivity[]>([]);
   const [devices, setDevices] = useState<TrustedDevice[]>([]);
-  // Passkeys (ADR-081)
-  const [passkeys, setPasskeys] = useState<Passkey[]>([]);
-  const [addingPasskey, setAddingPasskey] = useState(false);
-  const [pkPassword, setPkPassword] = useState("");
-  const [pkCode, setPkCode] = useState("");
-  const [pkName, setPkName] = useState("");
-  const [pkBusy, setPkBusy] = useState(false);
 
   async function refresh() {
     try {
@@ -141,64 +129,14 @@ export default function SecurityPage() {
 
   async function loadActivity() {
     try {
-      const [events, trusted, keys] = await Promise.all([
+      const [events, trusted] = await Promise.all([
         api.get<LoginActivity[]>("/api/v1/security/sign-ins?limit=30"),
         api.get<TrustedDevice[]>("/api/v1/security/trusted-devices"),
-        api.get<Passkey[]>("/api/v1/passkeys"),
       ]);
       setActivity(events);
       setDevices(trusted);
-      setPasskeys(keys);
     } catch {
       // non-fatal — leave the lists empty
-    }
-  }
-
-  async function addPasskey(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setPkBusy(true);
-    setErr(null);
-    setNotice(null);
-    try {
-      const { startRegistration } = await import("@simplewebauthn/browser");
-      const options = await api.post<Parameters<typeof startRegistration>[0]["optionsJSON"]>("/api/v1/passkeys/register/options", {
-        password: pkPassword,
-        twoFactorCode: pkCode.trim() || undefined,
-      });
-      const response = await startRegistration({ optionsJSON: options });
-      await api.post("/api/v1/passkeys/register/verify", { response, name: pkName.trim() || undefined });
-      setAddingPasskey(false);
-      setPkPassword("");
-      setPkCode("");
-      setPkName("");
-      setNotice("Passkey added. You can now sign in with it on this website.");
-      await loadActivity();
-    } catch (e2) {
-      if (e2 instanceof Error && (e2.name === "NotAllowedError" || e2.name === "AbortError")) setErr("Passkey creation was cancelled.");
-      else setErr(e2 instanceof Error ? e2.message : "Unable to add the passkey.");
-    } finally {
-      setPkBusy(false);
-    }
-  }
-
-  async function renamePasskey(p: Passkey) {
-    const name = window.prompt("Passkey name", p.name);
-    if (!name || !name.trim()) return;
-    try {
-      setPasskeys(await api.patch<Passkey[]>(`/api/v1/passkeys/${p.id}`, { name: name.trim() }));
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Unable to rename.");
-    }
-  }
-
-  async function removePasskeyItem(p: Passkey) {
-    if (!window.confirm(`Remove the passkey "${p.name}"? It will no longer sign you in.`)) return;
-    try {
-      await api.delete(`/api/v1/passkeys/${p.id}`);
-      setNotice("Passkey removed.");
-      await loadActivity();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Unable to remove the passkey.");
     }
   }
 
@@ -401,6 +339,7 @@ export default function SecurityPage() {
       setDisabling(false);
       setCode("");
       setRecoveryCodes(null);
+      setRecoveryFeedback(null);
       setNotice("Two-factor authentication has been disabled.");
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to disable two-factor.");
@@ -410,39 +349,104 @@ export default function SecurityPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+    return <div className="p-8 text-sm text-[var(--nx-muted)]">Loading...</div>;
   }
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
       <div className="mb-6">
-        <h1 className="text-2xl font-semibold text-slate-950">Security</h1>
-        <p className="mt-1 max-w-2xl text-sm text-slate-500">
+        <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Security</h1>
+        <p className="mt-1 max-w-2xl text-sm text-[var(--nx-muted)]">
           Manage how you sign in and review activity on your Nexa Flow account.
         </p>
-        <nav aria-label="Security shortcuts" className="mt-4 flex flex-wrap gap-2">
-          <a href="#connected-accounts" className={securityLink}><GoogleAuthIcon /> Google sign-in</a>
-          <a href="#two-factor-authentication" className={securityLink}>Two-factor authentication</a>
-          {user.tenantId && <Link href="/settings/whatsapp-notifications#sign-in-alerts" className={securityLink}>WhatsApp sign-in alerts</Link>}
-        </nav>
       </div>
 
       {err && (
-        <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div role="alert" className="mb-4 rounded-md border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950 px-4 py-3 text-sm text-red-700 dark:text-red-300">
           {err}
         </div>
       )}
       {notice && (
-        <div role="status" className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+        <div role="status" className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 dark:bg-emerald-950 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
           {notice}
         </div>
       )}
 
-      <section id="two-factor-authentication" aria-labelledby="two-factor-heading" className="max-w-xl scroll-mt-24 rounded-md border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex items-center justify-between">
+      <section id="connected-accounts" aria-labelledby="connected-accounts-heading" className="nx-surface mb-6 w-full scroll-mt-24 border-[var(--nx-border)] p-4 sm:p-7">
+        <div className="flex min-w-0 items-start gap-3 sm:gap-4">
+          <span className="grid size-12 shrink-0 place-items-center rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] [&_svg]:size-6">
+            <GoogleAuthIcon />
+          </span>
+          <div className="min-w-0">
+            <h2 id="connected-accounts-heading" className="text-xl font-semibold text-[var(--nx-text)]">Google sign-in</h2>
+            <p className="mt-1 text-sm text-[var(--nx-muted)]">Connect Google to use it the next time you sign in.</p>
+          </div>
+        </div>
+        {googleNotice && <p role="status" className="mt-3 text-sm text-emerald-800 dark:text-emerald-300">{googleNotice}</p>}
+        {googleError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{googleError}</p>}
+        {accounts.length > 0 && (
+          <ul className="mt-4 divide-y divide-[var(--nx-border)]">
+            {accounts.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center justify-between gap-4 py-4">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-sm font-medium capitalize text-[var(--nx-text)]">{a.provider === "google" && <GoogleAuthIcon />}{a.provider}</div>
+                  <div className="break-words text-sm text-[var(--nx-muted)]">
+                    {a.email ?? "—"} · linked {new Date(a.linkedAt).toLocaleDateString()}
+                    {a.requiresReconnect && " · Reconnect to enable sign-in"}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void disconnectAccount(a.id)}
+                  disabled={busy}
+                  className="nx-workspace-button nx-action-danger min-h-11"
+                >
+                  Disconnect
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!accounts.some((a) => a.provider === "google" && !a.requiresReconnect) && (
+          googleAvailable === null ? <p role="status" className="mt-3 text-sm text-[var(--nx-muted)]">Checking Google sign-in availability…</p>
+            : !googleAvailable ? <p className="mt-3 text-sm text-[var(--nx-muted)]">Google sign-in is unavailable here.</p>
+            : linkGoogle ? (
+            <form onSubmit={connectGoogle} className="mt-5 w-full space-y-4 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4 sm:p-5">
+              <p className="break-words text-sm text-[var(--nx-muted)]">Confirm your current password and choose the Google account that uses {user.email}.</p>
+              <label htmlFor="google-current-password" className="block text-sm font-medium text-[var(--nx-text)]">Current password</label>
+              <input
+                id="google-current-password"
+                type="password"
+                autoComplete="current-password"
+                value={googlePassword}
+                onChange={(e) => setGooglePassword(e.target.value)}
+                required
+                className="nx-workspace-field min-h-11 w-full sm:max-w-xl"
+              />
+              <div className="flex flex-wrap gap-3">
+                <button type="submit" disabled={busy} className={`${securityLink} min-h-12 px-4 [&_svg]:size-5`}>
+                  <GoogleAuthIcon />
+                  {busy ? "Opening Google…" : "Continue to Google"}
+                </button>
+                <button type="button" disabled={busy} onClick={() => { setLinkGoogle(false); setGooglePassword(""); }} className={securityLink}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : (
+            <button type="button" disabled={busy} onClick={() => setLinkGoogle(true)} className={`mt-4 ${securityLink} min-h-12 px-4 [&_svg]:size-5`}>
+              <GoogleAuthIcon />
+              {accounts.some((a) => a.provider === "google") ? "Reconnect Google" : "Connect Google"}
+            </button>
+          )
+        )}
+      </section>
+
+      <section id="two-factor-authentication" aria-labelledby="two-factor-heading" className="nx-surface w-full scroll-mt-24 border-[var(--nx-border)] p-4 sm:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 id="two-factor-heading" className="font-semibold text-slate-950">Two-factor authentication</h2>
-            <p className="mt-1 text-sm text-slate-500">
+            <h2 id="two-factor-heading" className="text-xl font-semibold text-[var(--nx-text)]">Two-factor authentication</h2>
+            <p className="mt-1 text-sm text-[var(--nx-muted)]">
               {!status ? "Your two-factor status has not loaded."
                 : status.enabled
                 ? status.method === "EMAIL"
@@ -456,8 +460,8 @@ export default function SecurityPage() {
           <span
             className={`rounded-full px-2.5 py-1 text-xs font-bold ${
               status?.enabled
-                ? "bg-emerald-50 text-emerald-700"
-                : "bg-slate-100 text-slate-600"
+                ? "bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
+                : "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]"
             }`}
           >
             {status ? (status.enabled ? "ON" : "OFF") : "—"}
@@ -465,48 +469,54 @@ export default function SecurityPage() {
         </div>
 
         {recoveryCodes && (
-          <div className="mt-5 rounded-md border border-amber-300 bg-amber-50 p-4">
-            <div className="text-sm font-semibold text-amber-900">Save your recovery codes</div>
-            <p className="mt-1 text-xs text-amber-800">
+          <div className="mt-5 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+            <div className="text-sm font-semibold">Save your recovery codes</div>
+            <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">
               Store these somewhere safe. Each works once if you lose access to your
               {status?.method === "EMAIL" ? " email" : " authenticator"}. They won&apos;t be
               shown again.
             </p>
-            <div className="mt-3 grid grid-cols-2 gap-2 font-mono text-sm text-slate-900">
+            <div className="mt-3 grid grid-cols-2 gap-2 font-mono text-sm text-[var(--nx-text)]">
               {recoveryCodes.map((c) => (
                 <div
                   key={c}
-                  className="rounded border border-amber-200 bg-white px-2 py-1 text-center tracking-widest"
+                  className="rounded border border-amber-200 dark:border-amber-900 bg-[var(--nx-surface)] px-2 py-1 text-center tracking-widest"
                 >
                   {c}
                 </div>
               ))}
             </div>
-            <div className="mt-3 flex gap-2">
+            <div className="mt-3 flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(recoveryCodes.join("\n"));
-                  setNotice("Recovery codes copied to clipboard.");
+                onClick={async () => {
+                  setRecoveryFeedback(null);
+                  try {
+                    await navigator.clipboard.writeText(recoveryCodes.join("\n"));
+                    setRecoveryFeedback({ copied: true, text: "Recovery codes copied to clipboard." });
+                  } catch {
+                    setRecoveryFeedback({ copied: false, text: "Clipboard unavailable. Select and copy the recovery codes manually." });
+                  }
                 }}
-                className="rounded-md border border-amber-300 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                className="nx-workspace-button min-h-11"
               >
                 Copy all
               </button>
               <button
                 type="button"
-                onClick={() => setRecoveryCodes(null)}
-                className="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
+                onClick={() => { setRecoveryCodes(null); setRecoveryFeedback(null); }}
+                className="nx-workspace-button nx-workspace-button-primary min-h-11"
               >
                 I&apos;ve saved them
               </button>
             </div>
+            {recoveryFeedback && <p role={recoveryFeedback.copied ? "status" : "alert"} className="mt-3 text-sm">{recoveryFeedback.text}</p>}
           </div>
         )}
 
         {status?.enabled && !recoveryCodes && (
-          <div className="mt-4 flex items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
-            <span className="text-xs text-slate-600">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-2">
+            <span className="text-xs text-[var(--nx-muted)]">
               {status.recoveryCodesRemaining} recovery code
               {status.recoveryCodesRemaining === 1 ? "" : "s"} remaining
             </span>
@@ -514,7 +524,7 @@ export default function SecurityPage() {
               type="button"
               onClick={() => void regenerateRecoveryCodes()}
               disabled={busy}
-              className="text-xs font-semibold text-emerald-700 hover:underline disabled:opacity-50"
+              className={securityLink}
             >
               Regenerate
             </button>
@@ -527,7 +537,7 @@ export default function SecurityPage() {
               type="button"
               onClick={() => void beginEnroll()}
               disabled={busy}
-              className="rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              className="nx-workspace-button nx-workspace-button-primary min-h-11"
             >
               {busy ? "Starting..." : "Use authenticator app"}
             </button>
@@ -535,7 +545,7 @@ export default function SecurityPage() {
               type="button"
               onClick={() => void beginEmailEnroll()}
               disabled={busy}
-              className="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className={securityLink}
             >
               {busy ? "Starting..." : "Use email code"}
             </button>
@@ -547,20 +557,20 @@ export default function SecurityPage() {
             type="button"
             onClick={() => void beginDisable()}
             disabled={busy}
-            className="mt-5 rounded-md border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+            className={`mt-5 ${destructiveAction}`}
           >
             Disable two-factor
           </button>
         )}
 
         {disabling && (
-          <form onSubmit={disable} className="mt-5 border-t border-slate-100 pt-5">
-            <label className="block text-sm font-medium text-slate-700">
+          <form onSubmit={disable} className="mt-5 border-t border-[var(--nx-border)] pt-5">
+            <label className="block text-sm font-medium text-[var(--nx-text)]">
               Current {status?.method === "EMAIL" ? "email" : "authenticator"} code or recovery code
               <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" minLength={6} maxLength={32} required className={codeField} />
             </label>
             <div className="mt-4 flex flex-wrap gap-2">
-              <button type="submit" disabled={busy || code.trim().length < 6} className="rounded-md border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">
+              <button type="submit" disabled={busy || code.trim().length < 6} className={destructiveAction}>
                 {busy ? "Working..." : "Confirm & disable"}
               </button>
               <button type="button" disabled={busy} onClick={() => { setDisabling(false); setCode(""); setErr(null); setNotice(null); }} className={securityLink}>Cancel</button>
@@ -569,24 +579,24 @@ export default function SecurityPage() {
         )}
 
         {challenge && (
-          <div className="mt-5 border-t border-slate-100 pt-5">
-            <h3 className="text-sm font-semibold text-slate-950">{challenge.qrCodeDataUrl ? "1. Scan the QR code" : "1. Add the setup key to your app"}</h3>
+          <div className="mt-5 border-t border-[var(--nx-border)] pt-5">
+            <h3 className="text-sm font-semibold text-[var(--nx-text)]">{challenge.qrCodeDataUrl ? "1. Scan the QR code" : "1. Add the setup key to your app"}</h3>
             {challenge.qrCodeDataUrl && <>
-              <p className="mt-1 text-xs text-slate-500">Use Google Authenticator, Authy, 1Password or another authenticator app.</p>
-              <img src={challenge.qrCodeDataUrl} width={192} height={192} alt="Authenticator setup QR code" className="mt-3 rounded-lg border border-slate-200" />
+              <p className="mt-1 text-xs text-[var(--nx-muted)]">Use Google Authenticator, Authy, 1Password or another authenticator app.</p>
+              <img src={challenge.qrCodeDataUrl} width={192} height={192} alt="Authenticator setup QR code" className="mt-3 rounded-lg border border-[var(--nx-border)]" />
             </>}
             <details open={challenge.qrCodeDataUrl ? undefined : true} className="mt-3">
-              <summary className="cursor-pointer text-sm font-medium text-slate-700">Set up manually</summary>
-              <p className="mt-2 rounded-md border border-slate-200 bg-slate-50 p-3 font-mono text-sm tracking-widest text-slate-900 break-all">
+              <summary className="cursor-pointer text-sm font-medium text-[var(--nx-text)]">Set up manually</summary>
+              <p className="mt-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 font-mono text-sm tracking-widest text-[var(--nx-text)] break-all">
                 {challenge.secret}
               </p>
-              <a href={challenge.otpauthUrl} className="mt-2 inline-block text-xs font-semibold text-emerald-700 underline">
+              <a href={challenge.otpauthUrl} className="mt-2 inline-block text-xs font-semibold text-emerald-700 dark:text-emerald-300 underline">
                 Open in authenticator app
               </a>
             </details>
 
             <form onSubmit={confirmEnroll} className="mt-4">
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-[var(--nx-text)]">
                 2. Enter the 6-digit code
                 <input
                   value={code}
@@ -603,7 +613,7 @@ export default function SecurityPage() {
                 <button
                   type="submit"
                   disabled={busy || !/^\d{6}$/.test(code)}
-                  className="rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                  className="nx-workspace-button nx-workspace-button-primary min-h-11"
                 >
                   {busy ? "Verifying..." : "Confirm & enable"}
                 </button>
@@ -613,7 +623,7 @@ export default function SecurityPage() {
                     setChallenge(null);
                     setCode("");
                   }}
-                  className="rounded-md border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                  className={securityLink}
                 >
                   Cancel
                 </button>
@@ -623,14 +633,14 @@ export default function SecurityPage() {
         )}
 
         {emailEnrolling && (
-          <div className="mt-5 border-t border-slate-100 pt-5">
-            <div className="text-sm font-semibold text-slate-950">Check your email</div>
-            <p className="mt-1 text-xs text-slate-500">
+          <div className="mt-5 border-t border-[var(--nx-border)] pt-5">
+            <div className="text-sm font-semibold text-[var(--nx-text)]">Check your email</div>
+            <p className="mt-1 text-xs text-[var(--nx-muted)]">
               We sent a 6-digit code to {user.email}. Enter it below to enable email
               two-factor authentication.
             </p>
             <form onSubmit={confirmEmailEnroll} className="mt-4">
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-[var(--nx-text)]">
                 Verification code
                 <input
                   value={code}
@@ -639,14 +649,15 @@ export default function SecurityPage() {
                   pattern="\d{6}"
                   maxLength={6}
                   required
-                  className="mt-1 w-40 rounded-md border border-slate-300 px-3 py-2 font-mono text-lg tracking-widest outline-none focus:border-slate-900"
+                  autoComplete="one-time-code"
+                  className={codeField}
                 />
               </label>
               <div className="mt-4 flex flex-wrap gap-2">
                 <button
                   type="submit"
                   disabled={busy || code.trim().length !== 6}
-                  className="rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                  className="nx-workspace-button nx-workspace-button-primary min-h-11"
                 >
                   {busy ? "Verifying..." : "Confirm & enable"}
                 </button>
@@ -654,7 +665,7 @@ export default function SecurityPage() {
                   type="button"
                   onClick={() => void resendEmailCode()}
                   disabled={busy}
-                  className="rounded-md border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  className={securityLink}
                 >
                   Resend code
                 </button>
@@ -664,7 +675,7 @@ export default function SecurityPage() {
                     setEmailEnrolling(false);
                     setCode("");
                   }}
-                  className="rounded-md border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                  className={securityLink}
                 >
                   Cancel
                 </button>
@@ -674,155 +685,49 @@ export default function SecurityPage() {
         )}
       </section>
 
-      <section id="connected-accounts" aria-labelledby="connected-accounts-heading" className="mt-6 max-w-xl scroll-mt-24 rounded-md border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 id="connected-accounts-heading" className="font-semibold text-slate-950">Connected accounts</h2>
-        <p className="mt-1 text-sm text-slate-500">
-          Connect Google to use it the next time you sign in.
-        </p>
-        {googleNotice && <p role="status" className="mt-3 text-sm text-emerald-800">{googleNotice}</p>}
-        {googleError && <p role="alert" className="mt-3 text-sm text-red-700">{googleError}</p>}
-        {accounts.length === 0 ? (
-          <p className="mt-4 text-sm text-slate-400">No connected accounts.</p>
-        ) : (
-          <ul className="mt-4 divide-y divide-slate-100">
-            {accounts.map((a) => (
-              <li key={a.id} className="flex items-center justify-between py-3">
-                <div>
-                  <div className="flex items-center gap-2 text-sm font-medium capitalize text-slate-900">{a.provider === "google" && <GoogleAuthIcon />}{a.provider}</div>
-                  <div className="text-xs text-slate-500">
-                    {a.email ?? "—"} · linked {new Date(a.linkedAt).toLocaleDateString()}
-                    {a.requiresReconnect && " · Reconnect to enable sign-in"}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void disconnectAccount(a.id)}
-                  disabled={busy}
-                  className="rounded-md border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
-                >
-                  Disconnect
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {!accounts.some((a) => a.provider === "google" && !a.requiresReconnect) && (
-          googleAvailable === null ? <p role="status" className="mt-3 text-sm text-slate-500">Checking Google sign-in availability…</p>
-            : !googleAvailable ? <p className="mt-3 text-sm text-slate-500">Google sign-in is unavailable here.</p>
-            : linkGoogle ? (
-            <form onSubmit={connectGoogle} className="mt-4 space-y-3">
-              <p className="text-sm text-slate-600">Confirm your current password and choose the Google account that uses {user.email}.</p>
-              <label htmlFor="google-current-password" className="block text-sm font-medium text-slate-700">Current password</label>
-              <input
-                id="google-current-password"
-                type="password"
-                autoComplete="current-password"
-                value={googlePassword}
-                onChange={(e) => setGooglePassword(e.target.value)}
-                required
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-              />
-              <div className="flex gap-3">
-                <button type="submit" disabled={busy} className={securityLink}>
-                  <GoogleAuthIcon />
-                  {busy ? "Opening Google…" : "Continue to Google"}
-                </button>
-                <button type="button" disabled={busy} onClick={() => { setLinkGoogle(false); setGooglePassword(""); }} className="text-sm text-slate-700">
-                  Cancel
-                </button>
-              </div>
-            </form>
-          ) : (
-            <button type="button" disabled={busy} onClick={() => setLinkGoogle(true)} className={`mt-4 ${securityLink}`}>
-              <GoogleAuthIcon />
-              {accounts.some((a) => a.provider === "google") ? "Reconnect Google" : "Connect Google"}
-            </button>
-          )
-        )}
-      </section>
-
-      <section id="passkeys" aria-labelledby="passkeys-heading" className="mt-6 max-w-xl scroll-mt-24 rounded-md border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 id="passkeys-heading" className="font-semibold text-slate-950">Passkeys</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Sign in with your fingerprint, face or device PIN instead of a password and code. A passkey works only on the website where you added it.
-            </p>
-          </div>
-          {!addingPasskey && (
-            <button type="button" onClick={() => setAddingPasskey(true)} className="shrink-0 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white">Add a passkey</button>
-          )}
-        </div>
-        {addingPasskey && (
-          <form onSubmit={addPasskey} className="mt-3 space-y-2 rounded-md border border-slate-200 p-3">
-            <p className="text-xs text-slate-500">Confirm it&apos;s you first.</p>
-            <label className="block text-xs font-semibold text-slate-600">Password
-              <input type="password" required autoComplete="current-password" value={pkPassword} onChange={(e) => setPkPassword(e.target.value)} className="nx-workspace-field mt-1 block w-full py-2" />
-            </label>
-            {status?.enabled && (
-              <label className="block text-xs font-semibold text-slate-600">Two-step code
-                <input autoComplete="one-time-code" required value={pkCode} onChange={(e) => setPkCode(e.target.value)} maxLength={32} className="nx-workspace-field mt-1 block w-44 py-2 font-mono" />
-              </label>
-            )}
-            <label className="block text-xs font-semibold text-slate-600">Name (optional)
-              <input value={pkName} onChange={(e) => setPkName(e.target.value)} maxLength={60} placeholder="e.g. Work laptop" className="nx-workspace-field mt-1 block w-full py-2" />
-            </label>
-            <div className="flex gap-2">
-              <button type="submit" disabled={pkBusy} className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{pkBusy ? "Waiting for your device…" : "Continue"}</button>
-              <button type="button" onClick={() => setAddingPasskey(false)} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs">Cancel</button>
+      {user.tenantId && (
+        <section aria-labelledby="whatsapp-sign-in-alerts-heading" className="nx-surface mt-6 w-full border-[var(--nx-border)] p-4 sm:p-7">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 id="whatsapp-sign-in-alerts-heading" className="text-xl font-semibold text-[var(--nx-text)]">WhatsApp sign-in alerts</h2>
+              <p className="mt-1 text-sm text-[var(--nx-muted)]">Get a WhatsApp message after a successful sign-in.</p>
             </div>
-          </form>
-        )}
-        {passkeys.length === 0 ? (
-          !addingPasskey && <p className="mt-3 text-sm text-slate-500">No passkeys yet.</p>
-        ) : (
-          <ul className="mt-3 divide-y divide-slate-100">
-            {passkeys.map((p) => (
-              <li key={p.id} className="flex items-center justify-between gap-3 py-3">
-                <div className="min-w-0">
-                  <div className="text-sm font-medium text-slate-900">{p.name}</div>
-                  <div className="text-xs text-slate-500">
-                    {p.site}{p.synced ? " · synced across devices" : ""} · added {new Date(p.createdAt).toLocaleDateString()}
-                    {p.lastUsedAt ? ` · last used ${new Date(p.lastUsedAt).toLocaleDateString()}` : ""}
-                  </div>
-                </div>
-                <div className="flex shrink-0 gap-2">
-                  <button type="button" onClick={() => void renamePasskey(p)} className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Rename</button>
-                  <button type="button" onClick={() => void removePasskeyItem(p)} className="rounded-md border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">Remove</button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+            <Link href="/settings/whatsapp-notifications#sign-in-alerts" className={securityLink}>
+              Manage alerts
+            </Link>
+          </div>
+        </section>
+      )}
 
-      <section id="trusted-devices" aria-labelledby="trusted-devices-heading" className="mt-6 max-w-xl scroll-mt-24 rounded-md border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex items-start justify-between gap-3">
+      {user.role === "BUSINESS_ADMIN" && <PasskeysPanel />}
+
+      <section id="trusted-devices" aria-labelledby="trusted-devices-heading" className="nx-surface mt-6 w-full scroll-mt-24 border-[var(--nx-border)] p-4 sm:p-7">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 id="trusted-devices-heading" className="font-semibold text-slate-950">Trusted devices</h2>
-            <p className="mt-1 text-sm text-slate-500">
+            <h2 id="trusted-devices-heading" className="font-semibold text-[var(--nx-text)]">Trusted devices</h2>
+            <p className="mt-1 text-sm text-[var(--nx-muted)]">
               Browsers that skip the two-step code for 30 days. They still need your password.
               All are removed when you change your password or turn off two-step sign-in.
             </p>
           </div>
           {devices.length > 1 && (
-            <button type="button" onClick={() => void removeDevice(null)} className="shrink-0 rounded-md border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">Remove all</button>
+            <button type="button" onClick={() => void removeDevice(null)} className={destructiveAction}>Remove all</button>
           )}
         </div>
         {devices.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-500">No trusted devices. Tick &quot;Trust this device&quot; when you enter a code at sign-in.</p>
+          <p className="mt-3 text-sm text-[var(--nx-muted)]">No trusted devices. Tick &quot;Trust this device&quot; when you enter a code at sign-in.</p>
         ) : (
-          <ul className="mt-3 divide-y divide-slate-100">
+          <ul className="mt-3 divide-y divide-[var(--nx-border)]">
             {devices.map((d) => (
-              <li key={d.id} className="flex items-center justify-between gap-3 py-3">
+              <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div className="min-w-0">
-                  <div className="text-sm font-medium text-slate-900">{d.label}</div>
-                  <div className="text-xs text-slate-500">
+                  <div className="text-sm font-medium text-[var(--nx-text)]">{d.label}</div>
+                  <div className="text-xs text-[var(--nx-muted)]">
                     Trusted {new Date(d.createdAt).toLocaleDateString()} · until {new Date(d.expiresAt).toLocaleDateString()}
                     {d.lastUsedAt ? ` · last used ${new Date(d.lastUsedAt).toLocaleDateString()}` : ""}
                   </div>
                 </div>
-                <button type="button" onClick={() => void removeDevice(d.id)} className="shrink-0 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Remove</button>
+                <button type="button" onClick={() => void removeDevice(d.id)} className={securityLink}>Remove</button>
               </li>
             ))}
           </ul>
@@ -830,24 +735,24 @@ export default function SecurityPage() {
       </section>
 
       {activity.length > 0 && (
-        <section className="mt-6 max-w-xl rounded-md border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="font-semibold text-slate-950">Recent sign-in activity</div>
-          <p className="mt-1 text-sm text-slate-500">
+        <section aria-labelledby="sign-in-activity-heading" className="nx-surface mt-6 w-full border-[var(--nx-border)] p-4 sm:p-7">
+          <h2 id="sign-in-activity-heading" className="text-lg font-semibold text-[var(--nx-text)]">Recent sign-in activity</h2>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">
             Recent authentication events on your account. See something you don&apos;t
             recognize? Change your password and review your two-factor settings.
           </p>
-          <ul className="mt-4 divide-y divide-slate-100">
+          <ul className="mt-4 divide-y divide-[var(--nx-border)]">
             {activity.map((a) => (
-              <li key={a.id} className="flex items-center justify-between gap-3 py-3">
+              <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div className="min-w-0">
-                  <div className={`text-sm font-medium ${a.ok ? "text-slate-900" : "text-red-700"}`}>
+                  <div className={`text-sm font-medium ${a.ok ? "text-[var(--nx-text)]" : "text-red-700 dark:text-red-300"}`}>
                     {activityTitle(a)}
                   </div>
-                  <div className="truncate text-xs text-slate-500">
+                  <div className="break-words text-xs text-[var(--nx-muted)]">
                     {[a.browser && a.os ? `${a.browser} on ${a.os}` : a.browser ?? a.os, [a.city, a.country].filter(Boolean).join(", "), a.ip].filter(Boolean).join(" · ") || "Unknown device"}
                   </div>
                 </div>
-                <time className="shrink-0 text-xs text-slate-400" dateTime={a.createdAt}>
+                <time className="text-xs text-[var(--nx-muted)] sm:shrink-0" dateTime={a.createdAt}>
                   {new Date(a.createdAt).toLocaleString()}
                 </time>
               </li>

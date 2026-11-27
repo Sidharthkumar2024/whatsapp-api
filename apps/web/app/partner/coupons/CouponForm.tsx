@@ -2,7 +2,7 @@ import { FormEvent } from "react";
 import { DiscountType, DraftCoupon } from "./types";
 
 const INPUT_CLASS =
-  "mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400";
+  "min-h-12 mt-1.5 w-full rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-sm text-[var(--nx-text)] outline-none focus:border-indigo-400";
 
 interface CouponFormProps {
   busy: boolean;
@@ -21,7 +21,7 @@ function OfferFields({
 }: Pick<CouponFormProps, "draft" | "onChange">) {
   return (
     <>
-      <label className="text-xs font-semibold text-slate-300">
+      <label className="text-xs font-semibold text-[var(--nx-text)]">
         Offer name
         <input
           required
@@ -31,7 +31,7 @@ function OfferFields({
           className={INPUT_CLASS}
         />
       </label>
-      <label className="text-xs font-semibold text-slate-300">
+      <label className="text-xs font-semibold text-[var(--nx-text)]">
         Coupon code
         <input
           required
@@ -43,7 +43,7 @@ function OfferFields({
           className={`${INPUT_CLASS} font-mono uppercase`}
         />
       </label>
-      <label className="text-xs font-semibold text-slate-300">
+      <label className="text-xs font-semibold text-[var(--nx-text)]">
         Discount type
         <select
           value={draft.discountType}
@@ -56,7 +56,7 @@ function OfferFields({
           <option value="FIXED_AMOUNT">Fixed amount</option>
         </select>
       </label>
-      <label className="text-xs font-semibold text-slate-300">
+      <label className="text-xs font-semibold text-[var(--nx-text)]">
         {draft.discountType === "PERCENTAGE" ? "Percentage" : "Amount (₹)"}
         <input
           required
@@ -79,7 +79,7 @@ function UsageFields({
 }: Pick<CouponFormProps, "draft" | "onChange">) {
   return (
     <>
-      <label className="text-xs font-semibold text-slate-300">
+      <label className="text-xs font-semibold text-[var(--nx-text)]">
         Usage type
         <select
           value={draft.usageType}
@@ -95,7 +95,7 @@ function UsageFields({
           <option value="SINGLE_USE">Single use</option>
         </select>
       </label>
-      <label className="text-xs font-semibold text-slate-300">
+      <label className="text-xs font-semibold text-[var(--nx-text)]">
         Minimum order (₹)
         <input
           min="0"
@@ -106,7 +106,7 @@ function UsageFields({
           className={INPUT_CLASS}
         />
       </label>
-      <label className="text-xs font-semibold text-slate-300">
+      <label className="text-xs font-semibold text-[var(--nx-text)]">
         Max redemptions
         <input
           min="1"
@@ -119,7 +119,7 @@ function UsageFields({
         />
       </label>
       {draft.discountType === "PERCENTAGE" ? (
-        <label className="text-xs font-semibold text-slate-300">
+        <label className="text-xs font-semibold text-[var(--nx-text)]">
           Maximum discount (₹)
           <input
             min="0.01"
@@ -144,7 +144,7 @@ function ScheduleFields({
 }: Pick<CouponFormProps, "draft" | "onChange">) {
   return (
     <>
-      <label className="text-xs font-semibold text-slate-300">
+      <label className="text-xs font-semibold text-[var(--nx-text)]">
         Starts at
         <input
           type="datetime-local"
@@ -153,7 +153,7 @@ function ScheduleFields({
           className={INPUT_CLASS}
         />
       </label>
-      <label className="text-xs font-semibold text-slate-300">
+      <label className="text-xs font-semibold text-[var(--nx-text)]">
         Expires at
         <input
           type="datetime-local"
@@ -176,7 +176,7 @@ export function CouponForm({
   return (
     <form
       onSubmit={onSubmit}
-      className="grid gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-xl shadow-slate-950/20 md:grid-cols-2 xl:grid-cols-4"
+      className="grid gap-4 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-xl shadow-black/5 md:grid-cols-2 xl:grid-cols-4"
     >
       <OfferFields draft={draft} onChange={onChange} />
       <UsageFields draft={draft} onChange={onChange} />
@@ -185,14 +185,14 @@ export function CouponForm({
         <button
           type="submit"
           disabled={busy}
-          className="rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-400 disabled:opacity-50"
+          className="min-h-12 rounded-lg bg-[#0b8560] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0b7454] disabled:opacity-50"
         >
           {busy ? "Creating…" : "Create coupon"}
         </button>
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-300 transition hover:bg-slate-800"
+          className="rounded-lg border border-[var(--nx-border)] px-4 py-2.5 text-sm font-semibold text-[var(--nx-text)] transition hover:bg-[var(--nx-surface-raised)]"
         >
           Cancel
         </button>

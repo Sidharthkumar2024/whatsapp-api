@@ -8,6 +8,7 @@ import { api, ApiClientError } from "../../src/lib/api";
 import { showPlatformLink } from "../../src/lib/platformNavigation";
 
 const billingTools = [
+  { href: "/invoices", label: "Invoice records & template" },
   { href: "/plan-pricing", label: "Pricing defaults" },
   { href: "/payments", label: "Payment gateways" },
   { href: "/products", label: "Product add-ons" },

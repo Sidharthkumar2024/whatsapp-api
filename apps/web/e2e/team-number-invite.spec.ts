@@ -43,7 +43,7 @@ test("Team switches views without losing scroll and previews connected number ac
 
   await page.goto("/settings/teams");
   await expect(page.getByRole("heading", { name: "Agent Fixture 16" })).toBeVisible();
-  const views = page.getByRole("tablist", { name: "Team settings views" });
+  const views = page.getByRole("tablist", { name: "Agents and roles views" });
   await views.evaluate((element) => window.scrollTo(0, element.getBoundingClientRect().top + window.scrollY - 56));
   const scrollPosition = await page.evaluate(() => window.scrollY);
   expect(scrollPosition).toBeGreaterThan(100);
@@ -53,17 +53,21 @@ test("Team switches views without losing scroll and previews connected number ac
   await page.keyboard.press("ArrowRight");
   await expect(views.getByRole("tab", { name: "Workforce" })).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBeCloseTo(scrollPosition, -1);
-  await views.getByRole("tab", { name: "Members" }).click();
+  await views.getByRole("tab", { name: "Agents" }).click();
   await page.getByRole("textbox", { name: "Search members" }).fill("no matching agent");
   await expect(page.getByText("No matching members")).toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBeCloseTo(scrollPosition, -1);
 
-  await page.getByRole("button", { name: "Invite member" }).click();
+  await page.getByRole("button", { name: "Add agent" }).click();
   const scope = page.getByRole("region", { name: "WhatsApp Business number access" });
   await expect(scope.getByText("All connected numbers")).toBeVisible();
   await expect(scope.getByText("Support · +12025550101 (primary)")).toBeVisible();
   await expect(scope.getByRole("link", { name: "Manage custom roles" })).toHaveAttribute("href", "/settings/roles");
+  await expect(page.getByRole("link", { name: "Manage custom roles" })).toHaveCount(1);
   const role = page.getByLabel("Access role");
+  await expect(role).toHaveCSS("min-height", "48px");
+  await expect(page.getByRole("combobox", { name: /^Primary team/ })).toHaveCSS("min-height", "48px");
+  await expect(scope.getByRole("listitem").first()).toHaveCSS("min-height", "44px");
   await role.selectOption("custom:sales");
   await expect(scope.getByText("Selected connected numbers")).toBeVisible();
   await expect(scope.getByText("Sales · +12025550102")).toBeVisible();
@@ -74,7 +78,7 @@ test("Team switches views without losing scroll and previews connected number ac
   await expect(page.getByRole("status").filter({ hasText: "Invitation sent" })).toBeVisible();
   expect(writes).toEqual([{ name: "Sales Operator", email: "sales@example.test", role: "AGENT", customRoleId: "sales", assignedTeamId: null }]);
 
-  await page.getByRole("button", { name: "Invite member" }).click();
+  await page.getByRole("button", { name: "Add agent" }).click();
   await expect(role).toHaveValue("AGENT");
   await page.getByLabel("Full name").fill("General Operator");
   await page.getByLabel("Work email").fill("general@example.test");

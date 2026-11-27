@@ -1,3 +1,4 @@
+import { COMMERCE_STARTER_PROVIDERS, COMMERCE_STARTER_PROVIDER_NAMES, getCommerceStarterCatalog } from "@nexaflow/shared";
 import { industryTemplateStarters } from "./industryTemplateStarters";
 
 export interface TemplateStarter {
@@ -31,6 +32,20 @@ export const STARTER_INDUSTRIES = {
   events: "Events",
   services: "Professional & home services",
 };
+
+const commerceTemplates: TemplateStarter[] = COMMERCE_STARTER_PROVIDERS.flatMap(getCommerceStarterCatalog)
+  .filter((entry) => entry.kind === "template")
+  .map(({ id, provider, title, draft }) => ({
+    id,
+    title: `${COMMERCE_STARTER_PROVIDER_NAMES[provider]} ${title}`,
+    name: draft.name,
+    category: draft.category,
+    language: draft.language,
+    industry: "ecommerce",
+    body: draft.bodyText,
+    samples: Object.fromEntries(draft.samples.body.map((example, index) => [index + 1, example])),
+    footer: draft.footerText,
+  }));
 
 export const TEMPLATE_STARTERS: readonly TemplateStarter[] = [
   {
@@ -516,6 +531,7 @@ export const TEMPLATE_STARTERS: readonly TemplateStarter[] = [
     quickReplies: ["મદદ જોઈએ"],
   },
   ...industryTemplateStarters,
+  ...commerceTemplates,
 ];
 
 export const STARTER_LANGUAGES: Record<TemplateStarter["language"], string> = {

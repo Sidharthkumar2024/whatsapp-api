@@ -1,5 +1,7 @@
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { resolvePublicWebhookDestination } from "../lib/ssrfGuard";
+import { parseFlowResponseJson, requestPublicUrl } from "./flow/flowHttp";
 
 // =====================================================================
 // SMS gateway — per-tenant provider config + send pipeline + log. Dispatch goes
@@ -78,10 +80,12 @@ export interface SmsConfigInput {
 }
 
 export async function upsertConfig(tenantId: string, input: SmsConfigInput): Promise<SmsConfigPublic> {
+  const baseUrl = input.baseUrl?.trim() || null;
+  if (baseUrl) await resolvePublicWebhookDestination(baseUrl, { allowHttp: true });
   const data = {
     provider: input.provider ?? "GENERIC",
     senderId: input.senderId?.trim() || null,
-    baseUrl: input.baseUrl?.trim() || null,
+    baseUrl,
     enabled: input.enabled ?? false,
     // Only overwrite secrets when a non-empty value is supplied.
     ...(input.apiKey ? { apiKey: input.apiKey } : {}),
@@ -104,19 +108,24 @@ async function dispatchToGateway(
   if (!config.baseUrl) {
     throw new Error("No SMS gateway URL configured.");
   }
-  const res = await fetch(config.baseUrl, {
+  const res = await requestPublicUrl(config.baseUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
     },
     body: JSON.stringify({ to, message: body, sender: config.senderId, apiKey: config.apiKey }),
+    signal: AbortSignal.timeout(8_000),
+    maxResponseBytes: 64 * 1024,
   });
-  if (!res.ok) {
+  if (res.status < 200 || res.status >= 300) {
     throw new Error(`Gateway responded ${res.status}`);
   }
-  const json = (await res.json().catch(() => ({}))) as { id?: string; messageId?: string };
-  return { id: json.id ?? json.messageId ?? null };
+  const result = parseFlowResponseJson(res.body);
+  if (!result || typeof result !== "object") return { id: null };
+  const candidate = result as { id?: unknown; messageId?: unknown };
+  const id = candidate.id ?? candidate.messageId;
+  return { id: typeof id === "string" ? id : null };
 }
 
 export interface SendSmsInput {

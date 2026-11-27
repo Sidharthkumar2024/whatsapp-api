@@ -7,6 +7,7 @@ import { closeRedis, pingRedis } from "./lib/redis";
 import { closeQueues } from "./lib/queue";
 import { attachRealtime, closeRealtime } from "./lib/realtime";
 import { getAllowedWebOrigins } from "./lib/webOrigins";
+import { customerPortalCors } from "./lib/customerWebOrigin";
 import {
   initSentry,
   httpMetricsMiddleware,
@@ -35,6 +36,8 @@ import publicHelpRoutes from "./routes/public-help.routes";
 import adminRoutes from "./routes/admin.routes";
 import impersonationRoutes from "./routes/impersonation.routes";
 import supportAccessRoutes from "./routes/support-access.routes";
+import whatsAppCallsRoutes from "./routes/whatsapp-calls.routes";
+import { startWhatsAppCallWorker, stopWhatsAppCallWorker } from "./services/whatsappCalling.service";
 import whatsappRoutes, { webhookRouter } from "./routes/whatsapp.routes";
 import cannedRepliesRoutes from "./routes/canned-replies.routes";
 import supportTicketsRoutes from "./routes/support-tickets.routes";
@@ -62,10 +65,11 @@ import aiVisibilityRoutes from "./routes/ai-visibility.routes";
 import npsRoutes from "./routes/nps.routes";
 import pricingRoutes from "./routes/pricing.routes";
 import billingRoutes from "./routes/billing.routes";
+import { partnerMerchantRouter, partnerRetailCheckoutRouter, merchantPaymentWebhookRouter } from "./routes/partner-merchant.routes";
 import productsRoutes from "./routes/products.routes";
 import adminProductsRoutes from "./routes/admin-products.routes";
-import adminTemplateStartersRoutes from "./routes/admin-template-starters.routes";
 import adminPlatformSettingsRoutes from "./routes/admin-platform-settings.routes";
+import adminTemplateStartersRoutes from "./routes/admin-template-starters.routes";
 import reviewRequestsRoutes from "./routes/review-requests.routes";
 import adminReviewRequestsRoutes from "./routes/admin-review-requests.routes";
 import whatsappNotificationsRoutes from "./routes/whatsapp-notifications.routes";
@@ -120,6 +124,7 @@ import emailMarketingRoutes from "./routes/email-marketing.routes";
 import aiUsageRoutes from "./routes/ai-usage.routes";
 import aiAgentsRoutes from "./routes/ai-agents.routes";
 import onboardingRoutes from "./routes/onboarding.routes";
+import customerAccountProfileRoutes from "./routes/customer-account-profile.routes";
 import dripSequencesRoutes from "./routes/drip-sequences.routes";
 import metaAdsRoutes from "./routes/meta-ads.routes";
 import googleAdsRoutes from "./routes/google-ads.routes";
@@ -178,7 +183,7 @@ import incomingWebhooksRoutes from "./routes/incoming-webhooks.routes";
 import sheetRowSendRoutes from "./routes/sheet-row-send.routes";
 import { startSheetRowSendWorker, stopSheetRowSendWorker } from "./services/sheetRowSend.service";
 import paymentLinkWebhookRoutes from "./routes/payment-link-webhook.routes";
-import { passkeyAuthRouter, passkeysRouter } from "./routes/passkeys.routes";
+import passkeysRoutes from "./routes/passkeys.routes";
 import { adminReferralsRouter, referralsRouter } from "./routes/referrals.routes";
 import landingPagesRoutes from "./routes/landing-pages.routes";
 import integrationsRoutes from "./routes/integrations.routes";
@@ -194,6 +199,7 @@ import {
   startAppointmentWorker,
   stopAppointmentWorker,
 } from "./services/appointment.service";
+import { startBusinessWhatsAppAlertWorker } from "./services/businessWhatsAppAlerts.service";
 import { startFlowWorker, stopFlowWorker } from "./services/flow/engine";
 import { startSlaWorker, stopSlaWorker } from "./services/sla.service";
 import {
@@ -352,17 +358,7 @@ app.use(httpMetricsMiddleware);
 app.use(requestLoggerMiddleware());
 
 app.use(
-  cors({
-    origin(origin, callback) {
-      if (!origin || allowedWebOrigins.includes(origin)) {
-        callback(null, true);
-        return;
-      }
-      logger.warn({ origin }, "CORS request from unauthorized origin");
-      callback(new Error(`Origin ${origin} is not allowed by CORS`));
-    },
-    credentials: true,
-  }),
+  cors<Request>(customerPortalCors(allowedWebOrigins, (origin) => logger.warn({ origin }, "CORS request from unauthorized origin"))),
 );
 
 // Meta webhook must accept raw JSON with no rate limiting; mount before
@@ -466,11 +462,16 @@ app.use("/api/v1/auth/google", googleAuthRoutes);
 app.use("/api/v1/auth/platform-session", platformSessionRoutes);
 app.use("/api/v1/auth/connected-accounts", connectedAccountsRoutes);
 app.use("/api/v1/auth/login-activity", loginActivityRoutes);
-// Passkey sign-in (ADR-081): public, so rate limited per IP.
-app.use("/api/v1/auth/passkey", redisRateLimit({ name: "passkey-sign-in", windowMs: 60 * 1000, max: 30 }), passkeyAuthRouter);
+app.use("/api/v1/auth/passkeys", passkeysRoutes);
+const loginIpLimit = redisRateLimit({ name: "login-ip", windowMs: 60_000, max: 30, retryJitter: true });
+const loginGlobalLimit = redisRateLimit({ name: "login-global", windowMs: 10_000, max: 60, key: () => "global", retryJitter: true });
+app.post("/api/v1/auth/login", loginIpLimit, loginGlobalLimit);
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/pricing", pricingRoutes);
 app.use("/api/v1/billing", billingRoutes);
+app.use("/api/v1/partner-merchant-gateways", partnerMerchantRouter);
+app.use("/api/v1/partner-retail-checkouts", partnerRetailCheckoutRouter);
+app.use("/api/v1/merchant-payment-hooks", merchantPaymentWebhookRouter);
 app.use("/api/v1/products", productsRoutes);
 app.use("/api/v1/tenants", tenantsRoutes);
 app.use("/api/v1/contacts", contactsRoutes);
@@ -483,6 +484,7 @@ app.use("/api/v1/inbox-settings", inboxSettingsRoutes);
 app.use("/api/v1/pipelines", pipelinesRouter);
 app.use("/api/v1/deals", dealsRouter);
 app.use("/api/v1/whatsapp", whatsappRoutes);
+app.use("/api/v1/whatsapp-calls", whatsAppCallsRoutes);
 app.use("/api/v1/ai", aiRoutes);
 app.use("/api/v1/analytics", analyticsRoutes);
 app.use("/api/v1/reports", reportsRoutes);
@@ -491,8 +493,8 @@ app.use("/api/v1/public/help-center", publicHelpRoutes);
 app.use("/api/v1/admin/impersonate", impersonationRoutes);
 app.use("/api/v1/support-access", supportAccessRoutes);
 app.use("/api/v1/admin/products", adminProductsRoutes);
-app.use("/api/v1/admin/template-starters", adminTemplateStartersRoutes);
 app.use("/api/v1/admin/platform-settings", adminPlatformSettingsRoutes);
+app.use("/api/v1/admin/template-starters", adminTemplateStartersRoutes);
 app.use("/api/v1/admin/review-requests", adminReviewRequestsRoutes);
 app.use("/api/v1/admin", adminRoutes);
 app.use("/api/v1/canned-replies", cannedRepliesRoutes);
@@ -549,7 +551,6 @@ app.use("/api/v1/secret-vault", secretVaultRoutes);
 app.use("/api/v1/ai-providers", aiProvidersRoutes);
 app.use("/api/v1/2fa", twoFactorRoutes);
 app.use("/api/v1/security", securityRoutes);
-app.use("/api/v1/passkeys", passkeysRouter);
 app.use("/api/v1/incoming-webhooks", incomingWebhooksRoutes);
 app.use("/api/v1/sheet-row-send", sheetRowSendRoutes);
 app.use("/api/v1/payment-link-webhook", paymentLinkWebhookRoutes);
@@ -624,6 +625,7 @@ app.use("/api/v1/email-marketing", emailMarketingRoutes);
 app.use("/api/v1/ai-usage", aiUsageRoutes);
 app.use("/api/v1/ai-agents", aiAgentsRoutes);
 app.use("/api/v1/onboarding", onboardingRoutes);
+app.use("/api/v1/customer/account-profile", customerAccountProfileRoutes);
 app.use("/api/v1/drip-sequences", dripSequencesRoutes);
 app.use("/api/v1/meta-ads", metaAdsRoutes);
 app.use("/api/v1/google-ads", googleAdsRoutes);
@@ -656,8 +658,10 @@ let server: ReturnType<Express["listen"]> | null = null;
 let shuttingDown = false;
 
 async function startWorkers(): Promise<void> {
+  startWhatsAppCallWorker();
   await startCampaignWorker();
   await startAppointmentWorker();
+  startBusinessWhatsAppAlertWorker();
   await startFlowWorker();
   await startFlowTimeTriggerWorker();
   await startReminderWorker();
@@ -688,6 +692,7 @@ async function startWorkers(): Promise<void> {
 }
 
 function stopWorkers(): void {
+  stopWhatsAppCallWorker();
   stopSheetRowSendWorker();
   stopCampaignWorker();
   stopAppointmentWorker();

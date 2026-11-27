@@ -21,3 +21,5 @@ export function partnerPortalHref(path: string): string {
   return joinPortalPath(process.env.NEXT_PUBLIC_PARTNER_PORTAL_URL, path);
 }
 
+export const ANDROID_PREVIEW_APK_URL = "https://whatsapp.nexadly.com/downloads/Nexa-Flow-Preview-0.2.1.apk";
+

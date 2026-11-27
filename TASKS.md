@@ -1,5 +1,24 @@
 # TASKS.md
 
+## Authorized release work — 20 November 2026
+
+1. **Partner/Agent/mobile UI:** published and deployed; production Web build and
+   274 browser checks passed (one credential-dependent skip).
+2. **Partner account commerce and integrations:** source implemented with
+   isolated database, role/tenant and browser checks; combined release build and
+   deployment pending. Includes retail/wholesale isolation, owner merchant
+   settings, immutable invoices, prepaid account bundles, opt-in unpaid-account
+   lifecycle, exact Shiprocket bindings and Inbox payment actions. All new money
+   and suspension rollout switches remain off until configured and accepted.
+3. **Learn and calling:** Learn content/layout complete locally. Signed-in
+   calling comparison complete for observed controls; actual WebRTC/native
+   incoming calling is separate implementation and live-provider acceptance.
+   AI Meta Ads is deferred, and Meta onboarding remains paused.
+
+Current evidence and external gates: [remaining-work record](docs/PENDING_WORK_2026-11-20.md).
+
+---
+
 The single, ordered backlog. Edit this file as work moves.
 
 - **Active** = currently being implemented or in PR. Limit: 3.
@@ -182,7 +201,7 @@ T-170, T-177, T-180 → T-171–T-174 → T-175, T-176 → rest.
 - **T-172 — Flow nodes: logic/data/team batch** — P1, L (two PRs). **Done 2026-11-13 (last pieces in ADR-085: save WhatsApp number, Google Sheets add row).** Validated question, set variable, tag remove, update contact, go to step, sticky A/B, weighted randomizer, hours check, note, notify, chat status, move deal stage, team assign, HTTP mapping + error path, Sheets row.
 - **T-173 — Flow editor tools** — P2, M. Undo/redo, copy/paste, auto-layout, Check button, per-node stats.
 - **T-174 — Flow triggers + loop caps** — P1, M. **Done 2026-11-13 (ADR-085: WooCommerce order triggers, per-chatbot loop limits).** Contact date field, no-reply, payment failed, Woo events; caps on steps/repeats/jumps per run.
-- **T-175 — Per-number management page** — P1, L (split). **Slice 1 done 2026-11-13 (ADR-072): list, overview + quality/limit history, profile, link/QR, settings.** Remaining: Overview/Profile/QR/Connection/Settings/Move tabs, quality history, read-receipt + typing policy, PIN, Flows key, CAPI dataset.
+- **T-175 — Per-number management page** — P1, L (split). **Local implementation 2026-11-13:** list, detail, quality history, profile, chat QR, bulk health, business verification, extra-number connect and refresh, webhook subscription retry and registration. Live Meta acceptance, Coexistence, provider migration, read receipts, typing policy, Flows key, CAPI dataset and PIN change remain open.
 - **T-176 — Custom roles + privacy controls** — P1, L. **Slice 1 done 2026-11-13 (ADR-073): roles that trim Team lead/Agent, assigned-only chats, phone masking, export block. Slice 2 done 2026-11-13 (ADR-087): team chats, per-role number access, name on replies, session length; fixed assigned-scope leaks.** Remaining: Per-module permissions, visibility scope, phone masking + export block, agent signature, session rules, per-agent number access. Security review required.
 - **T-177 — Campaign gaps** — P1, M. **Done 2026-11-13 (ADR-070, ADR-086): show-in-inbox toggle, Skipped list, repeat until stopped.** CSV column→variable mapping, rule audience, monthly/yearly/end-date recurrence, tier warning, show-in-inbox, Skipped tab, 3-day replies.
 - **T-178 — Developer webhooks v2** — P0, M. **Done 2026-11-13 (ADR-068, ADR-088); `message.echo` waits for coexistence onboarding.** `timestamp.body` HMAC + delivery-id, ~21 h retries, status/echo/opt-in/opt-out/reminder events, key bound to number, WINDOW_CLOSED 409, 120/min default. Keep old signature header during a deprecation window.
@@ -191,7 +210,7 @@ T-170, T-177, T-180 → T-171–T-174 → T-175, T-176 → rest.
 - **T-181 — AI governance** — P1, M. **Slice 1 done 2026-11-13 (ADR-077): monthly spending limit, per-chat AI reply limit with hand-off and alerts, usage by day and bot.** **Slice 2 done 2026-11-13 (ADR-078): Groq/Mistral/OpenRouter/Azure, key activity log, AI bot on own keys.** Remaining: other AI features (copy, summaries, flow AI nodes) on own keys, per-chat count for flow AI nodes, prices for more models, key log retention.
 - **T-182 — Inbox polish** — P1, S. Pending status, 2 h bot pause, inbox auto-assign switch.
 - **T-183 — Templates + commerce** — P2, M. **Slice 1 done 2026-11-13 (ADR-074): carts become orders, Packed/Delivered with customer updates, copy template to another language.** **Slice 2 done 2026-11-13 (ADR-075): limited-time offer templates sent from campaigns.** Remaining: offer sends from inbox/flows/API, status updates outside the 24-hour window (needs an approved utility template). Catalog/MPM templates already existed.
-- **T-184 — WhatsApp Flows import + starters** — P2, S. **Done 2026-11-13 (ADR-076): import from Meta as a draft copy, 11 starters.**
+- **T-184 — WhatsApp Flows import + starters** — P2, S. **Local implementation 2026-11-13 (ADR-076):** import from the connected Meta account as a draft copy, page through Meta results, show omitted fields and offer 11 starters. Live Meta import remains open.
 - **T-185 — Passkeys, trusted devices, referral** — P2, M. **Slice 1 done 2026-11-13 (ADR-079): trusted devices (30 days) and recent sign-ins.** **Slice 2 done 2026-11-13 (ADR-080): customer refer-and-earn with earnings ledger and Super Admin payouts.** **Slice 3 done 2026-11-13 (ADR-081): passkeys.** Remaining: auto-cancel referral earnings on refunds, passkeys on partner custom domains. Security review required.
 - **T-186 — Integrations: Sheets per-row send, webhook → template, Razorpay link webhook** — P1, M. **Slice 1 done 2026-11-13 (ADR-082): incoming webhook → template with token, mapping, de-duplication and delivery log.** **Slice 2 done 2026-11-13 (ADR-083): Razorpay payment-link webhook updates orders and starts paid / failed (expired, cancelled) flows.** **Slice 3 done 2026-11-13 (ADR-084): Google Sheets send per new row.** Remaining: write results back to the sheet (optional).
 - **T-187 — Public site: cost calculator, industries, compare, landing refresh** — P2, M. Original copy and design only. **Done 2026-11-13 (ADR-089); named-competitor pages not built.**
@@ -580,3 +599,13 @@ Collapsed at the end of each calendar month.
 3. **Codex picks from "Next up" only.** If a task isn't there with a plan, ping Claude.
 4. **Mark done with the date** in the May 2026 / June 2026 section.
 5. **Move items between sections** in the same PR that ships the work.
+
+
+### Inbound WhatsApp browser calling — isolated preview (20 Nov 2026)
+
+- [x] Flag-off API/browser inbound audio slice, signed durable webhook ingestion, exact number/WABA binding, explicit answer permission and per-tab atomic ownership.
+- [x] Encrypted expiring SDP, fresh member/tenant/custom-role guards, support-session exclusion, provider-confirmed acceptance, cleanup and truthful missed/declined/unconfirmed outcomes.
+- [x] Local focused API/database and real browser WebRTC tests; see `docs/WHATSAPP_CALLING.md` for evidence and activation limits.
+- [ ] Independent source integration/release review, live Meta eligibility/subscription/audio acceptance and native Android/iPhone physical-device acceptance.
+- [x] Separate default-off number-policy follow-up: hours/timezone, local closed dates, scoped team/member routing, verified Meta settings save/recheck, personal ring preference and explicit tab ringtone.
+- [ ] Live provider acceptance for remote holiday-closure semantics and full calling reports; native physical-device calling remains separate.

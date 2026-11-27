@@ -8,7 +8,7 @@ const fixture = vi.hoisted(() => {
   const user = (id: string, tenantId: string) => ({
     id, tenantId, name: "Demo Owner", email: "same@example.test", password: "test-password-hash",
     role: "BUSINESS_ADMIN", status: "ACTIVE", tenant: { status: "ACTIVE" },
-    twoFactorEnabled: false, twoFactorMethod: "TOTP",
+    twoFactorEnabled: false, twoFactorMethod: "TOTP", authSessionVersion: id === "user-b" ? 2 : 0,
   });
   return {
     userA: user("user-a", "tenant-a"),
@@ -139,7 +139,7 @@ beforeEach(() => {
   fixture.audit.mockReset();
   fixture.provision.mockReset().mockResolvedValue({
     kind: "created",
-    user: { id: "new-owner", tenantId: "new-tenant", email: "new-owner@gmail.com", name: "New owner" },
+    user: { id: "new-owner", tenantId: "new-tenant", email: "new-owner@gmail.com", name: "New owner", authSessionVersion: 0 },
   });
   fixture.sendEmail.mockReset().mockResolvedValue(undefined);
   fixture.notifyLogin.mockReset().mockResolvedValue({ outcome: "disabled" });
@@ -225,7 +225,7 @@ describe("Google workspace signup", () => {
       email: googleIdentity.email, name: googleIdentity.name, ...signupBody,
       google: { subject: googleIdentity.sub, picture: null }, passwordHash: expect.stringMatching(/^hash:.{43}$/),
     }));
-    expect(fixture.issue).toHaveBeenCalledWith("new-owner", "BUSINESS_ADMIN", "new-tenant");
+    expect(fixture.issue).toHaveBeenCalledWith("new-owner", "BUSINESS_ADMIN", "new-tenant", 0);
     expect((await post("/signup/complete", { ...proof, ...signupBody }, undefined, { Origin: origin })).status).toBe(401);
     expect(fixture.provision).toHaveBeenCalledTimes(1);
     expect(fixture.sendEmail).toHaveBeenCalledTimes(1);
@@ -279,7 +279,7 @@ describe("Google sign-in over HTTP", () => {
     expect((await post("/complete", result)).status).toBe(200);
     expect((await post("/complete", result)).status).toBe(401);
     expect(fixture.issue).toHaveBeenCalledTimes(1);
-    expect(fixture.issue).toHaveBeenCalledWith("user-b", "BUSINESS_ADMIN", "tenant-b");
+    expect(fixture.issue).toHaveBeenCalledWith("user-b", "BUSINESS_ADMIN", "tenant-b", 2);
     expect(fixture.notifyLogin).toHaveBeenCalledTimes(1);
     expect(fixture.notifyLogin).toHaveBeenCalledWith(expect.objectContaining({
       userId: "user-b", tenantId: "tenant-b", name: "Demo Owner", at: expect.any(Date),

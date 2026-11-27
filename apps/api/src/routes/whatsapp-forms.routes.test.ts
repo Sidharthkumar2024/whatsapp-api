@@ -10,10 +10,10 @@ vi.hoisted(() => {
 import { errorHandler } from "../middleware/errorHandler";
 import router from "./whatsapp-forms.routes";
 
-const mocks = vi.hoisted(() => ({ findFirst: vi.fn(), update: vi.fn(), syncToMeta: vi.fn() }));
+const mocks = vi.hoisted(() => ({ findFirst: vi.fn(), update: vi.fn(), create: vi.fn(), getFlowsConfig: vi.fn(), syncToMeta: vi.fn(), audit: vi.fn() }));
 vi.mock("@nexaflow/db", async (importOriginal) => ({
   ...await importOriginal<typeof import("@nexaflow/db")>(),
-  prisma: { whatsAppForm: { findFirst: mocks.findFirst, update: mocks.update } },
+  prisma: { whatsAppForm: { findFirst: mocks.findFirst, update: mocks.update, create: mocks.create } },
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth: (_req: Request, _res: Response, next: NextFunction) => next(),
@@ -21,8 +21,10 @@ vi.mock("../middleware/auth", () => ({
 }));
 vi.mock("../services/whatsappFlowsApi.service", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/whatsappFlowsApi.service")>(),
+  getFlowsConfig: mocks.getFlowsConfig,
   syncFormToMeta: mocks.syncToMeta,
 }));
+vi.mock("../services/audit.service", () => ({ logAudit: mocks.audit, extractRequestMeta: () => ({}) }));
 
 const questions = [
   { id: "name", type: "SHORT_ANSWER", label: "Your name", required: true },
@@ -34,6 +36,7 @@ const form = {
 };
 let server: Server;
 let url: string;
+let formsUrl: string;
 
 beforeAll(async () => {
   const app = express();
@@ -46,7 +49,61 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Forms HTTP fixture did not start.");
-  url = `http://127.0.0.1:${address.port}/api/v1/whatsapp-forms/form-1/flow-json`;
+  formsUrl = `http://127.0.0.1:${address.port}/api/v1/whatsapp-forms`;
+  url = `${formsUrl}/form-1/flow-json`;
+});
+
+describe("WhatsApp Flow import", () => {
+  const sourceId = "123456789";
+  const wabaId = "111111111";
+
+  it("blocks agents and returns an unconfigured list when no account is connected", async () => {
+    const forbidden = await fetch(`${formsUrl}/meta-flows`, { headers: { "x-test-role": UserRole.AGENT } });
+    expect(forbidden.status).toBe(403);
+    expect(mocks.getFlowsConfig).not.toHaveBeenCalled();
+    const malformed = await fetch(`${formsUrl}/meta-flows?after=${"a".repeat(2049)}`);
+    expect(malformed.status).toBe(400);
+    expect(mocks.getFlowsConfig).not.toHaveBeenCalled();
+    mocks.getFlowsConfig.mockResolvedValue(null);
+    const response = await fetch(`${formsUrl}/meta-flows`);
+    expect((await response.json()).data).toEqual({ configured: false, flows: [], nextCursor: null });
+  });
+
+  it("imports only a flow from the connected WABA into a tenant-owned unpublished draft", async () => {
+    const originalFetch = globalThis.fetch;
+    mocks.getFlowsConfig.mockResolvedValue({ wabaId, accessToken: "fixture-token" });
+    mocks.create.mockImplementation(async ({ data }) => ({ ...form, ...data }));
+    let ownerWaba = "222222222";
+    const provider = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.hostname === "127.0.0.1") return originalFetch(input, init);
+      if (url.pathname.endsWith(`/${sourceId}`)) return Response.json({ id: sourceId, name: "Imported survey", whatsapp_business_account: { id: ownerWaba } });
+      if (url.pathname.endsWith(`/${sourceId}/assets`)) return Response.json({ data: [{ asset_type: "FLOW_JSON", download_url: "https://mmg.whatsapp.net/flow.json" }] });
+      if (url.hostname === "mmg.whatsapp.net") return Response.json({ screens: [{ id: "FORM", title: "Imported survey", layout: { children: [
+        { type: "TextInput", name: "name", label: "Name" }, { type: "Image", src: "ignored" },
+      ] } }] });
+      throw new Error("Unexpected provider request");
+    });
+    const request = () => fetch(`${formsUrl}/import`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ metaFlowId: sourceId, tenantId: "foreign" }) });
+    try {
+      const denied = await request();
+      expect(denied.status).toBe(404);
+      expect(provider.mock.calls.some(([url]) => String(url).endsWith("/assets"))).toBe(false);
+      expect(mocks.create).not.toHaveBeenCalled();
+      ownerWaba = wabaId;
+      const imported = await request();
+      expect(imported.status).toBe(201);
+      const { data } = await imported.json();
+      expect(data.form).toMatchObject({ name: "Imported survey", status: "DRAFT", metaFlowId: null, questions: [{ id: "name", type: "SHORT_ANSWER", label: "Name", required: false }] });
+      expect(data.skipped).toEqual(["Image"]);
+      expect(mocks.getFlowsConfig).toHaveBeenCalledWith("tenant-a");
+      expect(mocks.create).toHaveBeenCalledWith({ data: expect.objectContaining({ tenantId: "tenant-a" }) });
+      expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-a", action: "CREATE", newValues: { importedFromMetaFlowId: sourceId, skipped: 1 } }));
+      expect(mocks.syncToMeta).not.toHaveBeenCalled();
+    } finally {
+      provider.mockRestore();
+    }
+  });
 });
 
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));

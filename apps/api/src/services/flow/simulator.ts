@@ -79,7 +79,7 @@ export function simulateFlow(
         if (askQuestion && !body) throw new FlowRuntimeError("ASK_QUESTION node missing 'question' config", node.id);
         if (askQuestion && !retryPrompt) vars.askAttempts = 0;
         if (body) transcript.push({ speaker: "bot", text: body });
-        step.detail = body ?? previewFlowNode(node, vars).detail;
+        step.detail = askQuestion ? `Asks: ${body}` : body ?? previewFlowNode(node, vars).detail;
         const reply = replies[nextReply];
         if (!reply) return pause(nodeId, buttons);
         const button = reply.kind === "button" ? buttons.find(({ id }) => id === reply.buttonId) : undefined;

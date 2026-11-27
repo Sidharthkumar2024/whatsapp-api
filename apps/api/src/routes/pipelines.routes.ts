@@ -213,7 +213,7 @@ const dealBody = {
   expectedCloseAt: z.string().refine((v) => !Number.isNaN(Date.parse(v)), "Enter a valid date.").nullable(),
   dealTags: z.array(z.string().trim().min(1).max(40)).max(20),
   description: z.string().max(2000).nullable(),
-  dealFields: z.record(z.union([z.string().max(500), z.number(), z.null()])),
+  dealFields: z.record(z.string(), z.union([z.string().max(500), z.number(), z.null()])),
 };
 
 async function validFields(tenantId: string, values: Record<string, unknown> | undefined) {
@@ -238,7 +238,7 @@ dealsRouter.post("/", write, async (req: RequestWithAuth, res: Response, next: N
       ...dealBody,
       value: dealBody.value.optional(), assigneeId: dealBody.assigneeId.optional(), expectedCloseAt: dealBody.expectedCloseAt.optional(),
       dealTags: dealBody.dealTags.default([]), description: dealBody.description.optional(), dealFields: dealBody.dealFields.optional(),
-      stageId: z.string().min(1).max(40).optional(),
+      stageId: z.string().min(1).max(128).optional(),
     }).strict().parse(req.body);
     const tenantId = req.tenantId!;
     const contact = await prisma.contact.findFirst({ where: { id: body.contactId, tenantId }, select: { id: true } });
@@ -334,7 +334,7 @@ dealsRouter.patch("/:id", write, async (req: RequestWithAuth, res: Response, nex
 dealsRouter.post("/:id/move", write, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const { stageId, lostReason } = z.object({
-      stageId: z.string().min(1).max(40), lostReason: z.string().trim().max(200).nullable().optional(),
+      stageId: z.string().min(1).max(128), lostReason: z.string().trim().max(200).nullable().optional(),
     }).strict().parse(req.body);
     const deal = await moveDeal(req.tenantId!, req.params.id, stageId, { type: "user", userId: req.userId }, {
       lostReason, onlyAssigneeId: req.userRole === "AGENT" ? req.userId : undefined,

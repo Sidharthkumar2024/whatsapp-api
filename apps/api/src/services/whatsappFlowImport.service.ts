@@ -16,6 +16,8 @@ import { MAX_FORM_SCREENS, type FormQuestionType } from "./whatsappForm.service"
 
 const MAX_FIELDS = 50;
 const MAX_FLOW_JSON_BYTES = 1_000_000;
+const MAX_OPTIONS = 20;
+export const MAX_META_FLOW_CURSOR_LENGTH = 2048;
 const META_CDN_HOST = /(^|\.)(fbsbx\.com|fbcdn\.net|facebook\.com|whatsapp\.net)$/i;
 
 export interface ImportedQuestion {
@@ -53,7 +55,7 @@ function screenId(raw: unknown, used: Set<string>, index: number): string {
 }
 
 function questionId(name: unknown, used: Set<string>): string {
-  const base = String(name ?? "").replace(/^q_/, "").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 60) || "field";
+  const base = String(name ?? "").replace(/^q_/, "").replace(/[^A-Za-z0-9_]/g, "_").slice(0, 60) || "field";
   let out = base;
   for (let n = 2; used.has(out); n += 1) out = `${base}_${n}`;
   used.add(out);
@@ -64,13 +66,21 @@ function text(v: unknown, max: number): string {
   return typeof v === "string" ? v.trim().slice(0, max) : "";
 }
 
+function dynamic(value: unknown): boolean {
+  return typeof value === "string" && value.includes("${");
+}
+
+function conditional(component: Record<string, unknown>): boolean {
+  return component.visible === false || dynamic(component.visible) || dynamic(component.required) || dynamic(component.enabled);
+}
+
 /** Inputs may sit directly in the layout or inside a (older) Form component. */
 function flatten(children: unknown): Array<Record<string, unknown>> {
   if (!Array.isArray(children)) return [];
   return children.flatMap((c) => {
     if (!c || typeof c !== "object") return [];
     const comp = c as Record<string, unknown>;
-    return comp.type === "Form" ? flatten(comp.children) : [comp];
+    return comp.type === "Form" && !conditional(comp) ? flatten(comp.children) : [comp];
   });
 }
 
@@ -89,14 +99,26 @@ export function flowJsonToForm(json: unknown): ImportResult {
 
   for (const [index, rawScreen] of (root.screens as Array<Record<string, unknown>>).entries()) {
     if (!rawScreen || typeof rawScreen !== "object") continue;
+    if (screens.length >= MAX_FORM_SCREENS) {
+      skipped.push(`Screen ${text(rawScreen.title, 30) || index + 1} (over ${MAX_FORM_SCREENS} screens)`);
+      continue;
+    }
     const layout = (rawScreen.layout ?? {}) as { children?: unknown };
     const questions: ImportedQuestion[] = [];
     let buttonLabel: string | undefined;
     for (const comp of flatten(layout.children)) {
       const type = String(comp.type ?? "");
+      if (conditional(comp)) {
+        skipped.push(`${type || "Unknown part"} (hidden or conditional)`);
+        continue;
+      }
       if (type === "Footer") {
-        const label = text(comp.label, 20);
-        if (label && !label.includes("${")) buttonLabel = label;
+        if (dynamic(comp.label)) skipped.push("Dynamic button label");
+        else buttonLabel = text(comp.label, 20) || buttonLabel;
+        continue;
+      }
+      if (dynamic(comp.label) || (TEXT_TYPES.has(type) && dynamic(comp.text))) {
+        skipped.push(`${type} (dynamic text)`);
         continue;
       }
       if (fields >= MAX_FIELDS) {
@@ -105,20 +127,38 @@ export function flowJsonToForm(json: unknown): ImportResult {
       }
       let q: ImportedQuestion | null = null;
       if (type === "TextInput") {
-        const kind = INPUT_TYPES[String(comp["input-type"] ?? "text")] ?? "SHORT_ANSWER";
+        const input = String(comp["input-type"] ?? "text");
+        if (!Object.prototype.hasOwnProperty.call(INPUT_TYPES, input)) {
+          skipped.push("TextInput (unsupported input type)");
+          continue;
+        }
+        const kind = INPUT_TYPES[input];
         q = { id: questionId(comp.name, usedQuestions), type: kind, label: text(comp.label, 160), required: comp.required === true };
       } else if (type === "TextArea") {
         q = { id: questionId(comp.name, usedQuestions), type: "PARAGRAPH", label: text(comp.label, 160), required: comp.required === true };
       } else if (type === "DatePicker") {
         q = { id: questionId(comp.name, usedQuestions), type: "DATE", label: text(comp.label, 160), required: comp.required === true };
-      } else if (CHOICE[type]) {
+      } else if (Object.prototype.hasOwnProperty.call(CHOICE, type)) {
         const source = comp["data-source"];
         if (!Array.isArray(source)) {
           skipped.push(`${text(comp.label, 60) || type} (options loaded from data)`);
           continue;
         }
-        const options = source.map((o) => text((o as Record<string, unknown>)?.title, 60)).filter(Boolean).slice(0, 20);
-        q = { id: questionId(comp.name, usedQuestions), type: CHOICE[type], label: text(comp.label, 160), required: comp.required === true, options };
+        const options = new Map<string, string>();
+        for (const item of source) {
+          const option = item as { title?: unknown; enabled?: unknown } | null;
+          const title = text(option?.title, 60);
+          const key = title.toLowerCase();
+          if (title && !dynamic(option?.title) && option?.enabled !== false && !dynamic(option?.enabled) && !options.has(key) && options.size < MAX_OPTIONS) {
+            options.set(key, title);
+          }
+        }
+        if (options.size < 2) {
+          skipped.push(`${text(comp.label, 60) || type} (fewer than two usable options)`);
+          continue;
+        }
+        if (options.size < source.length) skipped.push(`${text(comp.label, 60) || type} (some options omitted)`);
+        q = { id: questionId(comp.name, usedQuestions), type: CHOICE[type], label: text(comp.label, 160), required: comp.required === true, options: [...options.values()] };
       } else if (TEXT_TYPES.has(type)) {
         const value = text(comp.text, 160);
         if (value) q = { id: questionId(`text_${index}_${questions.length}`, usedQuestions), type: "CAPTION", label: value, required: false };
@@ -127,7 +167,6 @@ export function flowJsonToForm(json: unknown): ImportResult {
         continue;
       }
       if (!q) continue;
-      if (q.label.includes("${")) skipped.push(`Dynamic label on ${q.type.toLowerCase().replace("_", " ")} (kept as text)`);
       questions.push(q);
       fields += 1;
     }
@@ -136,19 +175,46 @@ export function flowJsonToForm(json: unknown): ImportResult {
       fields -= questions.length;
       continue;
     }
-    if (screens.length >= MAX_FORM_SCREENS) {
-      skipped.push(`Screen ${text(rawScreen.title, 30) || index + 1} (over ${MAX_FORM_SCREENS} screens)`);
-      continue;
-    }
+    if (dynamic(rawScreen.title)) skipped.push("Dynamic screen title");
     screens.push({
       id: screenId(rawScreen.id, usedScreens, screens.length),
-      title: text(rawScreen.title, 30) || `Step ${screens.length + 1}`,
+      title: (!dynamic(rawScreen.title) && text(rawScreen.title, 30)) || `Step ${screens.length + 1}`,
       ...(buttonLabel ? { buttonLabel } : {}),
       questions,
     });
   }
   if (screens.length === 0) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This flow has no fields NexaFlow can edit.");
   return { screens, skipped: [...new Set(skipped)] };
+}
+
+async function readFlowAsset(res: Response): Promise<string> {
+  const tooLarge = () => new ApiError(ErrorCodes.BAD_REQUEST, 400, "This flow is too large to import.");
+  if (Number(res.headers.get("content-length")) > MAX_FLOW_JSON_BYTES) {
+    void res.body?.cancel().catch(() => undefined);
+    throw tooLarge();
+  }
+  const reader = res.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_FLOW_JSON_BYTES) {
+        void reader.cancel().catch(() => undefined);
+        throw tooLarge();
+      }
+      chunks.push(value);
+    }
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 502, "Could not download the flow from WhatsApp.");
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, bytes).toString("utf8");
 }
 
 export interface MetaFlowSummary {
@@ -162,30 +228,52 @@ async function graph<T>(cfg: FlowsConfig, path: string): Promise<T> {
   const res = await fetch(`${META_GRAPH_BASE}/${path}`, {
     headers: { Authorization: `Bearer ${cfg.accessToken}` },
     signal: AbortSignal.timeout(15_000),
+    redirect: "error",
   }).catch(() => null);
   const body = (await res?.json().catch(() => null)) as (T & { error?: { message?: string } }) | null;
-  if (!res?.ok || !body) {
+  if (!res?.ok || !body || body.error) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 502, body?.error?.message ? `WhatsApp: ${body.error.message}` : "WhatsApp did not answer. Try again shortly.");
   }
   return body;
 }
 
-/** Flows in the connected WhatsApp Business Account (first 100). */
-export async function listMetaFlows(cfg: FlowsConfig): Promise<MetaFlowSummary[]> {
-  const body = await graph<{ data?: Array<Record<string, unknown>> }>(cfg, `${encodeURIComponent(cfg.wabaId)}/flows?fields=id,name,status,categories&limit=100`);
-  return (body.data ?? [])
-    .filter((f) => typeof f.id === "string")
-    .map((f) => ({
-      id: String(f.id),
+/** One page of flows from the connected WhatsApp Business Account. */
+export async function listMetaFlows(cfg: FlowsConfig, after?: string): Promise<{ flows: MetaFlowSummary[]; nextCursor: string | null }> {
+  const query = new URLSearchParams({ fields: "id,name,status,categories", limit: "100" });
+  if (after) query.set("after", after);
+  const body = await graph<{
+    data?: unknown;
+    paging?: { next?: string; cursors?: { after?: string } };
+  }>(cfg, `${encodeURIComponent(cfg.wabaId)}/flows?${query}`);
+  if (!Array.isArray(body.data)) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 502, "WhatsApp did not return a flow list. Try again shortly.");
+  }
+  const flows = new Map<string, MetaFlowSummary>();
+  for (const item of body.data) {
+    if (!item || typeof item !== "object") continue;
+    const f = item as Record<string, unknown>;
+    if (typeof f.id !== "string" || !/^\d{5,30}$/.test(f.id)) continue;
+    flows.set(f.id, {
+      id: f.id,
       name: text(f.name, 200) || "Untitled flow",
       status: text(f.status, 30) || "UNKNOWN",
-      categories: Array.isArray(f.categories) ? f.categories.map(String).slice(0, 5) : [],
-    }));
+      categories: Array.isArray(f.categories) ? f.categories.filter((c): c is string => typeof c === "string").slice(0, 5) : [],
+    });
+  }
+  // Rebuild pagination on the same account edge. Meta's next URL can contain credentials.
+  const nextCursor = body.paging?.next ? body.paging.cursors?.after : null;
+  if (body.paging?.next && (typeof nextCursor !== "string" || !nextCursor || nextCursor.length > MAX_META_FLOW_CURSOR_LENGTH || nextCursor === after)) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 502, "WhatsApp returned an incomplete flow list. Try again shortly.");
+  }
+  return { flows: [...flows.values()], nextCursor: nextCursor ?? null };
 }
 
 /** Download a flow's Flow JSON through the signed link Meta returns. */
 export async function fetchMetaFlowJson(cfg: FlowsConfig, flowId: string): Promise<{ name: string; json: unknown }> {
-  const flow = await graph<{ id?: string; name?: string }>(cfg, `${encodeURIComponent(flowId)}?fields=id,name`);
+  const flow = await graph<{ id?: string; name?: string; whatsapp_business_account?: { id?: string } }>(cfg, `${encodeURIComponent(flowId)}?fields=id,name,whatsapp_business_account`);
+  if (flow.id !== flowId || flow.whatsapp_business_account?.id !== cfg.wabaId) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "This flow is not in the connected WhatsApp Business Account.");
+  }
   const assets = await graph<{ data?: Array<{ asset_type?: string; download_url?: string }> }>(cfg, `${encodeURIComponent(flowId)}/assets`);
   const asset = (assets.data ?? []).find((a) => a.asset_type === "FLOW_JSON" && typeof a.download_url === "string");
   if (!asset?.download_url) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This flow has no Flow JSON on WhatsApp yet.");
@@ -195,13 +283,12 @@ export async function fetchMetaFlowJson(cfg: FlowsConfig, flowId: string): Promi
   } catch {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 502, "WhatsApp returned an unusable download link.");
   }
-  if (url.protocol !== "https:" || !META_CDN_HOST.test(url.hostname)) {
+  if (url.protocol !== "https:" || url.port || url.username || url.password || !META_CDN_HOST.test(url.hostname)) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 502, "WhatsApp returned a download link from an unexpected host.");
   }
   const res = await fetch(url, { signal: AbortSignal.timeout(15_000), redirect: "error" }).catch(() => null);
   if (!res?.ok) throw new ApiError(ErrorCodes.BAD_REQUEST, 502, "Could not download the flow from WhatsApp.");
-  const raw = await res.text();
-  if (raw.length > MAX_FLOW_JSON_BYTES) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This flow is too large to import.");
+  const raw = await readFlowAsset(res);
   try {
     return { name: text(flow.name, 120) || "Imported flow", json: JSON.parse(raw) };
   } catch {

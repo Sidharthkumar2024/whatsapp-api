@@ -471,7 +471,7 @@ export default function AppointmentsPage() {
                               type="button"
                               disabled={busyId === a.id}
                               onClick={() => setStatus(a.id, "CANCELLED")}
-                              className={rowButton}
+                              className={`${rowButton} nx-action-danger`}
                             >
                               <X aria-hidden="true" className="size-3.5" />Cancel
                             </button>
@@ -481,7 +481,7 @@ export default function AppointmentsPage() {
                               type="button"
                               disabled={busyId === a.id}
                               onClick={() => setStatus(a.id, "COMPLETED")}
-                              className={rowButton}
+                              className={`${rowButton} nx-action-positive`}
                             >
                               <Check aria-hidden="true" className="size-3.5" />Done
                             </button>

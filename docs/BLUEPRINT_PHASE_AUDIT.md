@@ -1,5 +1,58 @@
 # NexaFlow AI Blueprint Phase Audit
 
+## 21 November 2026 Inbox and partner onboarding update
+
+- Android now opens with the Nexadly Inbox welcome tour and uses the existing
+  account, recovery and two-factor sign-in flows. The account menu links to
+  notification permission and device registration.
+- The Web and Android Inbox composers provide emoji search, attachments,
+  recorded audio with review, agent signatures, approved templates, and
+  one-time location pins. The Meta Cloud API documents static location
+  messages. Live Location is unavailable in the composers.
+- The public Partner page leads applicants to registration and approved
+  partners to sign in. The assigned tier and wallet payment are in Partner
+  plan. Public prices are proposals, and the written quote confirms the term
+  and included accounts.
+- The changes are verified locally. Production release, real device push
+  delivery and live WhatsApp media delivery remain open.
+
+## 20 November 2026 release review
+
+- Hosting/data/DNS migration and the Partner/Agent/native-access UI release are
+  verified on the dedicated Nexadly VPS. Android remains a downloadable preview;
+  Apple signing/distribution and physical-device push acceptance remain open.
+- The deployed commerce baseline implements separate partner retail pricing,
+  owner-managed Razorpay/Stripe/SwiftUPI checkout, immutable partner invoices,
+  wholesale settlement, prepaid account bundles and an opt-in unpaid-account
+  policy. No example price is activated. Merchant/tax/provider acceptance and
+  explicit rollout configuration remain gates.
+- Shopify/WooCommerce signed triggers were rechecked. Shiprocket now has exact
+  order/conversation bindings and status-triggered drafts; imports remain
+  inactive until configured and published. Inbox gains explicit Razorpay link
+  review/send/status controls. A same-graph Razorpay payment-and-wait node and a
+  verified WooCommerce abandoned-checkout source remain separate gaps.
+- Learn guides have prerequisites, roles, numbered instructions, troubleshooting
+  and original screenshots. The reviewed Calling release adds signed durable
+  call events, first-answer ownership, browser audio, hours/timezone, local
+  closed dates, team/member routing, personal ringing and a standalone Android
+  0.2.1 foreground preview. Calling stays off until eligible Meta setup and real
+  provider/device acceptance; the settings switch and no-audio demo alone are
+  not proof of incoming audio. Locked/background Android ringing and native
+  iPhone calling/distribution remain outside this release. See
+  [Calling](WHATSAPP_CALLING.md) and [mobile evidence](MOBILE_RELEASE_REVIEW_2026-11-20.md).
+- Formal Security diff startup was rejected by its runtime before a scan ID was
+  created. Scoped source, payment, tenant and concurrency reviews/tests are
+  recorded separately; the older unfinished scan is not a current clearance.
+- AI-assisted Meta Ads remains explicitly future scope. Meta Tech Provider
+  verification is paused at the user's request.
+
+See [remaining scope](PENDING_WORK_2026-11-20.md),
+[merchant billing](PARTNER_MERCHANT_PAYMENTS.md),
+[account commerce](PARTNER_ACCOUNT_COMMERCE.md), and
+[calling/commerce comparison](MEAPI_CALLING_COMMERCE_REVIEW_2026-11-20.md).
+
+---
+
 Source of truth: `/Users/sidharthkumar/Downloads/NexaFlow_Codex_FINAL_Full_Implementation_Blueprint_and_Features.pdf`  
 Companion gap matrix (Claude FINAL PDF): [`CLAUDE_FINAL_PDF_GAP_MATRIX.md`](CLAUDE_FINAL_PDF_GAP_MATRIX.md)
 

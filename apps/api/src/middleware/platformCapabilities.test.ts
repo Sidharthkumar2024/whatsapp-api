@@ -83,4 +83,16 @@ describe("platform operator capability matrix", () => {
       ),
     ).toBe(true);
   });
+
+  it("allows the matching role to manage partner health actions", () => {
+    const feePath = "/api/v1/admin/partner-tiers/partners/partner_1/tier-fee";
+    const domainPath = "/api/v1/admin/partner-health/partner_1/domain-countdown";
+    expect(platformRoleCanAccessRequest("FINANCE", "PUT", feePath)).toBe(true);
+    expect(platformRoleCanAccessRequest("OPERATIONS", "POST", domainPath)).toBe(true);
+    expect(platformRoleCanAccessRequest("OPERATIONS", "PUT", feePath)).toBe(false);
+    expect(platformRoleCanAccessRequest("FINANCE", "POST", domainPath)).toBe(false);
+    expect(platformRoleCanAccessRequest("SUPPORT", "POST", domainPath)).toBe(false);
+    expect(platformRoleCanAccessRequest("AUDITOR", "PUT", feePath)).toBe(false);
+    expect(platformRoleCanAccessRequest("OPERATIONS", "POST", "/api/v1/admin/queues/campaign-dispatch/retry-failed")).toBe(false);
+  });
 });

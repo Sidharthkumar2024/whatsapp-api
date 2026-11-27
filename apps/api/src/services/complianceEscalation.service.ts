@@ -308,7 +308,7 @@ export async function confirmSuspend(tenantId: string, actingUserId: string): Pr
   }
 
   await prisma.$transaction([
-    prisma.tenant.update({ where: { id: tenantId }, data: { status: TenantStatus.SUSPENDED } }),
+    prisma.tenant.update({ where: { id: tenantId }, data: { status: TenantStatus.SUSPENDED, partnerActivationSuspendedAt: null } }),
     prisma.complianceEscalation.update({
       where: { tenantId },
       data: {
@@ -361,7 +361,7 @@ export async function overrideStage(
   if (stage === ComplianceEscalationStage.SUSPEND) {
     await prisma.$transaction([
       escalationUpsert,
-      prisma.tenant.update({ where: { id: tenantId }, data: { status: TenantStatus.SUSPENDED } }),
+      prisma.tenant.update({ where: { id: tenantId }, data: { status: TenantStatus.SUSPENDED, partnerActivationSuspendedAt: null } }),
     ]);
   } else {
     await escalationUpsert;

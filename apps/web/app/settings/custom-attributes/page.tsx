@@ -7,7 +7,9 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Save,
   Search,
+  X,
   Trash2,
   Users,
 } from "lucide-react";
@@ -65,15 +67,15 @@ function StatCard({
   icon: typeof Database;
 }) {
   return (
-    <div className="rounded-[16px] border border-[#e4e4eb] bg-white p-4 shadow-[0_8px_24px_rgba(31,29,73,.04)]">
+    <div className="rounded-[16px] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-[0_8px_24px_rgba(31,29,73,.04)]">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <div className="text-2xl font-semibold tracking-tight text-[#1f1d49]">
+          <div className="text-2xl font-semibold tracking-tight text-[var(--nx-text)]">
             {value}
           </div>
-          <div className="mt-1 text-xs font-medium text-[#777783]">{label}</div>
+          <div className="mt-1 text-xs font-medium text-[var(--nx-muted)]">{label}</div>
         </div>
-        <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#f2f0ff] text-[#6d5dfc]">
+        <span className="grid h-10 w-10 place-items-center rounded-xl bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]">
           <Icon className="h-4 w-4" aria-hidden="true" />
         </span>
       </div>
@@ -239,13 +241,13 @@ export default function CustomAttributesPage() {
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
-          <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8d8b9d]">
+          <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--nx-muted)]">
             WhatsApp · Bot · Form Fields
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[#1f1d49]">
+          <h1 className="text-2xl font-semibold tracking-tight text-[var(--nx-text)]">
             Form Fields
           </h1>
-          <p className="mt-1 max-w-2xl text-sm leading-6 text-[#777783]">
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--nx-muted)]">
             Create reusable fields for chatbot conversations, contact capture
             and WhatsApp forms.
           </p>
@@ -285,18 +287,19 @@ export default function CustomAttributesPage() {
 
       {showForm ? (
         <form
+          aria-label={editingId ? "Edit form field" : "New form field"}
           onSubmit={submit}
-          className="mb-5 grid gap-4 rounded-[18px] border border-[#dedbea] bg-white p-5 shadow-[0_14px_42px_rgba(31,29,73,.06)] md:grid-cols-2"
+          className="mb-5 grid gap-4 rounded-[18px] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-[0_14px_42px_rgba(31,29,73,.06)] md:grid-cols-2"
         >
           <div className="md:col-span-2">
-            <h2 className="font-semibold text-[#1f1d49]">
+            <h2 className="font-semibold text-[var(--nx-text)]">
               {editingId ? "Edit form field" : "New form field"}
             </h2>
-            <p className="mt-1 text-xs text-[#777783]">
-              Field IDs are generated safely and remain tenant-scoped.
+            <p className="mt-1 text-xs text-[var(--nx-muted)]">
+              {editingId ? "Update the field label, type, and default value." : "Choose where this field will be available and how it stores values."}
             </p>
           </div>
-          <label className="text-xs font-semibold text-[#656273]">
+          <label className="text-xs font-semibold text-[var(--nx-muted)]">
             Applies to
             <select
               value={form.appliesTo}
@@ -307,13 +310,13 @@ export default function CustomAttributesPage() {
                   appliesTo: event.target.value as Attr["appliesTo"],
                 }))
               }
-              className="nx-input mt-1 disabled:bg-[#f6f5f9]"
+              className="nx-workspace-field nx-workspace-select mt-1 min-h-10 w-full normal-case tracking-normal disabled:bg-[var(--nx-surface-raised)]"
             >
               <option value="CONVERSATION">Conversation</option>
               <option value="CONTACT">Contact</option>
             </select>
           </label>
-          <label className="text-xs font-semibold text-[#656273]">
+          <label className="text-xs font-semibold text-[var(--nx-muted)]">
             Field type
             <select
               value={form.type}
@@ -324,7 +327,7 @@ export default function CustomAttributesPage() {
                   defaultValue: "",
                 }))
               }
-              className="nx-input mt-1"
+              className="nx-workspace-field nx-workspace-select mt-1 min-h-10 w-full normal-case tracking-normal"
             >
               {TYPES.map((type) => (
                 <option key={type} value={type}>
@@ -333,7 +336,7 @@ export default function CustomAttributesPage() {
               ))}
             </select>
           </label>
-          <label className="text-xs font-semibold text-[#656273] md:col-span-2">
+          <label className="grid min-w-0 gap-2 text-sm font-medium text-[var(--nx-text)] md:col-span-2">
             Display name
             <input
               required
@@ -346,11 +349,11 @@ export default function CustomAttributesPage() {
                 }))
               }
               placeholder="e.g. Order ID, Plan tier"
-              className="nx-input mt-1"
+              className="nx-workspace-field block h-11 w-full max-w-2xl rounded-xl !border-[var(--nx-border-strong)] !bg-[var(--nx-surface-raised)] px-3 py-0 font-normal focus:!border-[var(--ag-green-strong)]"
             />
           </label>
           {form.type === "LIST" ? (
-            <label className="text-xs font-semibold text-[#656273] md:col-span-2">
+            <label className="text-xs font-semibold text-[var(--nx-muted)] md:col-span-2">
               Options
               <input
                 value={form.options}
@@ -376,14 +379,14 @@ export default function CustomAttributesPage() {
                 placeholder="Low, Medium, High"
                 className="nx-input mt-1"
               />
-              <span className="mt-1 block font-normal text-[#9693a2]">
+              <span className="mt-1 block font-normal text-[var(--nx-muted)]">
                 Separate options with commas.
               </span>
             </label>
           ) : null}
-          <label className="text-xs font-semibold text-[#656273] md:col-span-2">
+          <label className="text-sm font-medium text-[var(--nx-text)] md:col-span-2">
             Default value{" "}
-            <span className="font-normal text-[#9693a2]">(optional)</span>
+            <span className="font-normal text-[var(--nx-muted)]">(optional)</span>
             {form.type === "CHECKBOX" ? (
               <select
                 value={form.defaultValue}
@@ -393,7 +396,7 @@ export default function CustomAttributesPage() {
                     defaultValue: event.target.value,
                   }))
                 }
-                className="nx-input mt-1"
+                className="nx-workspace-field nx-workspace-select mt-2 min-h-12 w-full normal-case tracking-normal"
               >
                 <option value="">No default</option>
                 <option value="true">Checked</option>
@@ -408,7 +411,7 @@ export default function CustomAttributesPage() {
                     defaultValue: event.target.value,
                   }))
                 }
-                className="nx-input mt-1"
+                className="nx-workspace-field nx-workspace-select mt-2 min-h-12 w-full normal-case tracking-normal"
               >
                 <option value="">No default</option>
                 {form.options
@@ -448,18 +451,19 @@ export default function CustomAttributesPage() {
                       ? "Applied to every new record"
                       : undefined
                 }
-                className="nx-input mt-1"
+                className="nx-workspace-field mt-2 block min-h-12 w-full text-base"
               />
             )}
-            <span className="mt-1 block font-normal text-[#9693a2]">
+            <span className="mt-1 block font-normal text-[var(--nx-muted)]">
               Applied only to new {form.appliesTo.toLowerCase()} records when no
               explicit value is supplied.
             </span>
           </label>
-          <label className="text-xs font-semibold text-[#656273] md:col-span-2">
+          <label className="grid min-w-0 gap-2 text-sm font-medium text-[var(--nx-text)] md:col-span-2">
             Helper text
-            <input
+            <textarea
               maxLength={200}
+              rows={2}
               value={form.description}
               onChange={(event) =>
                 setForm((current) => ({
@@ -468,15 +472,19 @@ export default function CustomAttributesPage() {
                 }))
               }
               placeholder="Explain where this information is used"
-              className="nx-input mt-1"
+              className="nx-workspace-field block min-h-20 w-full max-w-2xl resize-y rounded-xl !border-[var(--nx-border-strong)] !bg-[var(--nx-surface-raised)] px-3 py-2.5 font-normal leading-5 focus:!border-[var(--ag-green-strong)]"
             />
           </label>
-          <div className="md:col-span-2">
+          <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--nx-border)] pt-4 md:col-span-2">
+            <button type="button" onClick={reset} disabled={busy} className="nx-workspace-button min-h-10">
+              <X size={15} aria-hidden="true" /> Cancel
+            </button>
             <button
               type="submit"
               disabled={busy}
-              className="nx-button nx-button-primary disabled:opacity-60"
+              className="nx-workspace-button nx-workspace-button-primary min-h-10"
             >
+              <Save size={15} aria-hidden="true" />
               {busy ? "Saving…" : editingId ? "Save changes" : "Create field"}
             </button>
           </div>
@@ -501,12 +509,12 @@ export default function CustomAttributesPage() {
         />
       </section>
 
-      <section className="mb-5 rounded-[16px] border border-[#e4e4eb] bg-white p-3">
+      <section className="mb-5 rounded-[16px] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_11rem_11rem_auto] lg:items-end">
           <label className="relative block">
             <span className="sr-only">Search fields</span>
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9696a3]"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--nx-muted)]"
               aria-hidden="true"
             />
             <input
@@ -516,14 +524,14 @@ export default function CustomAttributesPage() {
               className="nx-input h-10 pl-9"
             />
           </label>
-          <label className="text-[10px] font-semibold uppercase tracking-wide text-[#777783]">
+          <label className="text-[10px] font-semibold uppercase tracking-wide text-[var(--nx-muted)]">
             Field type
             <select
               value={typeFilter}
               onChange={(event) =>
                 setTypeFilter(event.target.value as typeof typeFilter)
               }
-              className="nx-input mt-1 h-10 text-xs normal-case tracking-normal"
+              className="nx-workspace-field nx-workspace-select mt-1 min-h-10 w-full normal-case tracking-normal"
             >
               <option value="ALL">All types</option>
               {TYPES.map((type) => (
@@ -533,21 +541,21 @@ export default function CustomAttributesPage() {
               ))}
             </select>
           </label>
-          <label className="text-[10px] font-semibold uppercase tracking-wide text-[#777783]">
+          <label className="text-[10px] font-semibold uppercase tracking-wide text-[var(--nx-muted)]">
             Applies to
             <select
               value={scopeFilter}
               onChange={(event) =>
                 setScopeFilter(event.target.value as typeof scopeFilter)
               }
-              className="nx-input mt-1 h-10 text-xs normal-case tracking-normal"
+              className="nx-workspace-field nx-workspace-select mt-1 min-h-10 w-full normal-case tracking-normal"
             >
               <option value="ALL">All records</option>
               <option value="CONVERSATION">Conversation</option>
               <option value="CONTACT">Contact</option>
             </select>
           </label>
-          <div className="pb-2 text-xs font-semibold text-[#777783] lg:text-right">
+          <div className="pb-2 text-xs font-semibold text-[var(--nx-muted)] lg:text-right">
             {visibleItems.length} of {items.length} fields
           </div>
         </div>
@@ -560,52 +568,52 @@ export default function CustomAttributesPage() {
         {visibleItems.map((item) => (
           <article
             key={item.id}
-            className="rounded-[16px] border border-[#e4e4eb] bg-white p-5 shadow-[0_8px_24px_rgba(31,29,73,.04)]"
+            className="rounded-[16px] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-[0_8px_24px_rgba(31,29,73,.04)]"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <h2 className="truncate font-semibold text-[#1f1d49]">
+                <h2 className="truncate font-semibold text-[var(--nx-text)]">
                   {item.label}
                 </h2>
-                <p className="mt-1 truncate font-mono text-[11px] text-[#8d8b9d]">
+                <p className="mt-1 truncate font-mono text-[11px] text-[var(--nx-muted)]">
                   Field ID: {item.key}
                 </p>
               </div>
-              <span className="rounded-full border border-[#d8d5ff] bg-[#f6f5ff] px-2 py-1 text-[10px] font-semibold text-[#6d5dfc]">
+              <span className="rounded-full border border-[var(--nx-border)] bg-[var(--nx-control-selected)] px-2 py-1 text-[10px] font-semibold text-[var(--ag-green-strong)]">
                 {titleCase(item.type)}
               </span>
             </div>
             <div className="mt-4 flex flex-wrap gap-2 text-[10px] font-semibold">
-              <span className="rounded-full bg-[#edf9f3] px-2 py-1 text-[#16825d]">
+              <span className="rounded-full bg-[var(--nx-control-selected)] px-2 py-1 text-[var(--ag-green-strong)]">
                 {titleCase(item.appliesTo)}
               </span>
               {item.type === "LIST" ? (
-                <span className="rounded-full bg-[#fff7e8] px-2 py-1 text-[#9b6711]">
+                <span className="rounded-full bg-[var(--nx-control-selected)] px-2 py-1 text-[var(--nx-text)]">
                   {item.options.length} options
                 </span>
               ) : null}
               {item.defaultValue !== null ? (
-                <span className="max-w-full truncate rounded-full bg-[#eef4ff] px-2 py-1 text-[#335ea8]">
+                <span className="max-w-full truncate rounded-full bg-[var(--nx-control-selected)] px-2 py-1 text-[var(--nx-text)]">
                   Default: {defaultValueLabel(item.defaultValue)}
                 </span>
               ) : null}
             </div>
-            <p className="mt-4 min-h-10 text-xs leading-5 text-[#777783]">
+            <p className="mt-4 min-h-10 text-xs leading-5 text-[var(--nx-muted)]">
               {item.description ||
                 "No helper text has been added for this field."}
             </p>
-            <div className="mt-4 flex items-center justify-end gap-2 border-t border-[#efedf4] pt-4">
+            <div className="mt-4 flex items-center justify-end gap-2 border-t border-[var(--nx-border)] pt-4">
               <button
                 type="button"
                 onClick={() => startEdit(item)}
-                className="nx-button nx-button-secondary px-3 py-2"
+                className="nx-workspace-button min-h-9 gap-2 px-3"
               >
                 <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit
               </button>
               <button
                 type="button"
                 onClick={() => void remove(item.id)}
-                className="nx-button nx-button-danger px-3 py-2"
+                className="nx-workspace-button nx-action-danger min-h-9 gap-2 px-3"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete
               </button>
@@ -613,15 +621,15 @@ export default function CustomAttributesPage() {
           </article>
         ))}
         {visibleItems.length === 0 ? (
-          <div className="md:col-span-2 2xl:col-span-3 rounded-[18px] border border-dashed border-[#d8d5df] bg-white px-6 py-14 text-center">
+          <div className="md:col-span-2 2xl:col-span-3 rounded-[18px] border border-dashed border-[var(--nx-border)] bg-[var(--nx-surface)] px-6 py-14 text-center">
             <Database
-              className="mx-auto h-8 w-8 text-[#aaa7b5]"
+              className="mx-auto h-8 w-8 text-[var(--nx-muted)]"
               aria-hidden="true"
             />
-            <h2 className="mt-3 font-semibold text-[#1f1d49]">
+            <h2 className="mt-3 font-semibold text-[var(--nx-text)]">
               No matching fields
             </h2>
-            <p className="mt-1 text-sm text-[#777783]">
+            <p className="mt-1 text-sm text-[var(--nx-muted)]">
               Change the filters or add your first reusable form field.
             </p>
           </div>

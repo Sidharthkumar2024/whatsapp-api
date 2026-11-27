@@ -1,17 +1,17 @@
 name: Quality Gate
 
 # Type-check + API unit tests + dependency audit. This is the gate the CTO
-# pipeline standard (CTO_PIPELINE.md) promises. Type-check is blocking; the
-# API test job starts non-blocking (continue-on-error) until its first green
-# run on Linux CI, then flip `continue-on-error` to false to make it a hard
-# gate. To block deploys on this workflow, mark it a required status check in
-# GitHub branch-protection settings.
+# pipeline standard (CTO_PIPELINE.md) promises. Type-check and normal API tests
+# are blocking; coverage, audit and Trivy remain informational. Promote this
+# follow-up only after its actual Linux checks pass. To block deployments on
+# this workflow, mark it required in GitHub branch-protection settings.
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,13 +23,13 @@ concurrency:
 jobs:
   typecheck:
     name: Type-check (API + Web)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24.11.1"
           cache: "npm"
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
@@ -52,14 +52,12 @@ jobs:
 
   unit-tests:
     name: API unit tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # Non-blocking until the first green run on Linux CI. Flip to false to
-    # make failing tests block the pipeline (recommended once green).
-    continue-on-error: true
+    # Normal test failures block this gate; coverage remains informational.
     services:
       postgres:
-        image: postgres:15
+        image: postgres:16-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -67,12 +65,12 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U postgres"
+          --health-cmd "pg_isready -U postgres -d nexaflow_test"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
       redis:
-        image: redis:7
+        image: redis:7-alpine
         ports:
           - 6379:6379
         options: >-
@@ -83,41 +81,51 @@ jobs:
     env:
       NODE_ENV: test
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nexaflow_test
-      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/nexaflow_test
       REDIS_URL: redis://localhost:6379
       # Deterministic placeholders so modules that read secrets at import
       # don't crash. No real secrets — CI never needs them for unit tests.
-      JWT_SECRET: ci-test-secret
-      ACCESS_TOKEN_SECRET: ci-test-secret
+      JWT_SECRET: ci-test-secret-for-release-verification
+      NEXT_PUBLIC_API_URL: https://api.nexadly.com
+      NEXT_TELEMETRY_DISABLED: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24.11.1"
           cache: "npm"
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
+      - name: Verify worker option isolation
+        run: node --test scripts/tests/tinypool-security.test.mjs
       - name: Build shared packages
         run: npm run build --workspace=@nexaflow/shared --workspace=@nexaflow/db --workspace=@nexaflow/ui
-      - name: Generate Prisma client
-        run: npm run generate --workspace=@nexaflow/db
-      - name: Push schema to test database
-        run: npx prisma db push --schema packages/db/prisma/schema.prisma --skip-generate
-      # The gate is "do the tests pass" — run them without coverage
-      # instrumentation, which crashes the v8 profiler natively on this runner
-      # (SIGABRT: "panic in a function that cannot unwind"). The tests
-      # themselves are unaffected.
+      - name: Validate schema
+        run: npx prisma validate --schema packages/db/prisma/schema.prisma
+      # Match the release verifier's actual production SQL and drift check.
+      # prisma db push alone does not validate the migration history.
+      - name: Verify fresh production migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          migration_dir=$(mktemp -d)
+          cp packages/db/prisma/schema.prisma "$migration_dir/schema.prisma"
+          ln -s "$GITHUB_WORKSPACE/packages/db/prisma/production-migrations" "$migration_dir/migrations"
+          npx prisma migrate deploy --schema "$migration_dir/schema.prisma"
+          npx prisma migrate diff --from-schema-datasource "$migration_dir/schema.prisma" --to-schema-datamodel "$migration_dir/schema.prisma" --exit-code
+      # Use process isolation for Prisma's native engine instead of worker
+      # threads; keep the full suite and its normal failure status.
       - name: Run API unit tests
-        run: npm run test --workspace=@nexaflow/api
+        run: npm run test --workspace=@nexaflow/api -- --pool=forks --maxWorkers=2 --minWorkers=1 --testTimeout=60000
       # Coverage is a threshold-less informational summary; never let the
       # crash-prone instrumentation red the pipeline.
       - name: Coverage summary (informational)
         continue-on-error: true
-        run: npm run test:coverage --workspace=@nexaflow/api
+        timeout-minutes: 10
+        run: npm run test:coverage --workspace=@nexaflow/api -- --pool=forks --maxWorkers=2 --minWorkers=1 --testTimeout=60000
 
   audit:
     name: Dependency audit (informational)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Informational only — surfaces high/critical advisories without blocking.
     continue-on-error: true
@@ -125,7 +133,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24.11.1"
           cache: "npm"
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
@@ -134,7 +142,7 @@ jobs:
 
   security-scan:
     name: Trivy filesystem scan (informational)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     # Token-free vulnerability + misconfig scan of the repo tree. Informational
     # for now (continue-on-error); tighten severity gating once triaged. Snyk
@@ -143,7 +151,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Trivy vulnerability scan
-        uses: aquasecurity/trivy-action@0.24.0
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0, maintainer-verified immutable release
         with:
           scan-type: fs
           scan-ref: .

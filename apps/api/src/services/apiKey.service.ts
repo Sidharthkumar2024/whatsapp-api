@@ -198,6 +198,7 @@ export async function revokeApiKey(input: {
 
 export async function authenticateApiKey(
   secret: string,
+  method = "GET",
 ): Promise<ApiKeyAuthContext> {
   if (!looksLikeApiKey(secret)) {
     throw new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Invalid API key.");
@@ -213,7 +214,7 @@ export async function authenticateApiKey(
       expiresAt: true,
       wabaNumberId: true,
       tenant: {
-        select: { status: true },
+        select: { status: true, parentTenant: { select: { status: true } } },
       },
     },
   });
@@ -225,6 +226,9 @@ export async function authenticateApiKey(
   }
   if (apiKey.tenant.status !== "ACTIVE") {
     throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Tenant is not active.");
+  }
+  if (apiKey.tenant.parentTenant && apiKey.tenant.parentTenant.status !== "ACTIVE" && !["GET", "HEAD", "OPTIONS"].includes(method)) {
+    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "This account is read-only while its provider is paused.");
   }
 
   void prisma.apiKey

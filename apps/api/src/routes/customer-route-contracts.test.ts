@@ -241,14 +241,18 @@ describe("customer API contracts", () => {
       { inboxName: '=North, "Support"', conversations: 16, avgFirstResponseSeconds: 75, resolutionCount: 2 },
       { inboxName: "Archive", conversations: 0, avgFirstResponseSeconds: null, resolutionCount: 0 },
     ];
-    mocks.reportInbox.mockImplementation(async (tenantId: string) => tenantId === "tenant-a" ? rows : []);
+    const hourlyActivity = { timeZone: "UTC", counts: [{ weekday: 1, hour: 9, received: 3 }] };
+    mocks.reportInbox.mockImplementation(async (tenantId: string, _since, _number, options) => ({
+      rows: tenantId === "tenant-a" ? rows : [],
+      hourlyActivity: options.includeActivity ? hourlyActivity : undefined,
+    }));
     const header = "Inbox,No. of conversations,Avg First Response (seconds),Resolution Count\r\n";
     const query = "?days=30&wabaNumberId=primary&tenantId=tenant-b";
     const teamLead = { headers: { "x-test-role": UserRole.TEAM_LEAD } };
     const start = Date.now();
     const report = await fetch(base + "/reports/inbox" + query, teamLead);
     expect(report.status).toBe(200);
-    expect((await report.json()).data).toEqual({ days: 30, rows });
+    expect((await report.json()).data).toEqual({ days: 30, rows, hourlyActivity });
 
     const csv = await fetch(base + "/reports/inbox/export.csv" + query, teamLead);
     const end = Date.now();
@@ -259,18 +263,19 @@ describe("customer API contracts", () => {
     expect(await csv.text()).toBe(header + '"\'=North, ""Support""",16,75,2\r\nArchive,0,,0\r\n');
     expect(mocks.reportInbox).toHaveBeenCalledTimes(2);
     const rangeMs = 30 * 86_400_000;
-    for (const [tenantId, since, wabaNumberId] of mocks.reportInbox.mock.calls) {
+    for (const [index, [tenantId, since, wabaNumberId, options]] of mocks.reportInbox.mock.calls.entries()) {
       expect(tenantId).toBe("tenant-a");
       expect(wabaNumberId).toBe("primary");
       expect(since.getTime()).toBeGreaterThanOrEqual(start - rangeMs);
       expect(since.getTime()).toBeLessThanOrEqual(end - rangeMs);
+      expect(options).toMatchObject({ includeActivity: index === 0, through: expect.any(Date) });
     }
 
     const otherTenant = await fetch(base + "/reports/inbox/export.csv", { headers: { "x-test-tenant": "tenant-b" } });
     expect(otherTenant.status).toBe(200);
     expect(otherTenant.headers.get("content-disposition")).toBe('attachment; filename="inbox-report-7-days.csv"');
     expect(await otherTenant.text()).toBe(header);
-    expect(mocks.reportInbox).toHaveBeenLastCalledWith("tenant-b", expect.any(Date), undefined);
+    expect(mocks.reportInbox).toHaveBeenLastCalledWith("tenant-b", expect.any(Date), undefined, expect.objectContaining({ includeActivity: false }));
 
     const invalid = await fetch(base + "/reports/inbox/export.csv?days=366", teamLead);
     expect(invalid.status).toBe(400);

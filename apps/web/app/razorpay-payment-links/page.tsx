@@ -4,7 +4,7 @@
 // webhook so orders paid by payment link update by themselves and start the
 // "payment confirmed" / "payment failed" flows.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -25,6 +25,8 @@ export default function RazorpayPaymentLinksPage() {
   const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN"] });
   const [state, setState] = useState<State | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
+  const [keyId, setKeyId] = useState("");
+  const [keySecret, setKeySecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -36,6 +38,28 @@ export default function RazorpayPaymentLinksPage() {
     }
   }, []);
   useEffect(() => { if (user) void load(); }, [user, load]);
+
+  async function saveRazorpayKey(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !keyId.trim() || !keySecret.trim()) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.post("/api/v1/secret-vault", {
+        provider: "RAZORPAY",
+        label: "Razorpay payment links",
+        value: keySecret.trim(),
+        metadata: { keyId: keyId.trim() },
+      });
+      setKeyId("");
+      setKeySecret("");
+      await load();
+    } catch (error) {
+      setErr(error instanceof ApiClientError ? error.message : "Unable to save Razorpay credentials.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function setup() {
     if (state?.connected && !window.confirm("Make a new secret? The current one stops working until you update it in Razorpay.")) return;
@@ -65,7 +89,7 @@ export default function RazorpayPaymentLinksPage() {
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <p className="mb-2 text-sm"><Link href="/dashboard/integrations" className="text-slate-600 hover:underline">← Integrations</Link></p>
+      <p className="mb-2 text-sm"><Link href="/commerce/payments" className="nx-workspace-button">← Payments</Link></p>
       <header className="mb-5">
         <h1 className="text-2xl font-semibold text-slate-950">Razorpay payment links</h1>
         <p className="max-w-2xl text-sm text-slate-500">
@@ -77,9 +101,18 @@ export default function RazorpayPaymentLinksPage() {
       {!state ? <p className="text-sm text-slate-500">Loading…</p> : (
         <div className="max-w-3xl space-y-4">
           {!state.razorpayKeyConnected && (
-            <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-              First add your Razorpay key in <Link href="/secret-vault" className="font-semibold underline">Secret Vault</Link> (provider Razorpay). NexaFlow uses it to check each payment with Razorpay.
-            </p>
+            <form onSubmit={saveRazorpayKey} className="grid gap-4 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+              <h2 className="font-semibold text-[var(--nx-text)]">Connect your Razorpay account</h2>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="grid gap-1.5 text-sm">Razorpay Key ID
+                  <input className="nx-workspace-field min-h-11" value={keyId} onChange={event => setKeyId(event.target.value)} placeholder="rzp_live_…" required maxLength={120} autoComplete="off" />
+                </label>
+                <label className="grid gap-1.5 text-sm">Razorpay Key Secret
+                  <input className="nx-workspace-field min-h-11" type="password" value={keySecret} onChange={event => setKeySecret(event.target.value)} required maxLength={200} autoComplete="new-password" />
+                </label>
+              </div>
+              <button type="submit" disabled={busy} className="nx-workspace-button nx-workspace-button-primary w-fit">Save Razorpay credentials</button>
+            </form>
           )}
 
           {secret && (

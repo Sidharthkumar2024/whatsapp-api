@@ -1,13 +1,15 @@
 import { Worker } from "bullmq";
-import { prisma, type Prisma } from "@nexaflow/db";
+import { prisma, type AppointmentStatus, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { getQueueConnection, getReminderQueue, QueueNames, trackWorker } from "../lib/queue";
 import { isValidTimezone } from "./businessHours.service";
 import { localDateOf, zonedToUtc } from "./bookingSlots";
+import { getTenantFeatures } from "./features.service";
+import { claimDayBeforeAppointmentReminder, DAY_BEFORE_APPOINTMENT_MINUTES, releaseDayBeforeAppointmentReminder } from "./appointmentReminderClaim";
 import { contactDateOccurrence } from "./flow/flowTimeTriggers.service";
 import {
-  firstName, parseRuleConfig, renderParams, RULE_KINDS, windowDecision,
-  type ReminderWindow, type RuleConfig, type RuleKind,
+  eventVars, firstName, parseRuleConfig, renderParams, RULE_KINDS, windowDecision,
+  type AlreadyPaid, type ReminderWindow, type RuleConfig, type RuleKind,
 } from "./reminderRules";
 
 /**
@@ -23,6 +25,13 @@ import {
 const SCAN_INTERVAL_MS = 5 * 60 * 1000;
 const MAX_SENDS_PER_RULE_SCAN = 300;
 const CONTACT_PAGE = 1000;
+const DELIVERY_KEY_BATCH = 1000;
+const TEST_NUMBER = /^\+?[1-9]\d{6,14}$/;
+/** Events read per event rule per scan, oldest first (ADR-090). */
+const EVENT_PAGE = 500;
+const MAX_EVENTS_PER_RULE_SCAN = 2000;
+/** Events are kept 45 days: rules look back at most 30 days plus lateness. */
+const EVENT_RETENTION_MS = 45 * 86_400_000;
 
 export interface ReminderSettingsView extends ReminderWindow {
   enabled: boolean;
@@ -46,7 +55,7 @@ export async function getReminderSettings(tenantId: string): Promise<ReminderSet
 export async function updateReminderSettings(tenantId: string, input: Partial<ReminderSettingsView>): Promise<ReminderSettingsView> {
   const next = { ...(await getReminderSettings(tenantId)), ...input };
   if (!isValidTimezone(next.timezone)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a valid time zone.");
-  if (next.testMode && !/^\+?[1-9]\d{6,14}$/.test(next.testNumber ?? "")) {
+  if (next.testMode && !TEST_NUMBER.test(next.testNumber ?? "")) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Test mode needs your WhatsApp number with country code.");
   }
   const data = {
@@ -79,15 +88,31 @@ function validateRule(input: ReminderRuleInput) {
   }
 }
 
-async function assertTemplate(tenantId: string, name: string, language: string) {
-  const template = await prisma.whatsAppTemplate.findFirst({ where: { tenantId, name, language }, select: { status: true } });
+/** Pure (ADR-090): does the template have a quick-reply button with this text? */
+export function hasQuickReplyButton(buttons: unknown, text: string): boolean {
+  if (!Array.isArray(buttons)) return false;
+  const want = text.trim().toLowerCase();
+  return buttons.some((b) => {
+    const button = b as { type?: unknown; text?: unknown };
+    return String(button?.type ?? "").toUpperCase() === "QUICK_REPLY" && String(button?.text ?? "").trim().toLowerCase() === want;
+  });
+}
+
+async function assertTemplate(tenantId: string, name: string, language: string, alreadyPaid?: AlreadyPaid) {
+  const template = await prisma.whatsAppTemplate.findFirst({ where: { tenantId, name, language }, select: { status: true, buttons: true } });
   if (!template) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Template ${name} (${language}) was not found. Sync templates from Meta first.`);
+  if (alreadyPaid && !hasQuickReplyButton(template.buttons, alreadyPaid.buttonText)) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST, 400,
+      `Template ${name} needs a quick-reply button that says "${alreadyPaid.buttonText}" for Already paid. Add it to the template, or turn Already paid off.`,
+    );
+  }
 }
 
 export async function createReminderRule(tenantId: string, input: ReminderRuleInput) {
   const config = validateRule(input);
   const languageCode = input.languageCode ?? "en";
-  await assertTemplate(tenantId, input.templateName, languageCode);
+  await assertTemplate(tenantId, input.templateName, languageCode, (config as { alreadyPaid?: AlreadyPaid }).alreadyPaid);
   return prisma.reminderRule.create({
     data: {
       tenantId, name: input.name.trim().slice(0, 80), kind: input.kind, recipe: input.recipe ?? null,
@@ -107,7 +132,10 @@ export async function updateReminderRule(tenantId: string, id: string, input: Pa
     bodyParams: input.bodyParams ?? existing.bodyParams,
   };
   const config = validateRule(merged);
-  if (input.templateName || input.languageCode) await assertTemplate(tenantId, merged.templateName, merged.languageCode ?? "en");
+  const alreadyPaid = (config as { alreadyPaid?: AlreadyPaid }).alreadyPaid;
+  if (input.templateName || input.languageCode || (input.config && alreadyPaid)) {
+    await assertTemplate(tenantId, merged.templateName, merged.languageCode ?? "en", alreadyPaid);
+  }
   return prisma.reminderRule.update({
     where: { id: existing.id },
     data: {
@@ -126,7 +154,7 @@ export async function listReminderRules(tenantId: string) {
   const [rules, counts] = await Promise.all([
     prisma.reminderRule.findMany({ where: { tenantId }, orderBy: { createdAt: "asc" } }),
     prisma.reminderDelivery.groupBy({
-      by: ["ruleId", "status"], where: { tenantId, createdAt: { gte: since }, status: { in: ["SENT", "SKIPPED", "FAILED"] } }, _count: { _all: true },
+      by: ["ruleId", "status"], where: { tenantId, testMode: false, createdAt: { gte: since }, status: { in: ["SENT", "SKIPPED", "FAILED"] } }, _count: { _all: true },
     }),
   ]);
   return rules.map((rule) => {
@@ -153,11 +181,31 @@ export interface Candidate {
   contactId: string;
   conversationId?: string | null;
   key: string;
+  /** Old date and monthly keys could belong to a different contact. */
+  legacyKey?: string;
+  /** Shared by every scheduled reminder for the same due. */
+  paymentDueKey?: string;
+  dayBeforeAppointment?: { id: string; scheduledAt: Date; statuses: AppointmentStatus[] };
+  shopifyCheckout?: ShopifyCheckout & { eventId: string; occurredAt: Date; offsetMinutes: number };
+  requiresWhatsAppOptIn?: boolean;
   dueAt: Date;
   vars: Record<string, string | undefined>;
+  /** Set when a stop event came after the starting event (ADR-090). */
+  stopReason?: string;
 }
 
 type Rule = { id: string; tenantId: string; kind: string; config: unknown };
+
+type ShopifyCheckout = {
+  integrationId: string;
+  checkoutToken: string;
+  checkoutUrl: string;
+  checkoutCreatedAt: string;
+};
+
+function deliveryKey(key: string, testMode: boolean): string {
+  return `${testMode ? "test" : "live"}:${key}`;
+}
 
 function lateWindowMs(settings: ReminderSettingsView): number {
   return (settings.skipIfLateMinutes > 0 ? Math.max(settings.skipIfLateMinutes, 60) : 7 * 24 * 60) * 60_000;
@@ -216,6 +264,7 @@ export async function ruleCandidates(rule: Rule, settings: ReminderSettingsView,
         const { date, time } = localParts(a.scheduledAt, tz);
         out.push({
           contactId: a.contactId, key: `appt:${a.id}:${offset}`, dueAt: new Date(a.scheduledAt.getTime() + offset * 60_000),
+          ...(offset === DAY_BEFORE_APPOINTMENT_MINUTES ? { dayBeforeAppointment: { id: a.id, scheduledAt: a.scheduledAt, statuses: c.statuses } } : {}),
           vars: { name: a.contact.name, first_name: firstName(a.contact.name), date, time, service: a.service.name },
         });
       }
@@ -232,7 +281,8 @@ export async function ruleCandidates(rule: Rule, settings: ReminderSettingsView,
         if (!occurrence) continue;
         const { date } = localParts(zonedToUtc(occurrence, "12:00", tz), tz);
         out.push({
-          contactId: contact.id, key: `date:${occurrence}:${offsetDays}`, dueAt,
+          contactId: contact.id, key: `date:${contact.id}:${occurrence}:${offsetDays}`, legacyKey: `date:${occurrence}:${offsetDays}`, dueAt,
+          paymentDueKey: `date:${c.field}:${occurrence}`,
           vars: { name: contact.name, first_name: firstName(contact.name), date, time: c.time },
         });
       }
@@ -243,8 +293,11 @@ export async function ruleCandidates(rule: Rule, settings: ReminderSettingsView,
     if (Number(today.slice(8, 10)) !== c.dayOfMonth) return out;
     const dueAt = zonedToUtc(today, c.time, tz);
     if (now < dueAt) return out;
+    const month = today.slice(0, 7);
     for await (const contact of contactsWhere({ tenantId: rule.tenantId, optedOut: false, tags: { has: c.tag } })) {
-      out.push({ contactId: contact.id, key: `month:${today.slice(0, 7)}`, dueAt, vars: { name: contact.name, first_name: firstName(contact.name) } });
+      out.push({ contactId: contact.id, key: `month:${contact.id}:${month}`, legacyKey: `month:${month}`, dueAt,
+        paymentDueKey: `month:${c.tag}:${month}`,
+        vars: { name: contact.name, first_name: firstName(contact.name) } });
     }
   } else if (kind === "no_reply") {
     const c = config as RuleConfig<"no_reply">;
@@ -274,34 +327,139 @@ export async function ruleCandidates(rule: Rule, settings: ReminderSettingsView,
   } else if (kind === "tag_repeat") {
     const c = config as RuleConfig<"tag_repeat">;
     for await (const contact of contactsWhere({ tenantId: rule.tenantId, optedOut: false, tags: { has: c.tag } })) {
-      const seenKey = "seen";
+      const seenKey = `seen:${contact.id}`;
+      const savedSeenKey = settings.testMode ? deliveryKey(seenKey, true) : seenKey;
       const history = await prisma.reminderDelivery.findMany({
-        where: { ruleId: rule.id, contactId: contact.id }, select: { occurrenceKey: true, createdAt: true },
+        where: { tenantId: rule.tenantId, ruleId: rule.id, contactId: contact.id, testMode: settings.testMode },
+        select: { occurrenceKey: true, createdAt: true },
       });
-      let seen = history.find((h) => h.occurrenceKey === `${seenKey}:${contact.id}`);
+      let seen = history.find((h) => h.occurrenceKey === savedSeenKey);
       if (!seen) {
         seen = await prisma.reminderDelivery.create({
-          data: { tenantId: rule.tenantId, ruleId: rule.id, contactId: contact.id, occurrenceKey: `${seenKey}:${contact.id}`, dueAt: now, status: "SEEN" },
+          data: { tenantId: rule.tenantId, ruleId: rule.id, contactId: contact.id, occurrenceKey: savedSeenKey, dueAt: now, status: "SEEN", testMode: settings.testMode },
           select: { occurrenceKey: true, createdAt: true },
         }).catch(() => undefined);
         if (!seen) continue;
       }
-      const done = history.filter((h) => h.occurrenceKey.startsWith(`tag:${contact.id}:`)).length;
+      const prefix = `tag:${contact.id}:`;
+      const savedPrefix = deliveryKey(prefix, settings.testMode);
+      const done = new Set(history.map(({ occurrenceKey }) => occurrenceKey.startsWith(savedPrefix)
+        ? occurrenceKey.slice(savedPrefix.length)
+        : occurrenceKey.startsWith(prefix) ? occurrenceKey.slice(prefix.length) : null)
+        .filter((sequence) => sequence !== null)).size;
       if (done >= c.maxTimes) continue;
       const startDate = localDateOf(seen.createdAt, tz);
       const dueDate = new Date(`${startDate}T00:00:00Z`);
       dueDate.setUTCDate(dueDate.getUTCDate() + c.firstAfterDays + done * c.everyDays);
       const dueAt = zonedToUtc(dueDate.toISOString().slice(0, 10), c.time, tz);
       if (dueAt > now) continue;
-      out.push({ contactId: contact.id, key: `tag:${contact.id}:${done}`, dueAt, vars: { name: contact.name, first_name: firstName(contact.name) } });
+      out.push({ contactId: contact.id, key: `tag:${contact.id}:${done}`, dueAt,
+        paymentDueKey: `tag:${c.tag}:${seen.createdAt.toISOString()}`,
+        vars: { name: contact.name, first_name: firstName(contact.name) } });
     }
+  } else if (kind === "event") {
+    out.push(...await eventCandidates(rule.tenantId, config as RuleConfig<"event">, now, late));
+  }
+  return out;
+}
+
+function shopifyCheckoutData(data: Prisma.JsonValue): ShopifyCheckout | null {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const { integration_id: integrationId, checkout_token: checkoutToken, checkout_url: checkoutUrl, checkout_created_at: checkoutCreatedAt } = data;
+  if (typeof integrationId !== "string" || !integrationId || typeof checkoutToken !== "string" || !/^[0-9a-f]{64}$/.test(checkoutToken)
+      || typeof checkoutUrl !== "string" || !checkoutUrl || typeof checkoutCreatedAt !== "string" || !Number.isFinite(Date.parse(checkoutCreatedAt))) {
+    return null;
+  }
+  return { integrationId, checkoutToken, checkoutUrl, checkoutCreatedAt };
+}
+
+function matchesShopifyCheckout(data: Prisma.JsonValue, checkout: ShopifyCheckout): boolean {
+  return Boolean(data && typeof data === "object" && !Array.isArray(data)
+    && data.integration_id === checkout.integrationId && data.checkout_token === checkout.checkoutToken);
+}
+
+/** Event rules stop on later events for the contact. Shopify cart recovery
+ * uses the store and checkout pair, since a shopper can have several carts. */
+async function eventCandidates(tenantId: string, c: RuleConfig<"event">, now: Date, late: number): Promise<Candidate[]> {
+  const out: Candidate[] = [];
+  const maxOffset = Math.max(...c.offsetsMinutes) * 60_000;
+  const minOffset = Math.min(...c.offsetsMinutes) * 60_000;
+  const window = { gt: new Date(now.getTime() - maxOffset - late), lte: new Date(now.getTime() - minOffset) };
+  let cursor: string | undefined;
+  for (let read = 0; read < MAX_EVENTS_PER_RULE_SCAN; read += EVENT_PAGE) {
+    const events = await prisma.reminderEvent.findMany({
+      where: { tenantId, name: c.event, occurredAt: window },
+      orderBy: [{ occurredAt: "asc" }, { id: "asc" }],
+      take: EVENT_PAGE,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      select: { id: true, contactId: true, occurredAt: true, data: true, source: true },
+    });
+    if (!events.length) break;
+    const contactIds = [...new Set(events.map((e) => e.contactId))];
+    const isShopifyCart = (source: string) => c.event === "cart_abandoned" && source === "SHOPIFY";
+    const shopifyCheckouts = new Map(events.filter((event) => isShopifyCart(event.source))
+      .map((event) => [event.id, shopifyCheckoutData(event.data)]));
+    const genericContacts = [...new Set(events.filter((event) => !isShopifyCart(event.source)).map((event) => event.contactId))];
+    const stopScopes: Prisma.ReminderEventWhereInput[] = [];
+    if (genericContacts.length) stopScopes.push({ contactId: { in: genericContacts } });
+    for (const checkout of shopifyCheckouts.values()) {
+      if (!checkout) continue;
+      stopScopes.push({ source: "SHOPIFY", AND: [
+        { data: { path: ["integration_id"], equals: checkout.integrationId } },
+        { data: { path: ["checkout_token"], equals: checkout.checkoutToken } },
+      ] });
+    }
+    const [contacts, stops] = await Promise.all([
+      prisma.contact.findMany({ where: { tenantId, id: { in: contactIds } }, select: { id: true, name: true } }),
+      c.stopOnEvents.length && stopScopes.length
+        ? prisma.reminderEvent.findMany({
+          where: { tenantId, name: { in: c.stopOnEvents }, occurredAt: { gte: events[0].occurredAt }, OR: stopScopes },
+          select: { contactId: true, name: true, occurredAt: true, source: true, data: true },
+        })
+        : Promise.resolve([]),
+    ]);
+    const names = new Map(contacts.map((x) => [x.id, x.name]));
+    for (const e of events) {
+      if (!names.has(e.contactId)) continue;
+      const name = names.get(e.contactId) ?? null;
+      const checkout = shopifyCheckouts.get(e.id);
+      const stop = stops.find((s) => checkout
+        ? s.source === "SHOPIFY" && s.occurredAt >= e.occurredAt && matchesShopifyCheckout(s.data, checkout)
+        : s.contactId === e.contactId && s.occurredAt > e.occurredAt);
+      const vars = eventVars(e.data);
+      if (isShopifyCart(e.source)) {
+        delete vars.integration_id;
+        delete vars.checkout_token;
+        delete vars.checkout_created_at;
+        delete vars.checkout_url;
+      }
+      const stopReason = stop ? `Stopped by ${stop.name}` : checkout === null ? "Shopify checkout cannot be verified" : undefined;
+      for (const offset of c.offsetsMinutes) {
+        const dueAt = new Date(e.occurredAt.getTime() + offset * 60_000);
+        if (dueAt > now) continue;
+        out.push({
+          contactId: e.contactId, key: `event:${e.id}:${offset}`, dueAt,
+          paymentDueKey: `event:${e.id}`,
+          ...(c.event === "woo_order_completed" ? { requiresWhatsAppOptIn: true } : {}),
+          vars: { ...vars, name: name ?? undefined, first_name: firstName(name) },
+          ...(checkout ? { shopifyCheckout: { ...checkout, eventId: e.id, occurredAt: e.occurredAt, offsetMinutes: offset } } : {}),
+          ...(stopReason ? { stopReason } : {}),
+        });
+      }
+    }
+    if (events.length < EVENT_PAGE) break;
+    cursor = events[events.length - 1].id;
   }
   return out;
 }
 
 type Sender = (args: {
   tenantId: string; contactId: string; templateName: string; languageCode: string; bodyParams: string[];
-}) => Promise<{ status: "SENT" | "SKIPPED" | "FAILED"; reason?: string }>;
+}) => Promise<{
+  status: "SENT" | "SKIPPED" | "FAILED";
+  reason?: string;
+  receipt?: { providerMessageId: string; senderPhoneNumberId: string };
+}>;
 
 async function sendWithTemplateStep(args: Parameters<Sender>[0]): ReturnType<Sender> {
   const { nodeRegistry } = await import("./flow/nodes");
@@ -310,7 +468,7 @@ async function sendWithTemplateStep(args: Parameters<Sender>[0]): ReturnType<Sen
     { tenantId: args.tenantId, flowId: "auto-reminder", runId: "auto-reminder", contactId: args.contactId, conversationId: null, vars: {} },
   );
   const trail = (result.trail ?? {}) as { sent?: boolean; skipped?: string; error?: string };
-  if (trail.sent) return { status: "SENT" };
+  if (trail.sent) return { status: "SENT", receipt: result.sentTemplate };
   if (trail.skipped) return { status: "SKIPPED", reason: trail.skipped };
   return { status: "FAILED", reason: trail.error ?? "Send failed" };
 }
@@ -334,44 +492,105 @@ export async function runRule(
   send: Sender = sendWithTemplateStep,
 ): Promise<{ sent: number; skipped: number; failed: number; waiting: number }> {
   const counts = { sent: 0, skipped: 0, failed: 0, waiting: 0 };
-  const config = parseRuleConfig(rule.kind as RuleKind, rule.config) as { stopIfTag?: string };
+  const testNumber = settings.testMode ? settings.testNumber : null;
+  if (settings.testMode && (!testNumber || !TEST_NUMBER.test(testNumber))) return counts;
+  const config = parseRuleConfig(rule.kind as RuleKind, rule.config) as { stopIfTag?: string; alreadyPaid?: AlreadyPaid };
   const candidates = await ruleCandidates(rule, settings, now);
   if (!candidates.length) return counts;
-  const keys = candidates.map((c) => c.key);
-  const existing = new Set((await prisma.reminderDelivery.findMany({
-    where: { ruleId: rule.id, occurrenceKey: { in: keys } }, select: { occurrenceKey: true },
-  })).map((d) => d.occurrenceKey));
+  const keys = [...new Set(candidates.flatMap((c) => [deliveryKey(c.key, settings.testMode), c.legacyKey ?? c.key]))];
+  const existing = new Map<string, string | null>();
+  for (let i = 0; i < keys.length; i += DELIVERY_KEY_BATCH) {
+    const rows = await prisma.reminderDelivery.findMany({
+      where: { tenantId: rule.tenantId, ruleId: rule.id, testMode: settings.testMode, occurrenceKey: { in: keys.slice(i, i + DELIVERY_KEY_BATCH) } },
+      select: { occurrenceKey: true, contactId: true },
+    });
+    for (const row of rows) existing.set(row.occurrenceKey, row.contactId);
+  }
   const midnight = zonedToUtc(localDateOf(now, settings.timezone), "00:00", settings.timezone);
 
   for (const candidate of candidates) {
     if (counts.sent >= MAX_SENDS_PER_RULE_SCAN) break;
-    if (existing.has(candidate.key)) continue;
-    const decision = windowDecision(settings, candidate.dueAt, now);
+    const occurrenceKey = deliveryKey(candidate.key, settings.testMode);
+    const alreadyClaimed = candidate.legacyKey
+      ? existing.get(candidate.legacyKey) === candidate.contactId
+      : existing.has(candidate.key);
+    if (existing.has(occurrenceKey) || alreadyClaimed) continue;
+    let dueAt = candidate.dueAt;
+    let decision = windowDecision(settings, dueAt, now);
     if (decision === "wait") { counts.waiting += 1; continue; }
 
-    let status: "SENDING" | "SKIPPED" = "SENDING";
     let reason: string | undefined;
-    if (decision === "late") { status = "SKIPPED"; reason = "Too late after downtime or a pause"; }
-    const contact = await prisma.contact.findFirst({ where: { id: candidate.contactId, tenantId: rule.tenantId }, select: { tags: true, optedOut: true } });
+    const contact = await prisma.contact.findFirst({ where: { id: candidate.contactId, tenantId: rule.tenantId }, select: { tags: true, optedOut: true, optedInAt: true, phoneNumber: true } });
     if (!contact) continue;
-    if (status === "SENDING" && contact.optedOut) { status = "SKIPPED"; reason = "Contact opted out"; }
-    if (status === "SENDING" && config.stopIfTag && contact.tags.includes(config.stopIfTag)) { status = "SKIPPED"; reason = `Contact is tagged ${config.stopIfTag}`; }
-    if (status === "SENDING" && settings.maxPerContactPerDay > 0) {
-      const today = await prisma.reminderDelivery.count({ where: { tenantId: rule.tenantId, contactId: candidate.contactId, status: "SENT", createdAt: { gte: midnight } } });
-      if (today >= settings.maxPerContactPerDay) { status = "SKIPPED"; reason = "Daily limit for this contact reached"; }
+    if (contact.optedOut) reason = "Contact opted out";
+    else if (candidate.requiresWhatsAppOptIn && !contact.optedInAt) reason = "Contact has not opted in to WhatsApp messages";
+    else if (candidate.stopReason) reason = candidate.stopReason;
+    else if (config.stopIfTag && contact.tags.includes(config.stopIfTag)) reason = `Contact is tagged ${config.stopIfTag}`;
+    // Keep existing contact pause tags working for claims opened by older releases.
+    else if (config.alreadyPaid && contact.tags.includes(config.alreadyPaid.claimTag)) reason = "Customer says it's already paid";
+
+    if (!reason && !settings.testMode && candidate.paymentDueKey) {
+      const claim = await prisma.reminderPaymentClaim.findFirst({
+        where: {
+          tenantId: rule.tenantId, ruleId: rule.id, contactId: candidate.contactId,
+          paymentDueKey: candidate.paymentDueKey, status: { in: ["AWAITING_REFERENCE", "CLAIMED", "CONFIRMED"] },
+        },
+        select: { status: true },
+        // A confirmed due takes precedence over historical open duplicates.
+        orderBy: { status: "desc" },
+      });
+      if (claim?.status === "CONFIRMED") reason = "This payment was confirmed";
+      else if (claim && decision === "send") {
+        // Leave the delivery unclaimed so a rejected payment can resume it.
+        counts.waiting += 1;
+        continue;
+      }
     }
+
+    if (!reason && candidate.shopifyCheckout) {
+      if (!contact.optedInAt) {
+        reason = "Contact has not opted in to WhatsApp messages";
+      } else {
+        const { eventId, occurredAt, offsetMinutes, ...checkout } = candidate.shopifyCheckout;
+        const { verifyShopifyCheckoutRecovery } = await import("./integrationEvents.service");
+        const verified = await verifyShopifyCheckoutRecovery({ tenantId: rule.tenantId, ...checkout, expectedPhone: contact.phoneNumber });
+        if (!verified) { counts.waiting += 1; continue; }
+        dueAt = new Date(Math.max(dueAt.getTime(), verified.updatedAt.getTime() + offsetMinutes * 60_000));
+        decision = windowDecision(settings, dueAt, now);
+        if (decision === "wait") { counts.waiting += 1; continue; }
+        const [snapshot, recipient] = await Promise.all([
+          prisma.reminderEvent.findFirst({
+            where: { id: eventId, tenantId: rule.tenantId, source: "SHOPIFY", contactId: candidate.contactId, occurredAt },
+            select: { id: true },
+          }),
+          prisma.contact.findFirst({
+            where: { id: candidate.contactId, tenantId: rule.tenantId, phoneNumber: contact.phoneNumber, optedOut: false, optedInAt: { not: null } },
+            select: { id: true },
+          }),
+        ]);
+        if (!snapshot || !recipient) { counts.waiting += 1; continue; }
+        candidate.vars.checkout_url = verified.checkoutUrl;
+      }
+    }
+    if (!reason && decision === "late") reason = "Too late after downtime or a pause";
+    if (!reason && settings.maxPerContactPerDay > 0) {
+      const today = await prisma.reminderDelivery.count({ where: { tenantId: rule.tenantId, contactId: candidate.contactId, testMode: settings.testMode, status: "SENT", createdAt: { gte: midnight } } });
+      if (today >= settings.maxPerContactPerDay) reason = "Daily limit for this contact reached";
+    }
+    const status = reason ? "SKIPPED" : "SENDING";
 
     // Claim the occurrence first; the unique key makes a second worker give up quietly.
     const claimed = await prisma.reminderDelivery.createMany({
       data: [{
-        tenantId: rule.tenantId, ruleId: rule.id, contactId: candidate.contactId, occurrenceKey: candidate.key,
-        dueAt: candidate.dueAt, status, reason, testMode: settings.testMode,
+        tenantId: rule.tenantId, ruleId: rule.id, contactId: candidate.contactId, occurrenceKey,
+        dueAt, status, reason, testMode: settings.testMode,
       }],
       skipDuplicates: true,
     });
     if (claimed.count === 0) continue;
+    existing.set(occurrenceKey, candidate.contactId);
     const delivery = await prisma.reminderDelivery.findUnique({
-      where: { ruleId_occurrenceKey: { ruleId: rule.id, occurrenceKey: candidate.key } }, select: { id: true },
+      where: { tenantId: rule.tenantId, ruleId_occurrenceKey: { ruleId: rule.id, occurrenceKey } }, select: { id: true },
     });
     if (!delivery) continue;
     // Outcome webhooks: REMINDER_SENT / _FAILED / _SKIPPED, once per occurrence.
@@ -379,18 +598,38 @@ export async function runRule(
       if (settings.testMode) return; // test sends go to the owner, not the customer
       void import("./webhook.service").then(({ emitWebhookEvent }) => emitWebhookEvent(rule.tenantId, `REMINDER_${outcome}`, {
         reminderId: delivery.id, ruleId: rule.id, kind: rule.kind, contactId: candidate.contactId,
-        dueAt: candidate.dueAt.toISOString(), template: rule.templateName, ...(why ? { reason: why } : {}),
+        dueAt: dueAt.toISOString(), template: rule.templateName, ...(why ? { reason: why } : {}),
       })).catch(() => undefined);
     };
     if (status === "SKIPPED") { counts.skipped += 1; notify("SKIPPED", reason); continue; }
 
     try {
-      const target = settings.testMode && settings.testNumber ? await testContactId(rule.tenantId, settings.testNumber) : candidate.contactId;
+      const appointment = settings.testMode ? undefined : candidate.dayBeforeAppointment;
+      const appointmentClaim = appointment ? await claimDayBeforeAppointmentReminder({ ...appointment, tenantId: rule.tenantId }) : null;
+      if (appointment && !appointmentClaim) {
+        const why = "24-hour appointment reminder already claimed or appointment changed";
+        await prisma.reminderDelivery.update({ where: { id: delivery.id }, data: { status: "SKIPPED", reason: why } });
+        counts.skipped += 1;
+        notify("SKIPPED", why);
+        continue;
+      }
+      const target = testNumber ? await testContactId(rule.tenantId, testNumber) : candidate.contactId;
       const result = await send({
         tenantId: rule.tenantId, contactId: target, templateName: rule.templateName, languageCode: rule.languageCode,
         bodyParams: renderParams(rule.bodyParams, candidate.vars),
       });
-      await prisma.reminderDelivery.update({ where: { id: delivery.id }, data: { status: result.status, reason: result.reason ?? null } });
+      // SKIPPED is a known pre-send decision. A FAILED provider request may
+      // already have delivered, so keep the appointment claim for that case.
+      if (result.status === "SKIPPED" && appointment && appointmentClaim) {
+        await releaseDayBeforeAppointmentReminder(rule.tenantId, appointment.id, appointmentClaim);
+      }
+      const paymentReceipt = result.status === "SENT" && !settings.testMode && config.alreadyPaid && candidate.paymentDueKey && result.receipt
+        ? { ...result.receipt, paymentDueKey: candidate.paymentDueKey, paymentButtonText: config.alreadyPaid.buttonText }
+        : {};
+      await prisma.reminderDelivery.update({
+        where: { id: delivery.id, tenantId: rule.tenantId },
+        data: { status: result.status, reason: result.reason ?? null, ...paymentReceipt },
+      });
       notify(result.status, result.reason);
       if (result.status === "SENT") counts.sent += 1;
       else if (result.status === "SKIPPED") counts.skipped += 1;
@@ -405,19 +644,26 @@ export async function runRule(
 }
 
 export async function scanReminders(now = new Date()): Promise<void> {
+  // Old reminder events are no longer needed by any rule (ADR-090).
+  await prisma.reminderEvent.deleteMany({ where: { occurredAt: { lt: new Date(now.getTime() - EVENT_RETENTION_MS) } } })
+    .catch((err) => console.warn("[auto-reminders] event cleanup failed:", (err as Error).message));
   const rules = await prisma.reminderRule.findMany({
-    where: { enabled: true }, select: { id: true, tenantId: true, kind: true, config: true, templateName: true, languageCode: true, bodyParams: true },
+    where: {
+      enabled: true,
+      tenant: { status: "ACTIVE", OR: [{ parentTenantId: null }, { parentTenant: { status: "ACTIVE" } }] },
+    },
+    select: { id: true, tenantId: true, kind: true, config: true, templateName: true, languageCode: true, bodyParams: true },
     take: 2000,
   });
-  const settingsByTenant = new Map<string, ReminderSettingsView>();
+  const settingsByTenant = new Map<string, ReminderSettingsView | null>();
   for (const rule of rules) {
-    let settings = settingsByTenant.get(rule.tenantId);
-    if (!settings) {
-      settings = await getReminderSettings(rule.tenantId);
-      settingsByTenant.set(rule.tenantId, settings);
-    }
-    if (!settings.enabled) continue;
     try {
+      let settings = settingsByTenant.get(rule.tenantId);
+      if (settings === undefined) {
+        settings = (await getTenantFeatures(rule.tenantId)).flows ? await getReminderSettings(rule.tenantId) : null;
+        settingsByTenant.set(rule.tenantId, settings);
+      }
+      if (!settings?.enabled) continue;
       await runRule(rule, settings, now);
     } catch (err) {
       console.error(`[auto-reminders] rule ${rule.id} failed:`, (err as Error).message);
@@ -441,6 +687,21 @@ export async function startReminderWorker(): Promise<void> {
     // Same 5-minute cadence: partner-sold trials past their end date expire.
     const { expirePartnerTrials } = await import("./partnerProgram.service");
     await expirePartnerTrials();
+    const { suspendUnpaidPartnerCustomers } = await import("./partnerAccountLifecycle.service");
+    await suspendUnpaidPartnerCustomers();
+    const { expireDirectSubscriptions, dispatchSubscriptionLifecycleEmails } = await import("./subscriptionLifecycle.service");
+    try {
+      await expireDirectSubscriptions();
+      await dispatchSubscriptionLifecycleEmails();
+    } catch (error) {
+      console.error("[subscription-lifecycle] maintenance failed", error instanceof Error ? error.name : "UnknownError");
+    }
+    try {
+      const { reconcileOpenPlanCheckouts } = await import("./customerPlanCheckout.service");
+      await reconcileOpenPlanCheckouts();
+    } catch (error) {
+      console.error("[customer-plan-checkout] maintenance failed", error instanceof Error ? error.name : "UnknownError");
+    }
     // Partner custom domains: warn, sleep or wake by live paid customers.
     const { evaluatePartnerDomainSleep } = await import("./partnerDomainSleep.service");
     await evaluatePartnerDomainSleep();

@@ -1,5 +1,5 @@
 import { prisma, type Prisma } from "@nexaflow/db";
-import { ApiError, ErrorCodes, SubscriptionStatus } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, SubscriptionStatus, TenantType } from "@nexaflow/shared";
 
 async function readNumberLimit(db: Prisma.TransactionClient, tenantId: string) {
   const subscription = await db.subscription.findFirst({
@@ -7,7 +7,17 @@ async function readNumberLimit(db: Prisma.TransactionClient, tenantId: string) {
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
     select: { plan: { select: { connectedNumberLimit: true } } },
   });
-  return subscription?.plan.connectedNumberLimit ?? null;
+  if (subscription) return subscription.plan.connectedNumberLimit;
+  // Expiry changes the billing state. Keep enforcing the last paid cap until Billing activates a replacement.
+  const expired = await db.subscription.findFirst({
+    where: {
+      tenantId, status: SubscriptionStatus.EXPIRED, isTrial: false,
+      tenant: { type: TenantType.DIRECT, parentTenantId: null }, plan: { priceInPaisa: { gt: 0 } },
+    },
+    orderBy: [{ currentPeriodEnd: "desc" }, { id: "desc" }],
+    select: { plan: { select: { connectedNumberLimit: true } } },
+  });
+  return expired?.plan.connectedNumberLimit ?? null;
 }
 
 async function readNumberUsage(db: Prisma.TransactionClient, tenantId: string) {
@@ -25,8 +35,13 @@ async function readNumberUsage(db: Prisma.TransactionClient, tenantId: string) {
 }
 
 export async function getWhatsAppNumberEntitlement(tenantId: string) {
-  const [limit, { numbers }] = await Promise.all([readNumberLimit(prisma, tenantId), readNumberUsage(prisma, tenantId)]);
-  return { limit, used: numbers.size };
+  const [limit, used] = await Promise.all([readNumberLimit(prisma, tenantId), getWhatsAppNumberUsage(prisma, tenantId)]);
+  return { limit, used };
+}
+
+export async function getWhatsAppNumberUsage(db: Prisma.TransactionClient, tenantId: string) {
+  const { numbers } = await readNumberUsage(db, tenantId);
+  return numbers.size;
 }
 
 /** Must run in the same serializable transaction as the connection write. */

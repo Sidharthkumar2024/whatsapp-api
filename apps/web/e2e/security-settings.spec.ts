@@ -69,15 +69,19 @@ async function mockSecurity(page: Page, baseURL: string, withQr = true) {
   return writes;
 }
 
-test("Settings opens Google security with the branded icon and requires the current password", async ({ page, baseURL }) => {
+test("Security owns Google sign-in and requires the current password", async ({ page, baseURL }) => {
   const writes = await mockSecurity(page, baseURL!);
   await page.goto("/dashboard/settings");
-  const entry = page.getByRole("link", { name: /Google sign-in/ });
-  await expect(entry).toHaveAttribute("href", "/security#connected-accounts");
-  await expect(entry.locator("svg path[fill]")).toHaveCount(4);
-  await entry.click();
+  await expect(page.getByRole("heading", { name: "Account & profile", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Google sign-in/ })).toHaveCount(0);
+  await page.goto("/security#connected-accounts");
   await expect(page).toHaveURL(/\/security#connected-accounts$/);
-  const accounts = page.getByRole("region", { name: "Connected accounts" });
+  const accounts = page.getByRole("region", { name: "Google sign-in", exact: true });
+  await expect(accounts).toHaveCount(1);
+  await expect(page.getByRole("navigation", { name: "Security shortcuts" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Google sign-in", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Two-factor authentication", exact: true })).toHaveCount(0);
+  await expect(page.locator("main section[aria-labelledby]").first()).toHaveAttribute("id", "connected-accounts");
   const connect = accounts.getByRole("button", { name: "Connect Google" });
   await expect(connect.locator("svg path[fill]")).toHaveCount(4);
   await connect.click();
@@ -136,9 +140,12 @@ test("Manual setup works without a QR and Security links to the WhatsApp sign-in
   await expect(twoFactor.getByRole("img", { name: "Authenticator setup QR code" })).toHaveCount(0);
   await twoFactor.getByRole("button", { name: "Cancel" }).click();
   await expect(twoFactor.getByText(secret)).toHaveCount(0);
-  await page.getByRole("link", { name: "WhatsApp sign-in alerts" }).click();
+  const alerts = page.getByRole("region", { name: "WhatsApp sign-in alerts", exact: true });
+  await expect(alerts).toHaveCount(1);
+  await expect(page.locator('a[href="/settings/whatsapp-notifications#sign-in-alerts"]')).toHaveCount(1);
+  await alerts.getByRole("link", { name: "Manage alerts" }).click();
   await expect(page).toHaveURL(/\/settings\/whatsapp-notifications#sign-in-alerts$/);
   const alertPreference = page.locator("#sign-in-alerts");
-  await expect(alertPreference.getByRole("checkbox")).not.toBeChecked();
-  await expect(alertPreference.getByText("Admin template pending")).toBeVisible();
+  await expect(alertPreference.getByRole("switch", { name: "Successful login" })).not.toBeChecked();
+  await expect(alertPreference.getByText("Template setup pending")).toBeVisible();
 });

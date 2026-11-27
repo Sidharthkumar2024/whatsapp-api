@@ -1,3 +1,4 @@
+import { enqueueBusinessWhatsAppAlert } from "./businessWhatsAppAlerts.service";
 import { prisma, LeadStatus } from "@nexaflow/db";
 import { assertSlotBookable, withBookingLock } from "./booking.service";
 import { pickNextAgent } from "./routing.service";
@@ -184,6 +185,12 @@ async function bookAppointment(
           notes: readString(args, "notes") ?? undefined,
         },
       });
+    });
+    void enqueueBusinessWhatsAppAlert({
+      tenantId: ctx.tenantId,
+      eventType: "APPOINTMENT_BOOKED",
+      referenceId: appointment.id,
+      details: `${service.name} · ${appointment.scheduledAt.toISOString()}`,
     });
     return ok("BOOK_APPOINTMENT", {
       appointmentId: appointment.id,

@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   updateMessage: vi.fn(),
   findNumber: vi.fn(),
   findIdentity: vi.fn(),
+  findReceiptMode: vi.fn(),
+  resolveNumberCredentials: vi.fn(),
   findConversation: vi.fn(),
   createMessage: vi.fn(),
   hasProcessed: vi.fn(),
@@ -33,6 +35,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
     tenant: { findUnique: mocks.tenant },
     contact: { findUnique: mocks.contact, upsert: mocks.contact, findFirst: mocks.contact },
     message: { update: mocks.updateMessage },
+    wabaNumber: { findFirst: mocks.findReceiptMode },
   },
 }));
 vi.mock("../services/platformSettings.service", async (importOriginal) => ({
@@ -43,6 +46,7 @@ vi.mock("../services/wabaNumber.service", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/wabaNumber.service")>(),
   resolveInboundNumber: mocks.findNumber,
   resolveSendIdentity: mocks.findIdentity,
+  resolveNumberCredentials: mocks.resolveNumberCredentials,
 }));
 vi.mock("../services/whatsappInboundConversation.service", () => ({
   findOrCreateInboundWhatsAppConversation: mocks.findConversation,
@@ -118,6 +122,35 @@ async function postMessages(phoneNumberId: string, messages: Record<string, unkn
   expect(response.status).toBe(200);
   expect(await response.text()).toBe("EVENT_RECEIVED");
 }
+
+it("only sends an arrival read receipt for a newly saved message on the opted-in receiving number", async () => {
+  const inbound = { from: "12025550101", id: "arrival-message", timestamp, type: "text", text: { body: "Hello" } };
+  mocks.findReceiptMode.mockResolvedValue({ readReceiptsOnArrival: true });
+  mocks.resolveNumberCredentials.mockResolvedValue({ status: "ACTIVE", phoneNumberId: "secondary-phone", accessToken: "test-token" });
+  const originalFetch = globalThis.fetch;
+  const provider = vi.fn(async () => Response.json({ success: true }));
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, options) =>
+    String(input).startsWith(url) ? originalFetch(input, options) : provider());
+  try {
+    await postMessages("secondary-phone", [inbound]);
+    await vi.waitFor(() => expect(provider).toHaveBeenCalledOnce());
+    expect(mocks.findReceiptMode).toHaveBeenCalledWith({
+      where: { id: "number-row", tenantId: "tenant-a", status: "ACTIVE", phoneNumberId: "secondary-phone" },
+      select: { readReceiptsOnArrival: true },
+    });
+    expect(fetchSpy).toHaveBeenCalledWith(expect.stringMatching(/secondary-phone\/messages$/), expect.objectContaining({
+      body: JSON.stringify({ messaging_product: "whatsapp", status: "read", message_id: "arrival-message" }),
+    }));
+    mocks.findReceiptMode.mockResolvedValue({ readReceiptsOnArrival: false });
+    await postMessages("secondary-phone", [{ ...inbound, id: "open-only-message" }]);
+    mocks.hasProcessed.mockResolvedValueOnce(true);
+    await postMessages("secondary-phone", [inbound]);
+    expect(mocks.findReceiptMode).toHaveBeenCalledTimes(2);
+    expect(provider).toHaveBeenCalledOnce();
+  } finally {
+    fetchSpy.mockRestore();
+  }
+});
 
 describe("signed WhatsApp Form callbacks", () => {
   const responseJson = JSON.stringify({ flow_token: "original-send-token", q_answer: "Confirmed" });

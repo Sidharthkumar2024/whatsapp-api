@@ -32,8 +32,8 @@ describe("public plan catalog", () => {
   });
 
   it.each([
-    { name: "GROWTH", connectedNumberLimit: 5, agentLimit: 3, contactLimit: 5_000, priceInPaisa: 399_900 },
-    { name: "PRO", connectedNumberLimit: 10, agentLimit: 8, contactLimit: 20_000, priceInPaisa: 499_900 },
+    { name: "GROWTH", connectedNumberLimit: 5, agentLimit: 3, contactLimit: 5_000, priceInPaisa: 599_900 },
+    { name: "PRO", connectedNumberLimit: 10, agentLimit: 8, contactLimit: 20_000, priceInPaisa: 749_900 },
   ])("publishes accurate annual $name pricing and configured capacities", (limits) => {
     const result = publicPlan(plan({ ...limits, billingCycle: "annual" }));
 

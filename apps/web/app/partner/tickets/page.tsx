@@ -58,11 +58,11 @@ function statusColor(s: Status): string {
     case "OPEN":
       return "bg-amber-100 text-amber-800";
     case "PENDING_CUSTOMER":
-      return "bg-slate-200 text-slate-700";
+      return "bg-[var(--nx-surface-raised)] text-[var(--nx-text)]";
     case "RESOLVED":
       return "bg-emerald-100 text-emerald-800";
     case "CLOSED":
-      return "bg-slate-100 text-slate-500";
+      return "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]";
   }
 }
 
@@ -73,9 +73,9 @@ function priorityColor(p: Priority): string {
     case "HIGH":
       return "bg-amber-100 text-amber-700";
     case "MEDIUM":
-      return "bg-slate-100 text-slate-600";
+      return "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]";
     case "LOW":
-      return "bg-slate-50 text-slate-500";
+      return "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]";
   }
 }
 
@@ -210,7 +210,7 @@ export default function PartnerTicketsPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
   }
 
   const filtered =
@@ -230,7 +230,7 @@ export default function PartnerTicketsPage() {
           <h1 className="text-2xl font-semibold tracking-tight">
             Support tickets
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">
             Customer tenants raise tickets from their own dashboards. Use
             internal notes to coordinate with your team without the customer
             seeing them.
@@ -240,7 +240,7 @@ export default function PartnerTicketsPage() {
           type="button"
           onClick={() => void refreshList()}
           disabled={busy}
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+          className="rounded-md border border-[var(--nx-border)] px-3 py-1.5 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] disabled:opacity-50"
         >
           {busy ? "Refreshing…" : "Refresh"}
         </button>
@@ -274,8 +274,8 @@ export default function PartnerTicketsPage() {
               onClick={() => setFilter(s)}
               className={`rounded-full px-3 py-1 font-medium ${
                 filter === s
-                  ? "bg-slate-900 text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  ? "min-h-12 bg-[#0b8560] text-white"
+                  : "bg-[var(--nx-surface-raised)] text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)]"
               }`}
             >
               {s === "ALL" ? "All" : STATUS_LABEL[s]}
@@ -286,10 +286,10 @@ export default function PartnerTicketsPage() {
 
       {/* Master / detail layout */}
       <section className="grid gap-4 lg:grid-cols-[360px_1fr]">
-        <aside className="rounded-lg border border-slate-200 bg-white shadow-sm">
-          <div className="max-h-[34rem] overflow-y-auto divide-y divide-slate-100">
+        <aside className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
+          <div className="max-h-[34rem] overflow-y-auto divide-y divide-[var(--nx-border)]">
             {filtered.length === 0 && !busy && (
-              <div className="px-4 py-10 text-center text-sm text-slate-500">
+              <div className="px-4 py-10 text-center text-sm text-[var(--nx-muted)]">
                 {tickets.length === 0
                   ? "No tickets yet."
                   : "No tickets match this filter."}
@@ -303,7 +303,7 @@ export default function PartnerTicketsPage() {
                 className={`w-full px-3 py-3 text-left text-sm transition ${
                   selectedId === t.id
                     ? "bg-emerald-50"
-                    : "hover:bg-slate-50"
+                    : "hover:bg-[var(--nx-surface-raised)]"
                 }`}
               >
                 <div className="mb-1 flex items-center justify-between gap-2">
@@ -318,10 +318,10 @@ export default function PartnerTicketsPage() {
                     {STATUS_LABEL[t.status]}
                   </span>
                 </div>
-                <h3 className="truncate font-medium text-slate-900">
+                <h3 className="truncate font-medium text-[var(--nx-text)]">
                   {t.subject}
                 </h3>
-                <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
+                <div className="mt-1 flex items-center justify-between text-[11px] text-[var(--nx-muted)]">
                   <span className="truncate">{t.tenant.name}</span>
                   <span>{formatDateTime(t.updatedAt)}</span>
                 </div>
@@ -330,22 +330,22 @@ export default function PartnerTicketsPage() {
           </div>
         </aside>
 
-        <main className="rounded-lg border border-slate-200 bg-white shadow-sm">
+        <main className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
           {!detail && (
-            <div className="p-10 text-center text-sm text-slate-500">
+            <div className="p-10 text-center text-sm text-[var(--nx-muted)]">
               Select a ticket to view the conversation.
             </div>
           )}
           {detail && (
             <div className="flex h-full flex-col">
               {/* Header */}
-              <div className="border-b border-slate-200 px-4 py-3">
+              <div className="border-b border-[var(--nx-border)] px-4 py-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h2 className="truncate text-base font-semibold text-slate-900">
+                    <h2 className="truncate text-base font-semibold text-[var(--nx-text)]">
                       {detail.subject}
                     </h2>
-                    <p className="mt-0.5 text-xs text-slate-500">
+                    <p className="mt-0.5 text-xs text-[var(--nx-muted)]">
                       {detail.tenant.name} · Opened{" "}
                       {formatDateTime(detail.createdAt)}
                     </p>
@@ -354,7 +354,7 @@ export default function PartnerTicketsPage() {
                     <select
                       value={detail.status}
                       onChange={(e) => void handleStatus(e.target.value as Status)}
-                      className="rounded-md border border-slate-300 px-2 py-1 text-xs"
+                      className="min-h-12 rounded-md border border-[var(--nx-border)] px-2 py-1 text-xs"
                     >
                       {(
                         [
@@ -375,7 +375,7 @@ export default function PartnerTicketsPage() {
                       onChange={(e) =>
                         void handlePriority(e.target.value as Priority)
                       }
-                      className="rounded-md border border-slate-300 px-2 py-1 text-xs"
+                      className="min-h-12 rounded-md border border-[var(--nx-border)] px-2 py-1 text-xs"
                     >
                       {(["LOW", "MEDIUM", "HIGH", "URGENT"] as const).map(
                         (p) => (
@@ -412,8 +412,8 @@ export default function PartnerTicketsPage() {
                             : isPartner
                               ? "border-emerald-200 bg-emerald-50 text-emerald-900"
                               : isSystem
-                                ? "border-slate-200 bg-slate-50 text-slate-700"
-                                : "border-slate-200 bg-white text-slate-800"
+                                ? "border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-[var(--nx-text)]"
+                                : "border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)]"
                         }`}
                       >
                         <div className="mb-1 flex items-center justify-between gap-3 text-[10px] font-semibold uppercase tracking-wide">
@@ -425,7 +425,7 @@ export default function PartnerTicketsPage() {
                               </span>
                             )}
                           </span>
-                          <span className="font-normal text-slate-500">
+                          <span className="font-normal text-[var(--nx-muted)]">
                             {formatDateTime(m.createdAt)}
                           </span>
                         </div>
@@ -441,7 +441,7 @@ export default function PartnerTicketsPage() {
               {/* Compose */}
               <form
                 onSubmit={handleSendReply}
-                className="border-t border-slate-200 px-4 py-3"
+                className="border-t border-[var(--nx-border)] px-4 py-3"
               >
                 <textarea
                   rows={3}
@@ -454,24 +454,24 @@ export default function PartnerTicketsPage() {
                   }
                   className={`w-full rounded-md border px-3 py-2 text-sm focus:outline-none focus:ring-1 ${
                     internal
-                      ? "border-amber-300 bg-amber-50 focus:border-amber-500 focus:ring-amber-500"
-                      : "border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
+                      ? "min-h-28 border-amber-300 bg-amber-50 focus:border-amber-500 focus:ring-amber-500"
+                      : "min-h-28 border-[var(--nx-border)] focus:border-emerald-500 focus:ring-emerald-500"
                   }`}
                 />
                 <div className="mt-2 flex items-center justify-between">
-                  <label className="flex items-center gap-2 text-xs text-slate-600">
+                  <label className="flex items-center gap-2 text-xs text-[var(--nx-muted)]">
                     <input
                       type="checkbox"
                       checked={internal}
                       onChange={(e) => setInternal(e.target.checked)}
-                      className="rounded border-slate-300"
+                      className="min-h-12 rounded border-[var(--nx-border)]"
                     />
                     Internal note (team-only)
                   </label>
                   <button
                     type="submit"
                     disabled={sending || !reply.trim()}
-                    className="rounded-md bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                    className="min-h-12 rounded-md bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
                   >
                     {sending
                       ? "Sending…"
@@ -499,18 +499,18 @@ function StatCard({
   accent: "slate" | "emerald" | "amber";
 }) {
   const accents = {
-    slate: "border-slate-200 bg-white",
+    slate: "border-[var(--nx-border)] bg-[var(--nx-surface)]",
     emerald: "border-emerald-200 bg-emerald-50",
     amber: "border-amber-200 bg-amber-50",
   } as const;
   const numColor = {
-    slate: "text-slate-900",
+    slate: "text-[var(--nx-text)]",
     emerald: "text-emerald-800",
     amber: "text-amber-800",
   } as const;
   return (
     <div className={`rounded-lg border p-4 ${accents[accent]}`}>
-      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
+      <div className="text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">
         {label}
       </div>
       <div className={`mt-1 font-mono text-2xl font-semibold ${numColor[accent]}`}>

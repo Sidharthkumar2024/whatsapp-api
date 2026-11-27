@@ -1,3 +1,5 @@
+import { getRedis } from "../lib/redis";
+import { sendWhatsAppReadReceipt } from "../services/whatsappReadReceipt.service";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma, prismaRead, type Prisma } from "@nexaflow/db";
@@ -174,6 +176,7 @@ const replySchema = z
     mediaUrl: z.string().url().max(2000).optional(),
     mediaType: z.enum(["image", "video", "audio", "document"]).optional(),
     replyToMessageId: z.string().min(1).optional(),
+    includeSignature: z.boolean().optional(),
   })
   // Either text or media must be present.
   .refine((b) => b.body.trim().length > 0 || !!b.mediaUrl, {
@@ -184,6 +187,15 @@ const templateReplySchema = z.object({
   templateId: z.string().cuid(),
   bodyParams: z.array(z.string().max(INBOX_TEMPLATE_MAX_PARAM_LENGTH)).max(INBOX_TEMPLATE_MAX_BODY_PARAMS).optional(),
 }).strict();
+
+async function applyInboxSignature(req: RequestWithAuth, body: string, includeSignature?: boolean) {
+  if ((!req.customRole?.signReplies && !includeSignature) || !body.trim()) return body;
+  const author = await prisma.user.findFirst({
+    where: { id: req.userId!, tenantId: req.tenantId! },
+    select: { name: true },
+  });
+  return signReply(body, author?.name);
+}
 
 function inboxTemplateScope(req: RequestWithAuth) {
   return {
@@ -491,7 +503,14 @@ router.get(
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
       }
       // Display the newest window in chronological order for existing clients.
-      res.json({ success: true, data: { ...convo, ...messagePage(convo.messages, THREAD_PAGE_SIZE) } });
+      res.json({
+        success: true,
+        data: {
+          ...convo,
+          ...messagePage(convo.messages, THREAD_PAGE_SIZE),
+          signatureRequired: Boolean(req.customRole?.signReplies),
+        },
+      });
     } catch (err) {
       next(err);
     }
@@ -630,24 +649,39 @@ router.post(
       };
       const conversation = await prisma.conversation.findFirst({
         where: { id: req.params.id, ...scope },
-        select: { id: true },
+        select: { id: true, channel: true, wabaNumber: { select: { id: true, readReceiptsOnOpen: true } } },
       });
       if (!conversation) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
       }
 
       const readAt = new Date();
+      const number = conversation.wabaNumber;
+      const providerMessage = conversation.channel === "WHATSAPP" && number?.readReceiptsOnOpen
+        ? await prisma.message.findFirst({
+            where: { conversationId: conversation.id, direction: "INBOUND", readAt: null,
+              createdAt: { lte: readAt }, metaMessageId: { not: null }, conversation: scope },
+            orderBy: { createdAt: "desc" },
+            select: { metaMessageId: true },
+          })
+        : null;
       const result = await prisma.message.updateMany({
         where: {
           conversationId: conversation.id,
           direction: "INBOUND",
           readAt: null,
+          createdAt: { lte: readAt },
           conversation: scope,
         },
         data: { readAt },
       });
 
       if (result.count > 0) {
+        if (number && providerMessage?.metaMessageId) {
+          void sendWhatsAppReadReceipt({
+            tenantId: req.tenantId!, numberId: number.id, providerMessageId: providerMessage.metaMessageId,
+          }).catch(() => { /* Local inbox read state remains available during Meta outages. */ });
+        }
         await logAudit({
           tenantId: req.tenantId!,
           userId: req.userId!,
@@ -659,7 +693,6 @@ router.post(
         });
         emitToConversation(req.tenantId!, conversation.id, "conversation:updated", {
           conversationId: conversation.id,
-          unreadCount: 0,
         });
       }
 
@@ -721,6 +754,7 @@ router.post("/:id/unread", requirePermission(Permissions.CONVERSATION_READ), asy
 const replyTextSchema = z.object({
   body: z.string().min(1).max(4096),
   replyToMessageId: z.string().min(1).optional(),
+  includeSignature: z.boolean().optional(),
 });
 
 router.post(
@@ -728,14 +762,14 @@ router.post(
   requirePermission(Permissions.CONVERSATION_REPLY),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      const { body, replyToMessageId } = replyTextSchema.parse(req.body);
+      const { body, replyToMessageId, includeSignature } = replyTextSchema.parse(req.body);
 
       // Shared send pipeline (compliance → afford → throttle → send → debit →
       // persist). Compliance is enforced (default) on this agent-reply path.
       const { message, metaMessageId } = await sendConversationReply({
         tenantId: req.tenantId!,
         conversationId: req.params.id,
-        body,
+        body: await applyInboxSignature(req, body, includeSignature),
         replyToMessageId,
         actorUserId: req.userId,
         isHumanInboxReply: true,
@@ -1050,13 +1084,35 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const convo = await prisma.conversation.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
-        select: { channel: true, channelUserId: true },
+        where: { id: req.params.id, tenantId: req.tenantId, ...conversationAssignmentScope(req.userRole, req.userId, req.customRole) },
+        select: { channel: true, channelUserId: true, lastInboundAt: true,
+          wabaNumber: { select: { id: true, readReceiptsOnOpen: true, readReceiptsOnArrival: true, typingIndicatorEnabled: true } } },
       });
       if (convo?.channel === "WEBCHAT" && convo.channelUserId) {
         void publishWebchatTyping(req.tenantId!, convo.channelUserId).catch(
           () => undefined,
         );
+      }
+      if (convo?.channel === "WHATSAPP" && convo.wabaNumber?.typingIndicatorEnabled
+        && (convo.wabaNumber.readReceiptsOnOpen || convo.wabaNumber.readReceiptsOnArrival) && convo.lastInboundAt
+        && Date.now() - convo.lastInboundAt.getTime() < 24 * 60 * 60_000) {
+        const tenantId = req.tenantId!;
+        const numberId = convo.wabaNumber.id;
+        const chatId = req.params.id;
+        void (async () => {
+          const redis = await getRedis();
+          if (!await redis.set(`whatsapp:typing:${tenantId}:${chatId}`, "1", { EX: 20, NX: true })) return;
+          const message = await prisma.message.findFirst({
+            where: { conversationId: chatId, direction: "INBOUND", metaMessageId: { not: null },
+              conversation: { tenantId, wabaNumberId: numberId, ...conversationAssignmentScope(req.userRole, req.userId, req.customRole) } },
+            orderBy: { createdAt: "desc" },
+            select: { metaMessageId: true },
+          });
+          if (!message?.metaMessageId) return;
+          await sendWhatsAppReadReceipt({
+            tenantId, numberId, providerMessageId: message.metaMessageId, typing: true,
+          });
+        })().catch(() => { /* Typing is best effort. */ });
       }
       res.status(204).end();
     } catch (err) {
@@ -1078,10 +1134,7 @@ router.post(
         : await sendConversationReply({
             tenantId: req.tenantId!,
             conversationId: req.params.id,
-            // ADR-087: roles can put the member's name above their replies.
-            body: req.customRole?.signReplies
-              ? signReply(body.body, (await prisma.user.findFirst({ where: { id: req.userId!, tenantId: req.tenantId! }, select: { name: true } }))?.name)
-              : body.body,
+            body: await applyInboxSignature(req, body.body, !body.mediaUrl && body.includeSignature),
             mediaUrl: body.mediaUrl,
             mediaType: body.mediaType,
             replyToMessageId: body.replyToMessageId,

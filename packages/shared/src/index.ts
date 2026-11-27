@@ -453,6 +453,7 @@ export interface WhatsAppTemplate {
 
 export enum PlanName {
   STARTER = "STARTER",
+  SOLO = "SOLO",
   GROWTH = "GROWTH",
   PRO = "PRO",
   ENTERPRISE = "ENTERPRISE",
@@ -623,6 +624,7 @@ export const Permissions = {
   LANDING_PAGE_MANAGE: "landing_page:manage",
   INTEGRATION_MANAGE: "integration:manage",
   CALL_MANAGE: "call:manage",
+  WHATSAPP_CALL_ANSWER: "whatsapp_call:answer",
   SOCIAL_MANAGE: "social:manage",
   COMMERCE_MANAGE: "commerce:manage",
   PROVIDER_ROUTE_MANAGE: "provider_route:manage",
@@ -691,6 +693,7 @@ export const RolePermissions: Record<UserRole, Permission[]> = {
     Permissions.AI_AGENT_MANAGE,
     Permissions.CONVERSATION_READ,
     Permissions.CONVERSATION_REPLY,
+    Permissions.WHATSAPP_CALL_ANSWER,
     Permissions.LEAD_UPDATE,
     Permissions.SUPPORT_TICKET_VIEW,
     Permissions.SUPPORT_TICKET_MANAGE,
@@ -712,6 +715,7 @@ export const RolePermissions: Record<UserRole, Permission[]> = {
     Permissions.AI_AGENT_MANAGE,
     Permissions.CONVERSATION_READ,
     Permissions.CONVERSATION_REPLY,
+    Permissions.WHATSAPP_CALL_ANSWER,
     Permissions.LEAD_UPDATE,
     Permissions.META_ADS_VIEW,
     Permissions.GOOGLE_ADS_VIEW,
@@ -719,6 +723,7 @@ export const RolePermissions: Record<UserRole, Permission[]> = {
   [UserRole.AGENT]: [
     Permissions.CONVERSATION_READ,
     Permissions.CONVERSATION_REPLY,
+    Permissions.WHATSAPP_CALL_ANSWER,
     Permissions.LEAD_UPDATE,
     Permissions.CONTACT_READ,
   ],
@@ -849,7 +854,7 @@ export interface MetaWebhookEntry {
       event?: string;
       reason?: string | null;
     };
-    field: "messages" | "message_template_status_update";
+    field: "messages" | "message_template_status_update" | "calls";
   }>;
 }
 
@@ -890,3 +895,18 @@ export interface GeneratedCopyVariant {
 export * from "./whatsappLimits";
 
 export * from "./supportGuides";
+
+export {
+  COMMERCE_STARTER_PROVIDERS,
+  COMMERCE_STARTER_PROVIDER_NAMES,
+  getCommerceStarterCatalog,
+  type CommerceStarterProvider,
+  type CommerceStarterKind,
+  type CommerceStarter,
+  type CommerceTemplateStarter,
+  type CommerceChatbotStarter,
+  type CommerceChatbotTrigger,
+  type CommerceFormStarter,
+} from "./commerceStarters.js";
+
+export * from "./whatsappCallingPolicy.js";

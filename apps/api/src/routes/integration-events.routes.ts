@@ -3,7 +3,7 @@
 //
 //   POST /webhooks/integrations/shopify/:integrationId
 //   POST /webhooks/integrations/woocommerce/:integrationId
-//   POST /webhooks/integrations/shiprocket/:integrationId
+//   POST /webhooks/integrations/tracking/:integrationId
 //
 // No Bearer auth — the per-integration HMAC signature over the raw body
 // is the authentication surface (same posture as the Meta and payment
@@ -119,6 +119,7 @@ router.post(
         secretId: integration.secretId,
         topic,
         payload: req.body ?? {},
+        verified: Boolean(integration.webhookSecret),
       });
       res.status(200).json({ success: true, data: result });
     } catch (err) {
@@ -129,7 +130,8 @@ router.post(
 );
 
 router.post(
-  "/shiprocket/:integrationId",
+  // Shiprocket's setup rejects provider keywords in callback URLs.
+  ["/tracking/:integrationId", "/shiprocket/:integrationId"],
   async (req: Request, res: Response) => {
     try {
       const integration = await resolveIntegrationForEvent(
@@ -157,13 +159,15 @@ router.post(
         tenantId: integration.tenantId,
         integrationId: integration.id,
         payload: req.body ?? {},
+        verified: Boolean(integration.webhookSecret),
+        secretId: integration.secretId,
       });
       res.status(200).json({ success: true, data: result });
     } catch (err) {
       console.error("[integration-events] shiprocket handler failed:", err);
       res
-        .status(200)
-        .json({ success: true, data: { outcome: "handler_error" } });
+        .status(503)
+        .json({ success: false, error: "Unable to process shipment delivery. Retry shortly." });
     }
   },
 );

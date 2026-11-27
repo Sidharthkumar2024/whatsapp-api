@@ -1,3 +1,4 @@
+import { enqueueBusinessWhatsAppAlert } from "./businessWhatsAppAlerts.service";
 import { Prisma, prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, UserRole } from "@nexaflow/shared";
 import { assertAssignableWorkforceMember } from "./agentWorkforce.service";
@@ -530,7 +531,7 @@ export async function listOwnBookingBlocks(tenantId: string, userId: string, now
  * booking lock, then the hold is removed.
  */
 export async function confirmBookingHold(tenantId: string, input: { holdId: string; contactId: string; notes?: string | null }) {
-  return withBookingLock(tenantId, async (tx) => {
+  const appointment = await withBookingLock(tenantId, async (tx) => {
     const hold = await tx.bookingHold.findFirst({ where: { id: input.holdId, tenantId, expiresAt: { gt: new Date() } } });
     if (!hold) throw new ApiError(ErrorCodes.CONFLICT, 409, "The held time expired.");
     if (!hold.serviceId) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a service for chat bookings.");
@@ -561,4 +562,11 @@ export async function confirmBookingHold(tenantId: string, input: { holdId: stri
       : null;
     return { ...appointment, serviceId: service.id, serviceName: service.name, staffUserId, staffName };
   });
+  void enqueueBusinessWhatsAppAlert({
+    tenantId,
+    eventType: "APPOINTMENT_BOOKED",
+    referenceId: appointment.id,
+    details: `${appointment.serviceName} · ${appointment.scheduledAt.toISOString()}`,
+  });
+  return appointment;
 }

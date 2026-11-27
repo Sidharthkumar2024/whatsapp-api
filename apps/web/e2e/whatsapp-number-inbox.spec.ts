@@ -44,6 +44,9 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
   const onboardingReads: string[] = [];
   let onboardingComplete = false;
   const sends: unknown[] = [];
+  const locations: unknown[] = [];
+  const audioSends: unknown[] = [];
+  const audioUploads: Array<{ type?: string; size?: number }> = [];
   const quickReplySends: unknown[] = [];
   const templateSends: unknown[] = [];
   const formSends: unknown[] = [];
@@ -174,12 +177,27 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
       case `/api/v1/conversations/${openedConvo.id}/messages`:
         sends.push(request.postDataJSON());
         return success({ messageId: "sent" });
+      case `/api/v1/conversations/${openedConvo.id}/location`:
+      case "/api/v1/conversations/resolved/location":
+        locations.push(request.postDataJSON());
+        return success({ message: { id: "location-sent" } });
+      case "/api/v1/media/upload": {
+        const type = request.headers()["content-type"];
+        audioUploads.push({ type, size: request.postDataBuffer()?.length });
+        return success({ url: "https://example.test/recorded-audio.m4a", mimeType: type });
+      }
       case `/api/v1/conversations/${openedConvo.id}/approved-templates`:
         return success(role === "AGENT" ? [approvedTemplate, variableTemplate] : []);
-      case `/api/v1/conversations/${openedConvo.id}/reply`:
-        templateSends.push(request.postDataJSON());
+      case `/api/v1/conversations/${openedConvo.id}/reply`: {
+        const reply = request.postDataJSON();
+        if (reply.mediaType === "audio") {
+          audioSends.push(reply);
+          return success({ message: { id: "audio-sent" } });
+        }
+        templateSends.push(reply);
         await templateSend;
         return success({ message: { id: "template-sent" } });
+      }
       case "/api/v1/canned-replies":
         return success([
           { id: "reply-1", shortcut: "/hours", title: "Business hours", body: "We are open from 9 am to 5 pm." },
@@ -212,7 +230,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         return missing("Outside this fixture.");
     }
   });
-  return { queries, ticketWrites, markedRead, markedUnread, bulkReads, sends, quickReplySends, openedConvo, templateSends, formSends, assignments, reactions, chatbotPauses, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
+  return { queries, ticketWrites, markedRead, markedUnread, bulkReads, sends, locations, audioSends, audioUploads, quickReplySends, openedConvo, templateSends, formSends, assignments, reactions, chatbotPauses, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
 }
 
 test("Inbox reaction and timed chatbot pause use the open thread", async ({ page, baseURL }) => {
@@ -251,7 +269,7 @@ test("Number health refresh skips disabled numbers and the number detail keeps t
     const unavailable = () => route.fulfill({ status: 503, headers, json: { success: false, error: { message: "Temporarily unavailable." } } });
     if (url.pathname.endsWith("/numbers")) return ++numberLoads === 1 ? unavailable() : response([number, alternate, disabled]);
     const [, id, action] = url.pathname.match(/\/numbers\/([^/]+)\/([^/]+)$/) ?? [];
-    const live = { status: "available", qualityRating: "RED", messagingLimit: "TIER_1K", verificationStatus: "VERIFIED", phoneStatus: "CONNECTED", checkedAt: "2026-11-13T09:00:00Z", entities: [{ type: "WABA", messagingStatus: "LIMITED" }] };
+    const live = { status: "available", qualityRating: "RED", messagingLimit: "TIER_1K", verificationStatus: "VERIFIED", phoneStatus: "CONNECTED", throughput: "STANDARD", businessPortfolioId: "31001", checkedAt: "2026-11-13T09:00:00Z", entities: [{ type: "WABA", messagingStatus: "LIMITED" }] };
     if (action === "health") {
       checked.push(id);
       return response(id === number.id ? live : { status: "unavailable" });
@@ -265,21 +283,46 @@ test("Number health refresh skips disabled numbers and the number detail keeps t
   });
   await page.goto("/whatsapp-numbers");
   await page.getByRole("button", { name: "Retry loading numbers" }).click();
-  await page.getByRole("button", { name: "Check all numbers" }).click();
+  await page.getByRole("button", { name: "Show them", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Old line", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sales line", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Show all", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Sales line", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Refresh from Meta" }).click();
   await expect(page.getByText("Checked 1 of 2 active numbers. Health unavailable for 1.")).toBeVisible();
   expect(checked.sort()).toEqual([number.id, alternate.id].sort());
-  await expect(page.getByRole("link", { name: /Sales line/ })).toContainText("Live health unavailable");
-  await page.getByRole("link", { name: /Support line/ }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Sales line" })).toContainText("Live health unavailable");
+  const supportCard = page.getByRole("listitem").filter({ hasText: "Support line" });
+  await supportCard.getByLabel("More actions for Support line").click();
+  await supportCard.getByRole("link", { name: "Open this number", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/whatsapp-numbers/${number.id}$`));
   await page.getByRole("button", { name: "Retry loading number" }).click();
   await expect(page.getByText("Verified", { exact: true })).toBeVisible();
   const accountStatus = page.getByRole("region", { name: "Meta account status" });
   await expect(accountStatus.getByText("Pending", { exact: true })).toBeVisible();
   await expect(accountStatus.getByText("Limited", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open this number’s Inbox" })).toHaveAttribute("href", new RegExp(`/inbox\\?number=${number.id}$`));
-  await page.getByRole("tab", { name: "Settings" }).click();
+  await expect(page.getByText("Standard · Connected", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Copy Business portfolio ID" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("31001");
+  await page.getByRole("button", { name: "Manage PIN", exact: true }).click();
+  const pin = page.getByRole("dialog", { name: "Two-step verification (PIN)" });
+  await expect(pin.getByText("Open WhatsApp Manager and select Phone numbers.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(pin).toBeHidden();
+  await expect(page.getByRole("main").getByRole("link", { name: "Inbox", exact: true })).toHaveAttribute("href", `/inbox?number=${number.id}`);
+  await page.route("**/api/v1/whatsapp/numbers/*/calling", async route => {
+    const request = route.request();
+    const enabled = request.method() === "PUT" && request.postDataJSON().enabled === true;
+    await route.fulfill({ json: { success: true, data: { enabled } } });
+  });
+  await page.getByRole("tab", { name: "Calling Beta" }).click();
+  await page.getByRole("button", { name: "Check calling status" }).click();
+  await page.getByRole("button", { name: "Enable calling", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Disable calling", exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Connection" }).click();
   await expect(page.getByText("Last incoming message", { exact: true })).toBeVisible();
   await expect(page.getByText("No incoming message recorded for this number")).toHaveCount(0);
-  await page.getByRole("tab", { name: "Links & QR" }).click();
+  await page.getByRole("tab", { name: "QR & links" }).click();
   await page.getByPlaceholder("Hi! I'd like to know more").fill("Order help");
   await expect(page.getByRole("link", { name: "Open link" })).toHaveAttribute("href", "https://wa.me/12025550102?text=Order%20help");
   await expect(page.getByRole("img", { name: "WhatsApp QR code" })).toBeVisible();
@@ -360,9 +403,20 @@ test("Mark all as read confirms and updates only the selected number", async ({ 
 test("Home prioritizes the owner’s setup action, then Inbox after setup", async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { completeOnboarding } = await mockInbox(page, baseURL!);
+  let setupCompleted = false;
+  await page.route("**/api/v1/whatsapp/numbers", (route) => route.fulfill({
+    headers: {
+      "Access-Control-Allow-Origin": new URL(baseURL!).origin,
+      "Access-Control-Allow-Headers": "Authorization",
+    },
+    ...(route.request().method() === "OPTIONS" ? { status: 204 } : {
+      json: { success: true, data: setupCompleted ? [{ ...number, isPrimary: true, hasOwnToken: true }] : [] },
+    }),
+  }));
   await page.goto("/dashboard");
   const home = page.getByRole("main");
-  await expect(home.getByRole("link", { name: "Connect now" })).toHaveAttribute("href", "/whatsapp-settings");
+  const connection = home.getByRole("region", { name: "Connect WhatsApp Business" });
+  await expect(connection.getByRole("link", { name: "Connect now" })).toHaveAttribute("href", "/whatsapp-settings");
   await expect(home.getByRole("link", { name: "Open inbox" })).toHaveAttribute("href", "/inbox");
   await expect(home.getByText("0 of 1 steps complete")).toBeVisible();
   await expect(home.getByRole("region", { name: "Daily tools" }).getByRole("link", { name: /Templates/ })).toHaveAttribute("href", "/templates");
@@ -371,12 +425,13 @@ test("Home prioritizes the owner’s setup action, then Inbox after setup", asyn
   await page.getByRole("button", { name: "Open menu" }).click();
   const navigation = page.getByRole("navigation", { name: "Portal navigation" });
   await expect(navigation.getByRole("link", { name: "Billing", exact: true })).toHaveAttribute("href", "/dashboard/billing");
-  await expect(navigation.getByRole("link", { name: "Product marketplace", exact: true })).toHaveAttribute("href", "/dashboard/products");
+  await expect(navigation.getByRole("link", { name: "Product marketplace", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Close menu", exact: true }).click();
 
   await home.getByText("Plan usage and sending limits").click();
   await expect(home.getByText(/5\s*\/\s*50/)).toBeVisible();
   completeOnboarding();
+  setupCompleted = true;
   await page.reload();
   const setup = home.getByRole("region", { name: "WhatsApp setup" });
   await expect(setup.getByRole("heading", { name: "Setup checklist complete" })).toBeVisible();
@@ -419,7 +474,7 @@ test("Owner can switch Inbox numbers and open contact details on mobile", async 
   await expect(details).toBeFocused();
   await page.getByRole("button", { name: "Back to chats" }).click();
   await picker.selectOption("");
-  await expect(page).toHaveURL(new URL("/inbox", baseURL).toString());
+  await expect(page).toHaveURL(new URL("/inbox?number=", baseURL).toString());
   await expect(page.getByText("Other line contact", { exact: true })).toBeVisible();
   expect(queries.at(-1)?.has("wabaNumberId")).toBe(false);
 });
@@ -682,6 +737,96 @@ test("Inbox customer activity and composer actions use aligned theme-aware butto
   expect([...sends, ...templateSends, ...quickReplySends]).toEqual([]);
 });
 
+test("Inbox searches emojis on a narrow screen and sends an optional signature with text only", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { sends } = await mockInbox(page, baseURL!);
+  await page.goto(`/inbox?number=${number.id}`);
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
+  await composer.fill("Hello");
+  await composer.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(2, 2));
+  await page.getByRole("button", { name: "Emoji", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "Choose an emoji" });
+  await picker.getByPlaceholder("Search").fill("rocket");
+  await picker.getByRole("button", { name: "rockets", exact: true }).click();
+  await expect(composer).toHaveValue("He🚀llo");
+  await expect(composer).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  const signature = page.getByRole("button", { name: "Include agent signature" });
+  await expect(signature).toHaveAttribute("aria-pressed", "false");
+  await signature.click();
+  await expect(signature).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect.poll(() => sends).toEqual([{ body: "He🚀llo", includeSignature: true }]);
+  await signature.click();
+  await composer.fill("Unsigned reply");
+  await composer.press("Enter");
+  await expect.poll(() => sends.at(-1)).toEqual({ body: "Unsigned reply" });
+});
+
+test.describe("Inbox location and audio composer", () => {
+  test("discards a pending GPS fix when the operator switches conversations", async ({ page, baseURL }) => {
+    const { locations } = await mockInbox(page, baseURL!);
+    await page.addInitScript(() => {
+      const pending: PositionCallback[] = [];
+      Object.defineProperty(navigator.geolocation, "getCurrentPosition", { value: (callback: PositionCallback) => pending.push(callback) });
+      (window as Window & { finishTestLocation?: () => void }).finishTestLocation = () => {
+        pending[0]({ coords: { latitude: 10, longitude: 20 } } as GeolocationPosition);
+        pending[1]({ coords: { latitude: 30, longitude: 40 } } as GeolocationPosition);
+      };
+    });
+    await page.goto(`/inbox?number=${number.id}`);
+    await page.getByRole("button", { name: /Support line contact/ }).click();
+    const location = page.getByRole("button", { name: "Send location", exact: true });
+    await location.click();
+    await expect(location).toBeDisabled();
+    await page.getByRole("button", { name: /Resolved contact/ }).click();
+    await location.click();
+    await page.evaluate(() => (window as Window & { finishTestLocation?: () => void }).finishTestLocation?.());
+    await expect.poll(() => locations).toEqual([{ latitude: 30, longitude: 40 }]);
+  });
+
+  test("sends one current pin and uploads a recording only after preview confirmation", async ({ page, context, baseURL }) => {
+    const { locations, audioUploads, audioSends } = await mockInbox(page, baseURL!);
+    await context.grantPermissions(["geolocation"], { origin: new URL(baseURL!).origin });
+    await context.setGeolocation({ latitude: 25.61, longitude: 85.14 });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+        value: async () => {
+          const audio = new AudioContext();
+          const oscillator = audio.createOscillator();
+          const stream = audio.createMediaStreamDestination();
+          oscillator.connect(stream);
+          oscillator.start();
+          await audio.resume();
+          (window as Window & { testRecordingContext?: AudioContext }).testRecordingContext = audio;
+          return stream.stream;
+        },
+      });
+    });
+    await page.goto(`/inbox?number=${number.id}`);
+    await page.getByRole("button", { name: /Support line contact/ }).click();
+    await page.getByRole("button", { name: "Send location", exact: true }).click();
+    await expect.poll(() => locations).toEqual([{ latitude: 25.61, longitude: 85.14 }]);
+
+    const composer = page.getByRole("textbox", { name: "Message", exact: true });
+    await composer.fill("Keep my draft");
+    await page.getByRole("button", { name: "Record audio", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Recording audio" })).toBeVisible();
+    await page.waitForFunction(() => ((window as Window & { testRecordingContext?: AudioContext }).testRecordingContext?.currentTime ?? 0) > 0.4);
+    await page.getByRole("button", { name: "Stop recording", exact: true }).click();
+    await expect(page.getByLabel("Audio recording preview")).toBeVisible();
+    expect(audioUploads).toEqual([]);
+    await page.getByRole("button", { name: "Send audio", exact: true }).click();
+    await expect.poll(() => audioSends).toEqual([{ body: "", mediaUrl: "https://example.test/recorded-audio.m4a", mediaType: "audio" }]);
+    expect(audioUploads).toEqual([{ type: expect.stringMatching(/^audio\/(mp4|ogg)$/), size: expect.any(Number) }]);
+    expect(audioUploads[0].size).toBeGreaterThan(0);
+    await expect(composer).toHaveValue("Keep my draft");
+    await expect(page.getByLabel("Audio recording preview")).toHaveCount(0);
+  });
+});
+
 test("Inbox Quick replies support slash selection and search without sending a message", async ({ page, baseURL }) => {
   await page.clock.install({ time: new Date("2026-11-10T12:00:00Z") });
   const { sends } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", "2026-11-10T11:00:00Z");
@@ -939,7 +1084,7 @@ test("WhatsApp reply window expires without losing the draft and reopens on new 
   await page.goto(`/inbox?number=${number.id}`);
   await page.getByRole("button", { name: /Support line contact/ }).click();
   await expect(page.getByText("24-hour WhatsApp reply window open")).toBeVisible();
-  await expect(page.getByText("1m left")).toBeVisible();
+  await expect(page.getByLabel("WhatsApp reply window: 1m left", { exact: true })).toBeVisible();
 
   const composer = page.locator("textarea");
   const quickReplies = page.getByRole("button", { name: "Quick replies", exact: true });
@@ -998,23 +1143,30 @@ for (const realtime of [true, false]) {
     await page.goto("/agent/inbox");
     await page.getByRole("button", { name: /Assigned contact/ }).click();
     await expect(page.getByTitle(realtime ? "Realtime connected" : "Polling every 15s")).toBeVisible();
-    const receipt = (name: string) => page.getByRole("img", { name, exact: true });
-    await expect(receipt("Pending")).toBeVisible();
-    await expect(receipt("Sent")).toHaveCount(1);
-    await expect(receipt("Failed to deliver")).toHaveText("Failed");
-    await expect(receipt("Read")).toHaveCount(0);
+    const receipt = (message: string, name: string) => page.locator(".group").filter({
+      has: page.getByText(message, { exact: true }),
+    }).getByRole("img", { name, exact: true });
+    const listReceipt = (name: string) => page.getByRole("button", { name: /Assigned contact/ }).getByRole("img", { name, exact: true });
+    await expect(receipt("Queued update", "Pending")).toBeVisible();
+    await expect(receipt("Shipping update", "Sent")).toBeVisible();
+    await expect(listReceipt("Sent")).toBeVisible();
+    await expect(receipt("Missed update", "Failed to deliver")).toHaveText("Failed");
+    await expect(receipt("Thanks", "Read")).toHaveCount(0);
+    await expect(receipt("Archived message", "Sent")).toHaveCount(0);
 
     outbound.status = "DELIVERED";
     if (realtime) publishStatus();
     else await page.clock.fastForward(15_000);
-    await expect(receipt("Delivered")).toBeVisible();
-    await expect(receipt("Sent")).toHaveCount(0);
+    await expect(receipt("Shipping update", "Delivered")).toBeVisible();
+    await expect(listReceipt("Delivered")).toBeVisible();
+    await expect(receipt("Shipping update", "Sent")).toHaveCount(0);
 
     outbound.status = "READ";
     if (realtime) publishStatus();
     else await page.clock.fastForward(15_000);
-    await expect(receipt("Read")).toBeVisible();
-    await expect(receipt("Delivered")).toHaveCount(0);
+    await expect(receipt("Shipping update", "Read")).toBeVisible();
+    await expect(listReceipt("Read")).toBeVisible();
+    await expect(receipt("Shipping update", "Delivered")).toHaveCount(0);
   });
 }
 

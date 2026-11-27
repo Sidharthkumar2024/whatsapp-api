@@ -248,6 +248,7 @@ test("the variant picker excludes the primary template and saves the Inbox prefe
   await page.getByLabel("Campaign name").fill("Two offers");
   await page.getByRole("checkbox", { name: /Show these messages in Inbox/ }).uncheck();
   await page.getByRole("button", { name: "Continue to audience" }).click();
+  await expect(page.getByRole("link", { name: "Manage contact groups" })).toHaveAttribute("href", "/contact-groups");
   await page.getByLabel("Contact group", { exact: true }).selectOption("group-a");
   await expect(page.getByRole("status", { name: "Recipients" })).toHaveText("12 recipients");
   await page.getByRole("button", { name: "Continue to message" }).click();

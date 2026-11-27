@@ -5,9 +5,11 @@ import { BLANK_FORM_STARTER, FORM_STARTER_CATEGORIES, FORM_STARTERS } from "./fo
 const CHOICES = new Set(["MULTIPLE_CHOICE", "CHECKBOXES", "DROPDOWN"]);
 
 describe("form starters", () => {
-  it("keeps the blank form separate from fourteen categorized starters", () => {
+  it("keeps the blank form separate and includes each connector's four form drafts", () => {
     expect(BLANK_FORM_STARTER.questions).toEqual([]);
-    expect(FORM_STARTERS).toHaveLength(14);
+    for (const provider of ["Shopify", "WooCommerce", "Shiprocket"]) {
+      expect(FORM_STARTERS.filter((starter) => starter.name.startsWith(`${provider} `))).toHaveLength(4);
+    }
     expect(new Set(FORM_STARTERS.map((s) => s.label)).size).toBe(FORM_STARTERS.length);
     expect(new Set(FORM_STARTERS.map((s) => s.category))).toEqual(new Set(FORM_STARTER_CATEGORIES));
   });

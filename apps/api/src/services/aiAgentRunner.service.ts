@@ -96,6 +96,7 @@ export interface AgentConversationMessage {
 export interface RunAgentInput {
   tenantId: string;
   agentId: string;
+  playground?: boolean;
   // Trailing conversation history. The LAST entry should be the user's
   // latest inbound message — that's what drives KB retrieval.
   conversation: AgentConversationMessage[];
@@ -356,11 +357,9 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
   if (!agent) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "AI agent not found.");
   }
-  // Only ACTIVE agents run. DRAFT/DISABLED/ARCHIVED → escalate so the
-  // caller can route to a human or send a fallback template. This is
-  // intentional: an operator who pulls an agent offline expects new
-  // inbound messages to stop being auto-answered immediately.
-  if (agent.status !== ("ACTIVE" as AiAgentStatus)) {
+  // Playground may test a saved draft or disabled bot without activating it.
+  const canPreview = input.playground && (agent.status === "DRAFT" || agent.status === "DISABLED");
+  if (agent.status !== ("ACTIVE" as AiAgentStatus) && !canPreview) {
     return escalation(agent.fallbackBehavior, "fallback_no_active_agent");
   }
 
@@ -384,6 +383,7 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
   // through configured categories so a single agent can pull from FAQ
   // + POLICY + SERVICE without needing N agents.
   const scope = agent.knowledgeScope as {
+    knowledgeBaseId?: string;
     categories?: string[];
     tags?: string[];
     topK?: number;
@@ -401,6 +401,7 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
     if (!scope.categories || scope.categories.length === 0) {
       knowledge = await retrieveKnowledge(input.tenantId, {
         query: lastUser,
+        knowledgeBaseId: scope.knowledgeBaseId,
         limit: topK,
         tags: scope.tags?.length ? scope.tags : undefined,
       });
@@ -414,6 +415,7 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
       for (const cat of scope.categories) {
         const partial = await retrieveKnowledge(input.tenantId, {
           query: lastUser,
+          knowledgeBaseId: scope.knowledgeBaseId,
           limit: perCat,
           category: cat as KnowledgeBaseCategory,
           tags: scope.tags?.length ? scope.tags : undefined,

@@ -30,6 +30,7 @@ import {
   updateWalletSettings,
 } from "../services/wallet.service";
 import { getPostpaidCycleStatement } from "../services/postpaidStatement.service";
+import { customerWalletView, hasVerifiedWalletPaymentMethod } from "../services/walletPaymentMethod.service";
 
 const router = Router();
 
@@ -167,6 +168,12 @@ function parseTransactionMetadata(value: string | null) {
   }
 }
 
+function walletView(req: RequestWithAuth, wallet: Awaited<ReturnType<typeof ensureWallet>>) {
+  if (req.userRole === UserRole.BUSINESS_ADMIN) return customerWalletView(wallet);
+  const { autoRechargePaymentMethodBinding, ...visible } = wallet;
+  return { ...visible, autoRechargePaymentMethodVerified: hasVerifiedWalletPaymentMethod(wallet) };
+}
+
 // GET /api/v1/wallets/alerts — low-balance signal for dashboard (T-020)
 router.get(
   "/alerts",
@@ -235,8 +242,8 @@ router.get(
               status: tenant.status,
               parentTenantId: tenant.parentTenantId,
             },
-            wallet: selected,
-            wallets: tenant.wallets.length > 0 ? tenant.wallets : [selected],
+            wallet: walletView(req, selected),
+            wallets: (tenant.wallets.length > 0 ? tenant.wallets : [selected]).map(wallet => walletView(req, wallet)),
           };
         }),
       );
@@ -276,7 +283,7 @@ router.get(
       const wallets = await prisma.wallet.findMany({
         where: { tenantId: tenant.id },
       });
-      res.json({ success: true, data: { tenant, wallet, wallets } });
+      res.json({ success: true, data: { tenant, wallet: walletView(req, wallet), wallets: wallets.map(item => walletView(req, item)) } });
     } catch (err) {
       next(err);
     }
@@ -350,6 +357,7 @@ router.patch(
         ...body,
         tenantId: req.params.tenantId,
       });
+      const { autoRechargePaymentMethodToken, ...auditedSettings } = body;
 
       await logAudit({
         tenantId: req.params.tenantId,
@@ -357,11 +365,11 @@ router.patch(
         action: "UPDATE",
         resource: "Wallet",
         resourceId: wallet.id,
-        newValues: body,
+        newValues: auditedSettings,
         ...extractRequestMeta(req),
       });
 
-      res.json({ success: true, data: wallet });
+      res.json({ success: true, data: walletView(req, wallet) });
     } catch (err) {
       next(err);
     }

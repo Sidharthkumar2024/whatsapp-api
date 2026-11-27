@@ -2,16 +2,13 @@
 
 // AI Agent Builder dashboard (T-052 slices 1-4 frontend).
 //
-// Mirror of /knowledge-base structure:
-//   - left rail: filter pills + searchable list
-//   - right pane: create/edit form + lifecycle buttons + set-default toggle
-//   - top of right pane: settings card (the aiAgentAutoReply switch)
-//   - bottom of right pane: test-drive panel
-//
 // All write paths go through routes shipped in slices 1-4.
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { Bot, FlaskConical, Plus, Settings2, X } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
+import { AiDeleteButton } from "../../src/components/AiDeleteButton";
+import { AiKnowledgeNav } from "../../src/components/AiKnowledgeNav";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 
@@ -20,6 +17,7 @@ type Provider = "openai" | "anthropic";
 type Fallback = "ESCALATE_TO_HUMAN" | "SEND_TEMPLATE" | "SILENT";
 
 interface KnowledgeScope {
+  knowledgeBaseId?: string;
   categories: string[];
   tags: string[];
   topK: number;
@@ -119,10 +117,21 @@ const TOOL_HELP: Record<(typeof ALLOWED_TOOLS)[number], string> = {
   LOOKUP_ORDER: "Reserved for commerce integrations.",
 };
 const FALLBACKS: Fallback[] = ["ESCALATE_TO_HUMAN", "SEND_TEMPLATE", "SILENT"];
+const FALLBACK_LABEL: Record<Fallback, string> = {
+  ESCALATE_TO_HUMAN: "Hand off to a person",
+  SEND_TEMPLATE: "Use a WhatsApp template",
+  SILENT: "Stay silent",
+};
 const FALLBACK_HELP: Record<Fallback, string> = {
   ESCALATE_TO_HUMAN: "Transfer unresolved conversations to an agent.",
   SEND_TEMPLATE: "Return a named template id for a downstream template send.",
   SILENT: "Do nothing if the model cannot answer safely.",
+};
+const AGENT_STATUS_LABELS: Record<AgentStatus, string> = {
+  DRAFT: "Draft",
+  ACTIVE: "Active",
+  DISABLED: "Disabled",
+  ARCHIVED: "Archived",
 };
 const STATUS_FILTERS = ["ALL", "DRAFT", "ACTIVE", "DISABLED", "ARCHIVED"] as const;
 const KB_CATEGORIES = [
@@ -144,6 +153,7 @@ function emptyDraft() {
     model: "gpt-4o-mini",
     temperature: 0.7,
     maxTokens: 800,
+    knowledgeBaseId: "",
     knowledgeCategories: [] as string[],
     knowledgeTags: "",
     knowledgeTopK: 5,
@@ -166,16 +176,22 @@ function parseDraftNumber(value: number, fallback: number): number {
 }
 
 export default function AiAgentsPage() {
-  const { user, features, loading, signOut } = useAuth({
+  const { user, access, features, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
+  const [knowledgeBases, setKnowledgeBases] = useState<Array<{ id: string; name: string }>>([]);
+  const [knowledgeBasesError, setKnowledgeBasesError] = useState(false);
   const [agents, setAgents] = useState<Agent[]>([]);
+  const playgroundDialog = useRef<HTMLDialogElement>(null);
+  const botDialog = useRef<HTMLDialogElement>(null);
+  const agentListRequest = useRef(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [draft, setDraft] = useState(emptyDraft());
+  const [editorAgent, setEditorAgent] = useState<Agent | null>(null);
+  const [draft, setDraft] = useState(emptyDraft);
   const [statusFilter, setStatusFilter] =
     useState<(typeof STATUS_FILTERS)[number]>("ALL");
-  const [search, setSearch] = useState("");
+  const [knownDefault, setKnownDefault] = useState<Agent | null | undefined>(undefined);
   const [autoReply, setAutoReply] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -183,49 +199,38 @@ export default function AiAgentsPage() {
 
   // Test-drive panel state.
   const [testInput, setTestInput] = useState("");
+  const [playgroundHistory, setPlaygroundHistory] = useState<Array<{ role: "user" | "assistant"; content: string }>>([]);
   const [testResult, setTestResult] = useState<TestRunResult | null>(null);
 
   const selected = useMemo(
     () => agents.find((a) => a.id === selectedId) ?? null,
     [agents, selectedId],
   );
-  const activeAgents = useMemo(
-    () => agents.filter((a) => a.status === "ACTIVE"),
-    [agents],
-  );
   const selectedPreset = useMemo(
     () => MODEL_PRESETS[draft.provider].find((p) => p.model === draft.model),
     [draft.model, draft.provider],
   );
 
-  // Filtered list — search is client-side since the dataset is small
-  // (tenants typically have <10 agents). If we ever see hundreds,
-  // promote this to a server-side `?search=` query.
-  const visibleAgents = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return agents;
-    return agents.filter(
-      (a) =>
-        a.name.toLowerCase().includes(q) ||
-        (a.description ?? "").toLowerCase().includes(q),
-    );
-  }, [agents, search]);
-
-  async function refreshAgents(nextSelectedId = selectedId) {
+  async function refreshAgents(nextSelectedId = selectedId, filter = statusFilter) {
+    const requestId = ++agentListRequest.current;
     try {
       const params = new URLSearchParams();
       params.set("limit", "100");
-      if (statusFilter !== "ALL") params.set("status", statusFilter);
+      if (filter !== "ALL") params.set("status", filter);
       const data = await api.get<AgentListResponse>(
         `/api/v1/ai-agents?${params.toString()}`,
       );
+      if (requestId !== agentListRequest.current) return;
       setAgents(data.agents);
-      if (nextSelectedId && data.agents.some((a) => a.id === nextSelectedId)) {
-        setSelectedId(nextSelectedId);
-      } else {
-        setSelectedId(data.agents[0]?.id ?? null);
-      }
+      const defaultBot = data.agents.find((agent) => agent.isDefault);
+      if (defaultBot) setKnownDefault(defaultBot);
+      else if (filter === "ALL") setKnownDefault(data.pagination.total <= data.agents.length ? null : undefined);
+      setSelectedId((selection) => {
+        const wanted = nextSelectedId ?? selection;
+        return data.agents.find(({ id }) => id === wanted)?.id ?? data.agents[0]?.id ?? null;
+      });
     } catch (e) {
+      if (requestId !== agentListRequest.current) return;
       setErr(e instanceof ApiClientError ? e.message : "Agent list load failed.");
     }
   }
@@ -249,36 +254,46 @@ export default function AiAgentsPage() {
       void refreshSettings();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, statusFilter]);
+  }, [user]);
 
   useEffect(() => {
-    if (!selected) return;
-    setDraft({
-      name: selected.name,
-      description: selected.description ?? "",
-      persona: selected.persona,
-      provider: (selected.provider === "anthropic"
+    if (!user || features?.knowledgeBase === false) return;
+    let cancelled = false;
+    api.get<Array<{ id: string; name: string }>>("/api/v1/knowledge-base/collections")
+      .then((bases) => { if (!cancelled) setKnowledgeBases(bases); })
+      .catch(() => { if (!cancelled) setKnowledgeBasesError(true); });
+    return () => { cancelled = true; };
+  }, [user, features?.knowledgeBase]);
+
+  useEffect(() => {
+    setPlaygroundHistory([]);
+    setTestInput("");
+    setTestResult(null);
+  }, [selected?.id]);
+
+  function openEditor(agent: Agent | null) {
+    setEditorAgent(agent);
+    setDraft(agent ? {
+      name: agent.name,
+      description: agent.description ?? "",
+      persona: agent.persona,
+      provider: (agent.provider === "anthropic"
         ? "anthropic"
         : "openai") as Provider,
-      model: selected.model,
-      temperature: selected.temperature,
-      maxTokens: selected.maxTokens,
-      knowledgeCategories: selected.knowledgeScope?.categories ?? [],
-      knowledgeTags: (selected.knowledgeScope?.tags ?? []).join(", "),
-      knowledgeTopK: selected.knowledgeScope?.topK ?? 5,
-      tools: selected.tools,
-      fallbackBehavior: selected.fallbackBehavior,
-      fallbackTemplateId: selected.fallbackTemplateId ?? "",
-    });
-    setTestResult(null);
-  }, [selected]);
-
-  function newAgent() {
-    setSelectedId(null);
-    setDraft(emptyDraft());
-    setNotice(null);
+      model: agent.model,
+      temperature: agent.temperature,
+      maxTokens: agent.maxTokens,
+      knowledgeBaseId: agent.knowledgeScope?.knowledgeBaseId ?? "",
+      knowledgeCategories: agent.knowledgeScope?.categories ?? [],
+      knowledgeTags: (agent.knowledgeScope?.tags ?? []).join(", "),
+      knowledgeTopK: agent.knowledgeScope?.topK ?? 5,
+      tools: agent.tools,
+      fallbackBehavior: agent.fallbackBehavior,
+      fallbackTemplateId: agent.fallbackTemplateId ?? "",
+    } : emptyDraft());
     setErr(null);
-    setTestResult(null);
+    setNotice(null);
+    botDialog.current?.showModal();
   }
 
   function payloadFromDraft() {
@@ -300,6 +315,7 @@ export default function AiAgentsPage() {
       temperature,
       maxTokens,
       knowledgeScope: {
+        knowledgeBaseId: draft.knowledgeBaseId || undefined,
         categories: draft.knowledgeCategories,
         tags,
         topK: knowledgeTopK,
@@ -358,17 +374,21 @@ export default function AiAgentsPage() {
         return;
       }
       const body = payloadFromDraft();
-      if (selected) {
+      if (editorAgent) {
         const updated = await api.patch<Agent>(
-          `/api/v1/ai-agents/${selected.id}`,
+          `/api/v1/ai-agents/${editorAgent.id}`,
           body,
         );
-        setNotice("Agent saved.");
+        if (updated.isDefault) setKnownDefault(updated);
+        setNotice("Bot saved.");
         await refreshAgents(updated.id);
+        botDialog.current?.close();
       } else {
         const created = await api.post<Agent>("/api/v1/ai-agents", body);
-        setNotice("Agent created in DRAFT. Publish to make it usable.");
-        await refreshAgents(created.id);
+        setNotice("Bot saved as a draft. Publish it when it’s ready for customers.");
+        setStatusFilter("ALL");
+        await refreshAgents(created.id, "ALL");
+        botDialog.current?.close();
       }
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Save failed.");
@@ -380,13 +400,13 @@ export default function AiAgentsPage() {
   async function lifecycle(
     action: "publish" | "disable" | "archive" | "set-default" | "clear-default",
   ) {
-    if (!selected) return;
+    if (!editorAgent) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
     try {
       const updated = await api.post<Agent>(
-        `/api/v1/ai-agents/${selected.id}/${action}`,
+        `/api/v1/ai-agents/${editorAgent.id}/${action}`,
         {},
       );
       const niceLabel: Record<string, string> = {
@@ -396,8 +416,11 @@ export default function AiAgentsPage() {
         "set-default": "Marked as tenant default.",
         "clear-default": "Cleared default flag.",
       };
+      if (updated.isDefault) setKnownDefault(updated);
+      else if (knownDefault?.id === updated.id) setKnownDefault(null);
       setNotice(niceLabel[action]);
       await refreshAgents(updated.id);
+        botDialog.current?.close();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : `${action} failed.`);
     } finally {
@@ -407,12 +430,12 @@ export default function AiAgentsPage() {
 
   async function removeSelected() {
     if (!selected) return;
-    if (!window.confirm(`Delete "${selected.name}" permanently?`)) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
     try {
       await api.delete(`/api/v1/ai-agents/${selected.id}`);
+      if (knownDefault?.id === selected.id) setKnownDefault(null);
       setNotice("Agent deleted.");
       setSelectedId(null);
       await refreshAgents(null);
@@ -448,19 +471,18 @@ export default function AiAgentsPage() {
 
   async function testDrive(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!selected) return;
-    if (!testInput.trim()) return;
+    const message = testInput.trim();
+    if (!selected || !message || busy) return;
+    const conversation = [...playgroundHistory.slice(-10), { role: "user" as const, content: message }];
     setBusy(true);
     setErr(null);
     setNotice(null);
-    setTestResult(null);
     try {
-      const result = await api.post<TestRunResult>(
-        `/api/v1/ai-agents/${selected.id}/test`,
-        {
-          conversation: [{ role: "user", content: testInput.trim() }],
-        },
-      );
+      const result = await api.post<TestRunResult>(`/api/v1/ai-agents/${selected.id}/test`, { conversation });
+      setPlaygroundHistory(result.reply
+        ? [...conversation, { role: "assistant", content: result.reply }]
+        : conversation);
+      setTestInput("");
       setTestResult(result);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Test run failed.");
@@ -474,91 +496,74 @@ export default function AiAgentsPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading...</div>;
   }
 
-  const defaultAgent = agents.find((a) => a.isDefault && a.status === "ACTIVE");
-  const inactiveDefault = agents.find((a) => a.isDefault && a.status !== "ACTIVE");
+  const defaultAgent = knownDefault?.status === "ACTIVE" ? knownDefault : null;
+  const inactiveDefault = knownDefault && knownDefault.status !== "ACTIVE" ? knownDefault : null;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
+      <AiKnowledgeNav current="/ai-agents" role={user.role} permissions={access?.permissions} knowledge={features?.knowledgeBase} agents={features?.aiAgents} />
+      <header className="mb-5 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">AI Agents</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Configure agents that answer inbound conversations. Grounded against
-            your Knowledge Base; tool calls execute against your CRM.
+          <h1 className="text-2xl font-semibold tracking-tight">Bots &amp; playground</h1>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">
+            Set up AI bots and test their answers before publishing.
           </p>
-          <div className="mt-3 flex flex-wrap gap-2 text-xs">
-            <span className="rounded-full bg-slate-100 px-2.5 py-1 font-medium text-slate-600">
-              {agents.length} total
-            </span>
-            <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700">
-              {activeAgents.length} active
-            </span>
-            <span className="rounded-full bg-violet-50 px-2.5 py-1 font-medium text-violet-700">
-              {defaultAgent ? `${defaultAgent.name} default` : "No default agent"}
-            </span>
-          </div>
         </div>
         <button
           type="button"
-          onClick={newAgent}
-          className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-700 disabled:opacity-50"
+          onClick={() => openEditor(null)}
+          className="nx-workspace-button nx-workspace-button-primary min-h-12 px-5"
+          aria-haspopup="dialog"
           disabled={busy}
         >
-          + New agent
+          <Plus size={18} aria-hidden="true" /> New bot
         </button>
       </header>
 
       {/* Auto-reply settings card */}
-      <section className="mb-6 rounded-md border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex items-start justify-between gap-3">
+      <section className="mb-5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-[var(--nx-text)]">
               Inbound auto-reply
             </h2>
-            <p className="mt-1 text-xs text-slate-600">
-              When ON: inbound WhatsApp DMs that don&apos;t match any flow are
-              answered by the tenant&apos;s default agent ({" "}
-              {defaultAgent ? (
-                <span className="font-medium text-slate-800">
-                  {defaultAgent.name}
-                </span>
-              ) : (
-                <span className="italic text-slate-400">no default set</span>
-              )}
-              ).
+            <p className="mt-1 text-xs text-[var(--nx-muted)]">
+              The default bot answers WhatsApp messages that match no flow.
+              {defaultAgent && <> Default bot: <span className="font-medium text-[var(--nx-text)]">{defaultAgent.name}</span>.</>}
             </p>
           </div>
-          <label className="inline-flex shrink-0 items-center gap-2 text-xs font-medium">
+          <label className="inline-flex min-h-10 shrink-0 items-center gap-2.5 text-sm font-medium">
             <input
               type="checkbox"
-              className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+              className="peer sr-only"
+              role="switch"
+              aria-label="Inbound auto-reply"
               checked={autoReply}
               disabled={busy}
               onChange={(e) => void toggleAutoReply(e.target.checked)}
             />
+            <span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface-raised)] after:absolute after:start-0.5 after:top-0.5 after:size-[18px] after:rounded-full after:bg-[var(--nx-muted)] peer-checked:bg-emerald-700 peer-checked:after:start-5 peer-checked:after:bg-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-disabled:opacity-50" />
             <span>{autoReply ? "Enabled" : "Disabled"}</span>
           </label>
         </div>
-        {autoReply && !defaultAgent && (
+        {autoReply && knownDefault === null && (
           <p className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-            Auto-reply is on but no default agent is set. Inbound DMs are
-            silently ignored until you mark one of your ACTIVE agents as
-            default below.
+            Set an active bot as the default to start answering messages.
           </p>
         )}
         {inactiveDefault && (
-          <p className="mt-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-            {inactiveDefault.name} is marked default but is {inactiveDefault.status.toLowerCase()}.
-            Publish it again or choose another active agent before enabling autopilot replies.
+          <p className="mt-3 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-2 text-xs text-[var(--nx-muted)]">
+            Your default bot, {inactiveDefault.name}, is {inactiveDefault.status.toLowerCase()}. Publish it or choose another active bot.
           </p>
         )}
       </section>
 
       {(err || notice) && (
         <div
+          role={err ? "alert" : "status"}
           className={`mb-4 rounded-md px-3 py-2 text-sm ${
             err
               ? "border border-red-200 bg-red-50 text-red-700"
@@ -569,144 +574,142 @@ export default function AiAgentsPage() {
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[320px,1fr]">
-        {/* List */}
-        <aside className="rounded-md border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-100 p-3">
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search agents..."
-              className="w-full rounded border border-slate-200 px-2.5 py-1.5 text-sm placeholder-slate-400 focus:border-emerald-500 focus:outline-none"
-            />
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {STATUS_FILTERS.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setStatusFilter(s)}
-                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium ${
-                    statusFilter === s
-                      ? "bg-slate-900 text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                  }`}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-          </div>
-          <ul className="max-h-[60vh] divide-y divide-slate-100 overflow-y-auto">
-            {visibleAgents.length === 0 && (
-              <li className="px-3 py-6 text-center text-xs text-slate-400">
-                No agents yet. Click &quot;New agent&quot; to create one.
+      <div className="min-w-0 space-y-4">
+        <section aria-label="Bot list" className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
+          <label className="flex flex-wrap items-center gap-3 text-sm font-medium">
+            Status
+            <select className="nx-workspace-field nx-workspace-select min-h-11 min-w-[10rem]"
+              value={statusFilter} disabled={busy}
+              onChange={event => {
+                const status = event.target.value as typeof statusFilter;
+                setStatusFilter(status);
+                void refreshAgents(selectedId, status);
+              }}>
+              {STATUS_FILTERS.map(status => <option key={status} value={status}>
+                {status === "ALL" ? "All statuses" : AGENT_STATUS_LABELS[status]}
+              </option>)}
+            </select>
+          </label>
+          <ul className="mt-3 flex max-h-52 flex-wrap gap-2 overflow-y-auto">
+            {agents.length === 0 && (
+              <li className="py-2 text-sm text-[var(--nx-muted)]">
+                {statusFilter === "ALL" ? "No bots yet. Create a bot to get started." : "No bots match this status."}
               </li>
             )}
-            {visibleAgents.map((a) => (
-              <li key={a.id}>
+            {agents.map((a) => (
+              <li key={a.id} className="min-w-0 max-w-full">
                 <button
                   type="button"
                   onClick={() => setSelectedId(a.id)}
-                  className={`flex w-full flex-col items-start gap-1 px-3 py-2 text-left text-sm transition ${
-                    selectedId === a.id
-                      ? "bg-emerald-50"
-                      : "hover:bg-slate-50"
-                  }`}
+                  disabled={busy}
+                  aria-pressed={selectedId === a.id}
+                  className={`nx-workspace-button min-h-11 max-w-full gap-2 rounded-full px-3 ${selectedId === a.id ? "nx-workspace-button-primary" : ""}`}
                 >
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <span className="font-medium text-slate-900">{a.name}</span>
-                    {a.isDefault && (
-                      <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white">
-                        default
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 text-[10px] text-slate-500">
-                    <StatusPill status={a.status} />
-                    <span className="font-mono">{a.model}</span>
-                    {a.tools.length > 0 && (
-                      <span>{a.tools.length} tool{a.tools.length === 1 ? "" : "s"}</span>
-                    )}
-                  </div>
+                  <Bot size={16} aria-hidden="true" className="shrink-0" />
+                  <span className="min-w-0 truncate">{a.name}</span>
                 </button>
               </li>
             ))}
           </ul>
-        </aside>
+        </section>
 
-        {/* Form */}
-        <section className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
-          <form onSubmit={save} className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs font-medium text-slate-700">
+        {selected && <section aria-label="Selected bot" className="flex min-w-0 flex-wrap items-start justify-between gap-4 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
+          <div className="min-w-0">
+            <h2 className="break-words text-lg font-semibold">{selected.name}</h2>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--nx-muted)]">
+              <StatusPill status={selected.status} />
+              {selected.isDefault && <span>Default bot</span>}
+              <span className="break-all font-mono">{selected.model}</span>
+            </div>
+            {selected.description && <p className="mt-2 break-words text-sm text-[var(--nx-muted)]">{selected.description}</p>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 [&>button]:min-h-11">
+            <button type="button" className="nx-workspace-button px-3" aria-haspopup="dialog" disabled={busy} onClick={() => openEditor(selected)}><Settings2 size={16} aria-hidden="true" /> Edit bot</button>
+            <button type="button" className="nx-workspace-button nx-workspace-button-primary px-3" aria-haspopup="dialog" disabled={busy || selected.status === "ARCHIVED"}
+              onClick={() => { setErr(null); playgroundDialog.current?.showModal(); }}><FlaskConical size={16} aria-hidden="true" /> Test bot</button>
+            <AiDeleteButton name={selected.name} disabled={busy} onDelete={removeSelected} />
+          </div>
+        </section>}
+        <dialog ref={botDialog} aria-labelledby="bot-setup-heading" onCancel={event => { if (busy) event.preventDefault(); }}
+          className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] backdrop:bg-slate-950/55">
+          <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-3 sm:px-6">
+            <h2 id="bot-setup-heading" className="text-lg font-semibold">{editorAgent ? "Edit AI bot" : "New AI bot"}</h2>
+            <button type="button" className="nx-workspace-button min-h-11 min-w-11" aria-label="Close" disabled={busy} onClick={() => botDialog.current?.close()}><X size={18} aria-hidden="true" /></button>
+          </div>
+          <form onSubmit={save}>
+            <div className="space-y-5 p-4 sm:p-6">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
                 Name
                 <input
                   required
+                  maxLength={120}
                   value={draft.name}
                   onChange={(e) =>
                     setDraft((d) => ({ ...d, name: e.target.value }))
                   }
                   placeholder="e.g. Sales Bot"
-                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                  className="nx-workspace-field mt-2 min-h-11 w-full rounded-lg"
                 />
               </label>
-              <label className="block text-xs font-medium text-slate-700">
+              <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
                 Description (operator note)
                 <input
+                  maxLength={500}
                   value={draft.description}
                   onChange={(e) =>
                     setDraft((d) => ({ ...d, description: e.target.value }))
                   }
                   placeholder="What this agent is for"
-                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                  className="nx-workspace-field mt-2 min-h-11 w-full rounded-lg"
                 />
               </label>
             </div>
 
-            <label className="block text-xs font-medium text-slate-700">
+            <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
               Persona (system prompt)
               <textarea
                 required
+                maxLength={8000}
                 value={draft.persona}
                 onChange={(e) =>
                   setDraft((d) => ({ ...d, persona: e.target.value }))
                 }
                 rows={6}
-                className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 font-mono text-xs focus:border-emerald-500 focus:outline-none"
+                className="nx-workspace-field mt-2 min-h-11 w-full rounded-lg py-2.5"
                 placeholder="You are a friendly support agent for ..."
               />
-              <span className="mt-1 block text-[10px] text-slate-400">
-                Sent as the system message on every reply. Cap is 8,000 chars.
-              </span>
+              <span className="mt-1 block text-right text-xs text-[var(--nx-muted)]">{draft.persona.length.toLocaleString()} / 8,000</span>
             </label>
 
             {/* Model + tuning */}
-            <div className="grid gap-3 sm:grid-cols-4">
-              <label className="block text-xs font-medium text-slate-700">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
                 Provider
                 <select
                   value={draft.provider}
                   onChange={(e) =>
                     chooseProvider(e.target.value as Provider)
                   }
-                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                  className="nx-workspace-field nx-workspace-select mt-2 min-h-11 w-full rounded-lg"
                 >
                   {PROVIDERS.map((p) => (
                     <option key={p} value={p}>
-                      {p}
+                      {p === "openai" ? "OpenAI" : "Anthropic"}
                     </option>
                   ))}
                 </select>
               </label>
-              <label className="block text-xs font-medium text-slate-700">
+              <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
                 Model
                 <input
                   list="ai-agent-model-presets"
+                  maxLength={80}
                   value={draft.model}
                   onChange={(e) =>
                     setDraft((d) => ({ ...d, model: e.target.value }))
                   }
-                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 font-mono text-xs focus:border-emerald-500 focus:outline-none"
+                  className="nx-workspace-field mt-2 min-h-11 w-full rounded-lg"
                 />
                 <datalist id="ai-agent-model-presets">
                   {MODEL_PRESETS[draft.provider].map((preset) => (
@@ -715,17 +718,17 @@ export default function AiAgentsPage() {
                     </option>
                   ))}
                 </datalist>
-                <span className="mt-1 block text-[10px] text-slate-400">
+                <span className="mt-1 block text-xs text-[var(--nx-muted)]">
                   {selectedPreset
                     ? selectedPreset.hint
                     : "Custom model id; verify the backend provider allows it."}
                 </span>
               </label>
-              <label className="block text-xs font-medium text-slate-700">
+              <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
                 Temperature
                 <input
                   type="number"
-                  step="0.1"
+                  step="any"
                   min="0"
                   max="2"
                   value={draft.temperature}
@@ -735,14 +738,14 @@ export default function AiAgentsPage() {
                       temperature: Number(e.target.value),
                     }))
                   }
-                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                  className="nx-workspace-field mt-2 min-h-11 w-full rounded-lg"
                 />
               </label>
-              <label className="block text-xs font-medium text-slate-700">
+              <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
                 Max tokens
                 <input
                   type="number"
-                  step="100"
+                  step="1"
                   min="1"
                   max="4096"
                   value={draft.maxTokens}
@@ -752,7 +755,7 @@ export default function AiAgentsPage() {
                       maxTokens: Number(e.target.value),
                     }))
                   }
-                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                  className="nx-workspace-field mt-2 min-h-11 w-full rounded-lg"
                 />
               </label>
             </div>
@@ -761,13 +764,14 @@ export default function AiAgentsPage() {
                 <button
                   key={preset.model}
                   type="button"
+                  aria-pressed={draft.model === preset.model}
                   onClick={() =>
                     setDraft((d) => ({ ...d, model: preset.model }))
                   }
-                  className={`rounded-md border px-3 py-2 text-left text-xs transition ${
+                  className={`min-h-12 rounded-lg border px-3 py-2 text-left text-sm transition ${
                     draft.model === preset.model
-                      ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50"
+                      ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)] text-[var(--nx-text)]"
+                      : "border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)]"
                   }`}
                 >
                   <span className="block font-semibold">{preset.label}</span>
@@ -779,18 +783,37 @@ export default function AiAgentsPage() {
             </div>
 
             {/* Knowledge scope */}
-            <fieldset className="rounded-md border border-slate-200 px-3 pb-3 pt-2">
-              <legend className="px-1 text-xs font-semibold text-slate-700">
+            <fieldset className="min-w-0 rounded-xl border border-[var(--nx-border)] p-4">
+              <legend className="px-1 text-sm font-semibold text-[var(--nx-text)]">
                 Knowledge scope
               </legend>
-              <div className="mt-2 grid gap-3 sm:grid-cols-[1fr,1fr,140px]">
-                <div className="text-xs">
-                  <span className="font-medium text-slate-700">Categories</span>
-                  <div className="mt-1 flex flex-wrap gap-1.5">
+              {(features?.knowledgeBase !== false || draft.knowledgeBaseId) && (
+                <label className="mt-2 block text-sm font-medium text-[var(--nx-text)]">
+                  Knowledge base
+                  <select
+                    className="nx-workspace-field nx-workspace-select mt-2 block min-h-11 w-full rounded-lg"
+                    value={draft.knowledgeBaseId}
+                    disabled={knowledgeBasesError}
+                    onChange={(event) => setDraft((current) => ({ ...current, knowledgeBaseId: event.target.value }))}
+                  >
+                    <option value="">All workspace sources</option>
+                    {draft.knowledgeBaseId && !knowledgeBases.some(({ id }) => id === draft.knowledgeBaseId) && (
+                      <option value={draft.knowledgeBaseId}>Saved knowledge base</option>
+                    )}
+                    {knowledgeBases.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                  </select>
+                  {knowledgeBasesError && <span className="mt-1 block text-xs text-[var(--nx-muted)]">Knowledge bases could not load.</span>}
+                </label>
+              )}
+              <div className="mt-4 grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
+                <div className="text-sm sm:col-span-2">
+                  <span className="font-medium text-[var(--nx-text)]">Categories</span>
+                  <div className="mt-2 flex flex-wrap gap-2">
                     {KB_CATEGORIES.map((c) => (
                       <button
                         key={c}
                         type="button"
+                        aria-pressed={draft.knowledgeCategories.includes(c)}
                         onClick={() =>
                           setDraft((d) => ({
                             ...d,
@@ -800,21 +823,21 @@ export default function AiAgentsPage() {
                             ),
                           }))
                         }
-                        className={`rounded px-2 py-0.5 text-[10px] font-medium ${
+                        className={`nx-workspace-button min-h-10 px-3 ${
                           draft.knowledgeCategories.includes(c)
-                            ? "bg-emerald-600 text-white"
-                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                            ? "nx-workspace-button-primary"
+                            : ""
                         }`}
                       >
                         {c}
                       </button>
                     ))}
                   </div>
-                  <span className="mt-2 block text-[10px] text-slate-400">
+                  <span className="mt-2 block text-xs text-[var(--nx-muted)]">
                     None selected = pull from all categories.
                   </span>
                 </div>
-                <label className="block text-xs font-medium text-slate-700">
+                <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
                   Tags (comma-separated)
                   <input
                     value={draft.knowledgeTags}
@@ -825,13 +848,13 @@ export default function AiAgentsPage() {
                       }))
                     }
                     placeholder="vip, pricing"
-                    className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                    className="nx-workspace-field mt-2 min-h-11 w-full rounded-lg"
                   />
-                  <span className="mt-1 block text-[10px] text-slate-400">
+                  <span className="mt-1 block text-xs text-[var(--nx-muted)]">
                     Empty = no tag filter.
                   </span>
                 </label>
-                <label className="block text-xs font-medium text-slate-700">
+                <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
                   Top K
                   <input
                     type="number"
@@ -844,35 +867,36 @@ export default function AiAgentsPage() {
                         knowledgeTopK: Number(e.target.value),
                       }))
                     }
-                    className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                    className="nx-workspace-field mt-2 min-h-11 w-full rounded-lg"
                   />
                 </label>
               </div>
             </fieldset>
 
             {/* Tools */}
-            <fieldset className="rounded-md border border-slate-200 px-3 pb-3 pt-2">
-              <legend className="px-1 text-xs font-semibold text-slate-700">
+            <fieldset className="min-w-0 rounded-xl border border-[var(--nx-border)] p-4">
+              <legend className="px-1 text-sm font-semibold text-[var(--nx-text)]">
                 Allowed tools
               </legend>
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {ALLOWED_TOOLS.map((t) => (
                   <button
                     key={t}
                     type="button"
+                    aria-pressed={draft.tools.includes(t)}
                     onClick={() =>
                       setDraft((d) => ({
                         ...d,
                         tools: toggleArrayValue(d.tools, t),
                       }))
                     }
-                    className={`rounded px-2 py-0.5 text-[10px] font-medium ${
+                    className={`nx-workspace-button min-h-10 px-3 ${
                       draft.tools.includes(t)
-                        ? "bg-emerald-600 text-white"
-                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                        ? "nx-workspace-button-primary"
+                        : ""
                     }`}
                   >
-                    {t}
+                    {t.replaceAll("_", " ").toLowerCase().replace(/^./, character => character.toUpperCase())}
                   </button>
                 ))}
               </div>
@@ -881,23 +905,23 @@ export default function AiAgentsPage() {
                   {draft.tools.map((tool) => (
                     <div
                       key={tool}
-                      className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-[10px] text-slate-600"
+                      className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-2 py-1.5 text-xs text-[var(--nx-muted)]"
                     >
-                      <span className="font-semibold text-slate-800">{tool}</span>
+                      <span className="font-semibold text-[var(--nx-text)]">{tool}</span>
                       <span className="mt-0.5 block">{TOOL_HELP[tool as (typeof ALLOWED_TOOLS)[number]]}</span>
                     </div>
                   ))}
                 </div>
               )}
-              <span className="mt-2 block text-[10px] text-slate-400">
+              <span className="mt-2 block text-xs text-[var(--nx-muted)]">
                 Tools the agent can propose. Allowlist; runtime refuses anything
                 outside this set.
               </span>
             </fieldset>
 
             {/* Fallback */}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs font-medium text-slate-700">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
                 Fallback behavior
                 <select
                   value={draft.fallbackBehavior}
@@ -907,20 +931,20 @@ export default function AiAgentsPage() {
                       fallbackBehavior: e.target.value as Fallback,
                     }))
                   }
-                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                  className="nx-workspace-field nx-workspace-select mt-2 min-h-11 w-full rounded-lg"
                 >
                   {FALLBACKS.map((f) => (
                     <option key={f} value={f}>
-                      {f}
+                      {FALLBACK_LABEL[f]}
                     </option>
                   ))}
                 </select>
-                <span className="mt-1 block text-[10px] text-slate-400">
+                <span className="mt-1 block text-xs text-[var(--nx-muted)]">
                   {FALLBACK_HELP[draft.fallbackBehavior]}
                 </span>
               </label>
               {draft.fallbackBehavior === "SEND_TEMPLATE" && (
-                <label className="block text-xs font-medium text-slate-700">
+                <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
                   Fallback template id
                   <input
                     value={draft.fallbackTemplateId}
@@ -930,7 +954,7 @@ export default function AiAgentsPage() {
                         fallbackTemplateId: e.target.value,
                       }))
                     }
-                    className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 font-mono text-xs focus:border-emerald-500 focus:outline-none"
+                    className="nx-workspace-field mt-2 min-h-11 w-full rounded-lg"
                     placeholder="tmpl_..."
                     required
                   />
@@ -938,162 +962,144 @@ export default function AiAgentsPage() {
               )}
             </div>
 
-            {/* Save + lifecycle row */}
-            <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
-              <button
-                type="submit"
-                disabled={busy}
-                className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-700 disabled:opacity-50"
-              >
-                {selected ? "Save changes" : "Create draft"}
-              </button>
-              {selected && (
+            {editorAgent && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-[var(--nx-border)] pt-4">
                 <>
-                  {selected.status !== "ACTIVE" && selected.status !== "ARCHIVED" && (
+                  {editorAgent.status !== "ACTIVE" && editorAgent.status !== "ARCHIVED" && (
                     <button
                       type="button"
                       onClick={() => void lifecycle("publish")}
                       disabled={busy}
-                      className="rounded-md border border-emerald-600 px-3 py-1.5 text-sm font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                      className="nx-workspace-button nx-action-positive min-h-11"
                     >
                       Publish
                     </button>
                   )}
-                  {selected.status === "ACTIVE" && (
+                  {editorAgent.status === "ACTIVE" && (
                     <button
                       type="button"
                       onClick={() => void lifecycle("disable")}
                       disabled={busy}
-                      className="rounded-md border border-amber-600 px-3 py-1.5 text-sm font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+                      className="nx-workspace-button min-h-11"
                     >
                       Disable
                     </button>
                   )}
-                  {selected.status !== "ARCHIVED" && (
+                  {editorAgent.status !== "ARCHIVED" && (
                     <button
                       type="button"
                       onClick={() => void lifecycle("archive")}
                       disabled={busy}
-                      className="rounded-md border border-slate-400 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+                      className="nx-workspace-button min-h-11"
                     >
                       Archive
                     </button>
                   )}
-                  {selected.status === "ACTIVE" && (
+                  {editorAgent.status === "ACTIVE" && (
                     <button
                       type="button"
                       onClick={() =>
                         void lifecycle(
-                          selected.isDefault ? "clear-default" : "set-default",
+                          editorAgent.isDefault ? "clear-default" : "set-default",
                         )
                       }
                       disabled={busy}
-                      className={`rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50 ${
-                        selected.isDefault
-                          ? "border-slate-400 text-slate-600 hover:bg-slate-100"
-                          : "border-emerald-600 text-emerald-700 hover:bg-emerald-50"
-                      }`}
+                      className={`nx-workspace-button min-h-11 ${editorAgent.isDefault ? "" : "nx-action-positive"}`}
                     >
-                      {selected.isDefault ? "Clear default" : "Set as default"}
+                      {editorAgent.isDefault ? "Clear default" : "Set as default"}
                     </button>
                   )}
-                  <span className="ml-auto" />
-                  <button
-                    type="button"
-                    onClick={() => void removeSelected()}
-                    disabled={busy}
-                    className="rounded-md border border-red-300 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
-                  >
-                    Delete
-                  </button>
                 </>
-              )}
+              </div>
+            )}
+            </div>
+            <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-3 sm:px-6">
+              {err && <p role="alert" className="mr-auto text-sm text-red-600 dark:text-red-300">{err}</p>}
+              <button type="button" className="nx-workspace-button min-h-11 px-4" disabled={busy} onClick={() => botDialog.current?.close()}>Cancel</button>
+              <button type="submit" disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">
+                {editorAgent ? "Save changes" : "Create draft"}
+              </button>
             </div>
           </form>
+        </dialog>
 
-          {/* Test-drive */}
-          {selected && (
-            <div className="mt-6 rounded-md border border-slate-200 bg-slate-50 p-4">
-              <h3 className="text-sm font-semibold text-slate-900">
-                Test the agent
-              </h3>
-              <p className="mt-1 text-xs text-slate-600">
-                Send a sample customer message and see how this agent would
-                respond. Wallet is debited per real run (so tuning iterations
-                show up in your AI usage report).
-              </p>
-              <form onSubmit={testDrive} className="mt-3 flex gap-2">
+          <dialog ref={playgroundDialog} aria-labelledby="playground-heading" onCancel={event => { if (busy) event.preventDefault(); }}
+            className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] backdrop:bg-slate-950/55">
+              <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-3 sm:px-6">
+                <h2 id="playground-heading" className="flex min-w-0 items-center gap-2 text-lg font-semibold"><FlaskConical size={18} aria-hidden="true" className="shrink-0" /><span className="break-words">Test {selected?.name ?? "bot"}</span></h2>
+                <button type="button" className="nx-workspace-button min-h-11 min-w-11" aria-label="Close" disabled={busy} onClick={() => playgroundDialog.current?.close()}><X size={18} aria-hidden="true" /></button>
+              </div>
+              <div className="p-4 sm:p-6">
+              <p className="text-sm text-[var(--nx-muted)]">Ask the saved bot a question as a customer. This test uses your AI provider.</p>
+              <form onSubmit={testDrive} className="mt-3 flex gap-2" aria-busy={busy}>
                 <input
                   value={testInput}
                   onChange={(e) => setTestInput(e.target.value)}
                   placeholder='e.g. "what are your hours?"'
-                  className="flex-1 rounded border border-slate-300 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                  aria-label="Sample customer message"
+                  maxLength={8000}
+                  className="nx-workspace-field min-h-11 min-w-0 flex-1 rounded-lg"
                 />
                 <button
                   type="submit"
-                  disabled={busy || selected.status !== "ACTIVE"}
-                  className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-                  title={
-                    selected.status !== "ACTIVE"
-                      ? "Publish the agent first"
-                      : ""
-                  }
+                  disabled={busy || !selected || selected.status === "ARCHIVED" || !testInput.trim()}
+                  className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4"
                 >
                   Run
                 </button>
               </form>
+              {busy && <p role="status" className="mt-3 text-sm text-[var(--nx-muted)]">Waiting for the bot…</p>}
+              {err && <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-300">{err}</p>}
               {testResult && (
-                <div className="mt-3 space-y-2 rounded-md bg-white p-3 text-xs ring-1 ring-slate-200">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-slate-700">Reason:</span>
-                    <code className="rounded bg-slate-100 px-1.5 py-0.5">
-                      {testResult.reason}
+                <div aria-live="polite" className="mt-3 space-y-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-xs text-[var(--nx-text)]">
+                  <ol aria-label="Playground conversation" className="space-y-2">
+                    {playgroundHistory.map(({ role, content }, index) => (
+                      <li key={index} className={`max-w-[85%] whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-sm ${role === "user" ? "ml-auto bg-[var(--nx-control-selected)]" : "bg-[var(--nx-surface-raised)]"}`}>
+                        <p className="mb-1 text-xs font-semibold text-[var(--nx-muted)]">{role === "user" ? "Customer" : "Bot"}</p>
+                        {content}
+                      </li>
+                    ))}
+                  </ol>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-[var(--nx-text)]">Result</span>
+                    <code className="rounded bg-[var(--nx-surface-raised)] px-1.5 py-0.5">
+                      {testResult.reply ? "Reply generated" : testResult.reason === "fallback_no_llm_configured" ? "Connect an AI provider to run this bot." : testResult.reason === "fallback_llm_error" ? "The AI provider could not return a reply. Check AI providers and Usage & limits." : "The bot did not return a reply."}
                     </code>
                     {testResult.modelUsed && (
-                      <code className="rounded bg-slate-100 px-1.5 py-0.5">
+                      <code className="break-all rounded bg-[var(--nx-surface-raised)] px-1.5 py-0.5">
                         {testResult.providerUsed} / {testResult.modelUsed}
                       </code>
                     )}
                   </div>
-                  {testResult.reply && (
-                    <div>
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                        Reply
-                      </div>
-                      <div className="mt-1 whitespace-pre-wrap rounded bg-emerald-50 px-2 py-1.5 text-slate-800">
-                        {testResult.reply}
-                      </div>
-                    </div>
-                  )}
                   {testResult.toolCalls.length > 0 && (
                     <div>
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--nx-muted)]">
                         Tool calls
                       </div>
-                      <pre className="mt-1 overflow-x-auto rounded bg-slate-50 p-2 text-[10px] text-slate-700">
+                      <pre className="mt-1 overflow-x-auto rounded bg-[var(--nx-surface-raised)] p-2 text-[10px] text-[var(--nx-text)]">
                         {JSON.stringify(testResult.toolCalls, null, 2)}
                       </pre>
                     </div>
                   )}
                   {testResult.citations.length > 0 && (
                     <div>
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                        KB citations
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--nx-muted)]">
+                        Sources
                       </div>
                       <ul className="mt-1 space-y-1">
                         {testResult.citations.map((c, i) => (
                           <li
                             key={c.entryId}
-                            className="rounded bg-slate-50 px-2 py-1"
+                            className="rounded bg-[var(--nx-surface-raised)] px-2 py-1"
                           >
                             <span className="text-[9px] font-semibold text-emerald-700">
                               [KB-{i + 1}]
                             </span>{" "}
                             <span className="font-medium">{c.title}</span>{" "}
-                            <span className="text-[10px] text-slate-500">
+                            <span className="text-[10px] text-[var(--nx-muted)]">
                               ({c.category}, score {c.score.toFixed(2)})
                             </span>
-                            <div className="mt-0.5 text-[10px] text-slate-600">
+                            <div className="mt-0.5 text-[10px] text-[var(--nx-muted)]">
                               {c.snippet}
                             </div>
                           </li>
@@ -1103,9 +1109,16 @@ export default function AiAgentsPage() {
                   )}
                 </div>
               )}
-            </div>
-          )}
-        </section>
+              {playgroundHistory.length > 0 && (
+                <button type="button" className="nx-workspace-button mt-3 min-h-11" disabled={busy} onClick={() => {
+                  setPlaygroundHistory([]);
+                  setTestInput("");
+                  setTestResult(null);
+                  setErr(null);
+                }}>Reset conversation</button>
+              )}
+              </div>
+          </dialog>
       </div>
     </DashboardShell>
   );
@@ -1113,16 +1126,16 @@ export default function AiAgentsPage() {
 
 function StatusPill({ status }: { status: AgentStatus }) {
   const styles: Record<AgentStatus, string> = {
-    DRAFT: "bg-slate-200 text-slate-700",
-    ACTIVE: "bg-emerald-100 text-emerald-700",
-    DISABLED: "bg-amber-100 text-amber-700",
-    ARCHIVED: "bg-slate-100 text-slate-500",
+    DRAFT: "bg-[var(--nx-surface-raised)] text-[var(--nx-text)]",
+    ACTIVE: "bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]",
+    DISABLED: "bg-[var(--nx-warning-soft)] text-[var(--nx-warning)]",
+    ARCHIVED: "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]",
   };
   return (
     <span
-      className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${styles[status]}`}
+      className={`rounded-full px-2 py-1 text-xs font-semibold ${styles[status]}`}
     >
-      {status}
+      {AGENT_STATUS_LABELS[status]}
     </span>
   );
 }

@@ -314,6 +314,9 @@ export default function CreateTemplatePage() {
   const [addSecurity, setAddSecurity] = useState(true);
   const [addExpiry, setAddExpiry] = useState(false);
   const [expiryMinutes, setExpiryMinutes] = useState(5);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editLoading, setEditLoading] = useState(false);
   const [starterLoading, setStarterLoading] = useState(false);
   const [starterError, setStarterError] = useState<string | null>(null);
 
@@ -347,7 +350,50 @@ export default function CreateTemplatePage() {
   const nextBtnId = useRef(1);
 
   useEffect(() => {
-    const starterId = new URLSearchParams(window.location.search).get("starter");
+    const editId = new URLSearchParams(window.location.search).get("edit");
+    if (!editId || !user) return;
+    const request = new AbortController();
+    setEditLoading(true);
+    type SavedDraft = {
+      id: string; name: string; language: string; category: Category; status: string;
+      templateType: TemplateType | null; metaTemplateId: string | null; approvalReason: string | null;
+      headerType: HeaderType | null; headerText: string | null; headerMediaUrl: string | null;
+      bodyText: string; footerText: string | null; buttons: Omit<DraftButton, "id">[] | null;
+      samples: { body?: string[]; header?: string } | null;
+    };
+    void api.get<SavedDraft[]>( "/api/v1/templates", { signal: request.signal }).then(items => {
+      if (request.signal.aborted) return;
+      const saved = items.find(item => item.id === editId);
+      if (!saved || saved.status !== "DRAFT" || saved.metaTemplateId ||
+        saved.approvalReason === "Meta submission is awaiting confirmation. Sync from Meta before retrying." ||
+        (saved.templateType ?? "CUSTOM") !== "CUSTOM" || !["MARKETING", "UTILITY"].includes(saved.category)) {
+        setEditError("This template cannot be edited.");
+        return;
+      }
+      setName(saved.name);
+      setLanguage(saved.language);
+      setCategory(saved.category);
+      setHeaderType(saved.headerType ?? (saved.headerText ? "TEXT" : "NONE"));
+      setHeaderText(saved.headerText ?? "");
+      setHeaderMediaUrl(saved.headerMediaUrl ?? "");
+      setHeaderSample(saved.samples?.header ?? "");
+      setBodyText(saved.bodyText);
+      setFooterText(saved.footerText ?? "");
+      setSamples(Object.fromEntries(placeholders(saved.bodyText).map((key, index) => [key, saved.samples?.body?.[index] ?? ""])));
+      const savedButtons = (saved.buttons ?? []).map((button, index) => ({ ...button, id: index + 1 }));
+      setButtons(savedButtons);
+      nextBtnId.current = savedButtons.length + 1;
+      setEditingId(saved.id);
+      setStep(2);
+    }).catch(error => {
+      if (!request.signal.aborted) setEditError(error instanceof ApiClientError ? error.message : "Unable to load this draft.");
+    }).finally(() => { if (!request.signal.aborted) setEditLoading(false); });
+    return () => request.abort();
+  }, [user?.id]);
+
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const starterId = query.has("edit") ? null : query.get("starter");
     if (!starterId || !user) return;
     const controller = new AbortController();
     const applyStarter = (starter: TemplateStarter) => {
@@ -678,28 +724,26 @@ export default function CreateTemplatePage() {
 
     setBusy(true);
     try {
-      const draft = await api.post<{ id: string }>("/api/v1/templates", {
+      const content = {
+        headerType: effHeaderType,
+        headerText: effHeaderType === "TEXT" ? headerText.trim() || undefined : undefined,
+        headerMediaUrl: isMediaHeader(effHeaderType) && headerMediaUrl.trim() ? headerMediaUrl.trim() : undefined,
+        bodyText: effBody.trim(),
+        footerText: isAuth ? authFooter || undefined : isCarousel || isOffer ? undefined : footerText.trim() || undefined,
+        buttons: isCarousel ? undefined : payloadButtons,
+        samples: samplesPayload,
+      };
+      const draft = editingId
+        ? await api.patch<{ id: string }>(`/api/v1/templates/${encodeURIComponent(editingId)}`, content)
+        : await api.post<{ id: string }>("/api/v1/templates", {
+        ...content,
         name: cleanName,
         category,
         templateType,
         catalogFormat: isCatalogue ? catalogFormat : undefined,
         language,
-        headerType: effHeaderType,
-        headerText: effHeaderType === "TEXT" ? headerText.trim() || undefined : undefined,
-        headerMediaUrl:
-          isMediaHeader(effHeaderType) && headerMediaUrl.trim()
-            ? headerMediaUrl.trim()
-            : undefined,
-        bodyText: effBody.trim(),
-        footerText: isAuth
-          ? authFooter || undefined
-          : isCarousel || isOffer
-            ? undefined
-            : footerText.trim() || undefined,
-        buttons: isCarousel ? undefined : payloadButtons.length ? payloadButtons : undefined,
         carousel: carouselPayload && carouselPayload.length ? carouselPayload : undefined,
         offer: isOffer ? { text: offerText.trim(), hasExpiration: offerCountdown } : undefined,
-        samples: samplesPayload,
       });
       router.push(`/templates?draft=${encodeURIComponent(draft.id)}`);
     } catch (e) {
@@ -714,9 +758,11 @@ export default function CreateTemplatePage() {
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
+      {editLoading && <p role="status">Loading template draft…</p>}
+      {editError && <p role="alert" className="nx-action-danger">{editError} <Link href="/templates">Back to templates</Link></p>}
       {starterLoading && <p role="status" className="mb-4 text-sm text-slate-600">Loading template starter…</p>}
       {starterError && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{starterError} <Link className="underline" href="/templates?view=library">Open the library</Link></p>}
-      <div inert={starterLoading}>
+      <div hidden={editLoading || Boolean(editError)} inert={starterLoading}>
       <header className="mb-5 flex min-w-0 flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <nav aria-label="Template navigation" className="mb-2 text-xs">
@@ -734,8 +780,8 @@ export default function CreateTemplatePage() {
             <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${reviewIssues.length ? "bg-[var(--nx-warning-soft)] text-[var(--nx-warning)]" : "bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"}`}>
               {reviewIssues.length ? `${reviewIssues.length} ${reviewIssues.length === 1 ? "issue" : "issues"}` : "Ready for review"}
             </span>
-            <button type="button" disabled={busy || mediaUploading} onClick={() => setStep(1)} className="nx-workspace-button min-h-10 rounded-xl px-3"><ArrowLeft size={15} aria-hidden="true" /> Back</button>
-            <button type="button" disabled={busy || mediaUploading} onClick={() => void saveDraft()} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">{busy ? "Saving…" : "Save draft"}</button>
+            {!editingId && <button type="button" disabled={busy || mediaUploading} onClick={() => setStep(1)} className="nx-workspace-button min-h-10 rounded-xl px-3"><ArrowLeft size={15} aria-hidden="true" /> Back</button>}
+            <button type="button" disabled={busy || mediaUploading} onClick={() => void saveDraft()} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">{busy ? "Saving…" : editingId ? "Save changes" : "Save draft"}</button>
           </div>
         )}
       </header>

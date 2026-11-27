@@ -46,8 +46,12 @@ export interface WabaNumberHealth {
   messagingLimit: string | null;
   phoneStatus: string | null;
   nameStatus: string | null;
+  verifiedName?: string;
+  throughput?: string;
+  businessPortfolioId?: string;
   verificationStatus: string | null;
   messagingStatus: "AVAILABLE" | "LIMITED" | "BLOCKED" | null;
+  entities?: Array<{ type: "PHONE_NUMBER" | "WABA" | "BUSINESS" | "APP"; messagingStatus: "AVAILABLE" | "LIMITED" | "BLOCKED" }>;
   reason: "missing_credentials" | "meta_unavailable" | "disabled" | null;
 }
 
@@ -429,6 +433,25 @@ function metaStatusValue(value: unknown): string | null {
   return typeof value === "string" && /^[A-Z0-9_]{1,64}$/.test(value) ? value : null;
 }
 
+function metaMessagingStatus(value: unknown) {
+  return value === "AVAILABLE" || value === "LIMITED" || value === "BLOCKED" ? value : null;
+}
+
+function metaHealthEntities(value: unknown) {
+  const entities: NonNullable<WabaNumberHealth["entities"]> = [];
+  const businessIds = new Set<string>();
+  if (!Array.isArray(value)) return { entities, businessPortfolioId: undefined };
+  for (const row of value) {
+    if (typeof row !== "object" || !row) continue;
+    const type: unknown = row.entity_type;
+    if (type !== "PHONE_NUMBER" && type !== "WABA" && type !== "BUSINESS" && type !== "APP") continue;
+    if (type === "BUSINESS" && typeof row.id === "string" && /^\d{1,32}$/.test(row.id)) businessIds.add(row.id);
+    const messagingStatus = metaMessagingStatus(row.can_send_message);
+    if (messagingStatus && !entities.some((entity) => entity.type === type)) entities.push({ type, messagingStatus });
+  }
+  return { entities, businessPortfolioId: businessIds.size === 1 ? [...businessIds][0] : undefined };
+}
+
 /** Read the live status for exactly one saved phone, without updating its configuration. */
 export async function checkNumberHealth(tenantId: string, id: string): Promise<WabaNumberHealth> {
   const number = await findNumberIdentity(tenantId, id);
@@ -444,18 +467,18 @@ export async function checkNumberHealth(tenantId: string, id: string): Promise<W
     "whatsapp_business_manager_messaging_limit",
     "status",
     "name_status",
+    "verified_name",
     "code_verification_status",
     "health_status",
+    "throughput",
   ]).catch(() => null);
   if (!result?.response.ok || result.data.error || result.data.id !== number.phoneNumberId) {
     return unavailableNumberHealth("meta_unavailable");
   }
 
   const { data } = result;
-  const messaging = data.health_status?.can_send_message;
-  const messagingStatus = messaging === "AVAILABLE" || messaging === "LIMITED" || messaging === "BLOCKED"
-    ? messaging
-    : null;
+  const messagingStatus = metaMessagingStatus(data.health_status?.can_send_message);
+  const { entities, businessPortfolioId } = metaHealthEntities(data.health_status?.entities);
   const rawLimit = data.whatsapp_business_manager_messaging_limit;
   const metrics = {
     qualityRating: metaStatusValue(data.quality_rating),
@@ -464,14 +487,23 @@ export async function checkNumberHealth(tenantId: string, id: string): Promise<W
       : metaStatusValue(rawLimit),
     phoneStatus: metaStatusValue(data.status),
     nameStatus: metaStatusValue(data.name_status),
+    ...(typeof data.verified_name === "string" && data.verified_name.trim()
+      ? { verifiedName: data.verified_name.trim().slice(0, 256) } : {}),
     verificationStatus: metaStatusValue(data.code_verification_status),
     messagingStatus,
   } as const;
-  if (Object.values(metrics).every((metric) => metric === null)) {
+  if (!entities.length && Object.values(metrics).every((metric) => metric === null)) {
     return unavailableNumberHealth("meta_unavailable");
   }
 
-  return { status: "available", checkedAt: new Date().toISOString(), ...metrics, reason: null };
+  const throughput = metaStatusValue(data.throughput?.level);
+  return {
+    status: "available", checkedAt: new Date().toISOString(), ...metrics,
+    ...(entities.length ? { entities } : {}),
+    ...(throughput ? { throughput } : {}),
+    ...(businessPortfolioId ? { businessPortfolioId } : {}),
+    reason: null,
+  };
 }
 
 /** Phone-number id and a usable token for one of the tenant's numbers (own token, else the primary's). */

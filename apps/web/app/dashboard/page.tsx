@@ -273,6 +273,9 @@ function SuperAdminCards({
 }) {
   const { t } = useI18n();
   const totals = summary?.totals;
+  const actions = platformActions.filter(({ href }) => showPlatformLink(platformRole, href));
+  const workflows = actions.filter(({ href }) => ["/tenants", "/partner-overview", "/platform-settings", "/billing"].includes(href));
+  const operations = actions.filter(action => !workflows.includes(action));
   return (
     <>
       {failed ? (
@@ -297,18 +300,30 @@ function SuperAdminCards({
           hint={t("dashboard.fromActiveSubs")}
         />
       </div>}
-      <section className="mt-6" aria-labelledby="platform-actions-heading">
-        <h2 id="platform-actions-heading" className="mb-3 text-lg font-semibold text-slate-950">
-          Manage the platform
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {platformActions
-            .filter(({ href }) => showPlatformLink(platformRole, href))
-            .map(({ icon: Icon, ...action }) => (
+      <div className="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(17rem,23rem)]">
+        {workflows.length > 0 && <section aria-labelledby="platform-actions-heading">
+          <h2 id="platform-actions-heading" className="mb-3 text-lg font-semibold text-[var(--nx-text)]">Manage the platform</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {workflows.map(({ icon: Icon, ...action }) => (
               <ModernActionCard key={action.href} {...action} icon={<Icon className="h-6 w-6" />} />
             ))}
-        </div>
-      </section>
+          </div>
+        </section>}
+        {operations.length > 0 && <aside aria-labelledby="platform-operations-heading" className="nx-surface p-4 xl:col-start-2">
+          <h2 id="platform-operations-heading" className="mb-3 text-lg font-semibold text-[var(--nx-text)]">Operations</h2>
+          <div className="grid gap-2">
+            {operations.map(({ icon: Icon, href, title, description }) => (
+              <Link key={href} href={href} className="nx-workspace-button min-h-14 justify-start gap-3 whitespace-normal text-left">
+                <Icon aria-hidden="true" className="size-5 shrink-0 text-[var(--ag-green-strong)]" />
+                <span className="py-1">
+                  <span className="block font-semibold">{title}</span>
+                  <span className="block text-xs font-normal text-[var(--nx-muted)]">{description}</span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </aside>}
+      </div>
     </>
   );
 }
@@ -454,8 +469,10 @@ function BusinessCards({
   const connectedNumber = connectedNumbers?.find((number) => number.id === numberId) ?? primaryNumber ?? connectedNumbers?.[0];
   const workspaceConnected = Boolean(connectedNumber || (numbers === null && primaryConfigured));
   const localPreview = !workspaceConnected && previewWorkspace;
-  const showConnect = !localPreview && !workspaceConnected && (activeNumbers?.length === 0 || primaryConfigured === false);
-  const setup = canManageWorkspace && !localPreview && (!workspaceConnected || onboarding) ? (
+  const healthNumber = numberId ? selectedNumber : connectedNumber;
+  const savedActiveNumber = !workspaceConnected && activeNumbers?.length ? activeNumbers[0] : null;
+  const showConnect = !localPreview && !workspaceConnected && !savedActiveNumber && activeNumbers?.length === 0;
+  const setup = canManageWorkspace && !localPreview && !savedActiveNumber && (!workspaceConnected || onboarding) ? (
     <BusinessActivationCard onboarding={onboarding} loading={onboardingLoading} onRetry={retrySetup} connectionStatus={workspaceConnected ? "connected" : showConnect ? "disconnected" : "unknown"} />
   ) : null;
   const attentionNumber = !numberId
@@ -482,7 +499,7 @@ function BusinessCards({
           {canManageWorkspace && <Link href="/whatsapp-numbers" className="nx-workspace-button min-h-10">View sample numbers <ArrowRight aria-hidden="true" className="size-4 rtl:rotate-180" /></Link>}
         </section>
       )}
-      {canManageWorkspace && numberId && !localPreview && <HomeNumberHealth key={numberId} numberId={numberId} number={selectedNumber} />}
+
       {attentionNumber && (
         <section aria-label="Number needs attention" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--nx-warning)] bg-[var(--nx-warning-soft)] p-4 text-[var(--nx-text)] sm:p-5">
           <div className="flex items-start gap-3">
@@ -512,6 +529,19 @@ function BusinessCards({
           {workspaceConnected ? <Link href="/whatsapp-numbers" className="nx-workspace-button min-h-10 rounded-xl">Manage numbers <ArrowRight aria-hidden="true" className="size-4 shrink-0 rtl:rotate-180" /></Link>
             : <Link href="/whatsapp-settings" className="nx-workspace-button nx-workspace-button-primary min-h-10 px-3">Connect now <ArrowRight aria-hidden="true" className="size-4 shrink-0 rtl:rotate-180" /></Link>}
         </section>
+      )}
+
+      {canManageWorkspace && savedActiveNumber && !localPreview && (
+        <section className="nx-card mb-4 flex flex-wrap items-center justify-between gap-3 p-4">
+          <div>
+            <h2 className="font-semibold">WhatsApp number saved</h2>
+            <p className="text-sm text-[var(--nx-muted)]">Verify the Meta connection in WhatsApp Numbers.</p>
+          </div>
+          <Link href="/whatsapp-numbers" className="nx-workspace-button min-h-10">Manage numbers</Link>
+        </section>
+      )}
+      {canManageWorkspace && healthNumber && !localPreview && (
+        <HomeNumberHealth key={healthNumber.id} numberId={healthNumber.id} number={healthNumber} />
       )}
 
       {canManageWorkspace && workspaceConnected && (!numberId || selectedNumber?.isPrimary) && (

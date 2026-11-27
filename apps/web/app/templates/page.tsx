@@ -7,7 +7,7 @@
 
 import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { BarChart3, Eye, Languages, LayoutTemplate, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Sparkles, Trash2, X } from "lucide-react";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
@@ -150,6 +150,7 @@ export default function TemplatesPage() {
 
 function TemplatesWorkspace() {
   const params = useSearchParams();
+  const router = useRouter();
   const requestedView = params?.get("view") ?? null;
   const requestedDraft = params?.get("draft") ?? null;
   const { user, access, features, loading, signOut } = useAuth({
@@ -181,6 +182,7 @@ function TemplatesWorkspace() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const detailsDialog = useRef<HTMLDialogElement>(null);
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const templateOpener = useRef<HTMLButtonElement | null>(null);
   const analyticsHeading = useRef<HTMLHeadingElement>(null);
@@ -286,8 +288,13 @@ function TemplatesWorkspace() {
   }, [userId, tenantId, requestedDraft]);
 
   useEffect(() => {
-    if (selectedId) (showAnalytics ? analyticsHeading : detailHeading).current?.focus();
-  }, [editing, selectedId, showAnalytics]);
+    const dialog = detailsDialog.current;
+    if (!dialog) return;
+    if (selectedId || quickCreateOpen) {
+      if (!dialog.open) dialog.showModal();
+      (showAnalytics ? analyticsHeading : detailHeading).current?.focus({ preventScroll: true });
+    } else if (dialog.open) dialog.close();
+  }, [editing, quickCreateOpen, selectedId, showAnalytics]);
 
   useEffect(() => {
     const dialog = copyDialogRef.current;
@@ -353,15 +360,8 @@ function TemplatesWorkspace() {
     }
     selectTemplate(template);
     if (mode === "edit" && canManageTemplates && isEditableDraft(template)) {
-      setDraft({
-        ...emptyDraft(),
-        headerText: template.headerText ?? "",
-        bodyText: template.bodyText,
-        footerText: template.footerText ?? "",
-        bodyExamples: template.samples?.body ?? [],
-        headerExample: template.samples?.header ?? "",
-      });
-      setEditing(true);
+      router.push(`/templates/create?edit=${encodeURIComponent(template.id)}`);
+      return;
     }
     if (mode === "analytics") setShowAnalytics(true);
   }
@@ -392,8 +392,9 @@ function TemplatesWorkspace() {
   }
 
   function closeTemplateDetails() {
+    detailsDialog.current?.close();
     selectTemplate(null);
-    templateOpener.current?.focus();
+    templateOpener.current?.focus({ preventScroll: true });
     templateOpener.current = null;
     const url = new URL(window.location.href);
     if (url.searchParams.has("draft")) {
@@ -610,7 +611,7 @@ function TemplatesWorkspace() {
         </div>
       </header>
 
-      {(err || notice) && (
+      {((err && !selected && !quickCreateOpen) || notice) && (
         <div
           role={err ? "alert" : "status"}
           className={`mb-4 rounded-md px-3 py-2 text-sm ${
@@ -688,7 +689,7 @@ function TemplatesWorkspace() {
               <tbody className="block divide-y divide-[var(--nx-border)] md:table-row-group">
                 {listedTemplates.map((template) => <tr key={template.id} className={`grid min-w-0 grid-cols-2 items-center gap-x-3 gap-y-2 p-3 transition-colors hover:bg-[var(--nx-surface-raised)] md:table-row md:p-0 ${selectedId === template.id ? "bg-[var(--nx-live-soft)]" : ""}`}>
                   <td className="col-span-2 min-w-0 md:max-w-[20rem] md:py-2 md:ps-4">
-                    <button type="button" aria-pressed={selectedId === template.id} disabled={busy}
+                    <button type="button" aria-haspopup="dialog" disabled={busy}
                       onClick={(event) => openTemplate(template, "details", event.currentTarget)}
                       className="block w-full rounded-lg px-1 py-1 text-start focus-visible:outline-[var(--ag-green-strong)]">
                       <span className="block break-all font-mono text-xs font-semibold text-[var(--nx-text)]">{template.name}</span>
@@ -715,15 +716,20 @@ function TemplatesWorkspace() {
             onPageChange={setListPage} onPageSizeChange={(size) => { setPageSize(size); setListPage(1); }} />}
         </aside>
 
-        {/* Form */}
-        {(selected || quickCreateOpen) && <section aria-label="Template details" className="nx-surface min-w-0 p-4">
+      </div>
+
+      <dialog ref={detailsDialog} aria-labelledby="template-details-title"
+        onCancel={(event) => { event.preventDefault(); if (!busy) closeTemplateDetails(); }}
+        className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55 sm:p-5">
+        {(selected || quickCreateOpen) && <div>
           <div className="mb-4 flex items-center justify-between gap-3 border-b border-[var(--nx-border)] pb-3">
-            <h2 ref={detailHeading} tabIndex={-1} className="text-sm font-semibold text-[var(--nx-text)]">{selected ? "Template details" : "New template draft"}</h2>
+            <h2 id="template-details-title" ref={detailHeading} tabIndex={-1} className="text-sm font-semibold text-[var(--nx-text)]">{selected ? "Template details" : "New template draft"}</h2>
             <button type="button" aria-label="Close template details" onClick={closeTemplateDetails} disabled={busy} className="nx-workspace-button">
               <X size={16} aria-hidden="true" />
               Close
             </button>
           </div>
+          {err && <p role="alert" className="nx-action-danger mb-3 text-sm">{err}</p>}
           {(quickCreateOpen || (editing && canEditSelected)) && canManageTemplates && <form onSubmit={save} className="space-y-4">
             {editing && <p className="text-sm text-[var(--nx-muted)]">Editing {selected?.name} · {selected && languageName(selected.language)}. Update the body, footer and review examples.</p>}
             {quickCreateOpen && <div className="grid gap-3 sm:grid-cols-3">
@@ -955,8 +961,8 @@ function TemplatesWorkspace() {
               </div>}
             </div>
           )}
-        </section>}
-      </div>
+        </div>}
+      </dialog>
 
       {canManageTemplates && <dialog ref={copyDialogRef} aria-labelledby="template-copy-title" onClose={() => setCopySource(null)}
         onCancel={(event) => { if (busy) event.preventDefault(); }}

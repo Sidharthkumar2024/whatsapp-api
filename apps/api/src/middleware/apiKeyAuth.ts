@@ -79,7 +79,7 @@ export async function requireApiKey(
   try {
     let auth;
     try {
-      auth = await authenticateApiKey(secret);
+      auth = await authenticateApiKey(secret, req.method);
     } catch (err) {
       if (err instanceof ApiError && err.statusCode === 401) await recordFailedKeyAttempt(ip);
       throw err;

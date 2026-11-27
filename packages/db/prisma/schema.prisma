@@ -84,6 +84,9 @@ enum DomainStatus {
 }
 
 model Tenant {
+  whatsAppCallingPolicies WhatsAppCallingPolicy[]
+  whatsAppCallRingPreferences WhatsAppCallRingPreference[]
+  whatsAppCallSessions WhatsAppCallSession[]
   id             String       @id @default(cuid())
   name           String
   type           TenantType   @default(DIRECT)
@@ -92,6 +95,8 @@ model Tenant {
   parentTenantId String? // For businesses under resellers
   parentTenant   Tenant?      @relation("ResellChildren", fields: [parentTenantId], references: [id], onDelete: Cascade)
   resellChildren Tenant[]     @relation("ResellChildren")
+  customerInvoiceProfile CustomerInvoiceProfile?
+  planCheckouts CustomerPlanCheckout[]
 
   // Partner model (Claude Final Corrected Billing §4). partnerModel +
   // partnerMarginEnabled are set on the WHITE_LABEL partner tenant.
@@ -218,6 +223,7 @@ model Tenant {
 
   // Relations
   users                           User[]
+  userPasskeys                    UserPasskey[]
   platformStaffPolicy             PlatformStaffPolicy?
   platformOperationRuns           PlatformOperationRun[]
   whiteLabelInfrastructureConfig  WhiteLabelInfrastructureConfig?
@@ -238,6 +244,7 @@ model Tenant {
   auditLogs                       AuditLog[]
   aiUsage                         AiUsage[]
   knowledgeBaseEntries            KnowledgeBaseEntry[]
+  knowledgeBases                  KnowledgeBase[]
   aiAgents                        AiAgent[]
   invoices                        Invoice[]
   wallets                         Wallet[]
@@ -306,6 +313,7 @@ model Tenant {
   wabaNumbers                     WabaNumber[]
   whatsappNotificationPreferences WhatsAppNotificationPreference[]
   whatsappNotificationDeliveries  WhatsAppNotificationDelivery[]
+  whatsappBusinessAlertOutbox     WhatsAppBusinessAlertOutbox[]
 
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
@@ -321,6 +329,14 @@ model Tenant {
   partnerTierSince      DateTime?
   /// Tier fee is paid up to this date (null = never paid). Paid tiers can't activate customers once it passes.
   partnerTierPaidUntil  DateTime?
+  partnerRetailPrices   PartnerRetailPrice[]
+  retailPlanCheckouts   PartnerRetailCheckout[] @relation("RetailCheckoutCustomer")
+  partnerRetailCheckouts PartnerRetailCheckout[] @relation("RetailCheckoutPartner")
+  partnerAccountBundlePurchases PartnerAccountBundlePurchase[]
+  /// Set only for newly provisioned customers under an explicitly enabled tier policy.
+  partnerActivationDueAt DateTime?
+  /// Distinguishes this automatic suspension from an operator's manual suspension.
+  partnerActivationSuspendedAt DateTime?
   /// Partner's public referral code for /register?ref=CODE.
   referralCode          String?                @unique
   /// Direct customer that signed up through a partner's referral link.
@@ -348,6 +364,7 @@ model Tenant {
   @@index([status])
   @@index([referredByPartnerId])
   @@index([referredByCustomerId])
+  @@index([type, status, partnerActivationDueAt])
 }
 
 // Multi-number inbox (DoubleTick-style): a tenant can run several WABA
@@ -358,6 +375,9 @@ model Tenant {
 // numbers. Inbound routing and conversation-scoped replies resolve
 // through here so each thread stays on the number it arrived on.
 model WabaNumber {
+  whatsAppCallingPolicy WhatsAppCallingPolicy?
+  whatsAppCallRingPreferences WhatsAppCallRingPreference[]
+  whatsAppCallSessions WhatsAppCallSession[]
   id       String @id @default(cuid())
   tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -387,6 +407,10 @@ model WabaNumber {
   // Postgres partial-unique needs a raw migration we avoid here.
   isPrimary Boolean @default(false)
   status    String  @default("ACTIVE") // ACTIVE | DISABLED
+
+  readReceiptsOnOpen Boolean @default(false)
+  readReceiptsOnArrival Boolean @default(false)
+  typingIndicatorEnabled Boolean @default(false)
 
   conversations Conversation[]
   healthEvents  WabaNumberHealthEvent[]
@@ -1221,24 +1245,24 @@ enum UserStatus {
   DELETED
 }
 
-/// A passkey (WebAuthn credential) for passwordless sign-in (ADR-081).
-/// Bound to one site (rpId); counts as password + two-step.
-model Passkey {
+/// A passkey (WebAuthn credential) for passwordless sign-in.
+model UserPasskey {
   id           String    @id @default(cuid())
   userId       String
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  credentialId String    @unique // base64url
+  tenantId     String
+  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  rpId         String
+  credentialId String
   publicKey    Bytes
   counter      BigInt    @default(0)
   transports   String[]
-  deviceType   String // singleDevice | multiDevice
-  backedUp     Boolean   @default(false)
-  rpId         String
   name         String
   createdAt    DateTime  @default(now())
   lastUsedAt   DateTime?
 
-  @@index([userId])
+  @@unique([rpId, credentialId])
+  @@index([tenantId, userId, rpId])
 }
 
 /// A browser the user chose to trust after a two-step sign-in (ADR-079).
@@ -1297,10 +1321,13 @@ model TwoFactorRecoveryCode {
 }
 
 model User {
+  whatsAppCallRingPreferences WhatsAppCallRingPreference[]
+  whatsAppCallSessions WhatsAppCallSession[]
   id                     String                  @id @default(cuid())
   email                  String
   name                   String
   password               String // Hashed
+  authSessionVersion     Int                     @default(0)
   role                   UserRole
   // Partner sub-role (T-030b) — ONLY meaningful for members of a WHITE_LABEL
   // partner tenant. Orthogonal to `role` (which stays WHITE_LABEL_ADMIN for
@@ -1319,7 +1346,7 @@ model User {
   emailOtpAttempts       Int                     @default(0)
   twoFactorRecoveryCodes TwoFactorRecoveryCode[]
   trustedDevices         TrustedDevice[]
-  passkeys               Passkey[]
+  passkeys               UserPasskey[]
   loginEvents            LoginEvent[]
 
   // Multi-tenant scoping
@@ -1353,6 +1380,7 @@ model User {
   featureOverrides               UserFeatureOverride[]
   whatsappNotificationPreference WhatsAppNotificationPreference?
   whatsappNotificationDeliveries WhatsAppNotificationDelivery[]
+  customerAccountProfile         CustomerAccountProfile?
 
   lastLoginAt DateTime?
   createdAt   DateTime  @default(now())
@@ -1363,10 +1391,32 @@ model User {
   @@index([status])
 }
 
+model CustomerAccountProfile {
+  userId         String @id
+  user           User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  firstName      String
+  lastName       String?
+  mobileNumber   String?
+  whatsappNumber String?
+  contactEmail   String?
+}
+
+model CustomerInvoiceProfile {
+  tenantId String @id
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  gstin    String
+}
+
 enum WhatsAppNotificationEventType {
   LOGIN_ALERT
   INBOUND_REPLY
   REPORT_READY
+  NEW_CUSTOMER
+  APPOINTMENT_BOOKED
+  APPOINTMENT_REMINDER
+  SHOPIFY_ORDER
+  WOOCOMMERCE_ORDER
+  SHIPROCKET_SHIPMENT
 }
 
 enum WhatsAppNotificationDeliveryStatus {
@@ -1387,10 +1437,16 @@ model WhatsAppNotificationPreference {
   tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  phoneNumber    String
-  loginAlerts    Boolean @default(false)
-  inboundReplies Boolean @default(false)
-  reportReady    Boolean @default(false)
+  phoneNumber         String
+  loginAlerts         Boolean @default(false)
+  inboundReplies      Boolean @default(false)
+  reportReady         Boolean @default(false)
+  newCustomer         Boolean @default(false)
+  appointmentBooked   Boolean @default(false)
+  appointmentReminder Boolean @default(false)
+  shopifyOrder        Boolean @default(false)
+  wooCommerceOrder    Boolean @default(false)
+  shiprocketShipment  Boolean @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1494,6 +1550,18 @@ model WhatsAppNotificationDelivery {
   @@unique([userId, eventType, referenceId])
   @@index([tenantId, createdAt])
   @@index([status, createdAt])
+}
+
+model WhatsAppBusinessAlertOutbox {
+  id            String    @id
+  tenantId      String
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payload       Json?
+  nextAttemptAt DateTime  @default(now())
+  enqueuedAt    DateTime?
+
+  @@index([enqueuedAt, nextAttemptAt, id])
+  @@index([tenantId])
 }
 
 // =====================================================================
@@ -1993,6 +2061,7 @@ enum ConversationChannel {
 }
 
 model Conversation {
+  whatsAppCallSessions WhatsAppCallSession[]
   id        String  @id @default(cuid())
   tenantId  String
   tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -2435,6 +2504,7 @@ enum PlanName {
   PRO
   ENTERPRISE
   CUSTOM
+  SOLO
 }
 
 model Plan {
@@ -2460,6 +2530,9 @@ model Plan {
   apiAccessEnabled      Boolean @default(false)
 
   subscriptions Subscription[]
+  planCheckouts CustomerPlanCheckout[]
+  partnerRetailPrices PartnerRetailPrice[]
+  partnerRetailCheckouts PartnerRetailCheckout[]
 
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -2472,6 +2545,99 @@ enum SubscriptionStatus {
   PAST_DUE
   CANCELLED
   EXPIRED
+}
+
+enum CustomerPlanCheckoutStatus {
+  CREATED
+  PENDING
+  PAID
+  REVIEW
+  EXPIRED
+}
+
+model CustomerPlanCheckout {
+  id               String @id @default(cuid())
+  tenantId         String
+  tenant           Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  planId           String
+  plan             Plan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  planName         String
+  createdByUserId  String
+  idempotencyKey   String
+  status           CustomerPlanCheckoutStatus @default(CREATED)
+  subtotalInPaisa  Int
+  taxInPaisa       Int
+  amountInPaisa    Int
+  currency         String @default("INR")
+  periodMonths     Int
+  gatewayLinkId    String? @unique
+  paymentUrl       String?
+  subscriptionId   String?
+  expiresAt        DateTime
+  nextCheckAt      DateTime @default(now())
+  paidAt           DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, status])
+  @@index([planId])
+  @@index([status, nextCheckAt])
+}
+
+/// A partner's customer-facing price. Plan entitlements and billing cycle remain on Plan.
+model PartnerRetailPrice {
+  id                String   @id @default(cuid())
+  partnerTenantId   String
+  partner           Tenant   @relation(fields: [partnerTenantId], references: [id], onDelete: Cascade)
+  planId            String
+  plan              Plan     @relation(fields: [planId], references: [id], onDelete: Restrict)
+  priceInPaisa      Int
+  currency          String   @default("INR")
+  isActive          Boolean  @default(false)
+  updatedByUserId   String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([partnerTenantId, planId])
+  @@index([planId])
+}
+
+/// Immutable price/provider snapshots for a customer payment to its owning partner.
+/// This payment never credits the platform wallet.
+model PartnerRetailCheckout {
+  id                String   @id @default(cuid())
+  tenantId          String
+  tenant            Tenant   @relation("RetailCheckoutCustomer", fields: [tenantId], references: [id], onDelete: Cascade)
+  partnerTenantId   String
+  partner           Tenant   @relation("RetailCheckoutPartner", fields: [partnerTenantId], references: [id], onDelete: Restrict)
+  planId            String
+  plan              Plan     @relation(fields: [planId], references: [id], onDelete: Restrict)
+  retailPriceId     String
+  gateway           String
+  credentialId      String
+  idempotencyKey    String
+  gatewayOrderId    String?
+  status            String   @default("CREATED")
+  subtotalInPaisa   Int
+  taxInPaisa        Int
+  amountInPaisa     Int
+  currency          String   @default("INR")
+  periodMonths      Int
+  expiresAt         DateTime
+  paymentUrl        String?
+  paidAt            DateTime?
+  subscriptionId   String?
+  createdByUserId   String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([tenantId, idempotencyKey])
+  @@unique([credentialId, gatewayOrderId])
+  @@index([tenantId, status])
+  @@index([partnerTenantId, status])
+  @@index([planId])
+  @@index([status, expiresAt])
 }
 
 enum WalletStatus {
@@ -2539,6 +2705,8 @@ model Wallet {
   // Gateway customer the saved method belongs to (Stripe cus_*, Razorpay
   // cust_*). Off-session charges fail without it on both gateways.
   autoRechargeCustomerId         String?
+  /// Proof that the saved provider, customer, and token were verified for this wallet.
+  autoRechargePaymentMethodBinding String?
   // Razorpay's create/recurring endpoint requires email + contact on
   // every charge; captured once at payment-method setup.
   autoRechargeBillingEmail       String?
@@ -2967,6 +3135,12 @@ model PartnerTier {
   fullPricePaise  Int      @default(0)
   /// Customer accounts included free per term (basic level).
   freeAccounts    Int      @default(0)
+  includedFullAccounts Int @default(0)
+  /// Prepaid account bundles are unavailable until Super Admin enables this tier.
+  accountBundlesEnabled Boolean @default(false)
+  /// New customers receive this opt-in payment deadline; existing customers are not enrolled.
+  unpaidActivationEnabled Boolean @default(false)
+  activationGraceDays Int @default(7)
   /// Concurrent free trials allowed.
   maxTrials       Int      @default(10)
   trialDays       Int      @default(3)
@@ -2983,6 +3157,49 @@ model PartnerTier {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   partners        Tenant[] @relation("TenantPartnerTier")
+  accountBundles  PartnerAccountBundle[]
+}
+
+/// A configured quantity of yearly wholesale account entitlements, available on one tier.
+model PartnerAccountBundle {
+  id              String   @id @default(cuid())
+  tierId          String
+  tier            PartnerTier @relation(fields: [tierId], references: [id], onDelete: Restrict)
+  name            String
+  level           String
+  quantity        Int
+  pricePaise      Int
+  currency        String   @default("INR")
+  isActive        Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  purchases       PartnerAccountBundlePurchase[]
+
+  @@index([tierId, isActive])
+}
+
+/// An immutable purchase snapshot; remaining entitlements are consumed atomically on activation/renewal.
+model PartnerAccountBundlePurchase {
+  id                  String   @id @default(cuid())
+  partnerTenantId     String
+  partner             Tenant   @relation(fields: [partnerTenantId], references: [id], onDelete: Cascade)
+  bundleId            String
+  bundle              PartnerAccountBundle @relation(fields: [bundleId], references: [id], onDelete: Restrict)
+  bundleName          String
+  level               String
+  quantity            Int
+  usedQuantity        Int      @default(0)
+  pricePaise          Int
+  currency            String   @default("INR")
+  idempotencyKey      String
+  walletTransactionId String?  @unique
+  actorUserId         String?
+  createdAt           DateTime @default(now())
+  charges             PartnerAccountCharge[]
+
+  @@unique([partnerTenantId, idempotencyKey])
+  @@index([partnerTenantId, level, createdAt])
+  @@index([bundleId])
 }
 
 /// Public "Become a partner" applications. Platform-level (not tenant data):
@@ -3033,11 +3250,14 @@ model PartnerAccountCharge {
   chargedPaise        Int
   free                Boolean  @default(false)
   walletTransactionId String?
+  bundlePurchaseId    String?
+  bundlePurchase      PartnerAccountBundlePurchase? @relation(fields: [bundlePurchaseId], references: [id], onDelete: Restrict)
   actorUserId         String?
   createdAt           DateTime @default(now())
 
   @@unique([customerTenantId, kind, periodStart])
   @@index([partnerTenantId, createdAt])
+  @@index([bundlePurchaseId])
 }
 
 model Subscription {
@@ -3062,9 +3282,29 @@ model Subscription {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  lifecycleEmails SubscriptionLifecycleEmail[]
 
   @@index([tenantId])
   @@index([status])
+  @@index([status, currentPeriodEnd, id])
+}
+
+model SubscriptionLifecycleEmail {
+  id             String       @id
+  subscriptionId String
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  event          String
+  planName       String
+  periodStart    DateTime
+  periodEnd      DateTime
+  availableAt    DateTime
+  claimedAt      DateTime?
+  completedAt    DateTime?
+  outcome        String?
+  attempts       Int          @default(0)
+
+  @@index([completedAt, availableAt, id])
+  @@index([subscriptionId])
 }
 
 model Invoice {
@@ -3086,9 +3326,11 @@ model Invoice {
   status          String // "draft", "sent", "paid", "failed"
 
   /// One of these links resolves to the originating event for an
-  /// auto-generated invoice. Subscription invoices leave both null.
+  /// auto-generated invoice.
   paymentOrderId    String?
   rechargeRequestId String?
+  autoRechargeTransactionId String? @unique
+  planCheckoutId String? @unique
 
   razorpayInvoiceId String?
   stripeInvoiceId   String?
@@ -3096,6 +3338,7 @@ model Invoice {
   /// generation worker fills this in (separate slice).
   pdfUrl            String?
   currencySnapshot  InvoiceCurrency?
+  renderSnapshot    Json? // Issuer, footer, and billed-to name captured at issuance.
 
   dueAt  DateTime
   paidAt DateTime?
@@ -3236,10 +3479,25 @@ enum KnowledgeBaseStatus {
   ARCHIVED
 }
 
+model KnowledgeBase {
+  id          String @id @default(cuid())
+  tenantId    String
+  tenant      Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  entries     KnowledgeBaseEntry[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+}
+
 model KnowledgeBaseEntry {
   id       String @id @default(cuid())
   tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  knowledgeBaseId String?
+  knowledgeBase   KnowledgeBase? @relation(fields: [tenantId, knowledgeBaseId], references: [tenantId, id], onDelete: Restrict)
 
   title     String
   content   String
@@ -3248,6 +3506,8 @@ model KnowledgeBaseEntry {
   tags      String[]              @default([])
   source    String?
   sourceUrl String?
+  resyncInterval String?
+  nextResyncAt DateTime?
 
   status      KnowledgeBaseStatus @default(DRAFT)
   publishedAt DateTime?
@@ -3265,7 +3525,9 @@ model KnowledgeBaseEntry {
   @@index([tenantId, status])
   @@index([tenantId, category])
   @@index([tenantId, updatedAt])
+  @@index([tenantId, knowledgeBaseId])
   @@index([tenantId, lastEmbeddedAt])
+  @@index([nextResyncAt])
 }
 
 // ============================================================================
@@ -3554,7 +3816,7 @@ model ReminderRule {
   tenantId     String
   tenant       Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   name         String
-  /// appointment | date_field | monthly_tag | no_reply | tag_repeat
+  /// appointment | date_field | monthly_tag | no_reply | tag_repeat | event
   kind         String
   recipe       String?
   enabled      Boolean            @default(true)
@@ -3586,10 +3848,68 @@ model ReminderDelivery {
   reason        String?
   testMode      Boolean      @default(false)
   createdAt     DateTime     @default(now())
+  /// These fields identify a live payment reminder for an incoming quick reply.
+  senderPhoneNumberId String?
+  providerMessageId   String?
+  paymentDueKey      String?
+  paymentButtonText  String?
 
   @@unique([ruleId, occurrenceKey])
+  @@unique([tenantId, senderPhoneNumberId, providerMessageId], map: "ReminderDelivery_sender_message_key")
   @@index([tenantId, createdAt])
   @@index([tenantId, contactId, createdAt])
+}
+
+/// "Already paid" taps on payment reminders (ADR-090). The customer is tagged
+/// so the reminder pauses, asked for a payment reference, and the team then
+/// confirms the payment or marks it not received.
+model ReminderPaymentClaim {
+  id               String    @id @default(cuid())
+  tenantId         String
+  contactId        String
+  ruleId           String?
+  conversationId   String?
+  reminderDeliveryId String? @unique
+  /// Null for claims opened before payment reminders stored their due identity.
+  paymentDueKey    String?
+  /// AWAITING_REFERENCE | CLAIMED | CONFIRMED | REJECTED
+  status           String    @default("AWAITING_REFERENCE")
+  reference        String?
+  /// Older claims used a contact tag to pause reminders.
+  claimTag         String
+  /// Older claims stored the configured contact stop tag.
+  paidTag          String
+  claimedAt        DateTime  @default(now())
+  referenceAt      DateTime?
+  resolvedAt       DateTime?
+  resolvedByUserId String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([tenantId, status, claimedAt])
+  @@index([tenantId, contactId, status])
+  @@index([tenantId, ruleId, contactId, paymentDueKey, status], map: "ReminderPaymentClaim_due_status_idx")
+}
+
+/// Named events that start or stop "event" reminders, e.g. cart_abandoned and
+/// order_placed (ADR-090). From Shopify, WooCommerce or the public API.
+model ReminderEvent {
+  id         String   @id @default(cuid())
+  tenantId   String
+  contactId  String
+  name       String
+  occurredAt DateTime
+  /// The sender's id for the event; a repeat with the same id is ignored.
+  externalId String?
+  data       Json     @default("{}")
+  /// SHOPIFY | WOOCOMMERCE | API
+  source     String   @default("API")
+  createdAt  DateTime @default(now())
+
+  @@unique([tenantId, name, externalId])
+  @@index([tenantId, name, occurredAt])
+  @@index([tenantId, contactId, occurredAt])
+  @@index([occurredAt])
 }
 
 enum AppointmentStatus {
@@ -6083,6 +6403,8 @@ model ChatWidget {
   phoneNumber      String // E.164 digits the widget chats with
   prefilledMessage String? // wa.me ?text= prefill
   welcomeMessage   String? // tooltip / greeting
+  greetingDelay    Int      @default(0)
+  buttonShape      String   @default("pill")
   buttonLabel      String   @default("Chat with us")
   color            String   @default("#25D366")
   position         String   @default("right") // right | left
@@ -6181,6 +6503,12 @@ model InstagramAutoReply {
   publicReply  String?
   hitCount     Int      @default(0)
   lastHitAt    DateTime?
+  /// matchType AI_INTENT: what the comment should mean, in plain words.
+  intent       String?
+  /// "Continue on WhatsApp": the DM carries a wa.me link to this number with
+  /// this opening text (a chatbot keyword).
+  waNumberId   String?
+  waText       String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -6423,6 +6751,8 @@ model PlatformSetting {
   // Platform domain.
   webUrl String?
   apiUrl String?
+  invoiceIssuerName String?
+  invoiceFooterText String?
 
   // Meta app-level credentials (WhatsApp Embedded Signup + webhooks).
   metaAppId                        String?
@@ -6433,6 +6763,10 @@ model PlatformSetting {
   metaWebhookVerifyTokenCiphertext String?
   // App secret, envelope-encrypted (tokenCrypto). Never returned raw.
   metaAppSecretCiphertext          String?
+
+  // Future platform Meta credit line. Saved IDs do not change WABA billing.
+  metaCreditLineBusinessId         String?
+  metaCreditLineId                 String?
 
   // Platform-owned "Ask for Reviews" sender. Used only when a customer is
   // provisioned with ProviderOwnership.NEXAFLOW_OWNED. The access token is
@@ -6451,6 +6785,12 @@ model PlatformSetting {
   loginAlertTemplateId         String?
   inboundReplyTemplateId       String?
   reportReadyTemplateId        String?
+  newCustomerTemplateId        String?
+  appointmentBookedTemplateId        String?
+  appointmentReminderTemplateId        String?
+  shopifyOrderTemplateId        String?
+  wooCommerceOrderTemplateId        String?
+  shiprocketShipmentTemplateId        String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -6495,4 +6835,84 @@ model Notification {
   @@index([userId, readAt])
   @@index([tenantId])
   @@index([createdAt])
+}
+
+/// Inbound WhatsApp Cloud API audio calls. Separate from legacy Twilio CallLog.
+/// SDP is envelope-encrypted and expires quickly; neither recordings nor audio are stored.
+model WhatsAppCallSession {
+  id                String @id @default(cuid())
+  tenantId          String
+  tenant            Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  wabaNumberId      String?
+  wabaNumber        WabaNumber? @relation(fields: [wabaNumberId], references: [id], onDelete: SetNull)
+  phoneNumberId     String
+  wabaId            String
+  providerCallId    String @unique
+  conversationId    String?
+  conversation      Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  callerPhone       String?
+  callerIdentity    String?
+  callerName        String?
+  status            String @default("RINGING")
+  connectedAt       DateTime?
+  endedAt           DateTime?
+  endReason         String?
+  durationSeconds   Int?
+  providerEventAt   DateTime
+  offerEncrypted    String?
+  answerEncrypted   String?
+  sdpExpiresAt      DateTime
+  claimedById       String?
+  claimedBy         User? @relation(fields: [claimedById], references: [id], onDelete: SetNull)
+  claimTokenHash    String?
+  heartbeatAt       DateTime?
+  operationAt       DateTime?
+  endRequestedAt    DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  @@index([tenantId, createdAt])
+  @@index([tenantId, status])
+  @@index([status, heartbeatAt])
+  @@index([sdpExpiresAt])
+}
+
+/// Explicit local routing plus provider-verified icon/hours configuration.
+/// A pending provider mutation is never allowed to broaden the active answer policy.
+model WhatsAppCallingPolicy {
+  id String @id @default(cuid())
+  tenantId String
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  wabaNumberId String @unique
+  wabaNumber WabaNumber @relation(fields: [wabaNumberId], references: [id], onDelete: Cascade)
+  phoneNumberId String
+  wabaId String
+  version Int @default(0)
+  activeConfig Json?
+  pendingConfig Json?
+  pendingMetaBaseline Json?
+  syncState String @default("DRAFT")
+  operationId String?
+  operationStartedAt DateTime?
+  metaSnapshot Json?
+  metaCheckedAt DateTime?
+  updatedById String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([tenantId])
+}
+
+/// Member-owned ring preference; it changes notification behavior, not chat access.
+model WhatsAppCallRingPreference {
+  id String @id @default(cuid())
+  tenantId String
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  wabaNumberId String
+  wabaNumber WabaNumber @relation(fields: [wabaNumberId], references: [id], onDelete: Cascade)
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ringEnabled Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([wabaNumberId, userId])
+  @@index([tenantId, userId])
 }

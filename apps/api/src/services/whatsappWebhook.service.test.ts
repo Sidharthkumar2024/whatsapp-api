@@ -154,6 +154,7 @@ describe("first accepted inbound WhatsApp message", () => {
 
   it("recognizes the first inbound across all threads for the primary, including legacy history", async () => {
     await expect(createInboundMessageOnce(input)).resolves.toEqual({ id: "new-message", isFirstMessage: true });
+    expect(mocks.messageCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ inboxHumanReply: false }) });
     expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
     expect(mocks.conversationFindUnique).toHaveBeenCalledWith(expect.objectContaining({
       where: {

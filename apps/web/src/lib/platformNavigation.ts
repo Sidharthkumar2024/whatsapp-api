@@ -5,18 +5,18 @@ const operatorLinks = {
     "/dashboard", "/tenants", "/partner-overview", "/platform-settings",
     "/display-name-status", "/number-migrations", "/platform-health",
     "/platform-monitor", "/provider-routes", "/platform-operations", "/audit-logs",
-    "/platform-staff", "/platform-support", "/domains", "/secret-vault",
+    "/platform-staff", "/platform-support", "/domains", "/secret-vault", "/partner-health",
     "/storage-config", "/google-login-config", "/smtp-config",
     "/template-starters",
   ]),
   FINANCE: new Set([
     "/dashboard", "/partner-overview", "/billing", "/wallets", "/rates",
     "/recharge-requests", "/plan-pricing", "/products", "/currency-rates",
-    "/payments", "/audit-logs", "/platform-staff",
+    "/payments", "/invoices", "/audit-logs", "/platform-staff", "/partner-health", "/platform-health",
   ]),
   SUPPORT: new Set([
     "/dashboard", "/tenants", "/partner-overview", "/number-migrations",
-    "/platform-monitor", "/audit-logs", "/platform-staff", "/platform-support",
+    "/platform-monitor", "/audit-logs", "/platform-staff", "/platform-support", "/partner-health", "/platform-health",
   ]),
 };
 

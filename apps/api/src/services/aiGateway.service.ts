@@ -58,6 +58,61 @@ const OPENAI_COMPATIBLE: ReadonlySet<AiProviderKey> = new Set([
   AiProviderKey.OPENROUTER,
 ]);
 
+export async function listProviderModels(
+  ctx: SecretContext,
+  provider: AiProviderKey,
+  key?: string,
+  configId?: string,
+): Promise<string[]> {
+  const base = DEFAULT_BASE_URL[provider];
+  if (!base || provider === AiProviderKey.REPLICATE) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Enter the model or deployment name for this provider.");
+  }
+  if (!key && configId) {
+    const config = await getProvider(ctx, configId);
+    if (config.provider === provider) key = (await resolveSecretValue(ctx, config.secretId)) ?? undefined;
+  }
+  if (!key) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Enter an API key to load models.");
+
+  const gemini = provider === AiProviderKey.GEMINI;
+  const anthropic = provider === AiProviderKey.ANTHROPIC;
+  const headers = new Headers();
+  if (gemini) headers.set("x-goog-api-key", key);
+  else if (anthropic) {
+    headers.set("x-api-key", key);
+    headers.set("anthropic-version", "2023-06-01");
+  } else headers.set("Authorization", `Bearer ${key}`);
+
+  const models = new Set<string>();
+  const signal = AbortSignal.timeout(8000);
+  let cursor: string | undefined;
+  try {
+    do {
+      const url = new URL(`${base}${anthropic ? "/v1" : ""}/models`);
+      if (cursor) url.searchParams.set(gemini ? "pageToken" : "after_id", cursor);
+      const response = await fetch(url, { headers, signal, redirect: "error" });
+      if (!response.ok) throw new Error("Provider rejected model discovery.");
+      const data = await response.json() as {
+        data?: { id: string }[];
+        models?: { name: string; supportedGenerationMethods?: string[] }[];
+        nextPageToken?: string;
+        has_more?: boolean;
+        last_id?: string;
+      };
+      for (const model of gemini ? (data.models ?? [])
+        .filter(item => item.supportedGenerationMethods?.includes("generateContent"))
+        .map(item => item.name.replace(/^models\//, "")) : (data.data ?? []).map(item => item.id)) {
+        if (typeof model === "string" && model.length > 0 && model.length <= 120) models.add(model);
+      }
+      const next = gemini ? data.nextPageToken : anthropic && data.has_more ? data.last_id : undefined;
+      cursor = next === cursor ? undefined : next;
+    } while (cursor);
+  } catch {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Could not load models. Check your API key and try again.");
+  }
+  return [...models].sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+}
+
 export interface ChatTurn {
   role: "user" | "assistant";
   content: string;

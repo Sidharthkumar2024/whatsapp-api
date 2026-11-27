@@ -34,10 +34,11 @@ Meta + Razorpay **webhook signature verification**, per-request tenant scoping
 from the JWT, wallet **ledger idempotency**, and `AuditLog` on sensitive
 mutations. These are also enforced by the `CLAUDE.md` review checklist.
 
-**To make `quality.yml` an actual deployment blocker**, mark it a *required
-status check* in GitHub branch-protection settings (UI-only; cannot be set from
-the repo). The API unit-test job starts non-blocking (`continue-on-error`) until
-its first green run on Linux CI, then should be flipped to blocking.
+Normal API tests are blocking in the prepared CI follow-up; coverage remains an
+informational step. Its worker isolation, locked test tooling and production
+migration setup must pass actual Linux checks on the review branch before
+promotion to main. To make `quality.yml` a deployment gate, mark it a required
+status check in GitHub branch protection (not configured by repository source).
 
 ---
 
@@ -121,6 +122,8 @@ Full pipeline + mandatory migration safety review + explicit rollback plan + my 
 - Bundle size, lazy loading, image optimization
 - Loading / empty / error states for every data view
 - Responsive + accessible (keyboard nav, ARIA where needed)
+- Show clickable actions as styled buttons with clear labels. Use links styled as buttons for navigation and a danger style for Delete.
+- Use the shared portal dropdown style for selects. Check label alignment, chevrons, keyboard focus and readability in light and dark mode.
 
 ### Step 6 — Security Review
 Check: SQL injection, XSS, CSRF, SSRF, RCE, IDOR (cross-tenant access), JWT expiry + rotation, secret management, webhook signature verification (Meta, Razorpay), audit logging.

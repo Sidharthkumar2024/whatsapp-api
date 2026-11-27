@@ -17,7 +17,7 @@ enforcement story. Update it the same PR you change behaviour.
 | **Refresh-token replay**                         | Stolen refresh JWT                                                          | Per-token `jti` in Redis; logout blacklists; rotation on refresh                                                                                                                                                                                                         |
 | **Unsigned outbound webhook**                    | Tenant's external server can't verify origin                                | HMAC-SHA256 with per-subscription secret, header `X-NexaFlow-Signature`                                                                                                                                                                                                  |
 | **Spoofed Meta webhook**                         | Anyone hitting `/webhooks/whatsapp`                                         | DB-managed or env-bootstrap verification token on GET; HMAC-SHA256 of raw body against `X-Hub-Signature-256` on POST; fails closed in production without a real Meta app secret (ADR-014/051)                                                                            |
-| **Spoofed Shiprocket tracking webhook**          | Anyone hitting `/webhooks/integrations/shiprocket/:integrationId`           | Tenant-scoped CONNECTED integration lookup; encrypted Secret Vault token compared in constant time against `X-Api-Key`; fails closed in production when the token is absent or wrong (ADR-053)                                                                           |
+| **Spoofed Shiprocket tracking webhook**          | Anyone hitting `/webhooks/integrations/tracking/:integrationId` or the legacy `/webhooks/integrations/shiprocket/:integrationId`           | Tenant-scoped CONNECTED integration lookup; encrypted Secret Vault token compared in constant time against `X-Api-Key`; fails closed in production when the token is absent or wrong (ADR-053)                                                                           |
 | **Coupon abuse / cross-partner discount**        | Guessing codes or IDs, negative/fractional math, stale offers               | Coupon rows and every mutation are tenant-scoped; writes require partner billing permission plus OWNER/ADMIN sub-role and audit; integer minor-unit quote calculation caps at the order amount and validates status, dates, currency, minimum and usage limits (ADR-054) |
 | **Review-request abuse**                         | Bulk uploads to the central platform sender                                 | Explicit opt-in attestation; E.164 validation/deduplication; 25k batch cap; tenant campaign quota; approved-template allowlist; opt-out, compliance, wallet and throttle gates                                                                                           |
 | **Permanent suppression from transient failure** | Provider/auth outage incorrectly marks a good recipient invalid             | Only final Meta error `131026` flips `Contact.whatsappReachable=false`; all other failures remain retryable/report-only                                                                                                                                                  |
@@ -95,6 +95,37 @@ When the Partner Portal ships, partner staff get their own role split
 ---
 
 ## Secrets
+
+### Partner account commerce (20 November 2026)
+
+- Partner retail offers are parent-tenant scoped and do not rewrite direct
+  customer prices or historical invoices. Wholesale allowances and purchases use
+  the existing PARTNER_CREDIT ledger with immutable snapshots and bounded
+  serializable retries.
+- Merchant checkout credentials are reserved, encrypted versions. Generic vault
+  create/update cannot spoof their label/purpose, and list/reveal/rotate/delete/
+  internal generic resolution cannot expose or mutate them. Only the owner
+  finance route can create a new version or turn off new payments; support
+  sessions cannot operate it.
+- Customer checkout and status reads require that customer's authenticated
+  workspace. Signed callbacks trigger a fresh lookup using the exact merchant
+  credential and verify reference, amount, currency, mode and provider order.
+  Retail capture never credits a platform wallet. Production rejects test-mode
+  capture; new collection defaults off.
+- Confirmed capture and one partner-issued invoice survive an unfulfilled
+  wholesale entitlement as REVIEW. Final activation and its wholesale charge
+  commit together. Current merchant spending authority is checked under shared
+  merchant and row locks; raw SQL serialization/deadlock errors receive only
+  bounded retries. Revocation and duplicate-capture race tests use isolated PG.
+- Unpaid suspension is per-tier opt-in, applies only to saved new-customer due
+  dates, and never deletes data or suspends the parent. A valid paid account,
+  manual suspension or compliance suspension cannot be overwritten by the
+  recovery path.
+- Shipment automation requires a verified integration callback plus an explicit
+  tenant order, exact provider order/AWB and accessible conversation binding.
+  It cannot choose a customer from a callback phone field. Receipt and flow
+  enqueue are transactional and still require consent and no chatbot pause.
+
 
 - **Never** commit `.env` or any file containing real tokens.
 - `.env.example` carries safe placeholders; new env vars go here in the same PR.

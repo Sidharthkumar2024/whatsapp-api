@@ -41,7 +41,9 @@ import {
 import { notifyLogin } from "../services/whatsappNotification.service";
 import { recordLoginFailureSignal } from "../services/securitySignal.service";
 import { loginWebOrigin, signupWebOrigin } from "../lib/webOrigins";
+import { assertCustomerOriginTenant, customerOriginTenantWhere, getCustomerWebOrigin } from "../lib/customerWebOrigin";
 import { captureException } from "../lib/observability";
+import { disconnectAccountSessionVersion } from "../lib/realtime";
 import { normalizeRequestedPlanName, provisionDirectWorkspace } from "../services/directSignup.service";
 import { attachReferral } from "../services/partnerReferral.service";
 import { sessionOverLimit } from "../services/customRole.service";
@@ -138,14 +140,17 @@ async function issueTokens(
   userId: string,
   role: UserRole,
   tenantId: string | null,
+  authSessionVersion: number,
   sessionStartedAt?: number,
 ): Promise<AuthTokens> {
   const accessToken = authService.generateAccessToken(
     userId,
     role,
     tenantId ?? undefined,
+    undefined,
+    authSessionVersion,
   );
-  const { token: refreshToken, jti } = authService.generateRefreshToken(userId, sessionStartedAt);
+  const { token: refreshToken, jti } = authService.generateRefreshToken(userId, sessionStartedAt, authSessionVersion);
   await storeRefreshToken(jti, userId, authService.refreshTokenTtl);
   return {
     accessToken,
@@ -157,7 +162,7 @@ async function issueTokens(
 function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
   const result = schema.safeParse(body);
   if (!result.success) {
-    const detail = result.error.errors
+    const detail = result.error.issues
       .map((e) => `${e.path.join(".") || "body"}: ${e.message}`)
       .join(", ");
     throw new ApiError(
@@ -245,13 +250,17 @@ router.post(
     try {
       const { email, password, name, companyName, selectedPlanName, referralCode } =
         parseBody(signupSchema, req.body);
-      if (await asleepPartnerForOrigin(req.get("origin"))) {
+      const site = getCustomerWebOrigin(req);
+      if ((site && (!site.partnerPortal || site.asleep)) || await asleepPartnerForOrigin(req.get("origin"))) {
         throw new ApiError(ErrorCodes.FORBIDDEN, 403, SIGNUPS_CLOSED);
       }
 
       // On a partner's custom domain the business becomes that partner's
       // trial customer, not a direct customer of the platform.
       const sitePartner = await partnerForOrigin(req.get("origin"));
+      if (site && sitePartner?.id !== site.tenantId) {
+        throw new ApiError(ErrorCodes.FORBIDDEN, 403, SIGNUPS_CLOSED);
+      }
       if (sitePartner) {
         const origin = new URL(req.get("origin")!).origin;
         const site = { origin, brandName: sitePartner.branding?.brandName || sitePartner.name };
@@ -333,8 +342,9 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { email } = parseBody(resendVerificationSchema, req.body);
+      const site = getCustomerWebOrigin(req);
       const user = await prisma.user.findFirst({
-        where: { email: email.toLowerCase() },
+        where: { email: email.toLowerCase(), ...(site ? { tenant: customerOriginTenantWhere(site) } : {}) },
       });
 
       if (user?.status === UserStatus.PENDING_EMAIL_VERIFICATION) {
@@ -375,21 +385,31 @@ router.post(
 // POST /api/v1/auth/login
 // ----------------------------------------------------------------------------
 
+let activePasswordLogins = 0;
+
 router.post(
   "/login",
   async (req: Request, res: Response, next: NextFunction) => {
+    if (activePasswordLogins >= 12) {
+      res.setHeader("Retry-After", String(10 + Math.floor(Math.random() * 10)));
+      res.status(503).json({ success: false, error: { code: "LOGIN_BUSY", message: "Sign-in is busy. Try again shortly." } });
+      return;
+    }
+    activePasswordLogins += 1;
     try {
       const { email, password, twoFactorCode, trustedDeviceToken, rememberDevice } = parseBody(
         loginSchema,
         req.body,
       );
       const meta = extractRequestMeta(req);
+      const site = getCustomerWebOrigin(req);
 
       // Per-account throttle (T-091). Pre-check before the bcrypt call so we
       // refuse to burn CPU on a locked-out address.
       const throttleCfg = getLoginThrottleConfig();
       const existingFails = await getLoginFailCount(email);
       if (existingFails >= throttleCfg.max) {
+        res.setHeader("Retry-After", String(throttleCfg.windowSeconds + Math.floor(Math.random() * 30)));
         void recordLoginFailureSignal({
           ipAddress: meta.ipAddress,
           reason: "THROTTLED",
@@ -403,7 +423,7 @@ router.post(
       }
 
       const user = await prisma.user.findFirst({
-        where: { email: email.toLowerCase() },
+        where: { email: email.toLowerCase(), ...(site ? { tenant: customerOriginTenantWhere(site) } : {}) },
       });
 
       const invalidCredentials = new ApiError(
@@ -471,9 +491,11 @@ router.post(
 
       // A partner's custom domain that is asleep: its customers can't sign in
       // there. The partner's own team still can, to fix it.
-      const asleep = await asleepPartnerForOrigin(req.get("origin"));
-      if (asleep && user.tenantId !== asleep.id) {
-        throw new ApiError(ErrorCodes.FORBIDDEN, 403, pausedMessage(asleep));
+      if (!site) {
+        const asleep = await asleepPartnerForOrigin(req.get("origin"));
+        if (asleep && user.tenantId !== asleep.id) {
+          throw new ApiError(ErrorCodes.FORBIDDEN, 403, pausedMessage(asleep));
+        }
       }
 
       // Two-factor gate: accounts with 2FA enabled must supply a valid TOTP
@@ -520,6 +542,7 @@ router.post(
         user.id,
         user.role as UserRole,
         user.tenantId,
+        user.authSessionVersion,
       );
 
       // Successful login — clear the throttle counter so the next typo
@@ -566,6 +589,8 @@ router.post(
       });
     } catch (err) {
       next(err);
+    } finally {
+      activePasswordLogins -= 1;
     }
   },
 );
@@ -607,6 +632,12 @@ router.post(
           "User no longer active.",
         );
       }
+      const authSessionVersion = payload.authSessionVersion ?? 0;
+      if (authSessionVersion !== (user.authSessionVersion ?? 0)) {
+        throw new ApiError(ErrorCodes.TOKEN_REVOKED, 401, "Refresh token has been revoked.");
+      }
+      const site = getCustomerWebOrigin(req);
+      await assertCustomerOriginTenant(site, user.tenantId);
       // Session length from the member's custom role (ADR-087). Tokens from
       // before this change have no start time; their issue time stands in.
       const sessionStartedAt = payload.ss ?? (payload.iat ? payload.iat * 1000 : Date.now());
@@ -619,9 +650,11 @@ router.post(
         await revokeRefreshToken(payload.jti);
         throw new ApiError(ErrorCodes.TOKEN_EXPIRED, 401, `Your role signs you out after ${role.sessionHours} hours. Please sign in again.`);
       }
-      const asleep = await asleepPartnerForOrigin(req.get("origin"));
-      if (asleep && user.tenantId !== asleep.id) {
-        throw new ApiError(ErrorCodes.FORBIDDEN, 403, pausedMessage(asleep));
+      if (!site) {
+        const asleep = await asleepPartnerForOrigin(req.get("origin"));
+        if (asleep && user.tenantId !== asleep.id) {
+          throw new ApiError(ErrorCodes.FORBIDDEN, 403, pausedMessage(asleep));
+        }
       }
 
       await revokeRefreshToken(payload.jti);
@@ -629,6 +662,7 @@ router.post(
         user.id,
         user.role as UserRole,
         user.tenantId,
+        authSessionVersion,
         sessionStartedAt,
       );
 
@@ -676,8 +710,9 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { email } = parseBody(requestResetSchema, req.body);
+      const site = getCustomerWebOrigin(req);
       const user = await prisma.user.findFirst({
-        where: { email: email.toLowerCase() },
+        where: { email: email.toLowerCase(), ...(site ? { tenant: customerOriginTenantWhere(site) } : {}) },
       });
 
       if (user) {
@@ -735,14 +770,15 @@ router.post(
       if (!record || record.usedAt || record.expiresAt < new Date()) {
         throw invalidPasswordResetLink();
       }
+      await assertCustomerOriginTenant(getCustomerWebOrigin(req), record.tenantId);
 
       const passwordHash = await authService.hashPassword(newPassword);
-      await prisma.$transaction(async (tx) => {
+      const revokedVersion = await prisma.$transaction(async (tx) => {
         const now = new Date();
         const userScope = { id: record.userId, tenantId: record.tenantId };
         const resetUser = await tx.user.findUnique({
           where: userScope,
-          select: { status: true, emailVerified: true },
+          select: { status: true, emailVerified: true, authSessionVersion: true },
         });
         if (!resetUser) throw invalidPasswordResetLink();
 
@@ -760,17 +796,21 @@ router.post(
 
         // For invited teammates, receiving the reset link also proves email ownership.
         const pendingVerification = resetUser.status === UserStatus.PENDING_EMAIL_VERIFICATION;
+        const authSessionVersion = resetUser.authSessionVersion;
         const changed = await tx.user.updateMany({
-          where: { ...userScope, status: resetUser.status },
+          where: { ...userScope, status: resetUser.status, authSessionVersion },
           data: {
             password: passwordHash,
+            authSessionVersion: { increment: 1 },
             status: pendingVerification ? UserStatus.ACTIVE : undefined,
             emailVerified: pendingVerification && !resetUser.emailVerified ? now : undefined,
           },
         });
         if (changed.count !== 1) throw invalidPasswordResetLink();
+        return authSessionVersion;
       });
 
+      disconnectAccountSessionVersion(record.userId, revokedVersion);
       // Drop cached auth context so the next request re-validates, and stop
       // trusting this user's browsers for two-step sign-in (ADR-079).
       await invalidateAuthContext(record.userId);
@@ -819,6 +859,7 @@ router.post(
           "Verification link is invalid or expired.",
         );
       }
+      await assertCustomerOriginTenant(getCustomerWebOrigin(req), record.tenantId);
 
       const now = new Date();
       await prisma.$transaction(async (tx) => {

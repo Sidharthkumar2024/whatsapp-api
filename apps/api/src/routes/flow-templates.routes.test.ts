@@ -1,11 +1,12 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { Server } from "node:http";
-import { ApiError, UserRole } from "@nexaflow/shared";
+import { ApiError, UserRole, getCommerceStarterCatalog } from "@nexaflow/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import router from "./flow-templates.routes";
 
 const mocks = vi.hoisted(() => ({
   findTemplate: vi.fn(),
+  listTemplates: vi.fn(),
   createFlow: vi.fn(),
   logAudit: vi.fn(),
   loadCustomizedDefinition: vi.fn(),
@@ -14,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@nexaflow/db", async (importOriginal) => ({
   ...await importOriginal<typeof import("@nexaflow/db")>(),
   prisma: {
-    flowTemplate: { findFirst: mocks.findTemplate },
+    flowTemplate: { findFirst: mocks.findTemplate, findMany: mocks.listTemplates },
     chatbotFlow: { create: mocks.createFlow },
   },
 }));
@@ -69,6 +70,7 @@ afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.listTemplates.mockResolvedValue([{ id: "legacy", slug: "legacy", name: "Legacy starter", industry: "salon", description: null, createdAt: new Date() }]);
   mocks.findTemplate.mockImplementation(async ({ where }) => {
     const definition = definitions[where.slug as keyof typeof definitions];
     return definition ? { slug: where.slug, name: where.slug, description: null, definition: JSON.stringify(definition) } : null;
@@ -85,6 +87,24 @@ function install(slug: string, body: Record<string, unknown> = {}, role: UserRol
 }
 
 describe("install chatbot starters", () => {
+  it("lists and previews commerce starters and installs them individually as drafts", async () => {
+    const commerce = getCommerceStarterCatalog("woocommerce").find(item => item.kind === "chatbot" && item.draft.trigger === "woo_order_completed");
+    if (!commerce || commerce.kind !== "chatbot") throw new Error("Expected a WooCommerce completion starter.");
+
+    const listing = await fetch(url);
+    expect(listing.status).toBe(200);
+    expect((await listing.json()).data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ slug: "legacy" }),
+      expect.objectContaining({ slug: commerce.id, name: commerce.draft.name, industry: "ecommerce" }),
+    ]));
+    const detail = await fetch(`${url}/${commerce.id}`);
+    expect((await detail.json()).data.definition.starterTrigger.trigger).toBe("woo_order_completed");
+    expect((await install(commerce.id)).status).toBe(201);
+    expect(mocks.createFlow).toHaveBeenCalledWith({ data: expect.objectContaining({
+      tenantId: "tenant-b", trigger: "woo_order_completed", isActive: false, isPublished: false,
+    }) });
+  });
+
   it("installs Shopify's event trigger as an inactive, unpublished draft in the requested tenant", async () => {
     const response = await install("shopify");
     expect(response.status).toBe(201);

@@ -1,5 +1,6 @@
 "use client";
 
+import { checkFlow, type FlowProblem } from "../../../../src/lib/flowTools";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -56,6 +57,7 @@ const FLOW_TRIGGERS = [
   { value: "shopify_payment_failed", label: "Shopify payment failed" },
   { value: "woo_order_created", label: "WooCommerce new order" },
   { value: "woo_order_completed", label: "WooCommerce order completed" },
+  { value: "shiprocket_shipment_status", label: "Shiprocket shipment status changed" },
   { value: "incoming_webhook", label: "Incoming webhook" },
   { value: "scheduled_date", label: "Scheduled date and time" },
   { value: "appointment_booked", label: "Appointment booked" },
@@ -86,7 +88,7 @@ function readTriggerKeywords(trigger: string, keywords: string, definition: Flow
 export default function FlowEditPage() {
   const params = useParams<{ id: string }>();
   const id = params?.id;
-  const { user, loading, signOut } = useAuth({
+  const { user, features, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN"],
   });
@@ -106,6 +108,8 @@ export default function FlowEditPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [canvasRevision, setCanvasRevision] = useState(0);
   const [publishNote, setPublishNote] = useState("");
+  const [publishProblems, setPublishProblems] = useState<FlowProblem[]>([]);
+  const publishBlocked = publishProblems.some(problem => problem.severity === "error");
   const publishDialog = useRef<HTMLDialogElement>(null);
 
   function setSettings(content: VersionContent) {
@@ -182,7 +186,7 @@ export default function FlowEditPage() {
 
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!flow || changingStatus) return;
+    if (!flow || changingStatus || publishBlocked) return;
     setChangingStatus(true);
     setNotice(null);
     setActionError(null);
@@ -350,6 +354,7 @@ export default function FlowEditPage() {
         stepStats={stepStats}
         onSave={handleSave}
         triggerDirty={settingsDirty}
+        cartReminderHref={features?.flows !== false ? "/auto-reminders?recipe=abandoned-cart" : undefined}
         triggerSummary={FLOW_TRIGGERS.find(({ value }) => value === trigger)?.label}
         triggerSettings={({ start, update, save, dirty, disabled }) => {
           const options = start?.config.triggerOptions && typeof start.config.triggerOptions === "object"
@@ -519,7 +524,17 @@ export default function FlowEditPage() {
                 const definition = getDefinition();
                 return { definition, trigger, timeoutMinutes, fallbackMessage, triggerKeywords: readTriggerKeywords(trigger, keywords, definition) };
               }} />
-            <button type="button" aria-haspopup="dialog" onClick={() => { setPublishNote(""); setActionError(null); publishDialog.current?.showModal(); }}
+            <button type="button" aria-haspopup="dialog" onClick={() => {
+              const definition = getDefinition();
+              setPublishProblems(checkFlow(definition.nodes, definition.edges).map(problem => {
+                const node = definition.nodes.find(item => item.id === problem.nodeId);
+                const label = node?.config.name || node?.type || problem.nodeId;
+                return label ? { ...problem, message: `${label}: ${problem.message}` } : problem;
+              }));
+              setPublishNote("");
+              setActionError(null);
+              publishDialog.current?.showModal();
+            }}
               disabled={unsaved || (isPublished && !flow.draft)}
               title={unsaved ? "Save the draft and settings before publishing" : undefined}
               className="nx-workspace-button nx-workspace-button-primary">
@@ -537,6 +552,14 @@ export default function FlowEditPage() {
         <form onSubmit={publish}>
           <h2 id="publish-chatbot-title" className="text-base font-semibold">{isPublished ? "Publish chatbot changes" : "Publish chatbot"}</h2>
           <p className="mt-1 text-sm text-[var(--nx-muted)]">Publishing saves a version for new runs. Conversations in progress keep their starting version.</p>
+          {publishProblems.length > 0 && <section aria-label="Pre-publish checks" className="mt-4 max-h-56 overflow-y-auto rounded-lg border border-[var(--nx-border)] p-3 text-sm">
+            <h3 className="font-semibold">{publishBlocked ? "Fix these errors before publishing" : "Review these warnings before publishing"}</h3>
+            <ul className="mt-2 space-y-2">
+              {publishProblems.map((problem, index) => <li key={index} className={problem.severity === "error" ? "nx-action-danger" : "text-[var(--nx-warning)]"}>
+                <span aria-hidden="true">⚠ </span>{problem.severity === "error" ? "Error" : "Warning"} · {problem.message}
+              </li>)}
+            </ul>
+          </section>}
           <label className="mt-3 block text-sm font-medium">
             What changed? (optional)
             <textarea value={publishNote} onChange={(event) => setPublishNote(event.target.value)} maxLength={500} rows={3}
@@ -545,7 +568,7 @@ export default function FlowEditPage() {
           {actionError && <p role="alert" className="mt-2 text-sm text-red-800">{actionError}</p>}
           <div className="mt-4 flex justify-end gap-2">
             <button type="button" disabled={changingStatus} onClick={() => publishDialog.current?.close()} className="nx-workspace-button">Cancel</button>
-            <button type="submit" disabled={changingStatus} className="nx-workspace-button nx-workspace-button-primary">{changingStatus ? "Publishing…" : "Publish version"}</button>
+            <button type="submit" disabled={changingStatus || publishBlocked} className="nx-workspace-button nx-workspace-button-primary">{changingStatus ? "Publishing…" : "Publish version"}</button>
           </div>
         </form>
       </dialog>

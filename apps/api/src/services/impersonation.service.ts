@@ -64,7 +64,7 @@ export const DANGEROUS_ACTION_PATTERNS: ReadonlyArray<string> = [
  * prefix (not a full regex — kept intentionally cheap).
  */
 export function isDangerousAction(method: string, path: string): boolean {
-  const probe = `${method.toUpperCase()} ${path}`;
+  const probe = `${method.toUpperCase()} ${path.toLowerCase()}`;
   return DANGEROUS_ACTION_PATTERNS.some((pattern) => probe.startsWith(pattern));
 }
 

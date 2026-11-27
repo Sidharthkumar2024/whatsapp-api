@@ -476,6 +476,7 @@ export async function updateWalletSettings(input: {
   autoRechargePaymentProvider?: string | null;
   autoRechargePaymentMethodToken?: string | null;
   autoRechargeCustomerId?: string | null;
+  autoRechargePaymentMethodBinding?: string | null;
   autoRechargeBillingEmail?: string | null;
   autoRechargeBillingContact?: string | null;
 }) {
@@ -486,6 +487,9 @@ export async function updateWalletSettings(input: {
         input.tenantId,
         input.walletType ?? DEFAULT_WALLET_TYPE,
       );
+      const changesPaymentIdentity = (input.autoRechargePaymentProvider !== undefined && input.autoRechargePaymentProvider !== wallet.autoRechargePaymentProvider) ||
+        (input.autoRechargeCustomerId !== undefined && input.autoRechargeCustomerId !== wallet.autoRechargeCustomerId) ||
+        (input.autoRechargePaymentMethodToken !== undefined && input.autoRechargePaymentMethodToken !== wallet.autoRechargePaymentMethodToken);
       return tx.wallet.update({
         where: { id: wallet.id },
         data: {
@@ -498,6 +502,8 @@ export async function updateWalletSettings(input: {
           autoRechargePaymentProvider: input.autoRechargePaymentProvider,
           autoRechargePaymentMethodToken: input.autoRechargePaymentMethodToken,
           autoRechargeCustomerId: input.autoRechargeCustomerId,
+          autoRechargePaymentMethodBinding: input.autoRechargePaymentMethodBinding !== undefined
+            ? input.autoRechargePaymentMethodBinding : (changesPaymentIdentity ? null : undefined),
           autoRechargeBillingEmail: input.autoRechargeBillingEmail,
           autoRechargeBillingContact: input.autoRechargeBillingContact,
         },

@@ -1,3 +1,4 @@
+import { WhatsAppCalling } from "../src/components/WhatsAppCalling";
 import type { Metadata } from "next";
 import "../src/globals.css";
 import { I18nProvider } from "../src/i18n/I18nProvider";
@@ -9,10 +10,30 @@ export const metadata: Metadata = {
     template: `%s · ${PUBLIC_BRAND}`,
   },
   applicationName: PRODUCT_NAME,
-  icons: { icon: { url: "/brand/nexadly-mark.png", type: "image/png" } },
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: PRODUCT_NAME },
+  icons: {
+    icon: { url: "/brand/nexadly-mark.png", type: "image/png" },
+    apple: { url: "/brand/nexadly-app-192.png", type: "image/png" },
+  },
   description:
     "Run WhatsApp sales, support, campaigns, AI agents, team routing, and partner operations in one business portal.",
 };
+
+// Run before the first paint so authenticated pages have a themed canvas
+// while the client shell and session are still loading.
+const portalCanvasScript = `(() => {
+  const path = location.pathname;
+  if (path === "/" || ["login", "signup", "pricing", "support", "docs", "mobile"].includes(path.split("/")[1])) return;
+  const cookie = document.cookie.split("; ").find((entry) => entry.startsWith("nx-theme="));
+  let preference = cookie?.slice(9);
+  try {
+    if (!["dark", "light", "system"].includes(preference)) preference = localStorage.getItem("nx-theme");
+  } catch {}
+  if (preference === "dark" || (preference !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)) {
+    document.documentElement.dataset.portalCanvas = "dark";
+  }
+})();`;
 
 export default function RootLayout({
   children,
@@ -22,8 +43,9 @@ export default function RootLayout({
   // lang/dir are seeded to the default here and updated client-side by the
   // I18nProvider once the saved locale hydrates (incl. RTL for ar/ur).
   return (
-    <html lang="en" dir="ltr" className="h-full bg-[#f7f7fa]">
+    <html lang="en" dir="ltr" className="h-full" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: portalCanvasScript }} />
         {/* Product type system */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
@@ -36,8 +58,8 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="h-full bg-[#f7f7fa] text-[#17171f] antialiased">
-        <I18nProvider>{children}</I18nProvider>
+      <body className="h-full antialiased">
+        <I18nProvider>{children}<WhatsAppCalling /></I18nProvider>
       </body>
     </html>
   );

@@ -1,14 +1,12 @@
 "use client";
 
-// AI Call Assistants — configure voice agents that answer calls. Mirrors the
-// 5-step setup: identity, intelligence, tools, voice, recording.
-
 import { useEffect, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 
 const STATUSES = ["DRAFT", "LIVE", "PAUSED"];
+const STATUS_LABELS: Record<string, string> = { DRAFT: "Draft", LIVE: "Configured", PAUSED: "Paused" };
 const PROVIDERS = ["ELEVENLABS", "GEMINI"];
 const TOOLS: Record<string, string> = {
   BOOK_APPOINTMENT: "Book appointment",
@@ -58,7 +56,7 @@ const BLANK = {
 export default function CallAssistantsPage() {
   const { user, features, loading, signOut } = useAuth({
     required: true,
-    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["BUSINESS_ADMIN"],
   });
   const [assistants, setAssistants] = useState<Assistant[]>([]);
   const [stats, setStats] = useState<Stats>({ total: 0, live: 0, draft: 0, paused: 0 });
@@ -146,27 +144,31 @@ export default function CallAssistantsPage() {
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-6 flex items-start justify-between">
+      <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-slate-950">AI Call Assistants</h1>
-          <p className="text-sm text-slate-500">Voice agents that answer phone calls — configure once, log every call.</p>
+          <p className="mt-1 text-sm text-slate-600">Save the assistant’s greeting, model, voice and tools.</p>
         </div>
         {!form && (
           <button
             onClick={() => setForm({ ...BLANK })}
-            className="shrink-0 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4"
           >
             + New assistant
           </button>
         )}
       </header>
 
+      <p className="mb-6 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm text-[var(--nx-text)]">
+        <strong>Setup preview.</strong> Live AI calling and recording are currently unavailable.
+      </p>
+
       {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>}
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           ["Total", stats.total],
-          ["Live", stats.live],
+          ["Configured", stats.live],
           ["Drafts", stats.draft],
           ["Paused", stats.paused],
         ].map(([label, value]) => (
@@ -235,7 +237,7 @@ export default function CallAssistantsPage() {
             <label className="flex items-center gap-2 text-sm text-slate-600">
               <input type="checkbox" checked={form.recordCalls} onChange={(e) => patch({ recordCalls: e.target.checked })}
                 className="rounded border-slate-300" />
-              Record calls
+              Recording preference
             </label>
           </section>
 
@@ -249,7 +251,7 @@ export default function CallAssistantsPage() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
             <tr>
@@ -273,9 +275,9 @@ export default function CallAssistantsPage() {
                 </td>
                 <td className="px-4 py-3 text-xs text-slate-500">{a.tools.length} tools</td>
                 <td className="px-4 py-3">
-                  <select value={a.status} onChange={(e) => changeStatus(a.id, e.target.value)}
+                  <select aria-label={`Configuration status for ${a.name}`} value={a.status} onChange={(e) => changeStatus(a.id, e.target.value)}
                     className={`rounded-full border-0 px-2 py-0.5 text-xs ${STATUS_STYLE[a.status]}`}>
-                    {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                    {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
                   </select>
                 </td>
                 <td className="px-4 py-3 text-right">
@@ -286,7 +288,7 @@ export default function CallAssistantsPage() {
             {assistants.length === 0 && (
               <tr>
                 <td colSpan={5} className="px-4 py-10 text-center text-sm text-slate-400">
-                  No call assistants yet. Create your first voice AI.
+                  No assistant configurations yet.
                 </td>
               </tr>
             )}

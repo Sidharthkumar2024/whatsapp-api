@@ -28,7 +28,7 @@ const listQuerySchema = z.object({
   locale: z.string().trim().max(10).optional(),
 });
 
-const jsonObject = z.record(z.unknown());
+const jsonObject = z.record(z.string(), z.unknown());
 
 const createSchema = z.object({
   type: z.nativeEnum(CmsContentType),

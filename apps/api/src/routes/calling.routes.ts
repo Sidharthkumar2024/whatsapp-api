@@ -448,7 +448,7 @@ const callNodeSchema = z.object({
   id: z.string().min(1).max(64),
   type: z.string().min(1).max(40),
   isEntry: z.boolean().optional(),
-  config: z.record(z.unknown()).optional(),
+  config: z.record(z.string(), z.unknown()).optional(),
   next: z.string().max(64).optional(),
   options: z.array(z.object({ digit: z.string().max(4), to: z.string().max(64) })).optional(),
 });

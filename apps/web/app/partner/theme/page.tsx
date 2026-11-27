@@ -168,7 +168,7 @@ export default function ThemeBuilderPage() {
   );
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
   }
 
   const hasUnsavedChanges =
@@ -183,7 +183,7 @@ export default function ThemeBuilderPage() {
       <header className="mb-6 flex items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Theme builder</h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">
             Customize colors + font for every dashboard your customers see.
             Saves persist server-side; changes apply on the next page load.
           </p>
@@ -209,9 +209,9 @@ export default function ThemeBuilderPage() {
 
       <div className="grid gap-6 lg:grid-cols-[1fr,360px]">
         {/* Form */}
-        <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-base font-semibold text-slate-900">Presets</h2>
-          <p className="mt-1 text-xs text-slate-600">
+        <section className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
+          <h2 className="text-base font-semibold text-[var(--nx-text)]">Presets</h2>
+          <p className="mt-1 text-xs text-[var(--nx-muted)]">
             Starting points. After applying, tweak the colors below before saving.
           </p>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -222,7 +222,7 @@ export default function ThemeBuilderPage() {
                   key={key}
                   type="button"
                   onClick={() => applyPreset(key)}
-                  className="flex items-center gap-3 rounded-md border border-slate-200 p-3 text-left text-sm hover:border-slate-400"
+                  className="flex items-center gap-3 rounded-md border border-[var(--nx-border)] p-3 text-left text-sm hover:border-slate-400"
                 >
                   <div className="flex gap-1">
                     <span className="h-6 w-6 rounded" style={{ background: p.primary }} />
@@ -231,7 +231,7 @@ export default function ThemeBuilderPage() {
                   </div>
                   <div>
                     <div className="font-medium">{p.label}</div>
-                    <div className="font-mono text-[9px] text-slate-500">
+                    <div className="font-mono text-[9px] text-[var(--nx-muted)]">
                       {p.primary} / {p.secondary} / {p.accent}
                     </div>
                   </div>
@@ -240,8 +240,8 @@ export default function ThemeBuilderPage() {
             })}
           </div>
 
-          <form onSubmit={save} className="mt-6 space-y-4 border-t border-slate-100 pt-5">
-            <h2 className="text-base font-semibold text-slate-900">Custom</h2>
+          <form onSubmit={save} className="mt-6 space-y-4 border-t border-[var(--nx-border)] pt-5">
+            <h2 className="text-base font-semibold text-[var(--nx-text)]">Custom</h2>
 
             <div className="grid gap-3 sm:grid-cols-3">
               <ColorInput
@@ -261,14 +261,14 @@ export default function ThemeBuilderPage() {
               />
             </div>
 
-            <label className="block text-xs font-medium text-slate-700">
+            <label className="block text-xs font-medium text-[var(--nx-text)]">
               Font family
               <select
                 value={draft.fontFamily}
                 onChange={(e) =>
                   setDraft((d) => ({ ...d, fontFamily: e.target.value }))
                 }
-                className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                className="min-h-12 mt-1 w-full rounded border border-[var(--nx-border)] px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
               >
                 {FONTS.map((f) => (
                   <option key={f} value={f}>
@@ -276,17 +276,17 @@ export default function ThemeBuilderPage() {
                   </option>
                 ))}
               </select>
-              <span className="mt-1 block text-[10px] text-slate-500">
+              <span className="mt-1 block text-[10px] text-[var(--nx-muted)]">
                 Loaded via Google Fonts. Custom font URL goes on the
                 white-label builder page.
               </span>
             </label>
 
-            <div className="flex items-center gap-2 border-t border-slate-200 pt-3">
+            <div className="flex items-center gap-2 border-t border-[var(--nx-border)] pt-3">
               <button
                 type="submit"
                 disabled={busy || !hasUnsavedChanges}
-                className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-700 disabled:opacity-50"
+                className="min-h-12 rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-700 disabled:opacity-50"
               >
                 {busy ? "Saving…" : "Save theme"}
               </button>
@@ -294,7 +294,7 @@ export default function ThemeBuilderPage() {
                 type="button"
                 onClick={() => void resetToDefaults()}
                 disabled={busy}
-                className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                className="rounded-md border border-[var(--nx-border)] px-3 py-1.5 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] disabled:opacity-50"
               >
                 Reset to defaults
               </button>
@@ -303,12 +303,12 @@ export default function ThemeBuilderPage() {
         </section>
 
         {/* Live preview */}
-        <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+        <section className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--nx-border)] px-4 py-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-[var(--nx-muted)]">
               Live preview
             </span>
-            <div className="inline-flex rounded-md border border-slate-200 p-0.5 text-[11px] font-medium">
+            <div className="inline-flex rounded-md border border-[var(--nx-border)] p-0.5 text-[11px] font-medium">
               {(["mockup", "portal"] as const).map((m) => (
                 <button
                   key={m}
@@ -316,8 +316,8 @@ export default function ThemeBuilderPage() {
                   onClick={() => setPreviewMode(m)}
                   className={`rounded px-2 py-0.5 transition ${
                     previewMode === m
-                      ? "bg-slate-900 text-white"
-                      : "text-slate-500 hover:text-slate-800"
+                      ? "min-h-12 bg-[#0b8560] text-white"
+                      : "text-[var(--nx-muted)] hover:text-[var(--nx-text)]"
                   }`}
                 >
                   {m === "mockup" ? "Mockup" : "Live portal"}
@@ -327,7 +327,7 @@ export default function ThemeBuilderPage() {
           </div>
           {previewMode === "portal" ? (
             <div className="p-4">
-              <div className="overflow-hidden rounded-md border border-slate-200">
+              <div className="overflow-hidden rounded-md border border-[var(--nx-border)]">
                 <div
                   className="flex items-center gap-2 px-3 py-2"
                   style={{ background: draft.primaryColor, fontFamily: draft.fontFamily }}
@@ -348,10 +348,10 @@ export default function ThemeBuilderPage() {
                   title="Customer portal preview"
                   sandbox="allow-scripts allow-same-origin allow-forms"
                   loading="lazy"
-                  className="block h-[360px] w-full border-0 bg-white"
+                  className="block h-[360px] w-full border-0 bg-[var(--nx-surface)]"
                 />
               </div>
-              <p className="mt-2 text-[10px] leading-relaxed text-slate-500">
+              <p className="mt-2 text-[10px] leading-relaxed text-[var(--nx-muted)]">
                 A live, sandboxed view of the real customer portal. Your saved
                 colours + font apply automatically when customers open it on your
                 mapped white-label domain.
@@ -398,11 +398,11 @@ export default function ThemeBuilderPage() {
               Accent call-to-action
             </button>
             <div
-              className="rounded-md border border-slate-200 p-3 text-xs text-slate-700"
+              className="rounded-md border border-[var(--nx-border)] p-3 text-xs text-[var(--nx-text)]"
               style={{ fontFamily: draft.fontFamily }}
             >
               <div className="font-semibold">Inline message</div>
-              <div className="mt-1 text-slate-500">
+              <div className="mt-1 text-[var(--nx-muted)]">
                 Body text uses the chosen font family. Pairs cleanly with the
                 primary header above.
               </div>
@@ -410,7 +410,7 @@ export default function ThemeBuilderPage() {
           </div>
           )}
           {branding && (
-            <div className="border-t border-slate-100 bg-slate-50 px-4 py-2 text-[10px] text-slate-500">
+            <div className="border-t border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-4 py-2 text-[10px] text-[var(--nx-muted)]">
               Saved theme:{" "}
               <span className="font-mono">{branding.primaryColor}</span> ·{" "}
               <span className="font-mono">{branding.secondaryColor}</span> ·{" "}
@@ -434,21 +434,21 @@ function ColorInput({
   onChange: (v: string) => void;
 }) {
   return (
-    <label className="block text-xs font-medium text-slate-700">
+    <label className="block text-xs font-medium text-[var(--nx-text)]">
       {label}
       <div className="mt-1 flex items-center gap-2">
         <input
           type="color"
           value={COLOR_REGEX.test(value) ? value : "#000000"}
           onChange={(e) => onChange(e.target.value)}
-          className="h-9 w-12 cursor-pointer rounded border border-slate-200"
+          className="h-9 w-12 cursor-pointer rounded border border-[var(--nx-border)]"
         />
         <input
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder="#6366f1"
-          className="flex-1 rounded border border-slate-200 px-2 py-1.5 font-mono text-xs focus:border-emerald-500 focus:outline-none"
+          className="min-h-12 flex-1 rounded border border-[var(--nx-border)] px-2 py-1.5 font-mono text-xs focus:border-emerald-500 focus:outline-none"
         />
       </div>
     </label>

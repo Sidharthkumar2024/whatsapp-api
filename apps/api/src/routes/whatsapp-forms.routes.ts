@@ -24,7 +24,7 @@ import {
 } from "../services/whatsappForm.service";
 import { buildFlowJson } from "../services/whatsappFlowJson";
 import { getFlowsConfig } from "../services/whatsappFlowsApi.service";
-import { fetchMetaFlowJson, flowJsonToForm, listMetaFlows } from "../services/whatsappFlowImport.service";
+import { fetchMetaFlowJson, flowJsonToForm, listMetaFlows, MAX_META_FLOW_CURSOR_LENGTH } from "../services/whatsappFlowImport.service";
 import { sendFormMessage } from "../services/whatsappFormSend.service";
 import { listFormResponses } from "../services/whatsappFormResponse.service";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
@@ -75,10 +75,13 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
 
 // Import from Meta (ADR-076): list the account's flows, then copy one into a
 // new draft form. Declared before "/:id".
+const metaFlowsQuery = z.object({ after: z.string().min(1).max(MAX_META_FLOW_CURSOR_LENGTH).optional() });
 router.get("/meta-flows", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
+    const { after } = metaFlowsQuery.parse(req.query);
     const cfg = await getFlowsConfig(req.tenantId!);
-    res.json({ success: true, data: cfg ? { configured: true, flows: await listMetaFlows(cfg) } : { configured: false, flows: [] } });
+    const page = cfg ? await listMetaFlows(cfg, after) : { flows: [], nextCursor: null };
+    res.json({ success: true, data: { configured: Boolean(cfg), ...page } });
   } catch (err) {
     next(err);
   }

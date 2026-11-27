@@ -7,6 +7,7 @@ import {
   type WalletReconciliationJobData,
 } from "../lib/queue";
 import { sweepStalePaymentOrders } from "./paymentOrder.service";
+import { reconcilePaidPurchaseInvoices } from "./invoice.service";
 
 // T-023: daily wallet reconciliation.
 //
@@ -271,6 +272,11 @@ export async function startWalletReconciliationWorker(): Promise<void> {
           "[wallet-reconciliation] stale payment-order sweep failed:",
           (err as Error).message,
         );
+      }
+      try {
+        await reconcilePaidPurchaseInvoices();
+      } catch (err) {
+        console.error("[wallet-reconciliation] invoice recovery failed", err instanceof Error ? err.name : "UnknownError");
       }
       // Return the summary so BullMQ stores it on Job.returnvalue —
       // getLastReconciliationRun reads this back without a separate

@@ -1,3 +1,4 @@
+import { enqueueBusinessWhatsAppAlert } from "../services/businessWhatsAppAlerts.service";
 import { Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
@@ -212,6 +213,12 @@ publicBookingRouter.post(
       });
       notifyAssignedStaff(tenantId, appointment.assignedAgentId, service.name, body.name);
 
+      void enqueueBusinessWhatsAppAlert({
+        tenantId,
+        eventType: "APPOINTMENT_BOOKED",
+        referenceId: appointment.id,
+        details: `${service.name} · ${appointment.scheduledAt.toISOString()}`,
+      });
       void emitWebhookEvent(tenantId, "APPOINTMENT_BOOKED", {
         appointmentId: appointment.id,
         contactId: appointment.contactId,
@@ -710,6 +717,12 @@ router.post(
         ...extractRequestMeta(req),
       });
 
+      void enqueueBusinessWhatsAppAlert({
+        tenantId: req.tenantId!,
+        eventType: "APPOINTMENT_BOOKED",
+        referenceId: created.id,
+        details: `${service.name} · ${created.scheduledAt.toISOString()}`,
+      });
       const staffName = await bookingPersonName(req.tenantId!, created.assignedAgentId).catch(() => null);
       void emitWebhookEvent(req.tenantId!, "APPOINTMENT_BOOKED", {
         appointmentId: created.id,

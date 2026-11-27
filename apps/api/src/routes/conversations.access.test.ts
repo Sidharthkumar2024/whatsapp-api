@@ -8,6 +8,22 @@ import { emitToConversation, emitToTenant } from "../lib/realtime";
 import { sendToConversationViewers } from "../services/pushNotification.service";
 import conversations from "./conversations.routes";
 
+vi.hoisted(() => {
+  process.env.JWT_SECRET ??= "local-conversation-access-test-signing-secret";
+});
+
+const setTypingThrottle = vi.hoisted(() => vi.fn());
+vi.mock("../lib/redis", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../lib/redis")>(),
+  getRedis: async () => ({ set: setTypingThrottle }),
+}));
+
+const resolveNumberCredentials = vi.hoisted(() => vi.fn());
+vi.mock("../services/wabaNumber.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/wabaNumber.service")>(),
+  resolveNumberCredentials,
+}));
+
 const mocks = vi.hoisted(() => ({
   findConversation: vi.fn(),
   listConversations: vi.fn(),
@@ -92,7 +108,13 @@ beforeAll(async () => {
       tenantId: "tenant-a",
       userId: "agent-a",
       userRole: req.get("x-test-role") ?? UserRole.AGENT,
-      customRole: req.get("x-test-scope") ? { chatScope: req.get("x-test-scope"), permissions: ["conversation:read", "conversation:reply"], maskPhone: false, allowExport: true } : null,
+      customRole: req.get("x-test-scope") ? {
+        chatScope: req.get("x-test-scope"),
+        permissions: ["conversation:read", "conversation:reply"],
+        maskPhone: false,
+        allowExport: true,
+        signReplies: req.get("x-test-signature") === "required",
+      } : null,
     });
     next();
   });
@@ -125,6 +147,57 @@ beforeEach(() => {
       (where.agentId === undefined || candidate.agentId === where.agentId)
     ));
     return row ? { ...row, messages: [] } : null;
+  });
+});
+
+describe("manual reply signatures", () => {
+  beforeEach(() => {
+    const createdAt = new Date();
+    mocks.findAssignee.mockResolvedValue({ name: "*Asha*" });
+    mocks.send.mockResolvedValue({
+      message: { id: "outbound", content: "Hello", createdAt },
+      metaMessageId: "provider-message",
+      conversation: { id: "owned", agentId: "agent-a", contactId: "contact", firstResponseSeconds: null, lastInboundAt: null },
+    });
+    mocks.updateConversation.mockResolvedValue({ id: "owned", agentId: "agent-a" });
+  });
+
+  it.each(["messages", "reply"])("adds the scoped author's signature to %s on opt-in", async (route) => {
+    const response = await fetch(`${base}/owned/${route}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ body: "Hello", includeSignature: true, authorName: "Another person" }),
+    });
+    expect(response.ok).toBe(true);
+    expect(mocks.findAssignee).toHaveBeenCalledWith({
+      where: { id: "agent-a", tenantId: "tenant-a" },
+      select: { name: true },
+    });
+    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ body: "*Asha*\nHello" }));
+  });
+
+  it("keeps role-required signing on even when the Mobile client opts out", async () => {
+    const role = { "x-test-scope": "assigned", "x-test-signature": "required" };
+    const detail = await fetch(`${base}/owned`, { headers: role });
+    expect((await detail.json()).data.signatureRequired).toBe(true);
+    const reply = await fetch(`${base}/owned/messages`, {
+      method: "POST",
+      headers: { ...role, "Content-Type": "application/json" },
+      body: JSON.stringify({ body: "Hello", includeSignature: false }),
+    });
+    expect(reply.status).toBe(201);
+    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ body: "*Asha*\nHello" }));
+  });
+
+  it("does not add an optional signature to a media caption", async () => {
+    const response = await fetch(`${base}/owned/reply`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ body: "Caption", mediaUrl: "https://example.com/photo.jpg", mediaType: "image", includeSignature: true }),
+    });
+    expect(response.ok).toBe(true);
+    expect(mocks.findAssignee).not.toHaveBeenCalled();
+    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ body: "Caption" }));
   });
 });
 
@@ -513,6 +586,60 @@ describe("app-local conversation read state", () => {
     expect(mocks.markRead).toHaveBeenCalledOnce();
   });
 
+  it("sends an opt-in read receipt using the receiving number", async () => {
+    mocks.findConversation.mockReset();
+    mocks.findLatestInbound.mockReset();
+    mocks.markRead.mockReset();
+    mocks.findConversation.mockResolvedValueOnce({ id: "owned" }).mockResolvedValueOnce({
+      id: "owned", channel: "WHATSAPP", wabaNumber: { id: "number-b", readReceiptsOnOpen: true },
+    });
+    mocks.findLatestInbound.mockResolvedValueOnce({ metaMessageId: "wamid.fixture" });
+    mocks.markRead.mockResolvedValueOnce({ count: 1 });
+    resolveNumberCredentials.mockResolvedValueOnce({ status: "ACTIVE", phoneNumberId: "456", accessToken: "fixture" });
+    const originalFetch = globalThis.fetch;
+    const provider = vi.fn(async () => Response.json({ success: true }));
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, options) =>
+      String(input).startsWith(base) ? originalFetch(input, options) : provider());
+    try {
+      expect((await fetch(`${base}/owned/read`, { method: "POST" })).status).toBe(200);
+      await vi.waitFor(() => expect(provider).toHaveBeenCalledOnce());
+      expect(resolveNumberCredentials).toHaveBeenCalledWith("tenant-a", "number-b");
+      expect(fetchSpy).toHaveBeenCalledWith(expect.stringMatching(/456\/messages$/), expect.objectContaining({
+        body: JSON.stringify({ messaging_product: "whatsapp", status: "read", message_id: "wamid.fixture" }),
+      }));
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("sends a typing indicator from the receiving number and throttles a repeat", async () => {
+    const chat = { channel: "WHATSAPP", lastInboundAt: new Date(),
+      wabaNumber: { id: "number-b", readReceiptsOnOpen: true, typingIndicatorEnabled: true } };
+    mocks.findConversation.mockReset();
+    mocks.findConversation.mockResolvedValueOnce({ id: "owned" }).mockResolvedValueOnce(chat)
+      .mockResolvedValueOnce({ id: "owned" }).mockResolvedValueOnce(chat);
+    mocks.findLatestInbound.mockResolvedValueOnce({ metaMessageId: "wamid.fixture" });
+    setTypingThrottle.mockResolvedValueOnce("OK").mockResolvedValueOnce(null);
+    resolveNumberCredentials.mockResolvedValueOnce({ status: "ACTIVE", phoneNumberId: "456", accessToken: "fixture" });
+    const originalFetch = globalThis.fetch;
+    const provider = vi.fn(async (_input: unknown, _options: unknown) => Response.json({ success: true }));
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, options) =>
+      String(input).startsWith(base) ? originalFetch(input, options) : provider(input, options));
+    try {
+      expect((await fetch(`${base}/owned/typing`, { method: "POST" })).status).toBe(204);
+      await vi.waitFor(() => expect(provider).toHaveBeenCalledWith(
+        expect.stringMatching(/456\/messages$/), expect.objectContaining({
+          body: JSON.stringify({ messaging_product: "whatsapp", status: "read", message_id: "wamid.fixture", typing_indicator: { type: "text" } }),
+        }),
+      ));
+      expect((await fetch(`${base}/owned/typing`, { method: "POST" })).status).toBe(204);
+      expect(setTypingThrottle).toHaveBeenCalledTimes(2);
+      expect(provider).toHaveBeenCalledOnce();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it("marks only unread inbound messages within the Agent assignment and tenant", async () => {
     mocks.markRead.mockResolvedValue({ count: 2 });
     const response = await fetch(`${base}/owned/read`, { method: "POST" });
@@ -522,6 +649,7 @@ describe("app-local conversation read state", () => {
     expect(mocks.markRead).toHaveBeenCalledWith({
       where: {
         conversationId: "owned", direction: "INBOUND", readAt: null,
+        createdAt: { lte: expect.any(Date) },
         conversation: { tenantId: "tenant-a", agentId: "agent-a" },
       },
       data: { readAt: expect.any(Date) },

@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AiProviderKey, AiProviderKind } from "@nexaflow/db";
 import {
   buildProviderRequest,
+  listProviderModels,
   parseProviderResponse,
   parseUsage,
   runChatViaChain,
@@ -201,5 +202,30 @@ describe("runChatViaChain (fallback orchestration)", () => {
     await expect(
       runChatViaChain([], { getKey: async () => "k", send: async () => ok(AiProviderKey.OPENAI) }),
     ).rejects.toThrow(/no AI providers configured/i);
+  });
+});
+
+describe("provider model discovery", () => {
+  it("reads Gemini pages and keeps generation models only", async () => {
+    const fetchModels = vi.fn()
+      .mockResolvedValueOnce(Response.json({
+        models: [
+          { name: "models/gemini-2", supportedGenerationMethods: ["generateContent"] },
+          { name: "models/embedding", supportedGenerationMethods: ["embedContent"] },
+        ],
+        nextPageToken: "second",
+      }))
+      .mockResolvedValueOnce(Response.json({
+        models: [{ name: "models/gemini-3", supportedGenerationMethods: ["generateContent"] }],
+      }));
+    vi.stubGlobal("fetch", fetchModels);
+    try {
+      await expect(listProviderModels({ scope: "CUSTOMER", tenantId: "tenant" }, AiProviderKey.GEMINI, "test-key"))
+        .resolves.toEqual(["gemini-3", "gemini-2"]);
+      expect(fetchModels.mock.calls[1][0].searchParams.get("pageToken")).toBe("second");
+      expect(fetchModels.mock.calls[0][1].headers.get("x-goog-api-key")).toBe("test-key");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

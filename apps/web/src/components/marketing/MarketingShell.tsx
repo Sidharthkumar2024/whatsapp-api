@@ -2,10 +2,8 @@ import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
-  CheckCircle2,
   ChevronDown,
   Menu,
-  Sparkles,
   Users,
 } from "lucide-react";
 import { COMPANY_BRAND, LEGAL_OPERATOR, PUBLIC_BRAND } from "../../lib/brand";
@@ -14,13 +12,17 @@ import { MarketingMenu } from "./MarketingMenu";
 import { PublicBrandLockup } from "./PublicBrandLockup";
 import { SiteShell } from "./v3/SiteShell";
 
-const navItems = [
-  { label: "Industries", href: "/industries" },
-  { label: "Pricing", href: "/pricing" },
-  { label: "Help & FAQs", href: "/#faq" },
-  { label: "Developers", href: "/docs" },
-  { label: "Partners", href: "/partners" },
-];
+export { CheckList } from "./CheckList";
+
+const resourceItems = [
+  { label: "Help & FAQs", href: "/#faq", description: "Answers to common questions about getting started" },
+  { label: "Developer docs", href: "/docs", description: "Connection guides and API documentation" },
+  { label: "Cost calculator", href: "/whatsapp-cost-calculator", description: "Estimate your WhatsApp messaging charges" },
+  { label: "Compare options", href: "/compare", description: "Find the right WhatsApp setup for your team" },
+  { label: "Android & iPhone", href: "/mobile", description: "Set up the team inbox on your phone" },
+] as const;
+
+const navigationLink = "rounded-xl px-3 py-2.5 transition hover:bg-[#eef4e9] hover:text-[#233c15] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]";
 
 const featureItems = [
   ["Shared inbox", "/features/inbox", "Route and resolve every conversation"],
@@ -45,35 +47,43 @@ export function MarketingHeader() {
   return (
     <header className="sticky top-0 z-40 border-b border-[#e5e9df] bg-white/95 backdrop-blur-xl">
       <div className="mx-auto flex min-h-[4.5rem] max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
-        <Link href="/" className="inline-flex rounded-xl" aria-label={`${PUBLIC_BRAND} home`}>
+        <Link href="/" className="inline-flex rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]" aria-label={`${PUBLIC_BRAND} home`}>
           <PublicBrandLockup />
         </Link>
         <nav aria-label="Main navigation" className="hidden items-center gap-1 text-sm font-semibold text-[#5f5f6b] lg:flex">
           <MarketingMenu className="group relative">
-            <summary className="flex cursor-pointer list-none items-center gap-1 rounded-xl px-3 py-2.5 hover:bg-[#f5f5f9] hover:text-[#17171f]">
+            <summary className={`${navigationLink} flex cursor-pointer list-none items-center gap-1 group-open:bg-[#eef4e9] group-open:text-[#233c15]`}>
               Product <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 transition group-open:rotate-180" />
             </summary>
             <div className="absolute start-0 top-12 grid w-[560px] grid-cols-3 gap-2 rounded-2xl border border-[#e4e4eb] bg-white p-3 shadow-[0_24px_70px_rgba(31,29,73,.16)]">
               {featureItems.map(([label, href, description]) => (
                 <Link key={label} href={href} className="rounded-xl p-3 hover:bg-[#f7f7fa]">
                   <span className="block text-sm font-bold text-[#17171f]">{label}</span>
-                  <span className="mt-1 block text-xs font-normal leading-5 text-[#777783]">{description}</span>
+                  <span className="mt-1 block text-xs font-normal leading-5 text-[#5f5f6b]">{description}</span>
                 </Link>
               ))}
               <div className="col-span-3 flex flex-wrap gap-4 border-t border-[#ececf2] px-3 py-2 text-xs text-[#5147c3]">
                 <Link href="/#product" className="hover:underline">Product overview</Link>
                 <Link href="/industries" className="hover:underline">Solutions by industry</Link>
-                <Link href="/whatsapp-cost-calculator" className="hover:underline">Cost calculator</Link>
-                <Link href="/compare" className="hover:underline">Compare options</Link>
-                <Link href="/mobile" className="hover:underline">Android & iPhone</Link>
               </div>
             </div>
           </MarketingMenu>
-          {navItems.map((item) => (
-            <Link key={item.href} href={item.href} className="rounded-xl px-3 py-2.5 transition hover:bg-[#f5f5f9] hover:text-[#17171f]">
-              {item.label}
-            </Link>
-          ))}
+          <Link href="/industries" className={navigationLink}>Industries</Link>
+          <Link href="/pricing" className={navigationLink}>Pricing</Link>
+          <MarketingMenu className="group relative">
+            <summary className={`${navigationLink} flex cursor-pointer list-none items-center gap-1 group-open:bg-[#eef4e9] group-open:text-[#233c15]`}>
+              Resources <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 transition group-open:rotate-180" />
+            </summary>
+            <div className="absolute end-0 top-12 grid w-72 gap-1 rounded-2xl border border-[#e4e4eb] bg-white p-2 shadow-[0_24px_70px_rgba(31,29,73,.16)]">
+              {resourceItems.map(({ label, href, description }) => (
+                <Link key={href} href={href} className="rounded-xl px-3 py-2 hover:bg-[#eef4e9]">
+                  <span className="block font-semibold text-[#17171f]">{label}</span>
+                  <span className="block text-xs font-normal leading-5 text-[#5f5f6b]">{description}</span>
+                </Link>
+              ))}
+            </div>
+          </MarketingMenu>
+          <Link href="/partners" className={navigationLink}>Partners</Link>
         </nav>
         <div className="flex items-center gap-2">
           <a
@@ -96,11 +106,18 @@ export function MarketingHeader() {
             <ArrowRight aria-hidden="true" className="hidden h-4 w-4 sm:block" />
           </a>
           <MarketingMenu className="group relative lg:hidden">
-            <summary className="inline-flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-xl border border-[#e4e4eb] text-[#5c5c68]" aria-label="Open navigation">
+            <summary className="inline-flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-xl border border-[#e4e4eb] text-[#5c5c68] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]" aria-label="Site navigation">
               <Menu aria-hidden="true" className="h-5 w-5" />
             </summary>
-            <nav aria-label="Mobile navigation" className="absolute end-0 top-12 w-[min(88vw,340px)] rounded-2xl border border-[#e4e4eb] bg-white p-3 shadow-[0_24px_70px_rgba(31,29,73,.16)]">
-              {[{ label: "Product", href: "/#product" }, ...navItems, { label: "Android & iPhone", href: "/mobile" }, { label: "Book demo", href: demoHref }].map((item) => (
+            <nav aria-label="Mobile navigation" className="absolute end-0 top-12 max-h-[calc(100dvh-5rem)] w-[min(88vw,340px)] overflow-y-auto rounded-2xl border border-[#e4e4eb] bg-white p-3 shadow-[0_24px_70px_rgba(31,29,73,.16)]">
+              {[
+                { label: "Product", href: "/#product" },
+                { label: "Industries", href: "/industries" },
+                { label: "Pricing", href: "/pricing" },
+                ...resourceItems,
+                { label: "Partners", href: "/partners" },
+                { label: "Book demo", href: demoHref },
+              ].map((item) => (
                 <Link key={`${item.label}-${item.href}`} href={item.href} className="block rounded-xl px-3 py-3 text-sm font-semibold text-[#555560] hover:bg-[#f7f7fa] hover:text-[#17171f]">
                   {item.label}
                 </Link>
@@ -200,12 +217,6 @@ export function SectionHeader({
 }) {
   return (
     <div className={align === "center" ? "mx-auto max-w-3xl text-center" : "max-w-3xl"}>
-      <div className={align === "center" ? "mb-4 flex justify-center" : "mb-4"}>
-        <span className="nx-mono inline-flex items-center gap-2 text-[10px] font-semibold text-[#5c52d6]">
-          <Sparkles className="h-3.5 w-3.5" />
-          Built as one operating system
-        </span>
-      </div>
       <h2 className="nx-display text-3xl text-[#17171f] md:text-4xl">
         {title}
       </h2>
@@ -215,19 +226,6 @@ export function SectionHeader({
         </p>
       ) : null}
     </div>
-  );
-}
-
-export function CheckList({ items }: { items: readonly string[] }) {
-  return (
-    <ul className="space-y-3">
-      {items.map((item) => (
-        <li key={item} className="flex gap-3 text-sm leading-6 text-[#555560]">
-          <CheckCircle2 className="mt-0.5 h-5 w-5 flex-none text-[#159669]" />
-          <span>{item}</span>
-        </li>
-      ))}
-    </ul>
   );
 }
 

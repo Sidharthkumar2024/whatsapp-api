@@ -15,6 +15,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import { ArrowLeft, Clock3, MessageSquare, Plus, Trash2 } from "lucide-react";
+import { Permissions, RolePermissions } from "@nexaflow/shared";
 import {
   ReactFlow,
   Background,
@@ -35,6 +37,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import { useAuth } from "../../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../../src/components/DashboardShell";
+import { usePortalAppearance } from "../../../../src/components/PortalAppearance";
 import { api, ApiClientError } from "../../../../src/lib/api";
 
 type DelayUnit = "Hours" | "Days";
@@ -45,16 +48,24 @@ interface TemplateLite {
   language: string;
   status: string;
   bodyText?: string;
+  category?: string;
+  templateType?: string | null;
+  headerType?: string | null;
+  headerText?: string | null;
+  buttons?: Array<{ type?: string; urlType?: string; url?: string }> | null;
+  carousel?: unknown[] | null;
 }
 
 interface SequenceDetail {
   id: string;
   name: string;
+  status: "DRAFT" | "ACTIVE" | "PAUSED" | "ARCHIVED";
+  trigger: "MANUAL" | "CONTACT_CREATED" | "TAG_ADDED";
+  triggerTag: string | null;
   steps: Array<{ delayHours: number; templateId: string; languageCode?: string; bodyParams?: string[] }>;
 }
 
 interface DripNodeData {
-  messageName: string;
   templateId: string;
   templateName: string;
   templateLanguage: string;
@@ -78,6 +89,16 @@ function bodyVariableCount(template: TemplateLite | undefined) {
   return new Set(Array.from((template?.bodyText ?? "").matchAll(/\{\{\s*(\d+)\s*\}\}/g), (match) => Number(match[1]))).size;
 }
 
+function isSupportedTemplate(template: TemplateLite | undefined) {
+  if (!template || template.status !== "APPROVED") return false;
+  const buttons = Array.isArray(template.buttons) ? template.buttons : [];
+  return !["AUTHENTICATION", "OTP"].includes(template.category ?? "") &&
+    (!template.templateType || template.templateType === "CUSTOM") &&
+    (!template.headerType || ["NONE", "TEXT"].includes(template.headerType)) &&
+    !/\{\{\s*\d+\s*\}\}/.test(template.headerText ?? "") && !template.carousel?.length &&
+    !buttons.some((button) => ["COPY_CODE", "OTP", "FLOW"].includes(button?.type ?? "") ||
+      (button?.type === "URL" && (button.urlType === "DYNAMIC" || button.url?.includes("{{"))));
+}
 
 // Derive the linear send order: walk the connected chain from its single root;
 // fall back to top-to-bottom vertical position if it isn't one clean chain.
@@ -111,25 +132,25 @@ function DripStepNode({ data, selected }: { data: DripNodeData; selected: boolea
   const hours = toHours(data.delayValue, data.delayUnit);
   return (
     <div
-      className={`min-w-[220px] rounded-xl border bg-white shadow-sm transition-all ${
-        selected ? "border-blue-400 ring-1 ring-blue-300" : "border-slate-200"
+      className={`w-[235px] rounded-xl border bg-white shadow-sm transition-all ${
+        selected ? "border-[#5c52d6] ring-2 ring-[#5c52d6]/30" : "border-slate-200"
       }`}
     >
       <Handle type="target" position={Position.Top} className="!h-2.5 !w-2.5 !bg-slate-400" />
-      <div className="flex items-center gap-1.5 rounded-t-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-slate-700">
-        💬 {data.messageName?.trim() ? data.messageName : "Template Message"}
+      <div className="flex items-center gap-2 rounded-t-xl bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-900">
+        <MessageSquare size={15} aria-hidden="true" /> WhatsApp template
       </div>
       <div className="space-y-2 px-3 py-2 text-xs">
         <div>
           <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Template</div>
-          <div className={data.templateName ? "font-medium text-slate-800" : "text-slate-400"}>
+          <div className={data.templateName ? "break-words font-medium text-slate-800" : "text-slate-500"}>
             {data.templateName
               ? `${data.templateName}${data.templateLanguage ? ` (${data.templateLanguage})` : ""}`
               : "No template selected"}
           </div>
         </div>
         <div>
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">⏱ Delay</div>
+          <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500"><Clock3 size={12} aria-hidden="true" /> Delay</div>
           <div className="text-slate-700">
             {hours === 0 ? "Immediately" : `${data.delayValue} ${data.delayUnit.toLowerCase()}`}
           </div>
@@ -147,15 +168,18 @@ const nodeTypes: NodeTypes = { dripStep: DripStepNode };
 // ---------------------------------------------------------------------------
 
 export default function DripBuilderPage() {
-  const { user, features, loading, signOut } = useAuth({
+  const { user, access, features, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
   const router = useRouter();
   const params = useParams<{ id: string }>();
   const id = params?.id;
+  const { dark } = usePortalAppearance();
+  const canManage = Boolean(user && RolePermissions[user.role].includes(Permissions.DRIP_SEQUENCE_MANAGE) &&
+    (!access || access.permissions.includes(Permissions.DRIP_SEQUENCE_MANAGE)));
 
-  const [name, setName] = useState("");
+  const [sequence, setSequence] = useState<SequenceDetail | null>(null);
   const [templates, setTemplates] = useState<TemplateLite[]>([]);
   const [rfNodes, setRfNodes] = useState<RFNode[]>([]);
   const [rfEdges, setRfEdges] = useState<RFEdge[]>([]);
@@ -163,18 +187,20 @@ export default function DripBuilderPage() {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const counter = useRef(0);
+  const submitting = useRef(false);
 
   useEffect(() => {
-    if (!user || !id) return;
+    if (!canManage || !id) return;
+    let cancelled = false;
     void (async () => {
       try {
         const [seq, tmpls] = await Promise.all([
           api.get<SequenceDetail>(`/api/v1/drip-sequences/${id}`),
           api.get<TemplateLite[]>("/api/v1/templates"),
         ]);
-        setName(seq.name);
+        if (cancelled) return;
+        setSequence(seq);
         setTemplates(tmpls);
         const list = seq.steps?.length ? seq.steps : [{ delayHours: 0, templateId: "" }];
         const nodes: RFNode[] = [];
@@ -188,7 +214,6 @@ export default function DripBuilderPage() {
             type: "dripStep",
             position: { x: 260, y: 60 + i * 170 },
             data: {
-              messageName: "",
               templateId: s.templateId,
               templateName: tmpl?.name ?? "",
               templateLanguage: s.languageCode || tmpl?.language || "",
@@ -210,10 +235,11 @@ export default function DripBuilderPage() {
         setRfEdges(edges);
         setSelectedId(nodes[0]?.id ?? null);
       } catch (e) {
-        setErr(e instanceof ApiClientError ? e.message : "Failed to load sequence.");
+        if (!cancelled) setErr(e instanceof ApiClientError ? e.message : "Failed to load sequence.");
       }
     })();
-  }, [user, id]);
+    return () => { cancelled = true; };
+  }, [canManage, id]);
 
   const selectedData = useMemo(() => {
     const n = rfNodes.find((x) => x.id === selectedId);
@@ -231,22 +257,31 @@ export default function DripBuilderPage() {
   }, []);
 
   const onConnect = useCallback((conn: Connection) => {
-    setRfEdges((eds) => addEdge({ ...conn, markerEnd: { type: MarkerType.ArrowClosed } }, eds));
+    if (conn.source === conn.target) return;
+    const remaining = rfEdges.filter((edge) => edge.source !== conn.source && edge.target !== conn.target);
+    const bySource = new Map(remaining.map((edge) => [edge.source, edge.target]));
+    const seen = new Set<string>();
+    for (let next: string | undefined = conn.target; next; next = bySource.get(next)) {
+      if (next === conn.source || seen.has(next)) return;
+      seen.add(next);
+    }
+    setRfEdges(addEdge({ ...conn, markerEnd: { type: MarkerType.ArrowClosed } }, remaining));
     setDirty(true);
-  }, []);
+  }, [rfEdges]);
 
   const onNodeClick = useCallback((_: unknown, node: RFNode) => setSelectedId(node.id), []);
 
   const addStep = useCallback(() => {
+    if (rfNodes.length >= 20) return;
     counter.current += 1;
     const nid = `step_${counter.current}_${Date.now().toString(36)}`;
-    const tail = rfNodes.reduce<RFNode | null>((a, b) => (!a || b.position.y > a.position.y ? b : a), null);
+    const tailId = orderedNodeIds(rfNodes, rfEdges).at(-1);
+    const tail = rfNodes.find((node) => node.id === tailId);
     const newNode: RFNode = {
       id: nid,
       type: "dripStep",
       position: { x: tail?.position.x ?? 260, y: tail ? tail.position.y + 170 : 60 },
       data: {
-        messageName: "",
         templateId: "",
         templateName: "",
         templateLanguage: "",
@@ -265,7 +300,7 @@ export default function DripBuilderPage() {
       );
     setSelectedId(nid);
     setDirty(true);
-  }, [rfNodes]);
+  }, [rfNodes, rfEdges]);
 
   function patchSelected(patch: Partial<DripNodeData>) {
     if (!selectedId) return;
@@ -288,17 +323,17 @@ export default function DripBuilderPage() {
     setDirty(true);
   }
 
-  async function save() {
+  async function save(activate = false) {
+    if (submitting.current || !sequence || sequence.status === "ARCHIVED") return;
     setErr(null);
-    setNotice(null);
     const order = orderedNodeIds(rfNodes, rfEdges);
     const ordered = order
       .map((nid) => rfNodes.find((n) => n.id === nid))
       .filter((n): n is RFNode => Boolean(n));
     if (ordered.length === 0) return setErr("Add at least one message node.");
     const data = ordered.map(nodeData);
-    if (data.some((step) => templates.find((template) => template.id === step.templateId)?.status !== "APPROVED")) {
-      return setErr("Choose an approved WhatsApp template for every message step.");
+    if (data.some((step) => !isSupportedTemplate(templates.find((template) => template.id === step.templateId)))) {
+      return setErr("Choose an approved WhatsApp template that uses only body values for every step.");
     }
     if (data.some((step) => {
       const count = bodyVariableCount(templates.find((template) => template.id === step.templateId));
@@ -313,16 +348,17 @@ export default function DripBuilderPage() {
       delayHours: toHours(d.delayValue, d.delayUnit),
       templateId: d.templateId,
       languageCode: d.templateLanguage || "en_US",
-      ...(d.bodyParams.length > 0 ? { bodyParams: d.bodyParams } : {}),
+      ...(d.bodyParams.length > 0 ? { bodyParams: d.bodyParams.slice(0, bodyVariableCount(templates.find((template) => template.id === d.templateId))) } : {}),
     }));
+    submitting.current = true;
     setBusy(true);
     try {
-      await api.patch(`/api/v1/drip-sequences/${id}`, { steps: payloadSteps });
-      setNotice("Sequence saved.");
+      await api.patch(`/api/v1/drip-sequences/${id}`, { steps: payloadSteps, ...(activate ? { status: "ACTIVE" } : {}) });
       router.push("/drip-sequences");
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Failed to save sequence.");
       setBusy(false);
+      submitting.current = false;
     }
   }
 
@@ -330,70 +366,63 @@ export default function DripBuilderPage() {
     return <div className="p-10 text-sm text-slate-500">Loading…</div>;
   }
 
+  const readOnly = sequence?.status === "ARCHIVED";
+  const selectedTemplate = templates.find((template) => template.id === selectedData?.templateId);
+  const trigger = sequence?.trigger === "TAG_ADDED" ? `Tag added: ${sequence.triggerTag}`
+    : sequence?.trigger === "CONTACT_CREATED" ? "Contact created" : "Manual enrollment";
+
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <nav className="mb-1 text-xs text-slate-400">
-            WhatsApp <span className="px-1">•</span>
-            <Link href="/drip-sequences" className="hover:text-slate-600">
-              Drip sequences
-            </Link>{" "}
-            <span className="px-1">•</span>
-            <span className="text-slate-600">Visual Builder</span>
+          <nav aria-label="Breadcrumb" className="mb-2 text-xs text-slate-600">
+            <Link href="/drip-sequences" className="inline-flex items-center gap-1 hover:underline"><ArrowLeft size={14} aria-hidden="true" /> Drip sequences</Link>
           </nav>
-          <h1 className="text-2xl font-semibold tracking-tight">{name || "Drip sequence"}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{sequence?.name || "Drip sequence"}</h1>
+          {sequence && <p className="mt-1 text-sm text-slate-600">{trigger} <span aria-hidden="true">·</span> <span className="capitalize">{sequence.status.toLowerCase()}</span></p>}
         </div>
-        <div className="flex items-center gap-2">
+        {sequence && !readOnly && <div className="flex flex-wrap items-center gap-2">
           {dirty && (
             <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
-              unsaved
+              Unsaved changes
             </span>
           )}
           <button
             type="button"
             onClick={() => void save()}
             disabled={busy}
-            className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
+            className="nx-button nx-button-secondary"
           >
             {busy ? "Saving…" : "Save sequence"}
           </button>
-        </div>
+          {sequence.status === "DRAFT" && <button type="button" onClick={() => void save(true)} disabled={busy}
+            className="nx-button nx-button-brand">Save and activate</button>}
+        </div>}
       </header>
 
-      {(err || notice) && (
-        <div
-          role={err ? "alert" : "status"}
-          className={`mb-4 rounded-md px-3 py-2 text-sm ${
-            err
-              ? "border border-red-200 bg-red-50 text-red-700"
-              : "border border-emerald-200 bg-emerald-50 text-emerald-700"
-          }`}
-        >
-          {err ?? notice}
-        </div>
-      )}
+      {err && <p role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{err}</p>}
+      {!canManage && <p className="text-sm text-slate-600">Your workspace role cannot manage drip sequences.</p>}
+      {canManage && !sequence && !err && <p role="status" className="text-sm text-slate-600">Loading sequence…</p>}
 
-      <div className="flex h-[68vh] gap-4">
-        {/* Palette */}
-        <div className="w-48 shrink-0 space-y-3 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Add node</div>
+      {sequence && <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
+        <section className="nx-surface min-w-0 overflow-hidden" aria-label="Sequence builder">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 p-3">
+            <div>
+              <h2 className="text-sm font-semibold">Message sequence</h2>
+              <p className="mt-0.5 text-xs text-slate-600">{rfNodes.length} of 20 steps · {rfNodes.length === 1 ? "One message" : "Messages follow the connected path"}</p>
+            </div>
+          {!readOnly && (
           <button
             type="button"
             onClick={addStep}
-            className="flex w-full items-center gap-2 rounded-md border border-slate-200 px-2 py-2 text-left text-xs hover:bg-slate-50"
+            disabled={rfNodes.length >= 20 || busy}
+            className="nx-button nx-button-secondary"
           >
-            <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-medium text-white">＋</span>
-            <span className="text-slate-700">Template Message</span>
+            <Plus size={16} aria-hidden="true" /> Add message step
           </button>
-          <div className="rounded-md border border-slate-200 bg-slate-50 p-2 text-[10px] leading-4 text-slate-600">
-            Drag a card to reposition it. Drag from the bottom dot of one card onto the top dot of the next to
-            connect them. The send order follows the connections, top to bottom.
+          )}
           </div>
-        </div>
-
-        {/* Canvas */}
-        <div className="relative flex-1 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+        <div className="relative h-[42vh] min-h-[280px] overflow-hidden bg-slate-50 xl:h-[60vh]">
           <ReactFlow
             nodes={rfNodes}
             edges={rfEdges}
@@ -403,48 +432,45 @@ export default function DripBuilderPage() {
             onNodeClick={onNodeClick}
             onPaneClick={() => setSelectedId(null)}
             nodeTypes={nodeTypes}
+            colorMode={dark ? "dark" : "light"}
+            nodesDraggable={!readOnly && !busy}
+            nodesConnectable={!readOnly && !busy}
+            deleteKeyCode={null}
             fitView
           >
             <Background gap={16} size={1} />
             <Controls />
           </ReactFlow>
         </div>
+        </section>
 
-        {/* Configure drawer */}
-        <aside className="w-[320px] shrink-0 overflow-y-auto rounded-lg border border-slate-200 bg-white p-4">
-          <h2 className="text-sm font-semibold text-slate-800">Configure Template</h2>
+        <aside className="nx-surface min-w-0 p-4 xl:max-h-[calc(60vh+4.5rem)] xl:overflow-y-auto">
+          <h2 className="text-sm font-semibold text-slate-900">Message settings</h2>
           {!selectedData ? (
             <p className="mt-3 text-xs text-slate-400">Select a message node to configure it.</p>
           ) : (
-            <div className="mt-3 space-y-3">
+            <fieldset disabled={readOnly || busy} className="mt-3 min-w-0 space-y-4">
               <label className="block text-xs font-medium text-slate-600">
-                Message Name
-                <input
-                  value={selectedData.messageName}
-                  onChange={(e) => patchSelected({ messageName: e.target.value })}
-                  placeholder="Enter message name"
-                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
-                />
-              </label>
-              <label className="block text-xs font-medium text-slate-600">
-                Select Template
+                Approved template
                 <select
                   value={selectedData.templateId}
                   onChange={(e) => selectTemplate(e.target.value)}
-                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+                  className="nx-input mt-1 h-10 nx-workspace-select min-h-10"
                 >
                   <option value="">Select template…</option>
-                  {templates.filter((template) => template.status === "APPROVED" || template.id === selectedData.templateId).map((template) => (
-                    <option key={template.id} value={template.id} disabled={template.status !== "APPROVED"}>
-                      {template.name} ({template.language}){template.status !== "APPROVED" ? ` · ${template.status}` : ""}
+                  {templates.filter((template) => isSupportedTemplate(template) || template.id === selectedData.templateId).map((template) => (
+                    <option key={template.id} value={template.id} disabled={!isSupportedTemplate(template)}>
+                      {template.name} ({template.language}){!isSupportedTemplate(template) ? " · Unavailable for drips" : ""}
                     </option>
                   ))}
                 </select>
               </label>
-              {Array.from({ length: bodyVariableCount(templates.find((template) => template.id === selectedData.templateId)) }, (_, index) => (
+              {!templates.some(isSupportedTemplate) && <p className="text-xs text-slate-600">Add an approved template with body values in <Link href="/templates" className="font-semibold underline">Templates</Link>.</p>}
+              {selectedTemplate?.bodyText && <p className="whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">{selectedTemplate.bodyText.replace(/\{\{\s*(\d+)\s*\}\}/g, (match, position: string) => selectedData.bodyParams[Number(position) - 1] || match)}</p>}
+              {Array.from({ length: bodyVariableCount(selectedTemplate) }, (_, index) => (
                 <label key={index} className="block text-xs font-medium text-slate-600">
                   {`Message value {{${index + 1}}}`}
-                  <input value={selectedData.bodyParams[index] ?? ""} maxLength={400} className="nx-input mt-1"
+                  <input value={selectedData.bodyParams[index] ?? ""} maxLength={400} className="nx-input mt-1 h-10"
                     onChange={(event) => {
                       const bodyParams = [...selectedData.bodyParams];
                       bodyParams[index] = event.target.value;
@@ -462,32 +488,32 @@ export default function DripBuilderPage() {
                     max={selectedData.delayUnit === "Days" ? 30 : 720}
                     value={selectedData.delayValue}
                     onChange={(e) => patchSelected({ delayValue: Number(e.target.value) })}
-                    className="rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+                    className="nx-input h-10"
                   />
                   <select
                     aria-label="Delay unit"
                     value={selectedData.delayUnit}
                     onChange={(e) => patchSelected({ delayUnit: e.target.value as DelayUnit })}
-                    className="rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+                    className="nx-input h-10 nx-workspace-select min-h-10"
                   >
                     <option value="Hours">Hours</option>
                     <option value="Days">Days</option>
                   </select>
                 </div>
-                <p className="mt-1 text-[10px] text-slate-400">Wait this long before sending this message.</p>
+                <p className="mt-1 text-xs text-slate-600">After {orderedNodeIds(rfNodes, rfEdges)[0] === selectedId ? "the contact enrolls" : "the previous message sends"}. Use 0 to send immediately.</p>
               </div>
 
-              <button
+              {!readOnly && <button
                 type="button"
                 onClick={deleteSelected}
-                className="w-full rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
+                className="nx-button nx-button-danger"
               >
-                🗑 Delete node
-              </button>
-            </div>
+                <Trash2 size={15} aria-hidden="true" /> Remove step
+              </button>}
+            </fieldset>
           )}
         </aside>
-      </div>
+      </div>}
     </DashboardShell>
   );
 }

@@ -12,14 +12,13 @@
 #
 # Overrides (env vars):
 #   APP_DIR=/opt/whatsapp-api  BRANCH=main  BASE_URL=http://<auto-detected-ip>
-#   SEED_PASSWORD=Admin@12345  SKIP_ELASTICSEARCH=0
+#   SKIP_ELASTICSEARCH=0
 # =============================================================================
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/whatsapp-api}"
 BRANCH="${BRANCH:-main}"
 REPO_URL="${REPO_URL:-https://github.com/Sidharthkumar2024/whatsapp-api.git}"
-SEED_PASSWORD="${SEED_PASSWORD:-Admin@12345}"
 SKIP_ELASTICSEARCH="${SKIP_ELASTICSEARCH:-0}"
 
 log() { printf "\n\033[1;36m==> %s\033[0m\n" "$*"; }
@@ -113,12 +112,10 @@ for i in $(seq 1 30); do
   sleep 2
 done
 
-# --- 8. Schema + seed -------------------------------------------------------
+# --- 8. Schema --------------------------------------------------------------
 log "Applying database schema..."
 npx prisma generate --schema packages/db/prisma/schema.prisma
 npx prisma db push --schema packages/db/prisma/schema.prisma
-log "Seeding panel users (password: ${SEED_PASSWORD})..."
-SEED_PANEL_PASSWORD="$SEED_PASSWORD" npm run seed:panel-users || true
 
 # --- 9. Build ---------------------------------------------------------------
 log "Building apps (this can take a few minutes)..."
@@ -167,7 +164,8 @@ echo "  API (via nginx)    : ${api_nginx}"
 echo "  Web (3000)         : ${web_code}"
 echo
 if [ "$api_direct" = "200" ] && [ "$web_code" = "200" ]; then
-  echo "✅ LIVE — open ${BASE_URL}  (super admin: admin@medscub.in / ${SEED_PASSWORD})"
+  echo "✅ LIVE — open ${BASE_URL}"
+  echo "For a fresh production instance, use the private owner bootstrap in docs/DEPLOY_VPS.md."
 else
   echo "⚠️  Something isn't answering. Check: pm2 logs nexaflow-api --lines 40 --nostream"
 fi

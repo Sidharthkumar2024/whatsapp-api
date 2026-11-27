@@ -80,7 +80,7 @@ export const metaProvider: WhatsAppProvider = {
       messaging_product: "whatsapp",
       to: args.to,
       type: "text",
-      text: { body: args.body, preview_url: false },
+      text: { body: args.body, preview_url: args.previewUrl === true },
     };
     if (args.contextMessageId) body.context = { message_id: args.contextMessageId };
     const res = await postToMeta(url, args.accessToken, body);

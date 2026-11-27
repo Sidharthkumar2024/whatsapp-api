@@ -33,7 +33,8 @@ interface ContactOption { id: string; name: string; phoneNumber: string }
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const ZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Asia/Karachi", "Asia/Dhaka", "Asia/Kathmandu", "Asia/Colombo",
   "Europe/London", "Europe/Berlin", "America/New_York", "America/Chicago", "America/Los_Angeles", "Australia/Sydney", "Africa/Nairobi", "UTC"];
-const field = "nx-workspace-field mt-1 block w-full";
+const field = "nx-workspace-field mt-1 block min-h-10 w-full rounded-lg";
+const selectField = `${field} nx-workspace-select`;
 const message = (e: unknown, fallback: string) => (e instanceof ApiClientError ? e.message : fallback);
 
 function useDialog(open: boolean) {
@@ -197,12 +198,12 @@ export function AvailabilityDialog({ open, onClose, onSaved, services }: {
               <input type="number" min={1} max={60} value={form.holdMinutes} onChange={num("holdMinutes")} className={field} />
             </label>
             <label className="col-span-2 text-xs font-medium text-[var(--nx-muted)] sm:col-span-1">Time zone
-              <select value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} className={field}>
+              <select value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} className={selectField}>
                 {[...new Set([form.timezone, ...ZONES])].map((z) => <option key={z} value={z}>{z}</option>)}
               </select>
             </label>
             <label className="col-span-2 text-xs font-medium text-[var(--nx-muted)]">Default service (optional)
-              <select value={form.defaultServiceId ?? ""} onChange={(e) => setForm({ ...form, defaultServiceId: e.target.value || null })} className={field}>
+              <select value={form.defaultServiceId ?? ""} onChange={(e) => setForm({ ...form, defaultServiceId: e.target.value || null })} className={selectField}>
                 <option value="">None</option>
                 {services.filter((s) => s.isActive).map((s) => <option key={s.id} value={s.id}>{s.name} · {s.durationMinutes} min</option>)}
               </select>
@@ -272,7 +273,7 @@ export function BlockTimeDialog({ open, onClose, onSaved, timezone, people = [] 
       <div className="space-y-3">
         {people.length > 0 && (
           <label className="block text-xs font-medium text-slate-600">Who
-            <select value={who} onChange={(e) => setWho(e.target.value)} className={field}>
+            <select value={who} onChange={(e) => setWho(e.target.value)} className={selectField}>
               <option value="">Everyone (close the business)</option>
               {people.map((p) => <option key={p.userId} value={p.userId}>{p.name} only</option>)}
             </select>
@@ -334,24 +335,34 @@ export function NewAppointmentDialog({ open, onClose, onSaved, services, default
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (open) setServiceId((current) => current || defaultServiceId || active[0]?.id || "");
+    if (open) setServiceId(current => active.some(service => service.id === current)
+      ? current : active.find(service => service.id === defaultServiceId)?.id ?? active[0]?.id ?? "");
   }, [open, defaultServiceId, active]);
 
   useEffect(() => {
     if (!open || !serviceId) return;
+    const controller = new AbortController();
     setSlots(null);
+    setErr(null);
     setStartsAt("");
     const person = withUserId ? `&staffUserId=${encodeURIComponent(withUserId)}` : "";
-    api.get<{ configured: boolean; slots: Slot[]; staff?: SlotStaff[]; staffMode?: boolean }>(`/api/v1/appointments/slots?serviceId=${encodeURIComponent(serviceId)}&days=14${person}`)
-      .then((r) => {
-        const staff = r.staff ?? [];
+    api.get<{ configured: boolean; slots: Slot[]; staff?: SlotStaff[]; staffMode?: boolean }>(`/api/v1/appointments/slots?serviceId=${encodeURIComponent(serviceId)}&days=14${person}`, { signal: controller.signal })
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        const staff = result.staff ?? [];
         // The chosen person doesn't do this service: go back to anyone free.
         if (withUserId && !staff.some((p) => p.userId === withUserId)) { setWithUserId(""); return; }
         setPeople(staff);
-        setSlots(r.slots);
-        setConfigured(r.configured || r.staffMode === true);
+        setSlots(result.slots);
+        setConfigured(result.configured || result.staffMode === true);
       })
-      .catch((e) => setErr(message(e, "Unable to load free times.")));
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        setSlots([]);
+        setConfigured(true);
+        setErr(message(error, "Unable to load free times."));
+      });
+    return () => controller.abort();
   }, [open, serviceId, withUserId]);
 
   useEffect(() => {
@@ -393,29 +404,29 @@ export function NewAppointmentDialog({ open, onClose, onSaved, services, default
 
   return (
     <Dialog open={open} title="New appointment" onClose={onClose}>
-      <p className="mb-3 text-sm text-slate-600">Only free times are offered; a full time is refused.</p>
-      {err && <p role="alert" className="mb-3 rounded-md bg-red-50 p-2 text-sm text-red-700">{err}</p>}
+      <p className="mb-3 text-sm text-[var(--nx-muted)]">Only free times are offered; a full time is refused.</p>
+      {err && <p role="alert" className="mb-3 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2 text-sm nx-action-danger">{err}</p>}
       <div className="space-y-3">
-        <label className="block text-xs font-medium text-slate-600">Service
-          <select value={serviceId} onChange={(e) => setServiceId(e.target.value)} className={field}>
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">Service
+          <select value={serviceId} onChange={(e) => setServiceId(e.target.value)} className={selectField}>
             {active.length === 0 && <option value="">Add a service first</option>}
             {active.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.durationMinutes} min</option>)}
           </select>
         </label>
         {(people.length > 0 || withUserId) && (
-          <label className="block text-xs font-medium text-slate-600">With
-            <select value={withUserId} onChange={(e) => setWithUserId(e.target.value)} className={field}>
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">With
+            <select value={withUserId} onChange={(e) => setWithUserId(e.target.value)} className={selectField}>
               <option value="">Anyone free (fairest share)</option>
               {people.map((p) => <option key={p.userId} value={p.userId}>{p.displayName}</option>)}
             </select>
           </label>
         )}
         <div>
-          <p className="text-xs font-medium text-slate-600">Customer</p>
+          <p className="text-xs font-medium text-[var(--nx-muted)]">Customer</p>
           {contact ? (
             <p className="mt-1 flex items-center justify-between rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-sm">
               {contact.name} · {contact.phoneNumber}
-              <button type="button" className="text-xs underline" onClick={() => setContact(null)}>Change</button>
+              <button type="button" className="nx-workspace-button rounded-lg text-xs" onClick={() => setContact(null)}>Change</button>
             </p>
           ) : (
             <>
@@ -427,7 +438,7 @@ export function NewAppointmentDialog({ open, onClose, onSaved, services, default
                   ))}
                 </ul>
               )}
-              <p className="mt-2 text-xs text-slate-500">Or a walk-in customer:</p>
+              <p className="mt-2 text-xs text-[var(--nx-muted)]">Or a walk-in customer:</p>
               <div className="grid grid-cols-2 gap-2">
                 <input aria-label="Walk-in name" value={walkIn.name} onChange={(e) => setWalkIn({ ...walkIn, name: e.target.value })} placeholder="Name" className={field} />
                 <input aria-label="Walk-in phone" value={walkIn.phoneNumber} onChange={(e) => setWalkIn({ ...walkIn, phoneNumber: e.target.value })} placeholder="+91 98100 00000" className={field} />
@@ -436,22 +447,22 @@ export function NewAppointmentDialog({ open, onClose, onSaved, services, default
           )}
         </div>
         <div>
-          <p className="text-xs font-medium text-slate-600">Time</p>
+          <p className="text-xs font-medium text-[var(--nx-muted)]">Time</p>
           {!configured ? (
             <>
               <p className="mt-1 text-xs text-amber-800">Availability is not saved yet, so any time can be booked.</p>
               <input type="datetime-local" aria-label="Appointment time" value={manualTime} onChange={(e) => setManualTime(e.target.value)} className={field} />
             </>
-          ) : slots === null ? <p className="mt-1 text-sm text-slate-500">Loading free times…</p>
-            : byDay.length === 0 ? <p className="mt-1 text-sm text-slate-500">No free times in the next 14 days.</p> : (
+          ) : slots === null ? <p className="mt-1 text-sm text-[var(--nx-muted)]">Loading free times…</p>
+            : byDay.length === 0 ? <p className="mt-1 text-sm text-[var(--nx-muted)]">No free times in the next 14 days.</p> : (
               <div className="mt-1 max-h-56 space-y-2 overflow-y-auto">
                 {byDay.map(([date, daySlots]) => (
                   <div key={date}>
-                    <p className="text-xs font-semibold text-slate-700">{new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</p>
+                    <p className="text-xs font-semibold text-[var(--nx-text)]">{new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</p>
                     <div className="mt-1 flex flex-wrap gap-1">
                       {daySlots.map((s) => (
                         <button key={s.startsAt} type="button" aria-pressed={startsAt === s.startsAt} onClick={() => setStartsAt(s.startsAt)}
-                          className={`rounded-md border px-2 py-1 text-xs ${startsAt === s.startsAt ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 hover:bg-slate-50"}`}>
+                          className={`nx-workspace-button min-h-9 rounded-lg px-3 text-xs ${startsAt === s.startsAt ? "nx-workspace-button-primary" : ""}`}>
                           {s.localTime}{s.remaining > 1 ? ` (${s.remaining})` : ""}
                         </button>
                       ))}
@@ -461,12 +472,12 @@ export function NewAppointmentDialog({ open, onClose, onSaved, services, default
               </div>
             )}
         </div>
-        <label className="block text-xs font-medium text-slate-600">Note (optional)
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">Note (optional)
           <input value={notes} maxLength={2000} onChange={(e) => setNotes(e.target.value)} className={field} />
         </label>
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm">Cancel</button>
-          <button type="button" disabled={busy} onClick={save} className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-60">
+          <button type="button" onClick={onClose} className="nx-workspace-button rounded-lg">Cancel</button>
+          <button type="button" disabled={busy || !serviceId || (configured ? !startsAt : !manualTime)} onClick={save} className="nx-workspace-button nx-workspace-button-primary rounded-lg">
             {busy ? "Booking…" : "Book"}
           </button>
         </div>
@@ -506,9 +517,9 @@ export function AppointmentCalendar({ start, count, timezone, appointments, bloc
           appointmentDateAt(new Date(Date.parse(block.endsAt) - 1), timezone) >= day);
         return (
           <section key={day} className="min-h-28 rounded-lg border border-slate-200 bg-white p-2">
-            <h3 className="text-xs font-semibold text-slate-700">{new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" })}</h3>
+            <h3 className="text-xs font-semibold text-[var(--nx-text)]">{new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" })}</h3>
             {dayBlocks.map((b) => (
-              <p key={b.id} className="mt-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">
+              <p key={b.id} className="mt-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-[var(--nx-muted)]">
                 {b.staffUserId ? `${staffNames?.get(b.staffUserId) ?? "Staff"} off` : "Blocked"}{b.reason ? ` · ${b.reason}` : ""}
               </p>
             ))}

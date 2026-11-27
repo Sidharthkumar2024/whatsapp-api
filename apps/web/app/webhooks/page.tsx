@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { ChevronDown, RefreshCw } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -16,6 +17,8 @@ interface Webhook {
   createdAt: string;
 }
 
+const DEFAULT_EVENTS = ["MESSAGE_RECEIVED", "APPOINTMENT_BOOKED"];
+
 interface WebhookLog {
   id: string;
   webhookId: string;
@@ -30,22 +33,23 @@ interface WebhookLog {
   createdAt: string;
 }
 
-const ALL_EVENTS = [
-  "MESSAGE_SENT",
-  "MESSAGE_RECEIVED",
-  "MESSAGE_STATUS",
-  "LEAD_CREATED",
-  "CONTACT_TAGGED",
-  "CONTACT_OPTED_IN",
-  "CONTACT_OPTED_OUT",
-  "CAMPAIGN_COMPLETED",
-  "CONVERSATION_ASSIGNED",
-  "APPOINTMENT_BOOKED",
-  "FORM_SUBMITTED",
-  "REMINDER_SENT",
-  "REMINDER_FAILED",
-  "REMINDER_SKIPPED",
+const EVENT_GROUPS = [
+  { label: "Messaging", events: ["MESSAGE_SENT", "MESSAGE_RECEIVED", "MESSAGE_STATUS", "CONVERSATION_ASSIGNED"] },
+  { label: "Contacts and leads", events: ["LEAD_CREATED", "CONTACT_TAGGED", "CONTACT_OPTED_IN", "CONTACT_OPTED_OUT"] },
+  { label: "Campaigns, appointments and forms", events: ["CAMPAIGN_COMPLETED", "APPOINTMENT_BOOKED", "FORM_SUBMITTED"] },
+  { label: "Reminders", events: ["REMINDER_SENT", "REMINDER_FAILED", "REMINDER_SKIPPED"] },
 ];
+
+type DeliveryFilter = "all" | "retry" | "failed" | "delivered";
+
+function deliveryState(log: WebhookLog): Exclude<DeliveryFilter, "all"> {
+  if (log.statusCode !== null && log.statusCode >= 200 && log.statusCode < 300) return "delivered";
+  return log.nextRetryAt ? "retry" : "failed";
+}
+
+function searchText(value: string): string {
+  return value.toLowerCase().trim().replaceAll("_", " ");
+}
 
 export default function WebhooksPage() {
   const { user, loading, signOut } = useAuth({
@@ -55,11 +59,12 @@ export default function WebhooksPage() {
   const [items, setItems] = useState<Webhook[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const [url, setUrl] = useState("https://");
-  const [chosen, setChosen] = useState<string[]>([
-    "MESSAGE_RECEIVED",
-    "APPOINTMENT_BOOKED",
-  ]);
+  const [chosen, setChosen] = useState<string[]>(DEFAULT_EVENTS);
+  const [enabledOnCreate, setEnabledOnCreate] = useState(true);
+  const [eventSearch, setEventSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [secretRevealed, setSecretRevealed] = useState<{
     id: string;
@@ -68,7 +73,12 @@ export default function WebhooksPage() {
   } | null>(null);
   const [retryNote, setRetryNote] = useState<{ logId: string; text: string; ok: boolean } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [logs, setLogs] = useState<WebhookLog[]>([]);
+  const [logResult, setLogResult] = useState<{ webhookId: string; logs: WebhookLog[]; error?: string } | null>(null);
+  const [logRevision, setLogRevision] = useState(0);
+  const [logSearch, setLogSearch] = useState("");
+  const [deliveryFilter, setDeliveryFilter] = useState<DeliveryFilter>("all");
+  const [testingId, setTestingId] = useState<string | null>(null);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ id: string; text: string; ok: boolean } | null>(null);
 
   async function refresh() {
@@ -85,15 +95,42 @@ export default function WebhooksPage() {
   }, [user]);
 
   useEffect(() => {
-    if (!selectedId) {
-      setLogs([]);
-      return;
-    }
+    if (!selectedId) return;
+    const controller = new AbortController();
     api
-      .get<WebhookLog[]>(`/api/v1/webhooks/${selectedId}/logs`)
-      .then(setLogs)
-      .catch(() => setLogs([]));
-  }, [selectedId]);
+      .get<WebhookLog[]>(`/api/v1/webhooks/${selectedId}/logs`, { signal: controller.signal })
+      .then((logs) => {
+        if (!controller.signal.aborted) setLogResult({ webhookId: selectedId, logs });
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        setLogResult({ webhookId: selectedId, logs: [], error: error instanceof ApiClientError ? error.message : "Unable to load delivery logs." });
+      });
+    return () => controller.abort();
+  }, [logRevision, selectedId]);
+
+  useEffect(() => {
+    if (!editingId) return;
+    const firstEvent = formRef.current?.querySelector<HTMLButtonElement>("button[aria-pressed]");
+    firstEvent?.scrollIntoView({ block: "nearest" });
+    firstEvent?.focus({ preventScroll: true });
+  }, [editingId]);
+
+  function toggleLogSelection(id: string) {
+    setSelectedId(selectedId === id ? null : id);
+    setLogSearch("");
+    setDeliveryFilter("all");
+    setLogRevision((revision) => revision + 1);
+  }
+
+  function closeForm() {
+    setShowForm(false);
+    setEditingId(null);
+    setUrl("https://");
+    setChosen(DEFAULT_EVENTS);
+    setEnabledOnCreate(true);
+    setEventSearch("");
+  }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -104,15 +141,13 @@ export default function WebhooksPage() {
     }
     setBusy(true);
     try {
-      const created = await api.post<Webhook>("/api/v1/webhooks", {
-        url,
-        events: chosen,
-        isActive: true,
-      });
-      setShowForm(false);
-      setUrl("https://");
-      setChosen(["MESSAGE_RECEIVED", "APPOINTMENT_BOOKED"]);
-      setSecretRevealed({ id: created.id, secret: created.secret });
+      if (editingId) {
+        await api.patch(`/api/v1/webhooks/${editingId}`, { events: chosen });
+      } else {
+        const created = await api.post<Webhook>("/api/v1/webhooks", { url: url.trim(), events: chosen, isActive: enabledOnCreate });
+        setSecretRevealed({ id: created.id, secret: created.secret });
+      }
+      closeForm();
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Save failed");
@@ -131,15 +166,21 @@ export default function WebhooksPage() {
   }
 
   async function sendTest(id: string) {
+    if (testingId) return;
+    setTestingId(id);
     setErr(null);
     setTestResult(null);
     try {
       const r = await api.post<{ ok: boolean; statusCode: number | null; error: string | null }>(`/api/v1/webhooks/${id}/test`, {});
       setTestResult({ id, text: r.ok ? `Test delivered (HTTP ${r.statusCode}).` : `Test failed: ${r.error ?? `HTTP ${r.statusCode}`}`, ok: r.ok });
-      if (selectedId === id) setSelectedId(null);
       setSelectedId(id);
+      setLogSearch("");
+      setDeliveryFilter("all");
+      setLogRevision((revision) => revision + 1);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Test failed");
+    } finally {
+      setTestingId(null);
     }
   }
 
@@ -156,16 +197,19 @@ export default function WebhooksPage() {
   }
 
   async function retry(log: WebhookLog) {
+    if (retryingId) return;
+    setRetryingId(log.id);
     setRetryNote(null);
     try {
       const r = await api.post<{ ok: boolean; statusCode: number | null; error: string | null }>(
         `/api/v1/webhooks/${log.webhookId}/logs/${log.id}/retry`, {},
       );
       setRetryNote({ logId: log.id, ok: r.ok, text: r.ok ? `Delivered (HTTP ${r.statusCode}).` : `Still failing: ${r.error ?? `HTTP ${r.statusCode}`}` });
-      const fresh = await api.get<WebhookLog[]>(`/api/v1/webhooks/${log.webhookId}/logs`);
-      setLogs(fresh);
+      setLogRevision((revision) => revision + 1);
     } catch (e) {
       setRetryNote({ logId: log.id, ok: false, text: e instanceof ApiClientError ? e.message : "Retry failed" });
+    } finally {
+      setRetryingId(null);
     }
   }
 
@@ -180,18 +224,27 @@ export default function WebhooksPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  const selectedLogs = logResult?.webhookId === selectedId ? logResult : null;
+  const visibleGroups = EVENT_GROUPS.map(({ label, events }) => ({
+    label, events: events.filter(event => searchText(`${label} ${event}`).includes(searchText(eventSearch))),
+  })).filter(({ events }) => events.length > 0);
+  const matchingEvents = visibleGroups.flatMap(({ events }) => events);
+  const visibleLogs = (selectedLogs?.logs ?? []).filter(log => {
+    const searchable = searchText(`${log.event} ${log.deliveryId ?? ""} ${log.statusCode ?? ""}`);
+    return searchable.includes(searchText(logSearch)) && (deliveryFilter === "all" || deliveryState(log) === deliveryFilter);
+  });
 
   return (
     <DashboardShell user={user} signOut={signOut}>
-      <header className="mb-6 flex items-center justify-between">
+      <header className="mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row">
         <div>
           <h1 className="text-2xl font-semibold">Webhooks</h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-[var(--nx-muted)]">
             Subscribe an external URL to platform events. Every delivery is signed; failed deliveries are retried for about 21 hours.
           </p>
-          <details className="mt-2 max-w-3xl text-xs text-slate-600">
-            <summary className="cursor-pointer font-medium text-slate-700">How to check a delivery is really from us</summary>
+          <details className="mt-2 max-w-3xl text-xs text-[var(--nx-muted)]">
+            <summary className="cursor-pointer font-medium text-[var(--nx-text)]">How to check a delivery is really from us</summary>
             <ul className="mt-2 list-disc space-y-1 pl-5">
               <li><code>X-NexaFlow-Signature-256: t=&lt;seconds&gt;,v1=&lt;hex&gt;</code> — HMAC-SHA256 of <code>&lt;t&gt;.&lt;raw body&gt;</code> with your secret. Reject it if <code>t</code> is more than 5 minutes from now.</li>
               <li><code>X-NexaFlow-Delivery</code> stays the same on every retry — use it to ignore repeats.</li>
@@ -201,8 +254,10 @@ export default function WebhooksPage() {
           </details>
         </div>
         <button
-          onClick={() => setShowForm((s) => !s)}
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+          type="button"
+          disabled={busy}
+          onClick={() => (showForm ? closeForm() : setShowForm(true))}
+          className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4"
         >
           {showForm ? "Cancel" : "+ New webhook"}
         </button>
@@ -213,18 +268,26 @@ export default function WebhooksPage() {
           <div className="font-medium">
             {secretRevealed.rotated ? "✓ New signing secret made." : "✓ Webhook created."} Copy the signing secret — it won't be shown again:
           </div>
-          <code className="mt-2 block break-all rounded bg-white p-2 font-mono text-xs">
+          <code className="mt-2 block break-all rounded bg-[var(--nx-surface)] p-2 font-mono text-xs">
             {secretRevealed.secret}
           </code>
           <button
-            onClick={() => navigator.clipboard.writeText(secretRevealed.secret)}
-            className="mt-2 rounded-md border border-emerald-300 bg-white px-3 py-1 text-xs hover:bg-emerald-100"
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(secretRevealed.secret);
+                setErr(null);
+              } catch {
+                setErr("Could not copy the signing secret. Select it and copy it manually.");
+              }
+            }}
+            className="nx-workspace-button mt-2 min-h-10"
           >
             Copy secret
           </button>
           <button
             onClick={() => setSecretRevealed(null)}
-            className="ml-2 text-xs text-emerald-700 hover:underline"
+            className="nx-workspace-button ml-2 mt-2 min-h-10"
           >
             Dismiss
           </button>
@@ -232,74 +295,106 @@ export default function WebhooksPage() {
       )}
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {err}
         </div>
       )}
 
       {showForm && (
         <form
+          ref={formRef}
           onSubmit={submit}
-          className="mb-6 space-y-4 rounded-lg border border-slate-200 bg-white p-5"
+          className="mb-6 space-y-4 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5"
         >
-          <div>
-            <label className="block text-sm font-medium text-slate-700">
-              Endpoint URL
-            </label>
-            <input
-              type="url"
-              required
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://your-server.example.com/nexaflow-webhook"
-              className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700">
-              Events to subscribe to
-            </label>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {ALL_EVENTS.map((ev) => {
+          {editingId ? (
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--nx-text)]">Edit events</h2>
+              <p className="mt-1 break-all font-mono text-xs text-[var(--nx-muted)]">{url}</p>
+            </div>
+          ) : (
+            <div>
+              <label htmlFor="webhook-endpoint" className="block text-sm font-medium text-[var(--nx-text)]">
+                Endpoint URL
+              </label>
+              <input
+                id="webhook-endpoint"
+                type="url"
+                required
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="https://your-server.example.com/nexaflow-webhook"
+                className="nx-workspace-field mt-2 min-h-11 w-full"
+              />
+            </div>
+          )}
+          <fieldset className="space-y-4">
+            <legend className="text-base font-semibold text-[var(--nx-text)]">Events to subscribe to</legend>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="min-w-0 flex-[1_1_15rem] text-sm font-medium">
+                Search events
+                <input type="search" value={eventSearch} onChange={event => setEventSearch(event.target.value)} placeholder="Message, contact, reminder…" className="nx-workspace-field mt-1 block min-h-11 w-full" />
+              </label>
+              <button type="button" disabled={matchingEvents.length === 0 || matchingEvents.every(event => chosen.includes(event))}
+                className="nx-workspace-button min-h-11" onClick={() => setChosen(current => [...new Set([...current, ...matchingEvents])])}>Select shown</button>
+              <button type="button" disabled={chosen.length === 0} className="nx-workspace-button min-h-11" onClick={() => setChosen([])}>Clear selection</button>
+            </div>
+            <p className="text-sm text-[var(--nx-muted)]" aria-live="polite">{chosen.length} {chosen.length === 1 ? "event" : "events"} selected</p>
+            {!visibleGroups.length && <p className="text-sm text-[var(--nx-muted)]">No events match this search.</p>}
+            <div className="grid gap-3 lg:grid-cols-2">
+              {visibleGroups.map(({ label, events }) => (
+                <section key={label} className="min-w-0 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3.5">
+                  <h3 className="mb-2 text-sm font-semibold">{label}</h3>
+                  <div className="flex flex-wrap gap-2">
+                  {events.map((ev) => {
                 const on = chosen.includes(ev);
                 return (
                   <button
                     type="button"
                     key={ev}
+                    aria-pressed={on}
                     onClick={() =>
                       setChosen((cs) =>
                         on ? cs.filter((c) => c !== ev) : [...cs, ev],
                       )
                     }
-                    className={`rounded-full px-3 py-1 text-xs ${
+                    className={`nx-workspace-button min-h-11 font-mono text-xs ${
                       on
-                        ? "bg-emerald-600 text-white"
-                        : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                        ? "nx-workspace-button-primary"
+                        : "border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)]"
                     }`}
                   >
                     {ev}
                   </button>
                 );
-              })}
+                  })}
+                  </div>
+                </section>
+              ))}
             </div>
-          </div>
+          </fieldset>
+          {!editingId && (
+            <label className="flex items-start gap-3 rounded-xl border border-[var(--nx-border)] px-4 py-3">
+              <input type="checkbox" checked={!enabledOnCreate} onChange={event => setEnabledOnCreate(!event.target.checked)} className="mt-1 size-4 accent-emerald-700" />
+              <span><span className="block text-sm font-semibold">Create paused</span><span className="block text-sm text-[var(--nx-muted)]">Turn on automatic deliveries when your receiver is ready.</span></span>
+            </label>
+          )}
           <div className="flex justify-end">
             <button
               type="submit"
-              disabled={busy}
-              className="rounded-md bg-emerald-600 px-5 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+              disabled={busy || chosen.length === 0}
+              className="nx-workspace-button nx-workspace-button-primary min-h-11 px-5"
             >
-              {busy ? "Creating…" : "Create webhook"}
+              {busy ? "Saving…" : editingId ? "Save events" : "Create webhook"}
             </button>
           </div>
         </form>
       )}
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <div className="lg:col-span-2">
-          <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <div className="min-w-0 lg:col-span-2">
+          <div className="overflow-x-auto rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)]">
             <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+              <thead className="bg-[var(--nx-surface-raised)] text-left text-xs uppercase tracking-wide text-[var(--nx-muted)]">
                 <tr>
                   <th className="px-4 py-3">URL</th>
                   <th className="px-4 py-3">Events</th>
@@ -308,24 +403,29 @@ export default function WebhooksPage() {
                   <th className="px-4 py-3 text-right"></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-[var(--nx-border)]">
                 {items.map((w) => (
                   <tr
                     key={w.id}
-                    onClick={() => setSelectedId(selectedId === w.id ? null : w.id)}
+                    onClick={() => toggleLogSelection(w.id)}
                     className={`cursor-pointer ${
-                      selectedId === w.id ? "bg-emerald-50" : "hover:bg-slate-50"
+                      selectedId === w.id ? "bg-[var(--nx-control-selected)]" : "hover:bg-[var(--nx-surface-raised)]"
                     }`}
                   >
-                    <td className="px-4 py-3 font-mono text-[11px] break-all">
-                      {w.url}
+                    <td className="px-4 py-3">
+                      <button type="button" aria-pressed={selectedId === w.id} onClick={(event) => {
+                        event.stopPropagation();
+                        toggleLogSelection(w.id);
+                      }} className="min-h-10 break-all text-left font-mono text-xs font-medium text-[var(--ag-green-strong)] hover:underline">
+                        {w.url}
+                      </button>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-1">
                         {w.events.map((e) => (
                           <span
                             key={e}
-                            className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px]"
+                            className="rounded-full bg-[var(--nx-surface-raised)] px-1.5 py-0.5 text-[10px]"
                           >
                             {e}
                           </span>
@@ -338,10 +438,10 @@ export default function WebhooksPage() {
                           ev.stopPropagation();
                           toggle(w);
                         }}
-                        className={`rounded-full px-2 py-0.5 text-xs ${
+                        className={`min-h-9 rounded-full px-2.5 py-1 text-xs ${
                           w.isActive
                             ? "bg-emerald-50 text-emerald-700"
-                            : "bg-slate-100 text-slate-600"
+                            : "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]"
                         }`}
                       >
                         {w.isActive ? "Active" : "Paused"}
@@ -355,20 +455,38 @@ export default function WebhooksPage() {
                         <span role="status" className={`mr-3 text-xs ${testResult.ok ? "text-emerald-700" : "text-red-600"}`}>{testResult.text}</span>
                       )}
                       <button
+                        type="button"
+                        disabled={busy}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setErr(null);
+                          setEditingId(w.id);
+                          setUrl(w.url);
+                          setChosen(w.events);
+                          setEventSearch("");
+                          setShowForm(true);
+                        }}
+                        className="nx-workspace-button mr-2 mt-1 min-h-9"
+                      >
+                        Edit events
+                      </button>
+                      <button
+                        type="button"
+                        disabled={testingId !== null}
                         onClick={(ev) => {
                           ev.stopPropagation();
                           void sendTest(w.id);
                         }}
-                        className="mr-3 text-xs text-slate-700 hover:underline"
+                        className="nx-workspace-button mr-2 mt-1 min-h-9"
                       >
-                        Send test
+                        {testingId === w.id ? "Sending test…" : "Send test"}
                       </button>
                       <button
                         onClick={(ev) => {
                           ev.stopPropagation();
                           void rotate(w.id);
                         }}
-                        className="mr-3 text-xs text-slate-700 hover:underline"
+                        className="nx-workspace-button mr-2 mt-1 min-h-9"
                       >
                         New secret
                       </button>
@@ -377,7 +495,7 @@ export default function WebhooksPage() {
                           ev.stopPropagation();
                           remove(w.id);
                         }}
-                        className="text-xs text-red-600 hover:underline"
+                        className="nx-workspace-button nx-action-danger mt-1 min-h-9"
                       >
                         Delete
                       </button>
@@ -388,7 +506,7 @@ export default function WebhooksPage() {
                   <tr>
                     <td
                       colSpan={5}
-                      className="px-4 py-10 text-center text-sm text-slate-500"
+                      className="px-4 py-10 text-center text-sm text-[var(--nx-muted)]"
                     >
                       No webhooks yet. Add one to receive event notifications.
                     </td>
@@ -399,24 +517,42 @@ export default function WebhooksPage() {
           </div>
         </div>
 
-        <div className="lg:col-span-1">
-          <div className="rounded-lg border border-slate-200 bg-white p-4">
-            <h2 className="mb-2 text-sm font-medium uppercase tracking-wide text-slate-500">
-              Delivery logs
-            </h2>
+        <div className="min-w-0 lg:col-span-1">
+          <section className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4" aria-labelledby="webhook-deliveries-heading">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 id="webhook-deliveries-heading" className="font-semibold">Delivery logs</h2>
+              {selectedId && <button type="button" className="nx-workspace-button min-h-10" onClick={() => setLogRevision(revision => revision + 1)}><RefreshCw size={15} aria-hidden="true" /> Refresh logs</button>}
+            </div>
             {!selectedId ? (
-              <p className="text-xs text-slate-500">Select a webhook to view its failed-delivery log.</p>
-            ) : logs.length === 0 ? (
-              <p className="text-xs text-slate-500">No failed deliveries.</p>
+              <p className="text-sm text-[var(--nx-muted)]">Select a webhook to view its recent attempts.</p>
+            ) : !selectedLogs ? (
+              <p role="status" className="text-sm text-[var(--nx-muted)]">Loading delivery logs…</p>
+            ) : selectedLogs.error ? (
+              <p role="alert" className="text-sm text-red-700 dark:text-red-300">{selectedLogs.error}</p>
+            ) : selectedLogs.logs.length === 0 ? (
+              <p className="text-sm text-[var(--nx-muted)]">No delivery attempts recorded.</p>
             ) : (
-              <div className="space-y-2 text-xs">
-                {logs.map((l) => (
+              <div className="space-y-3">
+                <label className="block text-sm font-medium">Search attempts
+                  <input type="search" placeholder="Event, delivery ID or HTTP status" value={logSearch} onChange={event => setLogSearch(event.target.value)} className="nx-workspace-field mt-1 block min-h-11 w-full" />
+                </label>
+                <label className="block text-sm font-medium">Delivery status
+                  <select value={deliveryFilter} onChange={event => setDeliveryFilter(event.target.value as DeliveryFilter)} className="nx-workspace-field nx-workspace-select mt-1 block min-h-12 w-full">
+                    <option value="all">All statuses</option>
+                    <option value="retry">Retry scheduled</option>
+                    <option value="failed">Failed</option>
+                    <option value="delivered">Delivered</option>
+                  </select>
+                </label>
+                <p className="text-xs text-[var(--nx-muted)]" aria-live="polite">{visibleLogs.length} of {selectedLogs.logs.length} recent attempts</p>
+                {!visibleLogs.length && <p className="text-sm text-[var(--nx-muted)]">No attempts match these filters.</p>}
+                {visibleLogs.map((l) => (
                   <details
                     key={l.id}
-                    className="rounded-md border border-slate-100 bg-slate-50 p-2"
+                    className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3"
                   >
-                    <summary className="flex cursor-pointer items-center justify-between gap-2">
-                      <span className="truncate">
+                    <summary className="flex min-h-11 cursor-pointer flex-wrap items-center justify-between gap-2 py-2 text-xs">
+                      <span className="min-w-0 break-words">
                         <b className="font-mono">{l.event}</b>{" "}
                         <span
                           className={`ml-2 rounded px-1.5 py-0.5 text-[10px] ${
@@ -428,37 +564,39 @@ export default function WebhooksPage() {
                           {l.statusCode ?? "ERR"}
                         </span>
                       </span>
-                      <span className="text-[10px] text-slate-500">
-                        try {l.attempt}
+                      <span className="flex shrink-0 items-center gap-2 text-xs text-[var(--nx-muted)]">
+                        Attempt {l.attempt} <ChevronDown size={14} aria-hidden="true" />
                       </span>
                     </summary>
-                    <div className="mt-1 space-y-1">
+                    <div className="space-y-2 pb-3 text-sm">
+                      <p className="text-xs text-[var(--nx-muted)]"><time dateTime={l.createdAt}>{new Date(l.createdAt).toLocaleString()}</time></p>
                       {l.error && (
-                        <div className="font-mono text-[10px] text-red-700">
+                        <div className="break-words font-mono text-[10px] text-red-700 dark:text-red-300">
                           {l.error}
                         </div>
                       )}
                       {l.response && (
-                        <pre className="overflow-auto rounded bg-white p-1 font-mono text-[10px]">
+                        <pre className="overflow-auto rounded bg-[var(--nx-surface)] p-1 font-mono text-[10px]">
                           {l.response.slice(0, 300)}
                         </pre>
                       )}
                       {l.nextRetryAt && (
-                        <div className="text-[10px] text-slate-500">
+                        <div className="text-[10px] text-[var(--nx-muted)]">
                           retry: {new Date(l.nextRetryAt).toLocaleString()}
                         </div>
                       )}
                       {l.deliveryId && (
-                        <div className="break-all text-[10px] text-slate-500">delivery: <span className="font-mono">{l.deliveryId}</span></div>
+                        <div className="break-all text-[10px] text-[var(--nx-muted)]">delivery: <span className="font-mono">{l.deliveryId}</span></div>
                       )}
                       <div className="flex flex-wrap items-center gap-2">
-                        <button
+                        {deliveryState(l) !== "delivered" && <button
                           type="button"
                           onClick={() => void retry(l)}
-                          className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-100"
+                          disabled={retryingId !== null}
+                          className="nx-workspace-button min-h-10"
                         >
-                          Retry now
-                        </button>
+                          {retryingId === l.id ? "Retrying…" : "Retry now"}
+                        </button>}
                         {retryNote?.logId === l.id && (
                           <span role="status" className={`text-[10px] ${retryNote.ok ? "text-emerald-700" : "text-red-600"}`}>{retryNote.text}</span>
                         )}
@@ -468,7 +606,7 @@ export default function WebhooksPage() {
                 ))}
               </div>
             )}
-          </div>
+          </section>
         </div>
       </div>
     </DashboardShell>

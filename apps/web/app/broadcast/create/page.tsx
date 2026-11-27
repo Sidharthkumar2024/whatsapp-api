@@ -1180,13 +1180,14 @@ export default function CreateBroadcastPage() {
                       : groups.length ? (
                         <div>
                           <label htmlFor="broadcast-contact-group" className="block text-sm font-semibold text-slate-700">Contact group</label>
-                          <select id="broadcast-contact-group" value={groupId} onChange={(event) => setGroupId(event.target.value)} className="nx-input mt-1 min-h-11">
+                          <select id="broadcast-contact-group" value={groupId} onChange={(event) => setGroupId(event.target.value)} className="nx-workspace-field nx-workspace-select mt-1.5 min-h-12 w-full text-base">
                             <option value="">Select a group</option>
                             {groups.map((group) => <option key={group.id} value={group.id} disabled={!group.memberCount}>{group.name} · {group.memberCount.toLocaleString()} contacts</option>)}
                           </select>
                         </div>
-                      ) : <p className="text-sm text-slate-600">You have no contact groups yet. <Link href="/contact-groups" className="font-semibold text-emerald-700 underline">Manage contact groups</Link></p>}
+                      ) : <p className="text-sm text-[var(--nx-muted)]">You have no contact groups yet.</p>}
                     {selectedGroup && <p className="mt-2 text-xs text-slate-600">This count includes all group members. Eligibility is checked before sending.</p>}
+                    <Link href="/contact-groups" className={`nx-workspace-button mt-3 min-h-11 ${groupState === "ready" && !groups.length ? "nx-workspace-button-primary" : ""}`}>Manage contact groups</Link>
                   </div>
                 ) : (
                   <>

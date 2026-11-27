@@ -4,7 +4,7 @@
 // and a live WhatsApp-chat preview. Publishing maps to a Meta WhatsApp Flow.
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, ClipboardList, Copy, Download, FileCode2, GripVertical, LayoutTemplate, Plus, Search, Send, Settings, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ClipboardList, Copy, Download, Eye, FileCode2, GripVertical, LayoutTemplate, Pencil, Plus, RefreshCw, Save, Search, Send, Settings, Trash2 } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { BLANK_FORM_STARTER, FORM_STARTER_CATEGORIES, FORM_STARTERS, type FormStarter } from "../../src/lib/formStarters";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -50,6 +50,7 @@ interface Form {
   questions: Question[];
   screens?: FormScreen[];
   metaFlowId?: string | null;
+  responseCount?: number;
 }
 
 interface AnswerValue {
@@ -142,11 +143,17 @@ function formStatusLabel(form: Form) {
 
 function FormStatus({ form }: { form: Form }) {
   return (
-    <span className={`shrink-0 rounded-full px-2 py-1 text-xs font-medium ${form.status === "PUBLISHED" ? "bg-emerald-50 text-emerald-800" : "bg-[#eef2f0] text-slate-600"}`}>
+    <span className={`shrink-0 rounded-full px-2 py-1 text-xs font-medium ${form.status === "PUBLISHED" ? "bg-[var(--nx-live-soft)] nx-action-positive" : "border border-[var(--nx-border-strong)] bg-[var(--nx-surface-raised)] text-[var(--nx-text)]"}`}>
       {formStatusLabel(form)}
     </span>
   );
 }
+
+type MetaFlowPage = {
+  configured: boolean;
+  flows: Array<{ id: string; name: string; status: string }>;
+  nextCursor: string | null;
+};
 
 export default function WhatsAppFormsPage() {
   const { user, features, loading, signOut } = useAuth({
@@ -156,13 +163,25 @@ export default function WhatsAppFormsPage() {
   const [forms, setForms] = useState<Form[]>([]);
   const [editing, setEditing] = useState<Form | null>(null);
   const [showStarters, setShowStarters] = useState(false);
+  const [newFormChooser, setNewFormChooser] = useState(false);
+  const newFormDialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = newFormDialog.current;
+    if (newFormChooser && dialog && !dialog.open) dialog.showModal();
+    if (!newFormChooser && dialog?.open) dialog.close();
+  }, [newFormChooser]);
   const [starterQuery, setStarterQuery] = useState("");
   const [starterCategory, setStarterCategory] = useState<"All" | (typeof FORM_STARTER_CATEGORIES)[number]>("All");
   const starterSearch = starterQuery.trim().toLowerCase();
   const matchingStarters = FORM_STARTERS.filter((starter) => (starterCategory === "All" || starter.category === starterCategory) &&
     `${starter.label} ${starter.summary} ${starter.category}`.toLowerCase().includes(starterSearch));
   // Import from WhatsApp (ADR-076): flows in the connected account.
-  const [metaFlows, setMetaFlows] = useState<{ configured: boolean; flows: Array<{ id: string; name: string; status: string }> } | null>(null);
+  const [metaFlows, setMetaFlows] = useState<MetaFlowPage | null>(null);
+  const [metaFlowsLoading, setMetaFlowsLoading] = useState(false);
+  const [metaFlowsError, setMetaFlowsError] = useState<string | null>(null);
+  const metaFlowsRequest = useRef<AbortController | null>(null);
+  const importInFlight = useRef(false);
   const createInFlight = useRef(false);
   const [showImport, setShowImport] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -195,6 +214,7 @@ export default function WhatsAppFormsPage() {
   useEffect(() => {
     if (user) void refresh();
   }, [user]);
+  useEffect(() => () => metaFlowsRequest.current?.abort(), []);
 
   async function loadContactAttributes() {
     setContactAttributesError(false);
@@ -205,10 +225,10 @@ export default function WhatsAppFormsPage() {
     }
   }
 
-  function openEditor(form: Form) {
+  function openEditor(form: Form, tab: "build" | "responses" = "build") {
     setEditing(form);
     setScreenIndex(0);
-    setEditorTab("build");
+    setEditorTab(tab);
     setFlowJson(null);
     setDrag(null);
     setMoveNotice("");
@@ -226,8 +246,9 @@ export default function WhatsAppFormsPage() {
         description: starter.description,
         ...(starter.screens ? { screens: starter.screens } : { questions: starter.questions }),
       });
-      setShowImport(false);
+      closeImport();
       setShowStarters(false);
+      setNewFormChooser(false);
       openEditor(f);
       await refresh();
     } catch (e) {
@@ -238,36 +259,67 @@ export default function WhatsAppFormsPage() {
     }
   }
 
-  function openStarterLibrary() {
+  function closeImport() {
+    metaFlowsRequest.current?.abort();
+    metaFlowsRequest.current = null;
     setShowImport(false);
+    setMetaFlowsLoading(false);
+  }
+
+  function openStarterLibrary() {
+    closeImport();
     setStarterQuery("");
     setStarterCategory("All");
     setShowStarters(true);
   }
 
-  async function openImport() {
-    const next = !showImport;
-    setShowImport(next);
-    setShowStarters(false);
-    if (!next) return;
-    setErr(null);
-    setMetaFlows(null);
+  async function loadMetaFlows(after?: string) {
+    if (metaFlowsRequest.current) return;
+    const request = new AbortController();
+    metaFlowsRequest.current = request;
+    setMetaFlowsError(null);
+    setMetaFlowsLoading(true);
+    const query = after ? `?${new URLSearchParams({ after })}` : "";
     try {
-      setMetaFlows(await api.get("/api/v1/whatsapp-forms/meta-flows"));
+      const page = await api.get<MetaFlowPage>(`/api/v1/whatsapp-forms/meta-flows${query}`, { signal: request.signal });
+      if (request.signal.aborted) return;
+      setMetaFlows((current) => {
+        if (!after || !current || !page.configured) return page;
+        const merged = new Map(current.flows.map((flow) => [flow.id, flow]));
+        for (const flow of page.flows) merged.set(flow.id, flow);
+        return { ...page, flows: [...merged.values()] };
+      });
     } catch (e) {
-      setShowImport(false);
-      setErr(e instanceof ApiClientError ? e.message : "Unable to load flows from WhatsApp.");
+      if (!request.signal.aborted) setMetaFlowsError(e instanceof ApiClientError ? e.message : "Unable to load flows from WhatsApp.");
+    } finally {
+      if (metaFlowsRequest.current === request) {
+        metaFlowsRequest.current = null;
+        setMetaFlowsLoading(false);
+      }
     }
   }
 
+  function openImport() {
+    if (showImport) {
+      closeImport();
+      return;
+    }
+    setShowImport(true);
+    setShowStarters(false);
+    setErr(null);
+    setMetaFlows(null);
+    void loadMetaFlows();
+  }
+
   async function importFlow(metaFlowId: string) {
-    if (busy) return;
+    if (busy || importInFlight.current) return;
+    importInFlight.current = true;
     setErr(null);
     setOk(null);
     setBusy(true);
     try {
       const { form, skipped } = await api.post<{ form: Form; skipped: string[] }>("/api/v1/whatsapp-forms/import", { metaFlowId });
-      setShowImport(false);
+      closeImport();
       openEditor(form);
       setOk(skipped.length
         ? `Imported as a new draft. Left out because the editor can't handle them: ${skipped.join("; ")}.`
@@ -276,6 +328,7 @@ export default function WhatsAppFormsPage() {
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to import this flow.");
     } finally {
+      importInFlight.current = false;
       setBusy(false);
     }
   }
@@ -486,7 +539,7 @@ export default function WhatsAppFormsPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
@@ -494,7 +547,7 @@ export default function WhatsAppFormsPage() {
         <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
       )}
       {ok && (
-        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
+        <div role="status" className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
           {ok}
         </div>
       )}
@@ -511,7 +564,8 @@ export default function WhatsAppFormsPage() {
             <div role="group" aria-label="Form actions" className="flex flex-wrap gap-1.5">
             <button
               type="button"
-              onClick={() => void createForm(BLANK_FORM_STARTER)}
+              onClick={() => { setErr(null); setNewFormChooser(true); }}
+              aria-haspopup="dialog"
               disabled={busy}
               className={`${formAction} nx-workspace-button-primary`}
             >
@@ -533,7 +587,7 @@ export default function WhatsAppFormsPage() {
               type="button"
               aria-expanded={showImport}
               aria-controls="whatsapp-form-import"
-              onClick={() => void openImport()}
+              onClick={openImport}
               disabled={busy}
               className={formAction}
             >
@@ -544,17 +598,15 @@ export default function WhatsAppFormsPage() {
           </header>
 
           {showImport && (
-            <section id="whatsapp-form-import" aria-busy={!metaFlows || busy} className={`mb-4 p-3.5 ${formSurface}`}>
-              <h2 className="font-semibold text-slate-900">Import a flow from WhatsApp</h2>
-              <p className="mt-1 text-sm text-slate-600">
+            <section id="whatsapp-form-import" aria-labelledby="whatsapp-form-import-title" aria-busy={metaFlowsLoading || busy} className={`mb-4 p-3.5 ${formSurface}`}>
+              <h2 id="whatsapp-form-import-title" className="font-semibold text-[var(--nx-text)]">Import a flow from WhatsApp</h2>
+              <p className="mt-1 text-sm text-[var(--nx-muted)]">
                 Copies a flow from your WhatsApp account into a new draft you can edit here. The original flow on WhatsApp is not changed.
               </p>
-              {!metaFlows ? (
-                <p className="mt-3 text-sm text-slate-500" role="status">Loading flows from WhatsApp…</p>
-              ) : !metaFlows.configured ? (
-                <p className="mt-3 text-sm text-slate-600">Connect your WhatsApp number on WhatsApp setup first.</p>
-              ) : metaFlows.flows.length === 0 ? (
-                <p className="mt-3 text-sm text-slate-600">No flows found in your WhatsApp account.</p>
+              {!metaFlows ? null : !metaFlows.configured ? (
+                <p className="mt-3 text-sm text-[var(--nx-muted)]">Connect your WhatsApp number on WhatsApp setup first.</p>
+              ) : metaFlows.flows.length === 0 && !metaFlows.nextCursor ? (
+                <p className="mt-3 text-sm text-[var(--nx-muted)]">No flows found in your WhatsApp account.</p>
               ) : (
                 <ul className="mt-3 divide-y divide-slate-100">
                   {metaFlows.flows.map((flow) => {
@@ -562,8 +614,8 @@ export default function WhatsAppFormsPage() {
                     return (
                       <li key={flow.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                         <span className="min-w-0">
-                          <span className="block break-words text-sm font-semibold text-slate-900">{flow.name}</span>
-                          <span className="text-xs text-slate-500">{flow.status.toLowerCase()}{linked ? " · already made here" : ""}</span>
+                          <span className="block break-words text-sm font-semibold text-[var(--nx-text)]">{flow.name}</span>
+                          <span className="text-xs text-[var(--nx-muted)]">{flow.status.toLowerCase()}{linked ? " · already made here" : ""}</span>
                         </span>
                         <button type="button" disabled={busy} onClick={() => void importFlow(flow.id)} className="nx-workspace-button min-h-9">
                           Import
@@ -573,8 +625,34 @@ export default function WhatsAppFormsPage() {
                   })}
                 </ul>
               )}
+              {metaFlowsLoading && <p className="mt-3 text-sm text-[var(--nx-muted)]" role="status">Loading flows from WhatsApp…</p>}
+              {metaFlowsError && <p className="mt-3 text-sm text-rose-700" role="alert">{metaFlowsError}</p>}
+              {(metaFlowsError || metaFlows?.nextCursor) && (
+                <button type="button" disabled={metaFlowsLoading || busy} onClick={() => void loadMetaFlows(metaFlows?.nextCursor ?? undefined)} className="nx-workspace-button mt-3 min-h-9">
+                  {metaFlowsError ? "Retry loading flows" : "Load more flows"}
+                </button>
+              )}
             </section>
           )}
+
+          <dialog ref={newFormDialog} aria-labelledby="new-whatsapp-form-title"
+            onCancel={event => { event.preventDefault(); if (!busy) setNewFormChooser(false); }}
+            className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <h2 id="new-whatsapp-form-title" className="text-lg font-semibold">New form</h2>
+              <button type="button" className={formAction} disabled={busy} onClick={() => setNewFormChooser(false)}>Close</button>
+            </div>
+            {err && <p role="alert" className="nx-action-danger mb-3 text-sm">{err}</p>}
+            <div className="grid gap-2 sm:grid-cols-2">
+              {[BLANK_FORM_STARTER, ...FORM_STARTERS].map(starter => (
+                <button type="button" key={starter.label} disabled={busy} onClick={() => void createForm(starter)}
+                  className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-start hover:border-[var(--nx-control-selected-border)] focus-visible:outline focus-visible:outline-2">
+                  <span className="block text-sm font-semibold">{starter === BLANK_FORM_STARTER ? "Blank form" : starter.label}</span>
+                  <span className="mt-1 block text-xs text-[var(--nx-muted)]">{starter.summary}</span>
+                </button>
+              ))}
+            </div>
+          </dialog>
 
           {showStarters && (
             <section
@@ -646,7 +724,12 @@ export default function WhatsAppFormsPage() {
                   )}
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                     <button type="button" onClick={() => openEditor(f)} disabled={busy} className={formAction}>
+                      {canEditForm(f) ? <Pencil size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
                       {canEditForm(f) ? "Edit" : "View"}
+                    </button>
+                    <button type="button" onClick={() => openEditor(f, "responses")} disabled={busy} className={formAction}>
+                      <ClipboardList size={14} aria-hidden="true" />
+                      {f.responseCount === undefined ? "Responses" : `${f.responseCount} ${f.responseCount === 1 ? "response" : "responses"}`}
                     </button>
                     {!canEditForm(f) && (
                       <button type="button" onClick={() => void duplicateForm(f)} disabled={busy} className={formAction}>
@@ -726,6 +809,7 @@ export default function WhatsAppFormsPage() {
                     disabled={busy}
                     className="nx-workspace-button shrink-0"
                   >
+                    <Save size={14} aria-hidden="true" />
                     Save draft
                   </button>
                   <button
@@ -758,7 +842,7 @@ export default function WhatsAppFormsPage() {
                   if (id === "settings") void loadContactAttributes();
                 }}
                 disabled={busy}
-                  className="nx-workspace-tab min-h-9 focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-60"
+                  className="nx-workspace-tab min-h-9 hover:!text-[var(--nx-text)] focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-60"
               >
                 <Icon size={14} aria-hidden="true" />
                 {label}
@@ -767,7 +851,7 @@ export default function WhatsAppFormsPage() {
           </div>
 
           {editorLocked && (
-            <div className="mb-4 rounded-2xl border border-[#e3e8e6] bg-white p-3 text-sm text-slate-600">
+            <div className="mb-4 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-sm text-[var(--nx-muted)]">
               {editing.status === "PUBLISHING" && editing.metaFlowId ? (
                 <p>Meta did not confirm publication. Check Flow ID {editing.metaFlowId} in WhatsApp Manager. Duplicate this form to edit a draft.</p>
               ) : editing.status === "PUBLISHING" ? (
@@ -779,15 +863,15 @@ export default function WhatsAppFormsPage() {
           )}
 
           {editorTab === "json" && (
-            <section aria-label="Meta WhatsApp Flow JSON" aria-busy={busy} className="rounded-2xl border border-[#e3e8e6] bg-white p-4">
-              <h2 className="text-sm font-semibold text-slate-950">Meta WhatsApp Flow JSON</h2>
-              <p className="mb-3 mt-1 text-sm text-slate-500">
+            <section aria-label="Meta WhatsApp Flow JSON" aria-busy={busy} className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+              <h2 className="text-sm font-semibold text-[var(--nx-text)]">Meta WhatsApp Flow JSON</h2>
+              <p className="mb-3 mt-1 text-sm text-[var(--nx-muted)]">
                 {editorLocked ? "Generated from the saved form." : "Generated from your current draft. Previewing does not save or publish it."}
               </p>
               {flowJson !== null ? (
                 <pre className="max-h-[60vh] overflow-auto rounded-[10px] bg-slate-900 p-3 text-xs leading-relaxed text-slate-100">{flowJson}</pre>
               ) : busy ? (
-                <p role="status" className="text-sm text-slate-500">Generating preview…</p>
+                <p role="status" className="text-sm text-[var(--nx-muted)]">Generating preview…</p>
               ) : (
                 <button type="button" onClick={() => void viewFlowJson()} className="nx-workspace-button">Retry preview</button>
               )}
@@ -797,21 +881,21 @@ export default function WhatsAppFormsPage() {
             <ResponsesPanel key={editing.id} form={forms.find((form) => form.id === editing.id) ?? editing} />
           )}
           {editorTab === "settings" && (
-            <section aria-label="Form settings" className="rounded-2xl border border-[#e3e8e6] bg-white p-4">
-              <h2 className="text-sm font-semibold text-slate-950">Save answers to the contact</h2>
-              <p className="mb-4 mt-1 text-sm text-slate-600">
+            <section aria-label="Form settings" className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+              <h2 className="text-sm font-semibold text-[var(--nx-text)]">Save answers to the contact</h2>
+              <p className="mb-4 mt-1 text-sm text-[var(--nx-muted)]">
                 Choose an existing contact custom field for each answer you want to save to the WhatsApp recipient. Every answer is still available in Responses.
               </p>
               {contactAttributesError ? (
-                <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--nx-muted)]">
                   Contact custom fields couldn’t load.
                   <button type="button" onClick={() => void loadContactAttributes()} className="nx-workspace-button">Retry fields</button>
                 </div>
               ) : contactAttributes === null && (
-                <p role="status" className="text-sm text-slate-600">Loading contact custom fields…</p>
+                <p role="status" className="text-sm text-[var(--nx-muted)]">Loading contact custom fields…</p>
               )}
               {contactAttributes?.length === 0 && (
-                <p className="mb-3 text-sm text-slate-600">Create a contact custom field in Settings → Custom attributes to enable mapping.</p>
+                <p className="mb-3 text-sm text-[var(--nx-muted)]">Create a contact custom field in Settings → Custom attributes to enable mapping.</p>
               )}
               <fieldset disabled={editorLocked || busy} className="grid gap-4 sm:grid-cols-2">
                 {screens.flatMap((item, itemIndex) => item.questions.map((question, index) => {
@@ -819,13 +903,13 @@ export default function WhatsAppFormsPage() {
                   const targets = contactAttributes?.filter((attribute) => canMapContactField(question, attribute)) ?? [];
                   const hasCurrentTarget = targets.some((attribute) => attribute.id === question.contactAttributeId);
                   return (
-                    <label key={`${itemIndex}-${question.id}`} className="text-xs font-semibold text-slate-700">
+                    <label key={`${itemIndex}-${question.id}`} className="text-xs font-semibold text-[var(--nx-text)]">
                       {screens.length > 1 ? `${item.title || `Screen ${itemIndex + 1}`} · ` : ""}{question.label || `Field ${index + 1}`}
                       <select
                         value={question.contactAttributeId ?? ""}
                         onChange={(event) => updateContactMapping(itemIndex, index, event.target.value || undefined)}
                         disabled={!question.contactAttributeId && !targets.length}
-                        className="nx-workspace-field mt-1 block w-full"
+                        className="nx-workspace-field nx-workspace-select mt-1.5 block min-h-10 w-full disabled:cursor-not-allowed disabled:opacity-70"
                       >
                         <option value="">Don’t save on the contact</option>
                         {question.contactAttributeId && !hasCurrentTarget && (
@@ -846,8 +930,8 @@ export default function WhatsAppFormsPage() {
             </section>
           )}
           {editorTab === "build" && screen && <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr),320px] xl:grid-cols-[176px,minmax(0,1fr),320px]">
-            <section aria-label="Form screens" className="self-start rounded-2xl border border-[#e3e8e6] bg-white p-3 lg:col-span-2 xl:col-span-1">
-              <h2 className="mb-2 text-sm font-semibold text-slate-950">Screens</h2>
+            <section aria-label="Form screens" className="self-start rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 lg:col-span-2 xl:col-span-1">
+              <h2 className="mb-2 text-sm font-semibold text-[var(--nx-text)]">Screens</h2>
               <div className="mb-2 flex flex-wrap gap-1.5 xl:flex-col">
                 {screens.map((item, index) => (
                   <button
@@ -883,8 +967,8 @@ export default function WhatsAppFormsPage() {
             {/* builder column */}
             <fieldset disabled={editorLocked || busy} className="min-w-0">
               <p role="status" className="sr-only">{moveNotice}</p>
-              <div className="mb-4 rounded-2xl border border-[#e3e8e6] bg-white p-4">
-                <label htmlFor="form-description" className="block text-sm font-semibold text-slate-950">Description</label>
+              <div className="mb-4 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+                <label htmlFor="form-description" className="block text-sm font-semibold text-[var(--nx-text)]">Description</label>
                 <input
                   id="form-description"
                   value={editing.description ?? ""}
@@ -895,16 +979,16 @@ export default function WhatsAppFormsPage() {
                 />
               </div>
 
-              <div className="mb-4 grid grid-cols-1 gap-3 rounded-2xl border border-[#e3e8e6] bg-white p-4 sm:grid-cols-3">
-                <label className="text-sm font-semibold text-slate-950">
+              <div className="mb-4 grid grid-cols-1 gap-3 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 sm:grid-cols-3">
+                <label className="text-sm font-semibold text-[var(--nx-text)]">
                   Screen title
                   <input value={screen.title} onChange={(event) => patchScreen({ title: event.target.value })} maxLength={30} className="nx-workspace-field mt-2 block w-full" />
                 </label>
-                <label className="text-sm font-semibold text-slate-950">
+                <label className="text-sm font-semibold text-[var(--nx-text)]">
                   Screen ID
                   <input value={screen.id} onChange={(event) => patchScreen({ id: event.target.value.toUpperCase().replace(/[^A-Z_]/g, "") })} maxLength={50} spellCheck={false} className="nx-workspace-field mt-2 block w-full" />
                 </label>
-                <label className="text-sm font-semibold text-slate-950">
+                <label className="text-sm font-semibold text-[var(--nx-text)]">
                   Button label
                   <input value={screen.buttonLabel ?? ""} onChange={(event) => patchScreen({ buttonLabel: event.target.value })} maxLength={20} placeholder={nextScreen ? "Continue" : "Submit"} className="nx-workspace-field mt-2 block w-full" />
                 </label>
@@ -933,8 +1017,8 @@ export default function WhatsAppFormsPage() {
                     }
                     setDrag(null);
                   }}
-                  className={`mb-4 rounded-2xl border bg-white p-4 ${
-                    drag?.overId === q.id ? "border-[#0b8560] ring-2 ring-emerald-100" : "border-[#e3e8e6]"
+                  className={`mb-4 rounded-2xl border bg-[var(--nx-surface)] p-4 ${
+                    drag?.overId === q.id ? "border-[#0b8560] ring-2 ring-emerald-100" : "border-[var(--nx-border)]"
                   }`}
                 >
                   <div className="flex flex-col gap-3 sm:flex-row">
@@ -950,7 +1034,7 @@ export default function WhatsAppFormsPage() {
                           setDrag({ questionId: q.id, overId: null });
                         }}
                         onDragEnd={() => setDrag(null)}
-                        className="hidden w-7 shrink-0 cursor-grab items-center justify-center self-stretch rounded-md text-slate-500 hover:bg-slate-100 active:cursor-grabbing sm:flex"
+                        className="hidden w-7 shrink-0 cursor-grab items-center justify-center self-stretch rounded-md text-[var(--nx-muted)] hover:bg-slate-100 active:cursor-grabbing sm:flex"
                       >
                         <GripVertical className="h-4 w-4" />
                       </span>
@@ -985,7 +1069,7 @@ export default function WhatsAppFormsPage() {
                     <div className="mt-3 space-y-2 pl-1">
                       {(q.options ?? []).map((opt, oi) => (
                         <div key={oi} className="flex items-center gap-2">
-                          <span className="text-slate-400">•</span>
+                          <span className="text-[var(--nx-muted)]">•</span>
                           <input
                             aria-label={`Option ${oi + 1} for field ${i + 1}`}
                             value={opt}
@@ -1025,9 +1109,9 @@ export default function WhatsAppFormsPage() {
                     </div>
                   )}
 
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-[var(--nx-muted)]">
                     {DISPLAY.includes(q.type) ? (
-                      <span className="text-slate-400">Display text — not collected</span>
+                      <span className="text-[var(--nx-muted)]">Display text — not collected</span>
                     ) : (
                       <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-sm font-medium text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] has-[:checked]:border-[var(--nx-control-selected-border)] has-[:checked]:bg-[var(--nx-control-selected)]">
                         <input
@@ -1068,12 +1152,12 @@ export default function WhatsAppFormsPage() {
               ))}
 
               {/* grouped component palette */}
-              <div className="rounded-2xl border border-dashed border-[#d5dfda] bg-white p-4">
-                <p className="mb-2 text-sm font-semibold text-slate-950">Add a field</p>
+              <div className="rounded-2xl border border-dashed border-[var(--nx-border-strong)] bg-[var(--nx-surface)] p-4">
+                <p className="mb-2 text-sm font-semibold text-[var(--nx-text)]">Add a field</p>
                 <div className="space-y-3">
                   {TYPE_GROUPS.map((g) => (
                     <div key={g.label}>
-                      <p className="mb-1 text-[11px] uppercase tracking-wide text-slate-400">{g.label}</p>
+                      <p className="mb-1 text-[11px] uppercase tracking-wide text-[var(--nx-muted)]">{g.label}</p>
                       <div className="flex flex-wrap gap-2">
                         {g.types.map((t) => (
                           <button
@@ -1096,7 +1180,7 @@ export default function WhatsAppFormsPage() {
 
             {/* live WhatsApp preview */}
             <section aria-label="WhatsApp form preview">
-              <p className="mb-2 text-sm font-semibold text-slate-950">Live preview</p>
+              <p className="mb-2 text-sm font-semibold text-[var(--nx-text)]">Live preview</p>
               <div className="overflow-hidden rounded-2xl border border-[#e3e8e6] lg:sticky lg:top-4">
                 <div className="flex items-center gap-2 bg-[#0b8560] px-3 py-2 text-white">
                   <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20 text-sm font-bold">
@@ -1152,6 +1236,7 @@ export default function WhatsAppFormsPage() {
 
 function ResponsesPanel({ form }: { form: Form }) {
   const [data, setData] = useState<FormResponsePage | null>(null);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [page, setPage] = useState(1);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1174,7 +1259,7 @@ function ResponsesPanel({ form }: { form: Form }) {
     return () => {
       cancelled = true;
     };
-  }, [form.id, page]);
+  }, [form.id, page, refreshVersion]);
 
   function renderValue(v: AnswerValue | undefined): string {
     if (!v) return "—";
@@ -1185,19 +1270,25 @@ function ResponsesPanel({ form }: { form: Form }) {
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
   return (
-    <section aria-label="Form responses" aria-busy={loading} className="rounded-2xl border border-[#e3e8e6] bg-white p-4">
+    <section aria-label="Form responses" aria-busy={loading} className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-slate-950">Responses</h2>
-        {data && <span className="text-sm text-slate-500">{data.total} responses</span>}
+        <h2 className="text-sm font-semibold text-[var(--nx-text)]">Responses</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          {data && <span className="text-sm text-[var(--nx-muted)]">{data.total} {data.total === 1 ? "response" : "responses"}</span>}
+          <button type="button" className={formAction} disabled={loading} onClick={() => setRefreshVersion((version) => version + 1)}>
+            <RefreshCw size={14} aria-hidden="true" />
+            Refresh
+          </button>
+        </div>
       </div>
 
       {loadErr && (
         <div role="alert" className="mb-3 rounded-[10px] border border-red-200 bg-red-50 p-3 text-sm text-red-700">{loadErr}</div>
       )}
 
-      <div className="overflow-x-auto rounded-[10px] border border-[#e3e8e6] bg-white">
+      <div className="overflow-x-auto rounded-[10px] border border-[var(--nx-border)] bg-[var(--nx-surface)]">
         <table className="min-w-full text-sm">
-          <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+          <thead className="bg-[var(--nx-surface-raised)] text-left text-xs uppercase tracking-wide text-[var(--nx-muted)]">
             <tr>
               <th className="px-3 py-2 font-medium">Contact</th>
               <th className="px-3 py-2 font-medium">Submitted</th>
@@ -1208,25 +1299,25 @@ function ResponsesPanel({ form }: { form: Form }) {
                 ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-[var(--nx-border)]">
             {loading ? (
               <tr>
-                <td colSpan={questions.length + 2} className="px-3 py-6 text-center text-slate-400">
+                <td colSpan={questions.length + 2} className="px-3 py-6 text-center text-[var(--nx-muted)]">
                   Loading…
                 </td>
               </tr>
             ) : data && data.items.length > 0 ? (
               data.items.map((r) => (
-                <tr key={r.id} className="text-slate-700">
+                <tr key={r.id} className="text-[var(--nx-text)]">
                   <td className="whitespace-nowrap px-3 py-2">
-                    <div className="font-medium text-slate-900">{r.contactName || r.contactPhone || "—"}</div>
+                    <div className="font-medium text-[var(--nx-text)]">{r.contactName || r.contactPhone || "—"}</div>
                     {r.contactName && r.contactPhone && (
-                      <div className="text-xs text-slate-400">{r.contactPhone}</div>
+                      <div className="text-xs text-[var(--nx-muted)]">{r.contactPhone}</div>
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-xs text-slate-500">
+                  <td className="whitespace-nowrap px-3 py-2 text-xs text-[var(--nx-muted)]">
                     {r.submittedAt ? new Date(r.submittedAt).toLocaleString() : (
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-400">awaiting</span>
+                      <span className="rounded bg-[var(--nx-surface-raised)] px-1.5 py-0.5 text-[var(--nx-muted)]">awaiting</span>
                     )}
                   </td>
                   {questions.map((q) => (
@@ -1238,7 +1329,7 @@ function ResponsesPanel({ form }: { form: Form }) {
               ))
             ) : (
               <tr>
-                <td colSpan={questions.length + 2} className="px-3 py-6 text-center text-slate-400">
+                <td colSpan={questions.length + 2} className="px-3 py-6 text-center text-[var(--nx-muted)]">
                   {loadErr ? "Responses are unavailable." : "No responses yet."}
                 </td>
               </tr>
@@ -1257,7 +1348,7 @@ function ResponsesPanel({ form }: { form: Form }) {
           >
             Prev
           </button>
-          <span className="text-slate-500">
+          <span className="text-[var(--nx-muted)]">
             {page} / {totalPages}
           </span>
           <button

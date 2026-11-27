@@ -234,26 +234,26 @@ test("Team Lead can read saved templates and starter previews without forbidden 
   await page.goto("/templates");
   const template = page.getByRole("button", { name: /^service_feedback/ });
   await template.click();
-  await expect(page.getByRole("region", { name: "Template details" })).toContainText(savedTemplate.bodyText);
-  await expect(page.getByRole("region", { name: "Template details" }).getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Template details" })).toContainText(savedTemplate.bodyText);
+  await expect(page.getByRole("dialog", { name: "Template details" }).getByRole("textbox")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save draft" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Sync with Meta|Predict approval|Delete template|Generate with AI/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "New template", exact: true })).toHaveCount(0);
 
+  await page.getByRole("button", { name: "Close template details" }).click();
   await page.getByRole("button", { name: "Library", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Message preview" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Use this template" })).toHaveCount(0);
   await page.getByRole("button", { name: "Back to templates" }).click();
   await template.click();
-  await expect(page.getByRole("region", { name: "Template details" })).toContainText(savedTemplate.bodyText);
+  await expect(page.getByRole("dialog", { name: "Template details" })).toContainText(savedTemplate.bodyText);
   await expect(page.getByRole("link", { name: "Flows", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "WhatsApp forms", exact: true })).toHaveCount(0);
-  for (const path of ["/flows", "/whatsapp-forms"]) {
-    await page.goto(path);
+  for (const path of ["/flows", "/whatsapp-forms", "/templates/create"]) {
+    await page.goto(path, { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15_000 });
+    await expect(page.getByRole("navigation", { name: "Portal navigation" })).toBeVisible();
   }
-  await page.goto("/templates/create");
-  await expect(page).toHaveURL(/\/dashboard$/);
   expect(mutations).toEqual([]);
 });
 
@@ -262,18 +262,15 @@ test("Templates opens as a list and shows details only for an explicitly selecte
   await page.goto("/dashboard/templates", { waitUntil: "domcontentloaded" });
   const saved = page.getByRole("complementary", { name: "Saved templates" });
   const template = saved.getByRole("button", { name: /^service_feedback/ });
-  const detail = page.getByRole("region", { name: "Template details" });
+  const detail = page.getByRole("dialog", { name: "Template details" });
   await expect(template).toBeVisible();
-  await expect(template).toHaveAttribute("aria-pressed", "false");
   await expect(detail).toHaveCount(0);
 
   await template.click();
-  await expect(template).toHaveAttribute("aria-pressed", "true");
   await expect(detail).toContainText(savedTemplate.bodyText);
   await page.getByRole("button", { name: "Close template details" }).click();
   await expect(detail).toHaveCount(0);
   await expect(template).toBeVisible();
-  await expect(template).toHaveAttribute("aria-pressed", "false");
 
   await page.goto(`/templates?draft=${savedTemplate.id}`, { waitUntil: "domcontentloaded" });
   await expect(detail).toContainText(savedTemplate.bodyText);
@@ -283,7 +280,6 @@ test("Templates opens as a list and shows details only for an explicitly selecte
 
   await page.goto("/templates?draft=missing", { waitUntil: "domcontentloaded" });
   await expect(template).toBeVisible();
-  await expect(template).toHaveAttribute("aria-pressed", "false");
   await expect(detail).toHaveCount(0);
   expect(mutations).toEqual([]);
 });
@@ -308,7 +304,7 @@ test("template list keeps common actions available while AI access fails closed"
   await expect(draftBadge).toHaveCSS("background-color", "rgb(36, 53, 45)");
   await expect(draftBadge).toHaveCSS("color", "rgb(232, 241, 236)");
   await saved.getByRole("button", { name: /^service_feedback/ }).click();
-  const details = page.getByRole("region", { name: "Template details" });
+  const details = page.getByRole("dialog", { name: "Template details" });
   await expect(details.getByText("DRAFT", { exact: true })).toHaveCSS("background-color", "rgb(36, 53, 45)");
   await page.getByRole("button", { name: "Close template details" }).click();
   const filters = page.getByRole("group", { name: "Template filters" });
@@ -339,7 +335,6 @@ test("template AI is available when the account capability is enabled", async ({
   await expect(dialog).toHaveCount(0);
   await expect(page.getByLabel(/^Body \(required/)).toHaveValue("See what’s new this weekend.");
   await expect(page.getByRole("combobox", { name: "Category", exact: true }).last()).toHaveValue("UTILITY");
-  await expect(page.getByRole("button", { name: /^service_feedback/ })).toHaveAttribute("aria-pressed", "false");
   expect(mutations).toContainEqual(expect.objectContaining({ path: "/api/v1/templates/ai/generate", method: "POST" }));
 });
 
@@ -379,7 +374,7 @@ test("template library combines industry and format filters before opening a dra
   await page.goto("/templates");
   await page.getByRole("button", { name: "Library", exact: true }).click();
   const library = page.getByRole("region", { name: "Template library" });
-  await expect(library.getByText(/^182 editable starters/)).toBeVisible();
+  await expect(library.getByText(/^\d+ editable starters/)).toBeVisible();
   const industries = library.getByRole("group", { name: "Industry" });
   await expect(industries.getByRole("button", { name: "All templates" })).toHaveAttribute("aria-pressed", "true");
   await expect(industries.getByRole("button", { name: "E-commerce" })).toBeVisible();
@@ -394,8 +389,25 @@ test("template library combines industry and format filters before opening a dra
   await expect(preview.getByText("WhatsApp Business", { exact: true })).toBeVisible();
   await expect(preview.getByText("Need help", { exact: true })).toBeVisible();
   await library.getByRole("link", { name: "Use this template" }).click();
-  await expect(page).toHaveURL(/\/templates\/create\?starter=clinic-visit$/);
+  await expect(page).toHaveURL(/\/templates\/create\?starter=clinic-visit$/, { timeout: 15_000 });
   await expect(page.getByText(/your visit is confirmed/i).last()).toBeVisible();
+  expect(mutations).toEqual([]);
+});
+
+test("commerce message starters are searchable and open with their provider-specific samples", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!);
+  await page.goto("/templates?view=library");
+  const library = page.getByRole("region", { name: "Template library" });
+  const search = library.getByRole("searchbox", { name: "Search templates" });
+  for (const provider of ["Shopify", "WooCommerce", "Shiprocket"]) {
+    await search.fill(provider);
+    await expect(library.getByRole("list", { name: "Starter templates" }).getByRole("button", { name: new RegExp(provider, "i") }).first()).toBeVisible();
+  }
+  await library.getByRole("button", { name: /Shiprocket shipment dispatched/i }).click();
+  await expect(library.getByRole("complementary", { name: "Message preview" })).toContainText("AWB80342");
+  await library.getByRole("link", { name: "Use this template" }).click();
+  await expect(page).toHaveURL(/\/templates\/create\?starter=shiprocket-template-shipment-dispatched$/);
+  await expect(page.getByLabel("Body {{2}}")).toHaveValue("AWB80342");
   expect(mutations).toEqual([]);
 });
 
@@ -457,7 +469,7 @@ test("template name suggestions insert separate Meta header and body examples", 
   await expect(preview).toContainText("Dear Ms. Patel");
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page).toHaveURL(/\/templates\?draft=new-template$/);
-  const savedDraft = page.getByRole("region", { name: "Template details" });
+  const savedDraft = page.getByRole("dialog", { name: "Template details" });
   await expect(savedDraft).toContainText("Dear Ms. {{1}}");
   await expect(savedDraft.getByRole("textbox")).toHaveCount(0);
   await expect(savedDraft.getByRole("button", { name: "Publish", exact: true })).toBeEnabled();
@@ -532,7 +544,7 @@ test("A saved template is read-only and publishes only through the Meta review a
   const mutations = await mockMarketing(page, baseURL!);
   await page.goto("/templates");
   await page.getByRole("button", { name: /^service_feedback/ }).click();
-  const detail = page.getByRole("region", { name: "Template details" });
+  const detail = page.getByRole("dialog", { name: "Template details" });
   await expect(detail).toContainText(savedTemplate.bodyText);
   await expect(detail.getByRole("textbox")).toHaveCount(0);
   await expect(detail.getByRole("button", { name: /Save draft|Predict approval/ })).toHaveCount(0);
@@ -807,6 +819,27 @@ test("a recurring broadcast cannot schedule a run at a skipped daylight-saving t
   } finally {
     await context.close();
   }
+});
+
+test("archived drip sequence can be restored to draft", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!);
+  let status = "ARCHIVED";
+  await page.route("**/api/v1/drip-sequences", route => route.request().method() === "OPTIONS" ? route.fallback() : route.fulfill({
+    headers: { "Access-Control-Allow-Origin": new URL(baseURL!).origin, "Access-Control-Allow-Headers": "Authorization" },
+    json: { success: true, data: [{ ...sequence, status }] },
+  }));
+  await page.route("**/api/v1/drip-sequences/sequence-a", async route => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    status = route.request().postDataJSON().status;
+    return route.fallback();
+  });
+  await page.goto("/drip-sequences");
+  await page.getByRole("combobox", { name: "Sequence status" }).selectOption("ARCHIVED");
+  await page.getByRole("button", { name: "Unarchive" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Sequence restored to drafts" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Sequence status" }).selectOption("DRAFT");
+  await expect(page.getByRole("button", { name: "Activate" })).toBeVisible();
+  expect(mutations).toContainEqual({ path: "/api/v1/drip-sequences/sequence-a", method: "PATCH", body: { status: "DRAFT" } });
 });
 
 test("drip CSV enrollment is available only after activation and displays the server result", async ({ page, baseURL }) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -31,6 +31,8 @@ interface QueueHealth {
   checkedAt: string;
   queues: QueueDepth[];
 }
+
+type HealthSection = "services" | "queues" | "security";
 
 interface FailedQueueJob {
   id: string;
@@ -71,149 +73,138 @@ export default function PlatformHealthPage() {
   });
   const [health, setHealth] = useState<PlatformHealth | null>(null);
   const [queueHealth, setQueueHealth] = useState<QueueHealth | null>(null);
+  const [sectionErrors, setSectionErrors] = useState<Partial<Record<HealthSection, string>>>({});
   const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [queueAction, setQueueAction] = useState<string | null>(null);
   const [failedJobs, setFailedJobs] = useState<FailedJobsResponse | null>(null);
-  const [failedJobsLoading, setFailedJobsLoading] = useState(false);
+  const [failedJobsLoading, setFailedJobsLoading] = useState<string | null>(null);
   const [serverSecurity, setServerSecurity] = useState<ServerSecurity | null>(null);
+  const [queueSearch, setQueueSearch] = useState("");
+  const [onlyFailed, setOnlyFailed] = useState(false);
+  const healthRequest = useRef<AbortController | null>(null);
+  const queueActionInProgress = useRef(false);
 
-  async function loadHealth() {
+  const loadHealth = useCallback(async () => {
+    healthRequest.current?.abort();
+    const request = new AbortController();
+    healthRequest.current = request;
     setRefreshing(true);
-    setErr(null);
-    try {
-      const [next, queues, security] = await Promise.all([
-        api.get<PlatformHealth>("/api/v1/admin/health"),
-        api.get<QueueHealth>("/api/v1/admin/queues"),
-        api.get<ServerSecurity>("/api/v1/admin/server-security"),
-      ]);
-      setHealth(next);
-      setQueueHealth(queues);
-      setServerSecurity(security);
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to load health");
-    } finally {
+    const timeout = window.setTimeout(() => request.abort("The health check timed out."), 12_000);
+
+    async function loadSection<T>(section: HealthSection, path: string, save: (value: T) => void) {
+      try {
+        const value = await api.get<T>(path, { signal: request.signal });
+        if (healthRequest.current !== request) return;
+        save(value);
+        setSectionErrors((errors) => ({ ...errors, [section]: undefined }));
+      } catch (error) {
+        if (healthRequest.current !== request) return;
+        const message = typeof request.signal.reason === "string"
+          ? request.signal.reason
+          : error instanceof ApiClientError ? error.message : "Unable to refresh this section.";
+        setSectionErrors((errors) => ({ ...errors, [section]: message }));
+      }
+    }
+
+    await Promise.all([
+      loadSection<PlatformHealth>("services", "/api/v1/admin/health", setHealth),
+      loadSection<QueueHealth>("queues", "/api/v1/admin/queues", setQueueHealth),
+      loadSection<ServerSecurity>("security", "/api/v1/admin/server-security", setServerSecurity),
+    ]);
+    window.clearTimeout(timeout);
+    if (healthRequest.current === request) {
+      healthRequest.current = null;
       setRefreshing(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     if (!user) return;
     void loadHealth();
-    const refresh = window.setInterval(() => void loadHealth(), 30_000);
-    return () => window.clearInterval(refresh);
-  }, [user]);
+    const refresh = window.setInterval(() => {
+      if (!healthRequest.current && !queueActionInProgress.current) void loadHealth();
+    }, 30_000);
+    return () => {
+      window.clearInterval(refresh);
+      const request = healthRequest.current;
+      healthRequest.current = null;
+      request?.abort();
+    };
+  }, [user, loadHealth]);
 
-  async function cleanQueue(queue: QueueDepth, state: "failed" | "completed") {
-    const count = state === "failed" ? queue.failed : queue.completed;
-    if (count === 0) return;
-    const confirmed = window.confirm(
-      `Clean ${count} ${state} job${count === 1 ? "" : "s"} from ${formatQueueName(queue.name)}?`,
-    );
-    if (!confirmed) return;
-    const key = `${queue.name}:${state}:clean`;
+  const canManageQueues = !user?.platformRole || user.platformRole === "OWNER";
+  const queueControlsBusy = Boolean(queueAction || failedJobsLoading || refreshing || sectionErrors.queues);
+  const filteredQueues = queueHealth?.queues.filter((queue) =>
+    (!onlyFailed || queue.failed > 0) && formatQueueName(queue.name).toLowerCase().includes(queueSearch.trim().toLowerCase()),
+  );
+
+  async function refreshFailedJobs(queueName: string) {
+    setFailedJobsLoading(queueName);
+    try {
+      setFailedJobs(await api.get<FailedJobsResponse>(
+        `/api/v1/admin/queues/${encodeURIComponent(queueName)}/failed?limit=25`,
+      ));
+    } catch (e) {
+      setFailedJobs(null);
+      setErr(e instanceof ApiClientError ? e.message : "Failed to load failed jobs");
+    } finally {
+      setFailedJobsLoading(null);
+    }
+  }
+
+  async function runQueueAction(queueName: string, key: string, confirmation: string, action: () => Promise<string>) {
+    if (!canManageQueues || queueActionInProgress.current || queueControlsBusy) return;
+    if (!window.confirm(confirmation)) return;
+    queueActionInProgress.current = true;
     setQueueAction(key);
     setErr(null);
+    setNotice(null);
     try {
-      await api.post(`/api/v1/admin/queues/${queue.name}/clean`, {
-        state,
-        graceHours: 0,
-        limit: Math.min(count, 5000),
-      });
-      await loadHealth();
+      setNotice(await action());
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : `Failed to clean ${state} jobs`);
+      setErr(e instanceof ApiClientError ? e.message : "Queue action failed.");
     } finally {
+      await Promise.all([
+        loadHealth(),
+        failedJobs?.queue === queueName ? refreshFailedJobs(queueName) : undefined,
+      ]);
+      queueActionInProgress.current = false;
       setQueueAction(null);
     }
+  }
+
+  async function cleanQueue(queue: QueueDepth, state: "failed" | "completed") {
+    const count = Math.min(queue[state], 5000);
+    if (!count) return;
+    await runQueueAction(queue.name, `${queue.name}:${state}:clean`,
+      `Clean up to ${count} ${state} jobs from ${formatQueueName(queue.name)}?`, async () => {
+        const { removed } = await api.post<{ removed: number }>(`/api/v1/admin/queues/${encodeURIComponent(queue.name)}/clean`, { state, graceHours: 0, limit: count });
+        return `${formatQueueName(queue.name)} removed ${removed} ${state} jobs.`;
+      });
   }
 
   async function retryFailed(queue: QueueDepth) {
-    if (queue.failed === 0) return;
     const count = Math.min(queue.failed, 100);
-    const confirmed = window.confirm(
-      `Retry up to ${count} failed job${count === 1 ? "" : "s"} from ${formatQueueName(queue.name)}?`,
-    );
-    if (!confirmed) return;
-    const key = `${queue.name}:failed:retry`;
-    setQueueAction(key);
-    setErr(null);
-    try {
-      await api.post(`/api/v1/admin/queues/${queue.name}/retry-failed`, { count });
-      await loadHealth();
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to retry queue jobs");
-    } finally {
-      setQueueAction(null);
-    }
+    if (!count) return;
+    await runQueueAction(queue.name, `${queue.name}:failed:retry`,
+      `Retry up to ${count} failed jobs from ${formatQueueName(queue.name)}?`, async () => {
+        const { retried, failed } = await api.post<{ retried: number; failed: number }>(`/api/v1/admin/queues/${encodeURIComponent(queue.name)}/retry-failed`, { count });
+        return `${formatQueueName(queue.name)} queued ${retried} jobs for retry.${failed ? ` ${failed} could not be queued.` : ""}`;
+      });
   }
 
-  async function loadFailedJobs(queue: QueueDepth) {
-    if (queue.failed === 0) return;
-    setFailedJobsLoading(true);
-    setErr(null);
-    try {
-      const next = await api.get<FailedJobsResponse>(
-        `/api/v1/admin/queues/${queue.name}/failed?limit=25`,
-      );
-      setFailedJobs(next);
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to load failed jobs");
-    } finally {
-      setFailedJobsLoading(false);
-    }
-  }
-
-  async function retryFailedJob(job: FailedQueueJob) {
+  async function manageFailedJob(job: FailedQueueJob, action: "retry" | "remove") {
     if (!failedJobs) return;
-    const confirmed = window.confirm(`Retry failed job ${job.id}?`);
-    if (!confirmed) return;
-    const key = `${failedJobs.queue}:${job.id}:retry`;
-    setQueueAction(key);
-    setErr(null);
-    try {
-      await api.post(
-        `/api/v1/admin/queues/${failedJobs.queue}/jobs/${encodeURIComponent(job.id)}/retry`,
-      );
-      const [queues, nextFailedJobs] = await Promise.all([
-        api.get<QueueHealth>("/api/v1/admin/queues"),
-        api.get<FailedJobsResponse>(
-          `/api/v1/admin/queues/${failedJobs.queue}/failed?limit=25`,
-        ),
-      ]);
-      setQueueHealth(queues);
-      setFailedJobs(nextFailedJobs);
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to retry job");
-    } finally {
-      setQueueAction(null);
-    }
-  }
-
-  async function removeFailedJob(job: FailedQueueJob) {
-    if (!failedJobs) return;
-    const confirmed = window.confirm(`Remove failed job ${job.id}?`);
-    if (!confirmed) return;
-    const key = `${failedJobs.queue}:${job.id}:remove`;
-    setQueueAction(key);
-    setErr(null);
-    try {
-      await api.delete(
-        `/api/v1/admin/queues/${failedJobs.queue}/jobs/${encodeURIComponent(job.id)}`,
-      );
-      const [queues, nextFailedJobs] = await Promise.all([
-        api.get<QueueHealth>("/api/v1/admin/queues"),
-        api.get<FailedJobsResponse>(
-          `/api/v1/admin/queues/${failedJobs.queue}/failed?limit=25`,
-        ),
-      ]);
-      setQueueHealth(queues);
-      setFailedJobs(nextFailedJobs);
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to remove job");
-    } finally {
-      setQueueAction(null);
-    }
+    const queue = failedJobs.queue;
+    const path = `/api/v1/admin/queues/${encodeURIComponent(queue)}/jobs/${encodeURIComponent(job.id)}`;
+    await runQueueAction(queue, `${queue}:${job.id}:${action}`,
+      `${action === "retry" ? "Retry" : "Remove"} failed job ${job.id}?`, async () => {
+        if (action === "retry") await api.post(`${path}/retry`);
+        else await api.delete(path);
+        return action === "retry" ? `Job ${job.id} was queued for retry.` : `Job ${job.id} was removed.`;
+      });
   }
 
   if (loading || !user) {
@@ -230,21 +221,23 @@ export default function PlatformHealthPage() {
           </p>
         </div>
         <button
+          type="button"
           onClick={() => void loadHealth()}
-          disabled={refreshing}
-          className="w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+          disabled={refreshing || Boolean(queueAction)}
+          className="nx-button nx-button-primary w-full sm:w-auto"
         >
           {refreshing ? "Checking..." : "Refresh"}
         </button>
       </header>
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {err}
         </div>
       )}
+      {notice && <p role="status" className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
 
-      <section className="mb-6 grid gap-4 md:grid-cols-3">
+      <section aria-label="Service summary" aria-busy={refreshing} className="mb-6 grid gap-4 md:grid-cols-3">
         <div className="rounded-lg border border-slate-200 bg-white p-5">
           <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
             Overall
@@ -254,7 +247,7 @@ export default function PlatformHealthPage() {
               health?.overall === "ok" ? "text-emerald-700" : "text-amber-700"
             }`}
           >
-            {health?.overall ?? "-"}
+            {health ? health.overall === "ok" ? "Operational" : "Degraded" : sectionErrors.services ? "Unavailable" : "Checking…"}
           </div>
         </div>
         <div className="rounded-lg border border-slate-200 bg-white p-5">
@@ -273,21 +266,23 @@ export default function PlatformHealthPage() {
             Last Check
           </div>
           <div className="mt-2 text-sm font-medium text-slate-700">
-            {health ? formatDateTime(health.checkedAt) : "-"}
+            {health ? formatDateTime(health.checkedAt) : "—"}
           </div>
         </div>
+        {sectionErrors.services && <SectionError label="Service checks" message={sectionErrors.services} stale={Boolean(health)} />}
       </section>
 
-      <section className="mb-6 space-y-4">
+      <section aria-labelledby="server-security-heading" className="mb-6 space-y-4">
         <div>
-          <h2 className="text-lg font-semibold text-slate-950">Server &amp; Security Center</h2>
-          <p className="text-sm text-slate-500">Real runtime metrics and evidence-backed suspicious activity. No IP is labelled an attacker without crossing a configured threshold.</p>
+          <h2 id="server-security-heading" className="text-lg font-semibold text-slate-950">Server and security</h2>
+          <p className="text-sm text-slate-500">Runtime metrics, login failures and rate limit events.</p>
         </div>
+        {sectionErrors.security && <SectionError label="Server metrics" message={sectionErrors.security} stale={Boolean(serverSecurity)} />}
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <MetricCard label={`Memory · ${serverSecurity?.memory.source ?? "host"}`} value={serverSecurity ? `${serverSecurity.memory.usagePercent}%` : "-"} hint={serverSecurity ? `${formatBytes(serverSecurity.memory.usedBytes)} / ${formatBytes(serverSecurity.memory.totalBytes)}` : "Loading"} warn={(serverSecurity?.memory.usagePercent ?? 0) >= 75} />
-          <MetricCard label={`Storage · ${serverSecurity?.disk.path ?? "/"}`} value={serverSecurity ? `${serverSecurity.disk.usagePercent}%` : "-"} hint={serverSecurity ? `${formatBytes(serverSecurity.disk.availableBytes)} available` : "Loading"} warn={(serverSecurity?.disk.usagePercent ?? 0) >= 80} />
-          <MetricCard label="API process uptime" value={serverSecurity ? formatDuration(serverSecurity.uptime.processSeconds) : "-"} hint={serverSecurity ? `Host ${formatDuration(serverSecurity.uptime.hostSeconds)}` : "Loading"} />
-          <MetricCard label="Live connections" value={String(serverSecurity?.connections.realtimeClients ?? "-")} hint={`${serverSecurity?.runtime.cpuCount ?? "-"} CPU · ${serverSecurity?.runtime.node ?? "Node"}`} />
+          <MetricCard label={`Memory${serverSecurity ? ` · ${serverSecurity.memory.source}` : ""}`} value={serverSecurity ? `${serverSecurity.memory.usagePercent}%` : "—"} hint={serverSecurity ? `${formatBytes(serverSecurity.memory.usedBytes)} / ${formatBytes(serverSecurity.memory.totalBytes)}` : undefined} warn={(serverSecurity?.memory.usagePercent ?? 0) >= 75} />
+          <MetricCard label={`Storage${serverSecurity ? ` · ${serverSecurity.disk.path}` : ""}`} value={serverSecurity ? `${serverSecurity.disk.usagePercent}%` : "—"} hint={serverSecurity ? `${formatBytes(serverSecurity.disk.availableBytes)} available` : undefined} warn={(serverSecurity?.disk.usagePercent ?? 0) >= 80} />
+          <MetricCard label="API process uptime" value={serverSecurity ? formatDuration(serverSecurity.uptime.processSeconds) : "—"} hint={serverSecurity ? `Host ${formatDuration(serverSecurity.uptime.hostSeconds)}` : undefined} />
+          <MetricCard label="Live connections" value={String(serverSecurity?.connections.realtimeClients ?? "—")} hint={serverSecurity ? `${serverSecurity.runtime.cpuCount} CPU · ${serverSecurity.runtime.node}` : undefined} />
         </div>
 
         {serverSecurity?.alerts.length === 0 ? (
@@ -314,8 +309,8 @@ export default function PlatformHealthPage() {
         {serverSecurity && <p className="text-xs text-slate-500">{serverSecurity.note}</p>}
       </section>
 
-      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-        <table className="w-full text-sm">
+      <div role="region" aria-label="Service checks" tabIndex={0} className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+        <table className="w-full min-w-[34rem] text-sm">
           <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-4 py-3">Service</th>
@@ -343,10 +338,10 @@ export default function PlatformHealthPage() {
                 <td className="px-4 py-3 text-slate-500">{service.detail ?? "Healthy"}</td>
               </tr>
             ))}
-            {!health && !err && (
+            {!health && (
               <tr>
                 <td colSpan={4} className="px-4 py-10 text-center text-sm text-slate-500">
-                  Loading health checks.
+                  {sectionErrors.services ? "Service checks are unavailable." : "Loading health checks…"}
                 </td>
               </tr>
             )}
@@ -354,12 +349,12 @@ export default function PlatformHealthPage() {
         </table>
       </div>
 
-      <section className="mt-6">
+      <section aria-labelledby="queue-health-heading" className="mt-6">
         <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 className="text-lg font-semibold text-slate-950">Queue Health</h2>
+            <h2 id="queue-health-heading" className="text-lg font-semibold text-slate-950">Queue health</h2>
             <p className="text-sm text-slate-500">
-              BullMQ backlog across workers. Failed or delayed growth needs attention.
+                Job counts across workers. Review failures and backlogs here.
             </p>
           </div>
           <div className="text-xs text-slate-500">
@@ -367,8 +362,16 @@ export default function PlatformHealthPage() {
           </div>
         </div>
 
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-          <table className="w-full text-sm">
+        {sectionErrors.queues && <SectionError label="Queue depth" message={sectionErrors.queues} stale={Boolean(queueHealth)} />}
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <input type="search" aria-label="Search queues" placeholder="Search queues" value={queueSearch} onChange={(event) => setQueueSearch(event.target.value)} className="nx-input h-10 max-w-xs" />
+          <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+            <input type="checkbox" checked={onlyFailed} onChange={(event) => setOnlyFailed(event.target.checked)} className="accent-emerald-700" />
+            Queues with failures
+          </label>
+        </div>
+        <div role="region" aria-label="Queue results" tabIndex={0} className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+          <table className="w-full min-w-[52rem] text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-4 py-3">Queue</th>
@@ -382,7 +385,7 @@ export default function PlatformHealthPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {queueHealth?.queues.map((queue) => (
+              {filteredQueues?.map((queue) => (
                 <tr key={queue.name}>
                   <td className="px-4 py-3 font-medium text-slate-900">
                     {formatQueueName(queue.name)}
@@ -409,18 +412,19 @@ export default function PlatformHealthPage() {
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
-                        onClick={() => void loadFailedJobs(queue)}
-                        disabled={queue.failed === 0 || failedJobsLoading}
+                        onClick={() => { setErr(null); void refreshFailedJobs(queue.name); }}
+                        disabled={queue.failed === 0 || queueControlsBusy}
                         className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                       >
-                        {failedJobsLoading && failedJobs?.queue === queue.name
+                        {failedJobsLoading === queue.name
                           ? "Loading..."
                           : "View failed"}
                       </button>
+                      {canManageQueues && <>
                       <button
                         type="button"
                         onClick={() => void retryFailed(queue)}
-                        disabled={queue.failed === 0 || queueAction !== null}
+                        disabled={queue.failed === 0 || queueControlsBusy}
                         className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         {queueAction === `${queue.name}:failed:retry` ? "Retrying..." : "Retry failed"}
@@ -428,7 +432,7 @@ export default function PlatformHealthPage() {
                       <button
                         type="button"
                         onClick={() => void cleanQueue(queue, "failed")}
-                        disabled={queue.failed === 0 || queueAction !== null}
+                        disabled={queue.failed === 0 || queueControlsBusy}
                         className="rounded-md border border-red-200 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         {queueAction === `${queue.name}:failed:clean` ? "Cleaning..." : "Clean failed"}
@@ -436,21 +440,22 @@ export default function PlatformHealthPage() {
                       <button
                         type="button"
                         onClick={() => void cleanQueue(queue, "completed")}
-                        disabled={queue.completed === 0 || queueAction !== null}
+                        disabled={queue.completed === 0 || queueControlsBusy}
                         className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         {queueAction === `${queue.name}:completed:clean`
                           ? "Cleaning..."
                           : "Clean completed"}
                       </button>
+                      </>}
                     </div>
                   </td>
                 </tr>
               ))}
-              {!queueHealth && !err && (
+              {!filteredQueues?.length && (
                 <tr>
                   <td colSpan={8} className="px-4 py-10 text-center text-sm text-slate-500">
-                    Loading queue depth.
+                    {queueHealth ? "No queues match these filters." : sectionErrors.queues ? "Queue depth is unavailable." : "Loading queue depth…"}
                   </td>
                 </tr>
               )}
@@ -460,10 +465,10 @@ export default function PlatformHealthPage() {
       </section>
 
       {failedJobs && (
-        <section className="mt-6 overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <section aria-labelledby="failed-jobs-heading" aria-busy={Boolean(failedJobsLoading)} className="mt-6 overflow-hidden rounded-lg border border-slate-200 bg-white">
           <div className="flex flex-col gap-2 border-b border-slate-100 bg-slate-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-base font-semibold text-slate-950">
+              <h2 id="failed-jobs-heading" className="text-base font-semibold text-slate-950">
                 Failed Jobs: {formatQueueName(failedJobs.queue)}
               </h2>
               <p className="text-xs text-slate-500">
@@ -473,6 +478,7 @@ export default function PlatformHealthPage() {
             <button
               type="button"
               onClick={() => setFailedJobs(null)}
+              disabled={Boolean(queueAction || failedJobsLoading)}
               className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-white"
             >
               Close
@@ -498,11 +504,11 @@ export default function PlatformHealthPage() {
                     {job.finishedOn ? ` · Finished ${formatDateTime(job.finishedOn)}` : ""}
                   </div>
                 </div>
-                <div className="mt-3 flex flex-wrap gap-2">
+                {canManageQueues && <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => void retryFailedJob(job)}
-                    disabled={queueAction !== null}
+                    onClick={() => void manageFailedJob(job, "retry")}
+                    disabled={queueControlsBusy}
                     className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {queueAction === `${failedJobs.queue}:${job.id}:retry`
@@ -511,15 +517,15 @@ export default function PlatformHealthPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void removeFailedJob(job)}
-                    disabled={queueAction !== null}
+                    onClick={() => void manageFailedJob(job, "remove")}
+                    disabled={queueControlsBusy}
                     className="rounded-md border border-red-200 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {queueAction === `${failedJobs.queue}:${job.id}:remove`
                       ? "Removing..."
                       : "Remove job"}
                   </button>
-                </div>
+                </div>}
                 <div className="mt-3 grid gap-3 lg:grid-cols-2">
                   <div>
                     <div className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -574,8 +580,14 @@ function formatDuration(seconds: number): string {
   return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes}m` : `${minutes}m`;
 }
 
-function MetricCard({ label, value, hint, warn = false }: { label: string; value: string; hint: string; warn?: boolean }) {
-  return <div className="rounded-lg border border-slate-200 bg-white p-5"><p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p><p className={`mt-2 text-2xl font-semibold ${warn ? "text-amber-700" : "text-slate-950"}`}>{value}</p><p className="mt-1 text-xs text-slate-500">{hint}</p></div>;
+function SectionError({ label, message, stale }: { label: string; message: string; stale: boolean }) {
+  return <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 md:col-span-full">
+    {label} could not refresh. {message}{stale && " Showing the last loaded values."}
+  </p>;
+}
+
+function MetricCard({ label, value, hint, warn = false }: { label: string; value: string; hint?: string; warn?: boolean }) {
+  return <div className="rounded-lg border border-slate-200 bg-white p-5"><p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p><p className={`mt-2 text-2xl font-semibold ${warn ? "text-amber-700" : "text-slate-950"}`}>{value}</p>{hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}</div>;
 }
 
 function formatQueueName(value: string): string {

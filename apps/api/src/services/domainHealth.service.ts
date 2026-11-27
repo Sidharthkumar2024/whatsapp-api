@@ -6,11 +6,8 @@
 // end-to-end probe and updates the Domain row's authoritative state; this
 // service wraps that into a 6-hour scan that:
 //
-//   1. Picks domains in a "should-be-healthy" state (LIVE / SSL_ACTIVE /
-//      TXT_VERIFIED / SSL_PENDING). Domains that are still PENDING_DNS or
-//      DNS_FOUND are skipped — they haven't reached the verified bar yet
-//      and the operator owns that flow.
-//   2. Runs checkDomain on each, records a DomainHealthSample row with
+//   1. Picks active workspaces' domains in LIVE / SSL_ACTIVE.
+//   2. Probes each domain and records a DomainHealthSample row with
 //      the cname/txt/ssl booleans and latency.
 //   3. Walks the rolling history per domain: 3 consecutive non-OK samples
 //      escalate to a PlatformActionItem DOMAIN_HEALTH_DEGRADED so a
@@ -18,20 +15,24 @@
 //
 // The escalation key embeds the domain id + day so a sustained outage
 // upserts the same row instead of stacking duplicates.
+// A separate five-minute job checks pending partner customer portal setup
+// without creating outage samples or escalation items.
 // ============================================================================
 
 import dns from "node:dns/promises";
-import https from "node:https";
 import { Worker } from "bullmq";
 import {
   prisma,
   Prisma,
   DomainHealthOutcome,
+  DomainPortalType,
   DomainStatus,
   DomainSslStatus,
   PlatformActionCode,
   PlatformActionSeverity,
   PlatformActionStatus,
+  TenantStatus,
+  TenantType,
 } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import {
@@ -41,19 +42,26 @@ import {
   trackWorker,
   type DomainHealthJobData,
 } from "../lib/queue";
+import { checkDomain, checkSslCertificate } from "./domain.service";
 
 const SCAN_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const SCAN_JOB_NAME = "domain-health-scan";
+const SETUP_RETRY_INTERVAL_MS = 5 * 60 * 1000;
+const SETUP_RETRY_JOB_NAME = "domain-setup-retry";
+const SETUP_RETRY_BATCH_SIZE = 10;
 const BATCH_SIZE = 100;
 const CONSECUTIVE_FAILS_TO_ESCALATE = 3;
 const SAMPLE_RETENTION_DAYS = 14;
-const SSL_PROBE_TIMEOUT_MS = 5000;
 
 let domainHealthWorker: Worker<DomainHealthJobData> | null = null;
 
 const HEALTHY_STATES: DomainStatus[] = [
   DomainStatus.LIVE,
   DomainStatus.SSL_ACTIVE,
+];
+const SETUP_PENDING_STATES: DomainStatus[] = [
+  DomainStatus.PENDING_DNS,
+  DomainStatus.DNS_FOUND,
   DomainStatus.TXT_VERIFIED,
   DomainStatus.SSL_PENDING,
 ];
@@ -83,38 +91,6 @@ async function probeTxt(host: string, expected: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-/** Light SSL probe — just needs a valid cert in date range. */
-async function probeSsl(domain: string): Promise<boolean> {
-  return new Promise<boolean>((resolve) => {
-    const agent = new https.Agent({ rejectUnauthorized: false });
-    const req = https.request(
-      {
-        hostname: domain,
-        path: "/",
-        method: "HEAD",
-        agent,
-        timeout: SSL_PROBE_TIMEOUT_MS,
-      },
-      (res) => {
-        const sock = res.socket as import("node:tls").TLSSocket | undefined;
-        const cert = sock?.getPeerCertificate?.(false);
-        if (!cert?.valid_from || !cert?.valid_to) {
-          resolve(false);
-          return;
-        }
-        const now = Date.now();
-        resolve(now >= Date.parse(cert.valid_from) && now <= Date.parse(cert.valid_to));
-      },
-    );
-    req.on("error", () => resolve(false));
-    req.on("timeout", () => {
-      req.destroy();
-      resolve(false);
-    });
-    req.end();
-  });
 }
 
 interface DomainRow {
@@ -185,9 +161,8 @@ export async function sampleDomainHealth(
     ]);
     cnameOk = c;
     txtOk = t;
-    if (sslExpected && cnameOk) {
-      // Don't bother SSL-probing a domain whose DNS has already drifted.
-      sslOk = await probeSsl(row.domain);
+    if (sslExpected && cnameOk && txtOk) {
+      sslOk = (await checkSslCertificate(row.domain, row.cnameValue)) === DomainSslStatus.ACTIVE;
     }
   } catch {
     errored = true;
@@ -325,10 +300,24 @@ async function escalate(args: {
   }
 }
 
-/** Scan one batch — exported for `force run` tests. */
-export async function scanDomainHealth(): Promise<{ scanned: number; escalated: number }> {
+function partnerDomainScope(partnerTenantId: string): Prisma.DomainWhereInput {
+  return {
+    OR: [
+      { tenantId: partnerTenantId },
+      { partnerTenantId },
+      { tenant: { parentTenantId: partnerTenantId } },
+    ],
+  };
+}
+
+/** The worker scans across accounts. Partner requests scan their own domains. */
+export async function scanDomainHealth(partnerTenantId?: string): Promise<{ scanned: number; escalated: number }> {
   const domains = await prisma.domain.findMany({
-    where: { status: { in: HEALTHY_STATES } },
+    where: {
+      ...(partnerTenantId ? partnerDomainScope(partnerTenantId) : {}),
+      status: { in: HEALTHY_STATES },
+      tenant: { status: TenantStatus.ACTIVE, domainAsleepSince: null },
+    },
     select: {
       id: true,
       tenantId: true,
@@ -371,6 +360,8 @@ export async function scanDomainHealth(): Promise<{ scanned: number; escalated: 
     }
   }
 
+  if (partnerTenantId) return { scanned, escalated };
+
   // Prune old samples so the table doesn't grow unbounded.
   try {
     const cutoff = new Date(Date.now() - SAMPLE_RETENTION_DAYS * 86_400_000);
@@ -382,6 +373,38 @@ export async function scanDomainHealth(): Promise<{ scanned: number; escalated: 
   }
 
   return { scanned, escalated };
+}
+
+export async function retryPendingCustomerDomainSetup(now = new Date()): Promise<{ checked: number; live: number; failed: number }> {
+  const due: Prisma.DomainWhereInput = {
+    portalType: DomainPortalType.CUSTOMER,
+    status: { in: SETUP_PENDING_STATES },
+    tenant: { type: TenantType.WHITE_LABEL, status: TenantStatus.ACTIVE, domainAsleepSince: null },
+    OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lte: new Date(now.getTime() - SETUP_RETRY_INTERVAL_MS) } }],
+  };
+  const domains = await prisma.domain.findMany({
+    where: due,
+    select: { id: true, tenantId: true, updatedAt: true },
+    orderBy: [{ lastCheckedAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }, { id: "asc" }],
+    take: SETUP_RETRY_BATCH_SIZE,
+  });
+  const result = { checked: 0, live: 0, failed: 0 };
+  for (const domain of domains) {
+    try {
+      const claim = await prisma.domain.updateMany({
+        where: { ...due, id: domain.id, tenantId: domain.tenantId, updatedAt: domain.updatedAt },
+        data: { lastCheckedAt: now },
+      });
+      if (!claim.count) continue;
+      result.checked += 1;
+      const checked = await checkDomain(domain.id);
+      if (checked.status === DomainStatus.LIVE) result.live += 1;
+    } catch (error) {
+      result.failed += 1;
+      console.warn(`[domain-health] setup retry failed for ${domain.id}:`, error instanceof Error ? error.name : "UnknownError");
+    }
+  }
+  return result;
 }
 
 /**
@@ -420,10 +443,20 @@ export async function startDomainHealthWorker(): Promise<void> {
     );
     return;
   }
+  try {
+    await q.upsertJobScheduler(SETUP_RETRY_JOB_NAME, { every: SETUP_RETRY_INTERVAL_MS }, {
+      name: SETUP_RETRY_JOB_NAME,
+      data: { kind: "setup-retry" },
+      opts: { removeOnComplete: true, removeOnFail: true },
+    });
+  } catch (error) {
+    console.warn("[domain-health] could not register setup retry scheduler:", (error as Error).message);
+  }
 
   domainHealthWorker = new Worker<DomainHealthJobData>(
     QueueNames.DOMAIN_HEALTH,
-    async () => {
+    async (job) => {
+      if (job.data.kind === "setup-retry") return retryPendingCustomerDomainSetup();
       // Return the result so BullMQ stores it on Job.returnvalue —
       // getLastDomainHealthScan reads this without parallel state.
       return scanDomainHealth();
@@ -518,7 +551,7 @@ export async function listPartnerDomainHealth(args: {
   limit?: number;
 }): Promise<DomainHealthRow[]> {
   const domains = await prisma.domain.findMany({
-    where: { partnerTenantId: args.partnerTenantId },
+    where: partnerDomainScope(args.partnerTenantId),
     select: {
       id: true,
       domain: true,
@@ -672,9 +705,8 @@ function fallbackExplanation(args: {
 /**
  * Generate-then-approve diagnosis of a domain's current health.
  *
- * Tenant scoping: the domain must be owned by the calling partner
- * (`partnerTenantId === args.partnerTenantId`). 404 otherwise so a partner
- * can't enumerate other partners' domain ids. Falls back to a
+ * Tenant scoping uses the same domain ownership as the health list. A
+ * foreign domain returns 404. Falls back to a
  * deterministic per-outcome playbook on any LLM failure / empty response.
  */
 export async function explainDomainError(args: {
@@ -682,7 +714,7 @@ export async function explainDomainError(args: {
   domainId: string;
 }): Promise<DomainErrorExplanation> {
   const domain = await prisma.domain.findFirst({
-    where: { id: args.domainId, partnerTenantId: args.partnerTenantId },
+    where: { id: args.domainId, ...partnerDomainScope(args.partnerTenantId) },
     select: {
       id: true,
       domain: true,

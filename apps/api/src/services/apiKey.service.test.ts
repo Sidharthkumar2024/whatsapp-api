@@ -161,7 +161,7 @@ describe("apiKey.service", () => {
         expiresAt: true,
         wabaNumberId: true,
         tenant: {
-          select: { status: true },
+          select: { status: true, parentTenant: { select: { status: true } } },
         },
       },
     });
@@ -193,6 +193,17 @@ describe("apiKey.service", () => {
     await expect(authenticateApiKey("nxf_live_expired")).rejects.toThrow(
       "API key has expired.",
     );
+  });
+
+  it("allows reads and refuses writes when the workspace's partner is paused", async () => {
+    mocks.apiKeyFindUnique.mockResolvedValue({
+      id: "key_1", tenantId: "tenant_1", name: "Customer API", rateLimit: 120, expiresAt: null,
+      tenant: { status: "ACTIVE", parentTenant: { status: "SUSPENDED" } },
+    });
+    mocks.apiKeyUpdate.mockResolvedValue(dbKey());
+    const { authenticateApiKey } = await import("./apiKey.service");
+    await expect(authenticateApiKey("nxf_live_testsecret", "GET")).resolves.toMatchObject({ tenantId: "tenant_1" });
+    await expect(authenticateApiKey("nxf_live_testsecret", "POST")).rejects.toMatchObject({ statusCode: 403 });
   });
 
   it("records and lists request logs without leaking keys", async () => {

@@ -59,7 +59,7 @@ interface MetaPhoneNumberStatus {
   platform_type?: string;
   status?: string;
   throughput?: { level?: string };
-  health_status?: { can_send_message?: string };
+  health_status?: { can_send_message?: string; entities?: unknown };
   error?: { message?: string; code?: number; type?: string };
 }
 

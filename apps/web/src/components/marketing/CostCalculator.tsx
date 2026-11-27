@@ -95,7 +95,7 @@ export function CostCalculator() {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
       <form className="rounded-[24px] border border-[#e4e4eb] bg-white p-5 sm:p-6" onSubmit={(e) => e.preventDefault()} aria-labelledby="calc-inputs">
         <h2 id="calc-inputs" className="text-lg font-bold text-[#17171f]">Your month on WhatsApp</h2>
         <label className="mt-5 block text-sm font-semibold text-[#3f3f49]">
@@ -132,7 +132,7 @@ export function CostCalculator() {
           </p>
         ))}
         {estimate.lines.length > 0 && (
-          <div className="mt-5 overflow-x-auto">
+          <div role="region" aria-label="Message charge breakdown" tabIndex={0} className="mt-5 overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]">
             <table className="w-full min-w-[420px] text-left text-sm">
               <thead className="text-xs font-semibold text-[#565663]">
                 <tr>

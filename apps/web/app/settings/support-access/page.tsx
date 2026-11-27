@@ -12,11 +12,6 @@ import {
   Trash2,
 } from "lucide-react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
-import {
-  customerSettingsNav,
-  SettingsConsoleFrame,
-  SettingsStatusPill,
-} from "../../../src/components/SettingsConsoleFrame";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
 
@@ -48,6 +43,7 @@ export default function SupportAccessSettingsPage() {
     try {
       const next = await api.get<PinStatus>("/api/v1/support-access/pin");
       setStatus(next);
+      setIssued((current) => next.active && current?.expiresAt === next.expiresAt ? current : null);
       setError(null);
     } catch (caught) {
       setError(
@@ -107,17 +103,18 @@ export default function SupportAccessSettingsPage() {
 
   async function copyPin() {
     if (!issued) return;
+    setCopied(false);
     try {
       await navigator.clipboard.writeText(issued.pin);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      setError(null);
     } catch {
       setError("Copy failed. Select the PIN and copy it manually.");
     }
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading...</div>;
   }
 
   const expiry = status?.expiresAt
@@ -134,65 +131,59 @@ export default function SupportAccessSettingsPage() {
       products={products}
       signOut={signOut}
     >
-      <SettingsConsoleFrame
-        activeKey="support-access"
-        navItems={customerSettingsNav(user.role)}
-        eyebrow="Security & support"
-        title="Customer-approved support access"
-        description="Create a short-lived, single-use PIN when you want an authorised NexaFlow or agency operator to inspect your WhatsApp account."
-        workspaceLabel="Customer-controlled access"
-      >
-        <section className="nx-surface overflow-hidden">
-          <div className="flex flex-col gap-4 border-b border-[#ececf1] bg-gradient-to-br from-[#f8f7ff] via-white to-[#f1fbf7] p-6 sm:flex-row sm:items-start sm:justify-between">
+      <header className="mb-6">
+        <h1 className="text-2xl font-semibold tracking-tight text-[var(--nx-text)]">Customer-approved support access</h1>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--nx-muted)]">Create a single-use PIN to let an authorised Nexa Flow or agency support operator inspect your WhatsApp account.</p>
+      </header>
+        <section aria-labelledby="support-pin-heading" className="nx-surface w-full overflow-hidden">
+          <div className="flex flex-col gap-4 border-b border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4 sm:flex-row sm:items-start sm:justify-between sm:p-6">
             <div className="flex items-start gap-4">
-              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[#eeedff] text-[#5147c3]">
-                <ShieldCheck className="h-6 w-6" />
+              <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]">
+                <ShieldCheck aria-hidden="true" className="size-6" />
               </span>
-              <div>
-                <p className="nx-mono text-[10px] font-bold">Consent gate</p>
-                <h2 className="mt-1 text-lg font-bold text-[#17171f]">
+              <div className="min-w-0">
+                <h2 id="support-pin-heading" className="text-lg font-semibold text-[var(--nx-text)]">
                   Support session PIN
                 </h2>
-                <p className="mt-2 max-w-2xl text-sm leading-6 text-[#6c6c78]">
+                <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--nx-muted)]">
                   Only create a PIN while speaking with support. They must enter
                   both this code and an audit reason to open your account.
                 </p>
               </div>
             </div>
-            <SettingsStatusPill
-              enabled={Boolean(status?.active)}
-              label={status?.active ? "PIN active" : "No active PIN"}
-            />
+            <span role="status" className={`inline-flex min-h-8 w-fit shrink-0 items-center rounded-full border border-[var(--nx-border)] px-3 text-sm font-semibold ${status?.active ? "bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]" : "bg-[var(--nx-surface)] text-[var(--nx-muted)]"}`}>
+              {status === null ? (busy === "load" ? "Checking PIN status…" : "Status unavailable") : status.active ? "PIN active" : "No active PIN"}
+            </span>
           </div>
 
-          <div className="grid gap-6 p-6 lg:grid-cols-[minmax(0,1fr)_280px]">
-            <div>
+          <div className="grid grid-cols-1 gap-4 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(14rem,18rem)]">
+            <div className="min-w-0">
               {issued ? (
-                <div className="rounded-[20px] border border-[#cfcdf7] bg-[#f8f7ff] p-6 text-center">
-                  <p className="text-xs font-bold uppercase tracking-[0.24em] text-[#6c64c9]">
+                <div className="rounded-xl border border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)] p-4 text-center sm:p-6">
+                  <p className="text-sm font-semibold text-[var(--ag-green-strong)]">
                     Share this PIN once
                   </p>
-                  <p className="mt-4 select-all font-mono text-4xl font-black tracking-[0.34em] text-[#262255] sm:text-5xl">
+                  <p className="mt-3 select-all font-mono text-3xl font-bold tracking-[0.15em] text-[var(--nx-text)] sm:text-5xl">
                     {issued.pin.slice(0, 3)} {issued.pin.slice(3)}
                   </p>
                   <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
                     <button
                       type="button"
                       onClick={() => void copyPin()}
-                      className="nx-button nx-button-brand"
+                      className="nx-workspace-button nx-workspace-button-primary min-h-11"
                     >
                       {copied ? (
                         <Check className="h-4 w-4" />
                       ) : (
                         <Copy className="h-4 w-4" />
                       )}
-                      {copied ? "Copied" : "Copy PIN"}
+                      <span aria-live="polite">{copied ? "Copied" : "Copy PIN"}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => void revokePin()}
                       disabled={busy !== null}
-                      className="nx-button nx-button-danger"
+                      className="nx-workspace-button nx-action-danger min-h-11"
                     >
                       {busy === "revoke" ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -202,20 +193,15 @@ export default function SupportAccessSettingsPage() {
                       Revoke now
                     </button>
                   </div>
-                  <p className="mt-4 text-xs text-[#6c6c78]">
+                  <p className="mt-4 text-xs text-[var(--nx-muted)]">
                     The raw PIN is shown only on this screen. Refreshing will
                     hide it.
                   </p>
                 </div>
               ) : (
-                <div className="rounded-[20px] border border-dashed border-[#d8d7e4] bg-[#fbfbfd] p-8 text-center">
-                  <KeyRound className="mx-auto h-8 w-8 text-[#8178de]" />
-                  <h3 className="mt-4 font-bold text-[#252530]">
-                    {status?.active
-                      ? "A support PIN is already active"
-                      : "No support PIN is active"}
-                  </h3>
-                  <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#777783]">
+                <div className="rounded-xl border border-dashed border-[var(--nx-border-strong)] bg-[var(--nx-surface-raised)] p-5 text-center sm:p-8">
+                  <KeyRound aria-hidden="true" className="mx-auto size-8 text-[var(--ag-green-strong)]" />
+                  <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-[var(--nx-muted)]">
                     Creating a new PIN immediately replaces any older code for
                     this account.
                   </p>
@@ -223,7 +209,7 @@ export default function SupportAccessSettingsPage() {
                     type="button"
                     onClick={() => void issuePin()}
                     disabled={busy !== null}
-                    className="nx-button nx-button-primary mt-5"
+                    className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-11"
                   >
                     {busy === "issue" ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -264,13 +250,13 @@ export default function SupportAccessSettingsPage() {
           {error ? (
             <div
               role="alert"
-              className="mx-6 mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+              className="mx-4 mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-200 sm:mx-6"
             >
               {error}
             </div>
           ) : null}
 
-          <footer className="flex flex-col gap-2 border-t border-[#ececf1] bg-[#fbfbfd] px-6 py-4 text-xs leading-5 text-[#6c6c78] sm:flex-row sm:items-center sm:justify-between">
+          <footer className="flex flex-col gap-3 border-t border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4 text-sm leading-5 text-[var(--nx-muted)] sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <span>
               Every successful or failed access attempt is recorded in the audit
               log.
@@ -279,7 +265,7 @@ export default function SupportAccessSettingsPage() {
               type="button"
               onClick={() => void refresh()}
               disabled={busy !== null}
-              className="nx-button nx-button-secondary"
+              className="nx-workspace-button min-h-11 self-start"
             >
               {busy === "load" ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -290,7 +276,6 @@ export default function SupportAccessSettingsPage() {
             </button>
           </footer>
         </section>
-      </SettingsConsoleFrame>
     </DashboardShell>
   );
 }
@@ -305,12 +290,12 @@ function SecurityFact({
   value: string;
 }) {
   return (
-    <div className="rounded-2xl border border-[#e4e4eb] bg-white p-4">
-      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-[#8b8b97]">
-        <Icon className="h-4 w-4 text-[#5c52d6]" />
+    <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+      <div className="flex items-center gap-2 text-sm font-semibold text-[var(--nx-muted)]">
+        <Icon aria-hidden="true" className="size-4 text-[var(--ag-green-strong)]" />
         {label}
       </div>
-      <p className="mt-2 text-sm font-semibold leading-6 text-[#33333d]">
+      <p className="mt-1 text-sm font-semibold leading-6 text-[var(--nx-text)]">
         {value}
       </p>
     </div>

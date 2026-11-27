@@ -7,6 +7,7 @@ import {
 import { META_GRAPH_BASE } from "../lib/metaGraph";
 import { decryptTokenIfNeeded, encryptToken } from "../lib/tokenCrypto";
 import { verifyMetaWhatsAppPhone } from "./whatsapp/metaPhoneAccess";
+import { addNumber, resolveNumberCredentials } from "./wabaNumber.service";
 import {
   getMetaAppCredentials,
   isConfiguredMetaCredential,
@@ -330,6 +331,46 @@ export async function completeEmbeddedSignup(args: {
   };
 }
 
+/** Connect or refresh an extra number without replacing the workspace's primary. */
+export async function completeSecondaryEmbeddedSignup(args: { tenantId: string; input: ExchangeInput; numberId?: string }) {
+  const { tenantId, input, numberId } = args;
+  const saved = numberId ? await prisma.wabaNumber.findFirst({ where: { id: numberId, tenantId, isPrimary: false } }) : null;
+  if (numberId && !saved) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Extra WhatsApp number not found.");
+  if (saved && (saved.phoneNumberId !== input.phoneNumberId || (saved.wabaId && saved.wabaId !== input.wabaId))) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "Choose the saved WhatsApp account and phone number to refresh this connection.");
+  }
+  const { accessToken } = await exchangeMetaCodeForToken(input);
+  const { phone } = await verifyEmbeddedSignupAssets(input, accessToken);
+  let id: string;
+  if (saved) {
+    const { count } = await prisma.wabaNumber.updateMany({
+      where: { id: saved.id, tenantId, isPrimary: false, phoneNumberId: saved.phoneNumberId, wabaId: saved.wabaId, accessToken: saved.accessToken },
+      data: { accessToken: encryptToken(accessToken), wabaId: input.wabaId },
+    });
+    if (count !== 1) throw new ApiError(ErrorCodes.CONFLICT, 409, "The number changed while refreshing its connection. Reload and try again.");
+    id = saved.id;
+  } else {
+    const added = await addNumber(tenantId, { phoneNumberId: phone.id, wabaId: input.wabaId, accessToken });
+    id = added.id;
+  }
+  return {
+    id,
+    phoneNumberId: phone.id,
+    wabaId: input.wabaId,
+    webhookSubscribed: await subscribeWabaToApp({ wabaId: input.wabaId, accessToken }),
+  };
+}
+
+export async function resubscribeNumberWebhook(tenantId: string, numberId: string) {
+  const number = await prisma.wabaNumber.findFirst({ where: { id: numberId, tenantId, isPrimary: false }, select: { wabaId: true, phoneNumberId: true } });
+  if (!number) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Extra WhatsApp number not found.");
+  const credentials = await resolveNumberCredentials(tenantId, numberId);
+  if (!number.wabaId || !credentials?.accessToken || credentials.phoneNumberId !== number.phoneNumberId) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Refresh this number's Meta connection first.");
+  }
+  return { subscribed: await subscribeWabaToApp({ wabaId: number.wabaId, accessToken: credentials.accessToken }) };
+}
+
 /**
  * Re-run the WABA → app subscription. Used as a recovery path when the
  * initial subscribe step failed during embedded signup.
@@ -395,11 +436,28 @@ export async function registerTenantWhatsAppPhone(
   expectedPhoneNumberId: string,
   pin: string,
 ): Promise<{ registered: true }> {
-  const { phoneNumberId, accessToken } = await getDirectMetaConnection(tenantId, expectedPhoneNumberId);
+  return registerMetaPhone(await getDirectMetaConnection(tenantId, expectedPhoneNumberId), pin);
+}
+
+export async function registerSecondaryWhatsAppPhone(tenantId: string, numberId: string, pin: string) {
+  const number = await prisma.wabaNumber.findFirst({
+    where: { id: numberId, tenantId, isPrimary: false, status: "ACTIVE" }, select: { phoneNumberId: true, wabaId: true },
+  });
+  if (!number) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Active extra WhatsApp number not found.");
+  const credentials = await resolveNumberCredentials(tenantId, numberId);
+  if (credentials?.status !== "ACTIVE" || !number.wabaId || !credentials.accessToken || credentials.phoneNumberId !== number.phoneNumberId) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Refresh this number's Meta connection before registering it.");
+  }
+  await verifyMetaWhatsAppPhone({ phoneNumberId: credentials.phoneNumberId, wabaId: number.wabaId, accessToken: credentials.accessToken });
+  return registerMetaPhone({ phoneNumberId: credentials.phoneNumberId, accessToken: credentials.accessToken }, pin);
+}
+
+async function registerMetaPhone({ phoneNumberId, accessToken }: { phoneNumberId: string; accessToken: string }, pin: string): Promise<{ registered: true }> {
   const response = await fetch(`${META_GRAPH_BASE}/${encodeURIComponent(phoneNumberId)}/register`, {
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
     body: JSON.stringify({ messaging_product: "whatsapp", pin }),
+    redirect: "error",
     signal: AbortSignal.timeout(10000),
   }).catch(() => null);
   if (!response || response.status >= 500) {

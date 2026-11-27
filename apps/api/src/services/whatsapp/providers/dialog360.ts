@@ -122,7 +122,7 @@ export const dialog360Provider: WhatsAppProvider = {
       messaging_product: "whatsapp",
       to: args.to,
       type: "text",
-      text: { body: args.body },
+      text: { body: args.body, ...(args.previewUrl === true ? { preview_url: true } : {}) },
     });
     return { providerMessageId: unwrapMessageId(res) };
   },

@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "NexaFlow AI",
+    "name": "Nexa Flow",
     "slug": "nexaflow-ai",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "scheme": "nexaflow",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -11,20 +11,29 @@
       "expo-router",
       "@react-native-firebase/app",
       [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow Nexa Flow to record voice messages when you tap Record."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Nexa Flow to find your current location when you choose to share it."
+        }
+      ],
+      [
         "expo-image-picker",
         {
-          "photosPermission": "Allow NexaFlow AI to attach customer-approved images to WhatsApp conversations.",
-          "cameraPermission": "Allow NexaFlow AI to take a photo for this WhatsApp conversation.",
-          "microphonePermission": false
+          "photosPermission": "Allow Nexa Flow to attach images to WhatsApp conversations.",
+          "cameraPermission": "Allow Nexa Flow to take a photo for this WhatsApp conversation.",
+          "microphonePermission": "Allow Nexa Flow to record voice messages and answer WhatsApp audio calls."
         }
       ],
       [
         "expo-build-properties",
         {
           "ios": {
-            "useFrameworks": "static"
-          },
-          "android": {
             "useFrameworks": "static"
           }
         }
@@ -42,7 +51,14 @@
           }
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-font",
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "microphonePermission": "Allow Nexa Flow to record voice messages and answer WhatsApp audio calls."
+        }
+      ]
     ],
     "platforms": [
       "ios",
@@ -64,13 +80,19 @@
     },
     "android": {
       "package": "com.nexaflow.ai",
-      "versionCode": 1,
+      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#061D17"
       },
       "permissions": [
-        "POST_NOTIFICATIONS"
+        "POST_NOTIFICATIONS",
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS"
+      ],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.BLUETOOTH"
       ]
     },
     "assetBundlePatterns": [

@@ -3,6 +3,7 @@
 // ============================================================================
 
 import { Router, Response, NextFunction } from "express";
+import { prisma } from "@nexaflow/db";
 import { Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
@@ -20,6 +21,20 @@ router.get("/report", async (req: RequestWithAuth, res: Response, next: NextFunc
     res.json({ success: true, data: await getUsageReport(req.tenantId!, sinceDays) });
   } catch (err) {
     next(err);
+  }
+});
+
+router.get("/key-activity", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const data = await prisma.auditLog.findMany({
+      where: { tenantId: req.tenantId!, resource: { in: ["AiProviderConfig", "AiLimits"] } },
+      orderBy: { createdAt: "desc" },
+      take: 25,
+      select: { id: true, action: true, resource: true, createdAt: true, user: { select: { name: true } } },
+    });
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
   }
 });
 

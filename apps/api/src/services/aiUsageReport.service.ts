@@ -11,6 +11,7 @@ export interface UsageRow {
   inputTokens: number;
   outputTokens: number;
   costInCents: number;
+  ownKey?: boolean;
 }
 
 export interface UsageBucket {
@@ -28,6 +29,7 @@ export interface UsageSummary {
   outputTokens: number;
   totalTokens: number;
   costCents: number;
+  byBillingSource: UsageBucket[];
   byFeature: UsageBucket[];
   byModel: UsageBucket[];
 }
@@ -51,6 +53,7 @@ export function summarizeUsage(rows: UsageRow[]): UsageSummary {
   let inputTokens = 0;
   let outputTokens = 0;
   let costCents = 0;
+  const byBillingSource = new Map<string, UsageBucket>();
   const byFeature = new Map<string, UsageBucket>();
   const byModel = new Map<string, UsageBucket>();
 
@@ -59,6 +62,7 @@ export function summarizeUsage(rows: UsageRow[]): UsageSummary {
     inputTokens += r.inputTokens;
     outputTokens += r.outputTokens;
     costCents += r.costInCents;
+    bump(byBillingSource, r.ownKey ? "Own provider key" : "Nexa Flow AI", r);
     bump(byFeature, r.feature || "unknown", r);
     bump(byModel, r.model || "unknown", r);
   }
@@ -70,6 +74,7 @@ export function summarizeUsage(rows: UsageRow[]): UsageSummary {
     outputTokens,
     totalTokens: inputTokens + outputTokens,
     costCents,
+    byBillingSource: [...byBillingSource.values()].sort(byCost),
     byFeature: [...byFeature.values()].sort(byCost),
     byModel: [...byModel.values()].sort(byCost),
   };
@@ -99,7 +104,7 @@ export async function getUsageReport(
   const cutoff = new Date(Date.now() - days * 86_400_000);
   const rows = await prisma.aiUsage.findMany({
     where: { tenantId, createdAt: { gte: cutoff } },
-    select: { model: true, feature: true, inputTokens: true, outputTokens: true, costInCents: true, createdAt: true },
+    select: { model: true, feature: true, inputTokens: true, outputTokens: true, costInCents: true, ownKey: true, createdAt: true },
     take: 50_000,
   });
   const summary = summarizeUsage(rows);

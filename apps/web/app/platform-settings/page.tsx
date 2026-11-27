@@ -25,6 +25,7 @@ import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
 import { canEditPlatformOperations, showPlatformLink } from "../../src/lib/platformNavigation";
+import { MetaCreditLineSetup } from "./MetaCreditLineSetup";
 
 const platformTools = [
   { href: "/provider-routes", label: "Provider incidents" },
@@ -56,6 +57,12 @@ interface SettingsView {
     loginAlertTemplateId: string | null;
     inboundReplyTemplateId: string | null;
     reportReadyTemplateId: string | null;
+    newCustomerTemplateId: string | null;
+    appointmentBookedTemplateId: string | null;
+    appointmentReminderTemplateId: string | null;
+    shopifyOrderTemplateId: string | null;
+    wooCommerceOrderTemplateId: string | null;
+    shiprocketShipmentTemplateId: string | null;
   };
   effective: { webUrl: string; apiUrl: string };
 }
@@ -67,6 +74,10 @@ interface TemplateLite {
   status: string;
   category: string;
   bodyText: string;
+  templateType?: string | null;
+  headerType?: string | null;
+  buttons?: unknown;
+  offer?: unknown;
 }
 
 interface ReviewConnectionResult {
@@ -141,6 +152,12 @@ export default function PlatformSettingsPage() {
     loginAlertTemplateId: "",
     inboundReplyTemplateId: "",
     reportReadyTemplateId: "",
+    newCustomerTemplateId: "",
+    appointmentBookedTemplateId: "",
+    appointmentReminderTemplateId: "",
+    shopifyOrderTemplateId: "",
+    wooCommerceOrderTemplateId: "",
+    shiprocketShipmentTemplateId: "",
   });
   const [templates, setTemplates] = useState<TemplateLite[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -184,6 +201,12 @@ export default function PlatformSettingsPage() {
         loginAlertTemplateId: d.whatsappNotifications.loginAlertTemplateId ?? "",
         inboundReplyTemplateId: d.whatsappNotifications.inboundReplyTemplateId ?? "",
         reportReadyTemplateId: d.whatsappNotifications.reportReadyTemplateId ?? "",
+        newCustomerTemplateId: d.whatsappNotifications.newCustomerTemplateId ?? "",
+        appointmentBookedTemplateId: d.whatsappNotifications.appointmentBookedTemplateId ?? "",
+        appointmentReminderTemplateId: d.whatsappNotifications.appointmentReminderTemplateId ?? "",
+        shopifyOrderTemplateId: d.whatsappNotifications.shopifyOrderTemplateId ?? "",
+        wooCommerceOrderTemplateId: d.whatsappNotifications.wooCommerceOrderTemplateId ?? "",
+        shiprocketShipmentTemplateId: d.whatsappNotifications.shiprocketShipmentTemplateId ?? "",
       });
       setTemplates(rows.filter((item) => item.status === "APPROVED"));
     } catch (e) {
@@ -218,6 +241,12 @@ export default function PlatformSettingsPage() {
         loginAlertTemplateId: form.loginAlertTemplateId || null,
         inboundReplyTemplateId: form.inboundReplyTemplateId || null,
         reportReadyTemplateId: form.reportReadyTemplateId || null,
+        newCustomerTemplateId: form.newCustomerTemplateId || null,
+        appointmentBookedTemplateId: form.appointmentBookedTemplateId || null,
+        appointmentReminderTemplateId: form.appointmentReminderTemplateId || null,
+        shopifyOrderTemplateId: form.shopifyOrderTemplateId || null,
+        wooCommerceOrderTemplateId: form.wooCommerceOrderTemplateId || null,
+        shiprocketShipmentTemplateId: form.shiprocketShipmentTemplateId || null,
       };
       if (form.metaAppSecret.trim()) body.metaAppSecret = form.metaAppSecret.trim();
       if (form.metaWebhookVerifyToken.trim()) {
@@ -409,6 +438,8 @@ export default function PlatformSettingsPage() {
           </section>
         </div>
 
+      {(!user.platformRole || user.platformRole === "OWNER") && <MetaCreditLineSetup />}
+
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>
       )}
@@ -567,13 +598,19 @@ export default function PlatformSettingsPage() {
           <div className="mt-4 space-y-4">
             <section className="rounded-lg border border-slate-200 bg-white p-5">
               <div className="flex items-start justify-between gap-4">
-                <div><h2 className="text-sm font-semibold text-slate-900">Paid customer notifications</h2><p className="mt-1 text-xs leading-5 text-slate-500">Uses the platform review sender configured below. Choose three separately approved UTILITY templates; accepted sends debit the customer&apos;s WhatsApp wallet.</p></div>
+                <div><h2 className="text-sm font-semibold text-slate-900">Paid customer notifications</h2><p className="mt-1 text-xs leading-5 text-slate-500">Uses the platform review sender configured below. Choose an approved utility template for each alert. Accepted sends debit the customer&apos;s WhatsApp wallet.</p></div>
                 <label className="flex items-center gap-2 text-xs font-medium text-slate-600"><input type="checkbox" checked={form.whatsappNotificationsEnabled} onChange={(e) => setForm({ ...form, whatsappNotificationsEnabled: e.target.checked })} className="h-4 w-4 rounded border-slate-300 text-indigo-600" />Enabled</label>
               </div>
               <div className="mt-4 grid gap-4">
                 <NotificationTemplateSelect label="Successful login" hint="Variables: {{1}} user name, {{2}} date/time, {{3}} IP address" value={form.loginAlertTemplateId} onChange={(value) => setForm({ ...form, loginAlertTemplateId: value })} templates={templates} minimumVariables={3} />
                 <NotificationTemplateSelect label="Inbound customer reply" hint="Variables: {{1}} user, {{2}} contact, {{3}} preview, {{4}} inbox link" value={form.inboundReplyTemplateId} onChange={(value) => setForm({ ...form, inboundReplyTemplateId: value })} templates={templates} minimumVariables={4} />
                 <NotificationTemplateSelect label="PDF report ready" hint="Variables: {{1}} user, {{2}} frequency, {{3}} format, {{4}} analytics link" value={form.reportReadyTemplateId} onChange={(value) => setForm({ ...form, reportReadyTemplateId: value })} templates={templates} minimumVariables={4} />
+                <NotificationTemplateSelect label="New customer" hint="Variables: {{1}} recipient name, {{2}} event details, {{3}} workspace link" value={form.newCustomerTemplateId} onChange={(value) => setForm({ ...form, newCustomerTemplateId: value })} templates={templates} minimumVariables={3} bodyOnly />
+                <NotificationTemplateSelect label="Appointment booked" hint="Variables: {{1}} recipient name, {{2}} event details, {{3}} workspace link" value={form.appointmentBookedTemplateId} onChange={(value) => setForm({ ...form, appointmentBookedTemplateId: value })} templates={templates} minimumVariables={3} bodyOnly />
+                <NotificationTemplateSelect label="Appointment reminder" hint="Variables: {{1}} recipient name, {{2}} event details, {{3}} workspace link" value={form.appointmentReminderTemplateId} onChange={(value) => setForm({ ...form, appointmentReminderTemplateId: value })} templates={templates} minimumVariables={3} bodyOnly />
+                <NotificationTemplateSelect label="Shopify order" hint="Variables: {{1}} recipient name, {{2}} event details, {{3}} workspace link" value={form.shopifyOrderTemplateId} onChange={(value) => setForm({ ...form, shopifyOrderTemplateId: value })} templates={templates} minimumVariables={3} bodyOnly />
+                <NotificationTemplateSelect label="WooCommerce order" hint="Variables: {{1}} recipient name, {{2}} event details, {{3}} workspace link" value={form.wooCommerceOrderTemplateId} onChange={(value) => setForm({ ...form, wooCommerceOrderTemplateId: value })} templates={templates} minimumVariables={3} bodyOnly />
+                <NotificationTemplateSelect label="Shiprocket shipment" hint="Variables: {{1}} recipient name, {{2}} event details, {{3}} workspace link" value={form.shiprocketShipmentTemplateId} onChange={(value) => setForm({ ...form, shiprocketShipmentTemplateId: value })} templates={templates} minimumVariables={3} bodyOnly />
               </div>
             </section>
 
@@ -729,7 +766,14 @@ function EndpointRow({
   );
 }
 
-function NotificationTemplateSelect({ label, hint, value, onChange, templates, minimumVariables }: { label: string; hint: string; value: string; onChange: (value: string) => void; templates: TemplateLite[]; minimumVariables: number }) {
-  const options = templates.filter((template) => template.category === "UTILITY" && templateVariableCount(template.bodyText) === minimumVariables);
+function NotificationTemplateSelect({ label, hint, value, onChange, templates, minimumVariables, bodyOnly = false }: { label: string; hint: string; value: string; onChange: (value: string) => void; templates: TemplateLite[]; minimumVariables: number; bodyOnly?: boolean }) {
+  const options = templates.filter((template) => {
+    if (template.category !== "UTILITY" || templateVariableCount(template.bodyText) !== minimumVariables) return false;
+    if (!bodyOnly) return true;
+    if ((template.templateType && template.templateType !== "CUSTOM") || (template.headerType && template.headerType !== "NONE")) return false;
+    if (template.offer || (template.buttons && (!Array.isArray(template.buttons) || template.buttons.length > 0))) return false;
+    const positions = new Set(Array.from(template.bodyText.matchAll(/\{\{([^{}]+)\}\}/g), (match) => match[1]));
+    return positions.size === 3 && ["1", "2", "3"].every((position) => positions.has(position));
+  });
   return <label className="block text-xs font-medium text-slate-600">{label}<select value={value} onChange={(event) => onChange(event.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"><option value="">Not configured</option>{options.map((template) => <option key={template.id} value={template.id}>{template.name} · {template.language}</option>)}</select><span className="mt-1 block font-normal text-slate-500">{hint}</span></label>;
 }

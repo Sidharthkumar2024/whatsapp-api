@@ -17,7 +17,7 @@ import {
   updateProvider,
 } from "../services/aiProviderHub.service";
 import { getAiUsageSummary, recordAiUsage } from "../services/aiCostManager.service";
-import { chatViaHub, testProviderConnection } from "../services/aiGateway.service";
+import { chatViaHub, listProviderModels, testProviderConnection } from "../services/aiGateway.service";
 
 // AI Provider Hub routes (Complete Planning PDF §2.10 / Phase 4). Scope +
 // owning tenant are derived from the caller (SuperAdmin→PLATFORM,
@@ -47,7 +47,8 @@ const createSchema = z.object({
   baseUrl: z.string().url().max(300).nullable().optional(),
   priority: z.number().int().min(0).max(10_000).optional(),
   isDefault: z.boolean().optional(),
-  metadata: z.record(z.unknown()).optional(),
+  status: z.nativeEnum(AiProviderStatus).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 const updateSchema = z
@@ -59,7 +60,7 @@ const updateSchema = z
     baseUrl: z.string().url().max(300).nullable().optional(),
     priority: z.number().int().min(0).max(10_000).optional(),
     status: z.nativeEnum(AiProviderStatus).optional(),
-    metadata: z.record(z.unknown()).nullable().optional(),
+    metadata: z.record(z.string(), z.unknown()).nullable().optional(),
   })
   .refine((b) => Object.keys(b).length > 0, {
     message: "PATCH body must include at least one field.",
@@ -174,6 +175,20 @@ router.get("/:id/activity", async (req: RequestWithAuth, res: Response, next: Ne
     const ctx = contextFor(req);
     await getProvider(ctx, req.params.id); // 404 unless the caller owns it
     res.json({ success: true, data: await listKeyEvents(ctx, { configId: req.params.id, limit: Number(req.query.limit) || 100 }) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/models", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = z.object({
+      provider: z.nativeEnum(AiProviderKey),
+      apiKey: z.string().trim().min(1).max(20000).optional(),
+      configId: z.string().cuid().optional(),
+    }).parse(req.body);
+    const models = await listProviderModels(contextFor(req), body.provider, body.apiKey, body.configId);
+    res.set("Cache-Control", "no-store").json({ success: true, data: models });
   } catch (err) {
     next(err);
   }

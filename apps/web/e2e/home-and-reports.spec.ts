@@ -179,12 +179,13 @@ test("Home prioritizes WhatsApp activity when only a secondary number is configu
   expect(setupBox?.y).toBeGreaterThan(activityBox?.y ?? Infinity);
 });
 
-test("Home requires a connection when an active number has no credentials", async ({ page, baseURL }) => {
+test("Home offers verification when an active number has no credentials", async ({ page, baseURL }) => {
   const fixtureData = await fixture(page, baseURL!, { connected: true, primaryConfigured: false, ownsNumberToken: false });
   fixtureData.restoreSetup();
   await page.goto("/dashboard");
   const main = page.getByRole("main");
-  await expect(main.getByRole("region", { name: "Connect WhatsApp Business" }).getByRole("link", { name: "Connect now" })).toBeVisible();
+  await expect(main.getByRole("heading", { name: "WhatsApp number saved" })).toBeVisible();
+  await expect(main.getByRole("link", { name: /^Connect (now|a number)$/ })).toHaveCount(0);
   await expect(main.getByRole("region", { name: "WhatsApp Business connected" })).toHaveCount(0);
   await expect(main.getByRole("region", { name: "Local preview" })).toHaveCount(0);
 });

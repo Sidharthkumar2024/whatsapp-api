@@ -60,7 +60,7 @@ const updateSchema = z
   .refine((b) => Object.keys(b).length > 0, { message: "PATCH body must include a field." });
 
 const previewSchema = z.object({
-  variables: z.record(z.union([z.string(), z.number()])).default({}),
+  variables: z.record(z.string(), z.union([z.string(), z.number()])).default({}),
 });
 
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {

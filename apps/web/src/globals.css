@@ -480,8 +480,26 @@ body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay] {
   color: var(--nx-text);
 }
 
+html[data-portal-canvas="dark"],
+html:has([data-portal-appearance="dark"]) {
+  --nx-canvas: #111a17;
+  --nx-text: #e8f1ec;
+  color-scheme: dark;
+}
+
+html[data-portal-canvas="dark"]:has([data-portal-appearance="light"]) {
+  --nx-canvas: #f7f7fa;
+  --nx-text: #17171f;
+  color-scheme: light;
+}
+
 [data-portal-appearance="dark"] {
   background-color: var(--nx-canvas);
+}
+
+.nx-partner-shell[data-portal-appearance="dark"] {
+  --nx-brand: #bcb5ff;
+  --nx-brand-strong: #d8d2ff;
 }
 
 /* Older views still use literal light utility colors. Explicit dark utilities
@@ -567,7 +585,8 @@ body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay] {
   :is(.border-slate-100, .border-slate-200, .border-slate-300, .border-gray-100, .border-gray-200,
       [class~="border-[#e4e4eb]"], [class~="border-[#dce6e1]"], [class~="border-[#e3e8e6]"],
       [class~="border-[#e3eaf2]"], [class~="border-[#e3eae6]"], [class~="border-[#dedee7]"],
-      [class~="border-[#dce8d3]"], .nx-workspace-field, .nx-input, .nx-portal-appearance-trigger,
+      [class~="border-[#dce8d3]"], .nx-surface, .nx-table-shell,
+      .nx-workspace-field, .nx-input, .nx-portal-appearance-trigger,
       .nx-workspace-button:not(:where(.nx-workspace-button-primary))) {
   border-color: var(--nx-border);
 }
@@ -607,4 +626,57 @@ body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay] {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.nx-action-info {
+  color: #1d4ed8 !important;
+}
+
+.nx-action-positive {
+  color: #047857 !important;
+}
+
+.nx-action-danger {
+  color: #b91c1c !important;
+}
+
+:is(.dark, [data-portal-appearance="dark"]) .nx-action-info {
+  color: #93c5fd !important;
+}
+
+:is(.dark, [data-portal-appearance="dark"]) .nx-action-positive {
+  color: #6ee7b7 !important;
+}
+
+:is(.dark, [data-portal-appearance="dark"]) .nx-action-danger {
+  color: #fca5a5 !important;
+}
+
+.nx-rule-action-warning {
+  color: #92400e !important;
+}
+
+.nx-rule-action-edit {
+  color: #6d28d9 !important;
+}
+
+:is(.dark, [data-portal-appearance="dark"]) .nx-rule-action-warning {
+  color: #fcd34d !important;
+}
+
+:is(.dark, [data-portal-appearance="dark"]) .nx-rule-action-edit {
+  color: #c4b5fd !important;
+}
+
+.nx-workspace-field:is([type="date"], [type="time"], [type="datetime-local"]) {
+  min-height: 2.5rem;
+}
+
+.nx-workspace-field:is([type="date"], [type="time"], [type="datetime-local"])::-webkit-datetime-edit {
+  padding-block: 0;
+  line-height: 1.5;
+}
+
+:where(.dark, [data-portal-appearance="dark"]) .nx-workspace-field:is([type="date"], [type="time"], [type="datetime-local"]) {
+  color-scheme: dark;
 }

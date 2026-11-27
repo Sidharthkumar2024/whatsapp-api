@@ -35,8 +35,7 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
 router.put("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = putSchema.parse(req.body);
-    const before = await getInboxAutoReply(req.tenantId!);
-    const after = await updateInboxAutoReply(req.tenantId!, body);
+    const { before, after } = await updateInboxAutoReply(req.tenantId!, body);
     await logAudit({
       tenantId: req.tenantId!,
       userId: req.userId!,

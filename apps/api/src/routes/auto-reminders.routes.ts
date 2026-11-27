@@ -9,14 +9,16 @@ import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
+import { requireFeature } from "../services/features.service";
 import {
   createReminderRule, deleteReminderRule, getReminderSettings, listReminderLog, listReminderRules,
   updateReminderRule, updateReminderSettings,
 } from "../services/reminder.service";
 import { RECIPES, RULE_KINDS } from "../services/reminderRules";
+import { CLAIM_STATUSES, listPaymentClaims, resolvePaymentClaim } from "../services/paymentClaim.service";
 
 const router = Router();
-router.use(requireAuth, requireTenantScope, requirePermission(Permissions.FLOW_PUBLISH));
+router.use(requireAuth, requireTenantScope, requirePermission(Permissions.FLOW_PUBLISH), requireFeature("flows"));
 
 const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Expected HH:MM");
 const settingsSchema = z.object({
@@ -35,7 +37,7 @@ const ruleSchema = z.object({
   kind: z.enum(RULE_KINDS as [string, ...string[]]),
   recipe: z.string().max(40).nullable().optional(),
   enabled: z.boolean().optional(),
-  config: z.record(z.unknown()),
+  config: z.record(z.string(), z.unknown()),
   templateName: z.string().trim().min(1).max(512),
   languageCode: z.string().trim().min(2).max(15).optional(),
   bodyParams: z.array(param).max(10).optional(),
@@ -62,7 +64,7 @@ router.put("/settings", async (req: RequestWithAuth, res: Response, next: NextFu
   try {
     const body = settingsSchema.parse(req.body);
     const before = await getReminderSettings(req.tenantId!);
-    const after = await updateReminderSettings(req.tenantId!, { ...body, testNumber: body.testNumber ?? before.testNumber });
+    const after = await updateReminderSettings(req.tenantId!, body);
     await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "ReminderSettings", oldValues: before, newValues: after, ...extractRequestMeta(req) });
     res.json({ success: true, data: after });
   } catch (err) {
@@ -118,5 +120,32 @@ router.get("/log", async (req: RequestWithAuth, res: Response, next: NextFunctio
     next(err);
   }
 });
+
+// "Already paid" claims (ADR-090): list, then confirm or mark not received.
+const claimQuery = z.object({ status: z.enum(CLAIM_STATUSES).optional() });
+
+router.get("/claims", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const q = claimQuery.parse(req.query);
+    res.json({ success: true, data: await listPaymentClaims(req.tenantId!, q.status) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+for (const [path, outcome] of [["confirm", "paid"], ["reject", "not_received"]] as const) {
+  router.post(`/claims/:id/${path}`, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const { before, after } = await resolvePaymentClaim(req.tenantId!, req.params.id, req.userId!, outcome);
+      await logAudit({
+        tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "ReminderPaymentClaim", resourceId: req.params.id,
+        oldValues: before, newValues: after, ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: after });
+    } catch (err) {
+      next(err);
+    }
+  });
+}
 
 export default router;

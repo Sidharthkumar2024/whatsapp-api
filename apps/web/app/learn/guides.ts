@@ -1,6 +1,7 @@
 import { SUPPORT_GUIDES } from "@nexaflow/shared";
+import { GUIDE_DETAILS, type LearnGuideDetails } from "./guideDetails";
 
-type Guide = {
+export type Guide = {
   id: string;
   title: string;
   summary: string;
@@ -9,6 +10,7 @@ type Guide = {
   tutorial?: boolean;
   steps: readonly string[];
   links: readonly { label: string; href: string }[];
+  details?: LearnGuideDetails;
 };
 
 const [account, subscription, team, numbers, mobile, api] = SUPPORT_GUIDES;
@@ -36,6 +38,28 @@ export const LEARN_TOPICS = [
       },
       numbers, account, team, subscription, mobile,
     ],
+  },
+  {
+    id: "inbox-team",
+    title: "Inbox & team",
+    description: "Understand number settings and the tools available to your team.",
+    guides: [{
+      id: "whatsapp-calling", title: "WhatsApp Calling (Beta)",
+      summary: "Set a number’s calling hours and routing, choose how your panel rings, and answer an incoming call after activation.",
+      keywords: "calling call audio voice answer microphone mute unmute hang up play incoming browser Android foreground demo beta phone enabled disabled status recent calls end unconfirmed timezone hours holiday closed dates team agents routing ringtone ring panel pending recheck retry",
+      level: "beginner", tutorial: true,
+      steps: [
+        "Ask your platform administrator to activate calling only after the Meta eligibility, webhook and audio setup have been checked. It is off by default. Sign in as a permitted Business Admin, Team Lead or Agent with access to the receiving number and conversation. Use HTTPS in a supported browser, or the native Android 0.2.1 Calling preview with the app open in the foreground. A portal deployment or APK installation alone does not activate calls.",
+        "As a Business Admin, open WhatsApp Numbers, choose the intended number and open Calling. Press Check calling status. Enable calling or Disable calling changes Meta’s number setting only: wait for confirmation and check again. Browser answering availability is shown separately. Do not enable a number before its provider and audio setup are ready.",
+        "When calling is activated, open Hours, routing and call button from the number’s Calling tab, or Calling settings in WhatsApp calls. Choose whether to show the call button on WhatsApp. Select Any time, Business hours or Custom hours and an explicit time zone. Custom hours allow two non-overlapping same-day ranges per day; Business hours saves a snapshot of the workspace schedule. Add up to 20 local closed dates. These dates restrict Nexa Flow answering; existing Meta holiday-hour overrides are preserved. Save calling settings and wait for Saved and rechecked at Meta. If confirmation is pending, use Recheck at Meta or explicitly Retry pending settings before making another change.",
+        "In Ring the right people, choose Everyone with call access, A team or Chosen agents. Select a workspace team or search for permitted active members. Existing chat assignment, number access and the Answer WhatsApp calls permission still apply; routing never grants access. When nobody is available can Let it ring or Decline when unavailable. An unknown panel connection does not cause an automatic decline. Callers without a linked chat currently require a Business Admin.",
+        "In WhatsApp calls, set Ring my panel for each accessible number. This changes only your own incoming-prompt preference, not who may answer. For audible browser ringing, click Enable ringtone in this tab; use Ringtone on — mute to stop it. Sound is not enabled automatically and is separate from microphone permission. Native Android reports availability while authorized, online and in the foreground; these controls do not provide locked-phone or background ringing.",
+        "When an incoming call appears, check its caller and receiving number, choose Answer and allow microphone access. The microphone stays muted until the server confirms Meta’s acceptance and Connected appears. During a confirmed call, use Mute or Unmute; in the browser use Play call audio if autoplay is blocked. Open chat keeps the browser call in its original tab. Hang up stops local audio immediately, but provider end confirmation may still be pending. Leaving the Android app’s foreground stops its call audio.",
+        "Review Recent calls. The browser filters by accessible number or call status and shows the latest 50 visible calls plus up to 10 of your ongoing calls. This is a bounded recent list, not a full date-range report, export or recording. End confirmation pending or End unconfirmed means Meta has not confirmed termination; ask your administrator to review the provider state. An unanswered call does not extend the WhatsApp text-reply window.",
+        "In the separate Calling demo, choose Simulate incoming call. Try Answer, Mute, Unmute and End call, or Decline while it is ringing. The demo uses no audio or WhatsApp connection. It does not verify real browser or Android calls, Meta eligibility or an iPhone build.",
+      ],
+      links: [{ label: "Open WhatsApp Numbers", href: "/whatsapp-numbers" }, { label: "Review WhatsApp connection", href: "/whatsapp-settings" }, { label: "Open Business hours", href: "/settings/business-hours" }, { label: "Get the native app", href: "/mobile" }],
+    }],
   },
   {
     id: "advanced-workflows",
@@ -174,12 +198,13 @@ export const LEARN_TOPICS = [
   },
 ] satisfies readonly { id: string; title: string; description: string; guides: readonly Guide[] }[];
 
-export const LEARN_GUIDES = LEARN_TOPICS.flatMap(({ guides }) => guides as readonly Guide[]);
+export const LEARN_GUIDES: readonly Guide[] = LEARN_TOPICS.flatMap(({ guides }) => guides as readonly Guide[])
+  .map((guide) => ({ ...guide, details: GUIDE_DETAILS[guide.id] }));
 
 export const LEARN_CATEGORIES = [
   { id: "getting-started", title: "Getting started", guideIds: ["first-conversation", "account", "subscription", "mobile"] },
   { id: "connect-number", title: "Connect your number", guideIds: ["numbers"] },
-  { id: "inbox-team", title: "Inbox & team", guideIds: ["team", "first-conversation"] },
+  { id: "inbox-team", title: "Inbox & team", guideIds: ["team", "first-conversation", "whatsapp-calling"] },
   { id: "contacts-audience", title: "Contacts & audience", guideIds: ["contacts-and-audience"] },
   { id: "templates", title: "Templates", guideIds: ["campaigns"] },
   { id: "campaigns-analytics", title: "Campaigns & analytics", guideIds: ["campaigns"] },

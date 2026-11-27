@@ -1,5 +1,5 @@
 import { Worker } from "bullmq";
-import { prisma } from "@nexaflow/db";
+import { prisma, type PaymentOrder } from "@nexaflow/db";
 import {
   WalletTransactionDirection,
   WalletTransactionType,
@@ -8,12 +8,18 @@ import {
 import {
   getQueueConnection,
   getWalletReconciliationQueue,
+  getWalletAutoRechargeQueue,
+  QueueNames,
   trackWorker,
   type WalletReconciliationJobData,
 } from "../lib/queue";
 import { adjustWalletIdempotent } from "./wallet.service";
-import { chargeWithSavedToken } from "../lib/razorpay";
+import { chargeWithSavedToken, isRazorpayConfigured, listRazorpayOrderPayments } from "../lib/razorpay";
 import { chargeSavedPaymentMethod } from "../lib/stripe";
+import { createInvoiceForAutoRecharge } from "./invoice.service";
+import { AUTO_RECHARGE_ORDER_PREFIX } from "./paymentOrder.service";
+import { settleCapturedRazorpayOrder } from "./razorpayWebhook.service";
+import { hasVerifiedWalletPaymentMethod } from "./walletPaymentMethod.service";
 
 // T-021: wallet auto-recharge.
 //
@@ -41,11 +47,13 @@ const COOLDOWN_HOURS = Number(
 );
 const MIN_RECHARGE_CREDITS = 100;
 const MAX_RECHARGE_CREDITS = 1_000_000;
+const RAZORPAY_LATE_CAPTURE_MS = 5 * 24 * 60 * 60 * 1000;
 
 export interface ChargeOk {
   ok: true;
   providerChargeId: string;
   amountCredits: number;
+  invoicePayment?: { amount: number; currency: string; provider: string };
 }
 export interface ChargeFail {
   ok: false;
@@ -64,11 +72,47 @@ interface ChargeCandidate {
   billingContact: string | null;
 }
 
-/**
- * Per-provider charge implementations. Real integrations land here.
- * For now both return "not configured" so the operator sees the right
- * audit trail and isn't surprised by a silent no-op.
- */
+const razorpayAutoRechargeOrders = { gateway: "RAZORPAY", idempotencyKey: { startsWith: AUTO_RECHARGE_ORDER_PREFIX } } as const;
+const pendingRazorpayOrders = { ...razorpayAutoRechargeOrders, status: "PENDING" } as const;
+
+async function reconcileRazorpayOrder(order: PaymentOrder): Promise<string | null> {
+  if (!order.gatewayOrderId) return null;
+  const providerPayments = await listRazorpayOrderPayments(order.gatewayOrderId);
+  const payments = providerPayments.filter(payment =>
+    payment.order_id === order.gatewayOrderId && payment.amount === order.amount &&
+    payment.currency === order.currency && /^pay_[A-Za-z0-9]+$/.test(payment.id)
+  );
+  const captured = payments.find(payment => payment.status === "captured");
+  if (captured) {
+    await settleCapturedRazorpayOrder(order, captured.id);
+    return captured.id;
+  }
+  if (Date.now() - order.createdAt.getTime() > RAZORPAY_LATE_CAPTURE_MS &&
+    payments.length === providerPayments.length && payments.every(payment => payment.status === "failed" || payment.status === "refunded")) {
+    await prisma.paymentOrder.updateMany({
+      where: { id: order.id, status: "PENDING" },
+      data: { status: "FAILED", failureReason: "No Razorpay payment was captured before the late capture window ended." },
+    });
+  }
+  return null;
+}
+
+async function reconcilePendingRazorpayOrders() {
+  if (!isRazorpayConfigured()) return;
+  const orders = await prisma.paymentOrder.findMany({ where: pendingRazorpayOrders, orderBy: { updatedAt: "asc" }, take: 20 });
+  for (const order of orders) {
+    // Move the checked row behind the other pending orders even if Razorpay is temporarily unavailable.
+    try {
+      const pending = await prisma.paymentOrder.updateMany({ where: { id: order.id, status: "PENDING" }, data: { updatedAt: new Date() } });
+      if (!pending.count) continue;
+      const paymentId = await reconcileRazorpayOrder(order);
+      if (paymentId) await stampOutcome(order.walletId, { ok: true, providerChargeId: paymentId, amountCredits: order.walletCreditAmount ?? order.amount });
+    } catch (error) {
+      console.warn("[auto-recharge] pending Razorpay order lookup failed", order.id, error instanceof Error ? error.name : "UnknownError");
+    }
+  }
+}
+
 async function chargeViaRazorpay(
   c: ChargeCandidate,
 ): Promise<ChargeResult> {
@@ -87,8 +131,12 @@ async function chargeViaRazorpay(
     };
   }
 
+  const pending = await prisma.paymentOrder.findFirst({ where: { ...pendingRazorpayOrders, walletId: c.walletId, tenantId: c.tenantId }, select: { id: true } });
+  if (pending) return { ok: false, reason: "An earlier Razorpay auto-recharge is awaiting confirmation." };
+
   // Convert credits to paise (assuming 1 credit = 1 INR = 100 paise)
   const amountInPaise = c.amountCredits * 100;
+  let orderId: string | undefined;
 
   const result = await chargeWithSavedToken({
     amount: amountInPaise,
@@ -103,20 +151,41 @@ async function chargeViaRazorpay(
       walletId: c.walletId,
       trigger: "auto_recharge",
     },
+    beforeCharge: async (gatewayOrderId) => {
+      const order = await prisma.$transaction(async tx => {
+        await tx.$executeRaw`SELECT 1 FROM "Wallet" WHERE id = ${c.walletId} AND "tenantId" = ${c.tenantId} FOR UPDATE`;
+        const now = new Date();
+        const existing = await tx.paymentOrder.findFirst({ where: {
+          ...razorpayAutoRechargeOrders, walletId: c.walletId, tenantId: c.tenantId,
+          OR: [{ status: "PENDING" }, { createdAt: { gt: new Date(now.getTime() - COOLDOWN_HOURS * SCAN_INTERVAL_MS) } }],
+        } });
+        if (existing) throw new Error("A recent recurring order already exists for this wallet.");
+        return tx.paymentOrder.create({ data: {
+          tenantId: c.tenantId, walletId: c.walletId, walletType: WalletType.WHATSAPP_USAGE,
+          gateway: "RAZORPAY", gatewayOrderId, status: "PENDING", amount: amountInPaise,
+          currency: "INR", walletCreditAmount: c.amountCredits,
+          idempotencyKey: `${AUTO_RECHARGE_ORDER_PREFIX}${c.walletId}:${now.toISOString().slice(0, 13)}`,
+        } });
+      });
+      orderId = order.id;
+    },
   });
 
-  if (!result.success) {
-    return {
-      ok: false,
-      reason: result.error ?? "Razorpay charge failed",
-    };
+  if (!orderId) return { ok: false, reason: result.error ?? "Razorpay order could not be recorded." };
+  try {
+    const order = await prisma.paymentOrder.findUnique({ where: { id: orderId } });
+    if (order?.status === "SUCCEEDED" && result.paymentId) {
+      return { ok: true, providerChargeId: result.paymentId, amountCredits: c.amountCredits };
+    }
+    if (order?.status === "PENDING") {
+      const paymentId = await reconcileRazorpayOrder(order);
+      if (paymentId) return { ok: true, providerChargeId: paymentId, amountCredits: c.amountCredits };
+    }
+  } catch (error) {
+    console.warn("[auto-recharge] immediate Razorpay settlement failed", orderId, error instanceof Error ? error.name : "UnknownError");
   }
 
-  return {
-    ok: true,
-    providerChargeId: result.paymentId!,
-    amountCredits: c.amountCredits,
-  };
+  return { ok: false, reason: result.error ?? "Razorpay auto-recharge is awaiting captured-payment confirmation." };
 }
 
 async function chargeViaStripe(
@@ -159,6 +228,7 @@ async function chargeViaStripe(
     ok: true,
     providerChargeId: result.chargeId!,
     amountCredits: c.amountCredits,
+    invoicePayment: { amount: amountInCents, currency: "USD", provider: "stripe" },
   };
 }
 
@@ -193,6 +263,7 @@ export interface AutoRechargeScanSummary {
  * record the attempt either way.
  */
 export async function scanAutoRecharge(): Promise<AutoRechargeScanSummary> {
+  await reconcilePendingRazorpayOrders();
   // Eligible = ACTIVE wallet, auto-recharge enabled, has provider +
   // token + non-zero amount, balance ≤ threshold, NOT in cooldown.
   const cooldownCutoff = new Date(
@@ -204,6 +275,7 @@ export async function scanAutoRecharge(): Promise<AutoRechargeScanSummary> {
       type: WalletType.WHATSAPP_USAGE,
       autoRechargeEnabled: true,
       autoRechargeAmountCredits: { gt: 0 },
+      autoRechargePaymentMethodBinding: { not: null },
       // Two OR clauses: never recharged before, OR last attempt was outside cooldown.
       OR: [
         { lastAutoRechargeAt: null },
@@ -219,6 +291,7 @@ export async function scanAutoRecharge(): Promise<AutoRechargeScanSummary> {
       autoRechargePaymentProvider: true,
       autoRechargePaymentMethodToken: true,
       autoRechargeCustomerId: true,
+      autoRechargePaymentMethodBinding: true,
       autoRechargeBillingEmail: true,
       autoRechargeBillingContact: true,
     },
@@ -242,12 +315,13 @@ export async function scanAutoRecharge(): Promise<AutoRechargeScanSummary> {
     if (
       !w.autoRechargePaymentProvider ||
       !w.autoRechargePaymentMethodToken ||
-      !w.autoRechargeCustomerId
+      !w.autoRechargeCustomerId ||
+      !hasVerifiedWalletPaymentMethod(w)
     ) {
       const fail: ChargeFail = {
         ok: false,
         reason:
-          "Missing provider, paymentMethodToken or customerId — config incomplete.",
+          "Reconnect the verified payment method before automatic recharge can run.",
       };
       await stampOutcome(w.id, fail);
       summary.attempts.push({ walletId: w.id, tenantId: w.tenantId, result: fail });
@@ -272,6 +346,22 @@ export async function scanAutoRecharge(): Promise<AutoRechargeScanSummary> {
       billingContact: w.autoRechargeBillingContact,
     };
 
+    const claim = await prisma.wallet.updateMany({
+      where: {
+        id: w.id, tenantId: w.tenantId, status: "ACTIVE", autoRechargeEnabled: true,
+        autoRechargeAmountCredits: w.autoRechargeAmountCredits,
+        lowBalanceThreshold: w.lowBalanceThreshold,
+        balanceCredits: { lte: w.lowBalanceThreshold },
+        autoRechargePaymentMethodBinding: w.autoRechargePaymentMethodBinding,
+        autoRechargePaymentProvider: w.autoRechargePaymentProvider,
+        autoRechargePaymentMethodToken: w.autoRechargePaymentMethodToken,
+        autoRechargeCustomerId: w.autoRechargeCustomerId,
+        OR: [{ lastAutoRechargeAt: null }, { lastAutoRechargeAt: { lt: cooldownCutoff } }],
+      },
+      data: { lastAutoRechargeAt: new Date() },
+    });
+    if (!claim.count) continue;
+
     summary.attempted += 1;
     const result = await dispatchCharge(candidate);
     await stampOutcome(w.id, result);
@@ -281,13 +371,13 @@ export async function scanAutoRecharge(): Promise<AutoRechargeScanSummary> {
       result,
     });
 
-    if (result.ok) {
+    if (result.ok && result.invoicePayment) {
       // Credit the wallet via the standard ledger path so the
       // reconciliation worker sees the entry as a normal CREDIT.
       // Idempotent on (wallet, "AutoRecharge", providerChargeId): a
       // worker retry after a crash can't double-credit.
       try {
-        await adjustWalletIdempotent({
+        const credit = await adjustWalletIdempotent({
           tenantId: w.tenantId,
           walletType: WalletType.WHATSAPP_USAGE,
           actorUserId: null,
@@ -297,7 +387,13 @@ export async function scanAutoRecharge(): Promise<AutoRechargeScanSummary> {
           reason: `Auto-recharge via ${candidate.provider} (charge ${result.providerChargeId})`,
           referenceType: "AutoRecharge",
           referenceId: result.providerChargeId,
+          metadata: { autoRechargeInvoice: result.invoicePayment },
         });
+        try {
+          await createInvoiceForAutoRecharge(w.tenantId, credit.transaction.id);
+        } catch (error) {
+          console.warn("[auto-recharge] invoice issuance failed after wallet credit", credit.transaction.id, error instanceof Error ? error.name : "UnknownError");
+        }
         summary.succeeded += 1;
       } catch (err) {
         console.error(
@@ -310,6 +406,9 @@ export async function scanAutoRecharge(): Promise<AutoRechargeScanSummary> {
         // ledger inconsistency.
         summary.failed += 1;
       }
+    } else if (result.ok) {
+      // Razorpay credits and invoices from its stored PaymentOrder.
+      summary.succeeded += 1;
     } else {
       summary.failed += 1;
     }
@@ -333,7 +432,7 @@ async function stampOutcome(walletId: string, result: ChargeResult): Promise<voi
 }
 
 // ----------------------------------------------------------------------------
-// Worker — piggybacks on the wallet-reconciliation queue.
+// The auto-recharge worker has its own queue so another wallet worker cannot consume its jobs.
 // ----------------------------------------------------------------------------
 
 let autoRechargeWorker: Worker<WalletReconciliationJobData> | null = null;
@@ -346,14 +445,14 @@ export async function startAutoRechargeWorker(): Promise<void> {
     console.warn("[auto-recharge] database unavailable; worker not started.");
     return;
   }
-  const q = getWalletReconciliationQueue();
+  const q = getWalletAutoRechargeQueue();
   try {
-    await q.removeJobScheduler(SCAN_JOB_NAME).catch(() => undefined);
     await q.upsertJobScheduler(
       SCAN_JOB_NAME,
       { every: SCAN_INTERVAL_MS },
       { name: SCAN_JOB_NAME, data: { kind: "scan" } },
     );
+    await getWalletReconciliationQueue().removeJobScheduler(SCAN_JOB_NAME).catch(() => undefined);
   } catch (err) {
     console.warn(
       "[auto-recharge] could not register scheduler:",
@@ -362,9 +461,8 @@ export async function startAutoRechargeWorker(): Promise<void> {
     return;
   }
   autoRechargeWorker = new Worker<WalletReconciliationJobData>(
-    "wallet-reconciliation",
-    async (job) => {
-      if (job.name !== SCAN_JOB_NAME) return; // not ours
+    QueueNames.WALLET_AUTO_RECHARGE,
+    async () => {
       const summary = await scanAutoRecharge();
       if (summary.attempted > 0) {
         console.log(

@@ -95,7 +95,7 @@ test("saved templates table supports scoped draft edits, analytics, language cop
   await search.fill("order_update");
   await expect(table.getByRole("button", { name: /^order_update/ })).toHaveCount(2);
   await search.clear();
-  const detail = page.getByRole("region", { name: "Template details" });
+  const detail = page.getByRole("dialog", { name: "Template details" });
   await expect(detail).toHaveCount(0);
   const approved = table.getByRole("row").filter({ hasText: "Hindi" });
   const approvedActions = approved.getByRole("button", { name: /Actions for order_update/ });
@@ -110,11 +110,12 @@ test("saved templates table supports scoped draft edits, analytics, language cop
   const draft = table.getByRole("row").filter({ hasText: "English (US)" });
   await draft.getByRole("button", { name: /Actions for order_update/ }).press("Enter");
   await page.getByRole("menuitem", { name: "Edit draft" }).click();
-  await expect(detail).toContainText("Header: Order {{1}}");
-  await expect(detail.getByRole("textbox", { name: /^Header/ })).toHaveCount(0);
-  await detail.getByRole("textbox", { name: /^Body \(required/ }).fill("Hi {{1}}, collect order {{2}} today.");
-  await detail.getByRole("textbox", { name: "Meta review example {{2}}" }).fill("108");
-  await detail.getByRole("button", { name: "Save changes" }).click();
+  await expect(page).toHaveURL(/\/templates\/create\?edit=draft$/);
+  const editor = page.getByRole("region", { name: "Message editor" });
+  await expect(editor.getByRole("textbox", { name: "Header text" })).toHaveValue("Order {{1}}");
+  await editor.getByRole("textbox", { name: "Template body" }).fill("Hi {{1}}, collect order {{2}} today.");
+  await editor.getByRole("textbox", { name: "Body {{2}}" }).fill("108");
+  await page.getByRole("button", { name: "Save changes" }).click();
   await expect(detail).toContainText("Hi {{1}}, collect order {{2}} today.");
   await expect(detail.getByRole("textbox")).toHaveCount(0);
   await detail.getByRole("button", { name: "Close template details" }).click();
@@ -127,6 +128,7 @@ test("saved templates table supports scoped draft edits, analytics, language cop
   await copy.getByRole("button", { name: "Translate and create draft" }).click();
   await expect(detail).toContainText("Spanish");
   await expect(detail).toContainText("Hola {{1}}, tu pedido está listo.");
+  await detail.getByRole("button", { name: "Close template details" }).click();
   const copied = table.getByRole("row").filter({ hasText: "Spanish" });
   await copied.getByRole("button", { name: /Actions for order_update/ }).click();
   page.once("dialog", (dialog) => dialog.accept());
@@ -134,7 +136,7 @@ test("saved templates table supports scoped draft edits, analytics, language cop
   await expect(copied).toHaveCount(0);
   expect(writes).toEqual([
     { method: "DELETE", path: "/api/v1/templates/sample-99" },
-    { method: "PATCH", path: "/api/v1/templates/draft", body: { bodyText: "Hi {{1}}, collect order {{2}} today.", footerText: "Thank you", samples: { body: ["Asha", "108"], header: "108" } } },
+    { method: "PATCH", path: "/api/v1/templates/draft", body: { headerType: "TEXT", headerText: "Order {{1}}", buttons: [], bodyText: "Hi {{1}}, collect order {{2}} today.", footerText: "Thank you", samples: { body: ["Asha", "108"], header: "108" } } },
     { method: "POST", path: "/api/v1/templates/approved/clone", body: { language: "es", translate: true } },
     { method: "DELETE", path: "/api/v1/templates/copy" },
   ]);

@@ -7,6 +7,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { AgentShell } from "../../src/components/AgentShell";
 import { WhatsAppInbox, type InboxNumberOption } from "../../src/components/WhatsAppInbox";
+import { inboxDefaultNumberKey } from "../../src/lib/inboxDefaultNumber";
 import { api } from "../../src/lib/api";
 import { navigatePlatform, platformAppHref } from "../../src/lib/platformOrigins";
 
@@ -15,9 +16,20 @@ function InboxConversationView({ user, agentPortal }: { user: AuthUserPublic; ag
   const router = useRouter();
   const canChooseNumber = user.role === "BUSINESS_ADMIN";
   const tenantId = user.tenantId;
-  const numberId = canChooseNumber ? params?.get("number") || undefined : undefined;
+  const explicitNumber = params?.get("number");
+  const [defaultNumber, setDefaultNumber] = useState<string | null>(null);
   const [loadedNumbers, setLoadedNumbers] = useState<{ tenantId: string; items: InboxNumberOption[] } | null>(null);
   const numberOptions = loadedNumbers?.tenantId === tenantId ? loadedNumbers.items : [];
+
+  const numberId = canChooseNumber
+    ? explicitNumber ?? (numberOptions.some(number => number.id === defaultNumber && number.status === "ACTIVE") ? defaultNumber : null)
+    : null;
+
+  useEffect(() => {
+    setDefaultNumber(null);
+    if (!canChooseNumber || !tenantId) return;
+    try { setDefaultNumber(localStorage.getItem(inboxDefaultNumberKey(user.id, tenantId))); } catch { /* Storage can be disabled. */ }
+  }, [canChooseNumber, tenantId, user.id]);
 
   useEffect(() => {
     if (!canChooseNumber || !tenantId) return;
@@ -30,16 +42,16 @@ function InboxConversationView({ user, agentPortal }: { user: AuthUserPublic; ag
 
   function chooseNumber(nextNumberId: string) {
     if (!canChooseNumber || (nextNumberId && !numberOptions.some(({ id }) => id === nextNumberId))) return;
-    const query = nextNumberId ? `?${new URLSearchParams({ number: nextNumberId })}` : "";
+    const query = `?${new URLSearchParams({ number: nextNumberId })}`;
     navigatePlatform(platformAppHref(`/inbox${query}`), router.push);
   }
 
   return (
     <WhatsAppInbox
-      key={numberId ?? "all-chats"}
+      key={numberId || "all-chats"}
       user={user}
       agentPortal={agentPortal}
-      numberId={numberId}
+      numberId={numberId || undefined}
       numberOptions={canChooseNumber ? numberOptions : []}
       onNumberChange={chooseNumber}
     />

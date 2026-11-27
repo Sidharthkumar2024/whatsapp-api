@@ -295,10 +295,26 @@ describe("aiAgentRunner.runAgent", () => {
     expect(out.reply).toContain("CREATE_LEAD");
   });
 
+  it("tests a saved draft in Playground while keeping it inactive for production", async () => {
+    mocks.aiAgentFindFirst.mockResolvedValue({ ...baseAgent, status: "DRAFT" });
+    mocks.anthropicCreate.mockResolvedValue({
+      content: [{ type: "text", text: "Draft reply" }],
+      usage: { input_tokens: 10, output_tokens: 2 },
+    });
+    const input = {
+      tenantId: "tenant_1",
+      agentId: "agent_1",
+      conversation: [{ role: "user" as const, content: "Hello" }],
+    };
+    expect((await runAgent(input)).reason).toBe("fallback_no_active_agent");
+    expect((await runAgent({ ...input, playground: true })).reply).toBe("Draft reply");
+    expect(mocks.anthropicCreate).toHaveBeenCalledTimes(1);
+  });
+
   it("loops through multiple KB categories and merges results, then clamps to topK", async () => {
     mocks.aiAgentFindFirst.mockResolvedValue({
       ...baseAgent,
-      knowledgeScope: { categories: ["FAQ", "POLICY"], tags: [], topK: 3 },
+      knowledgeScope: { knowledgeBaseId: "base_1", categories: ["FAQ", "POLICY"], tags: [], topK: 3 },
     });
     mocks.retrieveKnowledge
       .mockResolvedValueOnce({
@@ -329,6 +345,9 @@ describe("aiAgentRunner.runAgent", () => {
     });
 
     expect(mocks.retrieveKnowledge).toHaveBeenCalledTimes(2);
+    for (const category of ["FAQ", "POLICY"]) {
+      expect(mocks.retrieveKnowledge).toHaveBeenCalledWith("tenant_1", expect.objectContaining({ category, knowledgeBaseId: "base_1" }));
+    }
     expect(out.citations.map((c) => c.entryId)).toEqual(["p1", "f1", "f2"]); // sorted by score desc, clamped to topK=3
   });
 

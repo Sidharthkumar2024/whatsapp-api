@@ -48,7 +48,7 @@ const updateSchema = z.object({
   status: z.nativeEnum(TenantStatus).optional(),
   domain: z.string().trim().max(120).optional(),
   logoUrl: z.string().url().optional(),
-  brandColors: z.record(z.string()).optional(),
+  brandColors: z.record(z.string(), z.string()).optional(),
   customCss: z.string().max(10_000).optional(),
   messageQuotaPerMonth: z.number().int().positive().optional(),
   contactLimit: z.number().int().positive().optional(),
@@ -231,6 +231,7 @@ router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunct
       data: {
         name: body.name,
         status: body.status,
+        partnerActivationSuspendedAt: body.status !== undefined ? null : undefined,
         domain: body.domain,
         logoUrl: body.logoUrl,
         brandColors: body.brandColors ? JSON.stringify(body.brandColors) : undefined,

@@ -147,7 +147,7 @@ export default function PartnerAiPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
   }
 
   return (
@@ -157,7 +157,7 @@ export default function PartnerAiPage() {
           <h1 className="text-2xl font-semibold tracking-tight">
             AI overview
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">
             Portfolio-wide AI activity across every customer tenant — real
             costs, real token counts, real agent counts. Generate live copy
             below to test the LLM pipeline.
@@ -167,7 +167,7 @@ export default function PartnerAiPage() {
           type="button"
           onClick={() => void loadUsage()}
           disabled={usageBusy}
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+          className="rounded-md border border-[var(--nx-border)] px-3 py-1.5 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] disabled:opacity-50"
         >
           {usageBusy ? "Refreshing…" : "Refresh"}
         </button>
@@ -213,12 +213,12 @@ export default function PartnerAiPage() {
 
       {/* By feature + by tenant */}
       <div className="mb-8 grid gap-4 lg:grid-cols-2">
-        <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="mb-3 text-sm font-semibold text-slate-800">
+        <section className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
+          <h2 className="mb-3 text-sm font-semibold text-[var(--nx-text)]">
             Spend by feature
           </h2>
           {!usage || usage.byFeature.length === 0 ? (
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[var(--nx-muted)]">
               No AI usage yet this month.
             </p>
           ) : (
@@ -228,10 +228,10 @@ export default function PartnerAiPage() {
                   key={row.feature}
                   className="flex items-center justify-between text-xs"
                 >
-                  <span className="font-medium text-slate-700">
+                  <span className="font-medium text-[var(--nx-text)]">
                     {row.feature}
                   </span>
-                  <span className="font-mono tabular-nums text-slate-600">
+                  <span className="font-mono tabular-nums text-[var(--nx-muted)]">
                     {rupees(row.costInCents)} · {row.calls.toLocaleString()}{" "}
                     calls
                   </span>
@@ -241,12 +241,12 @@ export default function PartnerAiPage() {
           )}
         </section>
 
-        <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="mb-3 text-sm font-semibold text-slate-800">
+        <section className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
+          <h2 className="mb-3 text-sm font-semibold text-[var(--nx-text)]">
             Spend by tenant
           </h2>
           {!usage || usage.byTenant.length === 0 ? (
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[var(--nx-muted)]">
               No customer tenants are using AI yet.
             </p>
           ) : (
@@ -256,17 +256,17 @@ export default function PartnerAiPage() {
                   key={row.tenantId}
                   className="flex items-center justify-between text-xs"
                 >
-                  <span className="truncate font-medium text-slate-700">
+                  <span className="truncate font-medium text-[var(--nx-text)]">
                     {row.tenantName}
                   </span>
-                  <span className="font-mono tabular-nums text-slate-600">
+                  <span className="font-mono tabular-nums text-[var(--nx-muted)]">
                     {rupees(row.costInCents)} · {row.calls.toLocaleString()}{" "}
                     calls
                   </span>
                 </li>
               ))}
               {usage.byTenant.length > 8 && (
-                <li className="text-[10px] text-slate-400">
+                <li className="text-[10px] text-[var(--nx-muted)]">
                   +{usage.byTenant.length - 8} more tenants
                 </li>
               )}
@@ -276,9 +276,9 @@ export default function PartnerAiPage() {
       </div>
 
       {/* Agents per tenant */}
-      <section className="mb-8 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+      <section className="mb-8 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-800">
+          <h2 className="text-sm font-semibold text-[var(--nx-text)]">
             AI agents per tenant
           </h2>
           <Link
@@ -289,7 +289,7 @@ export default function PartnerAiPage() {
           </Link>
         </div>
         {!usage || usage.agents.byTenant.length === 0 ? (
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-[var(--nx-muted)]">
             No AI agents have been created across your portfolio yet.
           </p>
         ) : (
@@ -297,12 +297,12 @@ export default function PartnerAiPage() {
             {usage.agents.byTenant.map((row) => (
               <li
                 key={row.tenantId}
-                className="flex items-center justify-between rounded border border-slate-100 bg-slate-50 px-3 py-2 text-xs"
+                className="flex items-center justify-between rounded border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-2 text-xs"
               >
-                <span className="truncate font-medium text-slate-700">
+                <span className="truncate font-medium text-[var(--nx-text)]">
                   {row.tenantName}
                 </span>
-                <span className="font-mono tabular-nums text-slate-600">
+                <span className="font-mono tabular-nums text-[var(--nx-muted)]">
                   {row.agents} agent{row.agents === 1 ? "" : "s"}
                 </span>
               </li>
@@ -312,11 +312,11 @@ export default function PartnerAiPage() {
       </section>
 
       {/* Live AI Creative Studio (REAL endpoint) */}
-      <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-base font-semibold text-slate-900">
+      <section className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
+        <h2 className="text-base font-semibold text-[var(--nx-text)]">
           AI Creative Studio
         </h2>
-        <p className="mt-1 text-xs text-slate-500">
+        <p className="mt-1 text-xs text-[var(--nx-muted)]">
           Live LLM call — generates {variantCount} copy variants for the chosen
           channel and tone. Billed to your tenant under the{" "}
           <span className="font-mono">copywriting</span> feature; charges show
@@ -324,7 +324,7 @@ export default function PartnerAiPage() {
         </p>
 
         <form onSubmit={handleGenerate} className="mt-4 space-y-3">
-          <label className="block text-xs font-semibold text-slate-700">
+          <label className="block text-xs font-semibold text-[var(--nx-text)]">
             Campaign goal / briefing
             <textarea
               required
@@ -332,20 +332,20 @@ export default function PartnerAiPage() {
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               placeholder="e.g. 20% off weekend spa packages — drive last-minute bookings"
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              className="min-h-28 mt-1 w-full rounded-md border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)] focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
               maxLength={2000}
             />
           </label>
 
           <div className="grid gap-3 sm:grid-cols-3">
-            <label className="block text-xs font-semibold text-slate-700">
+            <label className="block text-xs font-semibold text-[var(--nx-text)]">
               Channel
               <select
                 value={channel}
                 onChange={(e) =>
                   setChannel(e.target.value as keyof typeof CHANNEL_LABEL)
                 }
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm text-slate-800 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="min-h-12 mt-1 w-full rounded-md border border-[var(--nx-border)] px-2 py-1.5 text-sm text-[var(--nx-text)] focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
               >
                 {Object.entries(CHANNEL_LABEL).map(([v, label]) => (
                   <option key={v} value={v}>
@@ -354,12 +354,12 @@ export default function PartnerAiPage() {
                 ))}
               </select>
             </label>
-            <label className="block text-xs font-semibold text-slate-700">
+            <label className="block text-xs font-semibold text-[var(--nx-text)]">
               Tone
               <select
                 value={tone}
                 onChange={(e) => setTone(e.target.value as typeof tone)}
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm text-slate-800 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="min-h-12 mt-1 w-full rounded-md border border-[var(--nx-border)] px-2 py-1.5 text-sm text-[var(--nx-text)] focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
               >
                 <option value="professional">Professional</option>
                 <option value="friendly">Friendly</option>
@@ -368,12 +368,12 @@ export default function PartnerAiPage() {
                 <option value="playful">Playful</option>
               </select>
             </label>
-            <label className="block text-xs font-semibold text-slate-700">
+            <label className="block text-xs font-semibold text-[var(--nx-text)]">
               Variants
               <select
                 value={variantCount}
                 onChange={(e) => setVariantCount(Number(e.target.value))}
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm text-slate-800 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="min-h-12 mt-1 w-full rounded-md border border-[var(--nx-border)] px-2 py-1.5 text-sm text-[var(--nx-text)] focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
               >
                 {[1, 2, 3, 4, 5].map((n) => (
                   <option key={n} value={n}>
@@ -387,7 +387,7 @@ export default function PartnerAiPage() {
           <button
             type="submit"
             disabled={generating}
-            className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+            className="min-h-12 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
           >
             {generating ? "Generating…" : "Generate variants"}
           </button>
@@ -404,7 +404,7 @@ export default function PartnerAiPage() {
             {variants.map((v, idx) => (
               <article
                 key={v.id}
-                className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs"
+                className="flex flex-col gap-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-xs"
               >
                 <div className="flex items-center justify-between">
                   <span className="font-semibold uppercase tracking-wide text-emerald-700">
@@ -415,12 +415,12 @@ export default function PartnerAiPage() {
                     onClick={() => {
                       void navigator.clipboard.writeText(v.text);
                     }}
-                    className="text-[10px] font-medium text-slate-500 hover:text-slate-800"
+                    className="text-[10px] font-medium text-[var(--nx-muted)] hover:text-[var(--nx-text)]"
                   >
                     Copy
                   </button>
                 </div>
-                <p className="whitespace-pre-wrap leading-relaxed text-slate-800">
+                <p className="whitespace-pre-wrap leading-relaxed text-[var(--nx-text)]">
                   {v.text}
                 </p>
               </article>
@@ -429,7 +429,7 @@ export default function PartnerAiPage() {
         )}
       </section>
 
-      <div className="mt-6 rounded-md border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600">
+      <div className="mt-6 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-[11px] text-[var(--nx-muted)]">
         <strong>Tip:</strong> Customer-specific AI playgrounds — reply
         suggestions, campaign autopilot, lead scoring — operate on a tenant&apos;s
         own conversation history and CRM data, so they live inside each
@@ -457,18 +457,18 @@ function StatCard({
   accent: "slate" | "emerald" | "indigo";
 }) {
   const accents = {
-    slate: "border-slate-200 bg-white",
+    slate: "border-[var(--nx-border)] bg-[var(--nx-surface)]",
     emerald: "border-emerald-200 bg-emerald-50",
     indigo: "border-indigo-200 bg-indigo-50",
   } as const;
   const numColor = {
-    slate: "text-slate-900",
+    slate: "text-[var(--nx-text)]",
     emerald: "text-emerald-800",
     indigo: "text-indigo-800",
   } as const;
   return (
     <div className={`rounded-lg border p-4 ${accents[accent]}`}>
-      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
+      <div className="text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">
         {label}
       </div>
       <div

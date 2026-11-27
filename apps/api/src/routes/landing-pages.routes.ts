@@ -32,13 +32,13 @@ const listSchema = z.object({
   search: z.string().trim().max(200).optional(),
 });
 
-const blockSchema = z.object({ type: z.string(), props: z.record(z.unknown()).optional() });
+const blockSchema = z.object({ type: z.string(), props: z.record(z.string(), z.unknown()).optional() });
 
 const createSchema = z.object({
   title: z.string().trim().min(1).max(200),
   slug: z.string().trim().max(120).optional(),
   blocks: z.array(blockSchema).max(100).optional(),
-  theme: z.record(z.unknown()).optional(),
+  theme: z.record(z.string(), z.unknown()).optional(),
   seoTitle: z.string().trim().max(200).optional(),
   seoDescription: z.string().trim().max(400).optional(),
 });
@@ -58,7 +58,7 @@ const updateSchema = z
     title: z.string().trim().min(1).max(200).optional(),
     slug: z.string().trim().max(120).optional(),
     blocks: z.array(blockSchema).max(100).optional(),
-    theme: z.record(z.unknown()).nullable().optional(),
+    theme: z.record(z.string(), z.unknown()).nullable().optional(),
     seoTitle: z.string().trim().max(200).nullable().optional(),
     seoDescription: z.string().trim().max(400).nullable().optional(),
   })

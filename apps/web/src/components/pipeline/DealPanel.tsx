@@ -4,7 +4,7 @@
 // (Lost asks why), add notes, and read the timeline.
 
 import { useCallback, useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { MessageSquare, Trash2, X } from "lucide-react";
 import { api, ApiClientError } from "../../lib/api";
 import { LOST_REASONS, inr, type DealField, type Member, type Pipeline } from "./types";
 
@@ -18,7 +18,7 @@ interface Deal {
   activities: Activity[]; stageNames: Record<string, string>; userNames: Record<string, string>;
 }
 
-const input = "mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm";
+const input = "nx-workspace-field mt-2 min-h-11 w-full rounded-lg";
 
 function describe(a: Activity, d: Deal): string {
   const to = a.toStageId ? d.stageNames[a.toStageId] ?? "a stage" : "";
@@ -101,23 +101,38 @@ export function DealPanel({ dealId, pipelines, fields, members, canAssign, onClo
     }
   }
 
+  async function remove() {
+    if (!deal || !window.confirm(`Delete “${deal.title}”?`)) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.delete(`/api/v1/deals/${dealId}`);
+      onChanged();
+      onClose();
+    } catch (error) {
+      setErr(error instanceof ApiClientError ? error.message : "Unable to delete the deal.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const set = (k: string, v: unknown) => setForm((f) => ({ ...f, [k]: v }));
 
   return (
-    <aside role="dialog" aria-label="Deal" className="fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl">
-      <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-        <h2 className="truncate text-base font-semibold text-slate-900">{deal?.title ?? "Deal"}</h2>
-        <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+    <div className="fixed inset-0 z-40 bg-slate-950/40">
+    <aside role="dialog" aria-modal="true" aria-label="Deal" className="absolute inset-y-0 end-0 flex w-full max-w-xl flex-col border-s border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-2xl">
+      <div className="flex items-center justify-between border-b border-[var(--nx-border)] px-4 py-3">
+        <h2 className="truncate text-base font-semibold text-[var(--nx-text)]">{deal?.title ?? "Deal"}</h2>
+        <button type="button" onClick={onClose} aria-label="Close" className="nx-workspace-button size-10 px-0"><X className="h-4 w-4" /></button>
       </div>
-      {!deal ? <p className="p-4 text-sm text-slate-500">{err ?? "Loading…"}</p> : (
-        <div className="flex-1 space-y-4 overflow-y-auto p-4">
+      {!deal ? <p className="p-4 text-sm text-[var(--nx-muted)]">{err ?? "Loading…"}</p> : (
+        <div className="flex-1 space-y-5 overflow-y-auto p-5">
           {err && <p role="alert" className="rounded-md bg-red-50 p-2 text-sm text-red-700">{err}</p>}
-          <p className="text-sm text-slate-600">
-            {deal.contact.name} · {deal.contact.phoneNumber}{" "}
-            <a href={`/dashboard/inbox?contact=${deal.contact.id}`} className="font-medium text-emerald-700 hover:underline">Open chat</a>
+          <p className="text-sm text-[var(--nx-muted)]">
+            {deal.contact.name} · {deal.contact.phoneNumber}
           </p>
-          <label className="block text-xs font-semibold text-slate-600">Stage
-            <select value={deal.stageId ?? ""} disabled={busy} onChange={(e) => void move(e.target.value)} className={input}>
+          <label className="block text-xs font-semibold text-[var(--nx-muted)]">Stage
+            <select value={deal.stageId ?? ""} disabled={busy} onChange={(e) => void move(e.target.value)} className="nx-workspace-field nx-workspace-select mt-2 min-h-11 w-full rounded-lg">
               {pipelines.map((p) => (
                 <optgroup key={p.id} label={p.name}>
                   {p.stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -140,12 +155,12 @@ export function DealPanel({ dealId, pipelines, fields, members, canAssign, onClo
             </div>
           )}
           <div className="grid grid-cols-2 gap-3">
-            <label className="col-span-2 block text-xs font-semibold text-slate-600">Title<input value={String(form.title ?? "")} onChange={(e) => set("title", e.target.value)} className={input} /></label>
-            <label className="block text-xs font-semibold text-slate-600">Value (₹)<input type="number" min={0} value={String(form.value ?? "")} onChange={(e) => set("value", e.target.value)} className={input} /></label>
-            <label className="block text-xs font-semibold text-slate-600">Expected close<input type="date" value={String(form.expectedCloseAt ?? "")} onChange={(e) => set("expectedCloseAt", e.target.value)} className={input} /></label>
+            <label className="col-span-2 block text-xs font-semibold text-[var(--nx-muted)]">Title<input value={String(form.title ?? "")} onChange={(e) => set("title", e.target.value)} className={input} /></label>
+            <label className="block text-xs font-semibold text-[var(--nx-muted)]">Value (₹)<input type="number" min={0} value={String(form.value ?? "")} onChange={(e) => set("value", e.target.value)} className={input} /></label>
+            <label className="block text-xs font-semibold text-[var(--nx-muted)]">Expected close<input type="date" value={String(form.expectedCloseAt ?? "")} onChange={(e) => set("expectedCloseAt", e.target.value)} className={input} /></label>
             {canAssign && (
-              <label className="col-span-2 block text-xs font-semibold text-slate-600">Owner
-                <select value={String(form.assigneeId ?? "")} onChange={(e) => set("assigneeId", e.target.value)} className={input}>
+              <label className="col-span-2 block text-xs font-semibold text-[var(--nx-muted)]">Owner
+                <select value={String(form.assigneeId ?? "")} onChange={(e) => set("assigneeId", e.target.value)} className="nx-workspace-field nx-workspace-select mt-2 min-h-11 w-full rounded-lg">
                   <option value="">No owner</option>
                   {/* The current owner may be an admin who isn't in the agent list. */}
                   {deal.assignee && !members.some((m) => m.id === deal.assignee!.id) && (
@@ -155,11 +170,11 @@ export function DealPanel({ dealId, pipelines, fields, members, canAssign, onClo
                 </select>
               </label>
             )}
-            <label className="col-span-2 block text-xs font-semibold text-slate-600">Tags (comma)<input value={String(form.dealTags ?? "")} onChange={(e) => set("dealTags", e.target.value)} className={input} /></label>
+            <label className="col-span-2 block text-xs font-semibold text-[var(--nx-muted)]">Tags (comma)<input value={String(form.dealTags ?? "")} onChange={(e) => set("dealTags", e.target.value)} className={input} /></label>
             {fields.map((f) => (
-              <label key={f.key} className="block text-xs font-semibold text-slate-600">{f.label}
+              <label key={f.key} className="block text-xs font-semibold text-[var(--nx-muted)]">{f.label}
                 {f.type === "DROPDOWN" ? (
-                  <select value={String(form[`f_${f.key}`] ?? "")} onChange={(e) => set(`f_${f.key}`, e.target.value)} className={input}>
+                  <select value={String(form[`f_${f.key}`] ?? "")} onChange={(e) => set(`f_${f.key}`, e.target.value)} className="nx-workspace-field nx-workspace-select mt-2 min-h-11 w-full rounded-lg">
                     <option value="">—</option>
                     {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
                   </select>
@@ -168,21 +183,20 @@ export function DealPanel({ dealId, pipelines, fields, members, canAssign, onClo
                 )}
               </label>
             ))}
-            <label className="col-span-2 block text-xs font-semibold text-slate-600">Notes<textarea rows={3} value={String(form.description ?? "")} onChange={(e) => set("description", e.target.value)} className={input} /></label>
+            <label className="col-span-2 block text-xs font-semibold text-[var(--nx-muted)]">Notes<textarea rows={3} value={String(form.description ?? "")} onChange={(e) => set("description", e.target.value)} className={input} /></label>
           </div>
-          <button type="button" disabled={busy} onClick={() => void save()} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>
 
-          <section aria-labelledby="deal-activity" className="border-t border-slate-200 pt-3">
-            <h3 id="deal-activity" className="text-sm font-semibold text-slate-900">Activity</h3>
+          <section aria-labelledby="deal-activity" className="border-t border-[var(--nx-border)] pt-3">
+            <h3 id="deal-activity" className="text-sm font-semibold text-[var(--nx-text)]">Activity</h3>
             <div className="mt-2 flex gap-2">
-              <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note…" maxLength={2000} className="flex-1 rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
-              <button type="button" onClick={() => void addNote()} className="rounded-md border border-slate-300 px-3 text-sm">Add</button>
+              <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note…" maxLength={2000} className="nx-workspace-field min-h-11 min-w-0 flex-1" />
+              <button type="button" onClick={() => void addNote()} className="nx-workspace-button min-h-11" disabled={!note.trim()}>Add</button>
             </div>
             <ol className="mt-3 space-y-2">
               {deal.activities.map((a) => (
                 <li key={a.id} className="text-sm">
-                  <p className="text-slate-800">{describe(a, deal)}</p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-[var(--nx-text)]">{describe(a, deal)}</p>
+                  <p className="text-xs text-[var(--nx-muted)]">
                     {new Date(a.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} ·{" "}
                     {a.actorType === "user" ? (a.actorUserId ? deal.userNames[a.actorUserId] ?? "Team" : "Team") : a.actorType === "api" ? "API" : "Automation"}
                   </p>
@@ -193,6 +207,13 @@ export function DealPanel({ dealId, pipelines, fields, members, canAssign, onClo
           <p className="text-xs text-slate-400">Value {inr(deal.value)}</p>
         </div>
       )}
+      {deal && <footer className="flex flex-wrap items-center gap-2 border-t border-[var(--nx-border)] p-4">
+        <a href={`/dashboard/inbox?contact=${deal.contact.id}`} className="nx-workspace-button min-h-11"><MessageSquare size={16} aria-hidden="true" /> Open chat</a>
+        {canAssign && <button type="button" disabled={busy} onClick={() => void remove()} className="nx-workspace-button nx-action-danger min-h-11"><Trash2 size={16} aria-hidden="true" /> Delete</button>}
+        <button type="button" onClick={onClose} className="nx-workspace-button ms-auto min-h-11">Close</button>
+        <button type="button" disabled={busy} onClick={() => void save()} className="nx-workspace-button nx-workspace-button-primary min-h-11">{busy ? "Saving…" : "Save"}</button>
+      </footer>}
     </aside>
+    </div>
   );
 }

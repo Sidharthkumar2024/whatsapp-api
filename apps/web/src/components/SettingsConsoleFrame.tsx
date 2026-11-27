@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import type { AuthUserPublic } from "@nexaflow/shared";
 import {
   ChevronRight,
   FileText,
@@ -36,37 +35,6 @@ export const ADMIN_SETTINGS_NAV: SettingsNavItem[] = [
   { key: "monitor", label: "Platform monitor", href: "/platform-monitor" },
   { key: "health", label: "Platform health", href: "/platform-health" },
 ];
-
-const CUSTOMER_SETTINGS_NAV: (SettingsNavItem & { roles?: `${AuthUserPublic["role"]}`[] })[] = [
-  { key: "general", label: "General settings", href: "/dashboard/settings", roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] },
-  { key: "billing", label: "Plan & billing", href: "/dashboard/billing", roles: ["BUSINESS_ADMIN", "WHITE_LABEL_ADMIN"] },
-  { key: "wallet", label: "Wallet & payments", href: "/dashboard/wallet", roles: ["BUSINESS_ADMIN", "WHITE_LABEL_ADMIN"] },
-  { key: "whatsapp", label: "WhatsApp settings", href: "/whatsapp-settings", roles: ["BUSINESS_ADMIN"] },
-  {
-    key: "notifications",
-    label: "WhatsApp notifications",
-    href: "/settings/whatsapp-notifications",
-  },
-  { key: "ai", label: "AI agents", href: "/ai-agents", roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] },
-  {
-    key: "integrations",
-    label: "Integrations",
-    href: "/dashboard/integrations",
-    roles: ["BUSINESS_ADMIN"],
-  },
-  { key: "security", label: "Security", href: "/security" },
-  {
-    key: "support-access",
-    label: "Customer support access",
-    href: "/settings/support-access",
-    roles: ["BUSINESS_ADMIN"],
-  },
-  { key: "support", label: "Support", href: "/dashboard/support", roles: ["BUSINESS_ADMIN", "WHITE_LABEL_ADMIN"] },
-];
-
-export function customerSettingsNav(role: AuthUserPublic["role"]): SettingsNavItem[] {
-  return CUSTOMER_SETTINGS_NAV.filter((item) => !item.roles || item.roles.includes(role));
-}
 
 export function SettingsStatusPill({
   enabled,
@@ -158,8 +126,8 @@ export function SettingsConsoleFrame({
         </div>
       </section>
 
-      <div className="grid gap-6 xl:grid-cols-[280px_1fr]">
-        <aside className="h-fit rounded-lg border border-slate-100 bg-white p-4 shadow-sm">
+      <div className={navItems.length ? "grid gap-6 xl:grid-cols-[280px_1fr]" : undefined}>
+        {navItems.length > 0 && <aside className="h-fit rounded-lg border border-slate-100 bg-white p-4 shadow-sm">
           <div className="px-2 pb-3 text-xs font-black uppercase tracking-[0.32em] text-slate-500">
             System
           </div>
@@ -195,7 +163,7 @@ export function SettingsConsoleFrame({
               );
             })}
           </nav>
-        </aside>
+        </aside>}
 
         <div className="min-w-0 space-y-5">{children}</div>
       </div>

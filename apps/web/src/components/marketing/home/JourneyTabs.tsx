@@ -3,8 +3,9 @@
 // Landing → "one customer, start to repeat order": five steps, each with a
 // short example of what the team sees. Keyboard: arrow keys move between tabs.
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { Bot, CalendarClock, Inbox, KanbanSquare, Repeat } from "lucide-react";
+import styles from "./LandingExperience.module.css";
 
 const STEPS = [
   {
@@ -67,12 +68,28 @@ const STEPS = [
 export function JourneyTabs() {
   const [active, setActive] = useState(0);
   const tabs = useRef<Array<HTMLButtonElement | null>>([]);
+  const id = useId();
   const step = STEPS[active];
 
-  function onKey(e: KeyboardEvent<HTMLDivElement>) {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    e.preventDefault();
-    const next = (active + (e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : STEPS.length - 1)) % STEPS.length;
+  function onKey(event: KeyboardEvent<HTMLDivElement>) {
+    let next: number;
+    switch (event.key) {
+      case "ArrowDown":
+        next = (active + 1) % STEPS.length;
+        break;
+      case "ArrowUp":
+        next = (active + STEPS.length - 1) % STEPS.length;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = STEPS.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
     setActive(next);
     tabs.current[next]?.focus();
   }
@@ -85,9 +102,9 @@ export function JourneyTabs() {
             key={s.key}
             ref={(el) => { tabs.current[i] = el; }}
             role="tab"
-            id={`journey-tab-${s.key}`}
+            id={`${id}-tab-${s.key}`}
             aria-selected={i === active}
-            aria-controls={`journey-panel-${s.key}`}
+            aria-controls={`${id}-panel`}
             tabIndex={i === active ? 0 : -1}
             type="button"
             onClick={() => setActive(i)}
@@ -95,17 +112,18 @@ export function JourneyTabs() {
               i === active ? "border-[#b9d39e] bg-[#f3f8ea] shadow-[0_8px_24px_rgba(52,87,27,.08)]" : "border-transparent hover:bg-[#f7f7fa]"
             }`}
           >
-            <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-sm font-bold ${i === active ? "bg-[#34571b] text-white" : "bg-[#ececf1] text-[#4a4a55]"}`}>{i + 1}</span>
-            <span>
-              <span className="block font-bold text-[#17171f]">{s.title}</span>
-              {i === active && <span className="mt-1 block text-sm leading-6 text-[#565663]">{s.body}</span>}
+            <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${i === active ? "bg-[#34571b] text-white" : "bg-[#ececf1] text-[#4a4a55]"}`}>
+              <s.Icon aria-hidden="true" className="h-4 w-4" />
             </span>
+            <span className="self-center font-bold text-[#17171f]">{s.title}</span>
           </button>
         ))}
       </div>
 
-      <div role="tabpanel" id={`journey-panel-${step.key}`} aria-labelledby={`journey-tab-${step.key}`}
-        className="rounded-[24px] border border-[#e0e7d9] bg-[#eef3e6] p-4 sm:p-6">
+      <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${step.key}`} tabIndex={0}
+        className="rounded-[24px] border border-[#e0e7d9] bg-[#eef3e6] p-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b] sm:p-6">
+        <div key={step.key} className={styles.panelTransition}>
+        <p className="mx-auto mb-4 max-w-md text-sm leading-6 text-[#37462c]">{step.body}</p>
         <div className="mx-auto max-w-md rounded-[20px] bg-[#e9e2d7] p-4 shadow-inner sm:p-5">
           <p className="mb-3 flex items-center gap-2 text-xs font-semibold text-[#4d5a43]">
             <step.Icon aria-hidden="true" className="h-4 w-4" /> {step.note}
@@ -124,6 +142,7 @@ export function JourneyTabs() {
           </ul>
         </div>
         <p className="mt-3 text-center text-xs text-[#5d6b55]">Example chat. Names and numbers are made up.</p>
+        </div>
       </div>
     </div>
   );

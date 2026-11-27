@@ -19,6 +19,7 @@ import {
 } from "../middleware/auth";
 import {
   PartnerCapabilities,
+  partnerRoleHasCapability,
   requirePartnerCapability,
   requirePermission,
   requireRole,
@@ -89,10 +90,15 @@ import {
 import {
   activateCustomerAccount, getPartnerProgramStatus, listPartnerCharges, payTierFee, planChangeForTierPartner, renewCustomerAccount,
   trialSubscriptionFields,
+  recordPartnerActivationDeadline,
+  purchasePartnerAccountBundle,
 } from "../services/partnerProgram.service";
 import { getReferralOverview } from "../services/partnerReferral.service";
 import { signupPlanFor } from "../services/partnerSignup.service";
-import { signupWebOrigin } from "../lib/webOrigins";
+import { getSplitWebOrigins, signupWebOrigin } from "../lib/webOrigins";
+import { normalizeDomain } from "../services/domain.service";
+import partnerRetailPricingRoutes from "./partner-retail-pricing.routes";
+import { lockTenantPlans } from "../services/customerPlanCheckout.service";
 
 const router = Router();
 
@@ -101,6 +107,7 @@ router.use(
   requireTenantScope,
   requireRole(UserRole.WHITE_LABEL_ADMIN),
 );
+router.use("/retail-prices", partnerRetailPricingRoutes);
 
 async function assertPartnerTenant(tenantId: string) {
   const tenant = await prisma.tenant.findFirst({
@@ -114,6 +121,7 @@ async function assertPartnerTenant(tenantId: string) {
       name: true,
       partnerModel: true,
       partnerMarginEnabled: true,
+      domainAsleepSince: true,
     },
   });
   if (!tenant) {
@@ -138,6 +146,8 @@ const customerTenantSelect = {
   name: true,
   type: true,
   status: true,
+  partnerActivationDueAt: true,
+  partnerActivationSuspendedAt: true,
   domain: true,
   parentTenantId: true,
   providerOwnership: true,
@@ -181,7 +191,9 @@ const customerPortfolioSelect = {
   ...customerTenantSelect,
   _count: { select: { users: true, contacts: true, campaigns: true } },
   subscriptions: {
-    where: { status: SubscriptionStatus.ACTIVE },
+    // Keep an expired trial visible so an automatically paused customer can
+    // still be funded from Customers after the hourly expiry worker runs.
+    where: { status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.EXPIRED] } },
     orderBy: { updatedAt: "desc" },
     take: 1,
     select: customerSubscriptionSelect,
@@ -195,9 +207,32 @@ function customerWriteError(error: unknown): unknown {
   return error;
 }
 
-async function getCustomerLoginUrl(): Promise<string> {
-  const webUrl = process.env.WEB_BASE_URL?.trim() || await getWebUrl();
-  return `${webUrl.replace(/\/+$/, "")}/login`;
+async function resolveCustomerLoginUrls(partner: { id: string; domainAsleepSince: Date | null }, customerIds: string[] = []) {
+  const webUrl = getSplitWebOrigins()?.login || process.env.WEB_BASE_URL?.trim() || await getWebUrl();
+  const canonical = `${webUrl.replace(/\/+$/, "")}/login`;
+  if (partner.domainAsleepSince) return () => canonical;
+
+  const domains = await prisma.domain.findMany({
+    where: {
+      status: "LIVE", dnsStatus: "TXT_VERIFIED", sslStatus: "ACTIVE", portalType: "CUSTOMER",
+      OR: [
+        { tenantId: partner.id },
+        { tenantId: { in: customerIds }, partnerTenantId: partner.id, tenant: childTenantWhere(partner.id) },
+      ],
+    },
+    orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }, { id: "asc" }],
+    select: { tenantId: true, domain: true },
+  });
+  const byWorkspace = new Map<string, string>();
+  for (const { tenantId, domain } of domains) {
+    if (byWorkspace.has(tenantId)) continue;
+    try {
+      if (normalizeDomain(domain) === domain) byWorkspace.set(tenantId, `https://${domain}/login`);
+    } catch {
+      // Skip malformed legacy hostnames and keep the canonical login available.
+    }
+  }
+  return (customerId?: string) => (customerId ? byWorkspace.get(customerId) : undefined) ?? byWorkspace.get(partner.id) ?? canonical;
 }
 
 function accessStillActive(
@@ -512,12 +547,14 @@ router.get(
           },
         }),
       ]);
+      const customerLoginUrl = await resolveCustomerLoginUrls(partner, items.map(({ id }) => id));
 
       res.json({
         success: true,
         data: items.map(({ users, ...tenant }) => ({
           ...tenant,
           primaryAdmin: users[0] ?? null,
+          loginUrl: customerLoginUrl(tenant.id),
         })),
         pagination: {
           page: q.page,
@@ -636,7 +673,7 @@ router.get(
     try {
       await assertPartnerTenant(req.tenantId!);
       const lastRun = await getLastDomainHealthScan();
-      res.json({ success: true, data: lastRun });
+      res.json({ success: true, data: lastRun ? { ranAt: lastRun.ranAt } : null });
     } catch (err) {
       next(err);
     }
@@ -644,17 +681,16 @@ router.get(
 );
 
 // POST /api/v1/partner/domains/health/refresh — force one scan tick now.
-// Useful for a partner who just fixed a registrar record and doesn't
-// want to wait for the next 6-hour worker tick. The scan is global —
-// not partner-scoped — so we guard rate via the 6h worker as well.
+// Useful for a partner who just fixed a DNS record and wants to recheck
+// the domains their account manages before the next worker run.
 router.post(
   "/domains/health/refresh",
   requirePermission(Permissions.CLIENT_CREATE),
   requirePartnerCapability(PartnerCapabilities.BRANDING_MANAGE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      await assertPartnerTenant(req.tenantId!);
-      const result = await scanDomainHealth();
+      const partner = await assertPartnerTenant(req.tenantId!);
+      const result = await scanDomainHealth(partner.id);
       res.json({ success: true, data: result });
     } catch (err) {
       next(err);
@@ -735,10 +771,11 @@ router.post(
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Plan not found.");
       }
 
-      const [passwordHash, loginUrl] = await Promise.all([
+      const [passwordHash, customerLoginUrl] = await Promise.all([
         authService.hashPassword(body.adminPassword),
-        getCustomerLoginUrl(),
+        resolveCustomerLoginUrls(partner),
       ]);
+      const loginUrl = customerLoginUrl();
       const industry: CustomerIndustry = resolveIndustryPack(body.industry);
 
       // Corrected Billing §4: resolve the customer's provider ownership +
@@ -836,7 +873,8 @@ router.post(
             })
           : null;
 
-        return { tenant, admin, starter, subscription };
+        const activationDueAt = await recordPartnerActivationDeadline(tx, partner.id, tenant.id, subscriptionStart);
+        return { tenant: { ...tenant, ...(activationDueAt ? { partnerActivationDueAt: activationDueAt } : {}) }, admin, starter, subscription };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
       // Invite email is fire-and-forget — runs outside the tx so a
@@ -864,6 +902,7 @@ router.post(
           selectedPlanId: selectedPlan?.id ?? null,
           selectedPlanName: selectedPlan?.name ?? null,
           selectedPlanDisplayName: selectedPlan?.displayName ?? null,
+          activationDueAt: created.tenant.partnerActivationDueAt,
           partnerModel,
           providerOwnership,
           creditSource,
@@ -901,6 +940,16 @@ router.get("/account-charges", requirePartnerCapability(PartnerCapabilities.FINA
   } catch (err) {
     next(err);
   }
+});
+
+router.post("/program/account-bundles", requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const partner = await assertPartnerTenant(req.tenantId!);
+    const body = z.object({ bundleId: z.string().cuid(), idempotencyKey: z.string().trim().min(8).max(120),
+      expectedPricePaise: z.number().int().positive().max(1_000_000_000), expectedQuantity: z.number().int().positive().max(1_000_000) }).strict().parse(req.body);
+    const result = await purchasePartnerAccountBundle(partner.id, body, req.userId!);
+    res.status(result.replayed ? 200 : 201).json({ success: true, data: result });
+  } catch (error) { next(error); }
 });
 
 router.post("/program/pay-tier-fee", requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
@@ -1002,6 +1051,7 @@ router.patch(
 
       const start = new Date();
       const updated = await prisma.$transaction(async (tx) => {
+        await lockTenantPlans(tx, req.params.customerId);
         const customerWhere = { id: req.params.customerId, ...childTenantWhere(partner.id) };
         const customer = await tx.tenant.findFirst({
           where: customerWhere,
@@ -1027,7 +1077,8 @@ router.patch(
         const keptPeriod = activeSubscription?.planId !== plan.id
           ? await planChangeForTierPartner(tx, {
               partnerTenantId: partner.id, customerTenantId: customer.id,
-              current: activeSubscription, newPlan: plan, actorUserId: req.userId,
+              current: activeSubscription, newPlan: plan, actorUserId: req.userId, now: start,
+              canCharge: partnerRoleHasCapability(req.partnerRole, PartnerCapabilities.FINANCE_MANAGE),
             })
           : null;
 
@@ -1113,21 +1164,29 @@ router.patch(
       const partner = await assertPartnerTenant(req.tenantId!);
       const body = changeCustomerStatusSchema.parse(req.body);
       const { customer, updated, members } = await prisma.$transaction(async (tx) => {
+        await lockTenantPlans(tx, req.params.customerId);
         const where = { id: req.params.customerId, ...childTenantWhere(partner.id) };
         const customer = await tx.tenant.findFirst({ where, select: customerPortfolioSelect });
         if (!customer) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer not found.");
-        if (customer.status === body.status) return { customer, updated: customer, members: [] };
+        if (customer.status === body.status && !customer.partnerActivationSuspendedAt) return { customer, updated: customer, members: [] };
+        let clearDeadline = false;
+        if (body.status === TenantStatus.ACTIVE && customer.partnerActivationSuspendedAt) {
+          const policy = await tx.tenant.findFirst({ where: { id: partner.id, partnerTier: { is: { unpaidActivationEnabled: true } } }, select: { id: true } });
+          const paid = await tx.subscription.findFirst({ where: { tenantId: customer.id, status: SubscriptionStatus.ACTIVE, isTrial: false, currentPeriodEnd: { gt: new Date() } }, select: { id: true } });
+          if (policy && !paid) throw new ApiError(ErrorCodes.CONFLICT, 409, "Activate or renew this unpaid account before restoring access.");
+          clearDeadline = !policy;
+        }
 
         const updated = await tx.tenant.update({
           where,
-          data: { status: body.status },
+          data: { status: body.status, partnerActivationSuspendedAt: null, ...(clearDeadline ? { partnerActivationDueAt: null } : {}) },
           select: customerPortfolioSelect,
         });
         const members = await tx.user.findMany({ where: { tenantId: customer.id }, select: { id: true } });
         return { customer, updated, members };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
-      if (customer.status !== body.status) {
+      if (customer.status !== body.status || customer.partnerActivationSuspendedAt) {
         await Promise.all(members.map(({ id }) => invalidateAuthContext(id)));
         await logAudit({
           tenantId: partner.id,
@@ -1209,10 +1268,11 @@ router.post(
       }
 
       const temporaryPassword = generateTemporaryPassword();
-      const [passwordHash, loginUrl] = await Promise.all([
+      const [passwordHash, customerLoginUrl] = await Promise.all([
         authService.hashPassword(temporaryPassword),
-        getCustomerLoginUrl(),
+        resolveCustomerLoginUrls(partner, [customer.id]),
       ]);
+      const loginUrl = customerLoginUrl(customer.id);
       const updatedAdmin = await prisma.user.update({
         where: { id: admin.id },
         data: {
@@ -1287,7 +1347,7 @@ router.get(
     try {
       await assertPartnerTenant(req.tenantId!);
       const users = await prisma.user.findMany({
-        where: { tenantId: req.tenantId },
+        where: { tenantId: req.tenantId, role: UserRole.WHITE_LABEL_ADMIN },
         orderBy: { createdAt: "desc" },
         select: {
           id: true,
@@ -1316,15 +1376,30 @@ const inviteSchema = z.object({
   partnerRole: z.enum(["OWNER", "ADMIN", "STAFF"]).default("STAFF"),
 });
 
-// Count remaining OWNERs so we never orphan a partner (last-owner guard).
-async function partnerOwnerCount(tenantId: string, excludeUserId?: string) {
-  return prisma.user.count({
-    where: {
-      tenantId,
-      partnerRole: "OWNER",
-      ...(excludeUserId ? { id: { not: excludeUserId } } : {}),
-    },
+const activePartnerOwner = {
+  role: UserRole.WHITE_LABEL_ADMIN,
+  status: UserStatus.ACTIVE,
+  OR: [{ partnerRole: "OWNER" }, { partnerRole: null }],
+} satisfies Prisma.UserWhereInput;
+
+async function assertCurrentPartnerOwner(tx: Prisma.TransactionClient, tenantId: string, actorId: string) {
+  const actor = await tx.user.findFirst({
+    where: { id: actorId, tenantId, ...activePartnerOwner },
+    select: { id: true },
   });
+  if (!actor) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "An active partner owner is required to manage the team.");
+}
+
+async function assertAnotherPartnerOwner(tx: Prisma.TransactionClient, tenantId: string, memberId: string, message: string) {
+  const count = await tx.user.count({ where: { tenantId, id: { not: memberId }, ...activePartnerOwner } });
+  if (count === 0) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, message);
+}
+
+function teamWriteError(error: unknown): unknown {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+    return new ApiError(ErrorCodes.CONFLICT, 409, "The team changed concurrently. Refresh and try again.");
+  }
+  return error;
 }
 
 // POST /api/v1/partner/team — Owner-only.
@@ -1404,37 +1479,22 @@ router.patch(
     try {
       await assertPartnerTenant(req.tenantId!);
       const { partnerRole } = roleUpdateSchema.parse(req.body);
-      const member = await prisma.user.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
-        select: { id: true, partnerRole: true },
-      });
-      if (!member) {
-        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Team member not found.");
-      }
-      // Block demoting the final owner (would orphan the partner).
-      if (
-        member.partnerRole === "OWNER" &&
-        partnerRole !== "OWNER" &&
-        (await partnerOwnerCount(req.tenantId!, member.id)) === 0
-      ) {
-        throw new ApiError(
-          ErrorCodes.BAD_REQUEST,
-          400,
-          "Cannot demote the last owner. Promote another owner first.",
-        );
-      }
-      const updated = await prisma.user.update({
-        where: { id: member.id },
-        data: { partnerRole },
-        select: {
-          id: true,
-          email: true,
-          name: true,
-          role: true,
-          partnerRole: true,
-          status: true,
-        },
-      });
+      const tenantId = req.tenantId!;
+      const { member, updated } = await prisma.$transaction(async (tx) => {
+        await assertCurrentPartnerOwner(tx, tenantId, req.userId!);
+        const where = { id: req.params.id, tenantId, role: UserRole.WHITE_LABEL_ADMIN };
+        const member = await tx.user.findFirst({ where, select: { id: true, partnerRole: true, status: true } });
+        if (!member) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Team member not found.");
+        if (member.status === UserStatus.ACTIVE && (member.partnerRole ?? "OWNER") === "OWNER" && partnerRole !== "OWNER") {
+          await assertAnotherPartnerOwner(tx, tenantId, member.id, "Cannot demote the last owner. Promote another owner first.");
+        }
+        const updated = await tx.user.update({
+          where,
+          data: { partnerRole },
+          select: { id: true, email: true, name: true, role: true, partnerRole: true, status: true },
+        });
+        return { member, updated };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
       await invalidateAuthContext(updated.id);
       await logAudit({
         tenantId: req.tenantId!,
@@ -1448,7 +1508,7 @@ router.patch(
       });
       res.json({ success: true, data: updated });
     } catch (err) {
-      next(err);
+      next(teamWriteError(err));
     }
   },
 );
@@ -1469,24 +1529,18 @@ router.delete(
           "You cannot remove yourself.",
         );
       }
-      const member = await prisma.user.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
-        select: { id: true, email: true, name: true, partnerRole: true },
-      });
-      if (!member) {
-        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Team member not found.");
-      }
-      if (
-        member.partnerRole === "OWNER" &&
-        (await partnerOwnerCount(req.tenantId!, member.id)) === 0
-      ) {
-        throw new ApiError(
-          ErrorCodes.BAD_REQUEST,
-          400,
-          "Cannot remove the last owner.",
-        );
-      }
-      await prisma.user.delete({ where: { id: member.id } });
+      const tenantId = req.tenantId!;
+      const member = await prisma.$transaction(async (tx) => {
+        await assertCurrentPartnerOwner(tx, tenantId, req.userId!);
+        const where = { id: req.params.id, tenantId, role: UserRole.WHITE_LABEL_ADMIN };
+        const member = await tx.user.findFirst({ where, select: { id: true, email: true, name: true, partnerRole: true, status: true } });
+        if (!member) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Team member not found.");
+        if (member.status === UserStatus.ACTIVE && (member.partnerRole ?? "OWNER") === "OWNER") {
+          await assertAnotherPartnerOwner(tx, tenantId, member.id, "Cannot remove the last owner.");
+        }
+        await tx.user.delete({ where });
+        return member;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
       await invalidateAuthContext(member.id);
       await logAudit({
         tenantId: req.tenantId!,
@@ -1503,7 +1557,7 @@ router.delete(
       });
       res.json({ success: true, data: { removed: true } });
     } catch (err) {
-      next(err);
+      next(teamWriteError(err));
     }
   },
 );
@@ -2292,7 +2346,11 @@ const couponFieldsSchema = z.object({
   expiresAt: z.string().datetime().nullable().optional(),
 });
 
-const couponUpdateSchema = couponFieldsSchema
+const couponUpdateSchema = couponFieldsSchema.extend({
+  currency: couponFieldsSchema.shape.currency.removeDefault(),
+  minimumAmount: couponFieldsSchema.shape.minimumAmount.removeDefault(),
+  status: couponFieldsSchema.shape.status.removeDefault(),
+})
   .partial()
   .refine(
     (value) => Object.keys(value).length > 0,

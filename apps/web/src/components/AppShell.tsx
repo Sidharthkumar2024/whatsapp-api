@@ -27,6 +27,8 @@ import {
   BarChart3,
   BadgeCheck,
   Bell,
+  KeyRound,
+  ShieldCheck,
   BookOpen,
   Bot,
   GitBranch,
@@ -153,7 +155,7 @@ const BUSINESS_NAV_GROUPS = [
     label: "Automation",
     items: [
       { href: "/chatbot", label: "Automation" },
-      { href: "/settings/automation", label: "Automation rules" },
+      { href: "/settings/automation", label: "Auto-assign rules" },
       { href: "/dashboard/workflow-builder", label: "Drip sequences" },
       { href: "/settings/auto-replies", label: "Welcome & away" },
       { href: "/auto-reminders", label: "Auto reminders" },
@@ -175,13 +177,16 @@ const BUSINESS_NAV_GROUPS = [
     items: [
       { href: "/whatsapp-numbers", label: "WhatsApp numbers" },
       { href: "/whatsapp-settings", label: "WhatsApp setup" },
-      { href: "/settings/teams", label: "Team" },
+      { href: "/call-assistants", label: "AI Call Assistants" },
+      { href: "/settings/teams", label: "Agents & roles" },
       { href: "/dashboard/billing", label: "Billing" },
-      { href: "/dashboard/products", label: "Product marketplace" },
       { href: "/refer", label: "Refer & earn" },
       { href: "/developer", label: "Developer" },
       { href: "/webhooks", label: "Webhooks" },
-      { href: "/dashboard/settings", label: "Settings" },
+      { href: "/dashboard/settings", label: "Account profile" },
+      { href: "/settings/whatsapp-notifications", label: "WhatsApp notifications" },
+      { href: "/security", label: "Security" },
+      { href: "/settings/support-access", label: "Support access" },
       { href: "/dashboard/support", label: "Support" },
     ],
   },
@@ -208,6 +213,7 @@ const SUPER_ADMIN_NAV_GROUPS = [
       { href: "/template-starters", label: "Template library" },
       { href: "/storage-config", label: "Media storage" },
       { href: "/billing", label: "Plans & billing" },
+      { href: "/invoices", label: "Invoices" },
     ],
   },
   {
@@ -447,7 +453,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/call-assistants",
         label: "AI Call Assistants",
         icon: Headphones,
-        roles: BUSINESS_ROLES,
+        roles: ["BUSINESS_ADMIN"],
         activeRoutes: ["/call-assistants"],
       },
       {
@@ -504,12 +510,6 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["BUSINESS_ADMIN"],
       },
       {
-        href: "/dashboard/products",
-        label: "My Products",
-        icon: Package,
-        roles: BUSINESS_ROLES,
-      },
-      {
         href: "/dashboard/analytics",
         label: "Analytics",
         icon: BarChart3,
@@ -563,14 +563,16 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         label: "WhatsApp numbers",
         icon: Smartphone,
         roles: ["BUSINESS_ADMIN"],
-        activeRoutes: ["/onboarding"],
       },
       {
         href: "/dashboard/settings",
-        label: "Settings",
-        icon: Settings,
-        roles: BUSINESS_ROLES,
+        label: "Account profile",
+        icon: UserCircle,
+        roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
       },
+      { href: "/settings/whatsapp-notifications", label: "WhatsApp notifications", icon: Bell, roles: BUSINESS_ROLES },
+      { href: "/security", label: "Security", icon: ShieldCheck, roles: BUSINESS_ROLES },
+      { href: "/settings/support-access", label: "Support access", icon: KeyRound, roles: ["BUSINESS_ADMIN"] },
       {
         href: "/dashboard/support",
         label: "Support",
@@ -609,7 +611,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
       },
       {
         href: "/settings/teams",
-        label: "Teams",
+        label: "Agents & roles",
         icon: Users,
         roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
       },
@@ -746,6 +748,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/billing",
         label: "Plans & Billing",
         icon: CreditCard,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/invoices",
+        label: "Invoices",
+        icon: FileText,
         roles: ["SUPER_ADMIN"],
       },
       {
@@ -1076,9 +1084,7 @@ function filterSections(
       .filter((section) => section.items.length > 0);
 
   if (BUSINESS_ROLES.includes(user.role as RoleName)) {
-    // Customer navigation intentionally exposes the WhatsApp product only.
-    // Omnichannel experiments remain routable for existing tenants, but they
-    // no longer compete with the reference WhatsApp information architecture.
+    // Use the curated customer menu while keeping existing routes available.
     return materialize(BUSINESS_NAV_GROUPS);
   }
   if (user.role === "SUPER_ADMIN") {
@@ -1093,6 +1099,8 @@ function filterSections(
 }
 
 function pageTitleFromPath(pathname: string, sections: AppNavSection[]) {
+  if (pathname === "/onboarding") return "Workspace setup";
+
   const findLabel = (source: AppNavSection[]) => {
     const href = activeHrefFromPath(pathname, source);
     if (!href) return null;
@@ -2040,6 +2048,7 @@ export function AppShell({
     >
       <ImpersonationBanner />
       <SignInNotice />
+      {!builderLayout && <>
       <Sidebar
         sections={sections}
         activeHref={activeHref}
@@ -2062,12 +2071,15 @@ export function AppShell({
         languageLocked={languageLocked}
       />
 
+      </>}
+
       <div
         className={cn(
           inboxLayout ? "flex min-h-0 flex-1 flex-col" : builderLayout ? "min-h-0 xl:flex xl:flex-1 xl:flex-col" : "min-h-screen",
-          workspace ? sidebarCollapsed ? "md:pl-16" : "md:pl-[228px]" : sidebarCollapsed ? "md:pl-20" : "md:pl-72",
+          !builderLayout && (workspace ? sidebarCollapsed ? "md:pl-16" : "md:pl-[228px]" : sidebarCollapsed ? "md:pl-20" : "md:pl-72"),
         )}
       >
+        {!builderLayout && (
         <Topbar
           title={title}
           user={user}
@@ -2081,6 +2093,7 @@ export function AppShell({
           languageLocked={languageLocked}
           walletCredits={walletCredits}
         />
+        )}
         <main
           className={cn(
             "ag-content",
@@ -2098,7 +2111,7 @@ export function AppShell({
       {/* ADR-094: drafts only; customer console, not over the inbox or builders. */}
       {(user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") && features?.aiStudio !== false && !inboxLayout && !builderLayout && <AiCommandBar />}
 
-      <BottomNav items={bottomItems} activeHref={activeHref} inFlow={viewportLayout} />
+      {!builderLayout && <BottomNav items={bottomItems} activeHref={activeHref} inFlow={viewportLayout} />}
     </div>
   );
 }

@@ -223,7 +223,7 @@ router.delete(
         },
         ...extractRequestMeta(req),
       });
-      res.json({ success: true });
+      res.json({ success: true, data: null });
     } catch (err) {
       next(err);
     }

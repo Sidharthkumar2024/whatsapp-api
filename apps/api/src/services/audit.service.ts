@@ -1,5 +1,5 @@
 import { Request } from "express";
-import { prisma } from "@nexaflow/db";
+import { prisma, type Prisma } from "@nexaflow/db";
 
 export type AuditAction =
   | "CREATE"
@@ -60,9 +60,9 @@ export interface AuditInput {
   userAgent?: string;
 }
 
-export async function logAudit(input: AuditInput): Promise<void> {
+export async function logAudit(input: AuditInput, transaction?: Pick<Prisma.TransactionClient, "auditLog">): Promise<void> {
   try {
-    await prisma.auditLog.create({
+    await (transaction ?? prisma).auditLog.create({
       data: {
         tenantId: input.tenantId ?? null,
         userId: input.userId,
@@ -76,6 +76,7 @@ export async function logAudit(input: AuditInput): Promise<void> {
       },
     });
   } catch (err) {
+    if (transaction) throw err;
     console.error("[audit] failed to write audit log", err);
   }
 }

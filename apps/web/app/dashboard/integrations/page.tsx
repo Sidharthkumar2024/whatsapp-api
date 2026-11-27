@@ -5,12 +5,16 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowUpRight, Link2 } from "lucide-react";
+import { ArrowUpRight, Link2, Webhook } from "lucide-react";
+import { Permissions, RolePermissions, type CommerceStarter, type CommerceStarterProvider, type Permission } from "@nexaflow/shared";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
 import { resolveApiBase } from "../../../src/lib/apiBase";
+import { CommerceStarterPack } from "./CommerceStarterPack";
+import { ShiprocketShipmentBindings } from "./ShiprocketShipmentBindings";
 
 const apiBase = resolveApiBase();
 
@@ -64,11 +68,20 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 const CATEGORY_ORDER = ["ecommerce", "crm", "productivity", "automation", "payments", "custom"];
-const SHOPIFY_ORDER_TRIGGERS = ["Shopify order created", "Shopify order paid"];
+const STARTER_PROVIDERS: Partial<Record<string, CommerceStarterProvider>> = {
+  SHOPIFY: "shopify",
+  WOOCOMMERCE: "woocommerce",
+  SHIPROCKET: "shiprocket",
+};
+const COMMERCE_EVENTS: Partial<Record<string, { heading: string; labels: string[] }>> = {
+  SHOPIFY: { heading: "Chatbot triggers", labels: ["Order created", "Order paid", "Order fulfilled", "Payment failed"] },
+  WOOCOMMERCE: { heading: "Chatbot triggers", labels: ["Order created", "Order completed"] },
+  SHIPROCKET: { heading: "Incoming tracking", labels: ["Shipment status", "Courier", "AWB", "Estimated delivery"] },
+};
 const STORE_SETUP_STEPS: Partial<Record<string, string[]>> = {
   SHOPIFY: [
     "Connect your store using its myshopify.com domain and approve access in Shopify.",
-    "Copy the signed webhook URL from the connected store below. In Shopify, register it for order creation or payment, depending on the trigger.",
+    "Copy the signed webhook URL from the connected store below. In Shopify, register it for order creation, payment, fulfillment, or order transactions, depending on the trigger.",
     "Open Automation, choose a chatbot, and set the matching Shopify trigger.",
   ],
   WOOCOMMERCE: [
@@ -76,6 +89,23 @@ const STORE_SETUP_STEPS: Partial<Record<string, string[]>> = {
     "Copy the signed webhook URL from the connection below. In WooCommerce, add an active order.created or order.updated webhook using that URL and secret.",
     "Open Automation, choose a chatbot, and select WooCommerce order created or completed.",
   ],
+};
+const CONNECTOR_BRANDS: Record<string, { src: string; width: number; height: number }> = {
+  SHOPIFY: { src: "/integrations/shopify.svg", width: 24, height: 27 },
+  WOOCOMMERCE: { src: "/integrations/woocommerce.png", width: 68, height: 18 },
+  SHIPROCKET: { src: "/integrations/shiprocket.png", width: 27, height: 27 },
+  HUBSPOT: { src: "/integrations/hubspot.svg", width: 24, height: 24 },
+  ZOHO_CRM: { src: "/integrations/zoho.svg", width: 55, height: 24 },
+  GOOGLE_SHEETS: { src: "/integrations/google-sheets.svg", width: 24, height: 24 },
+  GOOGLE_CALENDAR: { src: "/integrations/google-calendar.svg", width: 24, height: 24 },
+  ZAPIER: { src: "/integrations/zapier.svg", width: 24, height: 24 },
+  MAKE: { src: "/integrations/make.svg", width: 24, height: 24 },
+  N8N: { src: "/integrations/n8n.svg", width: 24, height: 24 },
+  RAZORPAY: { src: "/integrations/razorpay.svg", width: 24, height: 24 },
+};
+const COMMERCE_SETUP: Record<string, { detail: string; href: string; label: string }> = {
+  SHOPIFY: { detail: "Abandoned checkout reminders recheck the checkout in Shopify before sending.", href: "/auto-reminders?recipe=abandoned-cart", label: "Set up checkout reminders" },
+  SHIPROCKET: { detail: "Register the inbound webhook in Shiprocket to receive shipment tracking updates.", href: "https://apidocs.shiprocket.in/", label: "Shiprocket webhook setup" },
 };
 
 // A connector-specific non-secret config field the connect form collects,
@@ -146,7 +176,7 @@ const CONFIG_FIELD: Record<
 const INBOUND_WEBHOOK_PATH: Record<string, string> = {
   SHOPIFY: "shopify",
   WOOCOMMERCE: "woocommerce",
-  SHIPROCKET: "shiprocket",
+  SHIPROCKET: "tracking",
 };
 
 const SECRET_REQUIRED = new Set(["SHIPROCKET", "WOOCOMMERCE"]);
@@ -161,7 +191,7 @@ const OAUTH_PROVIDERS = new Set([
 
 function StatusPill({ status }: { status: Integration["status"] }) {
   const map: Record<Integration["status"], { label: string; cls: string }> = {
-    CONNECTED: { label: "Connected", cls: "bg-emerald-100 text-emerald-700" },
+    CONNECTED: { label: "Active", cls: "bg-emerald-100 text-emerald-700" },
     DISABLED: { label: "Disabled", cls: "bg-slate-100 text-slate-600" },
     ERROR: { label: "Error", cls: "bg-rose-100 text-rose-700" },
   };
@@ -174,7 +204,7 @@ function StatusPill({ status }: { status: Integration["status"] }) {
 }
 
 export default function IntegrationsPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "SUPER_ADMIN"] });
+  const { user, access, features, products, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "SUPER_ADMIN"] });
   const [connectors, setConnectors] = useState<Connector[] | null>(null);
   const [integrations, setIntegrations] = useState<Integration[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -311,6 +341,21 @@ export default function IntegrationsPage() {
     }
   }
 
+  async function setConnectionActive(integration: Integration) {
+    setBusyId(integration.id);
+    setError(null);
+    try {
+      await api.patch(`/api/v1/integrations/${integration.id}`, {
+        status: integration.status === "CONNECTED" ? "DISABLED" : "CONNECTED",
+      });
+      await refresh();
+    } catch (error) {
+      setError(error instanceof ApiClientError ? error.message : "Unable to change integration status.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function disconnect(id: string) {
     if (!window.confirm("Disconnect this integration? Any stored credential reference is removed.")) {
       return;
@@ -360,6 +405,13 @@ export default function IntegrationsPage() {
   const connectingConnector = connectors?.find((c) => c.provider === connectingProvider);
   const connectingField = connectingProvider ? CONFIG_FIELD[connectingProvider] : undefined;
   const usesOAuth = connectingProvider !== null && OAUTH_PROVIDERS.has(connectingProvider);
+  const can = (permission: Permission) => RolePermissions[user.role].includes(permission) && (!access || access.permissions.includes(permission));
+  const starterKinds: CommerceStarter["kind"][] = [];
+  if (user.tenantId && features?.integrations !== false && can(Permissions.INTEGRATION_MANAGE)) {
+    if (can(Permissions.TEMPLATE_SUBMIT)) starterKinds.push("template");
+    if (can(Permissions.FLOW_PUBLISH) && features?.flows !== false && products?.chatbot_builder !== false) starterKinds.push("chatbot");
+    if (can(Permissions.TEAM_MANAGE)) starterKinds.push("form");
+  }
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
@@ -372,18 +424,11 @@ export default function IntegrationsPage() {
           <p className="mt-1 max-w-2xl text-sm text-[var(--nx-muted)]">
             Connect your store, spreadsheets, calendars and automation tools. Manage each connection and its sync history here.
           </p>
-          <p className="mt-2 text-sm">
-            <Link href="/incoming-webhooks" className="font-semibold text-emerald-800 underline">Incoming webhooks</Link>
-            <span className="text-[var(--nx-muted)]"> — send a WhatsApp template when Zapier, Make, Pabbly or any tool calls a link.</span>
-          </p>
-          <p className="mt-1 text-sm">
-            <Link href="/razorpay-payment-links" className="font-semibold text-emerald-800 underline">Razorpay payment links</Link>
-            <span className="text-[var(--nx-muted)]"> — mark orders paid, cancelled or expired automatically and start your payment flows.</span>
-          </p>
-          <p className="mt-1 text-sm">
-            <Link href="/sheet-rows" className="font-semibold text-emerald-800 underline">Google Sheets: message each new row</Link>
-            <span className="text-[var(--nx-muted)]"> — send a WhatsApp template whenever a row is added to a connected sheet.</span>
-          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link href="/incoming-webhooks" className="nx-workspace-button min-h-11">Incoming webhooks <ArrowUpRight size={14} aria-hidden="true" /></Link>
+            <Link href="/razorpay-payment-links" className="nx-workspace-button min-h-11">Razorpay payment links <ArrowUpRight size={14} aria-hidden="true" /></Link>
+            <Link href="/sheet-rows" className="nx-workspace-button min-h-11">Google Sheets row messages <ArrowUpRight size={14} aria-hidden="true" /></Link>
+          </div>
         </div>
       </header>
 
@@ -414,19 +459,26 @@ export default function IntegrationsPage() {
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {items.map((connector) => {
                   const connected = integrationsFor(connector.provider);
+                  const brand = CONNECTOR_BRANDS[connector.provider];
+                  const commerceSetup = COMMERCE_SETUP[connector.provider];
+                  const commerceEvents = COMMERCE_EVENTS[connector.provider];
                   const setupSteps = STORE_SETUP_STEPS[connector.provider];
+                  const starterProvider = STARTER_PROVIDERS[connector.provider];
                   return (
                     <section
                       key={connector.provider}
                       className="nx-surface flex min-w-0 flex-col p-4 sm:p-5"
                     >
                       <div className="flex items-start justify-between gap-3">
-                        <h3 className="text-base font-semibold text-[var(--nx-text)]">{connector.name}</h3>
+                        <div className="min-w-0">
+                          {brand ? <span className="mb-2 inline-flex h-10 items-center rounded-lg border border-[var(--nx-border)] bg-white px-2"><Image {...brand} alt="" unoptimized /></span> : connector.provider === "CUSTOM_WEBHOOK" && <span className="mb-2 inline-grid size-10 place-items-center rounded-lg bg-[var(--nx-control-selected)] text-[var(--nx-text)]"><Webhook size={20} aria-hidden="true" /></span>}
+                          <h3 className="break-words text-base font-semibold text-[var(--nx-text)]">{connector.name}</h3>
+                        </div>
                         {connected.length > 0 ? (
                           <StatusPill status={connected[0].status} />
                         ) : (
                           <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-500">
-                            Not connected
+                            Inactive
                           </span>
                         )}
                       </div>
@@ -435,12 +487,12 @@ export default function IntegrationsPage() {
                           ? "Use signed order events to start a chatbot flow for a consenting customer."
                           : connector.description}
                       </p>
-                      {connector.provider === "SHOPIFY" && (
+                      {commerceEvents && (
                         <div className="mt-3 space-y-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-xs">
-                          <p className="font-semibold text-[var(--nx-text)]">Available flow triggers</p>
+                          <p className="font-semibold text-[var(--nx-text)]">{commerceEvents.heading}</p>
                           <ul className="flex flex-wrap gap-1.5">
-                            {SHOPIFY_ORDER_TRIGGERS.map((trigger) => (
-                              <li key={trigger} className="rounded-full bg-emerald-50 px-2 py-1 text-emerald-800">{trigger}</li>
+                            {commerceEvents.labels.map((trigger) => (
+                              <li key={trigger} className="rounded-full bg-[var(--nx-control-selected)] px-2 py-1 text-[var(--nx-text)]">{trigger}</li>
                             ))}
                           </ul>
                         </div>
@@ -453,9 +505,28 @@ export default function IntegrationsPage() {
                               {setupSteps.map((step) => <li key={step}>{step}</li>)}
                             </ol>
                           </details>
-                          <Link href="/chatbot" className="nx-workspace-button min-h-9">
-                            View automation flows <ArrowUpRight size={13} aria-hidden="true" />
-                          </Link>
+                        </div>
+                      )}
+                      {commerceSetup && <div className="mt-3 text-xs text-[var(--nx-muted)]">
+                        <p>{commerceSetup.detail}</p>
+                        <Link href={commerceSetup.href} className="nx-workspace-button nx-workspace-button-primary mt-2 min-h-11 gap-2">{commerceSetup.label} <ArrowUpRight aria-hidden="true" size={13} /></Link>
+                      </div>}
+                      {commerceEvents && (
+                        <div className="mt-3 flex flex-wrap items-start gap-2 rounded-xl border border-[var(--nx-border)] p-3">
+                          {starterProvider && starterKinds.length > 0 && (
+                            <CommerceStarterPack provider={starterProvider} providerName={connector.name} kinds={starterKinds} />
+                          )}
+                          <details className="min-w-0">
+                            <summary className="nx-workspace-button min-h-11 cursor-pointer">Set up automation</summary>
+                            <div className="mt-3 flex flex-wrap gap-2">
+                              <Link href="/chatbot" className="nx-workspace-button min-h-11">Chatbot library</Link>
+                              <Link href="/dashboard/templates" className="nx-workspace-button min-h-11">WhatsApp templates</Link>
+                              <Link href="/whatsapp-forms" className="nx-workspace-button min-h-11">WhatsApp forms</Link>
+                              <Link href="/settings/auto-replies" className="nx-workspace-button min-h-11">Welcome &amp; away replies</Link>
+                              <Link href="/settings/automation" className="nx-workspace-button min-h-11">Inbox rules</Link>
+                              <Link href={connector.provider === "SHOPIFY" ? "/auto-reminders?recipe=abandoned-cart" : "/auto-reminders"} className="nx-workspace-button min-h-11">Auto reminders</Link>
+                            </div>
+                          </details>
                         </div>
                       )}
                       <div className="mt-3 flex flex-wrap gap-1.5">
@@ -487,7 +558,7 @@ export default function IntegrationsPage() {
                               {integration.error && (
                                 <p className="mt-1 text-rose-600">{integration.error}</p>
                               )}
-                              {integration.lastSyncedAt && (
+                              {integration.lastSyncedAt && !commerceSetup && !setupSteps && (
                                 <p className="mt-1 text-slate-400">
                                   Last synced {new Date(integration.lastSyncedAt).toLocaleString()}
                                 </p>
@@ -511,8 +582,9 @@ export default function IntegrationsPage() {
                                 {integration.authMethod.toLowerCase()} · {integration.syncMode.toLowerCase()}
                                 {integration.consecutiveFailures > 0 ? ` · ${integration.consecutiveFailures} failure(s)` : ""}
                               </p>
-                              <div className="mt-2 flex gap-2">
-                                {connector.supportedDirections.map((direction) => (
+                              {connector.provider === "SHIPROCKET" && integration.status === "CONNECTED" && can(Permissions.CONVERSATION_READ) && can(Permissions.COMMERCE_MANAGE) && <ShiprocketShipmentBindings integrationId={integration.id} />}
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                {!commerceSetup && !setupSteps && connector.supportedDirections.map((direction) => (
                                   <button
                                     key={direction}
                                     onClick={() => void syncNow(integration.id, direction)}
@@ -528,6 +600,13 @@ export default function IntegrationsPage() {
                                 >
                                   History
                                 </button>
+                                {commerceEvents && integration.status !== "ERROR" && (
+                                  <button type="button" onClick={() => void setConnectionActive(integration)}
+                                    disabled={busyId === integration.id}
+                                    className={`nx-workspace-button min-h-10 ${integration.status === "CONNECTED" ? "nx-action-danger" : "nx-action-positive"}`}>
+                                    {integration.status === "CONNECTED" ? "Disable" : "Activate"}
+                                  </button>
+                                )}
                                 <button
                                   onClick={() => void disconnect(integration.id)}
                                   disabled={busyId === integration.id}

@@ -304,9 +304,10 @@ export async function issueTokensForUser(
   userId: string,
   role: UserRole,
   tenantId: string | null,
+  authSessionVersion: number,
 ): Promise<AuthTokens> {
-  const accessToken = authService.generateAccessToken(userId, role, tenantId ?? undefined);
-  const { token: refreshToken, jti } = authService.generateRefreshToken(userId);
+  const accessToken = authService.generateAccessToken(userId, role, tenantId ?? undefined, undefined, authSessionVersion);
+  const { token: refreshToken, jti } = authService.generateRefreshToken(userId, undefined, authSessionVersion);
   await storeRefreshToken(jti, userId, authService.refreshTokenTtl);
   return {
     accessToken,

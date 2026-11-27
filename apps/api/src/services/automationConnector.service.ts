@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { IntegrationProvider, SecretScope, prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
-import { assertSafeOutboundUrl } from "../lib/ssrfGuard";
+import { requestPublicUrl } from "./flow/flowHttp";
 import { resolveSecretValue } from "./secretVault.service";
 
 const AUTOMATION_PROVIDERS = [
@@ -48,7 +48,6 @@ export async function dispatchAutomationEvent(args: {
     }
   }
   if (!webhookUrl) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "config.webhookUrl is required.");
-  await assertSafeOutboundUrl(webhookUrl);
   const payload = JSON.stringify({
     id: crypto.randomUUID(),
     event: args.event,
@@ -56,7 +55,7 @@ export async function dispatchAutomationEvent(args: {
     tenantId: args.tenantId,
     data: args.data,
   });
-  const response = await fetch(webhookUrl, {
+  const response = await requestPublicUrl(webhookUrl, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -69,7 +68,7 @@ export async function dispatchAutomationEvent(args: {
     redirect: "manual",
     signal: AbortSignal.timeout(15_000),
   });
-  if (!response.ok) {
+  if (response.status < 200 || response.status >= 300) {
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
       502,

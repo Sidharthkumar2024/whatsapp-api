@@ -10,6 +10,7 @@ import {
   UserStatus,
 } from "@prisma/client";
 import bcryptjs from "bcryptjs";
+import { seedBuiltinChatbotTemplates } from "./seedBuiltinChatbotTemplates.js";
 
 const prisma = new PrismaClient();
 
@@ -48,11 +49,28 @@ const PLANS: Array<{
     apiAccessEnabled: false,
   },
   {
+    name: "SOLO",
+    displayName: "Solo",
+    description: "Run campaigns, chatbots, and API integrations on one WhatsApp number.",
+    priceInPaisa: 399_900,
+    billingCycle: "annual",
+    messageQuota: 1_000_000,
+    contactLimit: 1_000,
+    agentLimit: 1,
+    aiCreditsPerMonth: 0,
+    campaignLimit: 10,
+    connectedNumberLimit: 1,
+    chatbotEnabled: true,
+    adsIntegrationEnabled: false,
+    creativeStudioEnabled: false,
+    apiAccessEnabled: true,
+  },
+  {
     name: "GROWTH",
     displayName: "Growth",
     description:
       "Run WhatsApp conversations, customer follow-ups, and scheduled broadcasts from one account.",
-    priceInPaisa: 399_900,
+    priceInPaisa: 599_900,
     billingCycle: "annual",
     messageQuota: 1_000_000,
     contactLimit: 5_000,
@@ -70,7 +88,7 @@ const PLANS: Array<{
     displayName: "Pro",
     description:
       "Organize your team's WhatsApp conversations, campaigns, and workflows in one place.",
-    priceInPaisa: 499_900,
+    priceInPaisa: 749_900,
     billingCycle: "annual",
     messageQuota: 1_000_000,
     contactLimit: 20_000,
@@ -546,11 +564,20 @@ async function seedPartnerProductAccess() {
 
 async function seedSuperAdmin() {
   const email = (process.env.SEED_SUPER_ADMIN_EMAIL ?? "admin@nexaflow.local").toLowerCase();
-  const password = process.env.SEED_SUPER_ADMIN_PASSWORD ?? "ChangeMe!123";
 
   const existing = await prisma.user.findFirst({ where: { email } });
   if (existing) {
     console.log(`✓ Super admin already exists: ${email}`);
+    return;
+  }
+
+  const host = URL.canParse(process.env.DATABASE_URL ?? "")
+    ? new URL(process.env.DATABASE_URL!).hostname
+    : null;
+  const isLocalDemo = process.env.NODE_ENV !== "production" && ["localhost", "127.0.0.1", "[::1]"].includes(host ?? "");
+  const password = process.env.SEED_SUPER_ADMIN_PASSWORD || (isLocalDemo ? "ChangeMe!123" : null);
+  if (!password) {
+    console.log("Skipping the optional demo owner. Use the production owner bootstrap or provide SEED_SUPER_ADMIN_PASSWORD explicitly.");
     return;
   }
 
@@ -578,173 +605,7 @@ async function seedSuperAdmin() {
     },
   });
 
-  console.log(`✓ Super admin created: ${email} / ${password}`);
-  console.log(`  (Override via SEED_SUPER_ADMIN_EMAIL and SEED_SUPER_ADMIN_PASSWORD env vars)`);
-}
-
-const FLOW_TEMPLATES: Array<{
-  slug: string;
-  name: string;
-  industry: string;
-  description: string;
-  definition: object;
-}> = [
-  {
-    slug: "salon-booking",
-    name: "Salon booking assistant",
-    industry: "salon",
-    description: "Greets customers, captures booking intent, tags price inquiries.",
-    definition: {
-      nodes: [
-        { id: "start", type: "START", isEntry: true, config: {}, next: "greet" },
-        {
-          id: "greet",
-          type: "MESSAGE",
-          config: {
-            text: "Hi! I can help you book at our salon. Reply BOOK for slots or PRICES for our menu.",
-          },
-          next: "wait",
-        },
-        { id: "wait", type: "WAIT_FOR_REPLY", config: {}, next: "classify" },
-        {
-          id: "classify",
-          type: "AI_CLASSIFY_INTENT",
-          config: { labels: ["book", "prices", "general"] },
-          branches: { book: "book_tag", prices: "price_tag", default: "end" },
-        },
-        { id: "book_tag", type: "ADD_TAG", config: { tag: "booking_intent" }, next: "end" },
-        { id: "price_tag", type: "ADD_TAG", config: { tag: "price_inquiry" }, next: "end" },
-        { id: "end", type: "END", config: {} },
-      ],
-    },
-  },
-  {
-    slug: "clinic-reminders",
-    name: "Clinic appointment reminders",
-    industry: "clinic",
-    description: "Triggered when an appointment is booked; sends confirmation template.",
-    definition: {
-      nodes: [
-        { id: "start", type: "START", isEntry: true, config: {}, next: "confirm" },
-        {
-          id: "confirm",
-          type: "MESSAGE",
-          config: {
-            text: "Your appointment is confirmed for {{scheduledAt}}. Reply RESCHEDULE if you need to change.",
-          },
-          next: "end",
-        },
-        { id: "end", type: "END", config: {} },
-      ],
-    },
-  },
-  {
-    slug: "ecommerce-order-tracking",
-    name: "E-commerce order tracking",
-    industry: "ecommerce",
-    description: "Keyword flow for order status inquiries.",
-    definition: {
-      nodes: [
-        { id: "start", type: "START", isEntry: true, config: {}, next: "ask" },
-        {
-          id: "ask",
-          type: "MESSAGE",
-          config: { text: "Please share your order ID (e.g. ORD-12345) and we'll update you." },
-          next: "extract",
-        },
-        { id: "extract", type: "AI_EXTRACT_DATA", config: { fields: ["orderId"] }, next: "tag" },
-        { id: "tag", type: "ADD_TAG", config: { tag: "order_inquiry" }, next: "end" },
-        { id: "end", type: "END", config: {} },
-      ],
-    },
-  },
-  {
-    slug: "real-estate-lead",
-    name: "Real estate lead qualification",
-    industry: "real_estate",
-    description: "Qualifies budget and creates a lead from conversation.",
-    definition: {
-      nodes: [
-        { id: "start", type: "START", isEntry: true, config: {}, next: "intro" },
-        {
-          id: "intro",
-          type: "MESSAGE",
-          config: { text: "Thanks for your interest! What's your budget range and preferred location?" },
-          next: "wait",
-        },
-        { id: "wait", type: "WAIT_FOR_REPLY", config: {}, next: "lead" },
-        {
-          id: "lead",
-          type: "CREATE_LEAD",
-          config: { title: "Property inquiry — {{triggerText}}" },
-          next: "end",
-        },
-        { id: "end", type: "END", config: {} },
-      ],
-    },
-  },
-  {
-    slug: "coaching-inquiry",
-    name: "Coaching inquiry follow-up",
-    industry: "coaching",
-    description: "Tags coaching leads and suggests AI reply.",
-    definition: {
-      nodes: [
-        { id: "start", type: "START", isEntry: true, config: {}, next: "tag" },
-        { id: "tag", type: "ADD_TAG", config: { tag: "coaching_lead" }, next: "ai" },
-        { id: "ai", type: "AI_RESPONSE", config: { autoSend: false }, next: "end" },
-        { id: "end", type: "END", config: {} },
-      ],
-    },
-  },
-  {
-    slug: "payment-follow-up",
-    name: "Payment follow-up",
-    industry: "payments",
-    description: "Polite payment reminder with compliance check.",
-    definition: {
-      nodes: [
-        { id: "start", type: "START", isEntry: true, config: {}, next: "check" },
-        {
-          id: "check",
-          type: "AI_COMPLIANCE_CHECK",
-          config: { text: "Reminder: your invoice is due. Reply PAID once completed." },
-          next: "send",
-        },
-        {
-          id: "send",
-          type: "MESSAGE",
-          config: { text: "Reminder: your invoice is due. Reply PAID once completed." },
-          next: "end",
-        },
-        { id: "end", type: "END", config: {} },
-      ],
-    },
-  },
-];
-
-async function seedFlowTemplates() {
-  for (const tpl of FLOW_TEMPLATES) {
-    await prisma.flowTemplate.upsert({
-      where: { slug: tpl.slug },
-      update: {
-        name: tpl.name,
-        industry: tpl.industry,
-        description: tpl.description,
-        definition: JSON.stringify(tpl.definition),
-        isPublic: true,
-      },
-      create: {
-        slug: tpl.slug,
-        name: tpl.name,
-        industry: tpl.industry,
-        description: tpl.description,
-        definition: JSON.stringify(tpl.definition),
-        isPublic: true,
-      },
-    });
-  }
-  console.log(`✓ Seeded ${FLOW_TEMPLATES.length} flow marketplace templates`);
+  console.log(`✓ Super admin created: ${email}`);
 }
 
 async function main() {
@@ -754,7 +615,8 @@ async function main() {
   await seedProducts();
   await seedPartnerProductAccess();
   await seedSuperAdmin();
-  await seedFlowTemplates();
+  const added = await seedBuiltinChatbotTemplates(prisma);
+  console.log(`✓ Added ${added} built-in chatbot templates`);
 }
 
 main()

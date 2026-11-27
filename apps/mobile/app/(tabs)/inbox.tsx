@@ -310,6 +310,17 @@ export default function InboxScreen() {
               </View>
             </View>
             <View style={[styles.accountDivider, { backgroundColor: colors.border }]} />
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setMenuOpen(false);
+                router.push("/(tabs)/notification-settings");
+              }}
+              style={styles.accountAction}
+            >
+              <Ionicons color={colors.primary} name="notifications-outline" size={21} />
+              <Text style={[styles.accountActionText, { color: colors.text }]}>Notification settings</Text>
+            </Pressable>
             <Pressable accessibilityRole="button" onPress={confirmSignOut} style={styles.accountAction}>
               <Ionicons color={colors.danger} name="log-out-outline" size={21} />
               <Text style={[styles.accountActionText, { color: colors.danger }]}>Sign out on this device</Text>

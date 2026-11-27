@@ -169,6 +169,7 @@ export interface CreateProviderInput {
   baseUrl?: string | null;
   priority?: number;
   isDefault?: boolean;
+  status?: AiProviderStatus;
   metadata?: unknown;
   createdByUserId?: string;
 }
@@ -215,6 +216,7 @@ export async function createProvider(
       baseUrl: input.baseUrl ?? null,
       priority: input.priority ?? 100,
       isDefault: input.isDefault ?? false,
+      status: input.status,
       metadata:
         input.metadata == null ? null : JSON.stringify(input.metadata),
       createdByUserId: input.createdByUserId ?? null,

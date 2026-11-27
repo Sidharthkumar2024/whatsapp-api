@@ -128,6 +128,11 @@ describe("Customer AI wallet retirement", () => {
   let base: string;
   const primaryWallet = { id: "whatsapp-wallet", type: WalletType.WHATSAPP_USAGE };
   const existingAiWallet = { id: "ai-wallet", type: WalletType.AI_CREDIT, balanceCredits: 42 };
+  const savedMethodStatus = {
+    autoRechargePaymentMethodToken: null,
+    autoRechargePaymentMethodVerified: false,
+    autoRechargePaymentMethodNeedsVerification: false,
+  };
 
   beforeAll(async () => {
     const app = express();
@@ -155,16 +160,19 @@ describe("Customer AI wallet retirement", () => {
   });
 
   it("keeps existing balances readable without provisioning a new customer AI wallet", async () => {
+    const primary = { ...primaryWallet, ...savedMethodStatus };
+    const ai = { ...existingAiWallet, ...savedMethodStatus };
     const first = await fetch(base);
     expect(first.status).toBe(200);
-    expect((await first.json()).data).toEqual({ wallets: [primaryWallet], primaryWallet, aiWallet: null });
+    expect((await first.json()).data).toEqual({ wallets: [primary], primaryWallet: primary, aiWallet: null });
     expect(mocks.ensureWallet).toHaveBeenCalledTimes(1);
     expect(mocks.ensureWallet).toHaveBeenCalledWith("tenant-a", WalletType.WHATSAPP_USAGE);
     expect(mocks.findWallet).toHaveBeenCalledWith({ where: { tenantId_type: { tenantId: "tenant-a", type: WalletType.AI_CREDIT } } });
 
-    mocks.findWallet.mockResolvedValue(existingAiWallet);
+    mocks.findWallet.mockResolvedValue({ ...existingAiWallet, autoRechargePaymentMethodToken: "legacy-token", autoRechargePaymentMethodBinding: "stale-binding" });
     const legacy = await fetch(base);
-    expect((await legacy.json()).data).toEqual({ wallets: [primaryWallet, existingAiWallet], primaryWallet, aiWallet: existingAiWallet });
+    const legacyAiWallet = { ...ai, autoRechargePaymentMethodNeedsVerification: true };
+    expect((await legacy.json()).data).toEqual({ wallets: [primary, legacyAiWallet], primaryWallet: primary, aiWallet: legacyAiWallet });
   });
 
   it.each([

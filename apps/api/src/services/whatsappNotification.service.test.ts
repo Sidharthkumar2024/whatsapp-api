@@ -34,11 +34,6 @@ vi.mock("@nexaflow/db", async (importOriginal) => {
   };
 });
 
-vi.mock("./broadcastRecipients.service", () => ({
-  normalizeRecipientNumbers: (values: string[]) =>
-    values.map((value) => value.replace(/\D/g, "")).filter(Boolean),
-}));
-
 vi.mock("./platformSettings.service", () => ({
   getPlatformWhatsAppNotificationConfig: mocks.getPlatformConfig,
   getWebUrl: vi.fn(() => "https://app.example.test"),
@@ -63,7 +58,7 @@ vi.mock("./whatsapp.service", () => ({
 vi.mock("./conversationAccess", () => ({ conversationViewers: mocks.conversationViewers }));
 
 import { Prisma } from "@nexaflow/db";
-import { notifyLogin, notifyTenantInboundReply } from "./whatsappNotification.service";
+import { businessNotificationRecipientIds, normalizeNotificationPhone, notifyLogin, notifyTenantBusinessEvent, notifyTenantInboundReply } from "./whatsappNotification.service";
 
 const loginEvent = {
   userId: "user_1",
@@ -73,6 +68,10 @@ const loginEvent = {
   at: new Date("2026-08-12T10:00:00.000Z"),
   ipAddress: "203.0.113.10",
 };
+
+it.each(["+1 202 555 0142", "1 (202) 555-0142", "++12025550142"])("stores one leading plus for %s", (value) => {
+  expect(normalizeNotificationPhone(value)).toBe("+12025550142");
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -97,6 +96,11 @@ beforeEach(() => {
     name: "login_alert",
     language: "en_US",
     bodyText: "Hi {{1}}, login at {{2}} from {{3}}.",
+    category: "UTILITY",
+    templateType: "CUSTOM",
+    headerType: "NONE",
+    offer: null,
+    buttons: [],
   });
   mocks.sendTemplate.mockResolvedValue("wamid.notification.1");
 });
@@ -117,6 +121,47 @@ it("looks up inbound-reply preferences only for people who can read the conversa
   }));
 });
 
+describe("business notifications", () => {
+  const event = {
+    tenantId: "tenant_1",
+    eventType: "SHOPIFY_ORDER" as const,
+    referenceId: "store-1:42",
+    details: "Shopify order #42",
+    recipientIds: ["user_1"],
+  };
+  const admin = { tenantId: "tenant_1", role: "BUSINESS_ADMIN", status: "ACTIVE" };
+
+  it("only selects active business admins in the workspace who opted in", async () => {
+    mocks.preferenceFindMany.mockResolvedValue([{ userId: "user_1" }]);
+    await expect(businessNotificationRecipientIds(event.tenantId, event.eventType)).resolves.toEqual(event.recipientIds);
+    expect(mocks.preferenceFindMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ tenantId: event.tenantId, user: admin, shopifyOrder: true }),
+    }));
+  });
+
+  it("rechecks current permission and opt-in before sending using the platform sender", async () => {
+    mocks.preferenceFindMany.mockResolvedValue([{ user: { id: "user_1", name: "Ishita" } }]);
+    mocks.preferenceFindFirst.mockResolvedValueOnce(null).mockResolvedValue({ shopifyOrder: true, phoneNumber: "+919876543210" });
+    mocks.getPlatformConfig.mockResolvedValue({ enabled: true, phoneNumberId: "platform_phone", accessToken: "test-token", templateIds: { SHOPIFY_ORDER: "template_1" } });
+    await notifyTenantBusinessEvent(event);
+    expect(mocks.sendTemplate).not.toHaveBeenCalled();
+
+    await notifyTenantBusinessEvent(event);
+    expect(mocks.preferenceFindMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ user: admin, userId: { in: event.recipientIds } }),
+    }));
+    expect(mocks.preferenceFindFirst).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ user: admin, userId: "user_1" }),
+    }));
+    expect(mocks.sendTemplate).toHaveBeenCalledWith(expect.objectContaining({
+      phoneNumberId: "platform_phone", to: "919876543210", bodyParams: ["Ishita", "Shopify order #42", "https://app.example.test/integrations"],
+    }));
+    expect(mocks.deliveryCreate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ tenantId: event.tenantId, eventType: event.eventType, referenceId: event.referenceId }),
+    }));
+  });
+});
+
 describe("paid WhatsApp notifications", () => {
   it("reserves exactly once before Meta and leaves the reservation charged after acceptance", async () => {
     const result = await notifyLogin(loginEvent);
@@ -133,6 +178,12 @@ describe("paid WhatsApp notifications", () => {
       mocks.sendTemplate.mock.invocationCallOrder[0],
     );
     expect(mocks.releasePaidNotification).not.toHaveBeenCalled();
+  });
+
+  it("sends to digits only even for a legacy number saved with a double plus", async () => {
+    mocks.preferenceFindFirst.mockResolvedValue({ loginAlerts: true, phoneNumber: "++919876543210" });
+    await expect(notifyLogin(loginEvent)).resolves.toMatchObject({ outcome: "sent" });
+    expect(mocks.sendTemplate).toHaveBeenCalledWith(expect.objectContaining({ to: "919876543210" }));
   });
 
   it("does not send or debit when the user disabled the event", async () => {

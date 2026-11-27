@@ -129,7 +129,7 @@ export default function PartnerDashboardPage() {
   }, [user]);
 
   if (loading || !user) {
-    return <div className="p-10 text-center text-sm text-slate-500">Loading Agency Dashboard…</div>;
+    return <div className="p-10 text-center text-sm text-[var(--nx-muted)]">Loading Agency Dashboard…</div>;
   }
 
   const billingCurrency = data?.billingCurrency ?? "INR";
@@ -150,21 +150,21 @@ export default function PartnerDashboardPage() {
   return (
     <PartnerShell user={user} signOut={signOut}>
       {/* Upper header action board */}
-      <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+      <div className="mb-7 flex flex-col justify-between gap-5 xl:flex-row xl:items-center">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">
             Welcome back, {data?.partnerName ?? user.name}
           </h1>
-          <p className="text-sm text-slate-400">
-            Agency Sales, Client WhatsApp Usage, and Revenue Margins.
+          <p className="text-sm text-[var(--nx-muted)]">
+            Your customers, account health and agency revenue in one place.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <select
             aria-label="Usage period"
             value={selectedPeriod}
             onChange={(e) => setSelectedPeriod(e.target.value as UsagePeriod)}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="nx-workspace-field min-h-12 flex-1 sm:flex-none"
           >
             <option value="7d">{USAGE_PERIOD_LABELS["7d"]}</option>
             <option value="30d">{USAGE_PERIOD_LABELS["30d"]}</option>
@@ -172,13 +172,13 @@ export default function PartnerDashboardPage() {
           </select>
           <Link
             href="/partner/customers"
-            className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white shadow-lg shadow-indigo-600/30 hover:bg-indigo-500 transition-all duration-300"
+            className="nx-workspace-button nx-workspace-button-primary min-h-12 flex-1 px-4 sm:flex-none"
           >
             + Onboard Client
           </Link>
           <Link
             href="/partner/review-requests"
-            className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-4 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-400/20"
+            className="nx-workspace-button min-h-12 flex-1 px-4 sm:flex-none"
           >
             Review usage
           </Link>
@@ -186,14 +186,14 @@ export default function PartnerDashboardPage() {
       </div>
 
       {dashboard?.error && (
-        <div role="alert" className="mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-300">
+        <div role="alert" className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-[var(--nx-warning)]/30 bg-[var(--nx-warning-soft)] p-4 text-sm text-[var(--nx-warning)]">
           <p>{dashboard.error}</p>
-          <button type="button" className="font-semibold underline" onClick={() => setRetry((value) => value + 1)}>
+          <button type="button" className="nx-workspace-button min-h-11 px-4" onClick={() => setRetry((value) => value + 1)}>
             Retry dashboard
           </button>
         </div>
       )}
-      {!dashboard && <p role="status" className="mb-6 text-sm text-slate-400">Loading dashboard…</p>}
+      {!dashboard && <p role="status" className="mb-6 text-sm text-[var(--nx-muted)]">Loading dashboard…</p>}
 
       {data && <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4 mb-6">
         <StatCard
@@ -201,53 +201,45 @@ export default function PartnerDashboardPage() {
           value={formatMoneyFromPaisa(agencyProfitInPaisa, billingCurrency)}
           subtext={`From ${formatMoneyFromPaisa(baseMrrInPaisa, billingCurrency)} managed customer MRR`}
           badge={data.partnerMarginEnabled ? `${marginPct}% margin` : "Margin off"}
-          badgeColor={
-            data.partnerMarginEnabled
-              ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/20"
-              : "text-slate-400 bg-slate-500/10 border-slate-500/20"
-          }
         />
         <StatCard
           label="Total Active Clients"
           value={`${data.activeCustomers.toLocaleString()} / ${data.customers.toLocaleString()}`}
           subtext={`${data.demosExpiringSoon.toLocaleString()} demos expiring in the next 7 days`}
           badge={data.customers > 0 ? `${Math.round(data.activeCustomers / data.customers * 100)}% active` : "No clients"}
-          badgeColor="text-indigo-400 bg-indigo-500/10 border-indigo-500/20"
         />
         <StatCard
           label="Credits Balance"
           value={`${data.walletBalanceCredits.toLocaleString()} Cr`}
           subtext={`Credit limit ${data.creditLimitCredits.toLocaleString()}`}
           badge="Partner wallet"
-          badgeColor="text-amber-400 bg-amber-500/10 border-amber-500/20"
         />
         <StatCard
           label="Client Messages"
           value={data.usage.messages.toLocaleString()}
           subtext="Inbound and outbound messages"
           badge={USAGE_PERIOD_LABELS[data.usage.period]}
-          badgeColor="text-purple-400 bg-purple-500/10 border-purple-500/20"
         />
       </div>}
 
-      <div className="mb-6 rounded-xl border border-indigo-500/20 bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/40 p-6 backdrop-blur-md">
+      <div className="nx-surface mb-6 overflow-hidden p-5 sm:p-6">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
           <div className="max-w-3xl">
             <div className="mb-2 flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-indigo-400/20 bg-indigo-500/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-indigo-300">
+              <span className="rounded-full border border-[var(--nx-border)] bg-[var(--nx-brand-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--nx-brand)]">
                 AI Partner Assistant
               </span>
               {assistantSummary && (
-                <span className="text-[10px] uppercase tracking-wider text-slate-500">
+                <span className="text-xs tracking-wide text-[var(--nx-muted)]">
                   {assistantSummary.totalTenants} customers scanned
                 </span>
               )}
             </div>
-            <h2 className="text-xl font-black tracking-tight text-white">
+            <h2 className="text-xl font-semibold tracking-tight text-[var(--nx-text)]">
               {assistantSummary?.headline ??
                 (assistantLoading ? "Reading portfolio signals…" : "Portfolio summary unavailable")}
             </h2>
-            <p className="mt-2 text-sm leading-6 text-slate-400">
+            <p className="mt-2 text-sm leading-6 text-[var(--nx-muted)]">
               {assistantSummary
                 ? "Top actions are generated from customer health, wallet risk, compliance, and engagement signals."
                 : "Open customer accounts or refresh the summary after new health scans finish."}
@@ -257,7 +249,7 @@ export default function PartnerDashboardPage() {
             type="button"
             onClick={refreshAssistantSummary}
             disabled={assistantLoading}
-            className="w-fit rounded-lg border border-indigo-400/20 bg-indigo-500/10 px-4 py-2 text-xs font-bold text-indigo-200 transition hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+            className="nx-workspace-button min-h-12 w-full px-4 sm:w-auto disabled:cursor-not-allowed"
           >
             {assistantLoading ? "Refreshing…" : "Refresh assistant"}
           </button>
@@ -266,10 +258,10 @@ export default function PartnerDashboardPage() {
         <div className="mt-5 grid gap-4 lg:grid-cols-[0.8fr_1.2fr]">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-2">
             {(["THRIVING", "HEALTHY", "AT_RISK", "CHURNING"] as const).map((tier) => (
-              <div key={tier} className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
+              <div key={tier} className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
                 <div className="flex items-center justify-between gap-2">
                   <TierBadge tier={tier} />
-                  <span className="text-xl font-black text-white">
+                  <span className="text-xl font-semibold text-[var(--nx-text)]">
                     {assistantSummary?.totals[tier] ?? "—"}
                   </span>
                 </div>
@@ -279,22 +271,28 @@ export default function PartnerDashboardPage() {
 
           <div className="space-y-3">
             {assistantSummary?.actions.slice(0, 3).map((action, index) => (
-              <div key={`${action.title}-${index}`} className="rounded-lg border border-slate-800 bg-slate-950/40 p-4">
+              <div key={`${action.title}-${index}`} className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                   <div>
-                    <div className="text-sm font-bold text-white">{action.title}</div>
-                    <p className="mt-1 text-xs leading-5 text-slate-400">{action.rationale}</p>
+                    <div className="text-sm font-bold text-[var(--nx-text)]">{action.title}</div>
+                    <p className="mt-1 text-xs leading-5 text-[var(--nx-muted)]">{action.rationale}</p>
                   </div>
                   {action.tenantIds.length > 0 && (
-                    <span className="w-fit rounded-full border border-slate-700 px-2 py-1 text-[10px] font-semibold text-slate-400">
+                    <span className="w-fit rounded-full border border-[var(--nx-border)] px-2 py-1 text-xs font-semibold text-[var(--nx-muted)]">
                       {action.tenantIds.length} account{action.tenantIds.length === 1 ? "" : "s"}
                     </span>
                   )}
                 </div>
               </div>
             ))}
+            {!assistantSummary && (
+              <div className="rounded-xl border border-dashed border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-5 text-sm leading-6 text-[var(--nx-muted)]">
+                {assistantLoading ? "Checking customer health and recent activity…" : "A portfolio summary is not available yet. Refresh to check again, or open your customer accounts."}
+                <Link href="/partner/customers" className="mt-3 block font-medium text-[var(--nx-brand)] underline-offset-4 hover:underline">View customers</Link>
+              </div>
+            )}
             {assistantSummary && assistantSummary.actions.length === 0 && (
-              <p className="rounded-lg border border-slate-800 bg-slate-950/40 p-4 text-sm text-slate-400">
+              <p className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4 text-sm text-[var(--nx-muted)]">
                 No priority actions in this summary.
               </p>
             )}
@@ -303,45 +301,45 @@ export default function PartnerDashboardPage() {
       </div>
 
       {healthRows.length > 0 && (
-        <div className="mb-6 rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md">
+        <div className="mb-6 nx-surface p-5 sm:p-6">
           <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div>
-              <h2 className="text-base font-bold text-white">Customer Health Radar</h2>
-              <p className="text-xs text-slate-400">
+              <h2 className="text-base font-bold text-[var(--nx-text)]">Customer Health Radar</h2>
+              <p className="text-xs text-[var(--nx-muted)]">
                 Daily score from wallet risk, compliance, engagement, onboarding, and message activity.
               </p>
             </div>
-            <span className={`w-fit rounded-full border px-3 py-1 text-[10px] font-semibold ${
+            <span className={`w-fit rounded-full border px-3 py-1 text-xs font-semibold ${
               atRiskCount > 0
-                ? "border-rose-500/20 bg-rose-500/10 text-rose-300"
-                : "border-emerald-500/20 bg-emerald-500/10 text-emerald-300"
+                ? "border-rose-500/20 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                : "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
             }`}>
               {atRiskCount > 0 ? `${atRiskCount} need attention` : "Portfolio stable"}
             </span>
           </div>
           <div className="grid gap-3 lg:grid-cols-3">
             {healthRows.slice(0, 6).map((row) => (
-              <div key={row.tenantId} className="rounded-lg border border-slate-800 bg-slate-950/40 p-4">
+              <div key={row.tenantId} className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold text-white">{row.tenantName}</div>
-                    <div className="mt-1 text-[10px] uppercase tracking-wider text-slate-500">{row.status}</div>
+                    <div className="truncate text-sm font-semibold text-[var(--nx-text)]">{row.tenantName}</div>
+                    <div className="mt-1 text-xs tracking-wide text-[var(--nx-muted)]">{row.status}</div>
                   </div>
                   <div className="text-right">
-                    <div className="text-2xl font-black text-white">{row.score}</div>
+                    <div className="text-2xl font-semibold text-[var(--nx-text)]">{row.score}</div>
                     <TierBadge tier={row.tier} />
                   </div>
                 </div>
-                <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-800">
+                <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--nx-border)]">
                   <div
                     className={`h-full rounded-full ${tierBarColor(row.tier)}`}
                     style={{ width: `${row.score}%` }}
                   />
                 </div>
-                <p className="mt-3 line-clamp-2 text-xs leading-5 text-slate-400">
+                <p className="mt-3 line-clamp-2 text-xs leading-5 text-[var(--nx-muted)]">
                   {row.recommendation}
                 </p>
-                <div className="mt-3 flex flex-wrap gap-2 text-[10px] text-slate-500">
+                <div className="mt-3 flex flex-wrap gap-2 text-xs text-[var(--nx-muted)]">
                   <span>{row.metrics.messages30d.toLocaleString()} msgs</span>
                   <span>{row.metrics.walletRiskTier ?? "wallet n/a"}</span>
                   <span>{row.metrics.complianceBlock30d} blocked</span>
@@ -353,43 +351,43 @@ export default function PartnerDashboardPage() {
       )}
 
       {data && <div className="grid gap-6 lg:grid-cols-3 mb-6">
-        <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md lg:col-span-2">
-          <h2 className="text-base font-bold text-white">Client activity</h2>
-          <p className="text-xs text-slate-400">Usage across your client accounts</p>
+        <section className="nx-surface p-5 sm:p-6 lg:col-span-2">
+          <h2 className="text-base font-bold text-[var(--nx-text)]">Client activity</h2>
+          <p className="text-xs text-[var(--nx-muted)]">Usage across your client accounts</p>
           <dl className="mt-5 grid gap-4 sm:grid-cols-2">
-            <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-4">
-              <dt className="text-xs font-semibold text-slate-400">Recorded AI cost</dt>
-              <dd className="mt-2 text-xl font-bold text-white">
+            <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+              <dt className="text-xs font-semibold text-[var(--nx-muted)]">Recorded AI cost</dt>
+              <dd className="mt-2 text-xl font-bold text-[var(--nx-text)]">
                 {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(data.usage.aiCostInCents / 100)}
-                <span className="mt-1 block text-xs font-normal text-slate-400">{USAGE_PERIOD_LABELS[data.usage.period]}</span>
+                <span className="mt-1 block text-xs font-normal text-[var(--nx-muted)]">{USAGE_PERIOD_LABELS[data.usage.period]}</span>
               </dd>
             </div>
-            <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-4">
-              <dt className="text-xs font-semibold text-slate-400">Total client contacts</dt>
-              <dd className="mt-2 text-xl font-bold text-white">
+            <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+              <dt className="text-xs font-semibold text-[var(--nx-muted)]">Total client contacts</dt>
+              <dd className="mt-2 text-xl font-bold text-[var(--nx-text)]">
                 {data.contacts.toLocaleString()}
-                <span className="mt-1 block text-xs font-normal text-slate-400">Current count across accounts</span>
+                <span className="mt-1 block text-xs font-normal text-[var(--nx-muted)]">Current count across accounts</span>
               </dd>
             </div>
           </dl>
-          <Link href="/partner/demos" className="mt-5 inline-block text-xs font-semibold text-indigo-400 hover:text-indigo-300 hover:underline">
+          <Link href="/partner/demos" className="nx-workspace-button mt-5 min-h-11 px-4">
             Manage demos
           </Link>
         </section>
 
         {/* Client Plan Distribution */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md">
-          <h2 className="text-base font-bold text-white mb-2">Active License Allocations</h2>
-          <p className="text-xs text-slate-400 mb-6">Subscriptions mapped under your agency domain name.</p>
+        <div className="nx-surface p-5 sm:p-6">
+          <h2 className="text-base font-bold text-[var(--nx-text)] mb-2">Customer plans</h2>
+          <p className="text-xs text-[var(--nx-muted)] mb-6">Active subscriptions across your customer accounts.</p>
           
           <div className="space-y-4">
             {plans.length > 0 ? plans.map((p) => (
               <div key={p.name} className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-slate-200">{p.name}</span>
-                  <span className="text-slate-400">{p.count} accounts ({p.percentageText})</span>
+                  <span className="font-medium text-[var(--nx-text)]">{p.name}</span>
+                  <span className="text-[var(--nx-muted)]">{p.count} accounts ({p.percentageText})</span>
                 </div>
-                <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+                <div className="h-2 w-full rounded-full bg-[var(--nx-border)] overflow-hidden">
                   <div
                     style={{ width: p.percentageText }}
                     className={`h-full rounded-full ${p.color} transition-all duration-1000`}
@@ -397,22 +395,22 @@ export default function PartnerDashboardPage() {
                 </div>
               </div>
             )) : (
-              <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-4 text-xs leading-5 text-slate-400">
-                No active customer subscriptions yet. Once SuperAdmin assigns plans to your clients, this panel will show the live distribution.
+              <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4 text-xs leading-5 text-[var(--nx-muted)]">
+                No active customer subscriptions yet. Assigned customer plans will appear here.
               </div>
             )}
           </div>
 
-          <div className="mt-6 border-t border-slate-800 pt-4 text-xs text-slate-400">
+          <div className="mt-6 border-t border-[var(--nx-border)] pt-4 text-xs text-[var(--nx-muted)]">
             <div className="flex justify-between py-1">
               <span>Commission margins</span>
-              <span className="font-semibold text-white">
+              <span className="font-semibold text-[var(--nx-text)]">
                 {data.partnerMarginEnabled ? `${marginPct}% flat` : "Disabled"}
               </span>
             </div>
             <div className="flex justify-between py-1">
               <span>Total value resold</span>
-              <span className="font-semibold text-indigo-400">
+              <span className="font-semibold text-[var(--nx-brand)]">
                 {formatMoneyFromPaisa(baseMrrInPaisa, billingCurrency)} / mo
               </span>
             </div>
@@ -428,24 +426,22 @@ function StatCard({
   value,
   subtext,
   badge,
-  badgeColor,
 }: {
   label: string;
   value: string;
   subtext: string;
   badge: string;
-  badgeColor: string;
 }) {
   return (
-    <div className="group relative rounded-xl border border-slate-800 bg-slate-900/60 p-5 backdrop-blur-md transition-all duration-300 hover:border-slate-700/50 hover:bg-slate-900 hover:scale-[1.01]">
+    <div className="nx-surface min-w-0 p-5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">{label}</span>
-        <span className={`rounded-full px-2 py-0.5 text-[9px] font-semibold border ${badgeColor}`}>
+        <span className="text-xs font-semibold text-[var(--nx-muted)]">{label}</span>
+        <span className="rounded-full bg-[var(--nx-live-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--ag-green-strong)]">
           {badge}
         </span>
       </div>
-      <div className="mt-4 text-3xl font-extrabold text-white tracking-tight">{value}</div>
-      <div className="mt-1 text-xs text-slate-400">{subtext}</div>
+      <div className="mt-4 break-words text-3xl font-semibold text-[var(--nx-text)] tracking-tight">{value}</div>
+      <div className="mt-1 text-xs text-[var(--nx-muted)]">{subtext}</div>
     </div>
   );
 }
@@ -453,14 +449,14 @@ function StatCard({
 function TierBadge({ tier }: { tier: CustomerHealthRow["tier"] }) {
   const className =
     tier === "THRIVING"
-      ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/20"
+      ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20"
       : tier === "HEALTHY"
-        ? "bg-indigo-500/10 text-indigo-300 border-indigo-500/20"
+        ? "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/20"
         : tier === "AT_RISK"
-          ? "bg-amber-500/10 text-amber-300 border-amber-500/20"
-          : "bg-rose-500/10 text-rose-300 border-rose-500/20";
+          ? "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20"
+          : "bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/20";
   return (
-    <span className={`rounded-full border px-2 py-0.5 text-[9px] font-semibold ${className}`}>
+    <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${className}`}>
       {tier.replace("_", " ")}
     </span>
   );

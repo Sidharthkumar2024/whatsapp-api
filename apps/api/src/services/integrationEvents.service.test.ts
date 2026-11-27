@@ -7,31 +7,40 @@ import { shopifyBindingProof } from "../lib/shopifyDomain";
 
 const mocks = vi.hoisted(() => ({
   contactUpsert: vi.fn(),
-  contactUpdate: vi.fn(),
+  contactFindFirst: vi.fn(),
   contactUpdateMany: vi.fn(),
   pausedConversation: vi.fn(),
-  integrationUpdate: vi.fn(),
   integrationUpdateMany: vi.fn(),
   integrationFindFirst: vi.fn(),
   vaultFindFirst: vi.fn(),
+  vaultUpdateMany: vi.fn(),
   dispatchFlowTriggers: vi.fn(),
   decryptToken: vi.fn(),
+  encryptToken: vi.fn(),
   linkCreateMany: vi.fn(),
+  linkFindFirst: vi.fn(),
   flowFindMany: vi.fn(),
   flowRunCreateMany: vi.fn(),
+  recordStoreEvent: vi.fn(),
+  enqueueBusinessAlert: vi.fn(),
+  queueShipmentStatus: vi.fn(),
+  reminderRuleFindMany: vi.fn(),
+  reminderEventCreateMany: vi.fn(),
+  reminderEventUpdateMany: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => {
   const tx = {
-    contact: { upsert: mocks.contactUpsert, update: mocks.contactUpdate, updateMany: mocks.contactUpdateMany },
+    contact: { upsert: mocks.contactUpsert, findFirst: mocks.contactFindFirst, updateMany: mocks.contactUpdateMany },
     conversation: { findFirst: mocks.pausedConversation },
     integration: {
-      update: mocks.integrationUpdate,
       updateMany: mocks.integrationUpdateMany,
       findFirst: mocks.integrationFindFirst,
     },
-    secretVaultEntry: { findFirst: mocks.vaultFindFirst },
-    integrationObjectLink: { createMany: mocks.linkCreateMany },
+    secretVaultEntry: { findFirst: mocks.vaultFindFirst, updateMany: mocks.vaultUpdateMany },
+    integrationObjectLink: { createMany: mocks.linkCreateMany, findFirst: mocks.linkFindFirst },
+    reminderRule: { findMany: mocks.reminderRuleFindMany },
+    reminderEvent: { createMany: mocks.reminderEventCreateMany, updateMany: mocks.reminderEventUpdateMany },
     chatbotFlow: { findMany: mocks.flowFindMany },
     flowRun: { createMany: mocks.flowRunCreateMany },
   };
@@ -41,7 +50,12 @@ vi.mock("./flow/flowTrigger.service", () => ({
   dispatchFlowTriggers: mocks.dispatchFlowTriggers,
   MAX_RUNS_PER_EVENT: 5,
 }));
-vi.mock("../lib/tokenCrypto", () => ({ decryptToken: mocks.decryptToken }));
+vi.mock("../lib/tokenCrypto", () => ({ decryptToken: mocks.decryptToken, encryptToken: mocks.encryptToken }));
+vi.mock("./reminderEvents.service", async (original) => ({
+  ...await original<typeof import("./reminderEvents.service")>(), recordStoreEvent: mocks.recordStoreEvent,
+}));
+vi.mock("./businessWhatsAppAlerts.service", () => ({ enqueueBusinessWhatsAppAlert: mocks.enqueueBusinessAlert }));
+vi.mock("./shiprocketShipment.service", () => ({ queueShiprocketShipmentStatus: mocks.queueShipmentStatus }));
 
 import {
   verifyBase64Hmac,
@@ -51,23 +65,37 @@ import {
   wooOrderTrigger,
   resolveIntegrationForEvent,
   verifyWebhookToken,
+  verifyShopifyCheckoutRecovery,
 } from "./integrationEvents.service";
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.contactUpsert.mockResolvedValue({ id: "c-1", tags: [] });
-  mocks.contactUpdate.mockResolvedValue({});
+  mocks.contactFindFirst.mockResolvedValue({ id: "c-1" });
   mocks.contactUpdateMany.mockResolvedValue({ count: 1 });
   mocks.pausedConversation.mockResolvedValue(null);
-  mocks.integrationUpdate.mockResolvedValue({});
-  mocks.integrationUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.integrationUpdateMany.mockReset().mockResolvedValue({ count: 1 });
+  mocks.vaultUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.encryptToken.mockReturnValue("updated-ciphertext");
   mocks.linkCreateMany.mockResolvedValue({ count: 1 });
+  mocks.linkFindFirst.mockResolvedValue(null);
+  mocks.reminderRuleFindMany.mockResolvedValue([{ config: { event: "cart_abandoned", offsetsMinutes: [60], stopOnEvents: ["order_placed"] } }]);
   mocks.flowFindMany.mockImplementation(({ where }) => Promise.resolve([{ id: where.trigger }]));
   mocks.flowRunCreateMany.mockResolvedValue({ count: 1 });
   mocks.dispatchFlowTriggers.mockResolvedValue(undefined);
+  mocks.queueShipmentStatus.mockResolvedValue({ outcome: "unbound_shipment", scheduled: 0 });
 });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+const checkout = {
+  token: "example-checkout-token",
+  created_at: "2026-01-08T08:00:00.000Z",
+  updated_at: "2026-01-08T08:15:00.000Z",
+  abandoned_checkout_url: "https://shop.example/123/checkouts/ac/cart-42/recover?key=sample",
+  customer: { phone: "+91 99999-88888" },
+};
+const checkoutHash = crypto.createHash("sha256").update(checkout.token).digest("hex");
 
 describe("verifyBase64Hmac", () => {
   const secret = "shpss_test_secret";
@@ -112,50 +140,39 @@ describe("verifyWebhookToken", () => {
 describe("handleShopifyEvent", () => {
   const base = { tenantId: "t1", integrationId: "int-1" };
 
-  it("tags abandoned checkouts and fires the flow trigger once", async () => {
+  it("keeps a current Shopify webhook as a pending recovery candidate without tagging or sending", async () => {
     const result = await handleShopifyEvent({
       ...base,
       topic: "checkouts/create",
-      payload: {
-        id: 42,
-        abandoned_checkout_url: "https://shop/checkout/42",
-        customer: { phone: "+91 99999-88888", first_name: "Asha", last_name: "K" },
-        email: "asha@example.com",
-      },
+      payload: checkout,
     });
 
     expect(result).toMatchObject({
       outcome: "processed",
-      tag: "shopify-abandoned-cart",
       contactId: "c-1",
     });
-    // Phone got normalized to E.164.
-    expect(mocks.contactUpsert.mock.calls[0][0].where).toEqual({
-      tenantId_phoneNumber: { tenantId: "t1", phoneNumber: "+919999988888" },
+    expect(mocks.contactFindFirst.mock.calls[0][0].where).toEqual({
+      tenantId: "t1", phoneNumber: "+919999988888", optedOut: false, optedInAt: { not: null },
     });
-    expect(mocks.dispatchFlowTriggers).toHaveBeenCalledWith(
-      expect.objectContaining({
-        trigger: "tag_added",
-        tag: "shopify-abandoned-cart",
-        initialVars: expect.objectContaining({
-          checkoutUrl: "https://shop/checkout/42",
-        }),
-      }),
-    );
+    expect(mocks.contactUpsert).not.toHaveBeenCalled();
+    expect(mocks.contactUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.dispatchFlowTriggers).not.toHaveBeenCalled();
+    expect(mocks.flowRunCreateMany).not.toHaveBeenCalled();
   });
 
-  it("does NOT re-trigger when the tag is already on the contact", async () => {
-    mocks.contactUpsert.mockResolvedValue({
-      id: "c-1",
-      tags: ["shopify-abandoned-cart"],
-    });
+  it("invalidates the previous recipient when a newer checkout update has no opted-in contact", async () => {
+    mocks.contactFindFirst.mockResolvedValueOnce(null);
     await handleShopifyEvent({
       ...base,
       topic: "checkouts/update",
-      payload: { customer: { phone: "+919999988888" } },
+      payload: checkout,
     });
     expect(mocks.dispatchFlowTriggers).not.toHaveBeenCalled();
-    expect(mocks.contactUpdate).not.toHaveBeenCalled();
+    expect(mocks.reminderEventCreateMany).not.toHaveBeenCalled();
+    expect(mocks.reminderEventUpdateMany).toHaveBeenCalledWith({
+      where: { tenantId: "t1", name: "cart_abandoned", externalId: `shopify-checkout:int-1:${checkoutHash}`, source: "SHOPIFY", occurredAt: { lt: new Date(checkout.updated_at) } },
+      data: { occurredAt: new Date(checkout.updated_at), data: {} },
+    });
   });
 
   it("skips events without a usable phone number", async () => {
@@ -211,6 +228,33 @@ describe("handleShopifyEvent", () => {
     }));
   });
 
+  it("runs a fully fulfilled order once for an opted-in contact and keeps paused chats paused", async () => {
+    const fulfilled = { ...base, topic: "orders/fulfilled", payload: { id: 123, phone: "+919999988888", fulfillment_status: "fulfilled" } };
+    mocks.linkCreateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    expect(await handleShopifyEvent(fulfilled)).toMatchObject({ outcome: "processed", tag: "shopify-order-fulfilled" });
+    expect(await handleShopifyEvent(fulfilled)).toEqual({ outcome: "skipped_duplicate" });
+    mocks.pausedConversation.mockResolvedValueOnce({ id: "paused" });
+    await handleShopifyEvent({ ...fulfilled, payload: { ...fulfilled.payload, id: 124 } });
+    expect(mocks.flowRunCreateMany).toHaveBeenCalledTimes(1);
+    expect(mocks.flowRunCreateMany).toHaveBeenCalledWith({ data: expect.arrayContaining([
+      expect.objectContaining({ tenantId: "t1", contactId: "c-1", flowId: "shopify_order_fulfilled" }),
+    ]) });
+    expect(mocks.contactFindFirst).toHaveBeenCalledWith({
+      where: { tenantId: "t1", phoneNumber: "+919999988888", optedOut: false, optedInAt: { not: null } }, select: { id: true },
+    });
+    expect(mocks.contactUpsert).not.toHaveBeenCalled();
+  });
+
+  it("does not dispatch partially fulfilled orders or fulfillment alerts to an unconsented contact", async () => {
+    const order = { ...base, topic: "orders/fulfilled", payload: { id: 123, phone: "+919999988888", fulfillment_status: "partial" } };
+    expect(await handleShopifyEvent(order)).toEqual({ outcome: "skipped_invalid_payload" });
+    mocks.contactFindFirst.mockResolvedValueOnce(null);
+    expect(await handleShopifyEvent({ ...order, payload: { ...order.payload, fulfillment_status: "fulfilled" } }))
+      .toEqual({ outcome: "skipped_no_consent" });
+    expect(mocks.linkCreateMany).not.toHaveBeenCalled();
+    expect(mocks.flowRunCreateMany).not.toHaveBeenCalled();
+  });
+
   it("ignores unhandled topics", async () => {
     const result = await handleShopifyEvent({
       ...base,
@@ -218,6 +262,156 @@ describe("handleShopifyEvent", () => {
       payload: {},
     });
     expect(result.outcome).toBe("skipped_unhandled_topic");
+  });
+});
+
+describe("Shopify payment failure", () => {
+  const orderId = "820982911946154508";
+  const transactionId = "120560818172775265";
+  const gid = `gid://shopify/OrderTransaction/${transactionId}`;
+  const shop = "payment-test.myshopify.com";
+  const appSecret = "app-test-secret";
+  const event = {
+    tenantId: "t1", integrationId: "int-1", secretId: "vault-1", topic: "order_transactions/create",
+    payload: { admin_graphql_api_id: gid, kind: "authorization", status: "failure", phone: "+12025550102" },
+  };
+  const order = {
+    id: `gid://shopify/Order/${orderId}`, name: "#1001", fullyPaid: false, cancelledAt: null,
+    phone: null, billingAddress: { phone: "+919999988888" }, shippingAddress: null,
+  };
+  const transaction = {
+    id: gid, kind: "AUTHORIZATION", status: "FAILURE", errorCode: "CARD_DECLINED",
+    amountSet: { presentmentMoney: { amount: "1200.50", currencyCode: "INR" } }, order,
+  };
+
+  beforeEach(() => {
+    vi.stubEnv("SHOPIFY_CLIENT_SECRET", appSecret);
+    vi.stubEnv("SHOPIFY_CLIENT_ID", "app-test-id");
+    mocks.integrationFindFirst.mockResolvedValue({ secretId: "vault-1" });
+    mocks.vaultFindFirst.mockResolvedValue({ ciphertext: "cipher" });
+    mocks.decryptToken.mockReturnValue(JSON.stringify({
+      accessToken: "test-token", shopDomain: shop, shopifyProof: shopifyBindingProof(appSecret, "t1", shop, "test-token"),
+    }));
+  });
+
+  function shopifyResponse(node: typeof transaction | null = transaction) {
+    const request = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: { node } }) });
+    vi.stubGlobal("fetch", request);
+    return request;
+  }
+
+  it("uses the verified store and full transaction GID to resolve the recipient and dispatch once", async () => {
+    const request = shopifyResponse();
+    expect(await handleShopifyEvent(event)).toMatchObject({ outcome: "processed", tag: "shopify-payment-failed" });
+    expect(request).toHaveBeenCalledWith(`https://${shop}/admin/api/2026-10/graphql.json`, expect.objectContaining({ redirect: "error" }));
+    expect(JSON.parse(request.mock.calls[0][1].body).variables).toEqual({ id: gid });
+    expect(mocks.integrationFindFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: "int-1", tenantId: "t1", secretId: "vault-1", authMethod: "OAUTH" }),
+    }));
+    expect(mocks.contactFindFirst).toHaveBeenCalledWith({
+      where: { tenantId: "t1", phoneNumber: "+919999988888", optedOut: false, optedInAt: { not: null } }, select: { id: true },
+    });
+    expect(mocks.linkCreateMany).toHaveBeenCalledWith({
+      data: { tenantId: "t1", integrationId: "int-1", objectType: "shopify_payment_failed", remoteId: transactionId, localId: transactionId },
+      skipDuplicates: true,
+    });
+    const [{ data: [run] }] = mocks.flowRunCreateMany.mock.calls[0];
+    expect(run).toMatchObject({ contactId: "c-1", tenantId: "t1", flowId: "shopify_payment_failed" });
+    expect(JSON.parse(run.context)).toEqual({
+      shopifyTopic: "order_transactions/create", orderId, orderName: "#1001", transactionId,
+      transactionKind: "authorization", transactionStatus: "failure", errorCode: "CARD_DECLINED",
+      total: "1200.50", currency: "INR", integrationTag: "shopify-payment-failed",
+    });
+    mocks.linkFindFirst.mockResolvedValueOnce({ id: "prior-receipt" });
+    expect(await handleShopifyEvent(event)).toEqual({ outcome: "skipped_duplicate" });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(mocks.recordStoreEvent).not.toHaveBeenCalled();
+  });
+
+  it.each([{ kind: "refund", status: "failure" }, { kind: "sale", status: "pending" }, { kind: "void", status: "error" }])(
+    "skips unrelated transaction kind/status %o before provider lookup", async (fields) => {
+      const request = shopifyResponse();
+      expect(await handleShopifyEvent({ ...event, payload: { ...event.payload, ...fields } }))
+        .toEqual({ outcome: "skipped_unhandled_topic" });
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
+
+  it("drops mismatched or already paid transactions and a concurrently recorded payment", async () => {
+    shopifyResponse({ ...transaction, id: "gid://shopify/OrderTransaction/5" });
+    expect(await handleShopifyEvent(event)).toEqual({ outcome: "skipped_invalid_payload" });
+    shopifyResponse({ ...transaction, order: { ...order, fullyPaid: true } });
+    expect(await handleShopifyEvent(event)).toEqual({ outcome: "skipped_invalid_payload" });
+    shopifyResponse();
+    mocks.linkFindFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "paid-receipt" });
+    expect(await handleShopifyEvent(event)).toEqual({ outcome: "skipped_invalid_payload" });
+    expect(mocks.linkFindFirst).toHaveBeenLastCalledWith({
+      where: { tenantId: "t1", integrationId: "int-1", objectType: "shopify_order_paid", remoteId: orderId }, select: { id: true },
+    });
+    expect(mocks.linkCreateMany).not.toHaveBeenCalled();
+    expect(mocks.flowRunCreateMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects unbound credentials, provider errors and contacts without consent", async () => {
+    const request = shopifyResponse();
+    mocks.decryptToken.mockReturnValueOnce(JSON.stringify({ accessToken: "token", shopDomain: "unbound.myshopify.com" }));
+    expect(await handleShopifyEvent(event)).toEqual({ outcome: "skipped_integration_inactive" });
+    expect(request).not.toHaveBeenCalled();
+    request.mockResolvedValueOnce({ ok: false });
+    await expect(handleShopifyEvent(event)).rejects.toThrow("Shopify payment verification failed.");
+    mocks.contactFindFirst.mockResolvedValueOnce(null);
+    expect(await handleShopifyEvent(event)).toEqual({ outcome: "skipped_no_consent" });
+    expect(mocks.linkCreateMany).not.toHaveBeenCalled();
+    expect(mocks.flowRunCreateMany).not.toHaveBeenCalled();
+  });
+
+  it("rotates expired offline credentials under the exact integration and tenant vault entry", async () => {
+    const expiredAt = new Date(Date.now() - 1_000);
+    const token = "new-access-token";
+    mocks.integrationFindFirst.mockResolvedValueOnce({ secretId: "vault-1", tokenExpiresAt: expiredAt });
+    mocks.decryptToken.mockReturnValueOnce(JSON.stringify({
+      accessToken: "old-token", refreshToken: "old-refresh-token", shopDomain: shop,
+      shopifyProof: shopifyBindingProof(appSecret, "t1", shop, "old-token"),
+    }));
+    const request = shopifyResponse();
+    request.mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: token, refresh_token: "new-refresh-token", expires_in: 3600 }) });
+    expect(await handleShopifyEvent(event)).toMatchObject({ outcome: "processed" });
+    const [refresh, query] = request.mock.calls;
+    expect(refresh[0]).toBe(`https://${shop}/admin/oauth/access_token`);
+    expect(Object.fromEntries(refresh[1].body)).toEqual({
+      grant_type: "refresh_token", client_id: "app-test-id", client_secret: appSecret, refresh_token: "old-refresh-token",
+    });
+    expect(refresh[1].redirect).toBe("error");
+    expect(query[1].headers["X-Shopify-Access-Token"]).toBe(token);
+    expect(refresh[1].signal).toBe(query[1].signal);
+    expect(mocks.integrationUpdateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: "int-1", tenantId: "t1", secretId: "vault-1", tokenExpiresAt: expiredAt }),
+      data: { tokenExpiresAt: expiredAt },
+    });
+    expect(mocks.vaultUpdateMany).toHaveBeenCalledWith({
+      where: { id: "vault-1", tenantId: "t1", status: "ACTIVE", ciphertext: "cipher" },
+      data: { ciphertext: "updated-ciphertext", last4: "oken", lastRotatedAt: expect.any(Date) },
+    });
+    expect(JSON.parse(mocks.encryptToken.mock.calls[0][0])).toMatchObject({
+      accessToken: token, refreshToken: "new-refresh-token", shopDomain: shop,
+      shopifyProof: shopifyBindingProof(appSecret, "t1", shop, token),
+    });
+  });
+
+  it("uses the current token if another worker already refreshed it", async () => {
+    mocks.integrationFindFirst
+      .mockResolvedValueOnce({ secretId: "vault-1", tokenExpiresAt: new Date(Date.now() - 1_000) })
+      .mockResolvedValueOnce({ secretId: "vault-1", tokenExpiresAt: new Date(Date.now() + 3_600_000) });
+    mocks.decryptToken.mockReturnValueOnce(JSON.stringify({
+      accessToken: "old-token", refreshToken: "old-refresh-token", shopDomain: shop,
+      shopifyProof: shopifyBindingProof(appSecret, "t1", shop, "old-token"),
+    }));
+    mocks.integrationUpdateMany.mockResolvedValueOnce({ count: 0 });
+    const request = shopifyResponse();
+    expect(await handleShopifyEvent(event)).toMatchObject({ outcome: "processed" });
+    expect(mocks.vaultUpdateMany).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][1].headers["X-Shopify-Access-Token"]).toBe("test-token");
   });
 });
 
@@ -364,6 +558,11 @@ describe("handleShiprocketTrackingEvent", () => {
     expect(mocks.integrationUpdateMany).not.toHaveBeenCalled();
   });
 
+  it.each(["a".repeat(181), Number.MAX_SAFE_INTEGER + 1, "AWB\nforged"])("does not truncate or round a shipment identity (%s)", async awb => {
+    expect((await handleShiprocketTrackingEvent({ ...base, payload: { awb, order_id: "order-1", shipment_status: "DELIVERED" }, verified: true })).outcome).toBe("skipped_invalid_payload");
+    expect(mocks.queueShipmentStatus).not.toHaveBeenCalled();
+  });
+
   it("keeps inactive or cross-tenant integrations untouched", async () => {
     mocks.integrationFindFirst.mockResolvedValue(null);
     const result = await handleShiprocketTrackingEvent({
@@ -376,6 +575,53 @@ describe("handleShiprocketTrackingEvent", () => {
     });
     expect(result.outcome).toBe("skipped_integration_inactive");
     expect(mocks.integrationUpdateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("business WhatsApp alerts for verified commerce events", () => {
+  const integration = { tenantId: "t1", integrationId: "store-1", secretId: "secret-1" };
+
+  it("alerts for a Shopify order with no customer phone only on an active connection", async () => {
+    const args = { ...integration, topic: "orders/create", payload: { id: 42 } };
+    await expect(handleShopifyEvent(args)).resolves.toEqual({ outcome: "skipped_no_phone" });
+    expect(mocks.enqueueBusinessAlert).toHaveBeenCalledWith({
+      tenantId: "t1", eventType: "SHOPIFY_ORDER", referenceId: "store-1:42", details: "Shopify order #42",
+    });
+    expect(mocks.contactUpsert).not.toHaveBeenCalled();
+
+    mocks.integrationUpdateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(handleShopifyEvent(args)).resolves.toEqual({ outcome: "skipped_integration_inactive" });
+    expect(mocks.enqueueBusinessAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it("alerts for a verified WooCommerce order with no customer phone", async () => {
+    const args = { ...integration, topic: "order.created", payload: { id: 42 } };
+    await handleWooEvent(args);
+    expect(mocks.enqueueBusinessAlert).not.toHaveBeenCalled();
+
+    await handleWooEvent({ ...args, verified: true });
+    expect(mocks.enqueueBusinessAlert).toHaveBeenCalledWith({
+      tenantId: "t1", eventType: "WOOCOMMERCE_ORDER", referenceId: "store-1:42", details: "WooCommerce order #42",
+    });
+    expect(mocks.contactUpsert).not.toHaveBeenCalled();
+  });
+
+  it("normalizes shipment states for deduplication and ignores unauthenticated tracking", async () => {
+    mocks.integrationFindFirst.mockResolvedValue({ config: {} });
+    const args = { ...integration, payload: { awb: "abc", order_id: "42", shipment_status: "IN TRANSIT" } };
+    await handleShiprocketTrackingEvent(args);
+    expect(mocks.enqueueBusinessAlert).not.toHaveBeenCalled();
+
+    await handleShiprocketTrackingEvent({ ...args, verified: true });
+    await handleShiprocketTrackingEvent({
+      ...args, verified: true, payload: { ...args.payload, awb: "ABC", shipment_status: "in  transit" },
+    });
+    expect(mocks.enqueueBusinessAlert.mock.calls.map(([alert]) => alert.referenceId)).toEqual([
+      'store-1:["ABC","in transit"]', 'store-1:["ABC","in transit"]',
+    ]);
+    expect(mocks.integrationUpdateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ tenantId: "t1", id: "store-1", secretId: "secret-1" }),
+    }));
   });
 });
 
@@ -438,5 +684,128 @@ describe("WooCommerce order triggers", () => {
     expect(wooOrderTrigger("order.updated", "completed")).toBe("woo_order_completed");
     expect(wooOrderTrigger("order.updated", "processing")).toBeUndefined();
     expect(wooOrderTrigger("product.updated", "")).toBeUndefined();
+  });
+});
+
+describe("reminder events from stores (ADR-090)", () => {
+  const base = { tenantId: "t1", integrationId: "int-1" };
+
+  it("keeps one candidate per store and token, with updates accepted only when newer", async () => {
+    await handleShopifyEvent({
+      ...base, topic: "checkouts/create",
+      payload: { ...checkout, total_price: "1499.00", currency: "INR" },
+    });
+    const row = {
+      tenantId: "t1", contactId: "c-1", name: "cart_abandoned", externalId: `shopify-checkout:int-1:${checkoutHash}`,
+      occurredAt: new Date(checkout.updated_at), source: "SHOPIFY",
+      data: { checkout_url: checkout.abandoned_checkout_url, checkout_created_at: checkout.created_at,
+        checkout_token: checkoutHash, integration_id: "int-1", cart_total: "1499.00 INR" },
+    };
+    expect(mocks.reminderEventCreateMany).toHaveBeenCalledWith({ data: [row], skipDuplicates: true });
+    expect(mocks.reminderEventUpdateMany).toHaveBeenCalledWith({
+      where: { tenantId: row.tenantId, name: row.name, externalId: row.externalId, source: row.source, occurredAt: { lt: row.occurredAt } },
+      data: { contactId: row.contactId, occurredAt: row.occurredAt, data: row.data },
+    });
+  });
+
+  it("records exact checkout completion for an order or closed checkout even without a phone", async () => {
+    const result = await handleShopifyEvent({ ...base, topic: "orders/paid", payload: { id: 123, checkout_token: checkout.token } });
+    expect(result.outcome).toBe("skipped_no_phone");
+    await handleShopifyEvent({ ...base, topic: "checkouts/update", payload: { token: checkout.token, completed_at: checkout.updated_at } });
+    expect(mocks.linkCreateMany).toHaveBeenCalledTimes(2);
+    expect(mocks.linkCreateMany).toHaveBeenNthCalledWith(1, {
+      data: { ...base, objectType: "shopify_checkout_completed", localId: checkoutHash, remoteId: checkoutHash }, skipDuplicates: true,
+    });
+    expect(mocks.reminderEventCreateMany).not.toHaveBeenCalled();
+  });
+
+  it("namespaces orders by integration and provides the exact checkout token when present", async () => {
+    await handleShopifyEvent({ ...base, topic: "orders/create", payload: { id: 123, checkout_token: checkout.token, phone: "+919999988888" } });
+    expect(mocks.recordStoreEvent).toHaveBeenCalledWith(expect.objectContaining({
+      name: "order_placed", externalId: "shopify-order:int-1:123", contactId: "c-1",
+      data: expect.objectContaining({ integration_id: "int-1", checkout_token: checkoutHash }),
+    }));
+  });
+
+  it("skips checkouts without a stable token and unrelated paid orders", async () => {
+    await handleShopifyEvent({ ...base, topic: "checkouts/update", payload: { customer: { phone: "+919999988888" } } });
+    mocks.linkCreateMany.mockResolvedValueOnce({ count: 1 });
+    await handleShopifyEvent({ ...base, topic: "orders/paid", payload: { id: 123, phone: "+919999988888" } });
+    expect(mocks.recordStoreEvent).not.toHaveBeenCalled();
+  });
+
+  it("records a new WooCommerce order", async () => {
+    mocks.linkCreateMany.mockResolvedValueOnce({ count: 1 });
+    await handleWooEvent({ ...base, topic: "order.created", payload: { id: 77, number: "77", status: "processing", total: "999", billing: { phone: "+919999988888" } } });
+    expect(mocks.recordStoreEvent).toHaveBeenCalledWith(expect.objectContaining({ name: "order_placed", externalId: "woo-order:int-1:77", source: "WOOCOMMERCE" }));
+  });
+  it("records completed WooCommerce orders for follow-up with a stable store-scoped ID", async () => {
+    const payload = { id: 77, number: "WEB-77", status: "completed", total: "999", billing: { phone: "+919999988888" } };
+    await handleWooEvent({ ...base, topic: "order.updated", payload });
+    expect(mocks.recordStoreEvent).toHaveBeenCalledWith(expect.objectContaining({
+      name: "woo_order_completed",
+      externalId: "woo-order:int-1:77",
+      source: "WOOCOMMERCE",
+      data: { order_name: "WEB-77", order_total: "999" },
+    }));
+  });
+
+  it("does not record review events for cancelled orders or inactive stores", async () => {
+    const payload = { id: 77, status: "cancelled", billing: { phone: "+919999988888" } };
+    await handleWooEvent({ ...base, topic: "order.updated", payload });
+    mocks.integrationUpdateMany.mockResolvedValueOnce({ count: 0 });
+    await handleWooEvent({ ...base, topic: "order.updated", payload: { ...payload, status: "completed" } });
+    expect(mocks.recordStoreEvent).not.toHaveBeenCalled();
+  });
+
+});
+
+describe("Shopify recovery confirmation", () => {
+  const domain = "verified-shop.myshopify.com";
+  const secret = "shopify-app-secret";
+  const accessToken = "test-access-token";
+  const target = { tenantId: "t1", integrationId: "int-1", checkoutToken: checkoutHash,
+    checkoutUrl: checkout.abandoned_checkout_url, checkoutCreatedAt: checkout.created_at, expectedPhone: "+919999988888" };
+  const confirmedUrl = "https://my-shop.example/123/checkouts/ac/cart-42/recover?key=confirmed";
+  const response = (nodes: Array<Record<string, unknown>>, endCursor: string | null = null) => Response.json({ data: { abandonedCheckouts: {
+    nodes: nodes.map((node) => ({ billingAddress: { phone: target.expectedPhone }, shippingAddress: null, ...node })),
+    pageInfo: { hasNextPage: !!endCursor, endCursor },
+  } } });
+
+  beforeEach(() => {
+    vi.stubEnv("SHOPIFY_CLIENT_SECRET", secret);
+    mocks.integrationFindFirst.mockResolvedValue({ secretId: "secret" });
+    mocks.vaultFindFirst.mockResolvedValue({ ciphertext: "encrypted" });
+    mocks.decryptToken.mockReturnValue(JSON.stringify({ shopDomain: domain, accessToken,
+      shopifyProof: shopifyBindingProof(secret, target.tenantId, domain, accessToken) }));
+  });
+
+  it("uses only the exact open checkout from the verified Shopify connection and returns its current URL", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response([{ abandonedCheckoutUrl: confirmedUrl.replace("cart-42", "unrelated"), completedAt: null, updatedAt: checkout.updated_at }], "next"))
+      .mockResolvedValueOnce(response([{ abandonedCheckoutUrl: confirmedUrl, completedAt: null, updatedAt: checkout.updated_at }]));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await verifyShopifyCheckoutRecovery(target)).toEqual({ updatedAt: new Date(checkout.updated_at), checkoutUrl: confirmedUrl });
+    expect(fetchMock).toHaveBeenCalledWith(`https://${domain}/admin/api/2026-10/graphql.json`, expect.objectContaining({ redirect: "error" }));
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).variables).toMatchObject({ after: "next", query: expect.stringContaining("recovery_state:not_recovered") });
+    expect(mocks.linkFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: {
+      tenantId: "t1", integrationId: "int-1", objectType: "shopify_checkout_completed", remoteId: checkoutHash,
+    } }));
+  });
+
+  it("does not authorize recovery on unmatched, recovered, unavailable, changed-recipient or newly completed checkouts", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response([]))
+      .mockResolvedValueOnce(response([{ abandonedCheckoutUrl: confirmedUrl, completedAt: checkout.updated_at, updatedAt: checkout.updated_at }]))
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(response([{ abandonedCheckoutUrl: confirmedUrl, completedAt: null, updatedAt: checkout.updated_at, billingAddress: { phone: "+919876543210" } }]))
+      .mockResolvedValueOnce(response([{ abandonedCheckoutUrl: confirmedUrl, completedAt: null, updatedAt: checkout.updated_at }]));
+    vi.stubGlobal("fetch", fetchMock);
+    for (let attempt = 0; attempt < 4; attempt += 1) expect(await verifyShopifyCheckoutRecovery(target)).toBeNull();
+    mocks.linkFindFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "completed" });
+    expect(await verifyShopifyCheckoutRecovery(target)).toBeNull();
+    mocks.linkFindFirst.mockResolvedValueOnce({ id: "completed" });
+    expect(await verifyShopifyCheckoutRecovery(target)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 });

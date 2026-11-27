@@ -1,9 +1,10 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { canEditPlatformOperations } from "../../src/lib/platformNavigation";
 
 type OperationType = "BACKUP" | "RESTORE" | "DR_DRILL" | "DEPLOY";
 type OperationMode = "DRY_RUN" | "LIVE";
@@ -76,21 +77,32 @@ export default function PlatformOperationsPage() {
   const [backupRef, setBackupRef] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const latestLoad = useRef(0);
+  const submission = useRef<{ payload: string; key: string } | null>(null);
 
   const load = useCallback(async () => {
+    const request = ++latestLoad.current;
+    setRefreshing(true);
     try {
       const rows = await api.get<PlatformOperation[]>(
         "/api/v1/admin/platform-operations",
       );
-      setOperations(rows);
+      if (latestLoad.current === request) {
+        setOperations(rows);
+        setLoadError(null);
+      }
     } catch (err) {
-      setError(
+      if (latestLoad.current === request) setLoadError(
         err instanceof ApiClientError
           ? err.message
           : "Failed to load production operations.",
       );
+    } finally {
+      if (latestLoad.current === request) setRefreshing(false);
     }
   }, []);
 
@@ -102,13 +114,17 @@ export default function PlatformOperationsPage() {
   }, [user, load]);
 
   const platformRole = user?.platformRole ?? "OWNER";
-  const canOperate = platformRole === "OWNER" || platformRole === "OPERATIONS";
+  const canOperate = canEditPlatformOperations(platformRole);
   const typedConfirmation =
     mode === "LIVE" &&
     environment === "production" &&
     (type === "RESTORE" || type === "DEPLOY")
       ? `${type} production`
       : null;
+  const missingRequestDetails = reason.trim().length < 10 ||
+    (type === "DEPLOY" && !targetVersion.trim()) ||
+    ((type === "RESTORE" || type === "DR_DRILL") && !backupRef.trim()) ||
+    (typedConfirmation !== null && confirmation.trim() !== typedConfirmation);
 
   const activeCount = useMemo(
     () =>
@@ -121,24 +137,27 @@ export default function PlatformOperationsPage() {
 
   async function createOperation(event: FormEvent) {
     event.preventDefault();
-    if (!canOperate || busy) return;
+    if (!canOperate || busy || missingRequestDetails) return;
     setBusy("create");
     setError(null);
     setNotice(null);
     try {
-      const operation = await api.post<PlatformOperation>(
-        "/api/v1/admin/platform-operations",
-        {
-          idempotencyKey: crypto.randomUUID(),
-          type,
-          mode,
-          environment,
-          reason,
-          targetVersion: targetVersion || undefined,
-          backupRef: backupRef || undefined,
-          confirmation: confirmation || undefined,
-        },
-      );
+      const body = {
+        type,
+        mode,
+        environment,
+        reason: reason.trim(),
+        targetVersion: type === "DEPLOY" ? targetVersion.trim() : undefined,
+        backupRef: type === "RESTORE" || type === "DR_DRILL" ? backupRef.trim() : undefined,
+        confirmation: typedConfirmation ?? undefined,
+      };
+      const payload = JSON.stringify(body);
+      if (submission.current?.payload !== payload) submission.current = { payload, key: crypto.randomUUID() };
+      const operation = await api.post<PlatformOperation>("/api/v1/admin/platform-operations", {
+        ...body,
+        idempotencyKey: submission.current.key,
+      });
+      submission.current = null;
       setReason("");
       setTargetVersion("");
       setBackupRef("");
@@ -159,6 +178,7 @@ export default function PlatformOperationsPage() {
   }
 
   async function act(operation: PlatformOperation, action: "approve" | "dispatch" | "cancel") {
+    if (!canOperate || busy) return;
     setBusy(`${operation.id}:${action}`);
     setError(null);
     setNotice(null);
@@ -190,30 +210,26 @@ export default function PlatformOperationsPage() {
       <main className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
         <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-teal-600">
-              Production control plane
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold text-slate-950 dark:text-white">
+            <h1 className="text-2xl font-semibold text-slate-950">
               Backup, recovery & deployment
             </h1>
             <p className="mt-1 max-w-3xl text-sm text-slate-500 dark:text-slate-400">
-              Governed requests use two-person approval. Live work is HMAC-signed to an
-              external orchestrator; this application never stores shell credentials.
+              A second operator must approve each request before it can run.
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-right dark:border-slate-800 dark:bg-slate-900">
-            <p className="text-2xl font-semibold text-slate-950 dark:text-white">{activeCount}</p>
-            <p className="text-xs text-slate-500">active operations</p>
+            <p className="text-2xl font-semibold text-slate-950">{activeCount}</p>
+            <p className="text-xs text-slate-500">Active in recent operations</p>
           </div>
         </header>
 
         {error && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+          <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
             {error}
           </div>
         )}
         {notice && (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+          <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
             {notice}
           </div>
         )}
@@ -221,9 +237,6 @@ export default function PlatformOperationsPage() {
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <div className="mb-4">
             <h2 className="font-semibold text-slate-950 dark:text-white">Request an operation</h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Dry-run validates the plan locally. Live mode requires configured orchestrator credentials.
-            </p>
           </div>
           <form onSubmit={createOperation} className="grid gap-4 md:grid-cols-2">
             <label className="text-sm text-slate-600 dark:text-slate-300">
@@ -270,17 +283,24 @@ export default function PlatformOperationsPage() {
             )}
             <div className="md:col-span-2 flex items-center justify-between gap-3">
               {!canOperate && <p className="text-xs text-slate-500">Your {String(platformRole).toLowerCase()} role is read-only for production operations.</p>}
-              <button type="submit" disabled={!canOperate || busy === "create"} className="ml-auto rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+              <button type="submit" disabled={!canOperate || Boolean(busy) || missingRequestDetails} className="nx-button nx-button-primary ml-auto">
                 {busy === "create" ? "Creating…" : "Create approval request"}
               </button>
             </div>
           </form>
         </section>
 
-        <section className="space-y-3">
+        <section aria-labelledby="recent-operations-heading" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="recent-operations-heading" className="font-semibold text-slate-950">Recent operations</h2>
+            <button type="button" className="nx-button nx-button-secondary" disabled={refreshing || Boolean(busy)} onClick={() => void load()}>
+              {refreshing ? "Refreshing…" : "Refresh operations"}
+            </button>
+          </div>
+          {loadError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{loadError}{operations.length > 0 && " Showing the last loaded operations."}</p>}
           {operations.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-900">
-              No governed operations yet.
+              {refreshing ? "Loading operations…" : loadError ? "Operations are unavailable." : "No operations yet."}
             </div>
           ) : operations.map((operation) => {
             const ownRequest = operation.requestedByUserId === user.id;
@@ -297,13 +317,15 @@ export default function PlatformOperationsPage() {
                       <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">{operation.mode.replace("_", " ")} · {operation.environment}</span>
                     </div>
                     <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">{operation.reason}</p>
-                    <p className="mt-2 text-xs text-slate-500">Requested {formatDate(operation.createdAt)} · ID {operation.id}</p>
+                    <p className="mt-2 text-xs text-slate-500">Requested {formatDate(operation.createdAt)}</p>
+                    {operation.targetVersion && <p className="mt-1 break-all text-xs text-slate-600">Release {operation.targetVersion}</p>}
+                    {operation.backupRef && <p className="mt-1 break-all text-xs text-slate-600">Backup {operation.backupRef}</p>}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {canApprove && <button onClick={() => void act(operation, "approve")} disabled={Boolean(busy)} className="rounded-lg bg-sky-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Approve</button>}
+                    {canApprove && <button type="button" onClick={() => void act(operation, "approve")} disabled={Boolean(busy)} className="nx-button nx-button-secondary">Approve</button>}
                     {ownRequest && operation.status === "PENDING_APPROVAL" && <span className="rounded-lg border border-amber-200 px-3 py-2 text-xs text-amber-700 dark:border-amber-800 dark:text-amber-300">Awaiting another operator</span>}
-                    {canDispatch && <button onClick={() => void act(operation, "dispatch")} disabled={Boolean(busy)} className="rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{operation.mode === "DRY_RUN" ? "Validate dry-run" : "Dispatch signed run"}</button>}
-                    {canCancel && <button onClick={() => void act(operation, "cancel")} disabled={Boolean(busy)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-600 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300">Cancel</button>}
+                    {canDispatch && <button type="button" onClick={() => void act(operation, "dispatch")} disabled={Boolean(busy)} className="nx-button nx-button-primary">{operation.mode === "DRY_RUN" ? "Validate dry-run" : "Dispatch signed run"}</button>}
+                    {canCancel && <button type="button" onClick={() => void act(operation, "cancel")} disabled={Boolean(busy)} className="nx-button nx-button-secondary">Cancel</button>}
                   </div>
                 </div>
                 <div className="mt-4 grid gap-3 md:grid-cols-2">

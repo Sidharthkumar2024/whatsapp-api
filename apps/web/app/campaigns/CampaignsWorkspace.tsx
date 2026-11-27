@@ -569,7 +569,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                   </td>
                   <td className="min-w-[9rem] px-3 py-3.5 text-right">
                     <div className="flex flex-wrap justify-end gap-1.5">
-                      <Link href={`/campaigns/${c.id}/report`} className={ROW_ACTION}>
+                      <Link href={`/campaigns/${c.id}/report`} className={`${ROW_ACTION} nx-action-info`}>
                         View report
                       </Link>
                       {!c.recurrence && (c.status === "DRAFT" || c.status === "SCHEDULED" || c.status === "PAUSED") && (
@@ -577,7 +577,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                           type="button"
                           disabled={campaignAction !== null}
                           onClick={() => void send(c)}
-                          className={ROW_ACTION}
+                          className={`${ROW_ACTION} nx-action-positive`}
                         >
                           {campaignAction?.id === c.id && campaignAction.kind === "send" ? "Queuing…"
                             : c.status === "PAUSED" ? "Resume now" : t("campaigns.sendNow")}
@@ -588,7 +588,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                           type="button"
                           disabled={campaignAction !== null}
                           onClick={() => void stopSchedule(c)}
-                          className={`${ROW_ACTION} !text-[var(--nx-warning)]`}
+                          className={`${ROW_ACTION} nx-action-danger`}
                         >
                           {campaignAction?.id === c.id && campaignAction.kind === "stop" ? "Stopping…" : c.recurrence ? "Stop future runs" : "Stop schedule"}
                         </button>

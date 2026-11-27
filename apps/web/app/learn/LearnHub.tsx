@@ -7,6 +7,7 @@ import { PublicBrandLockup } from "../../src/components/marketing/PublicBrandLoc
 import { PortalAppearance, usePortalAppearance } from "../../src/components/PortalAppearance";
 import { platformAppHref } from "../../src/lib/platformOrigins";
 import { LEARN_CATEGORIES, LEARN_GUIDES, LEARN_TOPICS } from "./guides";
+import { GUIDE_DETAILS } from "./guideDetails";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#168562]";
 const topicLink = `rounded-lg px-3 py-2 text-sm font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-live-soft)] ${focus}`;
@@ -18,23 +19,25 @@ const resources = [
 ];
 
 function GuideCard({ guide }: { guide: (typeof LEARN_GUIDES)[number] }) {
+  const details = guide.details ?? GUIDE_DETAILS[guide.id];
   return (
-    <details id={guide.id} className="group scroll-mt-24 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)]">
+    <details id={guide.id} className="group scroll-mt-6 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] lg:scroll-mt-24">
       <summary className={`flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 hover:bg-[var(--nx-live-soft)] [&::-webkit-details-marker]:hidden ${focus}`}>
         <span>
           <span className="block font-semibold text-[var(--nx-text)]">{guide.title}</span>
+          {details?.availability && <span className="mt-1 inline-block rounded-full bg-[var(--nx-warning-soft)] px-2 py-1 text-xs font-medium text-[var(--nx-warning)]">{details.availability.title.replace(/^Current availability:\s*/i, "")}</span>}
           <span className="mt-1 block text-sm leading-5 text-[var(--nx-muted)]">{guide.summary}</span>
         </span>
         <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-[var(--ag-green-strong)] transition-transform group-open:rotate-180 motion-reduce:transition-none" />
       </summary>
       <div className="border-t border-[var(--nx-border)] px-4 py-4">
-        <ol className="list-decimal space-y-2 ps-5 text-sm leading-6 text-[var(--nx-text)]">
-          {guide.steps.map((step) => <li key={step}>{step}</li>)}
-        </ol>
-        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2">
+        <p className="text-sm leading-6 text-[var(--nx-muted)]">{details?.goal ?? guide.summary}</p>
+        <p className="mt-2 text-xs font-medium text-[var(--nx-muted)]">{guide.steps.length} steps · {guide.level ?? "beginner"}{details?.roles?.length ? ` · ${details.roles[0]}` : ""}</p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Link href={`/learn/guide/${guide.id}`} className="nx-workspace-button nx-workspace-button-primary min-h-11">Open step-by-step guide <ArrowRight aria-hidden="true" className="size-4" /></Link>
           {guide.links.map(({ href, label }) => (
-            <Link key={href} href={platformAppHref(href)} className={`inline-flex min-h-8 items-center gap-1 rounded font-semibold text-[var(--ag-green-strong)] hover:underline ${focus}`}>
-              {label} <ArrowRight aria-hidden="true" className="size-4" />
+            <Link key={href} href={platformAppHref(href)} className={`nx-workspace-button min-h-11 max-w-full px-3 text-center ${focus}`}>
+              {label} <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
             </Link>
           ))}
         </div>
@@ -84,9 +87,9 @@ export function LearnHub({ searchOnly = false }: { searchOnly?: boolean }) {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#f5f9f6] text-[var(--nx-text)]" data-portal-appearance={dark ? "dark" : "light"}>
-      <a href="#learn-main" className={`sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-white focus:p-3 ${focus}`}>Skip to guides</a>
-      <header className="sticky top-0 z-30 border-b border-[var(--nx-border)] bg-[var(--nx-surface)]">
+    <div className="min-h-screen bg-[var(--nx-surface-raised)] text-[var(--nx-text)]" data-portal-appearance={dark ? "dark" : "light"}>
+      <a href="#learn-main" className={`sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[var(--nx-surface)] focus:p-3 ${focus}`}>Skip to guides</a>
+      <header className="z-30 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] lg:sticky lg:top-0">
         <div className="mx-auto flex min-h-16 max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-2 lg:px-8">
           <Link href="/learn" className={`rounded-xl ${focus}`} aria-label="Nexa Flow Learn home"><PublicBrandLockup dark={dark} /></Link>
           <button type="button" onClick={() => field.current?.focus()} className={`hidden min-h-10 min-w-[12rem] items-center gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 text-sm text-[var(--nx-muted)] md:flex ${focus}`}>
@@ -106,7 +109,6 @@ export function LearnHub({ searchOnly = false }: { searchOnly?: boolean }) {
         <aside className="hidden max-h-[calc(100dvh-7rem)] self-start overflow-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 lg:sticky lg:top-24 lg:block">
           <nav aria-label="Learn topics" className="grid gap-1">
             <Link href="/learn" aria-current={!searchOnly ? "page" : undefined} className={`${topicLink} ${!searchOnly ? "bg-[var(--nx-live-soft)]" : ""}`}>Learn home</Link>
-            <Link href="/learn/search" aria-current={searchOnly ? "page" : undefined} className={`${topicLink} ${searchOnly ? "bg-[var(--nx-live-soft)]" : ""}`}>Advanced search</Link>
             {LEARN_CATEGORIES.map((topic) => (
               <details key={topic.id} open={topic.id === "getting-started"} className="group">
                 <summary className={`${topicLink} flex cursor-pointer list-none items-center justify-between gap-1 [&::-webkit-details-marker]:hidden`}>
@@ -134,8 +136,8 @@ export function LearnHub({ searchOnly = false }: { searchOnly?: boolean }) {
             </label>
             {!filtering && (
               <div className="mt-4 flex flex-wrap justify-center gap-2">
-                <Link href="#getting-started" className={`inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#126749] px-4 text-sm font-semibold text-white hover:bg-[#0b5239] ${focus}`}>Quick start <ArrowRight aria-hidden="true" className="size-4" /></Link>
-                <Link href="#advanced-workflows" className={`${topicLink} inline-flex min-h-10 items-center border border-[var(--nx-border)] bg-[var(--nx-surface)]`}>Browse workflows</Link>
+                <Link href="#getting-started" className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">Quick start <ArrowRight aria-hidden="true" className="size-4" /></Link>
+                <Link href="#advanced-workflows" className="nx-workspace-button min-h-11 px-4">Browse workflows</Link>
               </div>
             )}
           </section>
@@ -144,13 +146,13 @@ export function LearnHub({ searchOnly = false }: { searchOnly?: boolean }) {
             <section aria-labelledby="learn-results" className="mt-7">
               {searchOnly && (
                 <div className="mb-5 flex flex-wrap items-center gap-2">
-                  <select aria-label="Source" value={source} onChange={(event) => setSource(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-10 max-w-full">
+                  <select aria-label="Source" value={source} onChange={(event) => setSource(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-12 max-w-full">
                     <option value="all">Learn + Docs</option><option value="learn">Learn</option><option value="docs">API docs</option>
                   </select>
-                  <select aria-label="Category" value={category} onChange={(event) => setCategory(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-10 max-w-full">
+                  <select aria-label="Category" value={category} onChange={(event) => setCategory(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-12 max-w-full">
                     <option value="all">All categories</option>{LEARN_CATEGORIES.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
                   </select>
-                  <select aria-label="Level" value={level} onChange={(event) => setLevel(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-10 max-w-full">
+                  <select aria-label="Level" value={level} onChange={(event) => setLevel(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-12 max-w-full">
                     <option value="all">All levels</option><option value="beginner">Beginner</option><option value="advanced">Advanced</option>
                   </select>
                   <label className="inline-flex min-h-10 items-center gap-2 px-2 text-sm font-medium text-[var(--nx-text)]">
@@ -168,14 +170,14 @@ export function LearnHub({ searchOnly = false }: { searchOnly?: boolean }) {
             </section>
           ) : (
             <>
-              <nav aria-label="Browse by topic" className="mt-6 grid gap-2 sm:grid-cols-3">
-                {LEARN_TOPICS.map((topic, index) => {
-                  const Icon = index === 2 ? Braces : BookOpen;
+              <nav aria-label="Browse by topic" className="mt-6 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                {LEARN_TOPICS.map((topic) => {
+                  const Icon = topic.id === "developer-api" ? Braces : BookOpen;
                   return <Link key={topic.id} href={`#${topic.id}`} className={`flex min-h-14 items-center gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-3 font-semibold hover:bg-[var(--nx-live-soft)] ${focus}`}><Icon aria-hidden="true" className="size-5 shrink-0 text-[var(--ag-green-strong)]" />{topic.title}<ArrowRight aria-hidden="true" className="ms-auto size-4 shrink-0" /></Link>;
                 })}
               </nav>
               {LEARN_TOPICS.map((topic) => (
-                <section key={topic.id} id={topic.id} aria-labelledby={`${topic.id}-heading`} className="mt-8 scroll-mt-28">
+                <section key={topic.id} id={topic.id} aria-labelledby={`${topic.id}-heading`} className="mt-8 scroll-mt-6 lg:scroll-mt-28">
                   <h2 id={`${topic.id}-heading`} className="text-xl font-semibold">{topic.title}</h2>
                   <p className="mt-1 text-sm text-[var(--nx-muted)]">{topic.description}</p>
                   <div className="mt-3 grid gap-2">{topic.guides.map((guide) => <GuideCard key={guide.id} guide={guide} />)}</div>

@@ -54,6 +54,7 @@ const accountSelect = {
   tenantId: true,
   tenant: { select: { status: true } },
   status: true,
+  authSessionVersion: true,
   twoFactorEnabled: true,
   twoFactorMethod: true,
 } as const;
@@ -304,7 +305,7 @@ async function accountForSignIn(identity: ConfirmedIdentity | null) {
 }
 
 async function finishSignIn(user: Awaited<ReturnType<typeof accountForSignIn>>, req: Request) {
-  const tokens = await issueTokensForUser(user.id, user.role as UserRole, user.tenantId);
+  const tokens = await issueTokensForUser(user.id, user.role as UserRole, user.tenantId, user.authSessionVersion);
   const loginAt = new Date();
   const meta = extractRequestMeta(req);
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: loginAt } });
@@ -458,7 +459,7 @@ router.post("/signup/complete", async (req: Request, res: Response, next: NextFu
       tenantName: input.companyName,
       appUrl: workspaceWebOrigin(),
     })).catch(() => console.warn("[auth] Google signup welcome email failed."));
-    res.json({ success: true, data: await issueTokensForUser(result.user.id, UserRole.BUSINESS_ADMIN, result.user.tenantId) });
+    res.json({ success: true, data: await issueTokensForUser(result.user.id, UserRole.BUSINESS_ADMIN, result.user.tenantId, result.user.authSessionVersion) });
   } catch (err) {
     next(err);
   }

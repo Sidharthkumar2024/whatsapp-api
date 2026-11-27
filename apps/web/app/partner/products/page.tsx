@@ -106,17 +106,17 @@ function formatDate(iso: string): string {
 
 function badge(category: string): string {
   const styles: Record<string, string> = {
-    CORE: "bg-slate-100 text-slate-700",
+    CORE: "bg-[var(--nx-surface-raised)] text-[var(--nx-text)]",
     AI: "bg-violet-100 text-violet-800",
     AUTOMATION: "bg-cyan-100 text-cyan-800",
     BILLING: "bg-emerald-100 text-emerald-800",
-    INTEGRATION: "bg-blue-100 text-blue-800",
+    INTEGRATION: "bg-blue-100 text-blue-700",
     SUPPORT: "bg-amber-100 text-amber-800",
     DEVELOPER: "bg-indigo-100 text-indigo-800",
     COMPLIANCE: "bg-red-100 text-red-800",
     MARKETING: "bg-pink-100 text-pink-800",
   };
-  return styles[category] ?? "bg-slate-100 text-slate-700";
+  return styles[category] ?? "bg-[var(--nx-surface-raised)] text-[var(--nx-text)]";
 }
 
 export default function PartnerProductsPage() {
@@ -187,7 +187,7 @@ export default function PartnerProductsPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading...</div>;
   }
 
   return (
@@ -198,7 +198,7 @@ export default function PartnerProductsPage() {
             <h1 className="text-2xl font-semibold tracking-tight">
               Product access
             </h1>
-            <p className="mt-1 max-w-3xl text-sm text-slate-400">
+            <p className="mt-1 max-w-3xl text-sm text-[var(--nx-muted)]">
               Control which NexaFlow modules each customer can use. SuperAdmin
               controls the master catalog; partners can only grant products
               enabled for their partner account.
@@ -208,19 +208,19 @@ export default function PartnerProductsPage() {
             type="button"
             onClick={() => void refresh()}
             disabled={busy}
-            className="rounded-lg border border-white/10 px-3 py-2 text-sm font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-50"
+            className="rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-surface)] disabled:opacity-50"
           >
             {busy ? "Refreshing..." : "Refresh"}
           </button>
         </header>
 
         {err && (
-          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700">
             {err}
           </div>
         )}
 
-        <div className="inline-flex rounded-lg border border-white/10 bg-white/5 p-1">
+        <div className="inline-flex rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1">
           {(["access", "inventory"] as const).map((item) => (
             <button
               key={item}
@@ -228,8 +228,8 @@ export default function PartnerProductsPage() {
               onClick={() => setTab(item)}
               className={`rounded-md px-4 py-2 text-sm font-semibold ${
                 tab === item
-                  ? "bg-white text-slate-950"
-                  : "text-slate-300 hover:bg-white/10"
+                  ? "bg-[var(--nx-surface)] text-[var(--nx-text)]"
+                  : "text-[var(--nx-text)] hover:bg-[var(--nx-surface)]"
               }`}
             >
               {item === "access" ? "Access matrix" : "Asset inventory"}
@@ -251,10 +251,10 @@ export default function PartnerProductsPage() {
               />
             </div>
 
-            <div className="rounded-xl border border-white/10 bg-white/[0.04] shadow-xl">
+            <div className="rounded-xl border border-[var(--nx-border)] bg-white/[0.04] shadow-xl">
               <div className="overflow-x-auto">
                 <table className="min-w-full text-sm">
-                  <thead className="bg-white/[0.04] text-left text-xs uppercase tracking-wide text-slate-400">
+                  <thead className="bg-white/[0.04] text-left text-xs uppercase tracking-wide text-[var(--nx-muted)]">
                     <tr>
                       <th className="min-w-[18rem] px-4 py-3">Product</th>
                       {(access?.customers ?? []).map((customer) => (
@@ -264,16 +264,16 @@ export default function PartnerProductsPage() {
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-white/10">
+                  <tbody className="divide-y divide-[var(--nx-border)]">
                     {(access?.products ?? []).map((product) => (
                       <tr key={product.id} className="align-top hover:bg-white/[0.03]">
                         <td className="px-4 py-4">
                           <div className="flex items-start justify-between gap-3">
                             <div>
-                              <div className="font-semibold text-white">
+                              <div className="font-semibold text-[var(--nx-text)]">
                                 {product.name}
                               </div>
-                              <div className="mt-1 font-mono text-xs text-slate-500">
+                              <div className="mt-1 font-mono text-xs text-[var(--nx-muted)]">
                                 {product.key}
                               </div>
                             </div>
@@ -283,16 +283,16 @@ export default function PartnerProductsPage() {
                               {product.category}
                             </span>
                           </div>
-                          <p className="mt-2 max-w-md text-xs text-slate-400">
+                          <p className="mt-2 max-w-md text-xs text-[var(--nx-muted)]">
                             {product.description}
                           </p>
                           <div className="mt-2 text-xs">
                             {product.enabledForPartner ? (
-                              <span className="text-emerald-300">
+                              <span className="text-emerald-800">
                                 Enabled for partner
                               </span>
                             ) : (
-                              <span className="text-red-300">
+                              <span className="text-red-700">
                                 Disabled by SuperAdmin
                               </span>
                             )}
@@ -302,7 +302,7 @@ export default function PartnerProductsPage() {
                               {product.addOns.map((addOn) => (
                                 <span
                                   key={addOn.key}
-                                  className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-slate-300"
+                                  className="rounded-full bg-[var(--nx-surface)] px-2 py-0.5 text-[11px] text-[var(--nx-text)]"
                                 >
                                   {addOn.name} · {formatMoney(addOn.priceInPaisa)}
                                 </span>
@@ -327,13 +327,13 @@ export default function PartnerProductsPage() {
                                 }
                                 className={`rounded-lg px-3 py-2 text-xs font-bold ${
                                   effectiveEnabled
-                                    ? "bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-400/30"
-                                    : "bg-white/5 text-slate-300 ring-1 ring-white/10"
+                                    ? "min-h-12 bg-emerald-500/15 text-emerald-800 ring-1 ring-emerald-400/30"
+                                    : "bg-[var(--nx-surface)] text-[var(--nx-text)] ring-1 ring-white/10"
                                 } disabled:cursor-not-allowed disabled:opacity-40`}
                               >
                                 {effectiveEnabled ? "Enabled" : "Disabled"}
                               </button>
-                              <div className="mt-2 text-[11px] text-slate-500">
+                              <div className="mt-2 text-[11px] text-[var(--nx-muted)]">
                                 Source: {state?.source ?? "GLOBAL"}
                               </div>
                             </td>
@@ -345,7 +345,7 @@ export default function PartnerProductsPage() {
                 </table>
               </div>
               {(access?.customers.length ?? 0) === 0 && (
-                <div className="px-4 py-10 text-center text-sm text-slate-400">
+                <div className="px-4 py-10 text-center text-sm text-[var(--nx-muted)]">
                   No customers are attached to this partner yet.
                 </div>
               )}
@@ -377,18 +377,18 @@ export default function PartnerProductsPage() {
             </div>
 
             {inventory && inventory.byTenant.length > 0 && (
-              <div className="rounded-xl border border-white/10 bg-white/[0.04] p-4">
-                <h2 className="text-sm font-semibold text-white">By customer</h2>
+              <div className="rounded-xl border border-[var(--nx-border)] bg-white/[0.04] p-4">
+                <h2 className="text-sm font-semibold text-[var(--nx-text)]">By customer</h2>
                 <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {inventory.byTenant.map((row) => (
                     <div
                       key={row.tenantId}
-                      className="flex items-center justify-between rounded-lg bg-white/5 px-3 py-2 text-xs"
+                      className="flex items-center justify-between rounded-lg bg-[var(--nx-surface)] px-3 py-2 text-xs"
                     >
-                      <span className="truncate text-slate-300">
+                      <span className="truncate text-[var(--nx-text)]">
                         {row.tenantName}
                       </span>
-                      <span className="font-mono text-slate-100">
+                      <span className="font-mono text-[var(--nx-text)]">
                         {row.count}
                       </span>
                     </div>
@@ -407,11 +407,11 @@ export default function PartnerProductsPage() {
 
 function Stat({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-xl border border-white/10 bg-white/[0.04] p-4">
-      <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+    <div className="rounded-xl border border-[var(--nx-border)] bg-white/[0.04] p-4">
+      <div className="text-xs font-semibold uppercase tracking-wide text-[var(--nx-muted)]">
         {label}
       </div>
-      <div className="mt-2 font-mono text-2xl font-semibold text-white">
+      <div className="mt-2 font-mono text-2xl font-semibold text-[var(--nx-text)]">
         {value.toLocaleString()}
       </div>
     </div>
@@ -435,14 +435,14 @@ function InventoryCard({
       onClick={onClick}
       className={`rounded-xl border p-4 text-left transition ${
         active
-          ? "border-indigo-400/60 bg-indigo-500/15"
-          : "border-white/10 bg-white/[0.04] hover:bg-white/[0.07]"
+          ? "min-h-12 border-indigo-400/60 bg-[#0b8560]/15"
+          : "border-[var(--nx-border)] bg-white/[0.04] hover:bg-white/[0.07]"
       }`}
     >
-      <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+      <div className="text-xs font-semibold uppercase tracking-wide text-[var(--nx-muted)]">
         {label}
       </div>
-      <div className="mt-2 font-mono text-2xl font-semibold text-white">
+      <div className="mt-2 font-mono text-2xl font-semibold text-[var(--nx-text)]">
         {value.toLocaleString()}
       </div>
     </button>
@@ -459,16 +459,16 @@ function InventoryTable({
   const active = catalog?.[tab];
   if (!active || active.items.length === 0) {
     return (
-      <div className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-10 text-center text-sm text-slate-400">
+      <div className="rounded-xl border border-[var(--nx-border)] bg-white/[0.04] px-4 py-10 text-center text-sm text-[var(--nx-muted)]">
         No {tab} created across your customers yet.
       </div>
     );
   }
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-white/[0.04]">
+    <div className="overflow-x-auto rounded-xl border border-[var(--nx-border)] bg-white/[0.04]">
       <table className="min-w-full text-sm">
-        <thead className="bg-white/[0.04] text-left text-xs uppercase tracking-wide text-slate-400">
+        <thead className="bg-white/[0.04] text-left text-xs uppercase tracking-wide text-[var(--nx-muted)]">
           <tr>
             <th className="px-4 py-3">Name</th>
             <th className="px-4 py-3">Customer</th>
@@ -477,21 +477,21 @@ function InventoryTable({
             <th className="px-4 py-3 text-right">Updated</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-white/10">
+        <tbody className="divide-y divide-[var(--nx-border)]">
           {tab === "templates" &&
             (active.items as TemplateItem[]).map((item) => (
               <tr key={item.id} className="hover:bg-white/[0.03]">
-                <td className="px-4 py-3 font-medium text-white">{item.name}</td>
-                <td className="px-4 py-3 text-xs text-slate-400">
+                <td className="px-4 py-3 font-medium text-[var(--nx-text)]">{item.name}</td>
+                <td className="px-4 py-3 text-xs text-[var(--nx-muted)]">
                   {item.tenantName}
                 </td>
-                <td className="px-4 py-3 text-xs text-slate-400">
+                <td className="px-4 py-3 text-xs text-[var(--nx-muted)]">
                   {item.category} · {item.language} · {item.messageCount} msgs
                 </td>
-                <td className="px-4 py-3 text-xs text-slate-300">
+                <td className="px-4 py-3 text-xs text-[var(--nx-text)]">
                   {item.status}
                 </td>
-                <td className="px-4 py-3 text-right text-xs text-slate-500">
+                <td className="px-4 py-3 text-right text-xs text-[var(--nx-muted)]">
                   {formatDate(item.updatedAt)}
                 </td>
               </tr>
@@ -499,17 +499,17 @@ function InventoryTable({
           {tab === "flows" &&
             (active.items as FlowItem[]).map((item) => (
               <tr key={item.id} className="hover:bg-white/[0.03]">
-                <td className="px-4 py-3 font-medium text-white">{item.name}</td>
-                <td className="px-4 py-3 text-xs text-slate-400">
+                <td className="px-4 py-3 font-medium text-[var(--nx-text)]">{item.name}</td>
+                <td className="px-4 py-3 text-xs text-[var(--nx-muted)]">
                   {item.tenantName}
                 </td>
-                <td className="px-4 py-3 text-xs text-slate-400">
+                <td className="px-4 py-3 text-xs text-[var(--nx-muted)]">
                   {item.trigger} · AI intent {item.aiIntentEnabled ? "on" : "off"}
                 </td>
-                <td className="px-4 py-3 text-xs text-slate-300">
+                <td className="px-4 py-3 text-xs text-[var(--nx-text)]">
                   {item.isActive ? "Active" : "Inactive"}
                 </td>
-                <td className="px-4 py-3 text-right text-xs text-slate-500">
+                <td className="px-4 py-3 text-right text-xs text-[var(--nx-muted)]">
                   {formatDate(item.updatedAt)}
                 </td>
               </tr>
@@ -517,17 +517,17 @@ function InventoryTable({
           {tab === "services" &&
             (active.items as ServiceItem[]).map((item) => (
               <tr key={item.id} className="hover:bg-white/[0.03]">
-                <td className="px-4 py-3 font-medium text-white">{item.name}</td>
-                <td className="px-4 py-3 text-xs text-slate-400">
+                <td className="px-4 py-3 font-medium text-[var(--nx-text)]">{item.name}</td>
+                <td className="px-4 py-3 text-xs text-[var(--nx-muted)]">
                   {item.tenantName}
                 </td>
-                <td className="px-4 py-3 text-xs text-slate-400">
+                <td className="px-4 py-3 text-xs text-[var(--nx-muted)]">
                   {item.durationMinutes} min · {formatMoney(item.priceInPaisa)}
                 </td>
-                <td className="px-4 py-3 text-xs text-slate-300">
+                <td className="px-4 py-3 text-xs text-[var(--nx-text)]">
                   {item.isActive ? "Active" : "Inactive"}
                 </td>
-                <td className="px-4 py-3 text-right text-xs text-slate-500">
+                <td className="px-4 py-3 text-right text-xs text-[var(--nx-muted)]">
                   {formatDate(item.updatedAt)}
                 </td>
               </tr>

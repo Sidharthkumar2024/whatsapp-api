@@ -164,7 +164,8 @@ export async function chargeSavedPaymentMethod(params: {
       };
     }
 
-    if (data.status === "succeeded") {
+    if (data.status === "succeeded" && typeof data.id === "string" && data.id &&
+      data.amount_received === params.amount && data.currency === params.currency.toLowerCase()) {
       return {
         success: true,
         chargeId: data.id,
@@ -173,7 +174,7 @@ export async function chargeSavedPaymentMethod(params: {
 
     return {
       success: false,
-      error: `Payment intent status: ${data.status}`,
+      error: data.status === "succeeded" ? "Captured Stripe payment did not match the requested amount or currency." : `Payment intent status: ${data.status}`,
     };
   } catch (error) {
     console.error("[stripe] charge error:", error);
@@ -225,6 +226,7 @@ export interface StripeSetupIntentResponse {
   client_secret: string;
   customer: string | null;
   payment_method: string | null;
+  metadata?: Record<string, string>;
 }
 
 /**

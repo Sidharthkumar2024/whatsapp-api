@@ -2,11 +2,12 @@ import type { Server as HttpServer } from "node:http";
 import { Server as SocketIOServer, type Socket } from "socket.io";
 import { createAdapter } from "@socket.io/redis-adapter";
 import { createClient } from "redis";
-import { authService } from "../services/auth.service";
+import { authService, isAccessSessionCurrent, type AccessSessionIdentity } from "../services/auth.service";
 import { conversationViewers } from "../services/conversationAccess";
 import { maskPhonesDeep } from "../middleware/privacy";
 import { getAuthContext } from "./redis";
 import { getAllowedWebOrigins } from "./webOrigins";
+import { assertCustomerOriginTenant, browserOriginAccess, getCustomerWebOrigin, setCustomerWebOrigin } from "./customerWebOrigin";
 import { isPlatformSessionActive } from "../services/platformSession.service";
 
 // ----------------------------------------------------------------------------
@@ -33,14 +34,13 @@ export type RealtimeEvent =
   | "conversation:updated"
   | "lead:created"
   | "appointment:booked"
-  | "form:submitted";
+  | "form:submitted"
+  | "whatsapp-call:refresh";
 
-interface AuthedSocketData {
-  userId: string;
+interface AuthedSocketData extends AccessSessionIdentity {
   role: string;
   tenantId: string | null;
   platformSessionId?: string;
-  actorUserId?: string;
   expiresAt?: number;
 }
 
@@ -50,6 +50,10 @@ let subClient: ReturnType<typeof createClient> | null = null;
 
 function tenantUserRoom(tenantId: string, userId: string) {
   return `tenant:${tenantId}:user:${userId}`;
+}
+
+function accountSessionRoom(userId: string, authSessionVersion = 0) {
+  return `auth-account:${userId}:${authSessionVersion}`;
 }
 
 async function buildRedisAdapter() {
@@ -79,10 +83,23 @@ async function buildRedisAdapter() {
 export async function attachRealtime(server: HttpServer): Promise<void> {
   if (io) return;
 
+  const staticOrigins = getAllowedWebOrigins();
   io = new SocketIOServer(server, {
     cors: {
-      origin: getAllowedWebOrigins(),
+      origin(origin, callback) {
+        void browserOriginAccess(origin, staticOrigins).then(({ allowed }) => callback(null, allowed), callback);
+      },
       credentials: true,
+    },
+    allowRequest(req, callback) {
+      void browserOriginAccess(req.headers.origin, staticOrigins).then((access) => {
+        if (access.allowed) {
+          if (access.scope) setCustomerWebOrigin(req, access.scope);
+          callback(null, true);
+        } else {
+          callback("Browser origin is not allowed", false);
+        }
+      }, () => callback("Browser origin could not be verified", false));
     },
     path: "/realtime",
   });
@@ -106,7 +123,11 @@ export async function attachRealtime(server: HttpServer): Promise<void> {
         return next(new Error("Missing access token"));
       }
       const payload = authService.verifyAccessToken(token);
-      if (payload.platformSessionId && !await isPlatformSessionActive(payload.platformSessionId, payload.actorUserId ?? payload.userId)) {
+      if (!await isAccessSessionCurrent(payload)) {
+        return next(new Error("Session has been revoked"));
+      }
+      const cookieVersion = (payload.actorUserId ? payload.actorAuthSessionVersion : payload.authSessionVersion) ?? 0;
+      if (payload.platformSessionId && !await isPlatformSessionActive(payload.platformSessionId, payload.actorUserId ?? payload.userId, cookieVersion)) {
         return next(new Error("Browser session has expired"));
       }
 
@@ -117,13 +138,18 @@ export async function attachRealtime(server: HttpServer): Promise<void> {
       if (ctx && (ctx.userStatus !== "ACTIVE" || (ctx.tenantStatus && ctx.tenantStatus !== "ACTIVE"))) {
         return next(new Error("Account or tenant is not active"));
       }
+      const scope = getCustomerWebOrigin(socket.request);
+      if (scope && !ctx) return next(new Error("Account could not be verified"));
+      await assertCustomerOriginTenant(scope, ctx?.tenantId);
 
       const data: AuthedSocketData = {
         userId: payload.userId,
         role: payload.role,
         tenantId: ctx ? ctx.tenantId : (payload.tenantId ?? null),
         platformSessionId: payload.platformSessionId,
+        authSessionVersion: payload.authSessionVersion,
         actorUserId: payload.actorUserId,
+        actorAuthSessionVersion: payload.actorAuthSessionVersion,
         expiresAt: payload.exp ? payload.exp * 1000 : undefined,
       };
       // socket.data is `any` on the socket.io type; assign directly rather
@@ -138,23 +164,32 @@ export async function attachRealtime(server: HttpServer): Promise<void> {
   io.on("connection", (socket: Socket) => {
     const data = socket.data as AuthedSocketData;
     void (async () => {
+      const authRooms = [accountSessionRoom(data.userId, data.authSessionVersion)];
+      if (data.actorUserId) authRooms.push(accountSessionRoom(data.actorUserId, data.actorAuthSessionVersion));
+      if (data.platformSessionId) authRooms.push(`platform-session:${data.platformSessionId}`);
+      // Join revocation rooms first so a reset or logout racing the handshake
+      // either disconnects the socket or fails the recheck before it sees data.
+      await socket.join(authRooms);
+      if (!await isAccessSessionCurrent(data) || !socket.connected) {
+        socket.disconnect(true);
+        return;
+      }
       if (data.platformSessionId) {
-        // Join the revocation room first, then verify again before joining
-        // rooms carrying data so a concurrent logout cannot leave a live socket.
-        await socket.join(`platform-session:${data.platformSessionId}`);
-        if (!await isPlatformSessionActive(data.platformSessionId, data.actorUserId ?? data.userId) || !socket.connected) {
+        const cookieVersion = (data.actorUserId ? data.actorAuthSessionVersion : data.authSessionVersion) ?? 0;
+        if (!await isPlatformSessionActive(data.platformSessionId, data.actorUserId ?? data.userId, cookieVersion) || !socket.connected) {
           socket.disconnect(true);
           return;
         }
-        if (data.expiresAt) {
-          const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, data.expiresAt - Date.now()));
-          expiry.unref();
-          socket.once("disconnect", () => clearTimeout(expiry));
-        }
+      }
+      if (data.expiresAt) {
+        const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, data.expiresAt - Date.now()));
+        expiry.unref();
+        socket.once("disconnect", () => clearTimeout(expiry));
       }
       if (data.tenantId) {
         await socket.join(`tenant:${data.tenantId}`);
         await socket.join(tenantUserRoom(data.tenantId, data.userId));
+        if (!data.actorUserId) await socket.join(`whatsapp-call:${data.tenantId}:${data.userId}`);
       }
       await socket.join(`user:${data.userId}`);
       if (process.env.REALTIME_LOG_CONNECTIONS === "true") {
@@ -168,6 +203,10 @@ export async function attachRealtime(server: HttpServer): Promise<void> {
 
 export function disconnectPlatformSession(id: string): void {
   io?.in(`platform-session:${id}`).disconnectSockets(true);
+}
+
+export function disconnectAccountSessionVersion(userId: string, authSessionVersion: number): void {
+  io?.in(accountSessionRoom(userId, authSessionVersion)).disconnectSockets(true);
 }
 
 export function emitToTenant(
@@ -229,4 +268,9 @@ export function isRealtimeAttached(): boolean {
 
 export function realtimeConnectionCount(): number {
   return io?.engine.clientsCount ?? 0;
+}
+
+/** Dedicated direct-session room: impersonated Support sockets never join. No SDP or PII. */
+export function emitWhatsAppCallRefresh(tenantId: string, userId: string): void {
+  io?.to(`whatsapp-call:${tenantId}:${userId}`).emit("whatsapp-call:refresh", {});
 }

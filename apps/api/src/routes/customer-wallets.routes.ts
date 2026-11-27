@@ -46,11 +46,13 @@ import {
   type CustomerWalletSettingsPatch,
 } from "../services/customerWalletSettings.service";
 import { updateWalletSettings, ensureWallet } from "../services/wallet.service";
+import { customerWalletView, hasVerifiedWalletPaymentMethod, walletPaymentMethodBinding } from "../services/walletPaymentMethod.service";
 import { prisma } from "@nexaflow/db";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   createRazorpayCustomer,
   createRazorpayOrder,
+  getRazorpayOrder,
   getRazorpayPayment,
   isRazorpayConfigured,
 } from "../lib/razorpay";
@@ -140,9 +142,9 @@ router.get(
       res.json({
         success: true,
         data: {
-          wallets: aiWallet ? [primaryWallet, aiWallet] : [primaryWallet],
-          primaryWallet,
-          aiWallet,
+          wallets: aiWallet ? [customerWalletView(primaryWallet), customerWalletView(aiWallet)] : [customerWalletView(primaryWallet)],
+          primaryWallet: customerWalletView(primaryWallet),
+          aiWallet: aiWallet ? customerWalletView(aiWallet) : null,
         },
       });
     } catch (err) {
@@ -293,7 +295,7 @@ router.post(
         // Reuse the wallet's existing Stripe customer when present so
         // repeated setups don't litter the Stripe account.
         const customerId =
-          wallet.autoRechargeCustomerId?.startsWith("cus_") === true
+          hasVerifiedWalletPaymentMethod(wallet) && wallet.autoRechargeCustomerId?.startsWith("cus_") === true
             ? wallet.autoRechargeCustomerId
             : (
                 await createStripeCustomer({
@@ -304,7 +306,7 @@ router.post(
               ).id;
         const intent = await createStripeSetupIntent({
           customerId,
-          metadata: { tenantId: req.tenantId!, walletId: wallet.id },
+          metadata: { tenantId: req.tenantId!, walletId: wallet.id, customerId, purpose: "payment_method_auth" },
         });
         res.json({
           success: true,
@@ -336,7 +338,7 @@ router.post(
         );
       }
       const customer =
-        wallet.autoRechargeCustomerId?.startsWith("cust_") === true
+        hasVerifiedWalletPaymentMethod(wallet) && wallet.autoRechargeCustomerId?.startsWith("cust_") === true
           ? { id: wallet.autoRechargeCustomerId }
           : await createRazorpayCustomer({
               name: user?.name ?? tenant.name,
@@ -347,10 +349,11 @@ router.post(
       const order = await createRazorpayOrder({
         amount: RAZORPAY_AUTH_AMOUNT_PAISE,
         currency: "INR",
-        receipt: `pmauth_${wallet.id.slice(-20)}`,
+        receipt: `pmauth_${wallet.id.slice(-12)}_${Date.now()}`,
         notes: {
           tenantId: req.tenantId!,
           walletId: wallet.id,
+          customerId: customer.id,
           purpose: "payment_method_auth",
         },
       });
@@ -397,35 +400,29 @@ router.post(
       const body = pmConfirmSchema.parse(req.body);
       const wallet = await ensureWallet(req.tenantId!);
 
-      let patch: CustomerWalletSettingsPatch;
+      let method: { provider: "stripe" | "razorpay"; customerId: string; token: string };
+      let billing: CustomerWalletSettingsPatch = {};
       if (body.provider === "stripe") {
         const intent = await getStripeSetupIntent(body.setupIntentId);
-        if (intent.status !== "succeeded" || !intent.payment_method) {
+        if (intent.status !== "succeeded" || !intent.payment_method || !intent.customer) {
           throw new ApiError(
             ErrorCodes.BAD_REQUEST,
             400,
             `Payment method setup not completed (status: ${intent.status}).`,
           );
         }
-        // The SetupIntent must belong to this tenant's wallet — a
-        // guessed intent id from another account is rejected.
         if (
-          wallet.autoRechargeCustomerId &&
-          intent.customer &&
-          intent.customer !== wallet.autoRechargeCustomerId &&
-          wallet.autoRechargeCustomerId.startsWith("cus_")
+          intent.id !== body.setupIntentId || intent.metadata?.purpose !== "payment_method_auth" ||
+          intent.metadata.tenantId !== req.tenantId || intent.metadata.walletId !== wallet.id ||
+          intent.metadata.customerId !== intent.customer
         ) {
           throw new ApiError(
             ErrorCodes.FORBIDDEN,
             403,
-            "Setup intent belongs to a different customer.",
+            "Setup intent belongs to a different wallet or setup.",
           );
         }
-        patch = {
-          autoRechargePaymentProvider: "stripe",
-          autoRechargePaymentMethodToken: intent.payment_method,
-          autoRechargeCustomerId: intent.customer,
-        };
+        method = { provider: "stripe", customerId: intent.customer, token: intent.payment_method };
       } else {
         const payment = await getRazorpayPayment(body.paymentId);
         if (payment.status !== "captured" && payment.status !== "authorized") {
@@ -442,18 +439,33 @@ router.post(
             "Razorpay did not mint a reusable token for this payment — retry the setup with a supported card.",
           );
         }
-        patch = {
-          autoRechargePaymentProvider: "razorpay",
-          autoRechargePaymentMethodToken: payment.token_id,
-          autoRechargeCustomerId: payment.customer_id,
+        if (payment.id !== body.paymentId || !payment.order_id || payment.currency !== "INR" || payment.amount !== RAZORPAY_AUTH_AMOUNT_PAISE) {
+          throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Payment does not match a wallet setup order.");
+        }
+        const order = await getRazorpayOrder(payment.order_id);
+        if (order.id !== payment.order_id || order.currency !== payment.currency || order.amount !== payment.amount ||
+          order.notes?.purpose !== "payment_method_auth" || order.notes.tenantId !== req.tenantId ||
+          order.notes.walletId !== wallet.id || order.notes.customerId !== payment.customer_id) {
+          throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Payment belongs to a different wallet or setup.");
+        }
+        method = { provider: "razorpay", customerId: payment.customer_id, token: payment.token_id };
+        billing = {
           autoRechargeBillingEmail: body.billingEmail,
           autoRechargeBillingContact: body.billingContact,
         };
       }
 
+      const savedMethod = {
+        autoRechargePaymentProvider: method.provider,
+        autoRechargeCustomerId: method.customerId,
+        autoRechargePaymentMethodToken: method.token,
+      };
       const updated = await updateWalletSettings({
         tenantId: req.tenantId!,
-        ...patch,
+        ...savedMethod,
+        ...billing,
+        ...(hasVerifiedWalletPaymentMethod(wallet) ? {} : { autoRechargeEnabled: false }),
+        autoRechargePaymentMethodBinding: walletPaymentMethodBinding({ ...wallet, ...savedMethod }),
       });
 
       await logAudit({
@@ -463,10 +475,7 @@ router.post(
         resource: "wallet_payment_method",
         resourceId: updated.id,
         newValues: {
-          provider: patch.autoRechargePaymentProvider,
-          customerId: patch.autoRechargeCustomerId,
-          // Token ids are opaque references, not card data — safe to audit.
-          paymentMethodToken: patch.autoRechargePaymentMethodToken,
+          provider: method.provider,
         },
         ...extractRequestMeta(req),
       });
@@ -474,9 +483,9 @@ router.post(
       res.json({
         success: true,
         data: {
-          provider: patch.autoRechargePaymentProvider,
-          customerId: patch.autoRechargeCustomerId,
-          paymentMethodToken: patch.autoRechargePaymentMethodToken,
+          provider: method.provider,
+          customerId: method.customerId,
+          paymentMethodVerified: true,
         },
       });
     } catch (err) {
@@ -563,7 +572,7 @@ router.get(
       const items = await listInvoicesForTenant({
         tenantId: req.tenantId!,
       });
-      res.json({ success: true, data: items });
+      res.set("Cache-Control", "private, no-store").json({ success: true, data: items });
     } catch (err) {
       next(err);
     }
@@ -666,28 +675,16 @@ router.put(
       if (willBeEnabled) {
         const amount =
           patch.autoRechargeAmountCredits ?? current.autoRechargeAmountCredits;
-        const provider =
-          patch.autoRechargePaymentProvider !== undefined
-            ? patch.autoRechargePaymentProvider
-            : current.autoRechargePaymentProvider;
-        const token =
-          patch.autoRechargePaymentMethodToken !== undefined
-            ? patch.autoRechargePaymentMethodToken
-            : current.autoRechargePaymentMethodToken;
-        const customerId =
-          patch.autoRechargeCustomerId !== undefined
-            ? patch.autoRechargeCustomerId
-            : current.autoRechargeCustomerId;
-        if (!amount || amount <= 0 || !provider || !token || !customerId) {
+        if (!amount || amount <= 0 || !hasVerifiedWalletPaymentMethod(current)) {
           throw new ApiError(
             ErrorCodes.BAD_REQUEST,
             400,
-            "Enabling auto-recharge requires amount, payment provider, and a saved payment method.",
+            "Enabling auto-recharge requires an amount and a verified payment method.",
           );
         }
         // Razorpay's create/recurring endpoint refuses charges without
         // the customer's email + contact, so demand them up front.
-        if (provider === "razorpay") {
+        if (current.autoRechargePaymentProvider === "razorpay") {
           const email =
             patch.autoRechargeBillingEmail !== undefined
               ? patch.autoRechargeBillingEmail
@@ -710,7 +707,7 @@ router.put(
         tenantId: req.tenantId!,
         ...patch,
       });
-      res.json({ success: true, data: wallet });
+      res.json({ success: true, data: customerWalletView(wallet) });
     } catch (err) {
       next(err);
     }
@@ -742,12 +739,7 @@ router.get(
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Invoice not found.");
       }
       const bytes = await loadInvoicePdfBytes(invoice);
-      res.setHeader("Content-Type", "application/pdf");
-      res.setHeader(
-        "Content-Disposition",
-        `attachment; filename="${invoice.invoiceNumber}.pdf"`,
-      );
-      res.send(bytes);
+      res.set("Cache-Control", "private, no-store").attachment(`${invoice.invoiceNumber}.pdf`).send(bytes);
     } catch (err) {
       next(err);
     }

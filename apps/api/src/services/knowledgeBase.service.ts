@@ -11,6 +11,8 @@ import {
   hashEmbeddingInput,
 } from "./knowledgeBaseEmbedding.service";
 
+import { nextKnowledgeResync, type KnowledgeResyncInterval } from "./knowledgeWebSource";
+
 const MAX_TITLE = 200;
 const MAX_CONTENT = 50_000;
 const MAX_SUMMARY = 1000;
@@ -39,6 +41,7 @@ export interface KnowledgeBaseEntryPublic {
   tags: string[];
   source: string | null;
   sourceUrl: string | null;
+  resyncInterval: string | null;
   status: KnowledgeBaseStatus;
   publishedAt: string | null;
   archivedAt: string | null;
@@ -60,7 +63,9 @@ export interface KnowledgeBaseEntryInput {
   tags?: unknown;
   source?: string | null;
   sourceUrl?: string | null;
+  resyncInterval?: KnowledgeResyncInterval | null;
   publish?: boolean;
+  knowledgeBaseId?: string;
 }
 
 export function toPublic(entry: KnowledgeBaseEntry): KnowledgeBaseEntryPublic {
@@ -77,6 +82,7 @@ export function toPublic(entry: KnowledgeBaseEntry): KnowledgeBaseEntryPublic {
     tags: entry.tags,
     source: entry.source,
     sourceUrl: entry.sourceUrl,
+    resyncInterval: entry.resyncInterval,
     status: entry.status,
     publishedAt: entry.publishedAt?.toISOString() ?? null,
     archivedAt: entry.archivedAt?.toISOString() ?? null,
@@ -214,6 +220,7 @@ export async function listEntries(
     status?: string;
     category?: string;
     search?: string;
+    knowledgeBaseId?: string;
   } = {},
 ): Promise<{
   entries: KnowledgeBaseEntryPublic[];
@@ -224,6 +231,7 @@ export async function listEntries(
   const status = validateStatus(opts.status);
   const category = opts.category ? validateCategory(opts.category) : undefined;
   const where: Prisma.KnowledgeBaseEntryWhereInput = { tenantId };
+  if (opts.knowledgeBaseId) where.knowledgeBaseId = opts.knowledgeBaseId;
   if (status) where.status = status;
   if (category) where.category = category;
   if (opts.search?.trim()) {
@@ -265,9 +273,13 @@ export async function createEntry(
   const publish = input.publish === true;
   const now = new Date();
 
+  if (input.knowledgeBaseId && !await prisma.knowledgeBase.findFirst({ where: { id: input.knowledgeBaseId, tenantId }, select: { id: true } })) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Knowledge base not found.");
+  }
   const entry = await prisma.knowledgeBaseEntry.create({
     data: {
       tenantId,
+      knowledgeBaseId: input.knowledgeBaseId,
       title,
       content,
       summary,
@@ -275,6 +287,8 @@ export async function createEntry(
       tags,
       source,
       sourceUrl,
+      resyncInterval: (source === "page" || source === "website") && sourceUrl?.startsWith("https://") ? input.resyncInterval : null,
+      nextResyncAt: (source === "page" || source === "website") && sourceUrl?.startsWith("https://") ? nextKnowledgeResync(input.resyncInterval ?? null) : null,
       status: publish ? "PUBLISHED" : "DRAFT",
       publishedAt: publish ? now : null,
     },
@@ -311,7 +325,7 @@ export async function updateEntry(
   entryId: string,
   input: KnowledgeBaseEntryInput,
 ): Promise<KnowledgeBaseEntryPublic> {
-  await findScoped(tenantId, entryId);
+  const current = await findScoped(tenantId, entryId);
   const data: Prisma.KnowledgeBaseEntryUpdateInput = {};
 
   if (input.title !== undefined) {
@@ -334,6 +348,14 @@ export async function updateEntry(
   }
   if (input.sourceUrl !== undefined) {
     data.sourceUrl = validateUrl("sourceUrl", input.sourceUrl);
+  }
+
+  if (input.resyncInterval !== undefined || input.source !== undefined || input.sourceUrl !== undefined) {
+    const source = input.source === undefined ? current.source : input.source;
+    const url = input.sourceUrl === undefined ? current.sourceUrl : input.sourceUrl;
+    const interval = input.resyncInterval === undefined ? current.resyncInterval : input.resyncInterval;
+    data.resyncInterval = (source === "page" || source === "website") && url?.startsWith("https://") ? interval : null;
+    data.nextResyncAt = nextKnowledgeResync(data.resyncInterval as string | null);
   }
 
   const embeddingSensitiveFields = [

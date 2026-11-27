@@ -1,6 +1,6 @@
 import type { AuthUserPublic } from "@nexaflow/shared";
 import type { FirebaseOptions } from "firebase/app";
-import { api, tokenStore } from "./api";
+import { api, tokenStore, captureBrowserSession, browserSessionIsCurrent, type BrowserSessionSnapshot } from "./api";
 import { isImpersonating } from "./jwtDecode";
 
 const DEVICE_PATH = "/api/v1/devices";
@@ -46,18 +46,26 @@ async function readDevice(): Promise<DeviceRecord | null> {
   return response ? response.json() as Promise<DeviceRecord> : null;
 }
 
-async function writeDevice(device: DeviceRecord) {
-  const cache = await caches.open(CACHE_NAME);
-  await cache.put(DEVICE_RECORD, new Response(JSON.stringify(device), {
-    headers: { "Content-Type": "application/json" },
-  }));
+let deviceMutation: Promise<void> = Promise.resolve();
+function serializeDeviceMutation(operation: () => Promise<void>): Promise<void> {
+  const result = deviceMutation.then(operation, operation);
+  deviceMutation = result.catch(() => undefined);
+  return result;
 }
-
-async function removeDevice() {
-  if (await caches.has(CACHE_NAME)) {
+async function writeDevice(device: DeviceRecord, current: () => boolean = () => true) {
+  return serializeDeviceMutation(async () => {
+    if (!current()) return;
     const cache = await caches.open(CACHE_NAME);
-    await cache.delete(DEVICE_RECORD);
-  }
+    if (!current()) return;
+    await cache.put(DEVICE_RECORD, new Response(JSON.stringify(device), { headers: { "Content-Type": "application/json" } }));
+  });
+}
+async function removeDevice(current: () => boolean = () => true) {
+  return serializeDeviceMutation(async () => {
+    if (!current() || !await caches.has(CACHE_NAME) || !current()) return;
+    const cache = await caches.open(CACHE_NAME);
+    if (current()) await cache.delete(DEVICE_RECORD);
+  });
 }
 
 function ownsDevice(device: DeviceRecord | null, user: BrowserPushUser): device is DeviceRecord {
@@ -118,13 +126,15 @@ async function activeWorker() {
   return registration;
 }
 
-async function unsubscribeBrowser() {
+async function unsubscribeBrowser(current: () => boolean = () => true) {
   const worker = await ownWorker();
+  if (!current()) return;
   const subscription = await worker?.pushManager.getSubscription();
+  if (!current()) return;
   if (subscription) await subscription.unsubscribe();
-  if (worker) {
+  if (worker && current()) {
     const notices = await worker.getNotifications();
-    for (const notice of notices) notice.close();
+    for (const notice of notices) { if (current()) notice.close(); }
   }
 }
 
@@ -134,10 +144,11 @@ function revokeToken(token: string, signal?: AbortSignal) {
 
 export async function enableBrowserPush(config: EnabledConfig, user: BrowserPushUser): Promise<NotificationPermission> {
   if (!user.tenantId || isImpersonating(tokenStore.getAccess())) throw new Error("An active account is required.");
-  const generation = sessionGeneration;
+  const generation = sessionGeneration, session = captureBrowserSession();
+  const current = () => generation === sessionGeneration && browserSessionIsCurrent(session);
   // Keep the permission prompt within the user's click, before loading the SDK.
   const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
-  if (permission !== "granted" || generation !== sessionGeneration) return permission;
+  if (permission !== "granted" || !current()) return permission;
 
   const [firebase, messaging] = await Promise.all([import("firebase/app"), import("firebase/messaging")]);
   if (!await messaging.isSupported()) throw new Error("Browser notifications are unsupported.");
@@ -150,41 +161,47 @@ export async function enableBrowserPush(config: EnabledConfig, user: BrowserPush
 
   const device = { enabled: true, token, endpoint: subscription.endpoint, userId: user.id, tenantId: user.tenantId };
   try {
-    if (generation !== sessionGeneration) throw new Error("The account session has changed.");
+    if (!current()) throw new Error("The account session has changed.");
     await api.post(DEVICE_PATH, { fcmToken: token, platform: "WEB" });
-    if (generation !== sessionGeneration) throw new Error("The account session has changed.");
-    await writeDevice(device);
-    if (generation !== sessionGeneration) throw new Error("The account session has changed.");
+    if (!current()) throw new Error("The account session has changed.");
+    await writeDevice(device, current);
+    if (!current()) throw new Error("The account session has changed.");
     return permission;
   } catch (error) {
-    await Promise.allSettled([removeDevice(), unsubscribeBrowser(), revokeToken(token, AbortSignal.timeout(2_000))]);
+    await Promise.allSettled([removeDevice(current), unsubscribeBrowser(current), current() ? revokeToken(token, AbortSignal.timeout(2_000)) : Promise.resolve()]);
     throw error;
   }
 }
 
 export async function disableBrowserPush(user: BrowserPushUser) {
+  const session = captureBrowserSession(), current = () => browserSessionIsCurrent(session);
   if (isImpersonating(tokenStore.getAccess())) return;
   const device = await readDevice();
-  if (!ownsDevice(device, user)) return;
+  if (!current() || !ownsDevice(device, user)) return;
   // Stop OS notifications immediately, even if the account API is offline.
-  await writeDevice({ ...device, enabled: false });
-  const [revoked] = await Promise.allSettled([revokeToken(device.token, AbortSignal.timeout(8_000)), unsubscribeBrowser()]);
+  await writeDevice({ ...device, enabled: false }, current);
+  if (!current()) return;
+  const [revoked] = await Promise.allSettled([revokeToken(device.token, AbortSignal.timeout(8_000)), unsubscribeBrowser(current)]);
+  if (!current()) return;
   if (revoked.status === "rejected") throw revoked.reason;
-  await removeDevice();
+  await removeDevice(current);
 }
 
-export async function disableBrowserPushForSignOut() {
+export async function disableBrowserPushForSignOut(session: BrowserSessionSnapshot = captureBrowserSession()) {
+  const current = () => browserSessionIsCurrent(session);
+  if (!current()) return;
   sessionGeneration += 1;
   if (typeof window === "undefined" || !("caches" in window)) return;
   if (isImpersonating(tokenStore.getAccess())) return;
   const device = await readDevice().catch(() => null);
-  if (!device) return;
-  await removeDevice().catch(() => undefined);
+  if (!device || !current()) return;
+  await removeDevice(current).catch(() => undefined);
+  if (!current()) return;
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
-      Promise.allSettled([revokeToken(device.token, controller.signal), unsubscribeBrowser()]),
+      Promise.allSettled([revokeToken(device.token, controller.signal), unsubscribeBrowser(current)]),
       new Promise<void>((resolve) => {
         timer = setTimeout(() => { controller.abort(); resolve(); }, 2_000);
       }),

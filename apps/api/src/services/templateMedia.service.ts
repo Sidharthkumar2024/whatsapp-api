@@ -73,7 +73,7 @@ async function loadSample(sample: string, kind: Kind, tenantId: string, apiUrl: 
   return { bytes, mimeType };
 }
 
-async function uploadMetaSample(appId: string, token: string, sample: { bytes: Buffer; mimeType: string }, signal: AbortSignal) {
+export async function uploadMetaSample(appId: string, token: string, sample: { bytes: Buffer; mimeType: string }, signal: AbortSignal) {
   const startUrl = new URL(`${META_GRAPH_BASE}/${appId}/uploads`);
   startUrl.searchParams.set("file_name", sampleNames[sample.mimeType]);
   startUrl.searchParams.set("file_length", String(sample.bytes.length));

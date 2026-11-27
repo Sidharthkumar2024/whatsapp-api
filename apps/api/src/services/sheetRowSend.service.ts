@@ -8,14 +8,14 @@
 // Safety rules:
 //   - Turning it on records how many data rows exist; only rows after that
 //     are ever sent. Existing rows are never messaged.
-//   - Each row is claimed in SheetRowSend (unique per row content) before
-//     sending, so it is sent at most once even with several workers or if
-//     rows shift.
+//   - Each appended position is claimed before sending. A checksum of the
+//     handled prefix detects reordered or deleted rows. Matching values on
+//     separate appended rows are separate sends.
 //   - Sends go through sendTemplateToPhone (opt-out, compliance, wallet,
 //     throttle; debit after WhatsApp accepts).
 //   - Out of credit (402) or throttled (429): stop this run, release the
-//     claim, and try that row again next run. Other failures are logged
-//     and skipped.
+//     claim, and try that row again next run. Unknown delivery outcomes
+//     pause the cursor for review before more rows can be processed.
 // =====================================================================
 import crypto from "node:crypto";
 import { Worker } from "bullmq";
@@ -26,10 +26,20 @@ import { downloadCsv, parseCsv } from "./googleSheetsSync.service";
 import { readSheetValuesOAuth } from "./googleWorkspaceSync.service";
 import { sendTemplateToPhone } from "./templateSend.service";
 import { bodyOnlyTemplateHeaderError, variableNumbers } from "./whatsappTemplate.service";
+import { getTenantFeatures } from "./features.service";
 
 export const MAX_ROWS_PER_RUN = 50;
 const SWEEP_EVERY_MS = 2 * 60 * 1000;
 const SWEEP_JOB = "sheet-row-send-sweep";
+const STALE_CLAIM_MS = 10 * 60 * 1000;
+const ROW_SENDING = "sending";
+const ROW_UNCONFIRMED = "unconfirmed";
+const UNCONFIRMED_DETAIL = "WhatsApp may have accepted this row before the send was interrupted. Check its conversation before continuing.";
+const activeSheet = {
+  provider: IntegrationProvider.GOOGLE_SHEETS,
+  status: IntegrationStatus.CONNECTED,
+  tenant: { status: "ACTIVE", OR: [{ parentTenantId: null }, { parentTenant: { status: "ACTIVE" } }] },
+} satisfies Prisma.IntegrationWhereInput;
 
 export interface RowSendSettings {
   enabled: boolean;
@@ -41,6 +51,10 @@ export interface RowSendSettings {
   /** Data rows (below the header) already present or handled. */
   lastRow: number;
   enabledAt: string;
+  /** Existing rows at activation. Older settings only record enabledAt. */
+  startRow?: number;
+  generation?: string;
+  prefixFingerprint?: string;
 }
 
 const key = (h: string) => h.trim().toLowerCase().replace(/\s+/g, "_");
@@ -50,8 +64,31 @@ export function normalizeSheetPhone(raw: string): string | null {
   return /^[1-9]\d{6,14}$/.test(digits) ? `+${digits}` : null;
 }
 
-export function rowFingerprint(cells: string[]): string {
-  return crypto.createHash("sha256").update(JSON.stringify(cells.map((c) => c.trim()))).digest("hex");
+function digest(value: unknown): string {
+  return crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+
+function rowFingerprint(cells: string[]): string {
+  return digest(cells.map((c) => c.trim()));
+}
+
+function encodeDeliveryDetail(content: string, detail?: string): string {
+  // Keep the unique claim key stable across edits. The private content digest
+  // detects edits between a delivery and its cursor write without a migration.
+  return `row-content:${content}:${detail?.slice(0, 300) ?? ""}`;
+}
+
+function readDeliveryDetail(value: string | null): { content: string | null; detail: string | null } {
+  const marked = /^row-content:([0-9a-f]{64}):([\s\S]*)$/.exec(value ?? "");
+  return marked ? { content: marked[1], detail: marked[2] || null } : { content: null, detail: value };
+}
+
+function prefixFingerprint(values: string[][], lastRow: number): string {
+  return digest(values.slice(0, lastRow + 1).map((cells) => {
+    const normalized = cells.map((cell) => cell.trim());
+    while (normalized.at(-1) === "") normalized.pop();
+    return normalized;
+  }));
 }
 
 export interface PlannedRow {
@@ -109,6 +146,10 @@ async function ownSheet(tenantId: string, id: string) {
   return row;
 }
 
+function comparableConfig(config: Prisma.JsonValue) {
+  return config === null ? Prisma.AnyNull : config as Prisma.InputJsonValue;
+}
+
 function settingsOf(config: Prisma.JsonValue): RowSendSettings | null {
   const rs = (config as Record<string, unknown> | null)?.rowSend;
   return rs && typeof rs === "object" ? (rs as RowSendSettings) : null;
@@ -116,8 +157,16 @@ function settingsOf(config: Prisma.JsonValue): RowSendSettings | null {
 
 export async function getRowSend(tenantId: string, id: string) {
   const row = await ownSheet(tenantId, id);
-  const recent = await prisma.sheetRowSend.findMany({ where: { tenantId, integrationId: id }, orderBy: { createdAt: "desc" }, take: 50 });
-  return { integration: { id: row.id, label: row.label, authMethod: row.authMethod, status: row.status }, settings: settingsOf(row.config), recent };
+  const scope = { tenantId, integrationId: id };
+  const [needsReview, recent] = await Promise.all([
+    prisma.sheetRowSend.findMany({ where: { ...scope, outcome: ROW_UNCONFIRMED }, orderBy: { rowNumber: "asc" }, take: 50 }),
+    prisma.sheetRowSend.findMany({ where: { ...scope, outcome: { not: ROW_UNCONFIRMED } }, orderBy: { createdAt: "desc" }, take: 50 }),
+  ]);
+  return {
+    integration: { id: row.id, label: row.label, authMethod: row.authMethod, status: row.status },
+    settings: settingsOf(row.config),
+    recent: [...needsReview, ...recent].slice(0, 50).map(({ fingerprint: _fingerprint, ...delivery }) => ({ ...delivery, detail: readDeliveryDetail(delivery.detail).detail })),
+  };
 }
 
 /**
@@ -144,22 +193,28 @@ export async function enableRowSend(tenantId: string, id: string, input: { templ
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `These columns aren't in the sheet's first row: ${plan.missingColumns.join(", ")}.`);
   }
   const previous = settingsOf(row.config);
+  const range = input.range?.trim() || null;
+  const continuing = previous?.enabled && (previous.range ?? null) === range ? previous : null;
+  const lastRow = continuing?.lastRow ?? plan.dataRows;
+  const generation = continuing ? continuing.generation : crypto.randomUUID();
   const settings: RowSendSettings = {
     enabled: true,
     templateId: input.templateId,
     phoneColumn: input.phoneColumn.trim(),
     nameColumn: input.nameColumn?.trim() || null,
     paramColumns: input.paramColumns.map((c) => c.trim()),
-    range: input.range?.trim() || null,
-    // Existing rows are never sent: start after what is there now (or keep
-    // the earlier position if it was already further along).
-    lastRow: Math.max(plan.dataRows, previous?.lastRow ?? 0),
-    enabledAt: new Date().toISOString(),
+    range,
+    lastRow,
+    enabledAt: continuing?.enabledAt ?? new Date().toISOString(),
+    ...(!continuing ? { startRow: plan.dataRows } : continuing.startRow !== undefined ? { startRow: continuing.startRow } : {}),
+    ...(generation ? { generation } : {}),
+    prefixFingerprint: continuing?.prefixFingerprint ?? prefixFingerprint(values, lastRow),
   };
-  await prisma.integration.update({
-    where: { id: row.id },
-    data: { config: { ...((row.config as Record<string, unknown>) ?? {}), rowSend: settings } as unknown as Prisma.InputJsonValue },
+  const updated = await prisma.integration.updateMany({
+    where: { id: row.id, tenantId, config: { equals: comparableConfig(row.config) } },
+    data: { config: { ...((row.config as Record<string, unknown>) ?? {}), rowSend: settings } as unknown as Prisma.InputJsonValue, error: null },
   });
+  if (!updated.count) throw new ApiError(ErrorCodes.CONFLICT, 409, "The sheet settings changed. Reload and try again.");
   return { settings, headers: plan.headers, existingRows: plan.dataRows };
 }
 
@@ -167,104 +222,217 @@ export async function disableRowSend(tenantId: string, id: string) {
   const row = await ownSheet(tenantId, id);
   const settings = settingsOf(row.config);
   if (!settings) return;
-  await prisma.integration.update({
-    where: { id: row.id },
+  const updated = await prisma.integration.updateMany({
+    where: { id: row.id, tenantId, config: { equals: comparableConfig(row.config) } },
     data: { config: { ...((row.config as Record<string, unknown>) ?? {}), rowSend: { ...settings, enabled: false } } as unknown as Prisma.InputJsonValue },
   });
+  if (!updated.count) throw new ApiError(ErrorCodes.CONFLICT, 409, "The sheet settings changed. Reload and try again.");
 }
 
 const masked = (phone: string | null) => (phone ? `+${"•".repeat(Math.max(phone.length - 5, 1))}${phone.slice(-4)}` : null);
 
+async function pendingDeliveryState(
+  scope: { tenantId: string; integrationId: string },
+  delivery: { id: string; outcome: string; detail: string | null; updatedAt: Date },
+): Promise<string | null> {
+  if (delivery.outcome === ROW_UNCONFIRMED) return ROW_UNCONFIRMED;
+  if (delivery.outcome !== ROW_SENDING) return null;
+  if (Date.now() - delivery.updatedAt.getTime() < STALE_CLAIM_MS) return ROW_SENDING;
+  const { content } = readDeliveryDetail(delivery.detail);
+  const result = await prisma.sheetRowSend.updateMany({
+    where: { ...scope, id: delivery.id, outcome: ROW_SENDING },
+    data: { outcome: ROW_UNCONFIRMED, detail: content ? encodeDeliveryDetail(content, UNCONFIRMED_DETAIL) : UNCONFIRMED_DETAIL },
+  });
+  return result.count ? ROW_UNCONFIRMED : ROW_SENDING;
+}
+
+export async function acknowledgeUnconfirmedRow(tenantId: string, integrationId: string, deliveryId: string) {
+  await ownSheet(tenantId, integrationId);
+  const where = { id: deliveryId, tenantId, integrationId, outcome: ROW_UNCONFIRMED };
+  const delivery = await prisma.sheetRowSend.findFirst({ where, select: { detail: true } });
+  if (!delivery) throw new ApiError(ErrorCodes.CONFLICT, 409, "This row no longer needs review. Reload the sheet's results.");
+  const { content } = readDeliveryDetail(delivery.detail);
+  const detail = "Delivery was unconfirmed. An operator chose to continue without resending.";
+  const updated = await prisma.sheetRowSend.updateMany({
+    where,
+    data: { outcome: "acknowledged", detail: content ? encodeDeliveryDetail(content, detail) : detail },
+  });
+  if (!updated.count) throw new ApiError(ErrorCodes.CONFLICT, 409, "This row no longer needs review. Reload the sheet's results.");
+}
+
 /** One pass over one sheet. Returns how many rows were handled. */
 export async function runRowSend(integrationId: string, send = sendTemplateToPhone) {
   const row = await prisma.integration.findFirst({
-    where: { id: integrationId, provider: IntegrationProvider.GOOGLE_SHEETS, status: IntegrationStatus.CONNECTED, tenant: { status: "ACTIVE" } },
+    where: { id: integrationId, ...activeSheet },
   });
   const settings = row ? settingsOf(row.config) : null;
   if (!row || !settings?.enabled) return { handled: 0, sent: 0, stopped: null as string | null };
+  if (!(await getTenantFeatures(row.tenantId)).integrations) return { handled: 0, sent: 0, stopped: "feature" };
+  const originalConfig = comparableConfig(row.config);
+  const updateSnapshot = (data: Prisma.IntegrationUpdateManyMutationInput) => prisma.integration.updateMany({
+    where: { id: row.id, tenantId: row.tenantId, ...activeSheet, config: { equals: originalConfig } }, data,
+  });
   const template = await prisma.whatsAppTemplate.findFirst({ where: { id: settings.templateId, tenantId: row.tenantId }, select: { name: true, language: true, status: true, headerType: true } });
   const unsupportedHeader = bodyOnlyTemplateHeaderError(template?.headerType);
   if (!template || template.status !== TemplateStatus.APPROVED || unsupportedHeader) {
-    await prisma.integration.update({ where: { id: row.id }, data: { error: unsupportedHeader ?? "The template for new rows is missing or no longer approved." } });
+    await updateSnapshot({ error: unsupportedHeader ?? "The template for new rows is missing or no longer approved." });
     return { handled: 0, sent: 0, stopped: "template" };
   }
 
-  const plan = planRows(await readValues(row, settings), settings, settings.lastRow);
+  const deliveryScope = { tenantId: row.tenantId, integrationId: row.id };
+  const deliveryFields = { id: true, outcome: true, updatedAt: true, detail: true } as const;
+  const values = await readValues(row, settings);
+  const plan = planRows(values, settings, settings.lastRow);
+  const currentPrefix = prefixFingerprint(values, settings.lastRow);
+  if (plan.dataRows < settings.lastRow || (settings.prefixFingerprint && settings.prefixFingerprint !== currentPrefix)) {
+    await updateSnapshot({ error: "Processed rows changed. Restore their original order and values, or turn off and re-enable this rule to start after the current rows." });
+    return { handled: 0, sent: 0, stopped: "sheet_changed" };
+  }
+  if (plan.missingColumns.length) {
+    await updateSnapshot({ error: `These columns aren't in the sheet's first row: ${plan.missingColumns.join(", ")}.` });
+    return { handled: 0, sent: 0, stopped: "columns" };
+  }
+  if (settings.startRow === undefined && settings.lastRow > 0) {
+    // Older workers could advance past another worker's in-flight row. Keep
+    // the existing cursor, but surface those sends before processing more rows.
+    const pending = await prisma.sheetRowSend.findFirst({
+      where: {
+        ...deliveryScope, rowNumber: { lte: settings.lastRow + 1 }, createdAt: { gte: new Date(settings.enabledAt) },
+        outcome: { in: [ROW_SENDING, ROW_UNCONFIRMED] },
+      },
+      orderBy: { rowNumber: "asc" }, select: deliveryFields,
+    });
+    if (pending) {
+      const stopped = await pendingDeliveryState(deliveryScope, pending);
+      if (stopped === ROW_UNCONFIRMED) await updateSnapshot({ error: "Paused: review the unconfirmed delivery in Recent rows." });
+      return { handled: 0, sent: 0, stopped };
+    }
+  }
+  const generation = settings.generation ?? settings.enabledAt;
   let lastRow = settings.lastRow;
   let handled = 0;
   let sent = 0;
   let stopped: string | null = null;
   for (const r of plan.rows.slice(0, MAX_ROWS_PER_RUN)) {
-    const base = { tenantId: row.tenantId, integrationId: row.id, fingerprint: r.fingerprint, rowNumber: r.rowNumber, phone: masked(r.phone) };
-    let claim: { id: string } | null = null;
-    try {
-      claim = await prisma.sheetRowSend.create({ data: { ...base, outcome: "sending" }, select: { id: true } });
-    } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-        lastRow = r.rowNumber - 1; // same content already handled
-        handled += 1;
-        continue;
+    const fingerprint = digest([generation, r.rowNumber]);
+    const base = { tenantId: row.tenantId, integrationId: row.id, fingerprint, rowNumber: r.rowNumber, phone: masked(r.phone), detail: encodeDeliveryDetail(r.fingerprint) };
+    const rowScope = { ...deliveryScope, rowNumber: r.rowNumber };
+    const currentClaim = await prisma.sheetRowSend.findFirst({ where: { ...rowScope, fingerprint }, select: deliveryFields });
+    if (currentClaim && readDeliveryDetail(currentClaim.detail).content !== r.fingerprint) { stopped = "sheet_changed"; break; }
+    // Upgrade the existing stream in place. Earlier activations reused
+    // content-only fingerprints, so they must not affect a new generation.
+    let existing = currentClaim;
+    if (!existing && !settings.generation) {
+      const legacy = await prisma.sheetRowSend.findFirst({ where: { ...rowScope, fingerprint: r.fingerprint }, select: deliveryFields });
+      if (legacy) {
+        const detail = encodeDeliveryDetail(r.fingerprint, legacy.detail ?? undefined);
+        const adopted = await prisma.sheetRowSend.updateMany({
+          where: { ...rowScope, id: legacy.id, fingerprint: r.fingerprint },
+          data: { fingerprint, detail },
+        }).catch((err: unknown) => {
+          if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return { count: 0 };
+          throw err;
+        });
+        if (!adopted.count) { stopped = ROW_SENDING; break; }
+        existing = { ...legacy, detail };
       }
+    }
+    if (existing) {
+      stopped = await pendingDeliveryState(deliveryScope, existing);
+      if (stopped) break;
+      lastRow = r.rowNumber - 1;
+      handled += 1;
+      continue;
+    }
+    const claim = await prisma.sheetRowSend.create({ data: { ...base, outcome: ROW_SENDING }, select: { id: true } }).catch((err: unknown) => {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return null;
       throw err;
+    });
+    if (!claim) { stopped = ROW_SENDING; break; }
+    const claimScope = { id: claim.id, tenantId: row.tenantId, integrationId: row.id };
+    const pendingClaim = { ...claimScope, outcome: { in: [ROW_SENDING, ROW_UNCONFIRMED] } };
+    // Stop this snapshot when an operator changed settings or another worker
+    // committed newer progress. This row has not been sent, so release it.
+    const stillCurrent = await prisma.integration.findFirst({
+      where: { id: row.id, tenantId: row.tenantId, ...activeSheet, config: { equals: originalConfig } }, select: { id: true },
+    });
+    if (!stillCurrent) {
+      await prisma.sheetRowSend.deleteMany({ where: pendingClaim });
+      stopped = "settings_changed";
+      break;
     }
     const finish = (outcome: string, extra: { messageId?: string; detail?: string } = {}) =>
-      prisma.sheetRowSend.update({ where: { id: claim!.id }, data: { outcome, messageId: extra.messageId ?? null, detail: extra.detail?.slice(0, 300) ?? null } });
+      prisma.sheetRowSend.updateMany({
+        where: pendingClaim,
+        data: { outcome, messageId: extra.messageId ?? null, detail: encodeDeliveryDetail(r.fingerprint, extra.detail) },
+      });
 
     const missing = settings.paramColumns.filter((_, i) => !r.params[i]);
+    let finished: { count: number };
     if (!r.phone || missing.length) {
-      await finish("invalid_row", { detail: !r.phone ? `No valid phone number in "${settings.phoneColumn}".` : `Empty: ${missing.join(", ")}.` });
+      finished = await finish("invalid_row", { detail: !r.phone ? `No valid phone number in "${settings.phoneColumn}".` : `Empty: ${missing.join(", ")}.` });
     } else {
+      let out: Awaited<ReturnType<typeof sendTemplateToPhone>> | null = null;
+      let sendError: unknown;
       try {
-        const out = await send({
+        out = await send({
           tenantId: row.tenantId, phoneNumber: r.phone, templateName: template.name, languageCode: template.language,
           bodyParams: r.params as string[], contactName: r.name ?? undefined, reason: `Google Sheets row ${r.rowNumber}: ${row.label}`.slice(0, 200),
           contactSource: "GOOGLE_SHEETS",
         });
-        await finish("sent", { messageId: out.messageId });
-        sent += 1;
       } catch (err) {
+        sendError = err;
+      }
+      if (out) {
+        // A failure saving acceptance must keep the original claim for review.
+        finished = await finish("sent", { messageId: out.messageId });
+        if (finished.count) sent += 1;
+      } else {
+        const err = sendError;
         const status = err instanceof ApiError ? err.statusCode : 0;
         if (status === 402 || status === 429) {
-          // Can't send right now: release the row and try again next run.
-          await prisma.sheetRowSend.delete({ where: { id: claim.id } });
+          await prisma.sheetRowSend.deleteMany({ where: pendingClaim });
           stopped = status === 402 ? "wallet" : "throttle";
           break;
         }
+        if (!status || status >= 500 || status === 408) {
+          await finish(ROW_UNCONFIRMED, { detail: UNCONFIRMED_DETAIL });
+          stopped = ROW_UNCONFIRMED;
+          break;
+        }
         const message = err instanceof Error ? err.message : "Sending failed.";
-        await finish(/opted out/i.test(message) ? "opted_out" : "not_sent", { detail: message });
+        finished = await finish(/opted out/i.test(message) ? "opted_out" : "not_sent", { detail: message });
       }
+    }
+    if (!finished.count) {
+      stopped = ROW_UNCONFIRMED;
+      break;
     }
     lastRow = r.rowNumber - 1;
     handled += 1;
   }
 
-  // Save progress (never move backwards).
-  const fresh = await prisma.integration.findUnique({ where: { id: row.id }, select: { config: true } });
-  const current = settingsOf(fresh?.config ?? null);
-  if (current && lastRow > current.lastRow) {
-    await prisma.integration.update({
-      where: { id: row.id },
-      data: {
-        lastSyncedAt: new Date(),
-        error: stopped === "wallet" ? "Paused: not enough wallet credit. New rows will send after a top-up." : null,
-        config: { ...((fresh!.config as Record<string, unknown>) ?? {}), rowSend: { ...current, lastRow } } as unknown as Prisma.InputJsonValue,
-      },
-    });
-  } else if (stopped === "wallet") {
-    await prisma.integration.update({ where: { id: row.id }, data: { error: "Paused: not enough wallet credit. New rows will send after a top-up." } });
-  }
+  const error = stopped === "wallet" ? "Paused: not enough wallet credit. New rows will send after a top-up."
+    : stopped === ROW_UNCONFIRMED ? "Paused: review the unconfirmed delivery in Recent rows."
+    : stopped === "sheet_changed" ? "Paused: a previously claimed row changed. Restore the row before continuing." : null;
+  if (stopped !== "settings_changed") await updateSnapshot({
+    lastSyncedAt: new Date(),
+    error,
+    config: {
+      ...(row.config as Record<string, unknown>),
+      rowSend: { ...settings, generation, lastRow, prefixFingerprint: prefixFingerprint(values, lastRow) },
+    } as unknown as Prisma.InputJsonValue,
+  });
   return { handled, sent, stopped };
 }
 
 export async function sweepRowSends(): Promise<{ sheets: number; sent: number }> {
   const rows = await prisma.integration.findMany({
     where: {
-      provider: IntegrationProvider.GOOGLE_SHEETS,
-      status: IntegrationStatus.CONNECTED,
-      tenant: { status: "ACTIVE" },
+      ...activeSheet,
       config: { path: ["rowSend", "enabled"], equals: true },
     },
-    select: { id: true },
+    select: { id: true, tenantId: true },
     take: 200,
   });
   let sent = 0;
@@ -273,7 +441,7 @@ export async function sweepRowSends(): Promise<{ sheets: number; sent: number }>
       sent += (await runRowSend(r.id)).sent;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Sheet could not be read.";
-      await prisma.integration.update({ where: { id: r.id }, data: { error: message.slice(0, 300) } }).catch(() => undefined);
+      await prisma.integration.updateMany({ where: { id: r.id, tenantId: r.tenantId, ...activeSheet }, data: { error: message.slice(0, 300) } }).catch(() => undefined);
     }
   }
   return { sheets: rows.length, sent };

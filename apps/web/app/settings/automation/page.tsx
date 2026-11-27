@@ -4,7 +4,7 @@
 // actions. (Rule evaluation against live events is a later slice.)
 
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Plus } from "lucide-react";
+import { FlaskConical, Pencil, Plus, Power, Trash2, X } from "lucide-react";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
@@ -108,6 +108,10 @@ export default function AutomationPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY);
+  const ruleDialog = useRef<HTMLDialogElement>(null);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const [deleting, setDeleting] = useState<Rule | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const canManageRules = Boolean(user && RolePermissions[user.role].includes(Permissions.TEAM_MANAGE) &&
     (!access || access.permissions.includes(Permissions.TEAM_MANAGE)));
@@ -127,7 +131,19 @@ export default function AutomationPage() {
     if (new URLSearchParams(window.location.search).get("new") === "1") setShowForm(true);
   }, [canManageRules]);
 
-  useEffect(() => { if (showForm) nameInput.current?.focus(); }, [showForm]);
+  useEffect(() => {
+    const dialog = ruleDialog.current;
+    if (showForm && dialog && !dialog.open) {
+      dialog.showModal();
+      nameInput.current?.focus();
+    } else if (!showForm && dialog?.open) dialog.close();
+  }, [showForm]);
+
+  useEffect(() => {
+    const dialog = deleteDialog.current;
+    if (deleting && dialog && !dialog.open) dialog.showModal();
+    else if (!deleting && dialog?.open) dialog.close();
+  }, [deleting]);
 
   function reset() {
     setShowForm(false);
@@ -216,12 +232,15 @@ export default function AutomationPage() {
   }
 
   async function remove(id: string) {
-    if (!confirm("Delete this automation rule?")) return;
+    setBusy(true);
     try {
       await api.delete(`/api/v1/automation-rules/${id}`);
+      setDeleting(null);
       await refresh();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to delete the rule.");
+      setDeleteError(e instanceof ApiClientError ? e.message : "Unable to delete the rule.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -259,10 +278,10 @@ export default function AutomationPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
   if (!canManageRules) return (
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>
-      <h1 className="text-2xl font-semibold text-slate-950">Inbox rules</h1>
+      <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Auto-assign rules</h1>
       <p className="mt-2 text-sm text-slate-600">Your role cannot manage Inbox rules.</p>
     </DashboardShell>
   );
@@ -271,32 +290,37 @@ export default function AutomationPage() {
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>
       <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-950">Inbox rules</h1>
-          <p className="max-w-2xl text-sm text-slate-500">
+          <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Auto-assign rules</h1>
+          <p className="max-w-2xl text-sm text-[var(--nx-muted)]">
             Run actions automatically when an event fires and your conditions match.
           </p>
         </div>
         <button
           type="button"
-          onClick={() => (showForm ? reset() : setShowForm(true))}
+          onClick={() => { setErr(null); setShowForm(true); }}
           className="nx-workspace-button nx-workspace-button-primary min-h-10"
         >
-          {!showForm && <Plus aria-hidden="true" size={16} />}
-          {showForm ? "Cancel" : "New rule"}
+          <Plus aria-hidden="true" size={16} /> New rule
         </button>
       </header>
 
-      {err && (
+      {err && !showForm && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {err}
         </div>
       )}
 
-      {showForm && (
-        <form onSubmit={submit} className="mb-6 max-w-3xl space-y-4 rounded-lg border border-slate-200 bg-white p-5">
-          <div className="grid gap-3 md:grid-cols-2">
+      <dialog ref={ruleDialog} aria-labelledby="rule-dialog-title" onCancel={event => { event.preventDefault(); if (!busy) reset(); }}
+        className="fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-none w-full max-w-3xl overflow-y-auto border-l border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55 sm:p-6">
+        <form onSubmit={submit} className="flex min-h-full flex-col gap-6">
+          <header className="flex items-center justify-between gap-3 border-b border-[var(--nx-border)] pb-4">
+            <h2 id="rule-dialog-title" className="text-lg font-semibold">{editingId ? "Edit rule" : "New rule"}</h2>
+            <button type="button" disabled={busy} onClick={reset} aria-label="Close rule editor" className="nx-workspace-button size-11 rounded-lg px-0"><X size={16} aria-hidden="true" /></button>
+          </header>
+          {err && <p role="alert" className="nx-action-danger text-sm">{err}</p>}
+          <div className="grid gap-5 md:grid-cols-2">
             <div>
-              <label htmlFor="inbox-rule-name" className="block text-sm font-medium text-slate-700">Name</label>
+              <label htmlFor="inbox-rule-name" className="mb-2 block text-sm font-medium text-[var(--nx-text)]">Name</label>
               <input
                 id="inbox-rule-name"
                 ref={nameInput}
@@ -304,15 +328,16 @@ export default function AutomationPage() {
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                 placeholder="e.g. Auto-assign new chats"
-                className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="nx-workspace-field min-h-12 w-full min-w-0 rounded-lg"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700">When (event)</label>
+              <label htmlFor="inbox-rule-event" className="mb-2 block text-sm font-medium text-[var(--nx-text)]">When (event)</label>
               <select
+                id="inbox-rule-event"
                 value={form.eventType}
                 onChange={(e) => setForm((f) => ({ ...f, eventType: e.target.value }))}
-                className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="nx-workspace-field nx-workspace-select min-h-12 w-full min-w-0 rounded-lg"
               >
                 {EVENTS.map((ev) => (
                   <option key={ev} value={ev}>
@@ -323,39 +348,40 @@ export default function AutomationPage() {
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700">Description</label>
+            <label htmlFor="inbox-rule-description" className="mb-2 block text-sm font-medium text-[var(--nx-text)]">Description</label>
             <input
+              id="inbox-rule-description"
               value={form.description}
               onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
               placeholder="Optional"
-              className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="nx-workspace-field min-h-12 w-full min-w-0 rounded-lg"
             />
           </div>
 
           {/* conditions */}
           <div>
             <div className="mb-2 flex items-center justify-between">
-              <label className="text-sm font-medium text-slate-700">Conditions (all must match)</label>
-              <button type="button" onClick={addCond} className="text-xs font-medium text-emerald-700 hover:underline">
+              <label className="text-sm font-medium text-[var(--nx-text)]">Conditions (all must match)</label>
+              <button type="button" onClick={addCond} className="nx-workspace-button nx-action-positive min-h-11 rounded-lg">
                 + Add condition
               </button>
             </div>
             {form.conditions.length === 0 && (
-              <p className="text-xs text-slate-400">No conditions — runs on every {humanize(form.eventType).toLowerCase()}.</p>
+              <p className="text-xs text-[var(--nx-muted)]">No conditions — runs on every {humanize(form.eventType).toLowerCase()}.</p>
             )}
             <div className="space-y-2">
               {form.conditions.map((c, i) => (
-                <div key={i} className="flex items-center gap-2">
+                <div key={i} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)_auto] sm:items-center">
                   <input
                     value={c.field}
                     onChange={(e) => setCond(i, { field: e.target.value })}
                     placeholder="Field (e.g. priority)"
-                    className="w-40 shrink-0 rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    className="nx-workspace-field min-h-12 w-full min-w-0 rounded-lg"
                   />
                   <select
                     value={c.operator}
                     onChange={(e) => setCond(i, { operator: e.target.value as Operator })}
-                    className="w-40 shrink-0 rounded-md border border-slate-300 px-2 py-2 text-sm"
+                    className="nx-workspace-field nx-workspace-select min-h-12 w-full min-w-0 rounded-lg"
                   >
                     {OPERATORS.map((o) => (
                       <option key={o} value={o}>
@@ -368,13 +394,13 @@ export default function AutomationPage() {
                       value={c.value}
                       onChange={(e) => setCond(i, { value: e.target.value })}
                       placeholder="Value"
-                      className="flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      className="nx-workspace-field min-h-12 w-full min-w-0 rounded-lg"
                     />
                   )}
                   <button
                     type="button"
                     onClick={() => removeCond(i)}
-                    className="shrink-0 rounded-md px-2 py-1 text-xs text-red-600 hover:bg-red-50"
+                    className="nx-workspace-button nx-action-danger min-h-11 shrink-0 rounded-lg"
                   >
                     Remove
                   </button>
@@ -386,19 +412,19 @@ export default function AutomationPage() {
           {/* actions */}
           <div>
             <div className="mb-2 flex items-center justify-between">
-              <label className="text-sm font-medium text-slate-700">Then run</label>
-              <button type="button" onClick={addAct} className="text-xs font-medium text-emerald-700 hover:underline">
+              <label className="text-sm font-medium text-[var(--nx-text)]">Then run</label>
+              <button type="button" onClick={addAct} className="nx-workspace-button nx-action-positive min-h-11 rounded-lg">
                 + Add action
               </button>
             </div>
             <div className="space-y-2">
               {form.actions.map((a, i) => (
-                <div key={i} className="flex items-center gap-2">
-                  <span className="w-5 text-right text-xs text-slate-400">{i + 1}.</span>
+                <div key={i} className="grid gap-2 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,2fr)_auto] sm:items-center">
+                  <span className="w-5 text-right text-xs text-[var(--nx-muted)]">{i + 1}.</span>
                   <select
                     value={a.type}
                     onChange={(e) => setAct(i, { type: e.target.value as ActionType })}
-                    className="w-44 shrink-0 rounded-md border border-slate-300 px-2 py-2 text-sm"
+                    className="nx-workspace-field nx-workspace-select min-h-12 w-full min-w-0 rounded-lg"
                   >
                     {ACTION_TYPES.map((t) => (
                       <option key={t} value={t}>
@@ -411,14 +437,14 @@ export default function AutomationPage() {
                       value={a.value}
                       onChange={(e) => setAct(i, { value: e.target.value })}
                       placeholder="Value"
-                      className="flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      className="nx-workspace-field min-h-12 w-full min-w-0 rounded-lg"
                     />
                   )}
                   <button
                     type="button"
                     onClick={() => removeAct(i)}
                     disabled={form.actions.length === 1}
-                    className="shrink-0 rounded-md px-2 py-1 text-xs text-red-600 hover:bg-red-50 disabled:opacity-40"
+                    className="nx-workspace-button nx-action-danger min-h-11 shrink-0 rounded-lg disabled:opacity-40"
                   >
                     Remove
                   </button>
@@ -427,59 +453,72 @@ export default function AutomationPage() {
             </div>
           </div>
 
-          <label className="flex items-center gap-2 text-sm text-slate-700">
+          <label className="flex min-h-11 items-center gap-3 text-sm font-medium text-[var(--nx-text)]">
             <input
               type="checkbox"
+              className="size-6 shrink-0 accent-emerald-700"
               checked={form.active}
               onChange={(e) => setForm((f) => ({ ...f, active: e.target.checked }))}
-              className="rounded border-slate-300"
             />
             Active
           </label>
 
+          <footer className="mt-auto flex justify-end gap-2 border-t border-[var(--nx-border)] pt-4">
+          <button type="button" disabled={busy} onClick={reset} className="nx-workspace-button min-h-11 rounded-lg">Cancel</button>
           <button
             type="submit"
             disabled={busy}
-            className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+            className="nx-workspace-button nx-workspace-button-primary min-h-11 rounded-lg"
           >
             {busy ? "Saving…" : editingId ? "Update rule" : "Create rule"}
           </button>
+          </footer>
         </form>
-      )}
+      </dialog>
+      <dialog ref={deleteDialog} aria-labelledby="delete-rule-title" onCancel={event => { event.preventDefault(); if (!busy) setDeleting(null); }}
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55">
+        <h2 id="delete-rule-title" className="text-lg font-semibold">Delete rule?</h2>
+        <p className="mt-2 break-words text-sm text-[var(--nx-muted)]">{deleting?.name}</p>
+        {deleteError && <p role="alert" className="nx-action-danger mt-2 text-sm">{deleteError}</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" disabled={busy} onClick={() => setDeleting(null)} className="nx-workspace-button rounded-lg">Cancel</button>
+          <button type="button" disabled={busy} onClick={() => { if (deleting) void remove(deleting.id); }} className="nx-workspace-button nx-action-danger rounded-lg"><Trash2 size={14} aria-hidden="true" /> Delete rule</button>
+        </div>
+      </dialog>
 
       <div className="space-y-3">
         {items.map((r) => (
-          <div key={r.id} className="rounded-lg border border-slate-200 bg-white p-4">
-            <div className="flex items-start justify-between">
+          <div key={r.id} className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="font-medium text-slate-900">{r.name}</h3>
+                  <h3 className="font-medium text-[var(--nx-text)]">{r.name}</h3>
                   <span
                     className={`rounded-full px-2 py-0.5 text-xs ${
-                      r.active ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"
+                      r.active ? "bg-emerald-100 text-emerald-700" : "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]"
                     }`}
                   >
                     {r.active ? "Active" : "Off"}
                   </span>
                 </div>
-                <p className="mt-0.5 text-xs text-slate-500">
+                <p className="mt-0.5 text-xs text-[var(--nx-muted)]">
                   When <span className="font-medium">{humanize(r.eventType)}</span>
                   {r.conditions.length > 0 && ` · ${r.conditions.length} condition${r.conditions.length > 1 ? "s" : ""}`}
                 </p>
-                {r.description && <p className="text-sm text-slate-500">{r.description}</p>}
+                {r.description && <p className="text-sm text-[var(--nx-muted)]">{r.description}</p>}
               </div>
-              <div className="flex items-center gap-3 text-xs">
-                <button onClick={() => toggleActive(r)} className="text-slate-700 hover:underline">
-                  {r.active ? "Disable" : "Enable"}
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button onClick={() => toggleActive(r)} className={`nx-workspace-button rounded-lg px-3 ${r.active ? "nx-rule-action-warning" : "nx-action-positive"}`}>
+                  <Power size={14} aria-hidden="true" /> {r.active ? "Disable" : "Enable"}
                 </button>
-                <button onClick={() => testAgainst(r)} className="text-slate-700 hover:underline">
-                  Test
+                <button onClick={() => testAgainst(r)} className="nx-workspace-button nx-action-info rounded-lg px-3">
+                  <FlaskConical size={14} aria-hidden="true" /> Test
                 </button>
-                <button onClick={() => startEdit(r)} className="text-slate-700 hover:underline">
-                  Edit
+                <button onClick={() => startEdit(r)} className="nx-workspace-button nx-rule-action-edit rounded-lg px-3">
+                  <Pencil size={14} aria-hidden="true" /> Edit
                 </button>
-                <button onClick={() => remove(r.id)} className="text-red-600 hover:underline">
-                  Delete
+                <button onClick={() => { setDeleteError(null); setDeleting(r); }} className="nx-workspace-button nx-action-danger rounded-lg px-3">
+                  <Trash2 size={14} aria-hidden="true" /> Delete
                 </button>
               </div>
             </div>
@@ -487,17 +526,17 @@ export default function AutomationPage() {
               {r.actions.map((a, i) => (
                 <span
                   key={i}
-                  className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-700"
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--nx-surface-raised)] px-2.5 py-1 text-xs text-[var(--nx-text)]"
                 >
                   <span className="font-medium">{humanize(a.type)}</span>
-                  {a.value && <span className="text-slate-500">· {a.value}</span>}
+                  {a.value && <span className="text-[var(--nx-muted)]">· {a.value}</span>}
                 </span>
               ))}
             </div>
           </div>
         ))}
         {items.length === 0 && (
-          <div className="rounded-lg border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-400">
+          <div className="rounded-lg border border-dashed border-[var(--nx-border)] bg-[var(--nx-surface)] p-8 text-center text-sm text-[var(--nx-muted)]">
             No automation rules yet. Create one to react to conversation events automatically.
           </div>
         )}

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthUserPublic, UserRole } from "@nexaflow/shared";
-import { fetchMeFull, getBrowserAccessToken, logout, tokenStore } from "../lib/api";
+import { fetchMeFull, getBrowserAccessToken, logout, tokenStore, captureBrowserSession, browserSessionIsCurrent } from "../lib/api";
 import { billingDestinationForRole, type BillingIntent } from "../lib/billingIntent";
 import { inboxDestination, isPlatformSessionOrigin, loginHref, navigatePlatform, platformAppHref, platformPathHost } from "../lib/platformOrigins";
 
@@ -35,10 +35,13 @@ export function useAuth(opts: { required?: boolean; roles?: RoleName[] } = {}) {
       isPlatformSessionOrigin() && platformPathHost(window.location.pathname) === "inbox" ? "/login?continue=inbox" : "/login",
     );
     (async () => {
-      const access = await getBrowserAccessToken();
+      const initialSession = captureBrowserSession();
+      const access = await getBrowserAccessToken(false, initialSession);
+      if (cancelled || !browserSessionIsCurrent(initialSession)) return;
+      const session = initialSession;
       let me = access ? await fetchMeFull() : null;
-      if (!me && access && isPlatformSessionOrigin() && await getBrowserAccessToken(true)) me = await fetchMeFull();
-      if (cancelled) return;
+      if (!me && access && isPlatformSessionOrigin() && await getBrowserAccessToken(true, session)) me = await fetchMeFull();
+      if (cancelled || !browserSessionIsCurrent(session)) return;
       if (!me) {
         tokenStore.clear();
         setLoading(false);
@@ -68,7 +71,7 @@ export function useAuth(opts: { required?: boolean; roles?: RoleName[] } = {}) {
     products,
     loading,
     signOut: () => logout()
-      .then(() => navigatePlatform(loginHref(), router.push))
+      .then(() => { if (!tokenStore.getAccess()) navigatePlatform(loginHref(), router.push); })
       .catch(() => window.alert("Unable to sign out of your browser session. Please try again.")),
   };
 }

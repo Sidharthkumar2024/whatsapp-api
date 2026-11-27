@@ -4,8 +4,9 @@ import {
   DripSequenceStatus,
   DripSequenceTrigger,
   DripEnrollmentStatus,
+  Prisma,
 } from "@nexaflow/db";
-import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, MessageDirection, MessageStatus, TemplateStatus } from "@nexaflow/shared";
 import { z } from "zod";
 import {
   getDripQueue,
@@ -26,7 +27,7 @@ import {
   enforceCompliance,
   runComplianceCheck,
 } from "./compliance.service";
-import { MessageDirection, MessageStatus } from "@nexaflow/shared";
+import { isAuthenticationTemplate, normalizeHeaderType, variableNumbers } from "./whatsappTemplate.service";
 
 // ----------------------------------------------------------------------------
 // Step schema. A drip sequence is an ordered list of these. Stored as JSON
@@ -68,71 +69,69 @@ export const createDripSequenceSchema = z.object({
   steps: z.array(dripStepSchema).max(20).default([]),
 });
 
-export const updateDripSequenceSchema = createDripSequenceSchema
+export const updateDripSequenceSchema = createDripSequenceSchema.extend({
+  trigger: createDripSequenceSchema.shape.trigger.removeDefault(),
+  steps: createDripSequenceSchema.shape.steps.removeDefault(),
+})
   .partial()
   .extend({
     status: z.nativeEnum(DripSequenceStatus).optional(),
   });
 
-async function assertTemplatesBelongToTenant(
-  tenantId: string,
-  templateIds: string[],
-) {
-  if (templateIds.length === 0) return;
-  const found = await prisma.whatsAppTemplate.findMany({
-    where: { id: { in: templateIds }, tenantId },
-    select: { id: true },
+const dripTemplateSelect = {
+  id: true, name: true, status: true, bodyText: true, category: true, templateType: true,
+  headerType: true, headerText: true, buttons: true, carousel: true,
+} satisfies Prisma.WhatsAppTemplateSelect;
+type DripTemplate = Prisma.WhatsAppTemplateGetPayload<{ select: typeof dripTemplateSelect }>;
+
+function stepValidationError(step: DripStep, template: DripTemplate) {
+  if (template.status !== TemplateStatus.APPROVED) return "Choose a WhatsApp template approved by Meta.";
+  const header = normalizeHeaderType(template.headerType);
+  const buttons = Array.isArray(template.buttons) ? template.buttons as Array<{ type?: string; urlType?: string; url?: string }> : [];
+  if ((header !== "NONE" && header !== "TEXT") || variableNumbers(template.headerText ?? "").length > 0 ||
+    isAuthenticationTemplate(template.category, template.templateType) ||
+    (template.templateType && template.templateType !== "CUSTOM") ||
+    (Array.isArray(template.carousel) && template.carousel.length > 0) ||
+    buttons.some((button) => button?.type === "COPY_CODE" || button?.type === "OTP" || button?.type === "FLOW" ||
+      (button?.type === "URL" && (button.urlType === "DYNAMIC" || (button.url ?? "").includes("{{"))))) {
+    return "Choose a template that can be sent with body values alone.";
+  }
+  const variables = variableNumbers(template.bodyText);
+  const values = step.bodyParams ?? [];
+  if (variables.length !== values.length || variables.some((position, index) => position !== index + 1 || !values[index]?.trim())) {
+    return "Enter a value for every numbered body variable.";
+  }
+  return null;
+}
+
+async function validateDripSteps(tenantId: string, steps: DripStep[], checkContent: boolean) {
+  if (steps.length === 0) return;
+  const templates = await prisma.whatsAppTemplate.findMany({
+    where: { tenantId, id: { in: steps.map((step) => step.templateId) } },
+    select: dripTemplateSelect,
   });
-  const foundIds = new Set(found.map((t) => t.id));
-  const missing = templateIds.filter((id) => !foundIds.has(id));
-  if (missing.length > 0) {
-    throw new ApiError(
-      ErrorCodes.BAD_REQUEST,
-      400,
-      `Templates not found or not in this tenant: ${missing.join(", ")}`,
-    );
+  const byId = new Map(templates.map((template) => [template.id, template]));
+  for (const [index, step] of steps.entries()) {
+    const template = byId.get(step.templateId);
+    const problem = template ? stepValidationError(step, template) : "Select a template from this workspace.";
+    if (problem) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Step ${index + 1}: ${problem}`);
+  }
+  if (checkContent) {
+    for (const template of templates) {
+      await enforceCompliance({ tenantId, scope: ComplianceScope.DRIP_STEP, content: template.bodyText, heuristicsOnly: true });
+    }
   }
 }
 
-export async function createDripSequence(
-  tenantId: string,
-  input: z.infer<typeof createDripSequenceSchema>,
-) {
-  if (input.trigger === DripSequenceTrigger.TAG_ADDED && !input.triggerTag) {
-    throw new ApiError(
-      ErrorCodes.BAD_REQUEST,
-      400,
-      "triggerTag is required when trigger=TAG_ADDED.",
-    );
-  }
-  await assertTemplatesBelongToTenant(
-    tenantId,
-    input.steps.map((s) => s.templateId),
-  );
+function triggerTagFor(trigger: DripSequenceTrigger, tag?: string | null) {
+  if (trigger !== DripSequenceTrigger.TAG_ADDED) return null;
+  if (!tag) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Enter the contact tag that starts this sequence.");
+  return tag;
+}
 
-  // Compliance Firewall pass on each step's template body. We fetch all
-  // templates in one query (already-validated to belong to the tenant)
-  // and run each through enforceCompliance — any enforced verdict
-  // throws and aborts the entire sequence creation. The check is
-  // skippable in MANUAL mode at the tenant level via complianceMode.
-  const templates = await prisma.whatsAppTemplate.findMany({
-    where: {
-      tenantId,
-      id: { in: input.steps.map((s) => s.templateId) },
-    },
-    select: { id: true, bodyText: true },
-  });
-  const bodyById = new Map(templates.map((t) => [t.id, t.bodyText]));
-  for (const step of input.steps) {
-    const bodyText = bodyById.get(step.templateId);
-    if (!bodyText) continue;
-    await enforceCompliance({
-      tenantId,
-      scope: ComplianceScope.DRIP_STEP,
-      content: bodyText,
-      heuristicsOnly: true,
-    });
-  }
+export async function createDripSequence(tenantId: string, input: z.infer<typeof createDripSequenceSchema>) {
+  const triggerTag = triggerTagFor(input.trigger, input.triggerTag);
+  await validateDripSteps(tenantId, input.steps, true);
 
   return prisma.dripSequence.create({
     data: {
@@ -140,8 +139,7 @@ export async function createDripSequence(
       name: input.name,
       description: input.description,
       trigger: input.trigger,
-      triggerTag:
-        input.trigger === DripSequenceTrigger.TAG_ADDED ? input.triggerTag : null,
+      triggerTag,
       steps: input.steps,
     },
   });
@@ -159,24 +157,33 @@ export async function updateDripSequence(
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Drip sequence not found.");
   }
 
-  if (input.steps) {
-    await assertTemplatesBelongToTenant(
-      tenantId,
-      input.steps.map((s) => s.templateId),
-    );
+  const status = input.status ?? existing.status;
+  const trigger = input.trigger ?? existing.trigger;
+  const triggerTag = triggerTagFor(trigger, input.triggerTag ?? existing.triggerTag);
+  const steps = input.steps ?? parseSteps(existing.steps);
+  if (status === DripSequenceStatus.ACTIVE && steps.length === 0) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Add at least one message step before activating this sequence.");
+  }
+  if (input.steps !== undefined || (input.status === DripSequenceStatus.ACTIVE && existing.status !== DripSequenceStatus.ACTIVE)) {
+    await validateDripSteps(tenantId, steps, true);
   }
 
   const data: Record<string, unknown> = {};
   if (input.name !== undefined) data.name = input.name;
   if (input.description !== undefined) data.description = input.description;
   if (input.trigger !== undefined) data.trigger = input.trigger;
-  if (input.triggerTag !== undefined) {
-    data.triggerTag = input.trigger === DripSequenceTrigger.TAG_ADDED ? input.triggerTag : null;
-  }
+  if (input.trigger !== undefined || input.triggerTag !== undefined) data.triggerTag = triggerTag;
   if (input.steps !== undefined) data.steps = input.steps;
   if (input.status !== undefined) data.status = input.status;
 
-  return prisma.dripSequence.update({ where: { id }, data });
+  try {
+    return await prisma.dripSequence.update({ where: { id, tenantId, updatedAt: existing.updatedAt }, data });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "This sequence changed. Reload it before saving again.");
+    }
+    throw error;
+  }
 }
 
 export async function listDripSequences(tenantId: string) {
@@ -246,21 +253,17 @@ export async function enrollContact(args: {
     );
   }
 
-  // Idempotent: if a row already exists, return it instead of throwing
-  // (re-enrolling is an explicit cancel+enroll operation).
-  const existing = await prisma.dripEnrollment.findUnique({
+  // A contact can have one enrollment in the same sequence, including past enrollments.
+  const nextStepAt = new Date(Date.now() + steps[0].delayHours * 3600_000);
+  return prisma.dripEnrollment.upsert({
     where: {
       sequenceId_contactId: {
         sequenceId: sequence.id,
         contactId: contact.id,
       },
     },
-  });
-  if (existing) return existing;
-
-  const nextStepAt = new Date(Date.now() + steps[0].delayHours * 3600_000);
-  return prisma.dripEnrollment.create({
-    data: {
+    update: {},
+    create: {
       tenantId: args.tenantId,
       sequenceId: sequence.id,
       contactId: contact.id,
@@ -336,31 +339,51 @@ export async function bulkEnrollNumbers(
   rawNumbers: unknown,
   opts: { allowDuplicates?: boolean } = {},
 ): Promise<{ requested: number; enrolled: number }> {
-  const seq = await prisma.dripSequence.findFirst({
-    where: { id: sequenceId, tenantId },
-    select: { id: true },
-  });
-  if (!seq) {
-    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Drip campaign not found in tenant scope.");
+  const sequence = await getDripSequence(tenantId, sequenceId);
+  const [firstStep] = parseSteps(sequence.steps);
+  if (sequence.status !== DripSequenceStatus.ACTIVE || sequence.trigger !== DripSequenceTrigger.MANUAL || !firstStep) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Activate a manual sequence with at least one message step before importing contacts.");
   }
-
-  const numbers = normalizeRecipientNumbers(rawNumbers, {
-    allowDuplicates: opts.allowDuplicates,
-  });
+  const numbers = normalizeRecipientNumbers(rawNumbers, { allowDuplicates: opts.allowDuplicates }).map((number) => number.replace(/^\+/, ""));
+  const unique = [...new Set(numbers)];
+  const nextStepAt = new Date(Date.now() + firstStep.delayHours * 3600_000);
   let enrolled = 0;
-  for (const phoneNumber of numbers) {
-    const contact = await prisma.contact.upsert({
-      where: { tenantId_phoneNumber: { tenantId, phoneNumber } },
-      update: {},
-      create: { tenantId, phoneNumber, name: phoneNumber, tags: [] },
-      select: { id: true },
+  for (let offset = 0; offset < unique.length; offset += 500) {
+    const batch = unique.slice(offset, offset + 500);
+    const count = await prisma.$transaction(async (tx) => {
+      const stillActive = await tx.dripSequence.findFirst({
+        where: { id: sequenceId, tenantId, status: DripSequenceStatus.ACTIVE, updatedAt: sequence.updatedAt },
+        select: { id: true },
+      });
+      if (!stillActive) throw new ApiError(ErrorCodes.CONFLICT, 409, "The sequence changed during import. Check its enrollments before retrying.");
+      const phoneNumbers = batch.flatMap((digits) => [`+${digits}`, digits]);
+      const findContacts = () => tx.contact.findMany({ where: { tenantId, phoneNumber: { in: phoneNumbers } },
+        select: { id: true, phoneNumber: true, optedOut: true } });
+      let contacts = await findContacts();
+      const known = new Set(contacts.map((contact) => contact.phoneNumber.replace(/^\+/, "")));
+      const missing = batch.filter((digits) => /^[1-9]\d{6,14}$/.test(digits) && !known.has(digits));
+      if (missing.length > 0) {
+        await tx.contact.createMany({ data: missing.map((digits) => ({ tenantId, phoneNumber: `+${digits}`, name: `+${digits}`, tags: [] })), skipDuplicates: true });
+        contacts = await findContacts();
+      }
+      const optedOut = new Set<string>();
+      const chosen = new Map<string, string>();
+      for (const contact of contacts) {
+        const digits = contact.phoneNumber.replace(/^\+/, "");
+        if (contact.optedOut) optedOut.add(digits);
+        if (!chosen.has(digits) || contact.phoneNumber.startsWith("+")) chosen.set(digits, contact.id);
+      }
+      // An existing enrollment on an older no-plus contact also prevents a second send.
+      const existing = await tx.dripEnrollment.findMany({ where: { tenantId, sequenceId, contactId: { in: contacts.map((contact) => contact.id) } },
+        select: { contact: { select: { phoneNumber: true } } } });
+      const alreadyEnrolled = new Set(existing.map((row) => row.contact.phoneNumber.replace(/^\+/, "")));
+      const data = Array.from(chosen).filter(([digits]) => !optedOut.has(digits) && !alreadyEnrolled.has(digits))
+        .map(([, contactId]) => ({ tenantId, sequenceId, contactId, nextStepAt }));
+      if (data.length === 0) return 0;
+      const created = await tx.dripEnrollment.createMany({ data, skipDuplicates: true });
+      return created.count;
     });
-    try {
-      await enrollContact({ tenantId, sequenceId, contactId: contact.id });
-      enrolled += 1;
-    } catch {
-      // Already enrolled (unique sequenceId+contactId) or opted out — skip.
-    }
+    enrolled += count;
   }
   return { requested: numbers.length, enrolled };
 }
@@ -447,11 +470,7 @@ export async function processEnrollment(enrollmentId: string): Promise<void> {
   });
   if (!enrollment) return;
   if (enrollment.status !== DripEnrollmentStatus.RUNNING) return;
-  if (enrollment.sequence.status === DripSequenceStatus.PAUSED) {
-    // Sequence-level pause — leave the enrollment as-is, scan picks it up
-    // again when the operator un-pauses.
-    return;
-  }
+  if (enrollment.sequence.status !== DripSequenceStatus.ACTIVE) return;
   if (enrollment.contact.optedOut) {
     await prisma.dripEnrollment.update({
       where: { id: enrollment.id },
@@ -506,13 +525,14 @@ export async function processEnrollment(enrollmentId: string): Promise<void> {
   const template = await prisma.whatsAppTemplate.findFirst({
     where: { id: step.templateId, tenantId: enrollment.tenantId },
   });
-  if (!template) {
+  const templateError = template ? stepValidationError(step, template) : "The selected template is no longer available in this workspace.";
+  if (!template || templateError) {
     await prisma.dripEnrollment.update({
       where: { id: enrollment.id },
       data: {
         status: DripEnrollmentStatus.FAILED,
         nextStepAt: null,
-        lastError: `Template ${step.templateId} no longer exists in this tenant.`,
+        lastError: templateError,
       },
     });
     return;
@@ -669,6 +689,7 @@ async function scanDueEnrollments(): Promise<number> {
     where: {
       status: DripEnrollmentStatus.RUNNING,
       nextStepAt: { lte: new Date() },
+      sequence: { status: DripSequenceStatus.ACTIVE },
     },
     select: { id: true },
     // Keep batch size bounded so one scan can finish under the next tick.

@@ -7,7 +7,7 @@ import { prisma, IntegrationProvider } from "@nexaflow/db";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { requireFeature } from "../services/features.service";
-import { disableRowSend, enableRowSend, getRowSend, runRowSend } from "../services/sheetRowSend.service";
+import { acknowledgeUnconfirmedRow, disableRowSend, enableRowSend, getRowSend, runRowSend } from "../services/sheetRowSend.service";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 
 const router = Router();
@@ -63,6 +63,18 @@ router.post("/:id/run", async (req: RequestWithAuth, res: Response, next: NextFu
   try {
     await getRowSend(req.tenantId!, req.params.id); // tenant check
     res.json({ success: true, data: await runRowSend(req.params.id) });
+  } catch (err) { next(err); }
+});
+
+router.post("/:id/recent/:deliveryId/acknowledge", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { id, deliveryId } = z.object({ id: z.string().max(64), deliveryId: z.string().max(64) }).parse(req.params);
+    await acknowledgeUnconfirmedRow(req.tenantId!, id, deliveryId);
+    await logAudit({
+      tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "SheetRowSend", resourceId: deliveryId,
+      newValues: { integrationId: id, outcome: "acknowledged" }, ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: { outcome: "acknowledged" } });
   } catch (err) { next(err); }
 });
 

@@ -7,10 +7,11 @@
 // ============================================================================
 
 import { Router, Response, NextFunction } from "express";
-import { UserRole } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, UserRole } from "@nexaflow/shared";
+import { prisma } from "@nexaflow/db";
 import { z } from "zod";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
-import { requireRole } from "../middleware/rbac";
+import { PlatformCapabilities, requirePlatformCapability, requireRole } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   listInvoices,
@@ -24,9 +25,42 @@ import {
   updatePaymentGatewaySetting,
   updatePaymentNotificationTemplate,
 } from "../services/paymentOps.service";
+import { getInvoiceTemplate, loadInvoicePdfBytes, renderInvoiceTemplatePreview, updateInvoiceTemplate } from "../services/invoice.service";
 
 const router = Router();
 router.use(requireAuth, requireRole(UserRole.SUPER_ADMIN));
+
+function requireInvoiceReadAccess(req: RequestWithAuth, _res: Response, next: NextFunction) {
+  if (!["OWNER", "FINANCE", "AUDITOR"].includes(req.platformRole ?? "OWNER")) {
+    return next(new ApiError(ErrorCodes.FORBIDDEN, 403, "Invoice access requires a finance or auditor role."));
+  }
+  next();
+}
+
+const invoiceTemplatePatchSchema = z.object({
+  issuerName: z.string().trim().min(1).max(120).refine((text) => !/[\x00-\x1f\x7f]/.test(text), "Enter a single-line issuer name.").optional(),
+  footerText: z.string().trim().max(400).refine((text) => !/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f]/.test(text), "Remove control characters from the footer.").optional(),
+}).strict();
+
+router.get("/invoice-template", requireInvoiceReadAccess, async (_req, res, next) => {
+  try {
+    res.set("Cache-Control", "no-store").json({ success: true, data: await getInvoiceTemplate() });
+  } catch (err) { next(err); }
+});
+
+router.patch("/invoice-template", requirePlatformCapability(PlatformCapabilities.FINANCE_MUTATE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const input = invoiceTemplatePatchSchema.parse(req.body);
+    const data = await updateInvoiceTemplate(input, { tenantId: req.tenantId ?? null, userId: req.userId!, ...extractRequestMeta(req) });
+    res.set("Cache-Control", "no-store").json({ success: true, data });
+  } catch (err) { next(err); }
+});
+
+router.get("/invoice-template/pdf", requireInvoiceReadAccess, async (_req, res, next) => {
+  try {
+    res.set("Cache-Control", "no-store").type("application/pdf").send(await renderInvoiceTemplatePreview());
+  } catch (err) { next(err); }
+});
 
 const gatewayPatchSchema = z.object({
   enabled: z.boolean().optional(),
@@ -110,16 +144,26 @@ router.patch(
 
 router.get(
   "/invoices",
+  requireInvoiceReadAccess,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const filters = parseInvoiceFilters(req.query);
       const items = await listInvoices(filters);
-      res.json({ success: true, data: items });
+      res.set("Cache-Control", "no-store").json({ success: true, data: items });
     } catch (err) {
       next(err);
     }
   },
 );
+
+router.get("/invoices/:id/pdf", requireInvoiceReadAccess, async (req, res, next) => {
+  try {
+    const invoice = await prisma.invoice.findUnique({ where: { id: req.params.id } });
+    if (!invoice) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Invoice not found.");
+    const bytes = await loadInvoicePdfBytes(invoice);
+    res.set("Cache-Control", "private, no-store").attachment(`${invoice.invoiceNumber}.pdf`).send(bytes);
+  } catch (err) { next(err); }
+});
 
 router.get(
   "/orders",

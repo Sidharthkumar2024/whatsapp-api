@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthTokens } from "@nexaflow/shared";
-import { api, ApiClientError } from "../../../../src/lib/api";
+import { api, ApiClientError, captureBrowserSession, assertBrowserSessionCurrent, type BrowserSessionSnapshot } from "../../../../src/lib/api";
 import { billingIntentHref, type BillingIntent } from "../../../../src/lib/billingIntent";
 import { isPlatformSessionOrigin, loginHref, navigatePlatform, signupHref } from "../../../../src/lib/platformOrigins";
 import {
@@ -17,6 +17,7 @@ type SignupHandoff = {
   input: { verifier: string; ticket?: string };
   credentials: RequestCredentials;
   billingIntent: BillingIntent;
+  session: BrowserSessionSnapshot;
 };
 
 export default function GoogleCallbackPage() {
@@ -41,6 +42,7 @@ export default function GoogleCallbackPage() {
     const isLink = !isSignup && (params.get("link") === "1" || query.get("link") === "1");
     window.history.replaceState(null, "", `${window.location.pathname}${isSignup ? "?signup=1" : ""}`);
 
+    const session = captureBrowserSession();
     void (async () => {
       const flow = (hosted || ticket) && consumeGoogleBrowserFlow(isSignup ? "signup" : isLink ? "link" : "login");
       if (isSignup) {
@@ -53,21 +55,24 @@ export default function GoogleCallbackPage() {
       const input = { ...(ticket && { ticket }), verifier: flow.verifier };
       const credentials = hosted ? "include" : "same-origin";
       if (isSignup) {
-        setSignup({ input, credentials, billingIntent: flow.billingIntent });
+        setSignup({ input, credentials, billingIntent: flow.billingIntent, session });
         return;
       }
       if (isLink) {
         await api.post("/api/v1/auth/google/link/complete", input, { credentials });
+        assertBrowserSessionCurrent(session);
         router.replace("/security?google=connected");
         return;
       }
       const result = await api.post<AuthTokens | GoogleTwoFactor>("/api/v1/auth/google/complete", input, { auth: false, credentials });
+      assertBrowserSessionCurrent(session);
       if ("pendingToken" in result) {
-        saveGoogleTwoFactor(result, flow.billingIntent, flow.inboxRequested);
+        await saveGoogleTwoFactor(result, flow.billingIntent, flow.inboxRequested, session);
+        assertBrowserSessionCurrent(session);
         router.replace("/login/2fa");
         return;
       }
-      navigatePlatform(await completeGoogleSession(result, flow.billingIntent, flow.inboxRequested), router.replace);
+      navigatePlatform(await completeGoogleSession(result, flow.billingIntent, flow.inboxRequested, session), router.replace);
     })().catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "Google sign-in could not be completed.");
     });
@@ -82,14 +87,16 @@ export default function GoogleCallbackPage() {
     setError(null);
     let created = false;
     try {
-      const { billingIntent, credentials, input } = signup;
+      const { billingIntent, credentials, input, session } = signup;
+      assertBrowserSessionCurrent(session);
       const tokens = await api.post<AuthTokens>("/api/v1/auth/google/signup/complete", {
         ...input, companyName: company,
         ...(billingIntent.billing && billingIntent.plan ? { selectedPlanName: billingIntent.plan } : {}),
       }, { auth: false, credentials });
+      assertBrowserSessionCurrent(session);
       created = true;
       setSignup(null);
-      navigatePlatform(await completeGoogleSession(tokens, billingIntent), router.replace);
+      navigatePlatform(await completeGoogleSession(tokens, billingIntent, undefined, session), router.replace);
     } catch (err) {
       if (err instanceof ApiClientError && [401, 403, 409].includes(err.status)) {
         setSignup(null);

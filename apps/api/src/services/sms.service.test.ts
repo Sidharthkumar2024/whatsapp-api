@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   findUnique: vi.fn(),
+  upsert: vi.fn(),
   create: vi.fn(),
   segmentFindFirst: vi.fn(),
   contactFindMany: vi.fn(),
@@ -9,14 +10,14 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@nexaflow/db", () => ({
   prisma: {
-    smsConfig: { findUnique: mocks.findUnique },
+    smsConfig: { findUnique: mocks.findUnique, upsert: mocks.upsert },
     smsMessage: { create: mocks.create },
     segment: { findFirst: mocks.segmentFindFirst },
     contact: { findMany: mocks.contactFindMany },
   },
 }));
 
-import { broadcastToSegment, normalizeSmsRecipient, sendSms, smsSegments } from "./sms.service";
+import { broadcastToSegment, normalizeSmsRecipient, sendSms, smsSegments, upsertConfig } from "./sms.service";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -47,6 +48,17 @@ describe("normalizeSmsRecipient", () => {
 });
 
 describe("sendSms", () => {
+  it("rejects saved private endpoints before connecting", async () => {
+    mocks.findUnique.mockResolvedValue({ provider: "GENERIC", enabled: true, baseUrl: "http://127.0.0.1:5432" });
+    const msg = await sendSms({ tenantId: "t1", to: "+919876543210", body: "hi" });
+    expect(msg).toMatchObject({ status: "FAILED", providerMessageId: null, error: expect.stringMatching(/public IP/i) });
+  });
+
+  it("rejects a new private endpoint before persisting gateway credentials", async () => {
+    await expect(upsertConfig("t1", { baseUrl: "http://[::ffff:127.0.0.1]", apiKey: "test-key" })).rejects.toThrow(/public IP/i);
+    expect(mocks.upsert).not.toHaveBeenCalled();
+  });
+
   it("throws when the gateway is missing or disabled", async () => {
     mocks.findUnique.mockResolvedValue(null);
     await expect(sendSms({ tenantId: "t1", to: "+919876543210", body: "hi" })).rejects.toThrow(

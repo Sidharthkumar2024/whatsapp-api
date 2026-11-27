@@ -14,9 +14,6 @@
 //   - lowBalanceThreshold
 //   - autoRechargeEnabled
 //   - autoRechargeAmountCredits
-//   - autoRechargePaymentProvider  ("razorpay" | "stripe" | null)
-//   - autoRechargePaymentMethodToken
-//   - autoRechargeCustomerId       (gateway customer the token belongs to)
 //   - autoRechargeBillingEmail / autoRechargeBillingContact
 //     (required by Razorpay's create/recurring charge API)
 // ============================================================================
@@ -32,20 +29,17 @@ export interface CustomerWalletSettingsInput {
   autoRechargeCustomerId?: unknown;
   autoRechargeBillingEmail?: unknown;
   autoRechargeBillingContact?: unknown;
+  autoRechargePaymentMethodBinding?: unknown;
 }
 
 export interface CustomerWalletSettingsPatch {
   lowBalanceThreshold?: number;
   autoRechargeEnabled?: boolean;
   autoRechargeAmountCredits?: number;
-  autoRechargePaymentProvider?: string | null;
-  autoRechargePaymentMethodToken?: string | null;
-  autoRechargeCustomerId?: string | null;
   autoRechargeBillingEmail?: string | null;
   autoRechargeBillingContact?: string | null;
 }
 
-const ALLOWED_PROVIDERS = new Set(["razorpay", "stripe"]);
 const MAX_THRESHOLD = 100_000_000;
 const MAX_RECHARGE_CREDITS = 100_000_000;
 
@@ -82,6 +76,10 @@ function assertNonNegativeInt(value: unknown, field: string, max: number): numbe
 export function sanitizeCustomerWalletSettings(
   input: CustomerWalletSettingsInput,
 ): CustomerWalletSettingsPatch {
+  if (input.autoRechargePaymentProvider !== undefined || input.autoRechargePaymentMethodToken !== undefined ||
+    input.autoRechargeCustomerId !== undefined || input.autoRechargePaymentMethodBinding !== undefined) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Verify a payment method through payment setup to change the saved provider or method.");
+  }
   const patch: CustomerWalletSettingsPatch = {};
 
   if (input.lowBalanceThreshold !== undefined) {
@@ -109,51 +107,6 @@ export function sanitizeCustomerWalletSettings(
       "autoRechargeAmountCredits",
       MAX_RECHARGE_CREDITS,
     );
-  }
-
-  if (input.autoRechargePaymentProvider !== undefined) {
-    const p = input.autoRechargePaymentProvider;
-    if (p === null) {
-      patch.autoRechargePaymentProvider = null;
-    } else if (typeof p === "string" && ALLOWED_PROVIDERS.has(p)) {
-      patch.autoRechargePaymentProvider = p;
-    } else {
-      throw new ApiError(
-        ErrorCodes.BAD_REQUEST,
-        400,
-        "autoRechargePaymentProvider must be 'razorpay', 'stripe', or null.",
-      );
-    }
-  }
-
-  if (input.autoRechargePaymentMethodToken !== undefined) {
-    const t = input.autoRechargePaymentMethodToken;
-    if (t === null) {
-      patch.autoRechargePaymentMethodToken = null;
-    } else if (typeof t === "string" && t.trim().length > 0 && t.length <= 255) {
-      patch.autoRechargePaymentMethodToken = t.trim();
-    } else {
-      throw new ApiError(
-        ErrorCodes.BAD_REQUEST,
-        400,
-        "autoRechargePaymentMethodToken must be a non-empty string (≤255 chars) or null.",
-      );
-    }
-  }
-
-  if (input.autoRechargeCustomerId !== undefined) {
-    const c = input.autoRechargeCustomerId;
-    if (c === null) {
-      patch.autoRechargeCustomerId = null;
-    } else if (typeof c === "string" && c.trim().length > 0 && c.length <= 255) {
-      patch.autoRechargeCustomerId = c.trim();
-    } else {
-      throw new ApiError(
-        ErrorCodes.BAD_REQUEST,
-        400,
-        "autoRechargeCustomerId must be a non-empty string (≤255 chars) or null.",
-      );
-    }
   }
 
   if (input.autoRechargeBillingEmail !== undefined) {

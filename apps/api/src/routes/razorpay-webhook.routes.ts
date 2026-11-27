@@ -6,9 +6,7 @@
 // against the raw request body (captured by express.json's verify
 // hook in index.ts).
 //
-// Always responds 200 so Razorpay stops retrying. Real outcomes are
-// recorded on PaymentWebhookLog; the response body just exposes the
-// outcome so operators can curl-test.
+// Only verified deliveries can reach payment processing or its audit log.
 // ============================================================================
 
 import { Router, Request, Response } from "express";
@@ -18,6 +16,7 @@ import {
   type RazorpayEvent,
 } from "../services/razorpayWebhook.service";
 import { prisma } from "@nexaflow/db";
+import { handlePaidCustomerPlanLink } from "../services/customerPlanCheckout.service";
 
 const router = Router();
 
@@ -30,13 +29,15 @@ type RawBodyRequest = Request & { rawBody?: Buffer };
 
 router.post("/", async (req: Request, res: Response) => {
   const raw = (req as RawBodyRequest).rawBody;
-  const rawBody = raw ? raw.toString("utf-8") : JSON.stringify(req.body ?? {});
+  const rawBody = raw?.toString("utf-8");
 
-  const signatureHeader = (req.headers["x-razorpay-signature"] ?? "") as string;
-  const signatureValid = verifyRazorpayWebhookSignature({
+  if (rawBody === undefined || !verifyRazorpayWebhookSignature({
     rawBody,
-    signatureHeader,
-  });
+    signatureHeader: req.get("x-razorpay-signature"),
+  })) {
+    res.status(401).json({ success: false, error: "Invalid signature." });
+    return;
+  }
 
   let payload: RazorpayEvent;
   try {
@@ -48,7 +49,7 @@ router.post("/", async (req: Request, res: Response) => {
         gateway: "RAZORPAY",
         eventId: `malformed_${Date.now()}`,
         eventType: "malformed",
-        signatureStatus: signatureValid ? "VALID" : "INVALID",
+        signatureStatus: "VALID",
         rawPayload: rawBody.slice(0, 4000),
         processingError: "Body is not valid JSON",
       },
@@ -57,39 +58,31 @@ router.post("/", async (req: Request, res: Response) => {
     return;
   }
 
+  if (payload.event === "payment_link.paid") {
+    const link = payload.payload?.payment_link?.entity;
+    if (typeof link?.reference_id === "string" && typeof link.id === "string") {
+      try {
+        if (await handlePaidCustomerPlanLink(link.reference_id, link.id)) {
+          res.json({ success: true, data: { outcome: "plan_checkout_verified" } });
+          return;
+        }
+      } catch (error) {
+        console.warn("[customer-plan-checkout] webhook verification failed", error instanceof Error ? error.name : "UnknownError");
+        res.status(503).json({ success: false });
+        return;
+      }
+    }
+  }
+
   try {
     const result = await handleRazorpayEvent({
       rawBody,
       payload,
-      signatureStatus: signatureValid
-        ? "VALID"
-        : signatureHeader
-          ? "INVALID"
-          : "MISSING",
     });
     res.status(200).json({ success: true, data: result });
-  } catch (err) {
-    // Last-resort safety net: don't 500 to Razorpay, just record the
-    // error on the log row and acknowledge. Operators see the failure
-    // in the PaymentWebhookLog dashboard / processingError column.
-    const message = err instanceof Error ? err.message : String(err);
-    try {
-      await prisma.paymentWebhookLog.create({
-        data: {
-          gateway: "RAZORPAY",
-          eventId: `processing_failure_${Date.now()}`,
-          eventType: payload.event ?? "unknown",
-          signatureStatus: signatureValid ? "VALID" : "INVALID",
-          rawPayload: rawBody.slice(0, 4000),
-          processingError: message.slice(0, 1000),
-        },
-      });
-    } catch {
-      // Even the log write failed — there's nothing left to do.
-    }
-    res
-      .status(200)
-      .json({ success: true, data: { outcome: "processing_failure" } });
+  } catch (error) {
+    console.warn("[razorpay-webhook] processing failed", error instanceof Error ? error.name : "UnknownError");
+    res.status(503).json({ success: false, error: "Payment webhook processing failed. Try again." });
   }
 });
 

@@ -5,8 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   login,
-  loginWithPasskey,
+  fetchMe,
   resendVerification,
+  saveSignInTokens,
+  captureBrowserSession,
+  assertBrowserSessionCurrent,
+  tokenStore,
   ApiClientError,
 } from "../../../src/lib/api";
 import { beginGoogleBrowserFlow, getGoogleLoginAvailability } from "../../../src/lib/googleLogin";
@@ -15,6 +19,7 @@ import { navigatePlatform } from "../../../src/lib/platformOrigins";
 import { useI18n } from "../../../src/i18n/I18nProvider";
 import type { BillingIntent } from "../../../src/lib/billingIntent";
 import { GoogleAuthIcon } from "../GoogleAuthIcon";
+import { PasskeyLogin } from "./PasskeyLogin";
 import { PasswordInput } from "../PasswordInput";
 
 interface LoginError {
@@ -31,7 +36,7 @@ function explainLoginError(err: unknown): LoginError {
       case "TOO_MANY_REQUESTS":
         return {
           message: err.message,
-          hint: "Too many failed attempts on this account. Wait the cooldown out or reset your password.",
+          hint: "Wait for the countdown before trying again.",
         };
       case "EMAIL_NOT_VERIFIED":
         return {
@@ -80,13 +85,15 @@ export function LoginForm({
   const [rememberDevice, setRememberDevice] = useState(false);
   const [error, setError] = useState<LoginError | null>(null);
   const [resendDone, setResendDone] = useState<string | null>(null);
+  const [retrySeconds, setRetrySeconds] = useState(0);
   const [busy, setBusy] = useState(false);
   const [resendBusy, setResendBusy] = useState(false);
   const [googleStart, setGoogleStart] = useState<string | null>(null);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
   const openInbox = inboxRequested || signInMode === "agent";
-  const formBusy = busy || resendBusy || googleBusy;
+  const formBusy = busy || resendBusy || googleBusy || passkeyBusy;
 
   useEffect(() => {
     void getGoogleLoginAvailability()
@@ -112,38 +119,25 @@ export function LoginForm({
     }
   }
 
-  // Passkeys (ADR-081): only offered where the browser supports them.
-  const [passkeySupported, setPasskeySupported] = useState(false);
   useEffect(() => {
-    setPasskeySupported(typeof window !== "undefined" && typeof window.PublicKeyCredential === "function");
-  }, []);
-
-  async function onPasskey() {
-    if (formBusy) return;
-    setError(null);
-    setBusy(true);
-    try {
-      const { user } = await loginWithPasskey();
-      navigatePlatform(signInDestination(user, billingIntent, openInbox), router.push);
-    } catch (err) {
-      // The person closed the passkey prompt: no error needed.
-      if (err instanceof Error && (err.name === "NotAllowedError" || err.name === "AbortError")) return;
-      setError(explainLoginError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
+    if (!retrySeconds) return;
+    const timer = window.setTimeout(() => setRetrySeconds(seconds => Math.max(0, seconds - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [retrySeconds]);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (formBusy) return;
+    if (formBusy || retrySeconds) return;
     setError(null);
     setResendDone(null);
     setBusy(true);
+    const session = captureBrowserSession();
     try {
-      const { user } = await login(email.trim(), password, twoFactorCode.trim() || undefined, { rememberDevice });
+      const { user } = await login(email.trim(), password, twoFactorCode.trim() || undefined, { rememberDevice, session });
+      assertBrowserSessionCurrent(session);
       navigatePlatform(signInDestination(user, billingIntent, openInbox), router.push);
     } catch (err) {
+      if (err instanceof ApiClientError && err.retryAfterSeconds) setRetrySeconds(err.retryAfterSeconds);
       if (err instanceof ApiClientError && err.code === "TWO_FACTOR_REQUIRED") setTwoFactorRequired(true);
       setError(explainLoginError(err));
     } finally {
@@ -309,26 +303,16 @@ export function LoginForm({
 
         <button
           type="submit"
-          disabled={formBusy}
+          disabled={formBusy || retrySeconds > 0}
           className="w-full px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
         >
-          {busy ? t("auth.login.submitting") : t("auth.login.submit")}
+          {busy ? t("auth.login.submitting") : retrySeconds ? `Try again in ${retrySeconds}s` : t("auth.login.submit")}
         </button>
-        {passkeySupported && (
-          <button
-            type="button"
-            disabled={formBusy}
-            onClick={() => void onPasskey()}
-            className="w-full rounded-lg border border-[#ccd9c5] px-4 py-3 text-sm font-semibold text-[#34571b] hover:bg-[#f5f8ef] disabled:opacity-60"
-          >
-            Sign in with a passkey
-          </button>
-        )}
       </form>
 
       {googleStart && (
         <>
-          <div className="my-5 flex items-center gap-3 text-xs font-semibold uppercase tracking-wide text-[#596957]">
+          <div aria-hidden="true" className="my-5 flex items-center gap-3 text-xs font-semibold uppercase tracking-wide text-[#596957]">
             <span className="h-px flex-1 bg-slate-200" />
             or
             <span className="h-px flex-1 bg-slate-200" />
@@ -343,6 +327,19 @@ export function LoginForm({
             {googleBusy ? "Opening Google…" : "Continue with Google"}
           </button>
         </>
+      )}
+
+      {signInMode === "workspace" && (
+        <PasskeyLogin disabled={busy || resendBusy || googleBusy} showDivider={!googleStart} onBusy={setPasskeyBusy} onSignIn={async (tokens, session) => {
+          await saveSignInTokens(tokens, session);
+          const user = await fetchMe();
+          assertBrowserSessionCurrent(session);
+          if (!user) {
+            tokenStore.clear();
+            throw new Error("Your Nexa Flow session could not be loaded.");
+          }
+          navigatePlatform(signInDestination(user, billingIntent, openInbox), router.push);
+        }} />
       )}
 
     </>

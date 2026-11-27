@@ -13,7 +13,20 @@ interface Sheet { id: string; label: string; authMethod: string; status: string;
 interface Template { id: string; name: string; language: string; status: string; bodyText: string; templateType?: string | null }
 interface Recent { id: string; rowNumber: number; phone: string | null; outcome: string; detail: string | null; createdAt: string }
 
-const OUTCOME: Record<string, string> = { sent: "Sent", sending: "Sending…", invalid_row: "Row incomplete", opted_out: "Contact opted out", not_sent: "Not sent" };
+const OUTCOME: Record<string, string> = {
+  sent: "Sent", sending: "Sending…", unconfirmed: "Delivery unconfirmed", acknowledged: "Reviewed",
+  invalid_row: "Row incomplete", opted_out: "Contact opted out", not_sent: "Not sent",
+};
+const STOPPED: Record<string, string> = {
+  sending: "A send is in progress. Later rows will wait.",
+  unconfirmed: "Review the unconfirmed delivery before continuing.",
+  wallet: "Paused until the wallet is topped up.",
+  throttle: "The send limit was reached. The row will be retried.",
+  sheet_changed: "Previously processed rows changed. Restore them or turn the rule off and on to start after the current rows.",
+  columns: "The sheet no longer has all of the configured columns.",
+  settings_changed: "The sheet settings changed during this check.",
+  template: "Choose an approved template before sending new rows.",
+};
 const varCount = (body: string) => new Set([...body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => m[1])).size;
 
 export default function SheetRowsPage() {
@@ -63,7 +76,9 @@ export default function SheetRowsPage() {
         paramColumns: form.paramColumns.slice(0, needed), range: open.authMethod === "OAUTH" ? form.range.trim() || null : null,
       });
       setHeaders(out.headers);
-      setNotice(`Turned on. The ${out.existingRows} row${out.existingRows === 1 ? "" : "s"} already in the sheet won't be messaged; new rows are checked every 2 minutes.`);
+      setNotice(open.rowSend?.enabled && (open.rowSend.range ?? "") === form.range.trim()
+        ? "Settings saved. The existing row progress was kept."
+        : `Turned on after ${out.existingRows} existing row${out.existingRows === 1 ? "" : "s"}. New rows are checked every 2 minutes.`);
       const s = await load();
       const fresh = s?.find((x) => x.id === open.id);
       if (fresh) setOpen(fresh);
@@ -91,10 +106,28 @@ export default function SheetRowsPage() {
     setBusy(true); setErr(null); setNotice(null);
     try {
       const r = await api.post<{ handled: number; sent: number; stopped: string | null }>(`/api/v1/sheet-row-send/${open.id}/run`, {});
-      setNotice(r.handled ? `Checked: ${r.handled} new row${r.handled === 1 ? "" : "s"}, ${r.sent} sent.${r.stopped === "wallet" ? " Paused: top up your wallet." : ""}` : "No new rows.");
-      await openSheet(open);
+      const [s, details] = await Promise.all([
+        load(), api.get<{ recent: Recent[] }>(`/api/v1/sheet-row-send/${open.id}`),
+      ]);
+      const fresh = s?.find((x) => x.id === open.id);
+      if (fresh) setOpen(fresh);
+      setRecent(details.recent);
+      setNotice([r.handled ? `Checked ${r.handled} row${r.handled === 1 ? "" : "s"}. ${r.sent} sent.` : "",
+        r.stopped ? STOPPED[r.stopped] ?? "The sheet check paused." : ""].filter(Boolean).join(" ") || "No new rows.");
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to read the sheet.");
+    } finally { setBusy(false); }
+  }
+
+  async function acknowledge(row: Recent) {
+    if (!open) return;
+    setBusy(true); setErr(null); setNotice(null);
+    try {
+      await api.post(`/api/v1/sheet-row-send/${open.id}/recent/${row.id}/acknowledge`, {});
+      setRecent((await api.get<{ recent: Recent[] }>(`/api/v1/sheet-row-send/${open.id}`)).recent);
+      setNotice("Row reviewed. The next check can continue with later rows.");
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to record the review.");
     } finally { setBusy(false); }
   }
 
@@ -107,8 +140,7 @@ export default function SheetRowsPage() {
       <header className="mb-5">
         <h1 className="text-2xl font-semibold text-slate-950">Google Sheets: message each new row</h1>
         <p className="max-w-2xl text-sm text-slate-500">
-          When a row is added to your sheet (for example from a form), send that person an approved WhatsApp template. Rows already in the sheet are never messaged.
-          Opted-out contacts are skipped and each message is charged like any other template.
+          Append each new submission below the existing rows to send an approved WhatsApp template. Keep processed rows in their original order and use a separate tab to sort or edit them.
         </p>
       </header>
       {err && <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</p>}
@@ -180,7 +212,10 @@ export default function SheetRowsPage() {
                       <td className="py-1 pr-2">{r.rowNumber}</td>
                       <td className={`py-1 pr-2 text-xs font-semibold ${r.outcome === "sent" ? "text-emerald-700" : "text-red-700"}`}>{OUTCOME[r.outcome] ?? r.outcome}</td>
                       <td className="py-1 pr-2 font-mono text-xs">{r.phone ?? "—"}</td>
-                      <td className="py-1 text-xs text-slate-600">{r.detail ?? ""}</td>
+                      <td className="py-1 text-xs text-slate-600">
+                        {r.detail ?? ""}
+                        {r.outcome === "unconfirmed" && <button type="button" disabled={busy} onClick={() => void acknowledge(r)} className="mt-1 block rounded-md border border-slate-300 px-2 py-1 font-semibold text-slate-800 disabled:opacity-50">Continue without resending</button>}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

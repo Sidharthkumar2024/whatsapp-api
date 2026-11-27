@@ -2,7 +2,7 @@ import { requireFeature } from "../services/features.service";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { IntegrationProvider, IntegrationStatus } from "@nexaflow/db";
-import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
+import { ApiError, COMMERCE_STARTER_PROVIDERS, ErrorCodes, Permissions } from "@nexaflow/shared";
 import {
   requireAuth,
   requireTenantScope,
@@ -10,6 +10,8 @@ import {
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
+import { commerceStarterPermissions, importCommerceStarters, selectCommerceStarters } from "../services/commerceStarterImport.service";
+import { bindShiprocketShipment, listShiprocketShipments, removeShiprocketShipment, shipmentBindingSchema, shiprocketConversationOptions } from "../services/shiprocketShipment.service";
 import {
   connectIntegration,
   disconnectIntegration,
@@ -114,6 +116,40 @@ router.get("/oauth/shopify/callback", (req, res) => void oauthCallback("shopify"
 
 router.use(requireAuth, requireTenantScope, requireFeature("integrations"), requirePermission(Permissions.INTEGRATION_MANAGE));
 
+router.get("/:id/shiprocket/shipments", requirePermission(Permissions.CONVERSATION_READ, Permissions.COMMERCE_MANAGE), async (req: RequestWithAuth, res, next) => {
+  try { res.json({ success: true, data: await listShiprocketShipments(req.tenantId!, req.params.id, { userId: req.userId!, role: req.userRole!, chatAccess: req.customRole }) }); }
+  catch (error) { next(error); }
+});
+
+router.get("/:id/shiprocket/shipment-options", requirePermission(Permissions.CONVERSATION_READ, Permissions.COMMERCE_MANAGE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { orderId } = z.object({ orderId: z.string().trim().min(1).max(80) }).parse(req.query);
+    res.json({ success: true, data: await shiprocketConversationOptions({ tenantId: req.tenantId!, integrationId: req.params.id, orderId,
+      userId: req.userId!, role: req.userRole!, chatAccess: req.customRole }) });
+  } catch (error) { next(error); }
+});
+
+router.post("/:id/shiprocket/shipments", requirePermission(Permissions.CONVERSATION_READ, Permissions.COMMERCE_MANAGE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const data = await bindShiprocketShipment({
+      tenantId: req.tenantId!, integrationId: req.params.id, userId: req.userId!, role: req.userRole!,
+      chatAccess: req.customRole, shipment: shipmentBindingSchema.parse(req.body),
+    });
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "ShiprocketShipmentBinding", resourceId: data.id,
+      newValues: { integrationId: req.params.id, orderId: data.orderId, conversationId: data.conversationId, awb: data.awb }, ...extractRequestMeta(req) });
+    res.status(201).json({ success: true, data });
+  } catch (error) { next(error); }
+});
+
+router.delete("/:id/shiprocket/shipments/:bindingId", requirePermission(Permissions.CONVERSATION_READ, Permissions.COMMERCE_MANAGE), async (req: RequestWithAuth, res, next) => {
+  try {
+    await removeShiprocketShipment(req.tenantId!, req.params.id, req.params.bindingId, { userId: req.userId!, role: req.userRole!, chatAccess: req.customRole });
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "DELETE", resource: "ShiprocketShipmentBinding", resourceId: req.params.bindingId,
+      newValues: { integrationId: req.params.id }, ...extractRequestMeta(req) });
+    res.json({ success: true, data: null });
+  } catch (error) { next(error); }
+});
+
 router.get("/oauth/readiness", (_req, res) => {
   res.json({ success: true, data: connectorOAuthReadiness() });
 });
@@ -124,7 +160,7 @@ const oauthStartSchema = z.object({
     "This connector does not use OAuth.",
   ),
   label: z.string().trim().max(120).optional(),
-  config: z.record(z.unknown()).optional(),
+  config: z.record(z.string(), z.unknown()).optional(),
   syncMode: z.enum(["IMPORT", "EXPORT", "BIDIRECTIONAL"]).default("BIDIRECTIONAL"),
 });
 
@@ -163,7 +199,7 @@ const listSchema = z.object({ status: z.nativeEnum(IntegrationStatus).optional()
 const connectSchema = z.object({
   provider: z.nativeEnum(IntegrationProvider),
   label: z.string().trim().max(120).optional(),
-  config: z.record(z.unknown()).optional(),
+  config: z.record(z.string(), z.unknown()).optional(),
   secretId: z.string().cuid().nullable().optional(),
   externalAccountLabel: z.string().trim().max(160).optional(),
   syncMode: z.enum(["IMPORT", "EXPORT", "BIDIRECTIONAL", "CONFIG_ONLY"]).optional(),
@@ -172,7 +208,7 @@ const connectSchema = z.object({
 const updateSchema = z
   .object({
     label: z.string().trim().max(120).optional(),
-    config: z.record(z.unknown()).nullable().optional(),
+    config: z.record(z.string(), z.unknown()).nullable().optional(),
     secretId: z.string().cuid().nullable().optional(),
     externalAccountLabel: z.string().trim().max(160).nullable().optional(),
     status: z.nativeEnum(IntegrationStatus).optional(),
@@ -184,6 +220,43 @@ const updateSchema = z
 router.get("/catalog", (_req: RequestWithAuth, res: Response) => {
   res.json({ success: true, data: getConnectorCatalog() });
 });
+
+const starterProviderSchema = z.enum(COMMERCE_STARTER_PROVIDERS);
+const importStartersSchema = z.object({
+  items: z.array(z.string().min(1).max(100).regex(/^[a-z0-9-]+$/)).min(1).max(100).optional(),
+}).strict();
+
+router.post(
+  "/:provider/automation-starters/import",
+  (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const provider = starterProviderSchema.parse(req.params.provider);
+      const { items } = importStartersSchema.parse(req.body ?? {});
+      const starters = selectCommerceStarters(provider, items);
+      res.locals.commerceStarterImport = { provider, starters };
+      const permissions = new Set(starters.map(starter => commerceStarterPermissions[starter.kind]));
+      requirePermission(...permissions)(req, res, error => {
+        if (error) return next(error);
+        if (permissions.has(Permissions.FLOW_PUBLISH)) return requireFeature("flows")(req, res, next);
+        next();
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const { provider, starters } = res.locals.commerceStarterImport as Pick<Parameters<typeof importCommerceStarters>[0], "provider" | "starters">;
+      const data = await importCommerceStarters({
+        provider, starters, tenantId: req.tenantId!,
+        actor: { userId: req.actorUserId ?? req.userId!, ...extractRequestMeta(req) },
+      });
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {

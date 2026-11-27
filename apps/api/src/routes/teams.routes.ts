@@ -8,6 +8,7 @@ import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { UserRole } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
+import { redisRateLimit } from "../middleware/redisRateLimit";
 import { requireRole } from "../middleware/rbac";
 import {
   createTeam,
@@ -22,6 +23,7 @@ import {
   inviteBusinessTeamMember,
   listBusinessTeamMembers,
   resendBusinessTeamInvite,
+  sendBusinessMemberPasswordReset,
   updateBusinessTeamMember,
 } from "../services/businessTeamMember.service";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
@@ -141,6 +143,20 @@ router.patch(
     } catch (err) {
       next(err);
     }
+  },
+);
+
+router.post(
+  "/members/:memberId/reset-password",
+  requireRole(UserRole.BUSINESS_ADMIN),
+  redisRateLimit({ name: "team-password-reset", max: 5, windowMs: 15 * 60_000, key: req => (req as RequestWithAuth).tenantId! }),
+  async (req: RequestWithAuth, res, next) => {
+    try {
+      await sendBusinessMemberPasswordReset(req.tenantId!, req.params.memberId);
+      await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "PASSWORD_RESET_REQUEST",
+        resource: "User", resourceId: req.params.memberId, ...extractRequestMeta(req) });
+      res.json({ success: true, data: { sent: true } });
+    } catch (error) { next(error); }
   },
 );
 

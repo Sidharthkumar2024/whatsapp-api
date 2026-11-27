@@ -385,4 +385,21 @@ describe("campaign delivery reporting", () => {
       }),
     }));
   });
+
+  it("validates the same positive attempt number on report and CSV endpoints", async () => {
+    const reportUrl = `${url}/campaign-a/report`;
+    for (const attempt of ["0", "1.5", "-2", "2147483648", "1&attempt=2"]) {
+      expect((await fetch(`${reportUrl}?attempt=${attempt}`, { headers: ownerHeaders })).status).toBe(400);
+      expect((await fetch(`${reportUrl}.csv?attempt=${attempt}`, { headers: ownerHeaders })).status).toBe(400);
+    }
+    expect(mocks.campaignFind).not.toHaveBeenCalled();
+    mocks.campaignFind.mockResolvedValue({ id: "campaign-a" });
+    mocks.messageGroupBy.mockResolvedValue([]);
+    mocks.queryRaw.mockResolvedValue([]);
+    expect((await fetch(`${reportUrl}?attempt=2&status=FAILED`, { headers: ownerHeaders })).status).toBe(200);
+    expect((await fetch(`${reportUrl}.csv?attempt=2&status=FAILED`, { headers: ownerHeaders })).status).toBe(200);
+    const filtered = mocks.queryRaw.mock.calls.filter(([query]) => query.sql.includes("WHERE attempt ="));
+    expect(filtered).toHaveLength(2);
+    for (const [query] of filtered) expect(query.values.slice(0, 6)).toEqual(["tenant-a", "tenant-a", "tenant-a", "campaign-a", 2, "FAILED"]);
+  });
 });

@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 
 const testEmail = process.env.PLAYWRIGHT_TEST_EMAIL;
 const testPassword = process.env.PLAYWRIGHT_TEST_PASSWORD;
-const loginButton = /log in|sign in/i;
+const loginButton = /^(log in|sign in)$/i;
 
 async function mockAuth(
   page: Page,
@@ -339,6 +339,7 @@ test("cancelled Google signup recovers the plan and keeps email signup available
   await expect(page.getByRole("link", { name: "Log in", exact: true })).toHaveAttribute("href", `${origins.login}/login?billing=1&plan=PRO`);
   await expect(page.getByRole("button", { name: "Create account", exact: true })).toBeEnabled();
   expect(completes).toEqual([]);
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 test("Google account creation stays hidden when signup is disabled", async ({ page, baseURL }) => {

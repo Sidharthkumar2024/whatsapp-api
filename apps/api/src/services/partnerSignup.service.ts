@@ -10,7 +10,7 @@
 import { prisma, PartnerModel } from "@nexaflow/db";
 import { ApiError, ErrorCodes, SubscriptionStatus, TenantStatus, TenantType, UserRole, UserStatus } from "@nexaflow/shared";
 import { defaultCustomerConfigFor } from "./partnerModel.service";
-import { trialSlotsLeft, trialSubscriptionFields } from "./partnerProgram.service";
+import { trialSlotsLeft, trialSubscriptionFields, recordPartnerActivationDeadline } from "./partnerProgram.service";
 import { notifyPartnerOwners } from "./partnerDomainSleep.service";
 
 export const SIGNUPS_CLOSED = "Sign-ups are closed on this site for now.";
@@ -62,11 +62,15 @@ export async function provisionPartnerTrialWorkspace(input: {
   for (let attempt = 0; ; attempt += 1) {
     try {
       const result = await prisma.$transaction(async (tx) => {
-        const existing = await tx.user.findFirst({ where: { email } });
-        if (existing) {
-          if (existing.status !== UserStatus.PENDING_EMAIL_VERIFICATION || !existing.tenantId) throw existingAccount();
-          return { kind: "pending" as const, user: existing };
-        }
+        const pending = await tx.user.findFirst({
+          where: {
+            email, role: UserRole.BUSINESS_ADMIN, status: UserStatus.PENDING_EMAIL_VERIFICATION,
+            tenant: { type: TenantType.BUSINESS, parentTenantId: partner.id, status: TenantStatus.ACTIVE },
+          },
+        });
+        if (pending) return { kind: "pending" as const, user: pending };
+        const existing = await tx.user.findFirst({ where: { email }, select: { id: true } });
+        if (existing) throw existingAccount();
         const now = new Date();
         let trial;
         try {
@@ -99,10 +103,12 @@ export async function provisionPartnerTrialWorkspace(input: {
         const subscription = await tx.subscription.create({
           data: { tenantId: tenant.id, planId: plan.id, status: SubscriptionStatus.ACTIVE, ...trial },
         });
+        const activationDueAt = await recordPartnerActivationDeadline(tx, partner.id, tenant.id, now);
         await tx.auditLog.create({
           data: {
             ...meta, tenantId: tenant.id, userId: user.id, action: "SIGNUP", resource: "User", resourceId: user.id,
             newValues: JSON.stringify({
+              activationDueAt,
               email, role: user.role, method: "password", partnerTenantId: partner.id,
               plan: { id: plan.id, name: plan.name }, trialEndsAt: trial.trialEndsAt, subscriptionId: subscription.id,
             }),

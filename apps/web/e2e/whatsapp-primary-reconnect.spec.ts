@@ -13,6 +13,7 @@ async function mockSettings(page: Page, baseURL: string, options: {
   hasToken?: boolean;
   directBilling?: boolean;
   reconnectConflict?: boolean;
+  secondary?: boolean;
 } = {}) {
   const config = {
     wabaId: options.saved === false ? null : primary.wabaId,
@@ -24,6 +25,10 @@ async function mockSettings(page: Page, baseURL: string, options: {
     tokenExpiresAt: "2020-01-01T00:00:00Z",
   };
   const signupWrites: Array<{ path: string; body: unknown }> = [];
+  const numbersPath = "/api/v1/whatsapp/numbers";
+  const primaryNumber = { ...primary, id: "primary-number", displayPhoneNumber: "+1 202 555 0101", label: "Primary line", isPrimary: true, status: "ACTIVE" };
+  const extra = { ...replacement, id: "extra-number", displayPhoneNumber: "+1 202 555 0102", label: "Extra line", isPrimary: false, status: "ACTIVE", createdAt: "2026-11-12T12:00:00Z" };
+  let extraAdded = false;
   const pageOrigin = new URL(baseURL).origin;
 
   await page.addInitScript(() => {
@@ -66,7 +71,17 @@ async function mockSettings(page: Page, baseURL: string, options: {
       case "/api/v1/whatsapp/config/meta-billing/recheck":
         return success({ status: "available" });
       case "/api/v1/whatsapp/numbers":
-        return success([]);
+        return success(options.secondary ? [primaryNumber, ...(extraAdded ? [extra] : [])] : []);
+      case `${numbersPath}/embedded-signup`:
+      case `${numbersPath}/${extra.id}/embedded-signup`:
+        signupWrites.push({ path: pathname, body: request.postDataJSON() });
+        extraAdded = true;
+        return success({ id: extra.id, webhookSubscribed: pathname.includes(extra.id) });
+      case `${numbersPath}/${extra.id}/overview`:
+        return success({ number: extra, health: { status: "unavailable", reason: "meta_unavailable", checkedAt: "2026-11-13T12:00:00Z" }, events: [], last30Days: { sent: 0, failed: 0, openChats: 0 } });
+      case `${numbersPath}/${extra.id}/register`:
+        signupWrites.push({ path: pathname, body: request.postDataJSON() });
+        return success({ registered: true });
       case "/api/v1/whatsapp/numbers/capacity":
         return success({ limit: null, used: config.phoneNumberId ? 1 : 0 });
       case `${signupPath}/config`:
@@ -90,9 +105,33 @@ async function mockSettings(page: Page, baseURL: string, options: {
     }
   });
 
-  await page.goto("/whatsapp-settings");
+  await page.goto(options.secondary ? "/whatsapp-numbers" : "/whatsapp-settings");
   return signupWrites;
 }
+
+test("extra number onboarding and credential refresh use separate scoped endpoints", async ({ page, baseURL }) => {
+  const writes = await mockSettings(page, baseURL!, { secondary: true });
+  await page.getByRole("button", { name: "Connect extra number with Meta" }).click();
+  await completeMetaPopup(page, replacement);
+  await expect(page.getByText("Extra number saved. Open it to retry the webhook subscription.")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Primary line/ })).toBeVisible();
+  const extraCard = page.locator("li").filter({ has: page.getByRole("link", { name: /Extra line/ }) });
+  await extraCard.getByRole("link", { name: "Reconnect", exact: true }).filter({ visible: true }).click();
+  await expect(page.getByRole("tab", { name: "Connection" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "Refresh Meta connection" }).click();
+  await completeMetaPopup(page, replacement);
+  await expect(page.getByText("Meta connection refreshed and webhook subscription confirmed.")).toBeVisible();
+  await page.getByText("Register this number at Meta", { exact: true }).click();
+  await page.getByLabel("Meta two-step PIN").fill("012345");
+  await page.getByRole("button", { name: "Register number" }).click();
+  await expect(page.getByText("Meta confirmed registration for this number.")).toBeVisible();
+  await expect(page.getByLabel("Meta two-step PIN")).toHaveValue("");
+  expect(writes).toEqual([
+    { path: "/api/v1/whatsapp/numbers/embedded-signup", body: { code: "mock-meta-code", ...replacement } },
+    { path: "/api/v1/whatsapp/numbers/extra-number/embedded-signup", body: { code: "mock-meta-code", ...replacement } },
+    { path: "/api/v1/whatsapp/numbers/extra-number/register", body: { pin: "012345" } },
+  ]);
+});
 
 async function completeMetaPopup(page: Page, selection: typeof primary | null) {
   await page.evaluate((assets) => {

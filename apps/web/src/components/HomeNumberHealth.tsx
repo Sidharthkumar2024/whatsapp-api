@@ -72,7 +72,7 @@ export function HomeNumberHealth({ numberId, number }: { numberId: string; numbe
           <p className="mt-1">{messagingRestricted ? "Meta reports a messaging restriction" : quality?.label}. Review number health before your next campaign.</p>
         </div>
       )}
-      {quality && !needsAttention && <p className="mt-3 text-sm text-[var(--nx-muted)]">{quality.label} · {limitLabel(live?.messagingLimit ?? number?.messagingLimitTier ?? null)}</p>}
+      <p className="mt-3 text-sm text-[var(--nx-muted)]">{quality && !needsAttention ? `${quality.label} · ` : ""}{limitLabel(live?.messagingLimit ?? number?.messagingLimitTier ?? null)}</p>
       {check && <div className="mt-4 border-t border-[var(--nx-border)] pt-4"><HealthResult check={check} /></div>}
     </section>
   );

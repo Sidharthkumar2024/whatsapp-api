@@ -1,14 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import Link from "next/link";
 import * as Popover from "@radix-ui/react-popover";
 import { validateMediaUpload, WA_MEDIA, type WaMediaKind } from "@nexaflow/shared";
 import {
-  BarChart3, Braces, ClipboardPaste, Clock3, Copy, FileText, FlaskConical, GitBranch, Image as ImageIcon, Mic,
   CalendarCheck, ClipboardList, FileCheck, Hourglass, Timer, UserPlus, UserCheck, Tag, Bell, Shuffle,
   Network, CornerUpRight, ArrowRightLeft, Brain, Wand2, PackageSearch, Pencil, Sheet, Compass, Gauge,
+  BarChart3, Braces, ClipboardPaste, Clock3, Copy, FileText, FlaskConical, GitBranch, Image as ImageIcon, Mic,
   LayoutGrid, List, ListChecks, MapPin, MessageSquare, Play, Plus, Redo2, Save, Search, ShoppingBag, Sparkles,
-  Square, Trash2, Undo2, Upload, Users, Video, Workflow, X, CreditCard, ExternalLink, Contact, Sticker, Package,
+  Square, AlertTriangle, Trash2, Undo2, Upload, Users, Video, Workflow, X, ShoppingCart, CreditCard, ExternalLink, Contact, Sticker, Package,
 } from "lucide-react";
 import {
   ReactFlow,
@@ -120,12 +121,12 @@ const ACTION_ICONS: Record<string, typeof Workflow> = {
   CREATE_LEAD: UserPlus, MOVE_DEAL_STAGE: ArrowRightLeft, AI_RESPONSE: Sparkles,
   AI_AGENT: Brain, AI_CLASSIFY_INTENT: Wand2, AI_SUMMARIZE: FileCheck,
 };
-const ACTION_DESCRIPTIONS: Record<string, string> = {
 const HIDDEN_PALETTE_ACTIONS = new Set([
   "FILTER", "AI_EXTRACT_DATA", "AI_TRANSLATE", "AI_COMPLIANCE_CHECK",
   "AI_RECOMMEND", "AI_CHURN_PREDICT", "AI_ROUTE_BEST_AGENT",
 ]);
 
+const ACTION_DESCRIPTIONS: Record<string, string> = {
   START: "Start the chatbot", END: "Finish this path", MESSAGE: "Send text with optional variables",
   IMAGE: "Send a JPEG or PNG with a caption", VIDEO: "Send a video with a caption", AUDIO: "Send an audio file",
   DOCUMENT: "Send a PDF or other document", LOCATION: "Send a map pin", BUTTONS: "Offer up to three quick replies",
@@ -202,6 +203,7 @@ interface FlowEditorProps {
   }) => ReactNode;
   triggerSummary?: string;
   triggerDirty?: boolean;
+  cartReminderHref?: string;
   /** Per-step session counts from the analytics API, shown when Stats is on. */
   stepStats?: Record<string, { reached: number; stopped: number }>;
 }
@@ -667,6 +669,7 @@ export function FlowEditor({
   triggerSettings,
   triggerSummary,
   triggerDirty = false,
+  cartReminderHref,
   stepStats,
 }: FlowEditorProps) {
   const { dark } = usePortalAppearance();
@@ -731,6 +734,7 @@ export function FlowEditor({
   const selectedNextId = selectedNode ? rfEdges.find((edge) => edge.source === selectedNode.id)?.target ?? "" : "";
   const query = paletteQuery.trim().toLowerCase();
   const visibleNodeTypes = availableNodeTypes.filter((node) => !HIDDEN_PALETTE_ACTIONS.has(node.type) && (node.type !== "START" || (!startNode && !connectedAdd)) && `${node.label} ${node.type}`.toLowerCase().includes(query));
+  const showCartReminder = cartReminderHref && "abandoned cart reminder shopify commerce".includes(query);
   const beginConnectedAdd = useCallback((nodeId: string, output: ConnectedOutput = null, button?: HTMLButtonElement, edgeId?: string) => {
     connectedAddButtonRef.current = button ?? null;
     setPaletteQuery("");
@@ -1293,6 +1297,13 @@ export function FlowEditor({
     return { nodes, edges };
   }
 
+  const readiness = useMemo(() => {
+    const edges = fromRFEdges(rfEdges);
+    return checkFlow(syncNodeRoutingFromEdges(fromRFNodes(rfNodes, nexaNodes), edges), edges);
+  }, [nexaNodes, rfEdges, rfNodes]);
+  const errorCount = readiness.filter(problem => problem.severity === "error").length;
+  const selectedProblem = readiness.find(problem => problem.nodeId === selectedId);
+
   function focusCanvasStep(id: string) {
     setConnectedAdd(null);
     setSelectedId(id);
@@ -1439,6 +1450,10 @@ export function FlowEditor({
         >
           <Save aria-hidden="true" className="h-4 w-4" /> {saving ? "Saving…" : "Save draft"}
         </button>
+        {readiness.length > 0 && <button type="button" onClick={runCheck} aria-haspopup="dialog"
+          className={`${editorControl} ${errorCount ? "nx-action-danger" : "text-[var(--nx-warning)]"}`}>
+          <AlertTriangle aria-hidden="true" size={16} /> {errorCount ? `${errorCount} to fix` : `${readiness.length} to review`}
+        </button>}
         {publishAction?.(dirty || saving, getDefinition)}
         <span role="status" className={`rounded-full px-2.5 py-1 text-xs font-medium ${dirty || triggerDirty ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>
           {dirty || triggerDirty ? "Unsaved changes" : "Draft up to date"}
@@ -1468,7 +1483,7 @@ export function FlowEditor({
             {PALETTE_GROUP_ORDER.flatMap((group) => {
               const inGroup = visibleNodeTypes.filter((nt) => (nt.category ?? "Other") === group ||
                 (group === "Other" && !PALETTE_GROUP_ORDER.includes(nt.category ?? "Other")));
-              if (!inGroup.length) return [];
+              if (!inGroup.length && !(group === "Commerce" && showCartReminder)) return [];
               const GroupIcon = GROUP_ICONS[group as keyof typeof GROUP_ICONS] ?? Workflow;
               return <div key={group} className="space-y-0.5">
                 <h3 className="flex items-center gap-1.5 px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--nx-muted)]">
@@ -1490,9 +1505,19 @@ export function FlowEditor({
                     </span>
                   </button>;
                 })}
+                {group === "Commerce" && showCartReminder && (
+                  <Link href={cartReminderHref} target="_blank" rel="noreferrer" className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
+                    <span className={`grid size-7 shrink-0 place-items-center rounded-lg ${GROUP_TONES.Commerce}`}><ShoppingCart aria-hidden="true" size={16} /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs font-semibold">Abandoned cart reminder</span>
+                      <span className="block text-[11px] text-[var(--nx-muted)]">Set up in Auto reminders</span>
+                    </span>
+                    <ExternalLink aria-hidden="true" size={13} />
+                  </Link>
+                )}
               </div>;
             })}
-            {visibleNodeTypes.length === 0 && <p role="status" className="px-2 py-1 text-xs text-[var(--nx-muted)]">No matching actions.</p>}
+            {visibleNodeTypes.length === 0 && !showCartReminder && <p role="status" className="px-2 py-1 text-xs text-[var(--nx-muted)]">No matching actions.</p>}
         </div>
       </aside>
 
@@ -1751,6 +1776,9 @@ export function FlowEditor({
               </div>
             </div>
 
+            {selectedProblem && <p className={`flex gap-2 rounded-lg border border-[var(--nx-border)] px-3 py-2 text-xs ${selectedProblem.severity === "error" ? "nx-action-danger" : "text-[var(--nx-warning)]"}`}>
+              <AlertTriangle aria-hidden="true" size={15} className="shrink-0" /> {selectedProblem.message}
+            </p>}
             <label className="block text-xs font-medium text-[var(--nx-text)]">
               <span aria-hidden="true">Name on the canvas</span>
               <input aria-label="Step name" value={stepName(selectedNode)} maxLength={80} placeholder={actionLabels.get(selectedNode.type) ?? selectedNode.type}
@@ -1776,6 +1804,11 @@ export function FlowEditor({
               </fieldset>
             )}
 
+            {selectedNode.type === "MESSAGE" && <>
+              <p className="text-xs text-[var(--nx-muted)]">Plain text with optional variables</p>
+              <MessageStepFields key={selectedNode.id} config={selectedNode.config} patch={patchSelectedConfig} nodes={nexaNodes} />
+              <MessageFallbackFields key={`fallback:${selectedNode.id}`} config={selectedNode.config} patch={patchSelectedConfig} />
+            </>}
             {MEDIA_MESSAGE_KINDS[selectedNode.type] && <MediaStepFields
               key={`media:${selectedNode.id}:${selectedNode.type}`} type={selectedNode.type}
               config={selectedNode.config} patch={patchSelectedConfig} />}
@@ -1790,11 +1823,6 @@ export function FlowEditor({
                 />
                 Entry node (flow starts here)
               </label>
-            {selectedNode.type === "MESSAGE" && <>
-              <p className="text-xs text-[var(--nx-muted)]">Plain text with optional variables</p>
-              <MessageStepFields key={selectedNode.id} config={selectedNode.config} patch={patchSelectedConfig} nodes={nexaNodes} />
-              <MessageFallbackFields key={`fallback:${selectedNode.id}`} config={selectedNode.config} patch={patchSelectedConfig} />
-            </>}
             </div>}
 
             {canSetNext(selectedNode) && (
@@ -2072,7 +2100,7 @@ export function FlowEditor({
             {FALLBACK_MESSAGE_TYPES.has(selectedNode.type) && selectedNode.type !== "MESSAGE" && !MEDIA_MESSAGE_KINDS[selectedNode.type] && <MessageFallbackFields key={`fallback:${selectedNode.id}:${selectedNode.type}`} config={selectedNode.config} patch={patchSelectedConfig} />}
 
             <div className="sticky bottom-0 flex justify-end gap-1.5 border-t border-[var(--nx-border)] bg-[var(--nx-surface)] pt-2">
-              <button type="button" onClick={clearCanvasSelection} className={editorControl}>Done</button>
+              <button type="button" onClick={clearCanvasSelection} className={`${editorControl} nx-action-positive`}>Done</button>
             </div>
           </div>
         ) : (
@@ -2338,6 +2366,7 @@ function MessageStepFields({ config, patch, nodes }: {
 
   return (
     <div className="space-y-3">
+      <div className="relative pe-9">
       <label className="block text-xs font-medium text-[var(--nx-text)]">
         Message
         <textarea ref={textarea} aria-label="Message text" rows={6} value={text} maxLength={4096}
@@ -2352,7 +2381,6 @@ function MessageStepFields({ config, patch, nodes }: {
         <Popover.Portal>
           <Popover.Content data-portal-appearance-overlay aria-label="Message variables" align="start" sideOffset={5} collisionPadding={8}
             className="z-50 max-h-72 w-60 overflow-y-auto rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2 text-[var(--nx-text)] shadow-lg"
-      <div className="relative pe-9">
             onCloseAutoFocus={(event) => {
               if (insertedCaret.current === null) return;
               event.preventDefault();

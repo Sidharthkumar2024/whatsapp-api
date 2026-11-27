@@ -147,8 +147,15 @@ describe("checkNumberHealth", () => {
       whatsapp_business_manager_messaging_limit: 2000,
       status: "CONNECTED",
       name_status: "APPROVED",
+      verified_name: "Sample Business",
       code_verification_status: "VERIFIED",
-      health_status: { can_send_message: "BLOCKED", entities: [{ errors: [{ error_description: "Private details" }] }] },
+      throughput: { level: "STANDARD" },
+      health_status: { can_send_message: "BLOCKED", entities: [
+        { entity_type: "WABA", can_send_message: "BLOCKED", id: "private-id", errors: [{ error_description: "Private details" }] },
+        { entity_type: "PHONE_NUMBER", can_send_message: "AVAILABLE" },
+        { entity_type: "BUSINESS", id: "10000000002" },
+        { entity_type: "UNKNOWN", can_send_message: "LIMITED" },
+      ] },
       access_token: "private-token",
     }));
 
@@ -159,8 +166,12 @@ describe("checkNumberHealth", () => {
       messagingLimit: "2000",
       phoneStatus: "CONNECTED",
       nameStatus: "APPROVED",
+      verifiedName: "Sample Business",
+      throughput: "STANDARD",
+      businessPortfolioId: "10000000002",
       verificationStatus: "VERIFIED",
       messagingStatus: "BLOCKED",
+      entities: [{ type: "WABA", messagingStatus: "BLOCKED" }, { type: "PHONE_NUMBER", messagingStatus: "AVAILABLE" }],
       reason: null,
     });
     expect(mocks.wabaFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "wn2", tenantId: "t1" } }));

@@ -94,7 +94,7 @@ router.delete(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       await deleteBot(req.tenantId!, req.params.id);
-      res.json({ success: true });
+      res.json({ success: true, data: null });
     } catch (err) {
       next(err);
     }

@@ -1,5 +1,13 @@
 # Customer workspace rollout
 
+## 20 November fresh VPS candidate
+
+The requested target is `129.121.171.118`. The current public domains still resolve to `129.121.170.217`. Preserve the existing PostgreSQL accounts, private environment, tenant encryption key, media, Redis state and Caddy data during migration. Caddy data includes the published Android APK. Keep one active worker fleet after cutover.
+
+The release candidate passed 3,737 API checks across 390 files, API and Web type checks, Prisma validation, and a clean Next.js 16.4.6 production build with 242 routes. The production-artifact browser suite passed all 265 runnable cases. One credential-dependent browser case and one WebAuthn API case skipped. Test fixtures now initialize their JWT configuration and expect the requested 48-pixel chatbot Industry control. Compose also forwards existing optional Stripe settings to the API and worker, and Firebase service credentials to the worker.
+
+Fresh authenticated MeAPI comparison, live Meta delivery and live merchant acceptance remain unverified. New plan checkout needs the merchant's live Razorpay credentials, signed webhook and approved tax basis. Production deployment, migration restore and DNS cutover require verified SSH access to both servers. Record the final deployed release and live verification below after that work succeeds.
+
 Baseline checked 10 November 2026 against local commit `949c5d9`. This plan records the conditions for promoting a future candidate through staging and a controlled pilot. The baseline commit is the audit reference.
 
 ## Verification before the UI update
@@ -53,9 +61,26 @@ Stage the additive chatbot version migration before starting the candidate API a
 
 Public production pages and API readiness passed HTTPS checks. Anonymous protected routes redirected to login. Production still displayed the earlier Workspace tab. Staging deployment, SMTP delivery, a signed Meta callback with customer billing and authorized test delivery require trusted VPS access and approved pilot assets. [Production sign-in](https://login.nexadly.com/login) · [API readiness](https://api.nexadly.com/api/v1/ready)
 
-## Production hold for the MeAPI review
+## MeAPI review and production rollout
 
-Complete the requested MeAPI control review, its corresponding fixes, and the final acceptance tests before promoting a release. Use the acceptance table and the [signed-in control inventory](./MEAPI_SIGNED_IN_PORTAL_AUDIT.md) to track the outstanding behavior and provider checks.
+The MeAPI review initially held VPS releases while the public landing page, Customer portal and Partner portal were checked. Use the acceptance table and the [signed-in control inventory](./MEAPI_SIGNED_IN_PORTAL_AUDIT.md) to track the remaining behavior and provider checks.
+
+### 13 November local verification
+
+| Surface | Checked locally | Release work still open |
+| --- | --- | --- |
+| Landing and pricing | Desktop and mobile navigation, keyboard focus, product walkthrough, FAQs, calculator, pricing fallback, and partner plan selection through the enquiry form. | Finish the feature-by-feature comparison and verify the live signup, email and checkout paths. |
+| Customer Home, Inbox and Campaigns | Number selection carries into Analytics. Older messages load without crossing workspace boundaries. Inbox reaction, timed chatbot pause, quick reply review and recurring campaign intervals were exercised in Chrome. | Validate two Meta numbers, a separate MeAPI Agent session, live delivery and Form import, provider reconnect, Coexistence and number migration. |
+| Super Admin operations | Summary retry, role-specific navigation, partner health filters, and individual and bulk queue actions. Isolated Redis confirmed the bulk retry honors the requested limit. | Rehearse queue, backup, restore and operations workflows on the release candidate before live use. |
+| Partner, reseller and white-label | Branded setup shows DNS and TLS status, keeps the login link hidden while pending, and separates email sender verification from SMTP tests. Partner plan and domain controls have role and mobile checks. | Signed-in reference Partner comparison, real Cloudflare DNS and TLS, branded customer login, and payment activation and renewal. |
+
+The production web build and 190 Chrome cases passed with fixture APIs. A separate Inbox rerun passed all 32 cases, including the newly added reaction and pause test. The credential-dependent Chrome login was skipped. The API suite passed 3,397 cases; its one skipped WebAuthn case then passed in a separate run using Chrome. The passkey migration passed both fresh install and upgrade on disposable PostgreSQL and retained the existing credential. The candidate has not been transferred to or deployed on the VPS.
+
+The follow-up candidate passed 3,418 API tests, including the Chrome WebAuthn case, and 194 Chrome cases against the production web build. The suite's optional credential test was skipped. A separate browser run signed in to a disposable PostgreSQL and Redis stack as Customer, Partner, Super Admin and Agent. Database rehearsals preserved existing reminder claims and left legacy first-response records unclassified.
+
+The same runtime source was packaged as `bcac431816a88cd04056e2136affb02bbfc26b9d`. The Linux image archive checksum passed. In an isolated Docker network, the API and worker passed readiness and job execution, and the web app passed sign-in and static-worker checks. A backup restored synthetic PostgreSQL and media to separate targets. Fresh, repeated and upgrade migrations showed no schema drift. The previous API and web also passed against the restored backup. This rehearsal used test data. Live Meta and white-label acceptance remain open.
+
+On 13 November, the owner approved deploying `bcac431816a88cd04056e2136affb02bbfc26b9d` to the Bluehost VPS. PostgreSQL, media and configuration backup checksums passed, and all 41 production migrations matched with zero schema drift. The first cutover rolled back when the worker verification query rejected its Redis score bound. The corrected check confirmed a campaign scan after the worker started, and the second cutover passed. The public landing, pricing, Compare, login, signup, Inbox, Inbox manifest and WhatsApp rates API returned HTTP 200. Google sign-in remained enabled; Google signup and passkeys remained disabled. Live WhatsApp delivery, Meta Forms import and Agent workspace acceptance remain open.
 
 - Inbox now supports Mark as unread on the open chat. Chrome checked that the action closes the thread, restores the unread badge, and clears it on reopening. A real local PostgreSQL and HTTP test confirmed Agent scope, tenant isolation and that the newest 200 of 204 messages load in display order.
 - Inbox Reports uses the same date and WhatsApp number filters for the table and CSV. Chrome checked the selected-number download, failed export and retry. Local PostgreSQL confirmed number and tenant isolation, disabled-number history and full date-range CSAT totals. The reports API denies Agent exports.

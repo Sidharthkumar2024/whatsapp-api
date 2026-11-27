@@ -1,3 +1,4 @@
+import { enqueueBusinessWhatsAppAlert } from "../services/businessWhatsAppAlerts.service";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
@@ -74,7 +75,7 @@ const createSchema = z.object({
   name: z.string().min(1).max(120),
   email: z.string().email().optional(),
   tags: z.array(z.string().min(1).max(40)).max(20).default([]),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
   source: z.enum(LEAD_SOURCES).optional(),
   optInSource: optInSourceSchema.optional(),
   optedInAt: optInDateSchema.optional(),
@@ -85,7 +86,7 @@ const updateSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   email: z.string().email().nullable().optional(),
   tags: z.array(z.string().min(1).max(40)).max(20).optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
   optedOut: z.boolean().optional(),
   lifecycleStage: z.enum(lifecycleStages).optional(),
   source: z.enum(LEAD_SOURCES).optional(),
@@ -268,6 +269,13 @@ router.post(
           optInSource: body.optInSource ?? null,
           optedInAt: body.optInSource ? (body.optedInAt ? new Date(body.optedInAt) : new Date()) : null,
         },
+      });
+
+      void enqueueBusinessWhatsAppAlert({
+        tenantId: req.tenantId!,
+        eventType: "NEW_CUSTOMER",
+        referenceId: contact.id,
+        details: "A new contact was added to your workspace.",
       });
 
       await logAudit({

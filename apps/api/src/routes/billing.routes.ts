@@ -7,6 +7,7 @@ import {
   Permissions,
   PlanName,
   SubscriptionStatus,
+  UserRole,
 } from "@nexaflow/shared";
 import {
   requireAuth,
@@ -16,7 +17,15 @@ import {
 import { requirePermission } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import { publicPlan } from "../services/planCatalog.service";
+import { resolveCustomerPlanCatalog, resolvePartnerRetailOfferForCustomer } from "../services/partnerRetailPricing.service";
 import { TEMPLATE_DELIVERY_FEE_IN_PAISA, templateDeliveryFeeEnabled } from "../services/templateDeliveryFee.service";
+import { getWhatsAppNumberUsage } from "../services/whatsappNumberEntitlement.service";
+import {
+  availableCustomerPlanCheckouts,
+  beginCustomerPlanCheckout,
+  getCustomerPlanCheckout,
+  getOpenCustomerPlanCheckout,
+} from "../services/customerPlanCheckout.service";
 
 const router = Router();
 
@@ -61,14 +70,48 @@ async function findRequestedPlan(input: { planId?: string; planName?: string }) 
 
 router.use(requireAuth, requireTenantScope, requirePermission(Permissions.BILLING_VIEW));
 
+const checkoutRequest = z.object({
+  planId: z.string().cuid(), expectedAmountInPaisa: z.number().int().positive().max(2_147_483_647),
+  idempotencyKey: z.string().uuid(),
+}).strict();
+
+function canCheckOut(req: RequestWithAuth) {
+  return req.userRole === UserRole.BUSINESS_ADMIN && !req.impersonating;
+}
+
+function requirePlanCheckoutAccess(req: RequestWithAuth, _res: Response, next: NextFunction) {
+  if (!canCheckOut(req)) return next(new ApiError(ErrorCodes.FORBIDDEN, 403, "A business administrator must manage plan checkout."));
+  next();
+}
+
+router.post("/plan-checkouts", requirePlanCheckoutAccess, async (req: RequestWithAuth, res, next) => {
+  try {
+    const data = await beginCustomerPlanCheckout({ ...checkoutRequest.parse(req.body), tenantId: req.tenantId!, userId: req.userId! });
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/plan-checkouts/:id/check-status", requirePlanCheckoutAccess, async (req: RequestWithAuth, res, next) => {
+  try {
+    const data = await getCustomerPlanCheckout(req.tenantId!, z.string().cuid().parse(req.params.id));
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // GET /api/v1/billing
-// Tenant-scoped billing snapshot for business users. Plan rows are the same
-// SuperAdmin-managed catalog shown publicly, so pricing edits reflect here too.
+// Direct workspaces use Plan; managed workspaces see their own parent's retail offers.
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const tenantId = req.tenantId!;
     const feeEnabled = templateDeliveryFeeEnabled();
-    const [tenant, currentSubscription, plans, feeTotals] = await Promise.all([
+    const now = new Date();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const nextMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    const [tenant, currentSubscription, plans, feeTotals, templatesDeliveredThisMonth, connectedNumbersUsed] = await Promise.all([
       prismaRead.tenant.findUnique({
         where: { id: tenantId },
         select: {
@@ -79,6 +122,9 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
           agentLimit: true,
           aiCreditsPerMonth: true,
           campaignLimit: true,
+          type: true,
+          parentTenantId: true,
+          status: true,
         },
       }),
       prismaRead.subscription.findFirst({
@@ -100,16 +146,38 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
           _sum: { amountInPaisa: true },
         }),
       ], { isolationLevel: "RepeatableRead" }),
+      prismaRead.message.count({
+        where: {
+          conversation: { tenantId, channel: "WHATSAPP" },
+          direction: "OUTBOUND",
+          templateId: { not: null },
+          deliveredAt: { gte: monthStart, lt: nextMonthStart },
+        },
+      }),
+      getWhatsAppNumberUsage(prismaRead, tenantId),
     ]);
 
     if (!tenant) {
       throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
     }
+    const catalog = tenant.parentTenantId
+      ? await resolveCustomerPlanCatalog(tenantId, prismaRead)
+      : { source: "DIRECT" as const, plans: plans.map(publicPlan).filter(Boolean) };
+
+    const previousSubscription = currentSubscription ? null : await prismaRead.subscription.findFirst({
+      where: { tenantId, status: { not: SubscriptionStatus.ACTIVE } },
+      orderBy: [{ currentPeriodEnd: "desc" }, { updatedAt: "desc" }],
+      include: { plan: true },
+    });
+    const checkoutAccess = canCheckOut(req);
 
     res.json({
       success: true,
       data: {
         tenant,
+        catalogSource: catalog.source,
+        templatesDeliveredThisMonth,
+        connectedNumbersUsed,
         templateDeliveryFees: {
           enabled: feeEnabled,
           feeInPaisa: TEMPLATE_DELIVERY_FEE_IN_PAISA,
@@ -126,7 +194,15 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
               plan: publicPlan(currentSubscription.plan),
             }
           : null,
-        plans: plans.map(publicPlan).filter(Boolean),
+        previousSubscription: previousSubscription ? {
+          id: previousSubscription.id,
+          status: previousSubscription.status,
+          currentPeriodEnd: previousSubscription.currentPeriodEnd,
+          plan: publicPlan(previousSubscription.plan),
+        } : null,
+        plans: catalog.plans,
+        planCheckoutOffers: checkoutAccess && catalog.source === "DIRECT" ? availableCustomerPlanCheckouts(tenant, plans, currentSubscription, now) : [],
+        pendingPlanCheckout: checkoutAccess && catalog.source === "DIRECT" ? await getOpenCustomerPlanCheckout(tenantId) : null,
       },
     });
   } catch (err) {
@@ -147,6 +223,11 @@ router.post(
       if (!requestedPlan) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Requested plan not found.");
       }
+      const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { parentTenantId: true } });
+      if (!tenant) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
+      const retailOffer = tenant.parentTenantId
+        ? await resolvePartnerRetailOfferForCustomer(tenantId, requestedPlan.id)
+        : null;
 
       const currentSubscription = await prisma.subscription.findFirst({
         where: { tenantId, status: SubscriptionStatus.ACTIVE },
@@ -173,8 +254,9 @@ router.post(
             requestedPlanId: requestedPlan.id,
             requestedPlanName: requestedPlan.name,
             requestedDisplayName: requestedPlan.displayName,
-            priceInPaisa: requestedPlan.priceInPaisa,
+            priceInPaisa: retailOffer?.priceInPaisa ?? requestedPlan.priceInPaisa,
             billingCycle: requestedPlan.billingCycle,
+            ...(retailOffer ? { catalogSource: "PARTNER", partnerTenantId: retailOffer.partnerTenantId, retailPriceId: retailOffer.retailPriceId, retailPriceUpdatedAt: retailOffer.retailPriceUpdatedAt } : {}),
           },
           ...extractRequestMeta(req),
         });
@@ -184,7 +266,7 @@ router.post(
         success: true,
         data: {
           status: alreadyActive ? "already_active" : "requested",
-          requestedPlan: publicPlan(requestedPlan),
+          requestedPlan: retailOffer ?? publicPlan(requestedPlan),
           currentSubscription: currentSubscription
             ? {
                 id: currentSubscription.id,
@@ -195,6 +277,7 @@ router.post(
             : null,
           message: alreadyActive
             ? `${requestedPlan.displayName} is already active for this tenant.`
+            : retailOffer ? `Plan change requested for ${requestedPlan.displayName}. Contact your partner to review this change.`
             : `Plan change requested for ${requestedPlan.displayName}. The platform admin can activate it from Billing.`,
         },
       });

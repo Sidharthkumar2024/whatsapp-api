@@ -79,6 +79,7 @@ export function platformCapabilityForRequest(
   }
   if (
     (verb === "POST" && /^\/api\/v1\/admin\/partner-overview\/[^/]+\/credit\/?$/.test(path)) ||
+    (verb === "PUT" && /^\/api\/v1\/admin\/partner-tiers\/partners\/[^/]+\/tier-fee\/?$/.test(path)) ||
     /\/(payments|recharge-requests|credit-lines|rates|currencies|currency-rates|plan-pricing)(\/|$)/.test(
       path,
     ) ||
@@ -105,6 +106,7 @@ export function platformCapabilityForRequest(
     return PlatformCapabilities.OPERATIONS_MUTATE;
   }
   if (
+    (verb === "POST" && /^\/api\/v1\/admin\/partner-health\/[^/]+\/domain-countdown\/?$/.test(path)) ||
     /\/api\/v1\/tenants(\/|$)/.test(path) ||
     /\/admin\/(products|managed-services|credit-rules|languages|cms|ai-prompts|ai-template-categories|template-starters)(\/|$)/.test(
       path,

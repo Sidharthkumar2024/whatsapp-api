@@ -109,13 +109,13 @@ export default function CustomRolesPage() {
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <p className="mb-2 text-sm"><Link href="/settings/teams" className="text-slate-600 hover:underline">← Team</Link></p>
+      <p className="mb-2 text-sm"><Link href="/settings/teams" className="text-slate-600 hover:underline">← Agents &amp; roles</Link></p>
       <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-slate-950">Custom roles</h1>
           <p className="max-w-2xl text-sm text-slate-500">
             Start from Team lead or Agent and switch off what this role shouldn&apos;t do. A role can never do more than the one it starts from.
-            Give roles to people on the <Link href="/settings/teams" className="font-semibold underline">Team</Link> page.
+            Give roles to people on the <Link href="/settings/teams" className="font-semibold underline">Agents &amp; roles</Link> page.
           </p>
         </div>
         {!draft && (
@@ -138,7 +138,7 @@ export default function CustomRolesPage() {
                   const b = e.target.value as Base;
                   setDraft({ ...draft, baseRole: b, permissions: bases.find((x) => x.role === b)?.permissions.map((p) => p.key) ?? [], chatScope: b === "AGENT" ? "assigned" : draft.chatScope });
                 }}
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm disabled:bg-slate-50">
+                className="nx-workspace-field nx-workspace-select mt-1.5 min-h-12 w-full text-base disabled:opacity-60">
                 <option value="AGENT">Agent</option><option value="TEAM_LEAD">Team lead</option>
               </select>
               {draft.id && <span className="mt-1 block font-normal text-slate-500">Fixed after creation. Make a new role to start from the other one.</span>}
@@ -165,7 +165,7 @@ export default function CustomRolesPage() {
             <legend className="text-sm font-semibold text-slate-900">Privacy</legend>
             <label className="block text-sm text-slate-800">Chats they can see
               <select value={draft.chatScope} disabled={draft.baseRole === "AGENT"} onChange={(e) => setDraft({ ...draft, chatScope: e.target.value as ChatScope })}
-                className="ml-2 rounded-md border border-slate-300 px-2 py-1 text-sm disabled:bg-slate-50">
+                className="nx-workspace-field nx-workspace-select mt-1.5 block min-h-12 w-full max-w-md text-base disabled:opacity-60">
                 <option value="all">All chats</option>
                 <option value="team">Their own and their team&apos;s chats</option>
                 <option value="assigned">Only chats assigned to them</option>

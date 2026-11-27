@@ -12,20 +12,16 @@ describe("sanitizeCustomerWalletSettings", () => {
     expect("autoRechargeEnabled" in patch).toBe(false);
   });
 
-  it("accepts a valid full auto-recharge config", () => {
+  it("accepts auto-recharge preferences independently of the saved method", () => {
     const patch = sanitizeCustomerWalletSettings({
       lowBalanceThreshold: 500,
       autoRechargeEnabled: true,
       autoRechargeAmountCredits: 5000,
-      autoRechargePaymentProvider: "razorpay",
-      autoRechargePaymentMethodToken: "pm_abc123",
     });
     expect(patch).toEqual({
       lowBalanceThreshold: 500,
       autoRechargeEnabled: true,
       autoRechargeAmountCredits: 5000,
-      autoRechargePaymentProvider: "razorpay",
-      autoRechargePaymentMethodToken: "pm_abc123",
     });
   });
 
@@ -74,45 +70,14 @@ describe("sanitizeCustomerWalletSettings", () => {
     ).toThrow(/boolean/i);
   });
 
-  // ---- provider ----
-  it("accepts razorpay / stripe / null providers", () => {
-    expect(
-      sanitizeCustomerWalletSettings({ autoRechargePaymentProvider: "razorpay" })
-        .autoRechargePaymentProvider,
-    ).toBe("razorpay");
-    expect(
-      sanitizeCustomerWalletSettings({ autoRechargePaymentProvider: "stripe" })
-        .autoRechargePaymentProvider,
-    ).toBe("stripe");
-    expect(
-      sanitizeCustomerWalletSettings({ autoRechargePaymentProvider: null })
-        .autoRechargePaymentProvider,
-    ).toBeNull();
-  });
-
-  it("rejects an unknown provider", () => {
-    expect(() =>
-      sanitizeCustomerWalletSettings({ autoRechargePaymentProvider: "paypal" }),
-    ).toThrow(/razorpay.*stripe.*null/i);
-  });
-
-  // ---- token ----
-  it("trims a valid token and accepts null", () => {
-    expect(
-      sanitizeCustomerWalletSettings({
-        autoRechargePaymentMethodToken: "  tok_1  ",
-      }).autoRechargePaymentMethodToken,
-    ).toBe("tok_1");
-    expect(
-      sanitizeCustomerWalletSettings({ autoRechargePaymentMethodToken: null })
-        .autoRechargePaymentMethodToken,
-    ).toBeNull();
-  });
-
-  it("rejects an empty-string token", () => {
-    expect(() =>
-      sanitizeCustomerWalletSettings({ autoRechargePaymentMethodToken: "   " }),
-    ).toThrow(/non-empty/i);
+  it.each([
+    { autoRechargePaymentProvider: "stripe" },
+    { autoRechargePaymentProvider: null },
+    { autoRechargePaymentMethodToken: "pm_example" },
+    { autoRechargeCustomerId: "cus_other" },
+    { autoRechargePaymentMethodBinding: "forged" },
+  ])("rejects direct writes to payment identity (%j)", input => {
+    expect(() => sanitizeCustomerWalletSettings(input)).toThrow(/verify a payment method/i);
   });
 
   // ---- cross-field guard ----

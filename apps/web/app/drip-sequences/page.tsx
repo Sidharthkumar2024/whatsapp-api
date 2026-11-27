@@ -8,6 +8,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Archive, ChevronDown, Clock3, ListEnd, Plus, RotateCcw, Search, Workflow } from "lucide-react";
+import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { CreateDripModal, EnrollDripModal } from "./CreateDripModal";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -61,11 +63,11 @@ interface Enrollment {
 function statusBadge(s: Status): string {
   switch (s) {
     case "ACTIVE":
-      return "bg-emerald-100 text-emerald-800";
+      return "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200";
     case "DRAFT":
-      return "bg-slate-200 text-slate-700";
+      return "bg-slate-100 text-slate-700";
     case "PAUSED":
-      return "bg-amber-100 text-amber-800";
+      return "bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200";
     case "ARCHIVED":
       return "bg-slate-100 text-slate-500";
   }
@@ -76,7 +78,7 @@ function enrollmentBadge(s: EnrollmentStatus): string {
     case "RUNNING":
       return "bg-emerald-100 text-emerald-800";
     case "COMPLETED":
-      return "bg-indigo-100 text-indigo-800";
+      return "bg-[var(--nx-live-soft)] nx-action-positive";
     case "CANCELLED":
       return "bg-slate-200 text-slate-600";
     case "FAILED":
@@ -95,7 +97,7 @@ function fmtDate(iso: string | null): string {
 }
 
 export default function DripSequencesPage() {
-  const { user, loading, signOut } = useAuth({
+  const { user, access, features, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
@@ -111,9 +113,12 @@ export default function DripSequencesPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | Status>("ALL");
   const [enrollmentsById, setEnrollmentsById] = useState<
     Record<string, Enrollment[]>
   >({});
+  const canManage = Boolean(user && RolePermissions[user.role].includes(Permissions.DRIP_SEQUENCE_MANAGE) &&
+    (!access || access.permissions.includes(Permissions.DRIP_SEQUENCE_MANAGE)));
 
   async function refresh() {
     setBusy(true);
@@ -137,9 +142,9 @@ export default function DripSequencesPage() {
   }
 
   useEffect(() => {
-    if (user) void refresh();
+    if (canManage) void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+  }, [canManage]);
 
   async function loadEnrollments(sequenceId: string) {
     try {
@@ -174,6 +179,7 @@ export default function DripSequencesPage() {
     try {
       await api.patch(`/api/v1/drip-sequences/${id}`, { status });
       await refresh();
+      if (status === "DRAFT") setNotice("Sequence restored to drafts.");
     } catch (e) {
       setErr(
         e instanceof ApiClientError
@@ -199,15 +205,9 @@ export default function DripSequencesPage() {
     }
   }
 
-  async function deleteSequence(id: string) {
-    if (!window.confirm("Delete this campaign? This removes it and its enrollments.")) return;
-    try {
-      await api.delete(`/api/v1/drip-sequences/${id}`);
-      if (expandedId === id) setExpandedId(null);
-      await refresh();
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to delete campaign.");
-    }
+  function archiveSequence(id: string) {
+    if (!window.confirm("Archive this sequence? Its enrollment history stays available and future messages stop.")) return;
+    void patchStatus(id, "ARCHIVED");
   }
 
   if (loading || !user) {
@@ -215,51 +215,69 @@ export default function DripSequencesPage() {
   }
 
   const q = search.trim().toLowerCase();
-  const visible = q
-    ? sequences.filter((s) => s.name.toLowerCase().includes(q))
-    : sequences;
+  const visible = sequences.filter((s) => (statusFilter === "ALL" || s.status === statusFilter) &&
+    (!q || [s.name, s.description, s.triggerTag].some((value) => value?.toLowerCase().includes(q))));
+
+  if (!canManage) return (
+    <DashboardShell user={user} features={features} signOut={signOut}>
+      <h1 className="text-2xl font-semibold">Drip sequences</h1>
+      <p className="mt-2 text-sm text-slate-600">Your workspace role cannot manage drip sequences.</p>
+    </DashboardShell>
+  );
 
   return (
-    <DashboardShell user={user} signOut={signOut}>
+    <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
             Drip sequences
           </h1>
-          <p className="mt-1 max-w-xl text-sm text-slate-600">Send a series of approved WhatsApp templates, with a delay between messages, after each contact enrolls.</p>
-          <Link href="/dashboard/campaigns" className="mt-2 inline-block text-sm font-semibold text-[#5c52d6] hover:underline">View one-time broadcasts in Campaigns</Link>
+          <p className="mt-1 max-w-xl text-sm text-slate-600">Send timed WhatsApp follow-ups after a contact joins a sequence.</p>
         </div>
         <button
           type="button"
           onClick={() => setShowCreate(true)}
-          className="rounded-xl bg-[#5c52d6] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[#4e45c4]"
+          className="nx-workspace-button nx-workspace-button-primary rounded-xl"
         >
-          Create sequence
+          <Plus size={16} aria-hidden="true" /> Create sequence
         </button>
       </header>
+
+      <div className="mb-5 flex flex-wrap items-start gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--nx-live-soft)] nx-action-positive"><Workflow size={18} aria-hidden="true" /></span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-[var(--nx-text)]">How a sequence works</p>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">Choose how contacts enroll, then set the delay and approved template for each message. For example, welcome a new lead today and follow up two days later.</p>
+        </div>
+      </div>
 
       {err && (
         <div role="alert" className="mb-4 flex flex-wrap justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {err}
-          <button type="button" onClick={() => void refresh()} className="font-semibold underline">Refresh sequences</button>
+          <button type="button" onClick={() => void refresh()} className="nx-workspace-button rounded-lg">Refresh sequences</button>
         </div>
       )}
 
       {notice && <p role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
 
-      <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
-        <span className="text-slate-400">🔍</span>
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          aria-label="Search drip sequences"
-          placeholder="Search sequences…"
-          className="w-full text-sm focus:outline-none"
-        />
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <label className="relative min-w-40 flex-1 sm:max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-3 text-slate-500" size={16} aria-hidden="true" />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search drip sequences"
+            placeholder="Search sequences…" className="nx-workspace-field h-10 w-full rounded-lg pl-9" />
+        </label>
+        <select aria-label="Sequence status" className="nx-workspace-field nx-workspace-select h-10 w-auto min-w-32 rounded-lg" value={statusFilter}
+          onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}>
+          <option value="ALL">All statuses</option>
+          <option value="DRAFT">Draft</option>
+          <option value="ACTIVE">Active</option>
+          <option value="PAUSED">Paused</option>
+          <option value="ARCHIVED">Archived</option>
+        </select>
       </div>
 
-      <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
-        <div className="grid grid-cols-[2fr,1fr,1fr,1fr,1fr] gap-3 border-b border-slate-100 bg-slate-50/60 px-4 py-3 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+      <section className="nx-table-shell">
+        <div className="hidden grid-cols-[minmax(0,1fr)_6rem_7rem_6rem_19rem] gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-600 lg:grid">
           <span>Sequence</span>
           <span className="text-center">Steps</span>
           <span className="text-center">Enrollments</span>
@@ -269,7 +287,7 @@ export default function DripSequencesPage() {
         {busy && <p role="status" className="p-6 text-center text-sm text-slate-600">Loading drip sequences…</p>}
         {visible.length === 0 && !busy && !err && (
           <div className="px-4 py-10 text-center text-sm text-slate-600">
-            {q ? "No sequences match your search." : "No drip sequences yet. Create a draft and add approved templates for each step."}
+            {q || statusFilter !== "ALL" ? "No sequences match these filters." : "No drip sequences yet. Create a draft to add the first message."}
           </div>
         )}
         {visible.length > 0 && (
@@ -279,60 +297,70 @@ export default function DripSequencesPage() {
               const enrollments = enrollmentsById[seq.id];
               return (
                 <article key={seq.id} className="px-4 py-3">
-                  <div className="grid grid-cols-[2fr,1fr,1fr,1fr,1fr] items-center gap-3">
-                    <div className="min-w-0">
+                  <div className="grid grid-cols-[repeat(3,minmax(0,1fr))] items-center gap-3 lg:grid-cols-[minmax(0,1fr)_6rem_7rem_6rem_19rem]">
+                    <div className="col-span-3 flex min-w-0 gap-3 lg:col-span-1">
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-600"><Workflow size={17} aria-hidden="true" /></span>
+                      <div className="min-w-0">
                       <button type="button" aria-expanded={expanded} onClick={() => toggleExpand(seq.id)}
-                        className="block max-w-full truncate text-left font-semibold text-[#5c52d6] hover:underline">
-                        {seq.name}
+                        className="nx-workspace-button min-h-9 max-w-full justify-between gap-2 rounded-lg px-2.5 text-left font-semibold">
+                        <span className="truncate">{seq.name}</span> <ChevronDown size={14} aria-hidden="true" className={`shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} />
                       </button>
                       <p className="mt-1 break-words text-xs text-slate-600">
                         {seq.trigger === "TAG_ADDED" ? `Tag added: ${seq.triggerTag}` : seq.trigger === "CONTACT_CREATED" ? "Contact created" : "Manual enrollment"}
                       </p>
+                      </div>
                     </div>
-                    <div className="text-center">
-                      <span className="inline-block min-w-[3rem] rounded-md bg-blue-50 px-3 py-1.5 text-center tabular-nums text-blue-700">
-                        {seq.steps.length}
-                      </span>
+                    <div className="text-sm text-slate-700 lg:text-center">
+                      <span className="inline-flex items-center gap-1 tabular-nums"><ListEnd size={14} aria-hidden="true" className="text-slate-500 lg:hidden" /> {seq.steps.length}</span> <span className="text-xs lg:hidden">steps</span>
                     </div>
-                    <div className="text-center">
-                      <span className="inline-block min-w-[3rem] rounded-md bg-emerald-50 px-3 py-1.5 text-center tabular-nums text-emerald-700">
-                        {seq._count.enrollments}
-                      </span>
+                    <div className="text-sm text-slate-700 lg:text-center">
+                      <span className="tabular-nums">{seq._count.enrollments}</span> <span className="text-xs lg:hidden">enrolled</span>
                     </div>
-                    <div className="flex justify-center">
+                    <div className="flex lg:justify-center">
+                      <span className={`rounded-full px-2 py-1 text-xs font-semibold capitalize ${statusBadge(seq.status)}`}>{seq.status.toLowerCase()}</span>
+                    </div>
+                    <div className="col-span-3 flex flex-wrap items-center justify-start gap-1.5 lg:col-span-1 lg:justify-center">
+                      {seq.status === "ARCHIVED" ? (
+                        <button type="button" disabled={updatingId !== null}
+                          onClick={() => void patchStatus(seq.id, "DRAFT")}
+                          className="nx-workspace-button nx-action-positive min-h-8 rounded-lg px-2 text-xs">
+                          <RotateCcw size={14} aria-hidden="true" /> {updatingId === seq.id ? "Restoring…" : "Unarchive"}
+                        </button>
+                      ) : <>
                       <button
                         type="button"
                         onClick={() =>
                           void patchStatus(seq.id, seq.status === "ACTIVE" ? "PAUSED" : "ACTIVE")
                         }
-                        disabled={updatingId !== null || seq.status === "ARCHIVED" || (seq.status !== "ACTIVE" && seq.steps.length === 0)}
+                        disabled={updatingId !== null || (seq.status !== "ACTIVE" && seq.steps.length === 0)}
                         title={seq.steps.length === 0 ? "Add a message step before activating" : undefined}
-                        className="rounded-md border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        className="nx-workspace-button rounded-lg min-h-8 px-2 py-1 text-xs"
                       >
                         {updatingId === seq.id ? "Saving…" : seq.status === "ACTIVE" ? "Pause" : seq.status === "PAUSED" ? "Resume" : "Activate"}
                       </button>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-center gap-1.5">
                       <Link
                         href={`/drip-sequences/${seq.id}/edit`}
-                        className="rounded-md px-2 py-1 text-xs font-semibold text-[#5c52d6] hover:bg-[#eeecff]"
+                        className="nx-workspace-button rounded-lg min-h-8 px-2 py-1 text-xs"
                       >
                         Edit steps
                       </Link>
                       {seq.status === "ACTIVE" && seq.trigger === "MANUAL" && seq.steps.length > 0 && (
                         <button type="button" onClick={() => setEnrolling(seq)}
-                          className="rounded-md px-2 py-1 text-xs font-semibold text-[#5c52d6] hover:bg-[#eeecff]">
+                          className="nx-workspace-button nx-workspace-button-primary rounded-lg min-h-8 px-2 py-1 text-xs">
                           Enroll contacts
                         </button>
                       )}
                       <button
                         type="button"
-                        onClick={() => void deleteSequence(seq.id)}
-                        title="Delete"
-                        className="grid h-7 w-7 place-items-center rounded-md bg-red-50 text-red-600 hover:bg-red-100"
+                        onClick={() => archiveSequence(seq.id)}
+                        disabled={updatingId !== null}
+                        aria-label={`Archive ${seq.name}`}
+                        title="Archive sequence"
+                        className="nx-workspace-button nx-action-danger size-8 rounded-lg px-0"
                       >
-                        🗑
+                        <Archive size={15} aria-hidden="true" />
                       </button>
+                      </>}
                     </div>
                   </div>
 
@@ -354,8 +382,8 @@ export default function DripSequencesPage() {
                               <span className="font-mono text-[10px] text-slate-500">
                                 #{idx + 1}
                               </span>
-                              <span className="font-medium">
-                                Wait {step.delayHours}h
+                              <span className="inline-flex items-center gap-1 font-medium">
+                                <Clock3 size={13} aria-hidden="true" /> {step.delayHours ? `Wait ${step.delayHours}h` : "Immediately"}
                               </span>
                               <span className="text-slate-400">→</span>
                               <span>
@@ -395,7 +423,7 @@ export default function DripSequencesPage() {
                                 <th className="px-2 py-1 font-semibold">Contact</th>
                                 <th className="px-2 py-1 font-semibold">Status</th>
                                 <th className="px-2 py-1 font-semibold">Step</th>
-                                <th className="px-2 py-1 font-semibold">Next fire</th>
+                                <th className="px-2 py-1 font-semibold">Next send</th>
                                 <th className="px-2 py-1 font-semibold">Sent</th>
                                 <th className="px-2 py-1 font-semibold">&nbsp;</th>
                               </tr>
@@ -427,10 +455,10 @@ export default function DripSequencesPage() {
                                     )}
                                   </td>
                                   <td className="px-2 py-1.5 font-mono tabular-nums">
-                                    {e.currentStep + 1} / {seq.steps.length}
+                                    {Math.min(e.currentStep + 1, seq.steps.length)} / {seq.steps.length}
                                   </td>
                                   <td className="px-2 py-1.5 text-slate-600">
-                                    {fmtDate(e.nextStepAt)}
+                                    {seq.status === "ACTIVE" ? fmtDate(e.nextStepAt) : "—"}
                                   </td>
                                   <td className="px-2 py-1.5 font-mono tabular-nums">
                                     {e.sentCount}
@@ -489,31 +517,5 @@ export default function DripSequencesPage() {
         />
       )}
     </DashboardShell>
-  );
-}
-
-function Stat({
-  label,
-  value,
-  accent,
-}: {
-  label: string;
-  value: number;
-  accent: "slate" | "emerald" | "indigo";
-}) {
-  const map = {
-    slate: "border-slate-200 bg-white text-slate-900",
-    emerald: "border-emerald-200 bg-emerald-50 text-emerald-800",
-    indigo: "border-indigo-200 bg-indigo-50 text-indigo-800",
-  } as const;
-  return (
-    <div className={`rounded-lg border p-4 ${map[accent]}`}>
-      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
-        {label}
-      </div>
-      <div className="mt-1 font-mono text-2xl font-semibold">
-        {value.toLocaleString()}
-      </div>
-    </div>
   );
 }

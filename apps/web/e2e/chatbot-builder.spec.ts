@@ -446,7 +446,8 @@ test("Start node saves keyword matching and nested trigger rules in the same dra
   const match = settings.getByRole("button", { name: "Match keyword" });
   await expect(match).toHaveAttribute("aria-pressed", "true");
   const triggers = settings.getByRole("group", { name: "Triggers", exact: true });
-  await expect(triggers.getByRole("button")).toHaveCount(27);
+  await expect(triggers.getByRole("button")).toHaveCount(28);
+  await expect(triggers.getByRole("button", { name: "Shiprocket shipment status changed", exact: true })).toBeVisible();
   await expect(settings.getByText("More triggers", { exact: true })).toHaveCount(0);
   const shopifyPaid = triggers.getByRole("button", { name: "Shopify order paid", exact: true });
   await shopifyPaid.click();
@@ -454,6 +455,8 @@ test("Start node saves keyword matching and nested trigger rules in the same dra
   await match.click();
   await settings.getByLabel("Keywords (comma-separated)").fill("support");
   await expect(match).toHaveAttribute("aria-pressed", "true");
+  const cart = page.getByRole("complementary", { name: "Bot actions" }).getByRole("link", { name: /Abandoned cart reminder/ });
+  await expect(cart).toHaveAttribute("href", "/auto-reminders?recipe=abandoned-cart");
   await settings.getByRole("combobox", { name: "Keyword match" }).selectOption("regex");
   await settings.getByLabel("Regex patterns, one per line").fill("^order.{1,3}$\n^quote$");
   await settings.getByRole("button", { name: "Add group" }).click();
@@ -757,6 +760,20 @@ test("canvas drop, movement, and wiring survive save and reload", async ({ page,
   expect(await reply.evaluate((node) => node.style.transform)).toBe(movedPosition);
   await reply.getByText("Welcome").click();
   await expect(nextStep).toHaveValue(end.id);
+});
+
+test("publish explains missing step settings before submitting", async ({ page, baseURL }) => {
+  await mockBuilder(page, baseURL!);
+  await page.goto("/flows/builder-fixture/edit");
+  const canvas = page.getByRole("region", { name: "Chatbot canvas" });
+  await canvas.getByTestId("rf__node-reply").click();
+  await page.getByLabel("Message text").fill("");
+  await expect(canvas.getByRole("button", { name: "1 to fix" })).toBeVisible();
+  await canvas.getByRole("button", { name: "Save draft" }).click();
+  await canvas.getByRole("button", { name: "Publish", exact: true }).click();
+  const publish = page.getByRole("dialog", { name: "Publish chatbot" });
+  await expect(publish.getByText("MESSAGE: Message text is empty.", { exact: false })).toBeVisible();
+  await expect(publish.getByRole("button", { name: "Publish version" })).toBeDisabled();
 });
 
 test("published edits save as a draft and a failed unpublish keeps the canvas open", async ({ page, baseURL }) => {

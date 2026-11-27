@@ -1,3 +1,4 @@
+import { enqueueBusinessWhatsAppAlert } from "../services/businessWhatsAppAlerts.service";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
@@ -13,6 +14,9 @@ import { acceptIncomingFlowWebhook, incomingTriggerNamePattern } from "../servic
 import { sendTemplateToPhone } from "../services/templateSend.service";
 import { recordOptIn } from "../services/optIn.service";
 import { conversationNumberScope, resolveApiNumber, sendApiText } from "../services/publicApiSend.service";
+import { recordReminderEvent } from "../services/reminderEvents.service";
+import { EVENT_NAME } from "../services/reminderRules";
+import { normalizePhone } from "../services/templateSend.service";
 
 const router = Router();
 
@@ -23,6 +27,12 @@ const numberIdSchema = z.string().trim().min(1).max(40);
 /** ADR-088: a key tied to one number only reads that number's chats. */
 async function keyConversationScope(req: RequestWithApiKey) {
   return req.apiKeyNumberId ? [await conversationNumberScope(req.tenantId!, req.apiKeyNumberId)] : [];
+}
+
+function requireWorkspaceKeyForApiAutomation(req: RequestWithApiKey) {
+  if (req.apiKeyNumberId) {
+    throw new ApiError(ErrorCodes.NUMBER_NOT_ALLOWED, 403, "This automation can use the workspace's primary number after it changes. Use a workspace API key for this endpoint.");
+  }
 }
 
 const phoneSchema = z
@@ -55,7 +65,7 @@ const contactCreateSchema = z.object({
   name: z.string().trim().min(1).max(120),
   email: z.string().email().optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
   /** true = the contact gave consent; recorded with source "api". */
   optedIn: z.boolean().optional(),
 });
@@ -64,7 +74,7 @@ const contactUpdateSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   email: z.string().email().nullable().optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
-  customFields: z.record(z.unknown()).nullable().optional(),
+  customFields: z.record(z.string(), z.unknown()).nullable().optional(),
   optedOut: z.boolean().optional(),
   /** true = consent given: clears an opt-out, starts Opt-in chatbots. */
   optedIn: z.boolean().optional(),
@@ -220,6 +230,12 @@ router.post(
           customFields: body.customFields ? JSON.stringify(body.customFields) : null,
           ...(body.optedIn ? { optedInAt: new Date(), optInSource: "api" } : {}),
         },
+      });
+      void enqueueBusinessWhatsAppAlert({
+        tenantId: req.tenantId!,
+        eventType: "NEW_CUSTOMER",
+        referenceId: contact.id,
+        details: "A new contact was added through the API.",
       });
       if (body.optedIn) {
         void emitWebhookEvent(req.tenantId!, "CONTACT_OPTED_IN", { contactId: contact.id, source: "api", resubscribed: false });
@@ -594,12 +610,59 @@ router.post(
   },
 );
 
+// POST /reminders/events — start or stop "event" reminders (ADR-090), e.g.
+// cart_abandoned / order_placed from a store without a built-in integration.
+const reminderEventSchema = z.object({
+  phoneNumber: phoneSchema,
+  event: z.string().regex(EVENT_NAME, "event: lower-case letters, digits and underscores, starting with a letter"),
+  /** Your id for the event; sending it again is ignored. */
+  eventId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/).optional(),
+  occurredAt: z.string().datetime({ offset: true }).optional(),
+  name: z.string().trim().min(1).max(120).optional(),
+  /** Values for the template, e.g. { "checkout_url": "…" } → {{checkout_url}}. */
+  data: z.record(z.string(), z.union([z.string().max(300), z.number(), z.boolean()]))
+    .refine((d) => Object.keys(d).length <= 20, "data: at most 20 values")
+    .optional(),
+}).strict();
+
+router.post(
+  "/reminders/events",
+  async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
+    try {
+      const body = reminderEventSchema.parse(req.body);
+      const occurredAt = body.occurredAt ? new Date(body.occurredAt) : new Date();
+      const now = Date.now();
+      if (occurredAt.getTime() > now + 5 * 60_000 || occurredAt.getTime() < now - 7 * 86_400_000) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "occurredAt must be within the last 7 days.");
+      }
+      requireWorkspaceKeyForApiAutomation(req);
+      const phoneNumber = normalizePhone(body.phoneNumber);
+      const contact = await prisma.contact.upsert({
+        where: { tenantId_phoneNumber: { tenantId: req.tenantId!, phoneNumber } },
+        update: {},
+        create: { tenantId: req.tenantId!, phoneNumber, name: body.name ?? phoneNumber, tags: [], source: "API" },
+        select: { id: true },
+      });
+      const recorded = await recordReminderEvent({
+        tenantId: req.tenantId!, contactId: contact.id, name: body.event, externalId: body.eventId ?? null,
+        occurredAt, data: body.data, source: "API",
+      });
+      res.status(recorded.duplicate ? 200 : 201).json({
+        success: true,
+        data: { id: recorded.id, contactId: contact.id, duplicate: recorded.duplicate, startsReminders: recorded.starts, stopsReminders: recorded.stops },
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 const triggerFlowSchema = z
   .object({
     flowId: z.string().cuid(),
     contactId: z.string().cuid().optional(),
     phoneNumber: phoneSchema.optional(),
-    vars: z.record(z.unknown()).optional(),
+    vars: z.record(z.string(), z.unknown()).optional(),
   })
   .refine((b) => b.contactId || b.phoneNumber, {
     message: "Provide contactId or phoneNumber.",
@@ -610,6 +673,7 @@ router.post(
   async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
     try {
       const body = triggerFlowSchema.parse(req.body);
+      requireWorkspaceKeyForApiAutomation(req);
 
       let contactId = body.contactId ?? null;
       if (!contactId && body.phoneNumber) {
@@ -661,7 +725,7 @@ const incomingFlowWebhookSchema = z.object({
   contactId: z.string().cuid(),
   flowId: z.string().cuid().optional(),
   triggerName: z.string().regex(incomingTriggerNamePattern).optional(),
-  vars: z.record(z.unknown()).optional(),
+  vars: z.record(z.string(), z.unknown()).optional(),
 }).strict().refine((body) => Boolean(body.flowId) !== Boolean(body.triggerName), {
   message: "Provide exactly one of flowId or triggerName.",
 });
@@ -669,6 +733,7 @@ const incomingFlowWebhookSchema = z.object({
 router.post("/flows/webhook", async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
   try {
     const { flowId, triggerName, ...body } = incomingFlowWebhookSchema.parse(req.body);
+    requireWorkspaceKeyForApiAutomation(req);
     const result = await acceptIncomingFlowWebhook({
       tenantId: req.tenantId!, ...body,
       ...(flowId ? { flowId } : { triggerName: triggerName! }),

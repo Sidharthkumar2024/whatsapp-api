@@ -3,6 +3,7 @@
 // Commerce orders: manual entry, carts customers send from the WhatsApp catalog
 // (ADR-074), and a status pipeline that can message the customer on each change.
 
+import { Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
@@ -61,15 +62,9 @@ const NOT_SENT: Record<string, string> = {
   no_message: "there is no message for this status",
   send_failed: "sending failed",
 };
-const STATUS_STYLES: Record<string, string> = {
-  PLACED: "bg-blue-50 text-blue-700",
-  CONFIRMED: "bg-indigo-50 text-indigo-700",
-  PAID: "bg-emerald-50 text-emerald-700",
-  PACKED: "bg-amber-50 text-amber-800",
-  SHIPPED: "bg-violet-50 text-violet-700 dark:text-violet-300",
-  DELIVERED: "bg-emerald-50 text-emerald-700",
-  CANCELLED: "bg-red-50 text-red-700",
-};
+const field = "nx-workspace-field min-h-11 w-full";
+const button = "nx-workspace-button min-h-11 px-4";
+const label = "grid min-w-0 gap-1.5 text-sm font-medium text-[var(--nx-text)]";
 const ref = (id: string) => `#${id.slice(-6).toUpperCase()}`;
 const money = (minor: number, currency: string) => `${(minor / 100).toFixed(2)} ${currency}`;
 
@@ -92,6 +87,7 @@ export default function OrdersPage() {
   const [filter, setFilter] = useState<string>("ALL");
   const [notify, setNotify] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
+  const visibleOrders = orders.filter((order) => filter === "ALL" || order.status === filter);
 
   async function refresh() {
     try {
@@ -155,6 +151,7 @@ export default function OrdersPage() {
   }
 
   async function createOrder() {
+    if (busy) return;
     if (!contact && contactQuery.trim()) {
       setErr("Choose a contact from the results or clear the search to continue.");
       return;
@@ -188,6 +185,9 @@ export default function OrdersPage() {
   }
 
   async function setStatus(id: string, status: string) {
+    if (busy) return;
+    setBusy(true);
+    setErr(null);
     setNotice(null);
     try {
       const updated = await api.patch<Order & { notification?: Notification }>(`/api/v1/commerce/orders/${id}`, { status, notifyCustomer: notify });
@@ -196,32 +196,38 @@ export default function OrdersPage() {
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to update order.");
+    } finally {
+      setBusy(false);
     }
   }
 
   async function remove(id: string) {
-    if (!confirm("Delete this order?")) return;
+    if (busy || !confirm("Delete this order?")) return;
+    setBusy(true);
+    setErr(null);
     try {
       await api.delete(`/api/v1/commerce/orders/${id}`);
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to delete order.");
+    } finally {
+      setBusy(false);
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-4 flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Orders</h1>
-        </div>
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Orders</h1>
         {!creating && (
           <button
             onClick={() => setCreating(true)}
-            className="shrink-0 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            type="button"
+            className={`${button} nx-workspace-button-primary`}
           >
+            <Plus size={17} aria-hidden="true" />
             New order
           </button>
         )}
@@ -230,20 +236,21 @@ export default function OrdersPage() {
       <CommerceTabs current="orders" />
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
+        <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">{err}</div>
       )}
-      {notice && <div role="status" className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
+      {notice && <div role="status" className="mb-4 rounded-lg border border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)] p-3 text-sm text-[var(--nx-text)]">{notice}</div>}
 
       {creating && (
-        <div className="mb-6 rounded-lg border border-slate-200 bg-white p-5">
-          <h2 className="mb-3 font-medium text-slate-900">New order</h2>
+        <form aria-labelledby="new-order-heading" className="nx-surface mb-6 border-[var(--nx-border)] p-4 sm:p-6" onSubmit={(event) => { event.preventDefault(); void createOrder(); }}>
+          <h2 id="new-order-heading" className="mb-4 text-lg font-semibold text-[var(--nx-text)]">New order</h2>
           <div className="mb-3">
             {contact ? (
-              <div className="flex items-center gap-3 text-sm">
-                <span>Contact: {contact.name} · {contact.phoneNumber}</span>
+              <div className="flex flex-wrap items-center gap-3 text-sm text-[var(--nx-text)]">
+                <span className="min-w-0 break-words">Contact: {contact.name} · {contact.phoneNumber}</span>
                 <button
                   type="button"
-                  className="text-emerald-700 underline"
+                  className={button}
+                  disabled={busy}
                   onClick={() => {
                     setContact(null);
                     setContactSearch("");
@@ -254,28 +261,29 @@ export default function OrdersPage() {
               </div>
             ) : (
               <>
-                <label className="block text-sm text-slate-700">
+                <label className={label}>
                   Contact (optional)
                   <input
                     value={contactQuery}
                     maxLength={80}
                     onChange={(event) => setContactSearch(event.target.value)}
                     placeholder="Search by name, phone or email"
-                    className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    className={field}
+                    disabled={busy}
                   />
                 </label>
-                {contactSearchError && <p className="mt-1 text-sm text-red-700" role="alert">{contactSearchError}</p>}
-                {searchingContacts && <p className="mt-1 text-sm text-slate-500" role="status">Searching contacts…</p>}
+                {contactSearchError && <p className="mt-1 text-sm text-red-700 dark:text-red-300" role="alert">{contactSearchError}</p>}
+                {searchingContacts && <p className="mt-1 text-sm text-[var(--nx-muted)]" role="status">Searching contacts…</p>}
                 {!searchingContacts && !contactSearchError && contactQuery.trim() && contactResults.length === 0 && (
-                  <p className="mt-1 text-sm text-slate-500" role="status">No matching contacts.</p>
+                  <p className="mt-1 text-sm text-[var(--nx-muted)]" role="status">No matching contacts.</p>
                 )}
                 {contactResults.length > 0 && (
-                  <ul className="mt-1 max-h-40 overflow-auto rounded-md border border-slate-200">
+                  <ul className="mt-2 max-h-40 divide-y divide-[var(--nx-border)] overflow-auto rounded-lg border border-[var(--nx-border)]">
                     {contactResults.map((match) => (
                       <li key={match.id}>
                         <button
                           type="button"
-                          className="w-full px-3 py-2 text-left text-sm hover:bg-slate-50"
+                          className="min-h-11 w-full break-words px-3 py-2 text-left text-sm text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)]"
                           onClick={() => {
                             setContact(match);
                             setContactSearch("");
@@ -290,115 +298,102 @@ export default function OrdersPage() {
               </>
             )}
           </div>
-          <div className="space-y-2">
+          <div className="space-y-3">
             {lines.map((l, i) => (
-              <div key={i} className="grid gap-2 sm:grid-cols-[2fr_1fr_0.6fr_auto]">
-                <input
-                  value={l.title}
-                  onChange={(e) => setLine(i, { title: e.target.value })}
-                  placeholder="Item title"
-                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
-                />
-                <input
-                  value={l.priceMajor}
-                  onChange={(e) => setLine(i, { priceMajor: e.target.value })}
-                  placeholder="Unit price"
-                  inputMode="decimal"
-                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
-                />
-                <input
-                  value={l.qty}
-                  onChange={(e) => setLine(i, { qty: e.target.value })}
-                  placeholder="Qty"
-                  inputMode="numeric"
-                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
-                />
+              <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+                <label className={`${label} col-span-3 sm:col-span-1`}>
+                  Item title
+                  <input value={l.title} onChange={(e) => setLine(i, { title: e.target.value })} placeholder="Item title" maxLength={200} disabled={busy} className={field} />
+                </label>
+                <label className={label}>
+                  Unit price
+                  <input value={l.priceMajor} onChange={(e) => setLine(i, { priceMajor: e.target.value })} placeholder="Unit price" type="number" inputMode="decimal" min={0} step="0.01" disabled={busy} className={field} />
+                </label>
+                <label className={label}>
+                  Quantity
+                  <input value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} placeholder="Qty" type="number" inputMode="numeric" min={1} max={999} step={1} disabled={busy} className={field} />
+                </label>
                 <button
+                  type="button"
                   onClick={() => removeLine(i)}
-                  className="rounded-md px-2 text-sm text-slate-400 hover:text-red-600"
-                  title="Remove line"
+                  disabled={busy || lines.length === 1}
+                  className="nx-workspace-button nx-action-danger size-11"
+                  aria-label={`Remove line ${i + 1}`}
                 >
-                  ✕
+                  <X size={16} aria-hidden="true" />
                 </button>
               </div>
             ))}
           </div>
-          <button onClick={addLine} className="mt-2 text-xs font-medium text-slate-600 hover:underline">
-            + Add line
+          <button type="button" onClick={addLine} disabled={busy || lines.length >= 100} className={`mt-3 ${button}`}>
+            <Plus size={16} aria-hidden="true" /> Add line
           </button>
-          <input
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Order note (optional)"
-            className="mt-3 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-          />
-          <div className="mt-4 flex items-center gap-2">
+          <label className={`mt-4 ${label}`}>
+            Order note (optional)
+            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Order note (optional)" maxLength={1000} disabled={busy} className={field} />
+          </label>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
             <button
-              onClick={createOrder}
+              type="submit"
               disabled={busy}
-              className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+              className={`${button} nx-workspace-button-primary`}
             >
-              Create order
+              {busy ? "Creating…" : "Create order"}
             </button>
-            <button onClick={resetForm} className="text-sm text-slate-500 hover:underline">
+            <button type="button" onClick={resetForm} disabled={busy} className={button}>
               Cancel
             </button>
           </div>
-        </div>
+        </form>
       )}
 
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="Filter orders by status" className="flex flex-wrap gap-1.5">
-          {["ALL", ...STATUSES].map((s) => {
-            const count = s === "ALL" ? orders.length : orders.filter((o) => o.status === s).length;
-            return (
-              <button key={s} type="button" aria-pressed={filter === s} onClick={() => setFilter(s)}
-                className="nx-workspace-button min-h-9 gap-2 rounded-xl px-2.5 text-xs">
-                {s === "ALL" ? "All" : STATUS_LABEL[s]}
-                <span className={`rounded-full px-1.5 py-0.5 font-semibold tabular-nums ${STATUS_STYLES[s] ?? "bg-slate-100 text-slate-700"}`}>{count}</span>
-              </button>
-            );
-          })}
-        </div>
-        <label className="flex items-center gap-2 text-sm text-slate-700">
-          <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+      <div className="nx-surface mb-3 flex flex-wrap items-end justify-between gap-4 border-[var(--nx-border)] p-4">
+        <label className={`${label} w-full sm:w-48`}>
+          Filter by status
+          <select value={filter} onChange={(event) => setFilter(event.target.value)} className={`${field} nx-workspace-select`}>
+            <option value="ALL">All orders ({orders.length})</option>
+            {STATUSES.map((status) => <option key={status} value={status}>{STATUS_LABEL[status]} ({orders.filter((order) => order.status === status).length})</option>)}
+          </select>
+        </label>
+        <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-[var(--nx-text)]">
+          <input type="checkbox" role="switch" className="peer sr-only" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+          <span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface-raised)] after:absolute after:start-0.5 after:top-0.5 after:size-[18px] after:rounded-full after:bg-[var(--nx-muted)] peer-checked:bg-emerald-700 peer-checked:after:start-5 peer-checked:after:bg-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2" />
           Message the customer on WhatsApp when I change a status
         </label>
       </div>
-      <p className="mb-3 text-xs text-slate-500">Carts customers send from your WhatsApp catalog appear here as new orders. Status messages go out only if the customer messaged you in the last 24 hours.</p>
+      <p className="mb-3 text-sm text-[var(--nx-muted)]">Carts customers send from your WhatsApp catalog appear here as new orders. Status messages require a WhatsApp message from the customer in the last 24 hours.</p>
 
-      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-xs uppercase tracking-wide text-slate-400">
-              <th className="px-4 py-2 font-medium">Order</th>
-              <th className="px-4 py-2 font-medium">Items</th>
-              <th className="px-4 py-2 text-right font-medium">Total</th>
-              <th className="px-4 py-2 font-medium">Status</th>
-              <th className="px-4 py-2 font-medium">Created</th>
-              <th className="px-4 py-2"></th>
+      <div className="nx-surface min-w-0 border-[var(--nx-border)]">
+        <table role="table" aria-label="Orders" className="block w-full text-sm xl:table">
+          <thead className="hidden xl:table-header-group">
+            <tr className="text-left text-sm text-[var(--nx-muted)]">
+              <th scope="col" className="px-4 py-3 font-medium">Order</th>
+              <th scope="col" className="px-4 py-3 font-medium">Items</th>
+              <th scope="col" className="px-4 py-3 text-right font-medium">Total</th>
+              <th scope="col" className="px-4 py-3 font-medium">Status</th>
+              <th scope="col" className="px-4 py-3 font-medium">Created</th>
+              <th scope="col" className="px-4 py-3"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
-          <tbody>
-            {orders.filter((o) => filter === "ALL" || o.status === filter).map((o) => (
-              <tr key={o.id} className="border-t border-slate-100">
-                <td className="px-4 py-2">
-                  <span className="font-mono text-xs text-slate-600">{ref(o.id)}</span>
-                  {o.source === "WHATSAPP_CART" && <span className="ml-2 rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">WhatsApp cart</span>}
-                  {o.notifiedStatus && <span className="block text-[11px] text-slate-500">Customer told: {STATUS_LABEL[o.notifiedStatus]?.toLowerCase() ?? o.notifiedStatus}</span>}
+          <tbody role="rowgroup" className="block divide-y divide-[var(--nx-border)] xl:table-row-group">
+            {visibleOrders.map((o) => (
+              <tr role="row" key={o.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 p-4 xl:table-row xl:border-t xl:border-[var(--nx-border)] xl:p-0">
+                <td role="cell" className="min-w-0 xl:px-4 xl:py-3">
+                  <span className="font-semibold text-[var(--nx-text)]">{ref(o.id)}</span>
+                  {o.source === "WHATSAPP_CART" && <span className="mt-1 block text-xs font-medium text-[var(--ag-green-strong)]">WhatsApp cart</span>}
+                  {o.notifiedStatus && <span className="mt-1 block text-xs text-[var(--nx-muted)]">Customer told {STATUS_LABEL[o.notifiedStatus]?.toLowerCase() ?? o.notifiedStatus}</span>}
                 </td>
-                <td className="px-4 py-2 text-slate-600">{o.itemCount}</td>
-                <td className="px-4 py-2 text-right tabular-nums text-slate-900">
+                <td role="cell" className="row-start-2 text-[var(--nx-muted)] xl:px-4 xl:py-3">{o.itemCount}<span className="xl:hidden"> {o.itemCount === 1 ? "item" : "items"}</span></td>
+                <td role="cell" className="col-start-2 row-start-1 text-right font-semibold tabular-nums text-[var(--nx-text)] xl:px-4 xl:py-3">
                   {money(o.total, o.currency)}
                 </td>
-                <td className="px-4 py-2">
+                <td role="cell" className="row-start-3 min-w-0 xl:px-4 xl:py-3">
                   <select
                     aria-label={`Status for order ${ref(o.id)}`}
                     value={o.status}
+                    disabled={busy}
                     onChange={(e) => setStatus(o.id, e.target.value)}
-                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                      STATUS_STYLES[o.status] ?? "bg-slate-100 text-slate-600"
-                    }`}
+                    className={`${field} nx-workspace-select font-medium`}
                   >
                     {[o.status, ...(NEXT[o.status] ?? [])].map((s) => (
                       <option key={s} value={s}>
@@ -407,20 +402,20 @@ export default function OrdersPage() {
                     ))}
                   </select>
                 </td>
-                <td className="px-4 py-2 text-xs text-slate-400">
+                <td role="cell" className="col-start-2 row-start-2 text-right text-sm text-[var(--nx-muted)] xl:px-4 xl:py-3 xl:text-left">
                   {new Date(o.createdAt).toLocaleDateString()}
                 </td>
-                <td className="px-4 py-2 text-right">
-                  <button onClick={() => remove(o.id)} className="text-xs text-red-600 hover:underline">
-                    Delete
+                <td role="cell" className="col-start-2 row-start-3 justify-self-end text-right xl:px-4 xl:py-3">
+                  <button type="button" onClick={() => remove(o.id)} disabled={busy} className="nx-workspace-button nx-action-danger min-h-11">
+                    <Trash2 size={16} aria-hidden="true" /> Delete
                   </button>
                 </td>
               </tr>
             ))}
-            {orders.length === 0 && (
-              <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-400">
-                  No orders yet.
+            {visibleOrders.length === 0 && (
+              <tr role="row" className="block xl:table-row">
+                <td role="cell" colSpan={6} className="block px-4 py-8 text-center text-sm text-[var(--nx-muted)] xl:table-cell">
+                  {orders.length === 0 ? "No orders yet." : "No orders match this status."}
                 </td>
               </tr>
             )}

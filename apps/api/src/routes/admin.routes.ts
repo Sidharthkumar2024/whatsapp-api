@@ -44,6 +44,8 @@ import {
 } from "../services/features.service";
 import { summarizeAdminBillingSubscriptions } from "../services/adminBillingOverview.service";
 import { getServerSecuritySnapshot } from "../services/serverSecurity.service";
+import { queueSubscriptionLifecycleEmail } from "../services/subscriptionLifecycle.service";
+import { lockTenantPlans } from "../services/customerPlanCheckout.service";
 
 const router = Router();
 
@@ -358,7 +360,10 @@ router.delete(
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Queue job not found.");
       }
 
-      await job.remove({ removeChildren: true });
+      if (!await job.isFailed()) {
+        throw new ApiError(ErrorCodes.CONFLICT, 409, "This job is no longer failed. Refresh the queue before trying again.");
+      }
+      await job.remove({ removeChildren: false });
 
       if (req.tenantId) {
         await logAudit({
@@ -444,7 +449,21 @@ router.post(
     try {
       const body = queueRetrySchema.parse(req.body);
       const queue = getManagedQueue(req.params.name);
-      await queue.retryJobs({ state: "failed", count: body.count });
+      // BullMQ's retryJobs count is a batch size. Retrying individual
+      // snapshots keeps the operator's requested limit.
+      const jobs = await queue.getJobs("failed", 0, body.count - 1, true);
+      let retried = 0;
+      let failed = 0;
+      for (const job of jobs) {
+        if (!job) continue;
+        try {
+          await job.retry("failed");
+          retried += 1;
+        } catch {
+          // A concurrent action may have removed or already retried this job.
+          if (await job.isFailed().catch(() => true)) failed += 1;
+        }
+      }
 
       if (req.tenantId) {
         await logAudit({
@@ -457,6 +476,8 @@ router.post(
             queue: queue.name,
             action: "retry_failed",
             count: body.count,
+            retried,
+            failed,
           },
           ...extractRequestMeta(req),
         });
@@ -467,6 +488,8 @@ router.post(
         data: {
           queue: queue.name,
           retriedUpTo: body.count,
+          retried,
+          failed,
         },
       });
     } catch (err) {
@@ -902,6 +925,7 @@ router.post(
         defaultSubscriptionEnd(start, plan.billingCycle);
 
       const subscription = await prisma.$transaction(async (tx) => {
+        await lockTenantPlans(tx, body.tenantId);
         if (body.status === SubscriptionStatus.ACTIVE) {
           await tx.subscription.updateMany({
             where: {
@@ -925,7 +949,7 @@ router.post(
           },
           include: {
             plan: true,
-            tenant: { select: { id: true, name: true, type: true, status: true } },
+            tenant: { select: { id: true, name: true, type: true, status: true, parentTenantId: true } },
           },
         });
 
@@ -934,6 +958,7 @@ router.post(
             where: { id: body.tenantId },
             data: tenantLimitDataFromPlan(plan),
           });
+          await queueSubscriptionLifecycleEmail(tx, created, "ACTIVATED");
         }
 
         return created;
@@ -1014,6 +1039,7 @@ router.patch(
 
       const targetStatus = body.status ?? existing.status;
       const updated = await prisma.$transaction(async (tx) => {
+        await lockTenantPlans(tx, existing.tenantId);
         if (targetStatus === SubscriptionStatus.ACTIVE) {
           await tx.subscription.updateMany({
             where: {
@@ -1028,12 +1054,16 @@ router.patch(
           });
         }
 
-        const row = await tx.subscription.update({
-          where: { id: req.params.id },
+        const change = await tx.subscription.updateMany({
+          where: { id: req.params.id, updatedAt: existing.updatedAt },
           data: body,
+        });
+        if (!change.count) throw new ApiError(ErrorCodes.CONFLICT, 409, "Subscription changed. Reload it and try again.");
+        const row = await tx.subscription.findUniqueOrThrow({
+          where: { id: req.params.id },
           include: {
             plan: true,
-            tenant: { select: { id: true, name: true, type: true, status: true } },
+            tenant: { select: { id: true, name: true, type: true, status: true, parentTenantId: true } },
           },
         });
 
@@ -1042,6 +1072,12 @@ router.patch(
             where: { id: existing.tenantId },
             data: tenantLimitDataFromPlan(targetPlan),
           });
+          if (existing.status !== SubscriptionStatus.ACTIVE || existing.planId !== row.planId ||
+            existing.currentPeriodEnd.getTime() < row.currentPeriodEnd.getTime()) {
+            await queueSubscriptionLifecycleEmail(tx, row, "ACTIVATED");
+          }
+        } else if (targetStatus === SubscriptionStatus.EXPIRED && existing.status === SubscriptionStatus.ACTIVE) {
+          await queueSubscriptionLifecycleEmail(tx, row, "EXPIRED");
         }
 
         return row;
@@ -1149,7 +1185,7 @@ router.get(
 );
 
 const featuresPatchSchema = z.object({
-  features: z.record(z.boolean()),
+  features: z.record(z.string(), z.boolean()),
 });
 
 router.patch(

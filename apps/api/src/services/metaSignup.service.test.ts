@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   tenantUpdateMany: vi.fn(),
   tenantCompareAndUpdate: vi.fn(),
   numberFindUnique: vi.fn(),
+  numberFindFirst: vi.fn(),
   numberFindMany: vi.fn(),
   numberUpdateMany: vi.fn(),
   numberCreate: vi.fn(),
@@ -25,8 +26,10 @@ vi.mock("@nexaflow/db", () => ({
   prisma: {
     $transaction: mocks.transaction,
     platformSetting: { findUnique: mocks.platformFindUnique },
+    wabaNumber: { findFirst: mocks.numberFindFirst, findUnique: mocks.numberFindUnique, updateMany: mocks.numberUpdateMany },
     tenant: {
       findUnique: mocks.tenantFindUnique,
+      findFirst: mocks.tenantFindFirst,
       update: mocks.tenantUpdate,
       updateMany: mocks.tenantUpdateMany,
     },
@@ -80,6 +83,59 @@ describe("metaSignup.service", () => {
   }
 
   const signupInput = { code: "code_xyz", wabaId: "waba_2", phoneNumberId: "phone_3" };
+
+  it("connects an extra number without updating primary credentials and retains it if subscription needs retry", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({ wabaId: "primary_waba", wabaPhoneNumber: "primary_phone", wabaAccessToken: "primary-token" });
+    mocks.numberCreate.mockImplementation(async ({ data }) => ({ id: "extra", createdAt: new Date(), ...data }));
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { access_token: "extra-token" }));
+    queueVerifiedAssets();
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { data: [{ id: "phone_3", display_phone_number: "+919000000000" }] }));
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { success: false }));
+    const { completeSecondaryEmbeddedSignup } = await import("./metaSignup.service");
+    await expect(completeSecondaryEmbeddedSignup({ tenantId: "t_1", input: signupInput })).resolves.toEqual({
+      id: "extra", wabaId: "waba_2", phoneNumberId: "phone_3", webhookSubscribed: false,
+    });
+    expect(mocks.numberCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ tenantId: "t_1", isPrimary: false, accessToken: expect.stringMatching(/^v1:/) }) });
+    expect(mocks.tenantUpdate).not.toHaveBeenCalled();
+  });
+
+  it("only refreshes a secondary number within its workspace, with the saved Meta IDs", async () => {
+    const { completeSecondaryEmbeddedSignup } = await import("./metaSignup.service");
+    const run = () => completeSecondaryEmbeddedSignup({ tenantId: "t_1", input: signupInput, numberId: "extra" });
+    await expect(run()).rejects.toMatchObject({ statusCode: 404 });
+    expect(mocks.numberFindFirst).toHaveBeenCalledWith({ where: { id: "extra", tenantId: "t_1", isPrimary: false } });
+    mocks.numberFindFirst.mockResolvedValue({ id: "extra", phoneNumberId: "another-phone", wabaId: "waba_2" });
+    await expect(run()).rejects.toMatchObject({ statusCode: 409 });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    mocks.numberFindFirst.mockResolvedValue({ id: "extra", phoneNumberId: "phone_3", wabaId: "waba_2", accessToken: "old-token", status: "DISABLED" });
+    mocks.numberUpdateMany.mockResolvedValue({ count: 1 });
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { access_token: "extra-token" }));
+    queueVerifiedAssets();
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { success: true }));
+    await expect(run()).resolves.toMatchObject({ id: "extra", webhookSubscribed: true });
+    expect(mocks.numberUpdateMany).toHaveBeenCalledWith({
+      where: { id: "extra", tenantId: "t_1", isPrimary: false, phoneNumberId: "phone_3", wabaId: "waba_2", accessToken: "old-token" },
+      data: { accessToken: expect.stringMatching(/^v1:/), wabaId: "waba_2" },
+    });
+    expect(mocks.tenantUpdate).not.toHaveBeenCalled();
+  });
+
+  it("registers only the active extra number verified in its saved WhatsApp account", async () => {
+    const { registerSecondaryWhatsAppPhone } = await import("./metaSignup.service");
+    await expect(registerSecondaryWhatsAppPhone("t_1", "foreign", "012345")).rejects.toMatchObject({ statusCode: 404 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    const number = { phoneNumberId: "phone_3", wabaId: "waba_2", accessToken: "secondary-token", status: "ACTIVE", isPrimary: false };
+    mocks.numberFindFirst.mockResolvedValue(number);
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { data: [{ id: "phone_3" }] }));
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { success: true }));
+    await expect(registerSecondaryWhatsAppPhone("t_1", "extra", "012345")).resolves.toEqual({ registered: true });
+    expect(fetchMock).toHaveBeenNthCalledWith(2, expect.stringContaining("/phone_3/register"), expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: "Bearer secondary-token" }),
+      body: JSON.stringify({ messaging_product: "whatsapp", pin: "012345" }), redirect: "error",
+    }));
+    expect(mocks.tenantUpdate).not.toHaveBeenCalled();
+  });
 
   it("blocks a first primary at capacity before changing the connection or subscribing", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { access_token: "fixture-token" }));

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   aiAgentCount: vi.fn(),
+  knowledgeBaseFindFirst: vi.fn(),
   aiAgentFindMany: vi.fn(),
   aiAgentFindFirst: vi.fn(),
   aiAgentCreate: vi.fn(),
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@nexaflow/db", () => ({
   prisma: {
+    knowledgeBase: { findFirst: mocks.knowledgeBaseFindFirst },
     aiAgent: {
       count: mocks.aiAgentCount,
       findMany: mocks.aiAgentFindMany,
@@ -105,6 +107,19 @@ describe("aiAgent.service", () => {
         fallbackBehavior: "SEND_TEMPLATE",
       } as never),
     ).rejects.toThrow(/fallbackTemplateId is required/);
+  });
+
+  it("rejects a knowledge base outside the bot workspace before creating a bot", async () => {
+    mocks.knowledgeBaseFindFirst.mockResolvedValue(null);
+    await expect(createAgent("tenant_1", {
+      name: "Support", persona: "Help customers", provider: "openai", model: "gpt-4o-mini",
+      knowledgeScope: { knowledgeBaseId: "other_base" },
+    })).rejects.toThrow(/Knowledge base not found/);
+    expect(mocks.knowledgeBaseFindFirst).toHaveBeenCalledWith({
+      where: { id: "other_base", tenantId: "tenant_1" },
+      select: { id: true },
+    });
+    expect(mocks.aiAgentCreate).not.toHaveBeenCalled();
   });
 
   it("normalizes knowledgeScope topK, lowercases tags, dedupes", () => {

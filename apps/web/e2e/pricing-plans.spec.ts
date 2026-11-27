@@ -6,9 +6,10 @@ const basePlan = {
   adsIntegrationEnabled: false, apiAccessEnabled: false,
 };
 const free = { ...basePlan, id: "plan-free", name: "STARTER", displayName: "Free Forever", priceInPaisa: 0, billingCycle: "monthly", connectedNumberLimit: 1 };
-const growth = { ...basePlan, id: "plan-growth", name: "GROWTH", displayName: "Growth", priceInPaisa: 990_000, billingCycle: "annual", connectedNumberLimit: 3 };
-const pro = { ...basePlan, id: "plan-pro", name: "PRO", displayName: "Pro", priceInPaisa: 1_990_000, billingCycle: "yearly", connectedNumberLimit: 5 };
-const plans = [free, growth, pro];
+const solo = { ...basePlan, id: "plan-solo", name: "SOLO", displayName: "Solo", priceInPaisa: 399_900, billingCycle: "annual", connectedNumberLimit: 1 };
+const growth = { ...basePlan, id: "plan-growth", name: "GROWTH", displayName: "Growth", priceInPaisa: 599_900, billingCycle: "annual", connectedNumberLimit: 5 };
+const pro = { ...basePlan, id: "plan-pro", name: "PRO", displayName: "Pro", priceInPaisa: 749_900, billingCycle: "yearly", connectedNumberLimit: 10 };
+const plans = [free, solo, growth, pro];
 const addOns = [
   { key: "business-verification", name: "Business verification assistance", description: "Meta decides the outcome.", priceInPaisa: 200_000 },
   { key: "extra-whatsapp-number", name: "Extra WhatsApp number", description: "One more WhatsApp number.", priceInPaisa: 100_000 },
@@ -18,17 +19,38 @@ const addOns = [
 const templateFees = { enabled: false, feeInPaisa: 8, deliveredCount: 16, assessedInPaisa: 128, settledInPaisa: 64 };
 const whatsappWallet = { id: "wallet-whatsapp", type: "WHATSAPP_USAGE", status: "ACTIVE", billingMode: "PREPAID", balanceCredits: 32, creditLimit: 0, lowBalanceThreshold: 10, autoRechargeEnabled: false };
 const oldAiWallet = { ...whatsappWallet, id: "wallet-ai", type: "AI_CREDIT", balanceCredits: 42 };
+const invoice = { id: "invoice-1", invoiceNumber: "INV-2611-0042", currency: "INR", amountInPaisa: 50_125, status: "paid", paymentOrderId: "payment-1", createdAt: "2026-11-02T12:00:00Z", paidAt: "2026-11-02T12:00:00Z" };
+const freeSubscription = { id: "subscription", status: "ACTIVE", currentPeriodStart: "2026-11-01", currentPeriodEnd: "2026-12-01", plan: free };
+const checkoutId = "c123456789012345678901234";
+const checkoutOffer = { planId: solo.id, subtotalInPaisa: solo.priceInPaisa, taxInPaisa: 47_988, amountInPaisa: 447_888, currency: "INR", periodMonths: 12 };
 
-async function mockPlans(page: Page, baseURL: string, options: { catalog?: Promise<void>; submit?: Promise<void>; fees?: typeof templateFees; role?: "BUSINESS_ADMIN" | "AGENT" } = {}) {
+async function mockPlans(page: Page, baseURL: string, options: {
+  catalog?: Promise<void>;
+  submit?: Promise<void>;
+  fees?: typeof templateFees;
+  role?: "BUSINESS_ADMIN" | "AGENT";
+  billingPlans?: typeof plans;
+  currentSubscription?: typeof freeSubscription | null;
+  previousSubscription?: typeof freeSubscription | null;
+  invoices?: Array<Omit<typeof invoice, "paymentOrderId"> & { paymentOrderId?: string; autoRechargeTransactionId?: string }>;
+  checkoutEnabled?: boolean;
+  catalogSource?: "DIRECT" | "PARTNER";
+} = {}) {
   const origin = new URL(baseURL).origin;
+  const billingPlans = options.billingPlans ?? plans;
   const requests: Array<{ planId: string }> = [];
   const supportRequests: Array<{ subject: string; initialMessage: string }> = [];
+  const invoiceDownloads: Array<string | undefined> = [];
+  const checkoutRequests: Array<{ planId: string; expectedAmountInPaisa: number; idempotencyKey: string }> = [];
+  let checkoutPaid = false;
   await page.addInitScript(() => localStorage.setItem("nx_access", "mock-billing-access"));
   await page.route("**/*", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (!url.pathname.startsWith("/api/v1/")) {
-      if (url.origin === origin) await route.continue();
+      if (options.checkoutEnabled && url.href === "https://rzp.io/i/localFixture123") {
+        await route.fulfill({ contentType: "text/html", body: "<h1>Hosted payment test</h1>" });
+      } else if (url.origin === origin) await route.continue();
       else await route.abort();
       return;
     }
@@ -50,15 +72,27 @@ async function mockPlans(page: Page, baseURL: string, options: { catalog?: Promi
       case "/api/v1/billing":
         return success({
           tenant: { id: "fixture", name: "Workspace fixture", contactLimit: 100, agentLimit: 1, aiCreditsPerMonth: 50, campaignLimit: 1 },
-          currentSubscription: { id: "subscription", status: "ACTIVE", currentPeriodStart: "2026-11-01", currentPeriodEnd: "2026-12-01", plan: free },
-          plans,
+          currentSubscription: checkoutPaid ? { ...freeSubscription, plan: solo } : (options.currentSubscription === undefined ? freeSubscription : options.currentSubscription),
+          previousSubscription: options.previousSubscription,
+          plans: billingPlans,
+          catalogSource: options.catalogSource ?? "DIRECT",
+          connectedNumbersUsed: 1,
+          templatesDeliveredThisMonth: 24,
           templateDeliveryFees: options.fees,
+          planCheckoutOffers: options.checkoutEnabled ? [checkoutOffer] : [],
         });
+      case "/api/v1/billing/plan-checkouts": {
+        checkoutRequests.push(request.postDataJSON());
+        return success({ ...checkoutOffer, id: checkoutId, planName: solo.displayName, status: "PENDING", paymentUrl: "https://rzp.io/i/localFixture123" });
+      }
+      case `/api/v1/billing/plan-checkouts/${checkoutId}/check-status`:
+        checkoutPaid = true;
+        return success({ ...checkoutOffer, id: checkoutId, planName: solo.displayName, status: "PAID", paymentUrl: null });
       case "/api/v1/billing/plan-change-requests": {
         const body = request.postDataJSON();
         requests.push(body);
         await options.submit;
-        const requestedPlan = plans.find((plan) => plan.id === body.planId)!;
+        const requestedPlan = billingPlans.find((plan) => plan.id === body.planId)!;
         return success({ status: "requested", requestedPlan, message: `Plan change requested for ${requestedPlan.displayName}.` });
       }
       case "/api/v1/wallets":
@@ -68,7 +102,10 @@ async function mockPlans(page: Page, baseURL: string, options: { catalog?: Promi
       case "/api/v1/customer/wallets/ledger":
         return success({ items: [] });
       case "/api/v1/customer/wallets/invoices":
-        return success([]);
+        return success(options.invoices ?? []);
+      case "/api/v1/customer/wallets/invoices/invoice-1/pdf":
+        invoiceDownloads.push(request.headers().authorization);
+        return route.fulfill({ headers, contentType: "application/pdf", body: "%PDF-1.4\n" });
       case "/api/v1/support-tickets":
         if (request.method() === "POST") {
           supportRequests.push(request.postDataJSON());
@@ -81,8 +118,22 @@ async function mockPlans(page: Page, baseURL: string, options: { catalog?: Promi
         return route.fulfill({ headers, status: 404, json: { success: false, error: { message: "Outside this fixture." } } });
     }
   });
-  return { requests, supportRequests };
+  return { requests, supportRequests, invoiceDownloads, checkoutRequests };
 }
+
+test("Buy Now displays the approved total and activates only after server confirmation", async ({ page, baseURL }) => {
+  const { checkoutRequests, requests } = await mockPlans(page, baseURL!, { checkoutEnabled: true });
+  await page.goto("/dashboard/billing?plan=solo");
+  await expect(page.getByText("Pay ₹4,478.88 once for one year. Includes ₹479.88 tax.")).toBeVisible();
+  await page.getByRole("button", { name: "Buy Now" }).click();
+  await expect(page.getByRole("heading", { name: "Hosted payment test" })).toBeVisible();
+  expect(checkoutRequests).toEqual([{ planId: solo.id, expectedAmountInPaisa: 447_888, idempotencyKey: expect.stringMatching(/^[\da-f-]{36}$/) }]);
+  expect(requests).toEqual([]);
+  await page.goto(`/dashboard/billing?checkout=${checkoutId}&razorpay_payment_link_status=paid`);
+  await expect(page.getByText("Payment confirmed. Your plan is active and its invoice is available below.")).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard\/billing$/);
+  await expect(page.getByRole("button", { name: "Renew plan" })).toBeVisible();
+});
 
 test("public pricing uses live annual tiers and compares the configured WhatsApp capacity", async ({ page, baseURL }) => {
   let publish!: () => void;
@@ -95,13 +146,14 @@ test("public pricing uses live annual tiers and compares the configured WhatsApp
   publish();
 
   const paidLinks = page.getByRole("link", { name: "Start free to request this plan" });
-  await expect(paidLinks).toHaveCount(2);
-  await expect(paidLinks.nth(0)).toHaveAttribute("href", /\/signup\?billing=1&plan=GROWTH$/);
-  await expect(paidLinks.nth(1)).toHaveAttribute("href", /\/signup\?billing=1&plan=PRO$/);
+  await expect(paidLinks).toHaveCount(3);
+  await expect(paidLinks.nth(0)).toHaveAttribute("href", /\/signup\?billing=1&plan=SOLO$/);
+  await expect(paidLinks.nth(1)).toHaveAttribute("href", /\/signup\?billing=1&plan=GROWTH$/);
+  await expect(paidLinks.nth(2)).toHaveAttribute("href", /\/signup\?billing=1&plan=PRO$/);
   const capacityRow = page.getByRole("row").filter({ hasText: "Connected WhatsApp numbers" });
-  await expect(capacityRow.getByRole("cell")).toHaveText(["1", "3", "5"]);
+  await expect(capacityRow.getByRole("cell")).toHaveText(["1", "1", "5", "10"]);
   await expect(page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "Price", exact: true }) }).getByRole("cell"))
-    .toHaveText(["₹0 / month", "₹9,900 / year", "₹19,900 / year"]);
+    .toHaveText(["₹0 / month", "₹3,999 / year", "₹5,999 / year", "₹7,499 / year"]);
 });
 
 test("Billing keeps the requested tier selected and locks the other tier during review submission", async ({ page, baseURL }) => {
@@ -114,11 +166,17 @@ test("Billing keeps the requested tier selected and locks the other tier during 
   const growthCard = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Growth", exact: true }) });
   const proCard = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Pro", exact: true }) });
   await expect(growthCard.getByRole("button", { name: "Selected", exact: true })).toBeVisible();
-  await expect(capacity.first().locator("..")).toContainText("1");
-  await expect(capacity.last().locator("..")).toContainText("3");
+  await expect(page.getByText("Templates delivered this month (UTC)", { exact: true }).locator("..")).toContainText("24");
+  await page.getByRole("button", { name: "Monthly", exact: true }).click();
+  await expect(growthCard).toHaveCount(0);
+  await expect(page.getByText("No paid monthly plans are available.")).toBeVisible();
+  await page.getByRole("button", { name: "Yearly", exact: true }).click();
+  await expect(growthCard.getByRole("button", { name: "Selected", exact: true })).toBeVisible();
+  await expect(capacity.first().locator("..")).toContainText("1 / 1");
+  await expect(capacity.last().locator("..")).toContainText("5");
 
   await proCard.getByRole("button", { name: "Select", exact: true }).click();
-  await expect(capacity.last().locator("..")).toContainText("5");
+  await expect(capacity.last().locator("..")).toContainText("10");
   await page.getByRole("button", { name: "Request this plan" }).click();
   await expect(growthCard.getByRole("button", { name: "Select", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Sending..." })).toBeDisabled();
@@ -128,9 +186,24 @@ test("Billing keeps the requested tier selected and locks the other tier during 
   await expect(page.getByRole("status").filter({ hasText: "Plan change requested for Pro." })).toBeVisible();
   await expect(growthCard.getByRole("button", { name: "Select", exact: true })).toBeEnabled();
   await expect(proCard.getByRole("button", { name: "Selected", exact: true })).toBeVisible();
-  await expect(capacity.first().locator("..")).toContainText("1");
-  await expect(capacity.last().locator("..")).toContainText("5");
+  await expect(capacity.first().locator("..")).toContainText("1 / 1");
+  await expect(capacity.last().locator("..")).toContainText("10");
   expect(requests).toEqual([{ planId: pro.id }]);
+});
+
+test("Billing opens a configured monthly catalog plan and never exposes a quarterly cycle filter", async ({ page, baseURL }) => {
+  const monthly = { ...solo, id: "fixture-monthly", name: "MONTHLY_FIXTURE", displayName: "Monthly fixture", priceInPaisa: 45_600, billingCycle: "monthly" };
+  const quarterly = { ...monthly, id: "fixture-quarterly", name: "QUARTERLY_FIXTURE", displayName: "Quarterly fixture", billingCycle: "quarterly" };
+  const { requests } = await mockPlans(page, baseURL!, { billingPlans: [...plans, monthly, quarterly] });
+  await page.goto("/dashboard/billing?plan=fixture-monthly");
+  await expect(page.getByRole("button", { name: "Monthly", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("region", { name: "Available plans" })).toContainText("₹456 / month");
+  await expect(page.getByRole("heading", { name: "Solo", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Quarterly", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Request this plan" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Plan change requested for Monthly fixture." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Monthly", exact: true })).toHaveAttribute("aria-pressed", "true");
+  expect(requests).toEqual([{ planId: monthly.id }]);
 });
 
 test("public and owner billing share one-time add-ons and open a support draft before submission", async ({ page, baseURL }) => {
@@ -226,4 +299,61 @@ test("customer menu and Billing expose payment history without AI credit purchas
   await expect(page.getByText("WhatsApp Usage Wallet ledger")).toBeVisible();
   await expect(page.getByText("AI Credit Wallet")).toHaveCount(0);
   await expect(page.getByText("Buy credits")).toHaveCount(0);
+});
+
+test("A paid invoice is downloadable with authentication from Billing and visible in payment history", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { invoiceDownloads } = await mockPlans(page, baseURL!, {
+    invoices: [
+      invoice,
+      { ...invoice, id: "invoice-auto", invoiceNumber: "INV-2611-0043", paymentOrderId: undefined, autoRechargeTransactionId: "auto-recharge-1" },
+      { ...invoice, id: "invoice-draft", invoiceNumber: "INV-DRAFT", status: "draft" },
+    ],
+  });
+  await page.goto("/dashboard/billing");
+  const invoices = page.getByRole("region", { name: "Purchase invoices" });
+  const purchased = invoices.getByRole("listitem").filter({ hasText: invoice.invoiceNumber });
+  await expect(invoices.getByText(invoice.invoiceNumber, { exact: true })).toBeVisible();
+  await expect(purchased.getByText("₹501.25", { exact: true })).toBeVisible();
+  await expect(invoices.getByRole("listitem").filter({ hasText: "INV-2611-0043" })).toContainText("Wallet recharge");
+  await expect(invoices.getByText("INV-DRAFT")).toHaveCount(0);
+  const downloaded = page.waitForEvent("download");
+  await invoices.getByRole("button", { name: `Download PDF for invoice ${invoice.invoiceNumber}` }).click();
+  expect((await downloaded).suggestedFilename()).toBe(`${invoice.invoiceNumber}.pdf`);
+  expect(invoiceDownloads).toEqual(["Bearer mock-billing-access"]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.getByRole("link", { name: "View payment history" }).click();
+  await expect(invoices.getByText(invoice.invoiceNumber, { exact: true })).toBeVisible();
+});
+
+test("Billing shows a previous paid subscription's expiry without treating it as the active plan", async ({ page, baseURL }) => {
+  await mockPlans(page, baseURL!, {
+    currentSubscription: null,
+    previousSubscription: {
+      ...freeSubscription, id: "expired-subscription", status: "EXPIRED", plan: growth,
+      currentPeriodStart: "2024-01-01T12:00:00Z", currentPeriodEnd: "2025-01-01T12:00:00Z",
+    },
+  });
+  await page.goto("/dashboard/billing");
+  await expect(page.getByText("Previous subscription", { exact: true })).toBeVisible();
+  await expect(page.getByText("Expired", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Period ended/).locator("time")).toHaveAttribute("datetime", "2025-01-01T12:00:00.000Z");
+  await expect(page.getByRole("link", { name: "Ask about renewal" })).toHaveAttribute("href", "/dashboard/support");
+  await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Growth", exact: true }) })
+    .getByRole("button", { name: "Select", exact: true })).toBeVisible();
+});
+
+
+test("Managed customer Billing shows only the partner catalog and one partner payment link", async ({ page, baseURL }) => {
+  const retailGrowth = { ...growth, priceInPaisa: 123_400 };
+  await mockPlans(page, baseURL!, { catalogSource: "PARTNER", billingPlans: [retailGrowth] });
+  await page.goto("/dashboard/billing");
+  await expect(page.getByRole("link", { name: "Partner payment options", exact: true })).toHaveAttribute("href", "/billing/partner-payments");
+  await expect(page.getByRole("link", { name: "Partner payment options", exact: true })).toHaveCount(1);
+  await expect(page.locator("main a[href='/pricing']")).toHaveCount(0);
+  const available = page.getByRole("region", { name: "Available plans" });
+  await expect(available.getByRole("heading", { name: "Growth", exact: true })).toBeVisible();
+  await expect(available).toContainText("₹1,234");
+  await expect(available).not.toContainText("₹5,999");
+  await expect(page.getByRole("button", { name: "Buy Now", exact: true })).toHaveCount(0);
 });

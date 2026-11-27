@@ -70,6 +70,22 @@ import sites/{$CADDY_SPLIT_SITES:legacy-www.caddy}
 {$DOMAIN_WEB} {
 	import common
 
+	@androidCallingPreview path /downloads/Nexa-Flow-Preview-0.2.1.apk
+	handle @androidCallingPreview {
+		root * /data/nexaflow-downloads
+		header Content-Type application/vnd.android.package-archive
+		header Content-Disposition "attachment; filename=Nexa-Flow-Preview-0.2.1.apk"
+		file_server
+	}
+
+	@androidPreview path /downloads/Nexa-Flow-Preview-0.2.0.apk
+	handle @androidPreview {
+		root * /data/nexaflow-downloads
+		header Content-Type application/vnd.android.package-archive
+		header Content-Disposition "attachment; filename=Nexa-Flow-Preview-0.2.0.apk"
+		file_server
+	}
+
 	reverse_proxy {$WEB_UPSTREAM} {
 		health_uri /
 		health_interval 10s

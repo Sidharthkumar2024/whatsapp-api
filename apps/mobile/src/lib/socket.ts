@@ -8,7 +8,7 @@
 // surfaces (login) never establish a socket.
 
 import { io, Socket } from "socket.io-client";
-import { API_BASE, refreshAccessToken, tokenStore } from "./api";
+import { API_BASE, authSession, refreshAccessToken, tokenStore } from "./api";
 import { isSocketAuthFailure } from "./socketAuth";
 
 export type RealtimeEvent =
@@ -22,15 +22,21 @@ export type RealtimeEvent =
 
 let socket: Socket | null = null;
 let connectingPromise: Promise<Socket | null> | null = null;
+let socketGeneration = 0;
+let connectedAuthGeneration = -1, connectingAuthGeneration = -1;
 
 async function connect(): Promise<Socket | null> {
-  if (socket?.connected) return socket;
-  if (connectingPromise) return connectingPromise;
+  // A Socket owns its pending handshake/reconnect too. Recreating it while
+  // connected=false can orphan the first connection outside logout cleanup.
+  if (socket && connectedAuthGeneration === authSession.generation()) return socket;
+  if (socket && connectedAuthGeneration !== authSession.generation()) disconnectSocket();
+  if (connectingPromise && connectingAuthGeneration === authSession.generation()) return connectingPromise;
 
-  connectingPromise = (async () => {
+  const attempt = socketGeneration, generation = authSession.generation();
+  const current = () => attempt === socketGeneration && generation === authSession.generation();
+  const promise = (async () => {
     const token = await tokenStore.getAccess();
-    if (!token) {
-      connectingPromise = null;
+    if (!token || !current()) {
       return null;
     }
     const s = io(API_BASE, {
@@ -48,12 +54,13 @@ async function connect(): Promise<Socket | null> {
       authRefreshAttempted = false;
     });
     s.on("connect_error", (err) => {
+      if (!current() || socket !== s) return;
       // Don't log the token; just the reason.
       console.warn("[socket] connect_error:", err.message);
       if (!isSocketAuthFailure(err.message) || authRefreshAttempted) return;
       authRefreshAttempted = true;
       void refreshAccessToken().then((next) => {
-        if (!next) {
+        if (!next || !current() || socket !== s) {
           s.disconnect();
           return;
         }
@@ -64,12 +71,13 @@ async function connect(): Promise<Socket | null> {
       });
     });
 
-    socket = s;
-    connectingPromise = null;
+    socket = s; connectedAuthGeneration = generation;
     return s;
-  })();
-
-  return connectingPromise;
+  })().catch(() => null);
+  connectingPromise = promise;
+  connectingAuthGeneration = generation;
+  void promise.finally(() => { if (connectingPromise === promise) connectingPromise = null; });
+  return promise;
 }
 
 /**
@@ -82,8 +90,10 @@ export function subscribe<T = unknown>(
 ): () => void {
   let unsub: (() => void) | null = null;
   let cancelled = false;
-  void connect().then((s) => {
-    if (cancelled || !s) return;
+  const generation = authSession.generation();
+  const connection = connect(), attempt = socketGeneration;
+  void connection.then((s) => {
+    if (cancelled || !s || attempt !== socketGeneration || generation !== authSession.generation()) return;
     s.on(event, handler);
     unsub = () => s.off(event, handler);
   });
@@ -97,6 +107,7 @@ export function subscribe<T = unknown>(
  * Drop the socket on sign-out. Safe to call when nothing's connected.
  */
 export function disconnectSocket(): void {
+  socketGeneration++;
   if (socket) {
     socket.removeAllListeners();
     socket.disconnect();

@@ -14,6 +14,8 @@ interface EmailPayload {
   attachments?: EmailAttachment[];
   /** Authentication email must use a real transport in production. */
   authentication?: boolean;
+  requireDelivery?: boolean;
+  idempotencyKey?: string;
   /**
    * T-041: optional tenant id. When set AND the tenant has a
    * verified custom email domain (within the 30-day TTL), the FROM
@@ -97,18 +99,20 @@ function attachmentToBase64(attachment: EmailAttachment): string {
     : Buffer.from(attachment.content, "utf8").toString("base64");
 }
 
-async function sendViaResend(payload: EnrichedPayload, authenticationDelivery: boolean): Promise<void> {
+async function sendViaResend(payload: EnrichedPayload, requiredDelivery: boolean): Promise<void> {
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) {
-    if (authenticationDelivery) throw new Error("Authentication email transport is not configured.");
+    if (requiredDelivery) throw new Error("Email transport is not configured.");
     console.warn("[email] RESEND_API_KEY missing; falling back to console");
     return sendViaConsole(payload);
   }
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
+    ...(requiredDelivery ? { signal: AbortSignal.timeout(30_000) } : {}),
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${resendKey}`,
+      ...(payload.idempotencyKey ? { "Idempotency-Key": payload.idempotencyKey } : {}),
     },
     body: JSON.stringify({
       from: getFormattedFrom(payload.overrideFrom),
@@ -124,7 +128,7 @@ async function sendViaResend(payload: EnrichedPayload, authenticationDelivery: b
     }),
   });
   if (!res.ok) {
-    if (authenticationDelivery) throw new Error("Authentication email delivery failed.");
+    if (requiredDelivery) throw new Error(`Email provider rejected delivery (${res.status}).`);
     const body = await res.text();
     console.error("[email] resend failed", res.status, body);
     if (isStrictDelivery()) {
@@ -166,6 +170,7 @@ async function sendViaSmtp(
       content: attachment.content,
       contentType: attachment.contentType,
     })),
+    ...(payload.idempotencyKey ? { messageId: `<${payload.idempotencyKey}@nexadly.com>` } : {}),
   });
 }
 
@@ -188,6 +193,7 @@ function sendViaConsole(payload: EnrichedPayload): void {
 
 export async function sendEmail(payload: EmailPayload): Promise<void> {
   const authenticationDelivery = payload.authentication === true && process.env.NODE_ENV === "production";
+  const requiredDelivery = authenticationDelivery || payload.requireDelivery === true;
   // T-041: tenant custom-from override. Resolve once + stash on
   // payload so the per-provider implementations can read it. We
   // lazy-import emailDomain.service to avoid the circular dep
@@ -240,6 +246,7 @@ export async function sendEmail(payload: EmailPayload): Promise<void> {
     if (adminSmtp) return await sendViaSmtp(enriched, adminSmtp);
   } catch (err) {
     if (authenticationDelivery) throw new Error("Authentication email transport is unavailable.");
+    if (requiredDelivery) throw err;
     console.warn(
       "[email] admin SMTP lookup failed; using env/provider:",
       describeError(err),
@@ -248,12 +255,14 @@ export async function sendEmail(payload: EmailPayload): Promise<void> {
 
   const provider = getProvider();
   try {
-    if (provider === "resend") return await sendViaResend(enriched, authenticationDelivery);
+    if (provider === "resend") return await sendViaResend(enriched, requiredDelivery);
     if (provider === "smtp") return await sendViaSmtp(enriched);
     if (authenticationDelivery) throw new Error("Authentication email transport is not configured.");
+    if (requiredDelivery) throw new Error("Email transport is not configured.");
     return sendViaConsole(enriched);
   } catch (error) {
     if (authenticationDelivery) throw new Error("Authentication email delivery failed.");
+    if (requiredDelivery) throw error;
     console.error(`[email] ${provider} delivery failed`, describeError(error));
     if (isStrictDelivery()) throw error;
     console.warn(

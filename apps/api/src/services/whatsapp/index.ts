@@ -403,6 +403,7 @@ export async function sendWhatsAppText(
         accessToken: args.accessToken,
         to: args.to,
         body: args.body,
+        previewUrl: args.previewUrl,
         contextMessageId: args.contextMessageId,
       }),
   });
@@ -423,12 +424,12 @@ export async function sendWhatsAppTemplate(
     deliveryFee?: { templateId: string; source: TemplateDeliveryFeeSource };
   },
 ): Promise<string> {
-  let bizOpaqueCallbackData: string | undefined;
   const nativeGif = hasGifTemplateHeader(args.extraComponents);
   if (nativeGif && (!isNativeGifSender(args.marketingMessages, args) || args.marketingMessages.tenantId !== args.tenantId)) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "GIF templates require a WhatsApp number enrolled in Meta Marketing Messages.");
   }
   const metaBillingDirect = nativeGif || args.metaBillingDirect;
+  let bizOpaqueCallbackData: string | undefined;
   if (args.tenantId && metaBillingDirect === true && args.deliveryFee) {
     const { prepareTemplateDeliveryFee } = await import("../templateDeliveryFee.service");
     bizOpaqueCallbackData = await prepareTemplateDeliveryFee({
@@ -454,8 +455,8 @@ export async function sendWhatsAppTemplate(
         languageCode: args.languageCode,
         bodyParams: args.bodyParams,
         ...(args.extraComponents?.length ? { extraComponents: assertExtraComponentsSupported(provider.key, args.extraComponents) } : {}),
-        ...(provider.key === "meta" && bizOpaqueCallbackData ? { bizOpaqueCallbackData } : {}),
         ...(nativeGif ? { marketingMessages: args.marketingMessages } : {}),
+        ...(provider.key === "meta" && bizOpaqueCallbackData ? { bizOpaqueCallbackData } : {}),
       }),
   });
   return result.providerMessageId;

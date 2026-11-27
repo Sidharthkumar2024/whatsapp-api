@@ -9,6 +9,7 @@ export interface TierPricing {
   basicPricePaise: number;
   fullPricePaise: number;
   freeAccounts: number;
+  includedFullAccounts?: number;
   volumeDiscounts: unknown;
 }
 
@@ -48,9 +49,11 @@ function listPrice(tier: TierPricing, level: PartnerLevel): number {
  * Yearly charge to activate or renew one customer. Free accounts cover basic
  * accounts first; the volume discount applies to everything else.
  */
-export function quoteYear(tier: TierPricing, level: PartnerLevel, ctx: { paidCustomers: number; freeUsed: number }): Quote {
+export function quoteYear(tier: TierPricing, level: PartnerLevel, ctx: { paidCustomers: number; freeUsed: number; freeFullUsed?: number }): Quote {
   const list = listPrice(tier, level);
-  if (level === "BASIC" && ctx.freeUsed < tier.freeAccounts) {
+  const included = level === "BASIC" ? tier.freeAccounts : tier.includedFullAccounts ?? 0;
+  const used = level === "BASIC" ? ctx.freeUsed : ctx.freeFullUsed ?? 0;
+  if (used < included) {
     return { level, listPricePaise: list, discountPercent: 100, chargedPaise: 0, free: true };
   }
   const discountPercent = volumeDiscount(tier.volumeDiscounts, ctx.paidCustomers);

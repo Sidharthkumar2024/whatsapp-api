@@ -125,7 +125,7 @@ test("the owner header opens account shortcuts and page help", async ({ page, ba
   await expect(profile).toHaveAttribute("aria-expanded", "true");
   await expect(profileMenu.getByRole("link", { name: "Account settings", exact: true })).toHaveAttribute("href", "/dashboard/settings");
   await expect(profileMenu.getByRole("link", { name: "Security", exact: true })).toHaveAttribute("href", "/security");
-  await expect(profileMenu.getByRole("link", { name: "Team", exact: true })).toHaveAttribute("href", "/settings/teams");
+  await expect(profileMenu.getByRole("link", { name: "Agents & roles", exact: true })).toHaveAttribute("href", "/settings/teams");
   await expect(profileMenu.getByRole("link", { name: "Plan & billing", exact: true })).toHaveAttribute("href", "/dashboard/billing");
   await expect(profileMenu.getByRole("link", { name: "Mobile app guide", exact: true })).toHaveAttribute("href", "/mobile");
   await expect(profileMenu.getByRole("link", { name: "Contact support", exact: true })).toHaveAttribute("href", "/dashboard/support");
@@ -135,13 +135,14 @@ test("the owner header opens account shortcuts and page help", async ({ page, ba
   await expect(profile).toBeFocused();
 
   await profile.click();
-  await page.getByRole("heading", { name: "Settings", exact: true }).click();
+  await page.getByRole("heading", { name: "Account & profile", exact: true }).click();
   await expect(profile).toHaveAttribute("aria-expanded", "false");
 
   await help.click();
   const helpPanel = page.getByRole("dialog", { name: "Help for this page" });
   await expect(helpPanel.getByRole("heading", { name: "Account settings", exact: true })).toBeVisible();
-  await expect(helpPanel.getByRole("link", { name: "Open Learn Hub" })).toHaveAttribute("href", "/learn/search");
+  await expect(helpPanel.getByRole("link", { name: "Open Learn Hub" })).toHaveAttribute("href", "/learn");
+  await expect(helpPanel.getByRole("link", { name: "Read the Account settings guide" })).toHaveAttribute("href", "/learn/guide/account");
   await expect(helpPanel.getByRole("link", { name: "Support guides and Ask Nexa Flow", exact: true })).toHaveAttribute("href", "/dashboard/support#support-guides-heading");
   await page.keyboard.press("Escape");
   await expect(help).toHaveAttribute("aria-expanded", "false");
@@ -200,7 +201,7 @@ test("the number menu opens an owner-scoped Inbox, including disabled number his
   const panel = page.getByRole("dialog", { name: "WhatsApp numbers" });
   await expect(panel.getByRole("link", { name: /Sales line/ })).toHaveAttribute("href", `/inbox?number=${primary.id}`);
   await expect(panel.getByText("Active", { exact: true })).toBeVisible();
-  await expect(panel.getByRole("link", { name: "All numbers" })).toHaveAttribute("href", "/inbox");
+  await expect(panel.getByRole("link", { name: "All numbers" })).toHaveAttribute("href", "/inbox?number=");
   const history = panel.getByRole("link", { name: /Former support line/ });
   await expect(panel.getByText("Disabled", { exact: true })).toBeVisible();
   await expect(panel.getByRole("link", { name: "Add or manage numbers" })).toHaveAttribute("href", "/whatsapp-settings");
@@ -288,7 +289,7 @@ test("Team Lead retains personal and team shortcuts without owner controls", asy
   const profileMenu = page.getByRole("dialog", { name: "Profile menu" });
   await expect(profileMenu.getByRole("link", { name: "Account settings", exact: true })).toBeVisible();
   await expect(profileMenu.getByRole("link", { name: "Security", exact: true })).toBeVisible();
-  await expect(profileMenu.getByRole("link", { name: "Team", exact: true })).toBeVisible();
+  await expect(profileMenu.getByRole("link", { name: "Agents & roles", exact: true })).toBeVisible();
   await expect(profileMenu.getByRole("link", { name: "Mobile app guide", exact: true })).toHaveAttribute("href", "/mobile");
   await expect(profileMenu.getByRole("link", { name: /^(Plan & billing|Contact support)$/ })).toHaveCount(0);
   expect(fixture.numberReads()).toBe(0);

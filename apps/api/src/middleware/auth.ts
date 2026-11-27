@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { ApiError, ErrorCodes, UserRole } from "@nexaflow/shared";
 import { prisma } from "@nexaflow/db";
-import { authService } from "../services/auth.service";
+import { authService, isAccessSessionCurrent } from "../services/auth.service";
 import {
   getAuthContext,
   setAuthContext,
@@ -10,6 +10,7 @@ import {
 } from "../lib/redis";
 import { assertNotDangerousAction } from "../services/impersonation.service";
 import { isPlatformSessionActive } from "../services/platformSession.service";
+import { assertCustomerOriginTenant, getCustomerWebOrigin } from "../lib/customerWebOrigin";
 
 export interface RequestWithAuth extends Request {
   tenantId?: string;
@@ -34,6 +35,7 @@ export interface RequestWithAuth extends Request {
   /** True when this request is impersonating (i.e. actorUserId is set). */
   impersonating?: boolean;
   platformSessionId?: string;
+  authSessionVersion?: number;
 }
 
 export function extractToken(req: Request): string | null {
@@ -42,6 +44,36 @@ export function extractToken(req: Request): string | null {
   const [scheme, token] = header.split(" ");
   if (scheme !== "Bearer" || !token) return null;
   return token;
+}
+
+const verifiedAccess = new WeakMap<Request, Promise<ReturnType<typeof authService.verifyAccessToken>>>();
+
+function requestAccess(req: RequestWithAuth, token: string) {
+  const verified = verifiedAccess.get(req);
+  if (verified) return verified;
+  const access = authenticateAccess(req, token);
+  verifiedAccess.set(req, access);
+  return access;
+}
+
+async function authenticateAccess(req: RequestWithAuth, token: string) {
+  const payload = authService.verifyAccessToken(token);
+  if (!await isAccessSessionCurrent(payload)) {
+    throw new ApiError(ErrorCodes.TOKEN_REVOKED, 401, "Session has been revoked.");
+  }
+  const cookieVersion = (payload.actorUserId ? payload.actorAuthSessionVersion : payload.authSessionVersion) ?? 0;
+  if (payload.platformSessionId && !await isPlatformSessionActive(payload.platformSessionId, payload.actorUserId ?? payload.userId, cookieVersion)) {
+    throw new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Browser session has expired.");
+  }
+  req.platformSessionId = payload.platformSessionId;
+  req.authSessionVersion = payload.authSessionVersion ?? 0;
+  req.userId = payload.userId;
+  req.userRole = payload.role;
+  req.tenantId = payload.tenantId;
+  req.actorUserId = payload.actorUserId;
+  req.actorRole = payload.actorRole;
+  req.impersonating = Boolean(payload.actorUserId);
+  return payload;
 }
 
 export const authMiddleware = async (
@@ -54,17 +86,7 @@ export const authMiddleware = async (
     return next();
   }
   try {
-    const payload = authService.verifyAccessToken(token);
-    if (payload.platformSessionId && !await isPlatformSessionActive(payload.platformSessionId, payload.actorUserId ?? payload.userId)) return next();
-    req.platformSessionId = payload.platformSessionId;
-    req.userId = payload.userId;
-    req.userRole = payload.role;
-    if (payload.tenantId) req.tenantId = payload.tenantId;
-    if (payload.actorUserId) {
-      req.actorUserId = payload.actorUserId;
-      req.actorRole = payload.actorRole;
-      req.impersonating = true;
-    }
+    await requestAccess(req, token);
   } catch {
     // Optional auth — silently skip on invalid token. requireAuth will enforce.
   }
@@ -144,7 +166,7 @@ async function resolveAuthContext(
 
 function authContextAllowsRequest(
   ctx: CachedAuthContext,
-  tokenIat: number | undefined,
+  tokenIat: number,
 ): { allowed: boolean; reason?: string } {
   if (ctx.userStatus !== "ACTIVE") {
     return { allowed: false, reason: "User account is not active." };
@@ -152,7 +174,7 @@ function authContextAllowsRequest(
   if (ctx.tenantStatus && ctx.tenantStatus !== "ACTIVE") {
     return { allowed: false, reason: "Tenant is suspended or deleted." };
   }
-  if (ctx.revokedAt && tokenIat && tokenIat * 1000 < ctx.revokedAt) {
+  if (ctx.revokedAt && tokenIat * 1000 < ctx.revokedAt) {
     return { allowed: false, reason: "Session has been revoked." };
   }
   return { allowed: true };
@@ -181,7 +203,7 @@ export const requireAuth = async (
   next: NextFunction,
 ): Promise<void> => {
   const token = extractToken(req);
-  if (!token && !req.userId) {
+  if (!token) {
     return next(
       new ApiError(
         ErrorCodes.UNAUTHORIZED,
@@ -190,44 +212,15 @@ export const requireAuth = async (
       ),
     );
   }
-  let userId = req.userId;
-  let tokenIat: number | undefined;
   try {
-    if (!userId && token) {
-      const payload = authService.verifyAccessToken(token);
-      if (payload.platformSessionId && !await isPlatformSessionActive(payload.platformSessionId, payload.actorUserId ?? payload.userId)) {
-        throw new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Browser session has expired.");
-      }
-      req.platformSessionId = payload.platformSessionId;
-      req.userId = payload.userId;
-      req.userRole = payload.role;
-      if (payload.tenantId) req.tenantId = payload.tenantId;
-      if (payload.actorUserId) {
-        req.actorUserId = payload.actorUserId;
-        req.actorRole = payload.actorRole;
-        req.impersonating = true;
-      }
-      tokenIat = payload.iat;
-      userId = payload.userId;
-    }
-  } catch (err) {
-    return next(err);
-  }
-
-  if (!userId) {
-    return next(
-      new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Authentication required."),
-    );
-  }
-
-  try {
-    const ctx = await resolveAuthContext(userId);
+    const payload = await requestAccess(req, token);
+    const ctx = await resolveAuthContext(payload.userId);
     if (!ctx) {
       return next(
         new ApiError(ErrorCodes.UNAUTHORIZED, 401, "User no longer exists."),
       );
     }
-    const decision = authContextAllowsRequest(ctx, tokenIat);
+    const decision = authContextAllowsRequest(ctx, payload.iat);
     if (!decision.allowed) {
       return next(
         new ApiError(
@@ -240,11 +233,12 @@ export const requireAuth = async (
     if (partnerPausedReadOnly(ctx, req)) {
       return next(new ApiError(ErrorCodes.FORBIDDEN, 403, PARTNER_PAUSED_MESSAGE));
     }
+    await assertCustomerOriginTenant(getCustomerWebOrigin(req), ctx.tenantId);
     // The database-backed context is authoritative for mutable identity
     // fields. This makes a team-member demotion effective on the next request
     // instead of leaving the old JWT role active for up to 15 minutes.
     req.userRole = ctx.role as UserRole;
-    if (ctx.tenantId) req.tenantId = ctx.tenantId;
+    req.tenantId = ctx.tenantId ?? undefined;
     // Expose the partner sub-role for requirePartnerRole guards.
     req.partnerRole = ctx.partnerRole ?? null;
     req.platformRole = ctx.platformRole ?? null;

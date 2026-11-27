@@ -1,6 +1,7 @@
-import { Router, Request, Response, NextFunction } from "express";
+import { enqueueBusinessWhatsAppAlert } from "../services/businessWhatsAppAlerts.service";
+import { raw, Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
-import { prisma } from "@nexaflow/db";
+import { Prisma, prisma } from "@nexaflow/db";
 import {
   ApiError,
   ErrorCodes,
@@ -35,6 +36,7 @@ import { resolveWhatsAppMessageBilling } from "../services/whatsapp/metaBilling"
 import { dispatchInboundMessageFlows } from "../services/flow/flowTrigger.service";
 import { captureNpsReply } from "../services/nps.service";
 import { resumeWaitingFlowRuns } from "../services/flow/flowWait.service";
+import { handlePaymentClaimInbound } from "../services/paymentClaim.service";
 import type { ButtonReply } from "../services/flow/buttonReply";
 import { extractInboundReply } from "../services/flow/inboundReply";
 import { describeInbound, extractInboundCart, extractInboundLocation } from "../services/whatsappInboundParse.service";
@@ -73,6 +75,7 @@ import {
   resolveSendIdentity,
 } from "../services/wabaNumber.service";
 import { getWhatsAppNumberEntitlement } from "../services/whatsappNumberEntitlement.service";
+import { sendReadReceiptOnArrival } from "../services/whatsappReadReceipt.service";
 import { emitToConversation } from "../lib/realtime";
 import {
   ComplianceScope,
@@ -86,7 +89,10 @@ import {
 import { notifyTenantInboundReply } from "../services/whatsappNotification.service";
 import { confirmTemplateDeliveryFee } from "../services/templateDeliveryFee.service";
 import { handleInboundOptIn, isOptOutKeyword } from "../services/optIn.service";
-import { getNumberLink, getNumberOverview, getNumberProfile, PROFILE_VERTICALS, updateNumberProfile } from "../services/numberManagement.service";
+import { checkNumberConversionsDataset, createNumberConversionsDataset, deregisterNumberAtMeta, getNumberLink, getNumberOverview, getNumberProfile, numberCallingSettings, PROFILE_VERTICALS, requestNumberDisplayName, updateNumberPin, updateNumberPhoto, updateNumberProfile, uploadNumberFlowsPublicKey } from "../services/numberManagement.service";
+
+import { assertFreshCallingNumberScope } from "../services/whatsappCallingPolicy.service";
+import { ingestWhatsAppCalls, refreshCallViewers, validCallingSignature, whatsAppCallingEnabled } from "../services/whatsappCalling.service";
 
 const router = Router();
 
@@ -318,6 +324,19 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
   }
 
   const body = req.body as MetaWebhookBody;
+  // Calls never inherit the development bypass used by legacy message fixtures.
+  const callChanges = (body?.entry ?? []).flatMap(entry => (entry.changes ?? []).filter(change => change.field === "calls").map(change => ({ wabaId: entry.id, value: change.value })));
+  if (whatsAppCallingEnabled() && callChanges.length && !validCallingSignature(rawBody, sig, configuredSecret ?? process.env.META_APP_SECRET)) {
+    res.status(403).send("Forbidden"); return;
+  }
+  const persistedCalls = [];
+  try {
+    // Persist the complete batch before ACK. A failed write causes Meta to retry.
+    for (const change of callChanges) persistedCalls.push(...await ingestWhatsAppCalls(change.wabaId, change.value));
+  } catch {
+    // Deliberately avoid logging provider payloads/SDP or database error details.
+    res.status(503).send("Temporarily unavailable"); return;
+  }
   try {
     for (const entry of body?.entry ?? []) {
       for (const change of entry.changes ?? []) {
@@ -375,6 +394,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
     // Delivery receipts and form submissions are persisted. Continue ordinary
     // inbound processing after acknowledgement.
     res.status(200).send("EVENT_RECEIVED");
+    for (const call of persistedCalls) await refreshCallViewers(call);
   } catch (error) {
     console.error("[whatsapp:webhook] form persistence failed", error);
     // Ordinary messages keep their existing persistence and dedupe path even
@@ -549,6 +569,11 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
           if (!inboundMessage) {
             continue;
           }
+          if (inboundWabaNumberId && msg.id) {
+            void sendReadReceiptOnArrival({
+              tenantId: tenant.id, numberId: inboundWabaNumberId, phoneNumberId, providerMessageId: msg.id,
+            }).catch(() => { /* Receiving messages remains available during Meta outages. */ });
+          }
           // A cart sent from the catalog becomes an order (once per message, ADR-074).
           const cart = extractInboundCart(msg);
           if (cart && msg.id) {
@@ -624,6 +649,14 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             agentId: assignedAgentId,
           });
 
+          if (!contactExisted) {
+            void enqueueBusinessWhatsAppAlert({
+              tenantId: tenant.id,
+              eventType: "NEW_CUSTOMER",
+              referenceId: contact.id,
+              details: "A new customer messaged your WhatsApp inbox.",
+            });
+          }
           void notifyTenantInboundReply({
             tenantId: tenant.id,
             conversationId: conversation.id,
@@ -698,7 +731,27 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             });
             if (freshContact && !freshContact.optedOut) {
               const timestamp = Number(msg.timestamp);
+              const providerInboundAt = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp * 1000) : null;
+              const inboundAt = providerInboundAt && Number.isFinite(providerInboundAt.getTime()) ? providerInboundAt : inboundMessage.createdAt;
               void (async () => {
+                // "Already paid" on payment reminders (ADR-090) comes before chatbots.
+                if (replyText) {
+                  const isButton = msg.type === "button" || (msg.type === "interactive" && Boolean(msg.interactive?.button_reply));
+                  const button = isButton && typeof quotedProviderId === "string" && quotedProviderId
+                    ? { senderPhoneNumberId: phoneNumberId, providerMessageId: quotedProviderId, labels: [replyText, inboundBody] }
+                    : undefined;
+                  if (await handlePaymentClaimInbound({
+                    tenantId: tenant.id,
+                    contactId: contact.id,
+                    conversationId: conversation.id,
+                    button,
+                    typedText: msg.type === "text" ? msg.text?.body : null,
+                    // Meta sends whole seconds. A prompt opened in the same
+                    // second is eligible for the customer's reply.
+                    inboundAt: providerInboundAt && Number.isFinite(providerInboundAt.getTime())
+                      ? new Date(inboundAt.getTime() + 999) : inboundAt,
+                  })) return;
+                }
                 if ((replyText || sharedLocation) && await resumeWaitingFlowRuns({
                   tenantId: tenant.id,
                   contactId: contact.id,
@@ -706,7 +759,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
                   inboundText: replyText ?? "",
                   reply,
                   location: sharedLocation,
-                  inboundAt: Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp * 1000) : inboundMessage.createdAt,
+                  inboundAt,
                 })) return;
                 if (!replyText && !inboundMessage.isFirstMessage) return;
                 await dispatchInboundMessageFlows({
@@ -714,6 +767,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
                   contactId: contact.id,
                   conversationId: conversation.id,
                   text: replyText ?? "",
+                  label: replyText ? inboundBody : undefined,
                   firstMessage: inboundMessage.isFirstMessage,
                   inboundAt: inboundMessage.createdAt,
                   adReferral: referral && (referral.source_type === "ad" || referral.ctwa_clid)
@@ -1061,6 +1115,47 @@ router.post(
   embeddedSignupHandler("reconnect"),
 );
 
+router.post(["/numbers/embedded-signup", "/numbers/:id/embedded-signup"], requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const input = embeddedSignupSchema.parse(req.body);
+    const { completeSecondaryEmbeddedSignup } = await import("../services/metaSignup.service");
+    const result = await completeSecondaryEmbeddedSignup({ tenantId: req.tenantId!, input, numberId: req.params.id });
+    await logAudit({
+      tenantId: req.tenantId!, userId: req.userId!, action: req.params.id ? "UPDATE" : "CREATE", resource: "WabaNumber", resourceId: result.id,
+      newValues: { source: "embedded-signup", phoneNumberId: result.phoneNumberId, wabaId: result.wabaId, webhookSubscribed: result.webhookSubscribed },
+      ...extractRequestMeta(req),
+    });
+    res.set("Cache-Control", "no-store").status(req.params.id ? 200 : 201).json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/numbers/:id/resubscribe", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { resubscribeNumberWebhook } = await import("../services/metaSignup.service");
+    const result = await resubscribeNumberWebhook(req.tenantId!, req.params.id);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "WabaNumber", resourceId: req.params.id,
+      newValues: { source: "resubscribe", subscribed: result.subscribed }, ...extractRequestMeta(req) });
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/numbers/:id/register", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { pin } = z.object({ pin: z.string().regex(/^\d{6}$/) }).strict().parse(req.body);
+    const { registerSecondaryWhatsAppPhone } = await import("../services/metaSignup.service");
+    const data = await registerSecondaryWhatsAppPhone(req.tenantId!, req.params.id, pin);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "WabaNumber", resourceId: req.params.id,
+      newValues: { source: "meta-phone-registration", registered: true }, ...extractRequestMeta(req) });
+    res.set("Cache-Control", "no-store").json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.post(
   "/config/register",
   requirePermission(Permissions.WABA_CONFIGURE),
@@ -1161,6 +1256,139 @@ router.put("/numbers/:id/profile", requirePermission(Permissions.WABA_CONFIGURE)
   } catch (error) {
     next(error);
   }
+});
+
+router.put("/numbers/:id/profile/photo", requirePermission(Permissions.WABA_CONFIGURE), raw({ type: ["image/jpeg", "image/png"], limit: "5mb" }), async (req: RequestWithAuth, res, next) => {
+  try {
+    if (!Buffer.isBuffer(req.body)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a JPEG or PNG image.");
+    const mimeType = (req.headers["content-type"] ?? "").split(";")[0].trim();
+    const data = await updateNumberPhoto(req.tenantId!, req.params.id, req.body, mimeType);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "WabaNumberProfile", resourceId: req.params.id,
+      newValues: { fields: ["profile_picture_handle"] }, ...extractRequestMeta(req) });
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/numbers/:id/conversions-dataset", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const data = await checkNumberConversionsDataset(req.tenantId!, req.params.id);
+    res.set("Cache-Control", "no-store").json({ success: true, data });
+  } catch (error) { next(error); }
+});
+
+router.post("/numbers/:id/conversions-dataset", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { name } = z.object({ name: z.string().trim().min(1).max(100).refine((value) => !/[\x00-\x1f\x7f]/.test(value), "Enter a single-line dataset name.") }).strict().parse(req.body);
+    const { wabaId, ...data } = await createNumberConversionsDataset(req.tenantId!, req.params.id, name);
+    if (data.created) {
+      await logAudit({
+        tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "WhatsAppConversionsDataset", resourceId: data.datasetIds[0],
+        newValues: { wabaId, wabaNumberId: req.params.id }, ...extractRequestMeta(req),
+      });
+    }
+    res.status(data.created ? 201 : 200).set("Cache-Control", "no-store").json({ success: true, data });
+  } catch (error) { next(error); }
+});
+
+router.get("/numbers/:id/read-receipts", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const settings = await prisma.wabaNumber.findFirst({
+      where: { id: req.params.id, tenantId: req.tenantId! },
+      select: { readReceiptsOnOpen: true, readReceiptsOnArrival: true, typingIndicatorEnabled: true },
+    });
+    if (!settings) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Number not found.");
+    res.json({ success: true, data: settings });
+  } catch (error) { next(error); }
+});
+
+router.put("/numbers/:id/read-receipts", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const input = z.object({
+      readReceiptsOnOpen: z.boolean(),
+      readReceiptsOnArrival: z.boolean().default(false),
+      typingIndicatorEnabled: z.boolean().optional(),
+    }).strict().parse(req.body);
+    const readReceiptsOnOpen = input.readReceiptsOnOpen && !input.readReceiptsOnArrival;
+    const settings = await prisma.wabaNumber.update({
+      where: { id: req.params.id, tenantId: req.tenantId! },
+      data: {
+        readReceiptsOnOpen,
+        readReceiptsOnArrival: input.readReceiptsOnArrival,
+        typingIndicatorEnabled: readReceiptsOnOpen || input.readReceiptsOnArrival ? input.typingIndicatorEnabled : false,
+      },
+      select: { readReceiptsOnOpen: true, readReceiptsOnArrival: true, typingIndicatorEnabled: true },
+    });
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE",
+      resource: "WabaNumberReadReceipts", resourceId: req.params.id, newValues: settings, ...extractRequestMeta(req) });
+    res.json({ success: true, data: settings });
+  } catch (error) {
+    next(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025"
+      ? new ApiError(ErrorCodes.NOT_FOUND, 404, "Number not found.")
+      : error);
+  }
+});
+
+router.post("/numbers/:id/deregister", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    if (req.impersonating) {
+      throw new ApiError(ErrorCodes.IMPERSONATION_BLOCKED, 403, "WhatsApp numbers cannot be deregistered during impersonation.");
+    }
+    const { phoneNumberId } = z.object({ phoneNumberId: z.string().max(120).regex(/^\d+$/) }).strict().parse(req.body);
+    await deregisterNumberAtMeta(req.tenantId!, req.params.id, phoneNumberId);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE",
+      resource: "WabaNumberDeregistration", resourceId: req.params.id, ...extractRequestMeta(req) });
+    res.set("Cache-Control", "no-store").json({ success: true, data: null });
+  } catch (error) { next(error); }
+});
+
+router.put("/numbers/:id/display-name", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { name } = z.object({ name: z.string().trim().min(2).max(75) }).strict().parse(req.body);
+    await requestNumberDisplayName(req.tenantId!, req.params.id, name);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE",
+      resource: "WabaNumberDisplayName", resourceId: req.params.id, ...extractRequestMeta(req) });
+    res.set("Cache-Control", "no-store").json({ success: true, data: null });
+  } catch (error) { next(error); }
+});
+
+router.put("/numbers/:id/two-step-pin", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { pin } = z.object({ pin: z.string().regex(/^\d{6}$/) }).strict().parse(req.body);
+    await updateNumberPin(req.tenantId!, req.params.id, pin);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE",
+      resource: "WabaNumberTwoStepVerification", resourceId: req.params.id, ...extractRequestMeta(req) });
+    res.json({ success: true, data: null });
+  } catch (error) { next(error); }
+});
+
+router.get("/numbers/:id/calling", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    await assertFreshCallingNumberScope(req,req.params.id);
+    res.set("Cache-Control", "no-store").json({ success: true, data: await numberCallingSettings(req.tenantId!, req.params.id) });
+  } catch (error) { next(error); }
+});
+
+router.put("/numbers/:id/calling", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    await assertFreshCallingNumberScope(req,req.params.id);
+    const { enabled } = z.object({ enabled: z.boolean() }).strict().parse(req.body);
+    const data = await numberCallingSettings(req.tenantId!, req.params.id, enabled);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "WabaNumberCalling",
+      resourceId: req.params.id, newValues: data, ...extractRequestMeta(req) });
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+});
+
+router.put("/numbers/:id/flows-public-key", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { publicKey } = z.object({ publicKey: z.string().trim().min(1).max(4096) }).strict().parse(req.body);
+    await uploadNumberFlowsPublicKey(req.tenantId!, req.params.id, publicKey);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE",
+      resource: "WabaNumberFlowsPublicKey", resourceId: req.params.id, ...extractRequestMeta(req) });
+    res.json({ success: true, data: null });
+  } catch (error) { next(error); }
 });
 
 router.get("/numbers/:id/link", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
@@ -1370,6 +1598,8 @@ router.post(
           "Template must exist in NexaFlow before sending so Compliance Firewall can review it.",
         );
       }
+      const unsupportedHeader = bodyOnlyTemplateHeaderError(template.headerType);
+      if (unsupportedHeader) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, unsupportedHeader);
       await assertComplianceAllowed({
         tenantId: req.tenantId!,
         scope: ComplianceScope.TEMPLATE,
@@ -1416,5 +1646,3 @@ router.post(
 );
 
 export default router;
-      const unsupportedHeader = bodyOnlyTemplateHeaderError(template.headerType);
-      if (unsupportedHeader) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, unsupportedHeader);

@@ -14,7 +14,7 @@ interface SmtpConfig {
 interface Form { host: string; port: number; secure: boolean; username: string; password: string; fromEmail: string; fromName: string; enabled: boolean }
 
 const EMPTY: Form = { host: "", port: 587, secure: false, username: "", password: "", fromEmail: "", fromName: "", enabled: false };
-const input = "mt-1 w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none";
+const input = "nx-input mt-1 min-h-10";
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "");
 
 export function PartnerSmtpForm() {
@@ -24,25 +24,39 @@ export function PartnerSmtpForm() {
   const [busy, setBusy] = useState<"save" | "test" | "remove" | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   const apply = (c: SmtpConfig | null) => {
     setSaved(c);
     setForm(c ? { host: c.host, port: c.port, secure: c.secure, username: c.username, password: "", fromEmail: c.fromEmail, fromName: c.fromName, enabled: c.enabled } : EMPTY);
   };
 
-  useEffect(() => {
-    api.get<SmtpConfig | null>("/api/v1/partner/whitelabel/smtp").then(apply).catch(() => undefined).finally(() => setLoaded(true));
-  }, []);
+  async function load() {
+    setLoadError(false);
+    setLoaded(false);
+    try {
+      apply(await api.get<SmtpConfig | null>("/api/v1/partner/whitelabel/smtp"));
+      setLoaded(true);
+    } catch {
+      setLoadError(true);
+    }
+  }
+
+  useEffect(() => { void load(); }, []);
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   async function save(e: FormEvent) {
     e.preventDefault();
+    if (!loaded || busy) return;
     setBusy("save"); setMsg(null);
     try {
-      const c = await api.put<SmtpConfig>("/api/v1/partner/whitelabel/smtp", { ...form, password: form.password || undefined });
+      const c = await api.put<SmtpConfig>("/api/v1/partner/whitelabel/smtp", {
+        ...form, password: form.password || undefined,
+        enabled: form.enabled && !configurationChanged,
+      });
       apply(c);
-      setMsg({ ok: true, text: c.verifiedAt ? "Saved." : "Saved. Send a test email to check it, then turn it on." });
+      setMsg({ ok: true, text: c.verifiedAt ? "Saved." : "Saved. Send a test email before enabling these settings." });
     } catch (err) {
       setMsg({ ok: false, text: err instanceof ApiClientError ? err.message : "Unable to save." });
     } finally {
@@ -51,6 +65,7 @@ export function PartnerSmtpForm() {
   }
 
   async function test() {
+    if (busy || configurationChanged || !testTo.trim()) return;
     setBusy("test"); setMsg(null);
     try {
       const r = await api.post<{ ok: boolean; error?: string; config: SmtpConfig }>("/api/v1/partner/whitelabel/smtp/test", { to: testTo });
@@ -77,23 +92,31 @@ export function PartnerSmtpForm() {
     }
   }
 
-  const state = !saved ? "Not set up — emails are sent by the platform."
+  const configurationChanged = !saved || form.host !== saved.host || form.port !== saved.port ||
+    form.secure !== saved.secure || form.username !== saved.username || Boolean(form.password) ||
+    form.fromEmail !== saved.fromEmail || form.fromName !== saved.fromName;
+  const state = !saved ? "Emails are sent by the platform."
     : saved.enabled ? "On — emails for you and your customers go through your server."
     : saved.verifiedAt ? "Tested, but off." : "Saved, not tested yet.";
 
   return (
-    <section aria-labelledby="partner-smtp-heading" className="mb-6 rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md">
-      <h2 id="partner-smtp-heading" className="text-base font-bold text-white">Your own email server (SMTP)</h2>
+    <section aria-labelledby="partner-smtp-heading" className="mb-6 nx-surface p-4 sm:p-6">
+      <h2 id="partner-smtp-heading" className="text-base font-semibold text-slate-900">Your own email server (SMTP)</h2>
       <p className="mt-0.5 text-xs text-slate-400">
         Send sign-in, reminder and notification emails from your own address. If your server ever fails, the platform sends the email instead so nothing is lost.
       </p>
-      <p className="mt-2 mb-4 text-xs font-semibold text-slate-300">{state}</p>
+      {loaded && <p className="mt-2 mb-4 text-xs font-semibold text-slate-700">{state}</p>}
       {saved?.lastError && (
-        <p role="alert" className="mb-4 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+        <p role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
           Last problem{saved.lastFailedAt ? ` (${when(saved.lastFailedAt)})` : ""}: {saved.lastError}
         </p>
       )}
-      {!loaded ? <p className="text-sm text-slate-400">Loading…</p> : (
+      {loadError ? (
+        <div className="mt-4">
+          <p role="alert" className="text-sm text-rose-700">Email server settings could not load.</p>
+          <button type="button" onClick={() => void load()} className="nx-button nx-button-secondary nx-header-action mt-2">Retry loading email server settings</button>
+        </div>
+      ) : !loaded ? <p role="status" className="mt-4 text-sm text-slate-500">Loading email server settings…</p> : (
         <form onSubmit={save}>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-xs font-semibold text-slate-400">Server (host)
@@ -121,32 +144,33 @@ export function PartnerSmtpForm() {
               <input required value={form.fromName} onChange={(e) => set("fromName", e.target.value)} placeholder="Your brand" className={input} />
             </label>
           </div>
-          <label className="mt-4 flex items-center gap-2 text-sm text-slate-200">
-            <input type="checkbox" checked={form.enabled} onChange={(e) => set("enabled", e.target.checked)} disabled={!saved?.verifiedAt && !form.enabled} />
+          <label className="mt-4 flex items-center gap-2 text-sm text-slate-700">
+            <input type="checkbox" checked={form.enabled} onChange={(e) => set("enabled", e.target.checked)} disabled={(!saved?.verifiedAt || configurationChanged) && !form.enabled} />
             Send emails through this server
             {!saved?.verifiedAt && <span className="text-xs text-slate-500">(needs a successful test first)</span>}
           </label>
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <button type="submit" disabled={busy !== null} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-60">
+            <button type="submit" disabled={busy !== null} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4 font-semibold">
               {busy === "save" ? "Saving…" : "Save"}
             </button>
             {saved && (
-              <button type="button" onClick={() => void remove()} disabled={busy !== null} className="rounded-lg border border-slate-700 px-3 py-2 text-sm font-semibold text-slate-300 disabled:opacity-60">
+              <button type="button" onClick={() => void remove()} disabled={busy !== null} className="nx-button nx-button-secondary nx-header-action">
                 Remove
               </button>
             )}
           </div>
           {saved && (
-            <div className="mt-5 flex flex-wrap items-end gap-2 border-t border-slate-800 pt-4">
-              <label className="block min-w-[220px] flex-1 text-xs font-semibold text-slate-400">Send a test email to
+            <div className="mt-5 flex flex-wrap items-end gap-2 border-t border-slate-200 pt-4">
+              <label className="block min-w-0 flex-1 text-xs font-semibold text-slate-400">Send a test email to
                 <input type="email" value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="you@yourdomain.com" className={input} />
               </label>
-              <button type="button" onClick={() => void test()} disabled={busy !== null || !testTo} className="rounded-lg border border-emerald-600 px-4 py-2 text-sm font-semibold text-emerald-300 disabled:opacity-60">
+              <button type="button" onClick={() => void test()} disabled={busy !== null || configurationChanged || !testTo.trim()} className="nx-button nx-button-secondary nx-header-action">
                 {busy === "test" ? "Sending…" : "Send test"}
               </button>
             </div>
           )}
-          {msg && <p role={msg.ok ? "status" : "alert"} className={`mt-4 text-xs font-semibold ${msg.ok ? "text-emerald-400" : "text-rose-400"}`}>{msg.text}</p>}
+          {saved && configurationChanged && <p className="mt-2 text-xs text-slate-500">Save your changes before sending a test email.</p>}
+          {msg && <p role={msg.ok ? "status" : "alert"} className={`mt-4 text-xs font-semibold ${msg.ok ? "text-emerald-700" : "text-rose-700"}`}>{msg.text}</p>}
         </form>
       )}
     </section>

@@ -10,6 +10,7 @@ import {
   Pencil,
   Search,
   ShieldCheck,
+  Smartphone,
   UserPlus,
   Users,
 } from "lucide-react";
@@ -72,6 +73,7 @@ interface InviteResult extends Member {
 }
 
 const EMPTY_TEAM = { name: "", description: "", allowAutoAssign: true };
+const teamSelect = "nx-workspace-field nx-workspace-select min-h-12 w-full text-base disabled:opacity-60";
 const EMPTY_INVITE = {
   name: "",
   email: "",
@@ -123,6 +125,10 @@ export default function TeamsSettingsPage() {
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
+  const memberDialog = useRef<HTMLDialogElement>(null);
+  const [editingMember, setEditingMember] = useState<Member | null>(null);
+  const [memberName, setMemberName] = useState("");
+  const [memberRole, setMemberRole] = useState("");
   const [activeTab, setActiveTab] = useState<TeamTab>("members");
   const tabsRef = useRef<Partial<Record<TeamTab, HTMLButtonElement | null>>>({});
   const [teams, setTeams] = useState<Team[]>([]);
@@ -246,7 +252,7 @@ export default function TeamsSettingsPage() {
 
   async function updateMember(
     member: Member,
-    patch: Partial<Pick<Member, "role" | "status" | "assignedTeamId">> & { customRoleId?: string | null },
+    patch: Partial<Pick<Member, "name" | "role" | "status" | "assignedTeamId">> & { customRoleId?: string | null },
   ) {
     setBusyKey(member.id);
     setError(null);
@@ -262,10 +268,26 @@ export default function TeamsSettingsPage() {
           row.id === updated.id ? updated : row,
         ),
       }));
-      setNotice(`${member.name}'s access was updated.`);
+      setNotice(`${updated.name}'s access was updated.`);
+      if (memberDialog.current?.open) memberDialog.current.close();
     } catch (error) {
-      setError(errorMessage(error, "Unable to update the member."));
       await refresh();
+      setError(errorMessage(error, "Unable to update the member."));
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function resetPassword(member: Member) {
+    if (!window.confirm(`Send a password reset link to ${member.email}?`)) return;
+    setBusyKey(member.id);
+    setError(null);
+    setNotice(null);
+    try {
+      await api.post(`/api/v1/teams/members/${encodeURIComponent(member.id)}/reset-password`, {});
+      setNotice(`Password reset link sent to ${member.email}.`);
+    } catch (error) {
+      setError(errorMessage(error, "Unable to send the password reset link."));
     } finally {
       setBusyKey(null);
     }
@@ -364,16 +386,48 @@ export default function TeamsSettingsPage() {
       products={products}
       signOut={signOut}
     >
-      <div className="mx-auto max-w-7xl">
+      <dialog ref={memberDialog} aria-labelledby="edit-agent-title" onCancel={event => { if (busyKey === editingMember?.id) event.preventDefault(); }}
+        className="nx-surface m-auto w-[calc(100%-2rem)] max-w-lg p-5 text-[var(--nx-text)] backdrop:bg-slate-950/50">
+        <h2 id="edit-agent-title" className="text-lg font-semibold">Edit agent</h2>
+        {editingMember && <form className="mt-4 grid gap-4" onSubmit={event => {
+          event.preventDefault();
+          if (!memberName.trim() || busyKey === editingMember.id) return;
+          const roleChanged = memberRole !== (editingMember.customRole ? `custom:${editingMember.customRole.id}` : editingMember.role);
+          const access = user.role === "BUSINESS_ADMIN" && roleChanged
+            ? memberRole.startsWith("custom:") ? { customRoleId: memberRole.slice(7) } : { role: memberRole as MemberRole, customRoleId: null }
+            : {};
+          void updateMember(editingMember, { name: memberName.trim(), ...access });
+        }}>
+          <label className="grid gap-2 text-sm font-medium">Name
+            <input required maxLength={120} value={memberName} className="nx-workspace-field min-h-11" onChange={event => setMemberName(event.target.value)} />
+          </label>
+          <label className="grid gap-2 text-sm font-medium">Role
+            <select className={teamSelect} value={memberRole}
+              disabled={user.role !== "BUSINESS_ADMIN"} onChange={event => setMemberRole(event.target.value)}>
+              <option value="AGENT">Agent</option>
+              <option value="TEAM_LEAD">Team lead</option>
+              {editingMember.customRole && !customRoles.some(role => role.id === editingMember.customRole?.id) &&
+                <option value={`custom:${editingMember.customRole.id}`}>{editingMember.customRole.name}</option>}
+              {customRoles.map(role => <option key={role.id} value={`custom:${role.id}`}>{role.name}</option>)}
+            </select>
+          </label>
+          {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" className="nx-workspace-button" disabled={busyKey === editingMember.id} onClick={() => memberDialog.current?.close()}>Cancel</button>
+            <button type="submit" className="nx-workspace-button nx-workspace-button-primary" disabled={busyKey === editingMember.id || !memberName.trim()}>Save changes</button>
+          </div>
+        </form>}
+      </dialog>
+      <div className="w-full min-w-0 text-[var(--nx-text)]">
         <header className="mb-6 flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--ag-green-strong)]">
               Account access
             </p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">
-              Team
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight">
+              Agents &amp; roles
             </h1>
-            <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">
+            <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--nx-muted)]">
               Invite staff, assign a primary team, control access, and keep agent seats within plan limits.
             </p>
           </div>
@@ -383,10 +437,10 @@ export default function TeamsSettingsPage() {
               setShowInvite(true);
               setActiveTab("members");
             }}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800"
+            className="nx-workspace-button nx-workspace-button-primary min-h-11 gap-2 px-4 font-semibold"
           >
             <UserPlus className="h-4 w-4" aria-hidden="true" />
-            Invite member
+            Add agent
           </button>
         </header>
 
@@ -408,7 +462,7 @@ export default function TeamsSettingsPage() {
           </div>
         )}
 
-        <div role="tablist" aria-label="Team settings views" className="sticky top-14 z-10 mb-4 flex w-fit max-w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 shadow-sm">
+        <div role="tablist" aria-label="Agents and roles views" className="sticky top-14 z-10 mb-4 flex w-fit max-w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 shadow-sm">
           {TEAM_TABS.map((tab) => (
             <button
               key={tab}
@@ -427,10 +481,11 @@ export default function TeamsSettingsPage() {
                   : "text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)] hover:text-[var(--nx-text)]"
               }`}
             >
-              {tab}
+              {tab === "members" ? "Agents" : tab}
             </button>
           ))}
         </div>
+        {user.role === "BUSINESS_ADMIN" && <Link href="/settings/roles" className="nx-workspace-button mb-4">Roles</Link>}
 
         <div id={`team-panel-${activeTab}`} role="tabpanel" aria-labelledby={`team-tab-${activeTab}`} className="min-h-[calc(100dvh-7.5rem)]">
         {activeTab === "members" ? (
@@ -487,7 +542,7 @@ export default function TeamsSettingsPage() {
                           : { ...value, customRoleId: "", role: selected as MemberRole });
                       }}
                       disabled={user.role === "TEAM_LEAD"}
-                      className="team-input disabled:opacity-60"
+                      className={teamSelect}
                     >
                       <option value="AGENT">{user.role === "TEAM_LEAD" ? "Agent" : "Agent (default)"}</option>
                       {user.role === "BUSINESS_ADMIN" && <>
@@ -502,7 +557,7 @@ export default function TeamsSettingsPage() {
                     <select
                       value={invite.assignedTeamId}
                       onChange={(event) => setInvite((value) => ({ ...value, assignedTeamId: event.target.value }))}
-                      className="team-input"
+                      className={teamSelect}
                     >
                       <option value="">No team yet</option>
                       {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
@@ -515,14 +570,19 @@ export default function TeamsSettingsPage() {
                       <h3 id="invite-number-access" className="inline-flex items-center gap-2 text-sm font-semibold">
                         <MessageCircle aria-hidden="true" className="size-4 text-[var(--ag-green-strong)]" /> WhatsApp Business number access
                       </h3>
-                      <Link href="/settings/roles" className="text-xs font-semibold text-[var(--ag-green-strong)] underline-offset-2 hover:underline">Manage custom roles</Link>
+                      <Link href="/settings/roles" className="nx-workspace-button min-h-11"><ShieldCheck size={16} aria-hidden="true" /> Manage custom roles</Link>
                     </div>
                     <p className="mt-1 text-xs leading-5 text-[var(--nx-muted)]">Choose a role to control access to the connected WhatsApp Business API numbers in this workspace.</p>
                     <div className="mt-2 space-y-1.5" aria-live="polite">
                       <p className="text-sm font-medium">{numberIds.length ? "Selected connected numbers" : "All connected numbers"}</p>
                       {accessibleNumbers?.length ? (
-                        <ul className="flex flex-wrap gap-1.5" aria-label="Accessible WhatsApp Business numbers">
-                          {accessibleNumbers.map((number) => <li key={number.id} className="max-w-full break-words rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2 py-1 text-xs font-medium">{numberLabel(number)}</li>)}
+                        <ul className="mt-2 flex flex-wrap gap-2.5" aria-label="Accessible WhatsApp Business numbers">
+                          {accessibleNumbers.map((number) => (
+                            <li key={number.id} className="flex min-h-11 max-w-full items-center gap-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm font-medium text-[var(--nx-text)]">
+                              <Smartphone size={16} className="shrink-0 text-[var(--ag-green-strong)]" aria-hidden="true" />
+                              <span className="min-w-0 break-words">{numberLabel(number)}</span>
+                            </li>
+                          ))}
                         </ul>
                       ) : <p className="text-xs text-[var(--nx-muted)]">{rolesError ? "Unable to load custom roles and numbers." : connectedNumbers === null ? "Loading connected numbers…" : "No active numbers for this role."}</p>}
                     </div>
@@ -539,53 +599,53 @@ export default function TeamsSettingsPage() {
               </form>
             )}
 
-            <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <div className="flex flex-col justify-between gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center">
+            <div className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
+              <div className="flex flex-col justify-between gap-3 border-b border-[var(--nx-border)] p-4 sm:flex-row sm:items-center">
                 <div>
-                  <h2 className="font-semibold text-slate-950">People and access</h2>
-                  <p className="text-xs text-slate-500">
-                    Each member can have one primary team.
-                    {user.role === "BUSINESS_ADMIN" && <> <Link href="/settings/roles" className="font-semibold text-emerald-700 hover:underline">Manage custom roles</Link></>}
-                  </p>
+                  <h2 className="font-semibold">People and access</h2>
+                  <p className="text-sm text-[var(--nx-muted)]">Each member can have one primary team.</p>
                 </div>
-                <label className="relative block sm:w-72">
-                  <span className="sr-only">Search members</span>
-                  <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" aria-hidden="true" />
-                  <input
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Search name, email, role…"
-                    className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                  />
-                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  {!showInvite && user.role === "BUSINESS_ADMIN" && <Link href="/settings/roles" className="nx-workspace-button min-h-11"><ShieldCheck size={16} aria-hidden="true" /> Manage custom roles</Link>}
+                  <label className="relative block min-w-0 flex-[1_1_12rem] sm:w-64">
+                    <span className="sr-only">Search members</span>
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--nx-subtle)]" aria-hidden="true" />
+                    <input
+                      value={search}
+                      onChange={(event) => setSearch(event.target.value)}
+                      placeholder="Search name, email, role…"
+                      className="nx-workspace-field min-h-11 w-full pl-9"
+                    />
+                  </label>
+                </div>
               </div>
 
               {busyKey === "load" ? (
-                <div className="p-10 text-center text-sm text-slate-500">Loading team members…</div>
+                <div className="p-10 text-center text-sm text-[var(--nx-muted)]">Loading team members…</div>
               ) : filteredMembers.length === 0 ? (
                 <div className="p-10 text-center">
-                  <Users className="mx-auto h-9 w-9 text-slate-300" aria-hidden="true" />
-                  <p className="mt-3 text-sm font-medium text-slate-700">No matching members</p>
-                  <p className="mt-1 text-xs text-slate-500">Invite your first agent or change the search.</p>
+                  <Users className="mx-auto h-9 w-9 text-[var(--nx-subtle)]" aria-hidden="true" />
+                  <p className="mt-3 text-sm font-medium">No matching members</p>
+                  <p className="mt-1 text-xs text-[var(--nx-muted)]">Invite your first agent or change the search.</p>
                 </div>
               ) : (
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-[var(--nx-border)]">
                   {filteredMembers.map((member) => {
                     const manageable = canManageMember(member);
                     const status = STATUS_META[member.status];
                     return (
-                      <article key={member.id} className="grid gap-4 p-4 lg:grid-cols-[minmax(220px,1.4fr)_160px_190px_160px] lg:items-center">
+                      <article key={member.id} className="grid gap-4 p-4 sm:grid-cols-2 sm:items-center xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)]">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-sm font-bold text-white">
                               {member.name.slice(0, 1).toUpperCase()}
                             </span>
                             <div className="min-w-0">
-                              <h3 className="truncate text-sm font-semibold text-slate-950">{member.name}</h3>
-                              <p className="truncate text-xs text-slate-500">{member.email}</p>
+                              <h3 className="truncate text-sm font-semibold">{member.name}</h3>
+                              <p className="truncate text-xs text-[var(--nx-muted)]">{member.email}</p>
                             </div>
                           </div>
-                          <p className="ml-11 mt-1 text-[11px] text-slate-400">{formatLastSeen(member.lastLoginAt)}</p>
+                          <p className="ml-11 mt-1 text-xs text-[var(--nx-subtle)]">{formatLastSeen(member.lastLoginAt)}</p>
                         </div>
 
                         <select
@@ -596,7 +656,7 @@ export default function TeamsSettingsPage() {
                             const v = event.target.value;
                             void updateMember(member, v.startsWith("custom:") ? { customRoleId: v.slice(7) } : { role: v as MemberRole, customRoleId: null });
                           }}
-                          className="team-input disabled:bg-slate-50 disabled:text-slate-500"
+                          className={teamSelect}
                         >
                           <option value="AGENT">Agent</option>
                           <option value="TEAM_LEAD">Team lead</option>
@@ -615,16 +675,27 @@ export default function TeamsSettingsPage() {
                           value={member.assignedTeamId ?? ""}
                           disabled={!manageable || busyKey === member.id}
                           onChange={(event) => void updateMember(member, { assignedTeamId: event.target.value || null })}
-                          className="team-input disabled:bg-slate-50 disabled:text-slate-500"
+                          className={teamSelect}
                         >
                           <option value="">No primary team</option>
                           {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
                         </select>
 
-                        <div className="flex items-center justify-between gap-2 lg:justify-end">
+                        <div className="flex flex-wrap items-center gap-2 xl:justify-end">
                           <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${status.className}`}>
                             {status.label}
                           </span>
+                          <button type="button" disabled={!manageable || busyKey === member.id}
+                            className="nx-workspace-button min-h-9" aria-label={`Edit ${member.name}`} onClick={() => {
+                              setError(null);
+                              setEditingMember(member);
+                              setMemberName(member.name);
+                              setMemberRole(member.customRole ? `custom:${member.customRole.id}` : member.role);
+                              memberDialog.current?.showModal();
+                            }}>Edit</button>
+                          {user.role === "BUSINESS_ADMIN" && member.status === "ACTIVE" && <button type="button"
+                            className="nx-workspace-button min-h-9" disabled={busyKey === member.id}
+                            onClick={() => void resetPassword(member)}>Reset password</button>}
                           {member.status === "PENDING_EMAIL_VERIFICATION" ? (
                             <button
                               type="button"
@@ -639,7 +710,7 @@ export default function TeamsSettingsPage() {
                               type="button"
                               disabled={!manageable || busyKey === member.id}
                               onClick={() => void updateMember(member, { status: member.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE" })}
-                              className={`text-xs font-semibold disabled:opacity-40 ${member.status === "ACTIVE" ? "text-rose-600 hover:text-rose-800" : "text-emerald-700 hover:text-emerald-900"}`}
+                              className={`nx-workspace-button min-h-9 disabled:opacity-40 ${member.status === "ACTIVE" ? "nx-action-danger" : "nx-action-positive"}`}
                             >
                               {member.status === "ACTIVE" ? "Suspend" : "Reactivate"}
                             </button>
@@ -656,13 +727,13 @@ export default function TeamsSettingsPage() {
           <section className="space-y-4">
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <div>
-                <h2 className="font-semibold text-slate-950">Routing teams</h2>
-                <p className="text-sm text-slate-500">Group members for ownership and round-robin conversation routing.</p>
+                <h2 className="font-semibold">Routing teams</h2>
+                <p className="text-sm text-[var(--nx-muted)]">Group members for ownership and round-robin conversation routing.</p>
               </div>
               <button
                 type="button"
                 onClick={() => (showTeamForm ? resetTeamForm() : setShowTeamForm(true))}
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                className="nx-workspace-button min-h-11 gap-2 px-4 font-semibold"
               >
                 <Users className="h-4 w-4" aria-hidden="true" />
                 {showTeamForm ? "Cancel" : "Create team"}
@@ -670,7 +741,7 @@ export default function TeamsSettingsPage() {
             </div>
 
             {showTeamForm && (
-              <form onSubmit={submitTeam} className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:grid-cols-2">
+              <form onSubmit={submitTeam} className="grid gap-4 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm md:grid-cols-2">
                 <Field label="Team name">
                   <input
                     required
@@ -688,12 +759,12 @@ export default function TeamsSettingsPage() {
                     placeholder="Handles inbound customer conversations"
                   />
                 </Field>
-                <label className="flex items-center gap-2 text-sm text-slate-700">
+                <label className="flex items-center gap-2 text-sm">
                   <input
                     type="checkbox"
                     checked={teamForm.allowAutoAssign}
                     onChange={(event) => setTeamForm((value) => ({ ...value, allowAutoAssign: event.target.checked }))}
-                    className="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                    className="h-5 w-5 accent-emerald-700"
                   />
                   Allow round-robin auto assignment
                 </label>
@@ -701,7 +772,7 @@ export default function TeamsSettingsPage() {
                   <button
                     type="submit"
                     disabled={busyKey === "team-form"}
-                    className="rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                    className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4 font-semibold"
                   >
                     {busyKey === "team-form" ? "Saving…" : editingTeamId ? "Save changes" : "Create team"}
                   </button>
@@ -710,13 +781,13 @@ export default function TeamsSettingsPage() {
             )}
 
             {teams.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-                Create a team, then assign members from the Members tab.
+              <div className="rounded-2xl border border-dashed border-[var(--nx-border)] bg-[var(--nx-surface)] p-10 text-center text-sm text-[var(--nx-muted)]">
+                Create a team, then assign members from the Agents tab.
               </div>
             ) : (
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {teams.map((team) => (
-                  <article key={team.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <article key={team.id} className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
                     <div className="flex items-start justify-between gap-3">
                       <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
                         <ShieldCheck className="h-5 w-5" aria-hidden="true" />
@@ -724,17 +795,17 @@ export default function TeamsSettingsPage() {
                       <button
                         type="button"
                         onClick={() => editTeam(team)}
-                        className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        className="nx-workspace-button min-h-9"
                         aria-label={`Edit ${team.name}`}
                       >
                         <Pencil className="h-4 w-4" aria-hidden="true" />
                       </button>
                     </div>
-                    <h3 className="mt-4 font-semibold text-slate-950">{team.name}</h3>
-                    <p className="mt-1 min-h-10 text-sm text-slate-500">{team.description || "No description yet."}</p>
-                    <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4 text-xs">
-                      <span className="font-medium text-slate-600">{team.agentCount} {team.agentCount === 1 ? "member" : "members"}</span>
-                      <span className={team.allowAutoAssign ? "text-emerald-700" : "text-slate-400"}>
+                    <h3 className="mt-4 font-semibold">{team.name}</h3>
+                    <p className="mt-1 min-h-10 text-sm text-[var(--nx-muted)]">{team.description || "No description yet."}</p>
+                    <div className="mt-4 flex items-center justify-between border-t border-[var(--nx-border)] pt-4 text-xs">
+                      <span className="font-medium text-[var(--nx-muted)]">{team.agentCount} {team.agentCount === 1 ? "member" : "members"}</span>
+                      <span className={team.allowAutoAssign ? "text-[var(--ag-green-strong)]" : "text-[var(--nx-subtle)]"}>
                         {team.allowAutoAssign ? "Auto-assign on" : "Manual routing"}
                       </span>
                     </div>
@@ -759,7 +830,8 @@ export default function TeamsSettingsPage() {
       <style jsx>{`
         :global(.team-input) {
           width: 100%;
-          min-height: 2.5rem;
+          min-width: 0;
+          min-height: 2.75rem;
           border-radius: 0.75rem;
           border: 1px solid var(--nx-border-strong);
           background: var(--nx-surface);
@@ -798,12 +870,12 @@ function SummaryCard({
   compact?: boolean;
 }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</span>
-        <Icon className="h-4 w-4 text-slate-400" aria-hidden="true" />
+        <span className="text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">{label}</span>
+        <Icon className="h-4 w-4 text-[var(--nx-subtle)]" aria-hidden="true" />
       </div>
-      <div className={`mt-3 font-semibold text-slate-950 ${compact ? "text-lg" : "text-3xl"}`}>{value}</div>
+      <div className={`mt-3 font-semibold ${compact ? "text-lg" : "text-3xl"}`}>{value}</div>
     </div>
   );
 }

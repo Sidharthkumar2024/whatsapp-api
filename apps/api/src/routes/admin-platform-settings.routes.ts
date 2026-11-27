@@ -7,7 +7,9 @@ import { requireRole } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   getPlatformSettingsView,
+  getMetaCreditLineSetup,
   getWhatsAppApiOverview,
+  saveMetaCreditLineSetup,
   testMetaWhatsAppApp,
   updatePlatformSettings,
 } from "../services/platformSettings.service";
@@ -19,13 +21,56 @@ import {
   listAdminWhatsAppDisplayNameCases,
   syncAdminWhatsAppDisplayNameCase,
 } from "../services/adminWhatsAppDisplayName.service";
+import { isBusinessWhatsAppAlertTemplate } from "../services/whatsappNotification.service";
 
 // Platform settings (T-050). SuperAdmin-only: the platform domain + Meta
 // app-level credentials, so a fresh install is configured from the panel.
 // The Meta app secret is write-only (never returned).
 
 const router = Router();
+const creditLineRouter = Router();
+creditLineRouter.use(requireAuth, requireRole(UserRole.SUPER_ADMIN));
+router.use("/meta-credit-line", creditLineRouter);
 router.use(requireAuth, requireTenantScope, requireRole(UserRole.SUPER_ADMIN));
+
+const metaId = z.string().trim().regex(/^\d{1,32}$/).nullable();
+const metaCreditLineSchema = z.object({ businessPortfolioId: metaId, creditLineId: metaId })
+  .strict()
+  .refine(({ businessPortfolioId, creditLineId }) => (businessPortfolioId === null) === (creditLineId === null),
+    { message: "Provide both Meta IDs or clear both." });
+
+function requireMetaCreditLineOwner(req: RequestWithAuth, _res: Response, next: NextFunction) {
+  if (req.impersonating || (req.platformRole ?? "OWNER") !== "OWNER") {
+    return next(new ApiError(ErrorCodes.FORBIDDEN, 403, "Only the platform owner can manage Meta credit line setup."));
+  }
+  next();
+}
+
+creditLineRouter.get("/", requireMetaCreditLineOwner, async (_req, res, next) => {
+  try {
+    res.json({ success: true, data: await getMetaCreditLineSetup() });
+  } catch (err) {
+    next(err);
+  }
+});
+
+creditLineRouter.put("/", requireMetaCreditLineOwner, async (req: RequestWithAuth, res, next) => {
+  try {
+    const input = metaCreditLineSchema.parse(req.body);
+    const data = await prisma.$transaction(async tx => {
+      const saved = await saveMetaCreditLineSetup(input, tx);
+      await logAudit({
+        tenantId: null, userId: req.userId!, action: "UPDATE", resource: "MetaCreditLineSetup",
+        resourceId: "platform", newValues: { configured: saved.creditLineId !== null },
+        ...extractRequestMeta(req),
+      }, tx);
+      return saved;
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
 
 const updateSchema = z
   .object({
@@ -46,6 +91,12 @@ const updateSchema = z
     loginAlertTemplateId: z.string().cuid().nullable().optional(),
     inboundReplyTemplateId: z.string().cuid().nullable().optional(),
     reportReadyTemplateId: z.string().cuid().nullable().optional(),
+    newCustomerTemplateId: z.string().cuid().nullable().optional(),
+    appointmentBookedTemplateId: z.string().cuid().nullable().optional(),
+    appointmentReminderTemplateId: z.string().cuid().nullable().optional(),
+    shopifyOrderTemplateId: z.string().cuid().nullable().optional(),
+    wooCommerceOrderTemplateId: z.string().cuid().nullable().optional(),
+    shiprocketShipmentTemplateId: z.string().cuid().nullable().optional(),
   })
   .refine((b) => Object.keys(b).length > 0, {
     message: "PUT body must include at least one field.",
@@ -174,8 +225,14 @@ router.put("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
       [body.loginAlertTemplateId, 3, "login alert"],
       [body.inboundReplyTemplateId, 4, "inbound reply"],
       [body.reportReadyTemplateId, 4, "report ready"],
+      [body.newCustomerTemplateId, 3, "new customer", true],
+      [body.appointmentBookedTemplateId, 3, "appointment booked", true],
+      [body.appointmentReminderTemplateId, 3, "appointment reminder", true],
+      [body.shopifyOrderTemplateId, 3, "Shopify order", true],
+      [body.wooCommerceOrderTemplateId, 3, "WooCommerce order", true],
+      [body.shiprocketShipmentTemplateId, 3, "Shiprocket shipment", true],
     ] as const;
-    for (const [templateId, requiredVariables, label] of notificationTemplates) {
+    for (const [templateId, requiredVariables, label, businessEvent] of notificationTemplates) {
       if (!templateId) continue;
       const template = await prisma.whatsAppTemplate.findFirst({
         where: {
@@ -183,7 +240,7 @@ router.put("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
           tenantId: req.tenantId,
           status: TemplateStatus.APPROVED,
         },
-        select: { bodyText: true, category: true },
+        select: { bodyText: true, category: true, templateType: true, headerType: true, buttons: true, offer: true },
       });
       if (!template || template.category !== "UTILITY") {
         throw new ApiError(
@@ -197,6 +254,13 @@ router.put("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
           ErrorCodes.BAD_REQUEST,
           400,
           `The ${label} template must use exactly ${requiredVariables} body variables in the documented order.`,
+        );
+      }
+      if (businessEvent && !isBusinessWhatsAppAlertTemplate(template)) {
+        throw new ApiError(
+          ErrorCodes.BAD_REQUEST,
+          400,
+          `The ${label} template must use {{1}}, {{2}} and {{3}} in the body and omit the header, buttons and offer.`,
         );
       }
     }

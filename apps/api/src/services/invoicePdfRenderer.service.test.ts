@@ -87,6 +87,13 @@ describe("buildStubBodyLines", () => {
     expect(text).not.toContain("po_42");
   });
 
+  it("labels a paid plan checkout and includes its subtotal, tax, and total", () => {
+    const invoice = { ...fixtureInvoice({ paymentOrderId: null, amountInPaisa: 11800, subtotalInPaisa: 10000, taxInPaisa: 1800 }), planCheckoutId: "checkout-1" };
+    const lines = buildStubBodyLines({ invoice: invoice as never });
+    expect(lines[0]).toContain("Subscription invoice");
+    expect(lines).toEqual(expect.arrayContaining(["Subtotal: INR 100.00", "Tax: INR 18.00", "Total: INR 118.00", "Plan checkout: checkout-1"]));
+  });
+
   it("issuer defaults to NexaFlow AI", () => {
     const lines = buildStubBodyLines({
       invoice: fixtureInvoice() as never,

@@ -1875,31 +1875,30 @@ Format:
   - **Library.** `@simplewebauthn/server@14.0.3` (API) and
     `@simplewebauthn/browser@14.0.0` (web), pinned exactly, installed with
     `--legacy-peer-deps` like CI. 14.1.0 was skipped as too new.
-  - **Sites.** Passkeys work on `WEB_URL` plus `WEBAUTHN_ORIGINS` (https,
-    or localhost). The browser's Origin must be one of them; the site's
-    hostname is the passkey's rpId, and a passkey only signs in on the site
-    it was added on. IP addresses can't be used (browser rule).
+  - **Sites.** `PASSKEYS_ENABLED` defaults off. On Nexadly split hosts, the
+    relying party ID is `nexadly.com` and the server verifies the exact Login
+    origin for sign-in and the workspace origin for management. A single-host
+    deployment uses its configured HTTPS origin, or localhost in development.
   - **Adding** a passkey needs the password again, and the two-step code
     when it is on, so a stolen session can't add one. Discoverable
     credential, user verification required, no attestation. Max 10 per
     user. Email alert on add and remove; audited. Support staff working
     inside an account can't add, rename or remove passkeys.
-  - **Signing in** (`/api/v1/auth/passkey/options` + `/verify`, 30 requests
-    per minute per IP): any passkey for this site; user verification
-    required, so it counts as password + two-step. Challenges are stored in
-    Redis for 5 minutes and used once. The signature counter must increase
-    when the authenticator counts (refuses possible clones) and is updated
-    compare-and-set, so the same response can't sign in twice. The account
-    must be active; sleeping partner domains are respected; the sign-in is
-    recorded as method "passkey".
+  - **Signing in** (`/api/v1/auth/passkeys/login/options` and `/login/verify`)
+    requires authenticator user verification. Accounts with email or TOTP
+    enabled must complete that challenge before tokens are issued. Redis
+    stores single-use challenges bound to the browser and exact origin. The
+    authenticator counter is updated with compare-and-set. Sign-in is limited
+    to active direct workspace owners and recorded as method "passkey".
   - **Pages.** Security → Passkeys (add, rename, remove). Login → "Sign in
     with a passkey" when the browser supports it.
 - **Consequences**:
-  - Additive migration `20261113080000_passkeys`.
+  - The original `20261111000000_user_passkeys` migration and the tenant-scoped
+    `UserPasskey` records stay in use through upgrades.
   - Passkeys survive a password reset (they are a separate factor); users
     remove them under Security.
-  - Not covered: partner custom domains (add them to `WEBAUTHN_ORIGINS`),
-    and real-device testing (needs a browser and an authenticator).
+  - Real-device and HTTPS staging acceptance remain separate. Partner custom
+    domains continue to use their existing sign-in methods.
 
 ## ADR-082 — Incoming webhook → WhatsApp template
 
@@ -1988,18 +1987,21 @@ Format:
     same way as the contact import: Google sign-in or published CSV link.
     `/api/v1/sheet-row-send` (feature `integrations` +
     `INTEGRATION_MANAGE`, audited).
-  - **Existing rows are never sent.** Turning it on reads the sheet,
-    checks the columns, and records how many data rows exist; only rows
-    after that are considered. Progress never moves backwards.
-  - **At most once per row.** Each row is claimed in `SheetRowSend`
-    (unique per row content, not position) before sending, so two
-    workers, a lost cursor or shifted rows can't resend it. Two identical
-    rows count as one.
+  - **Only appended rows send.** Activation snapshots the current rows.
+    Editing a mapping on the same tab retains progress. Switching tabs or
+    re-enabling takes a new starting snapshot. A checksum pauses sending
+    if a processed row was moved, edited, or deleted.
+  - **At most once per appended row.** The delivery claim is keyed by
+    activation and row position. Identical rows at distinct positions are
+    separate sends. A worker adopting a legacy claim checks the saved row
+    position and cell hash before continuing.
   - **Sending** goes through `sendTemplateToPhone` (opt-out, compliance,
     wallet, throttle; debit after WhatsApp accepts). Low wallet (402) or
-    throttle (429) stops the run and releases the row for next time;
-    other failures (no valid phone, empty value, opted out) are logged and
-    skipped.
+    throttle (429) stops the run and releases the row for next time.
+    Invalid values and opt-outs are logged and skipped. While a send is
+    in flight its cursor stays in place. A stale or ambiguous send is marked
+    unconfirmed. An operator can continue without resending after checking
+    the conversation. This decision is audited.
   - **Schedule.** A BullMQ job checks every 2 minutes, up to 50 rows per
     sheet per run; "Check now" runs one sheet immediately.
 - **Consequences**:
@@ -2227,6 +2229,62 @@ Format:
     verified, dated facts about each competitor and a legal read.
   - The calculator shows nothing useful until a Super Admin publishes META
     rates on `/rates`.
+
+## ADR-090 — Reminder leftovers: "Already paid" and event reminders (abandoned cart)
+
+- **Date**: 2026-11-13
+- **Status**: Accepted
+- **Context**: Payment reminders kept going after a customer had already
+  paid another way, and reminders could only follow dates, tags and
+  appointments — not things that happen in a store, such as an abandoned
+  cart.
+- **Decision**:
+  - **"Already paid" on payment reminders.** A rule may add `alreadyPaid`
+    (button text up to 25 characters, ask text, thanks text; `claimTag` only
+    keeps older pause tags working). Saving the rule checks the template has
+    a quick-reply button with that text.
+    - Each reminder sent with "Already paid" on (not in test mode) stores the
+      sending number, Meta's message id, which due it is about
+      (`paymentDueKey`: the date-field occurrence, month, tag start or event)
+      and the button text at send time.
+    - A tap on that button, on that exact reminder (same number and message,
+      sent in the last 30 days, rule still on), opens a
+      `ReminderPaymentClaim` for that due (`AWAITING_REFERENCE`) and sends
+      the ask text. One claim per reminder and per open due, and one
+      reference awaited per contact at a time. Opening runs in a
+      serializable transaction, retried on conflict.
+    - The contact's next plain text in the same chat within 24 hours becomes
+      the reference (`CLAIMED`): saved on the claim, in the contact's
+      `payment_reference` field and as a chat note; the thanks text is sent;
+      that message doesn't start chatbots. These checks run before chatbots
+      in the inbound webhook.
+    - While a claim for a due is open, that due's reminders wait. The team
+      confirms (`CONFIRMED`: they stop) or marks it not received
+      (`REJECTED`: they resume) in Auto reminders; both are audited.
+    - Replies go through the chatbot message step, so opt-out, sending
+      number, 24-hour window and billing rules are the same as for bots.
+  - **Event reminders** (rule kind `event`): minutes after a named event
+    (e.g. `cart_abandoned`), unless a stop event (e.g. `order_placed`) came
+    after it. `ReminderEvent` rows are unique per tenant, name and external
+    id, so retries and checkout updates don't double up. Sources: Shopify
+    checkouts and orders, WooCommerce orders, and
+    `POST /api/public/v1/reminders/events` (workspace API key; `occurredAt`
+    within the last 7 days; up to 20 data values usable in the template,
+    e.g. `{{checkout_url}}`). Store events are kept only when an enabled
+    rule uses that event name, and events older than 45 days are deleted.
+    A Shopify cart reminder is skipped, with a reason, when its checkout
+    can't be matched. Starter recipe "Abandoned cart": 1 hour and 24 hours
+    after `cart_abandoned`, stopped by `order_placed`.
+  - **Migrations** (additive): `20261113160000_reminder_claims_events`
+    (claims and events) and `20261113190000_reminder_payment_occurrences`
+    (per-reminder sender, message id, due and button text; claims linked to
+    the reminder and the due).
+- **Consequences**:
+  - "Already paid" never moves money or marks anything paid by itself; it
+    records what the customer said and what the team decided.
+  - Claims opened before dues were tracked (no `paymentDueKey`) still pause
+    through the contact's claim tag, which is removed when the team resolves
+    the last such claim.
 
 ## ADR-091 — Per-staff calendars for bookings
 

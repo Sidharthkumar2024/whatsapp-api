@@ -1,8 +1,8 @@
-import { ArrowRight, Smartphone } from "lucide-react";
+import { ArrowRight, Download, ExternalLink, MonitorSmartphone, ShieldCheck, Smartphone } from "lucide-react";
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
 import { MobileInboxPreview } from "../../src/components/marketing/MobileInboxPreview";
 import { PRODUCT_NAME } from "../../src/lib/brand";
-import { customerPortalHref } from "../../src/lib/portalLinks";
+import { ANDROID_PREVIEW_APK_URL, customerPortalHref } from "../../src/lib/portalLinks";
 
 const devices = [
   {
@@ -14,14 +14,14 @@ const devices = [
   {
     name: "iPhone",
     browser: "Safari",
-    steps: "Open the inbox in Safari. Open the share menu, choose Add to Home Screen, then tap Add.",
+    steps: "Open the inbox in Safari. In the share menu, choose Add to Home Screen, turn on Open as Web App if offered, then tap Add. Open it from your Home Screen to sign in.",
     guide: "https://support.apple.com/guide/iphone/bookmark-a-website-iph42ab2f3a7/ios",
   },
 ];
 
 export const metadata = {
   title: "Android & iPhone",
-  description: `Open the ${PRODUCT_NAME} team inbox on Android or iPhone and add a browser shortcut to your home screen.`,
+  description: `Download the native ${PRODUCT_NAME} Android preview and check availability of the iPhone app.`,
 };
 
 export default function MobilePage() {
@@ -33,32 +33,74 @@ export default function MobilePage() {
             <span className="inline-flex items-center gap-2 rounded-full border border-[#d7e6ca] bg-white px-3 py-1.5 text-xs font-bold text-[#34571b]">
               <Smartphone aria-hidden="true" className="h-4 w-4" /> Android &amp; iPhone
             </span>
-            <h1 className="nx-display mt-4 text-4xl text-[#17171f] sm:text-5xl">Your WhatsApp inbox on your phone</h1>
+            <h1 className="nx-display mt-4 text-4xl text-[#17171f] sm:text-5xl">Your team inbox. Ready to go.</h1>
             <p className="mx-auto mt-4 max-w-xl text-base leading-7 text-[#565663]">
-              Use {PRODUCT_NAME} in your mobile browser to open your assigned conversations and reply from your account.
+              Try the native {PRODUCT_NAME} Android preview to manage conversations and assigned tasks from your phone. The iPhone app is being prepared for signed distribution.
             </p>
-            <a href={customerPortalHref("/inbox")} className="mt-7 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#34571b] px-5 py-3 text-sm font-semibold text-white hover:bg-[#274313]">
-              Open team inbox <ArrowRight aria-hidden="true" className="h-4 w-4" />
-            </a>
-            <p className="mt-5 text-sm leading-6 text-[#565663]">Try a sample reply in the interactive demo. Your reply stays on this page.</p>
+            <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row md:justify-start">
+              <a href={ANDROID_PREVIEW_APK_URL} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#34571b] px-5 py-3 text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b]">
+                <Download aria-hidden="true" className="h-4 w-4" /> Download Android preview
+              </a>
+              <a href={customerPortalHref("/inbox")} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#bdcead] bg-white px-5 py-3 text-sm font-semibold text-[#34571b] hover:bg-[#eaf2e3] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b]">
+                Open team inbox <ArrowRight aria-hidden="true" className="h-4 w-4" />
+              </a>
+            </div>
+            <p className="mt-4 text-xs leading-5 text-[#565663]">Android preview 0.2.1 · Calling works only while the app is open and your workspace has enabled it. Background push notifications are disabled in this preview.</p>
+            <p className="mt-5 text-sm leading-6 text-[#565663]">Explore the interactive sample alongside. Sample replies stay on this page.</p>
           </div>
           <MobileInboxPreview />
         </div>
       </section>
-      <section aria-label="Phone setup" className="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-16">
-        <div className="grid gap-4 sm:grid-cols-2">
+      <section aria-label="Native mobile apps" className="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-16">
+        <div className="mb-6">
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#34571b]">Native mobile apps</p>
+          <h2 className="nx-display mt-2 text-3xl text-[#17171f]">Choose your device</h2>
+        </div>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <article className="flex flex-col rounded-2xl border border-[#d7e6ca] bg-[#f7faF2] p-6 sm:p-7">
+            <div className="flex items-center justify-between gap-3">
+              <Smartphone aria-hidden="true" className="h-7 w-7 text-[#34571b]" />
+              <span className="rounded-full border border-[#d7e6ca] bg-white px-3 py-1 text-xs font-semibold text-[#34571b]">Preview available</span>
+            </div>
+            <h3 className="nx-display mt-5 text-2xl text-[#17171f]">Android</h3>
+            <p className="mt-3 text-sm leading-6 text-[#565663]">Download the APK, open it on your Android phone and sign in with your existing workspace account.</p>
+            <div className="mt-5 flex items-start gap-2 rounded-xl bg-white p-3 text-xs leading-5 text-[#565663]">
+              <ShieldCheck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#34571b]" />
+              <p>This preview is installed directly, outside Google Play. Android may ask you to allow installation from your browser. Background push notifications are not included.</p>
+            </div>
+          </article>
+          <article className="flex flex-col rounded-2xl border border-[#e4e4eb] bg-white p-6 sm:p-7">
+            <div className="flex items-center justify-between gap-3">
+              <Smartphone aria-hidden="true" className="h-7 w-7 text-[#6c6c78]" />
+              <span className="rounded-full border border-[#e4e4eb] bg-[#f7f7fa] px-3 py-1 text-xs font-semibold text-[#565663]">In preparation</span>
+            </div>
+            <h3 className="nx-display mt-5 text-2xl text-[#17171f]">iPhone</h3>
+            <p className="mt-3 text-sm leading-6 text-[#565663]">The native iPhone app is not available for download yet. Apple signing and TestFlight distribution must be completed before an install link can be published.</p>
+            <p className="mt-5 rounded-xl bg-[#f7f7fa] p-3 text-xs leading-5 text-[#565663]">You can use the team inbox in your browser while the native release is being prepared.</p>
+          </article>
+        </div>
+      </section>
+      <section aria-label="Optional browser shortcuts" className="border-t border-[#e5e9df] bg-[#f7f7fa]">
+        <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-12">
+          <div className="flex items-start gap-3">
+            <MonitorSmartphone aria-hidden="true" className="mt-1 h-5 w-5 shrink-0 text-[#34571b]" />
+            <div>
+              <h2 className="nx-display text-2xl text-[#17171f]">Prefer a browser shortcut?</h2>
+              <p className="mt-2 text-sm leading-6 text-[#565663]">These optional guides add the website to your Home Screen. They do not install the native Android or iPhone app.</p>
+            </div>
+          </div>
+          <div className="mt-6 grid gap-4 sm:grid-cols-2">
           {devices.map((device) => (
             <article key={device.name} className="rounded-2xl border border-[#e4e4eb] bg-white p-6">
-              <p className="text-sm font-semibold text-[#34571b]">{device.browser}</p>
-              <h2 className="nx-display mt-2 text-2xl">{device.name}</h2>
+              <h3 className="text-base font-bold text-[#17171f]">{device.browser} on {device.name}</h3>
               <p className="mt-3 text-sm leading-6 text-[#565663]">{device.steps}</p>
-              <a href={device.guide} className="mt-4 inline-block text-sm font-semibold text-[#5147c3] underline">{device.browser} shortcut guide</a>
+              <a href={device.guide} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#d7e6ca] bg-[#f7faf2] px-4 py-3 text-sm font-semibold text-[#34571b] hover:bg-[#eaf2e3] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b]">
+                {device.browser} shortcut guide <ExternalLink aria-hidden="true" className="h-4 w-4" />
+              </a>
             </article>
           ))}
+          </div>
         </div>
-        <p className="mt-6 rounded-xl border border-[#e4e4eb] bg-white px-5 py-4 text-sm leading-6 text-[#565663]">
-          Mobile access is available in the browser. Signed Android and iOS builds are pending release.
-        </p>
       </section>
     </MarketingPageShell>
   );

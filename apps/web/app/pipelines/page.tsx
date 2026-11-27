@@ -22,7 +22,7 @@ const VIEWS = [
   { id: "list", label: "List", icon: List },
   { id: "reports", label: "Reports", icon: BarChart3 },
 ] as const;
-const selectClass = "nx-workspace-field nx-workspace-select min-h-10 max-w-full";
+const selectClass = "nx-workspace-field nx-workspace-select min-h-11 max-w-full";
 interface Board { pipeline: { id: string; name: string }; stages: BoardStage[]; truncated: boolean }
 interface Report {
   days: number; openValue: number; weightedValue: number; wonValue: number; wonCount: number; lostCount: number;
@@ -147,7 +147,7 @@ export default function PipelinesPage() {
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-950">Sales pipeline</h1>
+          <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Sales pipeline</h1>
           {pipeline && <p className="mt-1 text-sm text-[var(--nx-muted)]">{pipeline.name}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
@@ -238,7 +238,7 @@ export default function PipelinesPage() {
         <div aria-label="Deal board" className="flex gap-3 overflow-x-auto pb-4">
           {board.stages.map((s) => (
             <section key={s.id} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={(e) => onDrop(e, s.id)}
-              className="flex min-h-48 w-[17rem] shrink-0 flex-col overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)]">
+              className="flex min-h-64 w-[17rem] min-w-[15rem] flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)]">
               <div className="border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-3.5 py-3" style={{ borderTop: `3px solid ${s.color}`, backgroundImage: `linear-gradient(180deg, color-mix(in srgb, ${s.color} 14%, transparent), transparent)` }}>
                 <h2 className="flex items-center justify-between gap-2 text-sm font-semibold text-[var(--nx-text)]">{s.name}<span className="rounded-full bg-[var(--nx-surface-raised)] px-2 py-0.5 text-xs font-medium text-[var(--nx-muted)]" aria-label={`${s.count} deals`}>{s.count}</span></h2>
                 <p className="mt-1 text-xs text-[var(--nx-muted)]">{inr(s.totalValue)}{s.kind === "OPEN" ? ` · ${s.winPercent}% win probability` : ""}</p>
@@ -248,7 +248,7 @@ export default function PipelinesPage() {
                 {!s.deals.length && <li className="p-2 text-xs text-[var(--nx-muted)]">No deals in this stage.</li>}
               </ul>
               {s.kind === "OPEN" && (
-                <button type="button" aria-label={`Add deal to ${s.name}`} onClick={() => setNewDealStage(s.id)} className="m-2 inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--nx-border-strong)] px-2 text-xs font-semibold text-[var(--nx-muted)] hover:bg-[var(--nx-surface)]"><Plus aria-hidden="true" size={14} /> Add deal</button>
+                <button type="button" aria-label={`Add deal to ${s.name}`} onClick={() => setNewDealStage(s.id)} className="m-2 inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--nx-border-strong)] px-2 text-xs font-semibold nx-action-positive hover:bg-[var(--nx-surface)]"><Plus aria-hidden="true" size={14} /> Add deal</button>
               )}
             </section>
           ))}
@@ -330,10 +330,10 @@ function DealCardView({ deal, onOpen, onDrag }: { deal: DealCard; onOpen: () => 
     <li draggable onDragStart={(e) => { e.dataTransfer.setData("text/plain", deal.id); onDrag(); }}
       className="cursor-grab rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2.5 shadow-sm active:cursor-grabbing">
       <button type="button" onClick={onOpen} className="block w-full text-left">
-        <p className="text-sm font-semibold text-slate-900">{deal.title}</p>
-        <p className="text-xs text-slate-600">{deal.contact.name}</p>
-        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
-          <span className="font-medium text-slate-800">{inr(deal.value)}</span>
+        <p className="text-sm font-semibold text-[var(--nx-text)]">{deal.title}</p>
+        <p className="text-xs text-[var(--nx-muted)]">{deal.contact.name}</p>
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-[var(--nx-muted)]">
+          <span className="font-medium text-[var(--nx-text)]">{inr(deal.value)}</span>
           {deal.expectedCloseAt && <span className={overdue ? "font-semibold text-red-700" : ""}>{shortDate(deal.expectedCloseAt)}</span>}
           {deal.assignee && <span>{deal.assignee.name}</span>}
         </p>
@@ -398,13 +398,13 @@ function NewDealDialog({ stageId, pipeline, members, canAssign, onClose, onCreat
           <label className="block text-xs font-semibold text-slate-600">Value (₹)<input type="number" min={0} value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} className={input} /></label>
           <label className="block text-xs font-semibold text-slate-600">Expected close<input type="date" value={form.expectedCloseAt} onChange={(e) => setForm({ ...form, expectedCloseAt: e.target.value })} className={input} /></label>
           <label className="block text-xs font-semibold text-slate-600">Stage
-            <select value={form.stageId} onChange={(e) => setForm({ ...form, stageId: e.target.value })} className={input}>
+            <select value={form.stageId} onChange={(e) => setForm({ ...form, stageId: e.target.value })} className="nx-workspace-field nx-workspace-select mt-2 min-h-11 w-full rounded-lg">
               {pipeline.stages.filter((s) => s.kind !== "LOST").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </label>
           {canAssign && (
             <label className="block text-xs font-semibold text-slate-600">Owner
-              <select value={form.assigneeId} onChange={(e) => setForm({ ...form, assigneeId: e.target.value })} className={input}>
+              <select value={form.assigneeId} onChange={(e) => setForm({ ...form, assigneeId: e.target.value })} className="nx-workspace-field nx-workspace-select mt-2 min-h-11 w-full rounded-lg">
                 <option value="">Me</option>
                 {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
@@ -414,7 +414,7 @@ function NewDealDialog({ stageId, pipeline, members, canAssign, onClose, onCreat
         <label className="block text-xs font-semibold text-slate-600">Tags (comma)<input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} className={input} /></label>
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={onClose} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm">Cancel</button>
-          <button type="submit" disabled={!contactId || !form.title.trim()} className="rounded-md bg-slate-900 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Create deal</button>
+          <button type="submit" disabled={!contactId || !form.title.trim()} className="nx-workspace-button nx-workspace-button-primary rounded-lg px-4 text-sm disabled:opacity-50">Create deal</button>
         </div>
       </form>
     </div>

@@ -93,11 +93,40 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
       { name: "Automation", description: "API-key authenticated flow events." },
     ],
     paths: {
+      "/api/public/v1/flows/trigger": {
+        post: {
+          tags: ["Automation"],
+          summary: "Start a chatbot flow for a contact",
+          description: "Use a workspace API key that allows any WhatsApp number. Supply the ID of an existing contact or its phone number. A new phone number creates a contact. Each accepted call starts a new run. Use /flows/webhook for deduplicated webhook events.",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["flowId"],
+                  anyOf: [{ required: ["contactId"] }, { required: ["phoneNumber"] }],
+                  properties: {
+                    flowId: { type: "string", description: "Flow ID in this workspace." },
+                    contactId: { type: "string", description: "Contact ID in this workspace. Takes precedence over the phone number." },
+                    phoneNumber: { type: "string", example: "+919876543210" },
+                    vars: { type: "object", additionalProperties: true, description: "Initial flow variables." },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "201": { description: "Flow started.", content: { "application/json": { schema: successResponse("#/components/schemas/FlowRunReceipt") } } },
+            ...errorResponses(400, 401, 403, 404, 409, 429),
+          },
+        },
+      },
       "/api/public/v1/flows/webhook": {
         post: {
           tags: ["Automation"],
           summary: "Queue a flow once per incoming webhook event",
-          description: "Authenticate with your account's API key and use one active flow ID or the exact name of an active Incoming webhook trigger. Reuse the event ID, contact ID and target on retries. The event ID is scoped to the account and target, and the original run and variables are reused while the run exists.",
+          description: "Authenticate with a workspace API key that allows any WhatsApp number. Use one active flow ID or the exact name of an active Incoming webhook trigger. Reuse the event ID, contact ID and target on retries. The event ID is scoped to the account and target, and the original run and variables are reused while the run exists.",
           requestBody: {
             required: true,
             content: {
@@ -123,7 +152,7 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
             "200": webhookReceiptResponse("Replay of an accepted event. Returns the original run ID.", true),
             "400": { description: "Invalid body or variables exceed the context limit.", content: webhookErrorContent },
             "401": { description: "The API key is missing, invalid, or expired.", content: webhookErrorContent },
-            "403": { description: "The account is inactive.", content: webhookErrorContent },
+            "403": { description: "The account is inactive or read-only, or the key is bound to one number.", content: webhookErrorContent },
             "404": { description: "The tenant contact or active flow does not exist.", content: webhookErrorContent },
             "409": { description: "The event was already used for a different contact, or the name matches several active flows.", content: webhookErrorContent },
             "429": { $ref: "#/components/responses/RateLimited" },
@@ -417,6 +446,38 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
           },
         },
       },
+      "/api/public/v1/reminders/events": {
+        post: {
+          tags: ["Automation"],
+          summary: "Send a reminder event",
+          description: "Starts or stops event reminders (e.g. cart_abandoned starts an abandoned-cart reminder; order_placed stops it). Creates the contact if new. A repeated eventId returns 200 with duplicate: true.",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["phoneNumber", "event"],
+                  additionalProperties: false,
+                  properties: {
+                    phoneNumber: { type: "string", example: "+919876543210" },
+                    event: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$", example: "cart_abandoned" },
+                    eventId: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$" },
+                    occurredAt: { type: "string", format: "date-time", description: "Within the last 7 days; default now." },
+                    name: { type: "string", maxLength: 120 },
+                    data: { type: "object", additionalProperties: { oneOf: [{ type: "string", maxLength: 300 }, { type: "number" }, { type: "boolean" }] }, description: "Up to 20 template values, e.g. checkout_url." },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "201": { description: "Recorded.", content: { "application/json": { schema: successResponse("#/components/schemas/ReminderEventReceipt") } } },
+            "200": { description: "Already recorded with this eventId.", content: { "application/json": { schema: successResponse("#/components/schemas/ReminderEventReceipt") } } },
+            ...errorResponses(400, 401, 403, 429),
+          },
+        },
+      },
       "/api/public/v1/conversations/{id}/messages": {
         get: {
           tags: ["Conversations"],
@@ -484,6 +545,11 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
         },
       },
       schemas: {
+        FlowRunReceipt: {
+          type: "object",
+          required: ["runId"],
+          properties: { runId: { type: "string" } },
+        },
         IncomingWebhookReceipt: {
           type: "object",
           required: ["runId", "duplicate"],
@@ -528,6 +594,16 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
             phoneNumber: { type: "string", nullable: true },
             isMain: { type: "boolean" },
             isDefaultForKey: { type: "boolean" },
+          },
+        },
+        ReminderEventReceipt: {
+          type: "object",
+          properties: {
+            id: { type: "string", nullable: true },
+            contactId: { type: "string" },
+            duplicate: { type: "boolean" },
+            startsReminders: { type: "integer", description: "Enabled reminders this event starts." },
+            stopsReminders: { type: "integer", description: "Enabled reminders this event stops." },
           },
         },
         SendResult: {

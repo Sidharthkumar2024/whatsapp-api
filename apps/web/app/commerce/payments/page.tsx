@@ -1,7 +1,9 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
-import { ArrowUpRight, CreditCard, RefreshCw } from "lucide-react";
+
+import { ArrowUpRight, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -14,8 +16,8 @@ type Configuration = { provider: Provider; name: string; status: "active" | "nee
 type Result = { numberId: string; configurations: Configuration[] } | { numberId: string; error: string };
 
 const providers = [
-  { id: "razorpay", label: "Razorpay", guide: "https://razorpay.com/docs/payments/whatsapp/integrate/" },
-  { id: "payu", label: "PayU", guide: "https://docs.payu.in/docs/link-payu-with-whatsapp-business-account" },
+  { id: "razorpay", label: "Razorpay", dashboard: "https://dashboard.razorpay.com/", guide: "https://razorpay.com/docs/payments/whatsapp/integrate/" },
+  { id: "payu", label: "PayU", dashboard: "https://onboarding.payu.in/app/account/signin", guide: "https://docs.payu.in/docs/link-payu-with-whatsapp-business-account" },
 ] as const;
 
 const statusLabels: Record<Configuration["status"], string> = {
@@ -76,7 +78,7 @@ function PaymentSetup() {
           {numbers && numbers.length > 0 && (
             <label className="min-w-0 text-sm font-semibold">
               WhatsApp number
-              <select value={numberId} className="nx-workspace-field mt-1 block w-full max-w-full sm:min-w-60" onChange={(event) => {
+              <select value={numberId} className="nx-workspace-field nx-workspace-select min-h-12 mt-1 block w-full max-w-full sm:min-w-60" onChange={(event) => {
                 setRequest(null);
                 setResult(null);
                 setNumberId(event.target.value);
@@ -86,7 +88,7 @@ function PaymentSetup() {
             </label>
           )}
           {numberId && (
-            <button type="button" disabled={checking} className="nx-workspace-button nx-workspace-button-primary" onClick={() => {
+            <button type="button" disabled={checking} className="nx-workspace-button nx-workspace-button-primary min-h-12" onClick={() => {
               setResult(null);
               setRequest({ numberId });
             }}>
@@ -94,7 +96,7 @@ function PaymentSetup() {
               {checking ? "Checking…" : "Check configurations"}
             </button>
           )}
-          <a href="https://business.facebook.com/wa/manage/" target="_blank" rel="noreferrer" className="nx-workspace-button">
+          <a href="https://business.facebook.com/wa/manage/" target="_blank" rel="noreferrer" className="nx-workspace-button min-h-12">
             Open WhatsApp Manager
             <ArrowUpRight aria-hidden="true" className="size-4" />
           </a>
@@ -118,11 +120,17 @@ function PaymentSetup() {
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        {providers.map(({ id, label, guide }) => {
+        {providers.map(({ id, label, dashboard, guide }) => {
           const matches = configurations?.filter(({ provider }) => provider === id);
           return (
-            <section key={id} aria-labelledby={`payment-provider-${id}`} className="nx-card p-4 sm:p-5">
-              <h2 id={`payment-provider-${id}`} className="text-lg font-semibold">{label}</h2>
+            <section key={id} aria-labelledby={`payment-provider-${id}`} className="nx-card flex flex-col p-5 sm:p-6">
+              <h2 id={`payment-provider-${id}`} className="flex items-center gap-3 text-xl font-semibold">
+                <span className="flex h-10 w-16 shrink-0 items-center justify-center rounded-lg bg-white">
+                  <Image unoptimized alt="" width={id === "razorpay" ? 25 : 53} height={id === "razorpay" ? 25 : 15}
+                    src={id === "razorpay" ? "/integrations/razorpay.svg" : "/integrations/payu.png"} />
+                </span>
+                {label}
+              </h2>
               {!matches && <p className="mt-1 text-sm text-[var(--nx-muted)]">Check the selected number to see its {label} configuration names and status.</p>}
               {matches?.length === 0 && <p className="mt-1 text-sm text-[var(--nx-muted)]">Meta returned no {label} configurations for this account.</p>}
               {!!matches?.length && <ul className="mt-3 space-y-2">
@@ -133,24 +141,16 @@ function PaymentSetup() {
                   </li>
                 ))}
               </ul>}
-              <a href={guide} target="_blank" rel="noreferrer" className="nx-workspace-button mt-4">
-                {label} setup guide
-                <ArrowUpRight aria-hidden="true" className="size-4" />
-              </a>
+              <div className="mt-auto flex flex-wrap gap-2 pt-5">
+                <a href={dashboard} target="_blank" rel="noreferrer" className="nx-workspace-button min-h-11">Open {label} <ArrowUpRight aria-hidden="true" className="size-4" /></a>
+                <a href={guide} target="_blank" rel="noreferrer" className="nx-workspace-button min-h-11">Setup guide <ArrowUpRight aria-hidden="true" className="size-4" /></a>
+                {id === "razorpay" && <Link href="/razorpay-payment-links" className="nx-workspace-button nx-workspace-button-primary min-h-11">Manage link webhook</Link>}
+              </div>
             </section>
           );
         })}
       </div>
 
-      <section aria-labelledby="hosted-payment-heading" className="nx-card mt-4 p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 id="hosted-payment-heading" className="flex items-center gap-2 text-lg font-semibold"><CreditCard aria-hidden="true" className="size-5 text-[var(--ag-green-strong)]" />Razorpay payment links</h2>
-            <p className="mt-1 text-sm text-[var(--nx-muted)]">Manage the webhook for hosted Razorpay links.</p>
-          </div>
-          <Link href="/razorpay-payment-links" className="nx-workspace-button">Manage link webhook</Link>
-        </div>
-      </section>
     </>
   );
 }

@@ -2,11 +2,13 @@
 
 import * as Popover from "@radix-ui/react-popover";
 import type { AuthUserPublic } from "@nexaflow/shared";
-import { Check, ChevronDown, Plus, Settings2, Smartphone } from "lucide-react";
+import { Check, ChevronDown, Download, Plus, QrCode, Settings2, Smartphone } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { platformAppHref } from "../lib/platformOrigins";
+import { ANDROID_PREVIEW_APK_URL } from "../lib/portalLinks";
 import type { InboxNumberOption } from "./WhatsAppInbox";
 import { QUALITY } from "./numbers/labels";
 
@@ -76,7 +78,7 @@ function WhatsAppNumberMenu({ className, destination }: { className?: string; de
             <p className="mt-0.5 text-xs leading-relaxed text-[var(--nx-muted)]">{onOverview ? "Filter this dashboard by number." : "Open chats for a WhatsApp number."}</p>
           </div>
           <Popover.Close asChild>
-            <Link ref={allNumbersLink} href={platformAppHref(destination)} aria-current={selectedNumber === "" ? "page" : undefined} className={itemClass}>
+            <Link ref={allNumbersLink} href={platformAppHref(onOverview ? destination : "/inbox?number=")} aria-current={selectedNumber === "" ? "page" : undefined} className={itemClass}>
               <span className={numberIcon}><Smartphone aria-hidden="true" className="size-4" /></span>
               <span className="min-w-0 flex-1 font-semibold">All numbers</span>
               {selectedNumber === "" && <Check aria-hidden="true" className="size-4 shrink-0 text-[var(--ag-green-strong)]" />}
@@ -140,6 +142,25 @@ function WhatsAppNumberMenu({ className, destination }: { className?: string; de
                 <Plus aria-hidden="true" className="size-4 shrink-0 text-[var(--nx-muted)]" /> Add or manage numbers
               </Link>
             </Popover.Close>
+            <details className="group mt-1.5 border-t border-[var(--nx-border)] pt-1">
+              <summary className={`${itemClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
+                <QrCode aria-hidden="true" className="size-4 shrink-0 text-[var(--nx-muted)]" />
+                <span className="flex-1">Use app</span>
+                <ChevronDown aria-hidden="true" className="size-4 shrink-0 transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="mt-1 grid justify-items-center gap-2 rounded-xl bg-[var(--nx-surface-raised)] p-3">
+                <Image src="/brand/mobile-app-qr.png" width={148} height={148} alt="QR code for the Nexa Flow mobile guide" unoptimized className="size-[148px] rounded-md bg-white" />
+                <p className="text-center text-sm text-[var(--nx-muted)]">Scan with your phone camera to open the Android &amp; iPhone guide.</p>
+                <Popover.Close asChild>
+                  <a href={ANDROID_PREVIEW_APK_URL} className="nx-workspace-button nx-workspace-button-primary min-h-10">
+                    <Download aria-hidden="true" className="size-4" /> Download Android preview
+                  </a>
+                </Popover.Close>
+                <Popover.Close asChild>
+                  <Link href={platformAppHref("/mobile")} className="nx-workspace-button min-h-10">Open mobile guide</Link>
+                </Popover.Close>
+              </div>
+            </details>
           </div>
         </Popover.Content>
       </Popover.Portal>

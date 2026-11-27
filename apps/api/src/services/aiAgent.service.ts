@@ -62,6 +62,7 @@ export interface AiAgentPublic {
   temperature: number;
   maxTokens: number;
   knowledgeScope: {
+    knowledgeBaseId?: string;
     categories: string[];
     tags: string[];
     topK: number;
@@ -79,13 +80,17 @@ export interface AiAgentPublic {
 }
 
 function normalizeKnowledgeScope(raw: unknown): {
+  knowledgeBaseId?: string;
   categories: string[];
   tags: string[];
   topK: number;
 } {
-  const out = { categories: [] as string[], tags: [] as string[], topK: 5 };
+  const out: AiAgentPublic["knowledgeScope"] = { categories: [], tags: [], topK: 5 };
   if (!raw || typeof raw !== "object") return out;
   const obj = raw as Record<string, unknown>;
+  if (typeof obj.knowledgeBaseId === "string" && obj.knowledgeBaseId.trim()) {
+    out.knowledgeBaseId = obj.knowledgeBaseId.trim();
+  }
   if (Array.isArray(obj.categories)) {
     out.categories = obj.categories
       .filter((c): c is string => typeof c === "string")
@@ -359,6 +364,15 @@ export interface CreateAgentInput {
   fallbackTemplateId?: unknown;
 }
 
+async function validateKnowledgeBase(tenantId: string, scope: AiAgentPublic["knowledgeScope"]) {
+  if (!scope.knowledgeBaseId) return;
+  const base = await prisma.knowledgeBase.findFirst({
+    where: { id: scope.knowledgeBaseId, tenantId },
+    select: { id: true },
+  });
+  if (!base) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Knowledge base not found.");
+}
+
 export async function createAgent(
   tenantId: string,
   input: CreateAgentInput,
@@ -377,6 +391,7 @@ export async function createAgent(
     validateNumber("maxTokens", input.maxTokens, 1, 4096, 800),
   );
   const knowledgeScope = normalizeKnowledgeScope(input.knowledgeScope);
+  await validateKnowledgeBase(tenantId, knowledgeScope);
   const tools = validateTools(input.tools);
   const fallbackBehavior = validateFallback(input.fallbackBehavior);
   const fallbackTemplateId = validateString(
@@ -491,9 +506,9 @@ export async function updateAgent(
     );
   }
   if (input.knowledgeScope !== undefined) {
-    data.knowledgeScope = normalizeKnowledgeScope(
-      input.knowledgeScope,
-    ) as Prisma.InputJsonValue;
+    const knowledgeScope = normalizeKnowledgeScope(input.knowledgeScope);
+    await validateKnowledgeBase(tenantId, knowledgeScope);
+    data.knowledgeScope = knowledgeScope as Prisma.InputJsonValue;
   }
   if (input.tools !== undefined) {
     data.tools = validateTools(input.tools);

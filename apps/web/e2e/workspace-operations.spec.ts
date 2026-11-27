@@ -38,33 +38,42 @@ async function workspaceFixture(page: Page, baseURL: string | undefined, role: R
 test("Customer Settings reflects the current role and blocks owner-only integration and platform routes", async ({ page, baseURL }) => {
   const blockedReads: string[] = [];
   await workspaceFixture(page, baseURL, "TEAM_LEAD", (_request, { pathname }) => {
-    if (pathname.startsWith("/api/v1/integrations") || pathname.startsWith("/api/v1/admin/google-login-config")) {
+    if (pathname.startsWith("/api/v1/integrations") || pathname.startsWith("/api/v1/admin/google-login-config") || pathname.startsWith("/api/v1/call-assistants")) {
       blockedReads.push(pathname);
     }
     return undefined;
   });
   await page.goto("/dashboard/settings");
-  const settingsNav = page.getByRole("navigation", { name: "Settings pages" });
-  await expect(settingsNav.getByRole("link", { name: "AI agents", exact: true })).toBeVisible();
+  const settingsNav = page.getByRole("navigation", { name: "Portal navigation" });
+  await expect(settingsNav.getByRole("link", { name: "Account profile", exact: true })).toBeVisible();
   await expect(settingsNav.getByRole("link", { name: "Security", exact: true })).toBeVisible();
-  for (const href of ["/dashboard/billing", "/dashboard/wallet", "/whatsapp-settings", "/dashboard/integrations", "/settings/support-access"]) {
+  for (const href of ["/dashboard/billing", "/dashboard/wallet", "/whatsapp-settings", "/dashboard/integrations", "/settings/support-access", "/call-assistants"]) {
     await expect(page.locator(`a[href="${href}"]`)).toHaveCount(0);
   }
-  for (const path of ["/dashboard/integrations", "/google-login-config"]) {
-    await page.goto(path);
+  for (const path of ["/dashboard/integrations", "/google-login-config", "/call-assistants"]) {
+    await page.goto(path, { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(settingsNav).toBeVisible();
   }
   expect(blockedReads).toEqual([]);
 });
 
 test("The business owner keeps the account, integration, and support access controls", async ({ page, baseURL }) => {
-  await workspaceFixture(page, baseURL, "BUSINESS_ADMIN", () => undefined);
+  await workspaceFixture(page, baseURL, "BUSINESS_ADMIN", (_request, { pathname }, reply) => {
+    if (pathname === "/api/v1/call-assistants") return reply([{ id: "example", name: "Example assistant", role: null, voiceProvider: "ELEVENLABS", voiceId: null, tools: [], status: "LIVE" }]);
+    if (pathname === "/api/v1/call-assistants/stats") return reply({ total: 1, live: 1, draft: 0, paused: 0 });
+  });
   await page.goto("/dashboard/settings");
-  const nav = page.getByRole("navigation", { name: "Settings pages" });
-  await expect(nav.getByRole("link", { name: "WhatsApp settings", exact: true })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Plan & billing", exact: true })).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Portal navigation" });
+  await expect(nav.getByRole("link", { name: "WhatsApp numbers", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Billing", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Integrations", exact: true })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Customer support access", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Support access", exact: true })).toBeVisible();
+  await nav.getByRole("link", { name: "AI Call Assistants", exact: true }).click();
+  await expect(page).toHaveURL(/\/call-assistants$/);
+  await expect(page.getByRole("heading", { name: "AI Call Assistants", exact: true })).toBeVisible();
+  await expect(page.getByText("Live AI calling and recording are currently unavailable.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Configuration status for Example assistant" }).locator("option:checked")).toHaveText("Configured");
 });
 
 test("Shopify setup shows supported order triggers and opens a credential-free OAuth dialog", async ({ page, baseURL }) => {
@@ -90,13 +99,15 @@ test("Shopify setup shows supported order triggers and opens a credential-free O
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/dashboard/integrations");
-  await expect(page.getByText("Shopify order created", { exact: true })).toBeVisible();
-  await expect(page.getByText("Shopify order paid", { exact: true })).toBeVisible();
+  await expect(page.getByText("Order created", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Order paid", { exact: true })).toBeVisible();
   const shopify = page.getByRole("heading", { name: "Shopify", exact: true }).locator("xpath=ancestor::section[1]");
   const woocommerce = page.getByRole("heading", { name: "WooCommerce", exact: true }).locator("xpath=ancestor::section[1]");
-  const shopifyAutomation = shopify.getByRole("link", { name: "View automation flows", exact: true });
+  await shopify.getByText("Set up automation", { exact: true }).click();
+  await woocommerce.getByText("Set up automation", { exact: true }).click();
+  const shopifyAutomation = shopify.getByRole("link", { name: "Chatbot library", exact: true });
   await expect(shopifyAutomation).toHaveAttribute("href", "/chatbot");
-  await expect(woocommerce.getByRole("link", { name: "View automation flows", exact: true })).toHaveAttribute("href", "/chatbot");
+  await expect(woocommerce.getByRole("link", { name: "Chatbot library", exact: true })).toHaveAttribute("href", "/chatbot");
   await shopify.getByText("Setup instructions", { exact: true }).click();
   await expect(shopify.getByText(/Copy the signed webhook URL/)).toBeVisible();
   await expect(page).toHaveURL(/\/dashboard\/integrations$/);
@@ -760,7 +771,7 @@ test("Team Lead can invite an Agent and cannot promote or change another Team Le
   await page.goto("/settings/teams");
   await expect(page.getByLabel("Role for Lead Fixture")).toBeDisabled();
   await expect(page.getByLabel("Primary team for Lead Fixture")).toBeDisabled();
-  await page.getByRole("button", { name: "Invite member" }).click();
+  await page.getByRole("button", { name: "Add agent" }).click();
   await page.getByLabel("Full name").fill("New Agent");
   await page.getByLabel("Work email").fill("agent@example.test");
   await expect(page.getByLabel("Access role")).toBeDisabled();
@@ -771,7 +782,7 @@ test("Team Lead can invite an Agent and cannot promote or change another Team Le
   expect(invitations).toEqual([{ name: "New Agent", email: "agent@example.test", role: "AGENT", assignedTeamId: team.id }]);
 });
 
-test("Team Lead sees Reports and Team while owner-only Webhooks, Commerce and Support are unavailable", async ({ page, baseURL }) => {
+test("Team Lead sees Reports and Agents & roles while owner-only pages are unavailable", async ({ page, baseURL }) => {
   const ownerRequests: string[] = [];
   await workspaceFixture(page, baseURL, "TEAM_LEAD", (_request, { pathname }, reply) => {
     if (pathname === "/api/v1/reports/overview") return reply({ open: 0, unassigned: 0, unattended: 0, pending: 0 });
@@ -781,8 +792,8 @@ test("Team Lead sees Reports and Team while owner-only Webhooks, Commerce and Su
   const nav = page.getByRole("navigation", { name: "Portal navigation" });
   await expect(nav.getByRole("button", { name: "Account", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Analytics & Reports", exact: true })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Team", exact: true })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Product marketplace", exact: true })).toHaveAttribute("href", "/dashboard/products");
+  await expect(nav.getByRole("link", { name: "Agents & roles", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Product marketplace", exact: true })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Billing", exact: true })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Webhooks", exact: true })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Commerce", exact: true })).toHaveCount(0);
@@ -794,12 +805,45 @@ test("Team Lead sees Reports and Team while owner-only Webhooks, Commerce and Su
   expect(ownerRequests).toEqual([]);
 });
 
-test("Webhook create shows the one-time secret, opens delivery logs, pauses, and deletes", async ({ page, baseURL }) => {
+test("Account profile keeps sign-in email fixed and saves optional invoice details", async ({ page, baseURL }) => {
+  let profile = { firstName: "Demo", lastName: "", mobileNumber: "", whatsappNumber: "", contactEmail: "", signInEmail: "user@example.test", gstin: "", canManageBilling: true };
+  const writes: unknown[] = [];
+  await workspaceFixture(page, baseURL, "BUSINESS_ADMIN", (request, { pathname }, reply) => {
+    if (pathname !== "/api/v1/customer/account-profile") return;
+    if (request.method() === "PUT") {
+      const updates = request.postDataJSON();
+      writes.push(updates);
+      profile = { ...profile, ...updates, gstin: updates.gstin?.toUpperCase() ?? profile.gstin };
+    }
+    return reply(profile);
+  });
+  await page.setViewportSize({ width: 390, height: 830 });
+  await page.goto("/dashboard/settings");
+  await expect(page.getByLabel("Sign-in email")).not.toBeEditable();
+  await page.getByLabel("Last name").fill("Owner");
+  await page.getByLabel("Mobile number").fill("+12025550101");
+  await page.getByRole("textbox", { name: "WhatsApp number", exact: true }).fill("+12025550102");
+  await page.getByLabel("Contact email").fill("billing@example.test");
+  await page.getByLabel("GST number (optional)").fill("27abcde1234f1z5");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Profile saved.", { exact: true })).toBeVisible();
+  expect(writes).toEqual([{ firstName: "Demo", lastName: "Owner", mobileNumber: "+12025550101", whatsappNumber: "+12025550102", contactEmail: "billing@example.test", gstin: "27abcde1234f1z5" }]);
+  await page.reload();
+  await expect(page.getByLabel("GST number (optional)")).toHaveValue("27ABCDE1234F1Z5");
+  await expect(page.getByLabel("Sign-in email")).toHaveValue("user@example.test");
+  await page.getByLabel("Last name").fill("Admin");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Profile saved.", { exact: true })).toBeVisible();
+  expect(writes[1]).not.toHaveProperty("gstin");
+});
+
+test("Webhook create shows the one-time secret, edits events, refreshes open delivery logs, pauses, and deletes", async ({ page, baseURL }) => {
   const endpoint = "https://receiver.example.test/events";
   const hook = { id: "fixture-hook", url: endpoint, events: ["MESSAGE_RECEIVED"], isActive: true, createdAt: timestamp };
   const secret = "disposable-test-signing-secret";
   const mutations: unknown[] = [];
   let exists = false;
+  let testSent = false;
   await workspaceFixture(page, baseURL, "BUSINESS_ADMIN", (request, { pathname }, reply) => {
     if (pathname === "/api/v1/webhooks") {
       if (request.method() === "GET") return reply(exists ? [hook] : []);
@@ -808,11 +852,16 @@ test("Webhook create shows the one-time secret, opens delivery logs, pauses, and
       return reply({ ...hook, secret });
     }
     if (pathname === `/api/v1/webhooks/${hook.id}/logs`) {
-      return reply([{ id: "fixture-log", webhookId: hook.id, event: "MESSAGE_RECEIVED", payload: "{}", statusCode: 503, response: null, error: "Receiver unavailable", attempt: 1, nextRetryAt: null, createdAt: timestamp }]);
+      return reply([{ id: "fixture-log", webhookId: hook.id, event: "MESSAGE_RECEIVED", payload: "{}", statusCode: 503, response: null, error: testSent ? "Test receiver unavailable" : "Receiver unavailable", attempt: 1, nextRetryAt: null, createdAt: timestamp }]);
+    }
+    if (pathname === `/api/v1/webhooks/${hook.id}/test` && request.method() === "POST") {
+      testSent = true;
+      return reply({ ok: false, statusCode: 503, error: "HTTP 503" });
     }
     if (pathname === `/api/v1/webhooks/${hook.id}` && request.method() === "PATCH") {
-      mutations.push(request.postDataJSON());
-      hook.isActive = false;
+      const changes = request.postDataJSON();
+      mutations.push(changes);
+      Object.assign(hook, changes);
       return reply(hook);
     }
     if (pathname === `/api/v1/webhooks/${hook.id}` && request.method() === "DELETE") {
@@ -824,21 +873,44 @@ test("Webhook create shows the one-time secret, opens delivery logs, pauses, and
   await page.goto("/webhooks");
   await page.getByRole("button", { name: "New webhook" }).click();
   await page.getByPlaceholder("https://your-server.example.com/nexaflow-webhook").fill(endpoint);
+  const eventSearch = page.getByRole("searchbox", { name: "Search events" });
+  await eventSearch.fill("appointment booked");
+  await expect(page.getByRole("button", { name: "MESSAGE_STATUS", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "APPOINTMENT_BOOKED", exact: true }).click();
+  await expect(page.getByText("1 event selected")).toBeVisible();
+  await page.getByRole("checkbox", { name: /^Create paused/ }).check();
+  await page.getByRole("checkbox", { name: /^Create paused/ }).uncheck();
   await page.getByRole("button", { name: "Create webhook" }).click();
   await expect(page.getByText(secret, { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Dismiss" }).click();
   await expect(page.getByText(secret, { exact: true })).toHaveCount(0);
   const row = page.getByRole("row").filter({ hasText: endpoint });
-  await row.getByText(endpoint).click();
+  await row.getByRole("button", { name: "Edit events", exact: true }).click();
+  await expect(page.getByRole("button", { name: "MESSAGE_RECEIVED", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "MESSAGE_RECEIVED", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Save events" })).toBeDisabled();
+  await page.getByRole("button", { name: "MESSAGE_STATUS", exact: true }).click();
+  await page.getByRole("button", { name: "Save events" }).click();
+  await expect(row.getByText("MESSAGE_STATUS", { exact: true })).toBeVisible();
+  await expect(page.getByText(secret, { exact: true })).toHaveCount(0);
+  await row.getByRole("button", { name: endpoint, exact: true }).press("Enter");
+  const deliveries = page.getByRole("region", { name: "Delivery logs" });
+  await deliveries.getByRole("combobox", { name: /^Delivery status/ }).selectOption("delivered");
+  await expect(deliveries.getByText("No attempts match these filters.")).toBeVisible();
+  await deliveries.getByRole("combobox", { name: /^Delivery status/ }).selectOption("failed");
+  await deliveries.getByRole("searchbox", { name: "Search attempts" }).fill("503");
+  await expect(deliveries.getByText("1 of 1 recent attempts")).toBeVisible();
   await page.locator("summary").filter({ hasText: "MESSAGE_RECEIVED" }).click();
   await expect(page.getByText("Receiver unavailable", { exact: false })).toBeVisible();
+  await row.getByRole("button", { name: "Send test", exact: true }).click();
+  await expect(row.getByRole("status")).toHaveText("Test failed: HTTP 503");
+  await expect(page.getByText("Test receiver unavailable", { exact: true })).toBeVisible();
   await row.getByRole("button", { name: "Active", exact: true }).click();
   await expect(row.getByRole("button", { name: "Paused" })).toBeVisible();
   page.once("dialog", (dialog) => dialog.accept());
   await row.getByRole("button", { name: "Delete" }).click();
   await expect(row).toHaveCount(0);
-  expect(mutations).toEqual([{ url: endpoint, events: ["MESSAGE_RECEIVED"], isActive: true }, { isActive: false }, "DELETE"]);
+  expect(mutations).toEqual([{ url: endpoint, events: ["MESSAGE_RECEIVED"], isActive: true }, { events: ["MESSAGE_STATUS"] }, { isActive: false }, "DELETE"]);
 });
 
 test("Orders looks up the contact, submits minor-unit prices, and updates status", async ({ page, baseURL }) => {
@@ -846,6 +918,8 @@ test("Orders looks up the contact, submits minor-unit prices, and updates status
   const mutations: unknown[] = [];
   const searches: Array<string | null> = [];
   let exists = false;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem("nx-theme", "dark"));
   await workspaceFixture(page, baseURL, "BUSINESS_ADMIN", (request, { pathname, searchParams }, reply) => {
     if (pathname === "/api/v1/contacts") {
       searches.push(searchParams.get("search"));
@@ -874,10 +948,18 @@ test("Orders looks up the contact, submits minor-unit prices, and updates status
   await page.getByRole("button", { name: "Create order" }).click();
   const row = page.getByRole("row").filter({ hasText: "24.90 INR" });
   await expect(row).toBeVisible();
-  await page.getByRole("checkbox", { name: "Message the customer on WhatsApp when I change a status" }).uncheck();
+  const notifyCustomer = page.getByRole("switch", { name: "Message the customer on WhatsApp when I change a status" });
+  await notifyCustomer.press("Space");
+  await expect(notifyCustomer).not.toBeChecked();
   const status = row.getByRole("combobox");
   await status.selectOption("CONFIRMED");
   await expect(status).toHaveValue("CONFIRMED");
+  const filter = page.getByRole("combobox", { name: "Filter by status" });
+  await filter.selectOption("PLACED");
+  await expect(page.getByText("No orders match this status.")).toBeVisible();
+  await filter.selectOption("CONFIRMED");
+  await expect(row).toBeVisible();
+  expect(await page.locator("html").evaluate((html) => html.scrollWidth)).toBeLessThanOrEqual(390);
   expect(searches).toContain("Asha");
   expect(mutations).toEqual([{ contactId: contact.id, note: "Fixture note", items: [{ title: "Fixture voucher", unitPrice: 1245, quantity: 2 }] }, { status: "CONFIRMED", notifyCustomer: false }]);
 });

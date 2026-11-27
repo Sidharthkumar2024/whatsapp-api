@@ -186,8 +186,16 @@ export async function updateIntegration(
   const existing = await findOwnedOrThrow(tenantId, id);
   if (existing.provider === "SHOPIFY" && existing.authMethod === "OAUTH" &&
       (input.externalAccountLabel !== undefined || input.secretId !== undefined ||
-        (input.status === "CONNECTED" && existing.status !== "CONNECTED"))) {
+        (input.status === "CONNECTED" && existing.status !== "CONNECTED" && !(existing.status === "DISABLED" && existing.secretId)))) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Reconnect Shopify to change its store or credentials.");
+  }
+  if (input.status === "CONNECTED" && existing.status === "DISABLED" &&
+      (existing.provider === "SHOPIFY" || existing.provider === "WOOCOMMERCE" || existing.provider === "SHIPROCKET")) {
+    const secretId = input.secretId === undefined ? existing.secretId : input.secretId;
+    const secret = secretId && await prisma.secretVaultEntry.findFirst({
+      where: { id: secretId, tenantId, status: "ACTIVE" }, select: { id: true },
+    });
+    if (!secret) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Reconnect this integration to activate it.");
   }
   if (input.secretId !== undefined) await assertSecretOwned(tenantId, input.secretId);
   const row = await prisma.integration.update({

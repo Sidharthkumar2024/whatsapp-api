@@ -6,6 +6,7 @@ import {
 } from "../../src/components/marketing/MarketingShell";
 import { PricingComparison } from "../../src/components/marketing/PricingComparison";
 import { PricingPlans } from "../../src/components/marketing/PricingPlans";
+import { PublicPricingCatalog } from "../../src/components/marketing/PublicPricingCatalog";
 import { CustomerAddOns } from "../../src/components/marketing/CustomerAddOns";
 import { PRODUCT_NAME } from "../../src/lib/brand";
 import { customerPortalHref } from "../../src/lib/portalLinks";
@@ -72,38 +73,40 @@ export default function PricingPage() {
         </div>
       </section>
 
-      <section className="bg-slate-50 px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-7xl">
-          <PricingPlans segment="primary" />
-          <CustomerAddOns />
-        </div>
-      </section>
-
-      <section className="bg-white px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-7xl">
-          <SectionHeader
-            align="center"
-            title="Compare core capabilities"
-            description="Compare connected numbers, team capacity and tools across the current plans."
-          />
-          <div className="mt-10">
-            <PricingComparison />
+      <PublicPricingCatalog>
+        <section className="bg-slate-50 px-4 py-20 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-7xl">
+            <PricingPlans />
+            <CustomerAddOns />
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section className="bg-slate-50 px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-7xl">
-          <SectionHeader
-            align="center"
-            title="Enterprise and managed operations"
-            description="Choose a tailored enterprise account or let our specialists plan, execute, and report your WhatsApp campaigns."
-          />
-          <div className="mx-auto mt-10 max-w-5xl">
-            <PricingPlans segment="services" />
+        <section className="bg-white px-4 py-20 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-7xl">
+            <SectionHeader
+              align="center"
+              title="Compare core capabilities"
+              description="Compare connected numbers, team capacity and tools across the current plans."
+            />
+            <div className="mt-10">
+              <PricingComparison />
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+
+        <section className="bg-slate-50 px-4 py-20 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-7xl">
+            <SectionHeader
+              align="center"
+              title="Enterprise and managed operations"
+              description="Choose a tailored enterprise account or let our specialists plan, execute, and report your WhatsApp campaigns."
+            />
+            <div className="mx-auto mt-10 max-w-5xl">
+              <PricingPlans segment="services" />
+            </div>
+          </div>
+        </section>
+      </PublicPricingCatalog>
 
       <section className="border-y border-slate-200 bg-slate-950 px-4 py-16 text-white sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-7xl flex-col justify-between gap-8 md:flex-row md:items-center">
@@ -118,10 +121,10 @@ export default function PricingPage() {
           </div>
           <Link
             href={signupHref}
-            className="inline-flex items-center justify-center gap-2 rounded-md bg-emerald-500 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-400"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#eef4e9] px-5 py-3 text-sm font-semibold text-[#233c15] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
             Create account
-            <ArrowRight className="h-4 w-4" />
+            <ArrowRight aria-hidden="true" className="h-4 w-4" />
           </Link>
         </div>
       </section>

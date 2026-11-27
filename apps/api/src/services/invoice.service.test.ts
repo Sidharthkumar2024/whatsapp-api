@@ -1,9 +1,51 @@
-import { describe, expect, it } from "vitest";
+import type { Prisma } from "@nexaflow/db";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildInvoiceNumber,
+  createInvoiceForPlanCheckout,
   formatInvoiceMonthPrefix,
   nextInvoiceSequence,
 } from "./invoice.service";
+
+describe("createInvoiceForPlanCheckout", () => {
+  const input = {
+    planCheckoutId: "checkout-1", tenantId: "tenant-1", subscriptionId: "subscription-1",
+    amountInPaisa: 11800, subtotalInPaisa: 10000, taxInPaisa: 1800, currency: "INR", paidAt: new Date("2026-06-15T12:00:00Z"),
+  };
+
+  it("records verified charges and billing details in the caller's transaction", async () => {
+    const created = { id: "invoice-1", paidAt: input.paidAt };
+    const tx = {
+      $executeRaw: vi.fn(), $queryRaw: vi.fn().mockResolvedValue([{ seq: 2n }]),
+      invoice: { findFirst: vi.fn(), create: vi.fn().mockResolvedValue(created) },
+      invoiceCurrency: { create: vi.fn() },
+      platformSetting: { findUnique: vi.fn() }, tenant: { findUnique: vi.fn().mockResolvedValue({ name: "Workspace A" }) },
+      customerInvoiceProfile: { findUnique: vi.fn().mockResolvedValue({ gstin: "27ABCDE1234F1Z5" }) },
+    };
+    expect(await createInvoiceForPlanCheckout(tx as unknown as Prisma.TransactionClient, input)).toBe(created);
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(2);
+    expect(tx.invoice.findFirst).toHaveBeenCalledWith({ where: { tenantId: "tenant-1", planCheckoutId: "checkout-1" } });
+    expect(tx.invoice.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      ...input, status: "paid",
+      renderSnapshot: expect.objectContaining({ tenantName: "Workspace A", gstin: "27ABCDE1234F1Z5" }),
+    }) });
+    expect(tx.invoiceCurrency.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      source: "plan_checkout", amountMinor: 11800, subtotalMinor: 10000, taxMinor: 1800,
+      snapshotJson: expect.objectContaining({ planCheckoutId: "checkout-1" }),
+    }) });
+  });
+
+  it("reuses an existing checkout invoice and rejects a mismatched total", async () => {
+    const existing = { id: "invoice-1" };
+    const tx = { $executeRaw: vi.fn(), invoice: { findFirst: vi.fn().mockResolvedValue(existing), create: vi.fn() } };
+    expect(await createInvoiceForPlanCheckout(tx as unknown as Prisma.TransactionClient, input)).toBe(existing);
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(tx.invoice.create).not.toHaveBeenCalled();
+    await expect(createInvoiceForPlanCheckout(tx as unknown as Prisma.TransactionClient, { ...input, taxInPaisa: 200 }))
+      .rejects.toMatchObject({ statusCode: 409 });
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("formatInvoiceMonthPrefix", () => {
   it("formats a typical date as YYMM", () => {

@@ -3,8 +3,12 @@ import type { Server } from "node:http";
 import { ApiError, ErrorCodes, SUPPORT_GUIDES, UserRole } from "@nexaflow/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
-import type { RequestWithAuth } from "../middleware/auth";
+import { authService } from "../services/auth.service";
 import supportTickets from "./support-tickets.routes";
+
+vi.hoisted(() => {
+  process.env.JWT_SECRET ??= "local-support-test-secret-for-signing-jwt";
+});
 
 const mocks = vi.hoisted(() => ({
   ai: vi.fn(),
@@ -18,12 +22,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@nexaflow/db", () => ({
-  prisma: {},
+  prisma: { user: { findUnique: async () => ({ authSessionVersion: 0 }) } },
   SupportTicketPriority: { LOW: "LOW", MEDIUM: "MEDIUM", HIGH: "HIGH", URGENT: "URGENT" },
 }));
 vi.mock("../services/ai.service", () => ({ runTenantLlmJson: mocks.ai }));
 vi.mock("../services/whatsappNumberEntitlement.service", () => ({ getWhatsAppNumberEntitlement: mocks.numberEntitlement }));
-vi.mock("../services/auth.service", () => ({ authService: {} }));
 vi.mock("../services/impersonation.service", () => ({}));
 vi.mock("../services/platformSession.service", () => ({}));
 vi.mock("../lib/redis", () => ({
@@ -48,11 +51,6 @@ let base: string;
 beforeAll(async () => {
   const app = express();
   app.use(express.json());
-  app.use((req: RequestWithAuth, _res, next) => {
-    req.userId = req.get("x-test-user");
-    req.impersonating = req.get("x-test-impersonating") === "yes";
-    next();
-  });
   app.use("/api/v1/support-tickets", supportTickets);
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
     res.status(error instanceof ApiError ? error.statusCode : error instanceof ZodError ? 400 : 500).end();
@@ -75,9 +73,7 @@ beforeEach(() => {
   });
   mocks.authContext.mockImplementation(async (userId: string) => ({
     tenantId: userId === "unscoped" ? null : userId === "business-b" ? "tenant-b" : "tenant-a",
-    role: userId === "agent" ? UserRole.AGENT
-      : userId === "partner" ? UserRole.WHITE_LABEL_ADMIN
-        : UserRole.BUSINESS_ADMIN,
+    role: roleFor(userId),
     tenantStatus: "ACTIVE",
     userStatus: "ACTIVE",
     revokedAt: null,
@@ -85,10 +81,21 @@ beforeEach(() => {
   mocks.ai.mockResolvedValue({ answer: "Open the API reference.", guideIds: ["api"] });
 });
 
-function ask(body: unknown = accepted, headers: Record<string, string> = { "x-test-user": "business-a" }) {
+function roleFor(userId: string) {
+  if (userId === "agent") return UserRole.AGENT;
+  if (userId === "partner") return UserRole.WHITE_LABEL_ADMIN;
+  return UserRole.BUSINESS_ADMIN;
+}
+
+function ask(body: unknown = accepted, userId: string | null = "business-a", impersonating = false) {
+  const token = impersonating && userId
+    ? authService.generateImpersonationToken({
+        actorUserId: "operator", actorRole: UserRole.SUPER_ADMIN, targetUserId: userId, targetRole: roleFor(userId),
+      })
+    : userId ? authService.generateAccessToken(userId, roleFor(userId)) : null;
   return fetch(base, {
     method: "POST",
-    headers: { "content-type": "application/json", ...headers },
+    headers: { "content-type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify(body),
   });
 }
@@ -96,7 +103,7 @@ function ask(body: unknown = accepted, headers: Record<string, string> = { "x-te
 describe("workspace support AI", () => {
   it("answers WhatsApp number capacity from the authenticated workspace without calling the AI provider", async () => {
     mocks.numberEntitlement.mockResolvedValue({ used: 2, limit: 5 });
-    const response = await ask({ ...accepted, question: "How many WhatsApp numbers can I connect?" }, { "x-test-user": "business-b" });
+    const response = await ask({ ...accepted, question: "How many WhatsApp numbers can I connect?" }, "business-b");
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       success: true, data: {
@@ -131,13 +138,13 @@ describe("workspace support AI", () => {
   });
 
   it.each([
-    { name: "anonymous", headers: {}, status: 401 },
-    { name: "agent", headers: { "x-test-user": "agent" }, status: 403 },
-    { name: "partner", headers: { "x-test-user": "partner" }, status: 403 },
-    { name: "unscoped", headers: { "x-test-user": "unscoped" }, status: 400 },
-    { name: "impersonating", headers: { "x-test-user": "business-a", "x-test-impersonating": "yes" }, status: 403 },
-  ])("rejects $name before spending workspace credits", async ({ headers, status }) => {
-    expect((await ask(accepted, headers as Record<string, string>)).status).toBe(status);
+    { name: "anonymous", userId: null, status: 401 },
+    { name: "agent", userId: "agent", status: 403 },
+    { name: "partner", userId: "partner", status: 403 },
+    { name: "unscoped", userId: "unscoped", status: 400 },
+    { name: "impersonating", userId: "business-a", impersonating: true, status: 403 },
+  ])("rejects $name before spending workspace credits", async ({ userId, impersonating, status }) => {
+    expect((await ask(accepted, userId, impersonating)).status).toBe(status);
     expect(mocks.ai).not.toHaveBeenCalled();
     expect(mocks.increment).not.toHaveBeenCalled();
   });
@@ -173,8 +180,8 @@ describe("workspace support AI", () => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
     try {
       for (let i = 0; i < 5; i++) expect((await ask()).status).toBe(200);
-      expect((await ask(accepted, { "x-test-user": "second-business-a" })).status).toBe(429);
-      expect((await ask(accepted, { "x-test-user": "business-b" })).status).toBe(200);
+      expect((await ask(accepted, "second-business-a")).status).toBe(429);
+      expect((await ask(accepted, "business-b")).status).toBe(200);
       expect(mocks.ai).toHaveBeenCalledTimes(6);
       expect(mocks.ai).toHaveBeenLastCalledWith(expect.objectContaining({ tenantId: "tenant-b" }));
     } finally {

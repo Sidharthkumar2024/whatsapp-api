@@ -56,10 +56,10 @@ test("recovers a failed setup load and uses the saved profile response", async (
   await page.getByRole("button", { name: "Refresh status" }).click();
   await expect(page.getByRole("heading", { name: "Tell us about your business" })).toBeVisible();
   await expect(error).toHaveCount(0);
-  await page.getByRole("button", { name: "Next", exact: true }).click();
-  await page.getByRole("button", { name: "Education", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Set up later" })).toHaveAttribute("href", "/dashboard");
+  await page.getByRole("combobox", { name: "Industry (optional)" }).selectOption("Education");
   const priorReads = fixture.reads();
-  await page.getByRole("button", { name: "Finish setup" }).click();
+  await page.getByRole("button", { name: "Save profile" }).click();
   await expect(page.getByRole("link", { name: "Connect now" })).toBeVisible();
   expect(fixture.reads()).toBe(priorReads);
   expect(fixture.saves).toEqual([expect.objectContaining({ businessName: "Example Business", website: "", referralSource: "", industry: "Education" })]);

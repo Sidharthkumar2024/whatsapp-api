@@ -8,6 +8,7 @@ interface RedisRateLimitOptions {
   windowMs: number;
   /** Requests allowed per window; a function lets the budget depend on the caller. */
   max: number | ((req: Request) => number);
+  retryJitter?: boolean;
   key?: (req: Request) => string;
 }
 
@@ -76,6 +77,8 @@ export function redisRateLimit(options: RedisRateLimitOptions) {
       res.setHeader("RateLimit-Reset", String(Math.max(1, resetSeconds)));
 
       if (current > max) {
+        const retry = Math.max(1, resetSeconds);
+        res.setHeader("Retry-After", String(retry + (options.retryJitter ? Math.floor(Math.random() * Math.min(30, retry + 1)) : 0)));
         void recordRateLimitSignal({
           limiter: options.name,
           // Never persist a custom limiter identity (it may be an email or API

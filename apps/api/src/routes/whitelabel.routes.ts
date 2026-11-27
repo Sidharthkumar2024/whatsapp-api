@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
+import { ApiError, DomainStatus, ErrorCodes, Permissions, UserRole } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import {
   PartnerCapabilities,
@@ -14,7 +14,11 @@ import {
   resetBrandingField,
   resetBrandingTheme,
   generateBrandingCss,
+  prepareWhiteLabelSetup,
 } from "../services/whitelabel.service";
+import { checkDomain, getDomainRecordInstructions } from "../services/domain.service";
+import { applyWhiteLabelSetupDns } from "../services/whiteLabelInfrastructure.service";
+import { requestPublicUrl } from "../services/flow/flowHttp";
 import {
   checkEmailDomain,
   verifyAndPersistEmailDomain,
@@ -67,6 +71,17 @@ const resetBrandingSchema = z.union([
   z.object({ scope: z.literal("theme") }).strict(),
 ]);
 
+const setupSchema = z.object({
+  domain: z.string().trim().min(3).max(253),
+  applyDns: z.boolean().default(false),
+  branding: updateBrandingSchema.omit({ fontUrl: true, customCss: true }).extend({
+    brandName: z.string().trim().min(1).max(60).optional(),
+    logoUrl: z.string().url().regex(/^https?:\/\//i).optional(),
+    logoSquareUrl: z.string().url().regex(/^https?:\/\//i).optional(),
+    faviconUrl: z.string().url().regex(/^https?:\/\//i).optional(),
+  }).strict().default({}),
+}).strict();
+
 // ============================================================================
 // MIDDLEWARE
 // ============================================================================
@@ -76,6 +91,95 @@ router.use(requirePermission(Permissions.WHITELABEL_CONFIG));
 // Branding, theme & domains are Owner-only within a partner (T-030b).
 // SUPER_ADMIN and other platform roles pass through (see requirePartnerRole).
 router.use(requirePartnerCapability(PartnerCapabilities.BRANDING_MANAGE));
+
+type SetupDomain = Parameters<typeof getDomainRecordInstructions>[0] & {
+  id: string;
+  domain: string;
+  status: string;
+  dnsStatus: string;
+  sslStatus: string;
+  lastError: string | null;
+};
+
+async function readSetupStatus(current: SetupDomain, paused: boolean, checkFailed = false) {
+  let loginUrl: string | null = null;
+  if (!checkFailed && current.status === DomainStatus.LIVE && !paused) {
+    const webOrigin = `https://${current.domain}`;
+    const response = await requestPublicUrl(`${webOrigin}/api/white-label-ready`, {
+      method: "GET",
+      headers: {},
+      signal: AbortSignal.timeout(5000),
+      maxResponseBytes: 128,
+    }).catch(() => null);
+    if (response?.status === 200 && response.body === "nexaflow-white-label") loginUrl = `${webOrigin}/login`;
+  }
+
+  return {
+    domain: {
+      id: current.id, domain: current.domain, status: current.status,
+      dnsStatus: current.dnsStatus, sslStatus: current.sslStatus, lastError: current.lastError,
+      records: getDomainRecordInstructions(current),
+    },
+    paused, checkFailed, loginUrl,
+  };
+}
+
+router.get("/setup/:id", async (req: RequestWithAuth, res, next) => {
+  try {
+    if (req.userRole !== UserRole.WHITE_LABEL_ADMIN || !req.tenantId) {
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Partner owner access is required.");
+    }
+    const domain = await prisma.domain.findFirst({
+      where: { id: req.params.id, tenantId: req.tenantId, portalType: "CUSTOMER", tenant: { type: "WHITE_LABEL", status: "ACTIVE" } },
+      include: { tenant: { select: { domainAsleepSince: true } } },
+    });
+    if (!domain) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer portal domain not found.");
+    res.json({ success: true, data: await readSetupStatus(domain, Boolean(domain.tenant.domainAsleepSince)) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/setup", async (req: RequestWithAuth, res, next) => {
+  try {
+    if (req.userRole !== UserRole.WHITE_LABEL_ADMIN || !req.tenantId) {
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Partner owner access is required.");
+    }
+    const body = setupSchema.parse(req.body);
+    const tenantId = req.tenantId;
+    const setup = await prepareWhiteLabelSetup(tenantId, body.domain, body.branding);
+    await logAudit({
+      tenantId,
+      userId: req.userId!,
+      action: setup.created ? "CREATE" : "UPDATE",
+      resource: "WhiteLabelSetup",
+      resourceId: setup.domain.id,
+      newValues: { domain: setup.domain.domain, brandingFields: Object.keys(body.branding), applyDns: body.applyDns },
+      ...extractRequestMeta(req),
+    });
+
+    let dns = null;
+    if (body.applyDns && setup.domain.status !== DomainStatus.LIVE) {
+      try {
+        dns = await applyWhiteLabelSetupDns({ partnerTenantId: tenantId, domainId: setup.domain.id, actorUserId: req.userId! });
+      } catch {
+        dns = { status: "skipped", reason: "Automatic DNS did not finish. Retry or add the displayed records manually." };
+      }
+    }
+
+    const checked = await checkDomain(setup.domain.id).catch(() => null);
+    res.status(setup.created ? 201 : 200).json({
+      success: true,
+      data: {
+        branding: setup.branding,
+        dns,
+        ...await readSetupStatus(checked ?? setup.domain, setup.asleep, !checked),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
 
 // ============================================================================
 // ROUTES

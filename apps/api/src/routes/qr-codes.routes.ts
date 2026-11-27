@@ -4,11 +4,13 @@
 // ============================================================================
 
 import { Router, Response, NextFunction } from "express";
+import QRCode from "qrcode";
 import { z } from "zod";
 import { Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import {
+  buildWaMeUrl,
   createQrCode,
   deleteQrCode,
   getQrCode,
@@ -42,6 +44,17 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
 router.get("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     res.json({ success: true, data: await getQrCode(req.tenantId!, req.params.id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/preview", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { phoneNumber, prefilledMessage } = createSchema.omit({ name: true }).parse(req.body);
+    z.string().regex(/^[1-9]\d{4,14}$/).parse(phoneNumber.replace(/\D/g, ""));
+    const svg = await QRCode.toString(buildWaMeUrl(phoneNumber, prefilledMessage), { type: "svg", margin: 4, width: 256 });
+    res.json({ success: true, data: { svg } });
   } catch (err) {
     next(err);
   }

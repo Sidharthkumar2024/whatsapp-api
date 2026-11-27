@@ -16,6 +16,33 @@ import { META_GRAPH_BASE } from "../lib/metaGraph";
 const PLATFORM_SETTING_ID = "platform";
 const CACHE_TTL_MS = 30_000;
 
+const metaCreditLineFields = { metaCreditLineBusinessId: true, metaCreditLineId: true } as const;
+
+export async function getMetaCreditLineSetup() {
+  const row = await prisma.platformSetting.findUnique({
+    where: { id: PLATFORM_SETTING_ID }, select: metaCreditLineFields,
+  });
+  return {
+    businessPortfolioId: row?.metaCreditLineBusinessId ?? null,
+    creditLineId: row?.metaCreditLineId ?? null,
+  };
+}
+
+export async function saveMetaCreditLineSetup(
+  input: { businessPortfolioId: string | null; creditLineId: string | null },
+  tx: Pick<Prisma.TransactionClient, "platformSetting">,
+) {
+  const fields = {
+    metaCreditLineBusinessId: input.businessPortfolioId,
+    metaCreditLineId: input.creditLineId,
+  };
+  await tx.platformSetting.upsert({
+    where: { id: PLATFORM_SETTING_ID }, create: { id: PLATFORM_SETTING_ID, ...fields },
+    update: fields, select: { id: true },
+  });
+  return input;
+}
+
 interface PlatformSettingRow {
   webUrl: string | null;
   apiUrl: string | null;
@@ -33,6 +60,12 @@ interface PlatformSettingRow {
   loginAlertTemplateId: string | null;
   inboundReplyTemplateId: string | null;
   reportReadyTemplateId: string | null;
+  newCustomerTemplateId: string | null;
+  appointmentBookedTemplateId: string | null;
+  appointmentReminderTemplateId: string | null;
+  shopifyOrderTemplateId: string | null;
+  wooCommerceOrderTemplateId: string | null;
+  shiprocketShipmentTemplateId: string | null;
 }
 
 let cache: { row: PlatformSettingRow | null; at: number } | null = null;
@@ -60,6 +93,12 @@ async function loadRow(): Promise<PlatformSettingRow | null> {
         loginAlertTemplateId: true,
         inboundReplyTemplateId: true,
         reportReadyTemplateId: true,
+        newCustomerTemplateId: true,
+        appointmentBookedTemplateId: true,
+        appointmentReminderTemplateId: true,
+        shopifyOrderTemplateId: true,
+        wooCommerceOrderTemplateId: true,
+        shiprocketShipmentTemplateId: true,
       },
     });
   } catch (err) {
@@ -100,6 +139,12 @@ export interface PlatformSettingsView {
     loginAlertTemplateId: string | null;
     inboundReplyTemplateId: string | null;
     reportReadyTemplateId: string | null;
+    newCustomerTemplateId: string | null;
+    appointmentBookedTemplateId: string | null;
+    appointmentReminderTemplateId: string | null;
+    shopifyOrderTemplateId: string | null;
+    wooCommerceOrderTemplateId: string | null;
+    shiprocketShipmentTemplateId: string | null;
   };
   /** Effective values actually in use right now (DB → env → default). */
   effective: {
@@ -131,6 +176,12 @@ export async function getPlatformSettingsView(): Promise<PlatformSettingsView> {
       loginAlertTemplateId: row?.loginAlertTemplateId ?? null,
       inboundReplyTemplateId: row?.inboundReplyTemplateId ?? null,
       reportReadyTemplateId: row?.reportReadyTemplateId ?? null,
+      newCustomerTemplateId: row?.newCustomerTemplateId ?? null,
+      appointmentBookedTemplateId: row?.appointmentBookedTemplateId ?? null,
+      appointmentReminderTemplateId: row?.appointmentReminderTemplateId ?? null,
+      shopifyOrderTemplateId: row?.shopifyOrderTemplateId ?? null,
+      wooCommerceOrderTemplateId: row?.wooCommerceOrderTemplateId ?? null,
+      shiprocketShipmentTemplateId: row?.shiprocketShipmentTemplateId ?? null,
     },
     effective: {
       webUrl: await getWebUrl(),
@@ -159,6 +210,12 @@ export interface UpdatePlatformSettingsInput {
   loginAlertTemplateId?: string | null;
   inboundReplyTemplateId?: string | null;
   reportReadyTemplateId?: string | null;
+  newCustomerTemplateId?: string | null;
+  appointmentBookedTemplateId?: string | null;
+  appointmentReminderTemplateId?: string | null;
+  shopifyOrderTemplateId?: string | null;
+  wooCommerceOrderTemplateId?: string | null;
+  shiprocketShipmentTemplateId?: string | null;
 }
 
 function normalizeUrl(v: string | null | undefined): string | null | undefined {
@@ -216,6 +273,12 @@ export async function updatePlatformSettings(
     "loginAlertTemplateId",
     "inboundReplyTemplateId",
     "reportReadyTemplateId",
+    "newCustomerTemplateId",
+    "appointmentBookedTemplateId",
+    "appointmentReminderTemplateId",
+    "shopifyOrderTemplateId",
+    "wooCommerceOrderTemplateId",
+    "shiprocketShipmentTemplateId",
   ] as const) {
     if (input[key] !== undefined) data[key] = input[key]?.trim() || null;
   }
@@ -237,6 +300,12 @@ export interface PlatformWhatsAppNotificationConfig {
     LOGIN_ALERT: string | null;
     INBOUND_REPLY: string | null;
     REPORT_READY: string | null;
+    NEW_CUSTOMER: string | null;
+    APPOINTMENT_BOOKED: string | null;
+    APPOINTMENT_REMINDER: string | null;
+    SHOPIFY_ORDER: string | null;
+    WOOCOMMERCE_ORDER: string | null;
+    SHIPROCKET_SHIPMENT: string | null;
   };
 }
 
@@ -253,6 +322,12 @@ export async function getPlatformWhatsAppNotificationConfig(): Promise<PlatformW
       LOGIN_ALERT: row?.loginAlertTemplateId ?? null,
       INBOUND_REPLY: row?.inboundReplyTemplateId ?? null,
       REPORT_READY: row?.reportReadyTemplateId ?? null,
+      NEW_CUSTOMER: row?.newCustomerTemplateId ?? null,
+      APPOINTMENT_BOOKED: row?.appointmentBookedTemplateId ?? null,
+      APPOINTMENT_REMINDER: row?.appointmentReminderTemplateId ?? null,
+      SHOPIFY_ORDER: row?.shopifyOrderTemplateId ?? null,
+      WOOCOMMERCE_ORDER: row?.wooCommerceOrderTemplateId ?? null,
+      SHIPROCKET_SHIPMENT: row?.shiprocketShipmentTemplateId ?? null,
     },
   };
 }

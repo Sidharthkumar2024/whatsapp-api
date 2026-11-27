@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
+// Native notifications require the full Chromium browser in headless mode.
+test.use({ channel: "chromium" });
+
 const registrationToken = "local-fixture-firebase-device-token";
 const deviceConfig = {
   enabled: true,
@@ -198,7 +201,6 @@ test("opt-in, reload, revoke retry and sign-out reflect this browser’s device"
   });
   await cdp.send("ServiceWorker.enable");
   await page.addInitScript(() => {
-    Object.defineProperty(Notification, "permission", { get: () => "granted" });
     const subscriptionKey = "fixture-push-subscription";
     const subscription: PushSubscription = {
       endpoint: "https://fcm.googleapis.com/fcm/send/browser-fixture",
@@ -219,6 +221,7 @@ test("opt-in, reload, revoke retry and sign-out reflect this browser’s device"
   });
 
   await page.goto("/notifications");
+  expect(await page.evaluate(() => Notification.permission)).toBe("granted");
   const settings = browserSettings(page);
   await settings.getByRole("button", { name: "Turn on browser notifications" }).click();
   await expect(settings.getByRole("status")).toHaveText("On in this browser for your account.", { timeout: 15_000 });
@@ -260,7 +263,8 @@ test("opt-in, reload, revoke retry and sign-out reflect this browser’s device"
   await page.getByRole("button", { name: "Open profile menu" }).click();
   await page.getByRole("dialog", { name: "Profile menu" }).getByRole("button", { name: "Log out", exact: true }).click();
   await expect(page).toHaveURL(/\/login(?:[?#]|$)/);
-  expect(fixture.cleanupRequests.slice(-2)).toEqual(["revoke", "logout"]);
+  // Capture/revoke the current session before asynchronous device cleanup can overlap another sign-in.
+  expect(fixture.cleanupRequests.slice(-2)).toEqual(["logout", "revoke"]);
   expect(await page.evaluate(async () => Boolean(await caches.match("/nexa-browser-push/device", { cacheName: "nexaflow-browser-push" })))).toBe(false);
   expect(await page.evaluate(() => sessionStorage.getItem("fixture-push-subscription"))).toBeNull();
 });

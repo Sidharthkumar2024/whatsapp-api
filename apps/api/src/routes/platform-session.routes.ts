@@ -31,17 +31,19 @@ router.post("/establish", requireAuth, async (req: RequestWithAuth, res: Respons
     }
     const { refreshToken } = z.object({ refreshToken: z.string().min(1).max(2048) }).parse(req.body);
     const refresh = authService.verifyRefreshToken(refreshToken);
+    const authSessionVersion = refresh.authSessionVersion ?? 0;
     const ttl = Math.min(PLATFORM_SESSION_TTL, (refresh.exp ?? 0) - Math.floor(Date.now() / 1000));
-    if (refresh.userId !== req.userId || !refresh.jti || ttl < 1 || !await isRefreshTokenActive(refresh.jti)) throw unavailable();
+    if (refresh.userId !== req.userId || authSessionVersion !== req.authSessionVersion ||
+        ttl < 1 || !await isRefreshTokenActive(refresh.jti)) throw unavailable();
 
     const oldId = platformSessionId(req.headers.cookie);
     if (oldId) {
       await endPlatformSession(oldId, refresh.jti);
       disconnectPlatformSession(oldId);
     }
-    const session = await createPlatformSession(req.userId, refresh.jti, ttl);
+    const session = await createPlatformSession(req.userId, refresh.jti, ttl, authSessionVersion);
     res.cookie(platformSessionCookieName(), session.secret, { ...cookieOptions, maxAge: ttl * 1000 });
-    res.json({ success: true, data: { accessToken: authService.generateAccessToken(req.userId, req.userRole, req.tenantId, session.id) } });
+    res.json({ success: true, data: { accessToken: authService.generateAccessToken(req.userId, req.userRole, req.tenantId, session.id, authSessionVersion) } });
   } catch (err) {
     next(err);
   }
@@ -54,10 +56,12 @@ router.post("/access", async (req: Request, res: Response, next: NextFunction) =
     if (!id || !session || !await isRefreshTokenActive(session.refreshId)) throw unavailable();
     const user = await prisma.user.findUnique({
       where: { id: session.userId },
-      select: { role: true, status: true, tenantId: true, tenant: { select: { status: true } } },
+      select: { role: true, status: true, tenantId: true, authSessionVersion: true, tenant: { select: { status: true } } },
     });
     if (user?.status !== UserStatus.ACTIVE || (user.tenantId && user.tenant?.status !== TenantStatus.ACTIVE)) throw unavailable();
-    const accessToken = authService.generateAccessToken(session.userId, user.role as UserRole, user.tenantId ?? undefined, id);
+    const authSessionVersion = session.authSessionVersion ?? 0;
+    if (authSessionVersion !== (user.authSessionVersion ?? 0)) throw unavailable();
+    const accessToken = authService.generateAccessToken(session.userId, user.role as UserRole, user.tenantId ?? undefined, id, authSessionVersion);
     res.json({ success: true, data: { accessToken } });
   } catch (err) {
     next(err);
@@ -71,7 +75,8 @@ router.post("/logout", async (req: Request, res: Response, next: NextFunction) =
       await endPlatformSession(id);
       disconnectPlatformSession(id);
     }
-    res.clearCookie(platformSessionCookieName(), cookieOptions);
+    // Revocation invalidates the captured cookie. A delayed Set-Cookie deletion
+    // could instead erase a replacement session established by another request.
     res.json({ success: true, data: { loggedOut: true } });
   } catch (err) {
     next(err);

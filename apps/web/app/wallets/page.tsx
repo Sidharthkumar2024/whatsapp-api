@@ -18,12 +18,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
+import { CustomerInvoices } from "../../src/components/CustomerInvoices";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import { api, API_BASE, ApiClientError, tokenStore } from "../../src/lib/api";
-import {
-  buildInvoicePdfDownloadUrl,
-  invoicePdfFileName,
-} from "../../src/lib/invoiceDownload";
+import { api, ApiClientError } from "../../src/lib/api";
 import {
   buildRechargeBreakdown,
   gatewayForRechargeMethod,
@@ -57,6 +54,8 @@ interface Wallet {
   autoRechargeAmountCredits?: number;
   autoRechargePaymentProvider?: "razorpay" | "stripe" | null;
   autoRechargePaymentMethodToken?: string | null;
+  autoRechargePaymentMethodVerified?: boolean;
+  autoRechargePaymentMethodNeedsVerification?: boolean;
   autoRechargeCustomerId?: string | null;
   autoRechargeBillingEmail?: string | null;
   autoRechargeBillingContact?: string | null;
@@ -116,21 +115,6 @@ interface WalletTransaction {
 
 interface TransactionResponse {
   items: WalletTransaction[];
-}
-
-interface Invoice {
-  id: string;
-  invoiceNumber: string;
-  amountInPaisa: number;
-  subtotalInPaisa: number;
-  taxInPaisa: number;
-  currency: string;
-  status: string;
-  pdfUrl: string | null;
-  paymentOrderId: string | null;
-  rechargeRequestId: string | null;
-  paidAt: string | null;
-  createdAt: string;
 }
 
 type WalletUsageCategory = "messaging" | "ai" | "workflow" | "other";
@@ -335,6 +319,7 @@ export default function WalletsPage() {
   const [autoRechargeProvider, setAutoRechargeProvider] =
     useState<AutoRechargeProvider>("");
   const [autoRechargeToken, setAutoRechargeToken] = useState("");
+  const [paymentMethodVerified, setPaymentMethodVerified] = useState(false);
   const [savingAutoRecharge, setSavingAutoRecharge] = useState(false);
 
   // Saved payment method (T-021 follow-up). The card/UPI handle is
@@ -383,13 +368,7 @@ export default function WalletsPage() {
   const [manualNote, setManualNote] = useState("");
   const [filingManual, setFilingManual] = useState(false);
 
-  // Customer invoices (Claude FINAL §4 slice 9). Auto-issued on
-  // every successful recharge; the PDF endpoint can generate files
-  // on demand, so the UI does not depend on pdfUrl being prefilled.
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<
-    string | null
-  >(null);
+  const [invoiceRevision, setInvoiceRevision] = useState(0);
   const [usageWindow, setUsageWindow] = useState<UsageWindowDays>(30);
   const [usage, setUsage] = useState<WalletUsageSummary | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
@@ -424,16 +403,17 @@ export default function WalletsPage() {
       setStatus(wallet.status);
       setCreditLimit(String(wallet.creditLimit));
       setLowBalanceThreshold(String(wallet.lowBalanceThreshold));
-      setAutoRechargeEnabled(wallet.autoRechargeEnabled);
+      setAutoRechargeEnabled(wallet.autoRechargeEnabled && (!canSelfRecharge || Boolean(wallet.autoRechargePaymentMethodVerified)));
       setAutoRechargeAmount(String(wallet.autoRechargeAmountCredits ?? 0));
       setAutoRechargeProvider(
         (wallet.autoRechargePaymentProvider ?? "") as AutoRechargeProvider,
       );
       setAutoRechargeToken(wallet.autoRechargePaymentMethodToken ?? "");
+      setPaymentMethodVerified(Boolean(wallet.autoRechargePaymentMethodVerified));
       setBillingEmail(wallet.autoRechargeBillingEmail ?? user?.email ?? "");
       setBillingContact(wallet.autoRechargeBillingContact ?? "");
     },
-    [user?.email],
+    [canSelfRecharge, user?.email],
   );
 
   const loadWallets = useCallback(async () => {
@@ -496,25 +476,6 @@ export default function WalletsPage() {
   );
 
   /**
-   * Loads the customer's auto-issued invoices. Uses the customer
-   * endpoint (server enforces tenant scope) so this works even for
-   * BUSINESS_ADMIN users who can't hit the SuperAdmin /api/v1/wallets
-   * paths. Silently swallows errors — the rest of the page is more
-   * important than this list, and the UI degrades to an empty
-   * "No invoices yet" gracefully.
-   */
-  const loadInvoices = useCallback(async () => {
-    try {
-      const data = await api.get<Invoice[]>(
-        `/api/v1/customer/wallets/invoices`,
-      );
-      setInvoices(data);
-    } catch {
-      setInvoices([]);
-    }
-  }, []);
-
-  /**
    * Loads the current tenant's debit-only usage graph. This intentionally
    * uses the customer endpoint, so only BUSINESS_ADMIN users call it.
    * Platform admins still have the full ledger through the selected
@@ -538,55 +499,6 @@ export default function WalletsPage() {
     [canSelfRecharge, selectedWalletType, usageWindow],
   );
 
-  async function downloadInvoicePdf(invoice: Invoice) {
-    setErr(null);
-    setNotice(null);
-    setDownloadingInvoiceId(invoice.id);
-    try {
-      const headers = new Headers();
-      const token = tokenStore.getAccess();
-      if (token) headers.set("Authorization", `Bearer ${token}`);
-
-      const response = await fetch(
-        buildInvoicePdfDownloadUrl(API_BASE, invoice.id),
-        { headers },
-      );
-      if (!response.ok) {
-        let message = `Invoice download failed (${response.status}).`;
-        try {
-          const parsed = (await response.clone().json()) as {
-            error?: { message?: string };
-          };
-          if (parsed.error?.message) message = parsed.error.message;
-        } catch {
-          // Non-JSON error responses keep the generic status message.
-        }
-        throw new Error(message);
-      }
-
-      const blob = await response.blob();
-      if (blob.size === 0) {
-        throw new Error("Invoice PDF was empty.");
-      }
-
-      const objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = objectUrl;
-      link.download = invoicePdfFileName(invoice.invoiceNumber);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-      setNotice(`Invoice ${invoice.invoiceNumber} downloaded.`);
-    } catch (error) {
-      setErr(
-        error instanceof Error ? error.message : "Invoice download failed.",
-      );
-    } finally {
-      setDownloadingInvoiceId(null);
-    }
-  }
-
   useEffect(() => {
     if (!user?.id) return;
     void loadWallets();
@@ -597,13 +509,10 @@ export default function WalletsPage() {
     setSelectedTenantId(selected.tenant.id);
     syncSettings(selectedWallet ?? selected.wallet);
     void loadTransactions(selected.tenant.id, selectedWalletType);
-    if (canSelfRecharge) void loadInvoices();
   }, [
     selected,
     selectedWallet,
     selectedWalletType,
-    canSelfRecharge,
-    loadInvoices,
     loadTransactions,
     syncSettings,
   ]);
@@ -681,14 +590,8 @@ export default function WalletsPage() {
         );
         return;
       }
-      if (!autoRechargeProvider) {
-        setErr("Pick a payment provider before turning auto-recharge on.");
-        return;
-      }
-      if (!autoRechargeToken.trim()) {
-        setErr(
-          "Add a saved payment method token before turning auto-recharge on.",
-        );
+      if (!autoRechargeProvider || !autoRechargeToken.trim()) {
+        setErr("Choose a provider and saved payment method before turning auto-recharge on.");
         return;
       }
     }
@@ -731,14 +634,8 @@ export default function WalletsPage() {
         );
         return;
       }
-      if (!autoRechargeProvider) {
-        setErr("Pick a payment provider before turning auto-recharge on.");
-        return;
-      }
-      if (!autoRechargeToken.trim()) {
-        setErr(
-          "Add a saved payment method token before turning auto-recharge on.",
-        );
+      if (!paymentMethodVerified || autoRechargeProvider !== selectedWallet?.autoRechargePaymentProvider) {
+        setErr("Verify the selected payment method before turning auto-recharge on.");
         return;
       }
     }
@@ -749,8 +646,6 @@ export default function WalletsPage() {
         lowBalanceThreshold: Number(lowBalanceThreshold),
         autoRechargeEnabled,
         autoRechargeAmountCredits: Number(autoRechargeAmount),
-        autoRechargePaymentProvider: autoRechargeProvider || null,
-        autoRechargePaymentMethodToken: autoRechargeToken.trim() || null,
         autoRechargeBillingEmail: billingEmail.trim() || null,
         autoRechargeBillingContact: billingContact.trim() || null,
       });
@@ -886,7 +781,7 @@ export default function WalletsPage() {
       return;
     }
     try {
-      const result = await api.post<{ paymentMethodToken: string }>(
+      await api.post(
         "/api/v1/customer/wallets/payment-method/confirm",
         {
           provider: "razorpay",
@@ -895,7 +790,7 @@ export default function WalletsPage() {
           billingContact: billingContact.trim(),
         },
       );
-      setAutoRechargeToken(result.paymentMethodToken);
+      setPaymentMethodVerified(true);
       setNotice("Payment method saved. You can now enable auto-recharge.");
       await loadWallets();
     } catch (e) {
@@ -921,11 +816,11 @@ export default function WalletsPage() {
         setErr(error.message ?? "Card confirmation failed.");
         return;
       }
-      const result = await api.post<{ paymentMethodToken: string }>(
+      await api.post(
         "/api/v1/customer/wallets/payment-method/confirm",
         { provider: "stripe", setupIntentId: stripeSetupIntentId },
       );
-      setAutoRechargeToken(result.paymentMethodToken);
+      setPaymentMethodVerified(true);
       setStripeSetupIntentId(null);
       stripeCtxRef.current = null;
       setNotice("Card saved. You can now enable auto-recharge.");
@@ -1075,7 +970,7 @@ export default function WalletsPage() {
             void loadWallets();
             if (selected)
               void loadTransactions(selected.tenant.id, selectedWalletType);
-            void loadInvoices();
+            setInvoiceRevision((value) => value + 1);
             void loadUsage(usageWindow);
           }, 4000);
         },
@@ -1189,7 +1084,7 @@ export default function WalletsPage() {
       void loadWallets();
       if (selected)
         void loadTransactions(selected.tenant.id, selectedWalletType);
-      void loadInvoices();
+      setInvoiceRevision((value) => value + 1);
       void loadUsage(usageWindow);
     }, 4000);
   }
@@ -1265,6 +1160,12 @@ export default function WalletsPage() {
       {notice && (
         <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
           {notice}
+        </div>
+      )}
+
+      {canSelfRecharge && (
+        <div className="mb-6">
+          <CustomerInvoices key={`${user.id}:${user.tenantId}`} refreshRevision={invoiceRevision} />
         </div>
       )}
 
@@ -1878,17 +1779,11 @@ export default function WalletsPage() {
                     <div className="md:col-span-2 rounded-md border border-slate-200 bg-slate-50 p-3">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="text-xs text-slate-600">
-                          {autoRechargeToken ? (
-                            <>
-                              Saved method:{" "}
-                              <span className="font-mono">
-                                …{autoRechargeToken.slice(-8)}
-                              </span>{" "}
-                              ({autoRechargeProvider || "provider unknown"})
-                            </>
-                          ) : (
-                            "No payment method saved yet."
-                          )}
+                          {paymentMethodVerified
+                            ? `Verified payment method (${selectedWallet?.autoRechargePaymentProvider === "razorpay" ? "Razorpay" : "Stripe"})`
+                            : selectedWallet?.autoRechargePaymentMethodNeedsVerification
+                              ? "Reconnect your saved payment method to use auto-recharge."
+                              : "No payment method saved yet."}
                         </div>
                         <button
                           type="button"
@@ -1898,7 +1793,7 @@ export default function WalletsPage() {
                         >
                           {savingPaymentMethod
                             ? "Starting…"
-                            : autoRechargeToken
+                            : paymentMethodVerified
                               ? "Replace payment method"
                               : "Save payment method"}
                         </button>
@@ -2213,98 +2108,6 @@ export default function WalletsPage() {
                           className="px-4 py-8 text-center text-slate-500"
                         >
                           No transactions yet.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </section>
-
-              <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-                <header className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
-                  <div>
-                    <h2 className="text-sm font-semibold text-slate-950">
-                      Invoices
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Auto-issued for every successful recharge. PDFs are
-                      generated on demand when you download.
-                    </p>
-                  </div>
-                </header>
-                <table className="w-full text-sm">
-                  <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-                    <tr>
-                      <th className="px-4 py-3">Number</th>
-                      <th className="px-4 py-3">Date</th>
-                      <th className="px-4 py-3">Amount</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3">PDF</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {invoices.map((inv) => {
-                      const major = inv.amountInPaisa / 100;
-                      const amountLabel = (() => {
-                        try {
-                          return new Intl.NumberFormat("en-IN", {
-                            style: "currency",
-                            currency: inv.currency,
-                            maximumFractionDigits: 0,
-                          }).format(major);
-                        } catch {
-                          return `${inv.currency} ${major.toLocaleString("en-IN")}`;
-                        }
-                      })();
-                      return (
-                        <tr key={inv.id}>
-                          <td className="px-4 py-3 font-mono text-xs text-slate-700">
-                            {inv.invoiceNumber}
-                          </td>
-                          <td className="px-4 py-3 text-xs text-slate-500">
-                            {new Date(
-                              inv.paidAt ?? inv.createdAt,
-                            ).toLocaleDateString()}
-                          </td>
-                          <td className="px-4 py-3 font-semibold text-slate-900">
-                            {amountLabel}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span
-                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide ${
-                                inv.status === "paid"
-                                  ? "bg-emerald-50 text-emerald-700"
-                                  : inv.status === "failed"
-                                    ? "bg-rose-50 text-rose-700"
-                                    : "bg-slate-100 text-slate-700"
-                              }`}
-                            >
-                              {inv.status}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-xs">
-                            <button
-                              type="button"
-                              onClick={() => void downloadInvoicePdf(inv)}
-                              disabled={downloadingInvoiceId === inv.id}
-                              className="text-sky-700 underline hover:text-sky-900 disabled:cursor-wait disabled:text-slate-400"
-                            >
-                              {downloadingInvoiceId === inv.id
-                                ? "Preparing..."
-                                : "Download"}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {invoices.length === 0 && (
-                      <tr>
-                        <td
-                          colSpan={5}
-                          className="px-4 py-8 text-center text-slate-500"
-                        >
-                          No invoices yet. They'll appear after your first
-                          recharge.
                         </td>
                       </tr>
                     )}

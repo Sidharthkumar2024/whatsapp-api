@@ -27,6 +27,7 @@
 
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { prisma } from "@nexaflow/db";
+import { findPublicFlowTemplate } from "./flowTemplateCatalog.service";
 
 // The text fields we know how to rewrite. Adding a new flow node with
 // a new text-bearing field means adding it to this list — until then
@@ -205,9 +206,7 @@ export async function loadCustomizedDefinition(args: {
   result: FlowCustomizationResult;
 }> {
   const [template, tenant] = await Promise.all([
-    prisma.flowTemplate.findFirst({
-      where: { slug: args.templateSlug, isPublic: true },
-    }),
+    findPublicFlowTemplate(args.templateSlug),
     prisma.tenant.findUnique({
       where: { id: args.tenantId },
       select: { name: true },

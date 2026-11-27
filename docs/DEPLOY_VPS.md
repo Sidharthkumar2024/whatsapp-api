@@ -17,11 +17,19 @@ sudo bash prepare-host.sh --apply \
 
 For a checkout already on the server, pass `--checkout /path/to/clean-checkout` in place of the archive flags. The staged source lives at `/opt/nexaflow/releases/<full-release-commit>` and `/etc/nexaflow` is private to root. Use `--install-docker-only` to prepare the host before the release is available, or `--verify --commit <full-release-commit>` to check Docker and the staged release.
 
+## Automatic GitHub deployments
+
+The `Deploy Nexa Flow to VPS` workflow verifies pushes to `main` and deploys the exact commit to `129.121.171.118`. It also supports a manual run from Actions; only `main` can deploy. Verification includes the API tests, fresh production migrations, schema drift, API types and the production Web build. A shared concurrency group lets an active deployment finish before the next one starts. The legacy `Deploy to Vercel and Docker` workflow keeps Vercel deployment manual, so a push cannot invoke that Vercel job.
+
+Configure these secrets in the repository's `production` environment. `VPS_SSH_PRIVATE_KEY` holds the dedicated deployment private key whose public key is authorized for root on the VPS. `VPS_SSH_KNOWN_HOSTS` holds the trusted complete SSH host-key entry, verified through the hosting console. For a custom SSH port, the entry uses `[129.121.171.118]:PORT`. The optional environment variables `VPS_HOST` and `VPS_SSH_PORT` override the default host and port 22.
+
+The SSH runner uploads a Git archive and verifies its commit and checksum with `prepare-host.sh`, then calls the existing release runner. The VPS must already have `/etc/nexaflow/production.env` and its existing database, media and queue state. Deployment uses that private configuration. Keep the encryption key with the database when moving hosts.
+
 ## Connect DNS
 
 Point the intended web and API hostnames at the VPS public IP. Use an `A` record for IPv4 and an `AAAA` record only if IPv6 reaches this VPS. Check existing records at those exact names, including conflicting aliases and stale IPv6. For the initial direct Caddy setup in Cloudflare, use DNS only. Verify resolution before the HTTPS checks. [Caddy automatic HTTPS requirements](https://caddyserver.com/docs/automatic-https#overview)
 
-Use `no-www` for a generic web/API pair. `legacy-www` also needs the `www` alias for the web host. The `nexadly` split profile uses these five records, all pointing to the same VPS:
+Use `no-www` for a generic web/API pair. `legacy-www` also needs the `www` alias for the web host. The `nexadly` profile uses these records, all pointing to the dedicated Nexadly VPS:
 
 | Record name in the `nexadly.com` zone | Service |
 |---|---|
@@ -30,8 +38,10 @@ Use `no-www` for a generic web/API pair. `legacy-www` also needs the `www` alias
 | `signup` | Signup and email verification |
 | `inbox` | WhatsApp Inbox, including the Agent variant |
 | `api` | Express, realtime, provider callbacks and the browser session |
+| `@` | Nexadly corporate static website |
+| `www` | Redirect to the Nexadly corporate website |
 
-The corporate `nexadly.com` and `www.nexadly.com` sites stay independently hosted. Add a WhatsApp navigation link to `https://whatsapp.nexadly.com/` in the corporate site. Existing deployments on `nextedly.com` can still use the `nextedly` split profile with their original hostnames.
+The corporate website is mounted read-only from `${NEXADLY_CORPORATE_PATH:-/opt/nexadly/www}` and served from its `current` directory. Preserve those static files separately from the WhatsApp Git release when replacing the host. The Products navigation links to `https://whatsapp.nexadly.com/`. Existing deployments on `nextedly.com` can still use the `nextedly` split profile with their original hostnames.
 
 ## Initialize the stack
 
@@ -65,6 +75,14 @@ On staging, set `GOOGLE_SIGNUP_ENABLED=true` in the API environment and recreate
 
 Set `GOOGLE_SIGNUP_ENABLED=false` and recreate the API to roll back new Google registration. Workspaces created with Google can still sign in while Google login stays enabled. Keep the API release that protects their Google connection until they set a local password through Forgot password.
 
+### Enable browser passkeys
+
+Verify that `20261111000000_user_passkeys`, `20261113080000_passkeys` and `20261113180000_merge_legacy_passkeys` are applied before setting `PASSKEYS_ENABLED=true` and recreating the API. The merge carries legacy credentials into the workspace-scoped table and removes the obsolete table. Take a verified backup before upgrading. If rolling back to a release that still reads the obsolete table, keep passkeys disabled until returning to a compatible release. The Nexadly split deployment uses `nexadly.com` as the relying party ID for both the workspace and Login. The API verifies the exact workspace origin for management and the exact Login origin for sign-in. On a supported browser, the Account owner tab shows **Sign in with a passkey** when the availability endpoint enables the current Login origin.
+
+On HTTPS staging, sign in as an active direct Business Admin with an account password. Open **Security → Passkeys** and enroll a device. Sign out and verify the passkey opens the same workspace from Login. Repeat with email or authenticator two-factor enabled and verify the account still asks for its code. Verify a removed key can no longer sign in. Password sign-in and account recovery remain available.
+
+Set `PASSKEYS_ENABLED=false` and recreate the API to suspend passkey sign-in and management. Existing credential records are kept for reactivation. [WebAuthn server verification](https://simplewebauthn.dev/docs/packages/server)
+
 ### Enable browser notifications
 
 In the staging API environment, set `FIREBASE_SERVICE_ACCOUNT_JSON` to the service account JSON, `FIREBASE_WEB_CONFIG_JSON` to the web app's `apiKey`, `projectId`, `messagingSenderId`, and `appId`, and `FIREBASE_WEB_VAPID_KEY` to the public web push key. Use one Firebase project for all three. Put the JSON on single lines in the private environment file. The API supplies only the web app settings and public key to the browser. Recreate the API container after changing these values. [Firebase Web setup](https://firebase.google.com/docs/cloud-messaging/web/get-started)
@@ -73,9 +91,15 @@ On HTTPS staging, sign in to a test account, open Notifications, and enable noti
 
 Apply the additive browser session migration before starting the API. Existing device rows remain available to the previous schema. Keep Firebase push disabled if rolling back to an API release that predates browser session enforcement.
 
+### Connect white-label customer domains
+
+Point `WHITELABEL_CUSTOMER_CNAME_TARGET` at the Cloudflare for SaaS fallback target that serves the web app. Set `CLOUDFLARE_ZONE_ID` and the zone-scoped custom-hostname token in the API and worker environment. Keep the customer hostname in the HTTP Host header at the web app. Configure the Cloudflare-to-origin route and TLS for that origin before inviting customers. Existing domain records keep their saved target. [Cloudflare fallback setup](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/start/getting-started/) · [Host and SNI behavior](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/reference/connection-details/)
+
+Partner Owners enter the hostname in White-label Setup. The portal gives them a CNAME and ownership TXT to add at their DNS provider. With a connected Cloudflare zone and automation enabled, they can add the records from the same form. Pending DNS and TLS are checked automatically. Before opening access, verify that a test hostname shows the correct brand, the partner's customer can sign in, and credentials from a different workspace are refused. Confirm a partner fee or customer renewal through the existing billing flows.
+
 ### Publish the customer plans
 
-After deploying the reviewed API and web release, publish the launch catalog on the VPS during a maintenance window with signup and plan assignments paused. The operation creates missing Growth and Pro plans and audits changes. It can apply the new terms to recognized prior launch plans only when they have no linked subscriptions. Exact launch terms are safe to rerun. Customized, ambiguous, or subscribed rows that would need a change require review of their existing terms before publishing.
+After deploying the reviewed API and web release, publish the launch catalog on the VPS during a maintenance window with signup and plan assignments paused. The operation creates missing Solo, Growth and Pro plans and audits changes. It can apply the new terms to recognized prior launch plans only when they have no linked subscriptions. Exact launch terms are safe to rerun. Customized, ambiguous, or subscribed rows that would need a change require review of their existing terms before publishing.
 
 ```bash
 sudo docker compose --project-name nexaflow --env-file /etc/nexaflow/production.env \
@@ -83,9 +107,11 @@ sudo docker compose --project-name nexaflow --env-file /etc/nexaflow/production.
   node --import tsx apps/api/src/scripts/initialize-production.ts --publish-customer-plans
 ```
 
-Confirm the public pricing API and pricing page show Free Forever with one connected WhatsApp number, Growth at ₹3,999 per year with five, and Pro at ₹4,999 per year with ten. Signup creates a Free workspace and can carry the paid selection through email verification. Paid changes go through Super Admin review and activation. Eligible WhatsApp messaging charges go directly to Meta.
+Confirm the public pricing API and pricing page show Free Forever with one connected WhatsApp number, Solo at ₹3,999 per year with one, Growth at ₹5,999 per year with five, and Pro at ₹7,499 per year with ten. Signup creates a Free workspace and can carry the paid selection through email verification. Eligible WhatsApp messaging charges go directly to Meta.
 
-For the launch comparison checked November 10, 2026, [MeAPI's published prices](https://meapi.in/#pricing) are ₹3,999, ₹5,999, and ₹7,499 per year before 18% GST for one, five, and ten numbers. The site lists `DIWALI26` prices of ₹2,999, ₹4,499, and ₹5,499 through November 15. Growth and Pro list annual platform prices ₹500 below those promotional prices before tax. At 8 paise per eligible delivery, 6,250 assessed deliveries would equal that ₹500 difference if the separate Nexa Flow fee were enabled and collected. [MeAPI describes its plan and Meta billing separately](https://meapi.in/learn/account/subscription/).
+Hosted plan checkout opens for eligible direct workspaces when production Razorpay credentials, the signed `payment_link.paid` webhook, and the approved `CUSTOMER_PLAN_CHECKOUT_TAX_BPS` rate are configured. Verified purchases and same-plan renewals activate the plan and issue an invoice. Customers can request help from Support when checkout is unavailable or an active paid plan needs to change.
+
+The annual launch prices follow MeAPI’s published standard prices for one, five, and ten numbers before GST, checked November 15, 2026. MeAPI published a time-limited Diwali coupon separately. Nexa Flow’s Monthly view shows plans that have a configured monthly catalog price. MeAPI’s published retail pricing only lists annual rates for these three tiers. [MeAPI pricing](https://meapi.in/#pricing) · [MeAPI subscription and Meta billing](https://meapi.in/learn/account/subscription/)
 
 Keep `WHATSAPP_TEMPLATE_PLATFORM_FEE_ENABLED=false` on the VPS until the Meta callback and INR settlement are accepted. The option records an 8-paise platform fee assessment once per eligible delivered template on a verified primary number. Billing displays assessed and settled totals separately. Recording a delivery does not debit the wallet. Leave the same setting on both the API and worker so campaign sends and webhook processing agree.
 

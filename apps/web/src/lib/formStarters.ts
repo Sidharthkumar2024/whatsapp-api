@@ -2,6 +2,8 @@
 // editable draft once created. Kept here so a test can check them against
 // the server's limits.
 
+import { COMMERCE_STARTER_PROVIDERS, getCommerceStarterCatalog } from "@nexaflow/shared";
+
 export type StarterQuestionType =
   | "SHORT_ANSWER" | "PARAGRAPH" | "MULTIPLE_CHOICE" | "CHECKBOXES" | "DROPDOWN" | "DATE"
   | "NUMBER" | "EMAIL" | "PHONE" | "PASSWORD" | "CAPTION";
@@ -34,7 +36,12 @@ type FormStarterCategory = (typeof FORM_STARTER_CATEGORIES)[number];
 
 export const BLANK_FORM_STARTER: FormStarter = { label: "Blank form", summary: "", name: "Untitled form", questions: [] };
 
+const commerceForms = COMMERCE_STARTER_PROVIDERS.flatMap(getCommerceStarterCatalog)
+  .filter((entry) => entry.kind === "form")
+  .map((entry) => ({ category: "Commerce" as const, label: entry.draft.name, summary: entry.description, ...entry.draft }));
+
 export const FORM_STARTERS: Array<FormStarter & { category: FormStarterCategory }> = [
+  ...commerceForms,
   {
     label: "Appointment request",
     category: "Appointments & events",
@@ -206,19 +213,6 @@ export const FORM_STARTERS: Array<FormStarter & { category: FormStarterCategory 
       { type: "SHORT_ANSWER", label: "Order or invoice number", required: true },
       { type: "DROPDOWN", label: "What do you need help with?", required: true, options: ["Order status", "Delivery", "Payment", "Something else"] },
       { type: "PARAGRAPH", label: "Your question", required: true },
-    ],
-  },
-  {
-    label: "Shopify order enquiry",
-    category: "Commerce",
-    summary: "Collect the order number and question before the store team replies.",
-    name: "Shopify order enquiry",
-    description: "Share the order number from your confirmation so we can look it up.",
-    questions: [
-      { type: "SHORT_ANSWER", label: "Order number", required: true },
-      { type: "EMAIL", label: "Email used for the order", required: false },
-      { type: "DROPDOWN", label: "What do you need help with?", required: true, options: ["Tracking", "Delivery address", "Missing item", "Something else"] },
-      { type: "PARAGRAPH", label: "Any extra details?", required: false },
     ],
   },
   {

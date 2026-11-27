@@ -658,6 +658,52 @@ describe("executeFlowRun — conversation sender scope", () => {
     expect(JSON.parse(run.trail).at(-1).result).toEqual({ error: expect.stringMatching(/require/i) });
   });
 
+  const importedTemplate = {
+    templateName: "shopify_fulfillment_update_collision", languageCode: "en_US",
+    commerceStarterTemplateName: "shopify_fulfillment_update_collision", commerceStarterTemplateLanguage: "en_US",
+    commerceStarterTemplateId: "starter-template-1",
+  };
+
+  it("requires consent before an imported commerce template can be sent", async () => {
+    const flowId = seedFlow([{ id: "reply", type: "SEND_TEMPLATE", config: importedTemplate }]);
+    const run = seedRun(flowId, { contactId: "contact-1" });
+
+    await executeFlowRun(run.id);
+
+    expect(mocks.getTemplate).not.toHaveBeenCalled();
+    expect(mocks.sendTemplate).not.toHaveBeenCalled();
+    expect(JSON.parse(run.trail).at(-1).result).toEqual({ skipped: "No recorded WhatsApp opt-in for this commerce starter" });
+  });
+
+  it("never falls back to a name collision when the exact imported draft lacks approval", async () => {
+    mocks.getContact.mockResolvedValue({ id: "contact-1", phoneNumber: "+911234567890", optedOut: false, optedInAt: new Date() });
+    mocks.getTemplate.mockResolvedValue(null);
+    const flowId = seedFlow([{ id: "reply", type: "SEND_TEMPLATE", config: importedTemplate }]);
+    const run = seedRun(flowId, { contactId: "contact-1" });
+
+    await executeFlowRun(run.id);
+
+    expect(mocks.getTemplate.mock.calls).toEqual([[{
+      where: { tenantId: "t1", status: "APPROVED", id: "starter-template-1" },
+      select: { name: true, language: true, headerType: true },
+    }]]);
+    expect(mocks.sendTemplate).not.toHaveBeenCalled();
+  });
+
+  it("uses the current name of the approved imported artifact", async () => {
+    mocks.getContact.mockResolvedValue({ id: "contact-1", phoneNumber: "+911234567890", optedOut: false, optedInAt: new Date() });
+    mocks.getTemplate.mockResolvedValue({ name: "shopify_fulfillment_update_saved", language: "en_US", headerType: "NONE" });
+    mocks.sendTemplate.mockResolvedValue("wamid.fixture");
+    const flowId = seedFlow([{ id: "reply", type: "SEND_TEMPLATE", config: importedTemplate }]);
+    const run = seedRun(flowId, { contactId: "contact-1" });
+
+    await executeFlowRun(run.id);
+
+    expect(mocks.sendTemplate).toHaveBeenCalledWith(expect.objectContaining({
+      templateName: "shopify_fulfillment_update_saved", languageCode: "en_US",
+    }));
+  });
+
   it("stops an expired text step and does not run the next node", async () => {
     mocks.scheduledChat.mockResolvedValue({ lastInboundAt: new Date(Date.now() - 25 * 3_600_000) });
     const flowId = seedFlow([

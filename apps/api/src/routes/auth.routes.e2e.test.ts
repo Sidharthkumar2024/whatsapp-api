@@ -34,6 +34,7 @@ interface FakeUser {
   id: string;
   email: string;
   password: string;
+  authSessionVersion: number;
   name: string;
   role: string;
   status: string;
@@ -90,12 +91,13 @@ function resetFakeStore() {
 }
 
 const userModel = {
-  findFirst: vi.fn(async ({ where }: { where: { email: string } }) => {
-    return [...users.values()].find((u) => u.email === where.email) ?? null;
+  findFirst: vi.fn(async ({ where }: { where: { email: string; tenant?: { id?: string } } }) => {
+    return [...users.values()].find((u) => u.email === where.email && (!where.tenant || where.tenant.id === u.tenantId)) ?? null;
   }),
   findUnique: vi.fn(async ({ where }: { where: { id: string; tenantId?: string | null } }) => {
     const row = users.get(where.id);
-    return row && (where.tenantId === undefined || row.tenantId === where.tenantId) ? row : null;
+    return row && (where.tenantId === undefined || row.tenantId === where.tenantId)
+      ? { ...row, tenant: row.tenantId ? tenants.get(row.tenantId) : null } : null;
   }),
   create: vi.fn(async ({ data }: { data: Partial<FakeUser> }) => {
     const id = `user_${++userSeq}`;
@@ -103,6 +105,7 @@ const userModel = {
       id,
       email: data.email!,
       password: data.password!,
+      authSessionVersion: 0,
       name: data.name!,
       role: data.role!,
       status: data.status!,
@@ -120,10 +123,16 @@ const userModel = {
     Object.assign(row, data);
     return row;
   }),
-  updateMany: vi.fn(async ({ where, data }: { where: { id: string; tenantId: string | null; status: string }; data: Partial<FakeUser> }) => {
+  updateMany: vi.fn(async ({ where, data }: {
+    where: { id: string; tenantId: string | null; status: string; authSessionVersion?: number };
+    data: Partial<Omit<FakeUser, "authSessionVersion">> & { authSessionVersion?: { increment: number } };
+  }) => {
     const row = users.get(where.id);
-    if (!row || row.tenantId !== where.tenantId || row.status !== where.status) return { count: 0 };
-    Object.assign(row, data);
+    if (!row || row.tenantId !== where.tenantId || row.status !== where.status ||
+      (where.authSessionVersion !== undefined && row.authSessionVersion !== where.authSessionVersion)) return { count: 0 };
+    const { authSessionVersion, ...updates } = data;
+    Object.assign(row, Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined)));
+    row.authSessionVersion += authSessionVersion?.increment ?? 0;
     return { count: 1 };
   }),
 };
@@ -292,6 +301,7 @@ vi.mock("@nexaflow/db", () => ({ prisma: fakePrisma }));
 const activeRefreshTokens = new Map<string, string>(); // jti -> userId
 const blacklistedJtis = new Set<string>();
 const loginFailCounts = new Map<string, number>();
+const sessionValues = new Map<string, string>();
 
 const redisMocks = {
   storeRefreshToken: vi.fn(async (jti: string, userId: string) => {
@@ -304,6 +314,12 @@ const redisMocks = {
     blacklistedJtis.add(jti);
   }),
   invalidateAuthContext: vi.fn(async () => {}),
+  getAuthContext: async () => null,
+  setAuthContext: async () => {},
+  getRedis: async () => ({
+    get: async (key: string) => sessionValues.get(key) ?? null,
+    set: async (key: string, value: string) => sessionValues.set(key, value),
+  }),
   clearLoginFails: vi.fn(async (email: string) => {
     loginFailCounts.delete(email.toLowerCase());
   }),
@@ -358,6 +374,11 @@ vi.mock("../lib/observability", () => ({
   captureException: vi.fn(),
 }));
 
+vi.mock("../lib/realtime", () => ({
+  disconnectAccountSessionVersion: vi.fn(),
+  disconnectPlatformSession: vi.fn(),
+}));
+
 // ---------------------------------------------------------------------------
 // Server bootstrap — a real Express app mounting the real router + the
 // real error handler, so the whole HTTP/validation/error-shape contract
@@ -370,10 +391,22 @@ let baseUrl: string;
 beforeAll(async () => {
   const express = (await import("express")).default;
   const { default: authRoutes } = await import("./auth.routes");
+  const { default: browserSessions } = await import("./platform-session.routes");
+  const { authMiddleware, requireAuth } = await import("../middleware/auth");
   const { errorHandler } = await import("../middleware/errorHandler");
+  const { setCustomerWebOrigin } = await import("../lib/customerWebOrigin");
 
   const app = express();
+  app.set("trust proxy", 1);
   app.use(express.json());
+  app.use(authMiddleware);
+  app.get("/api/v1/auth/private-test-resource", requireAuth, (_req, res) => res.sendStatus(204));
+  app.use((req, _res, next) => {
+    const fixtureTenant = req.get("x-test-customer-portal");
+    if (fixtureTenant) setCustomerWebOrigin(req, { tenantId: fixtureTenant, partnerPortal: false, asleep: false });
+    next();
+  });
+  app.use("/api/v1/auth/platform-session", browserSessions);
   app.use("/api/v1/auth", authRoutes);
   app.use(errorHandler);
 
@@ -393,6 +426,7 @@ beforeEach(() => {
   activeRefreshTokens.clear();
   blacklistedJtis.clear();
   loginFailCounts.clear();
+  sessionValues.clear();
   lastVerifyUrl = null;
   lastResetUrl = null;
   vi.clearAllMocks();
@@ -400,10 +434,10 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-async function post(path: string, body: unknown) {
+async function post(path: string, body: unknown, customerPortal?: string) {
   const res = await fetch(`${baseUrl}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(customerPortal ? { "x-test-customer-portal": customerPortal } : {}) },
     body: JSON.stringify(body),
   });
   const json = await res.json().catch(() => null);
@@ -418,6 +452,25 @@ const SIGNUP_BODY = {
 };
 
 describe("auth E2E: signup → verify → login → refresh → logout", () => {
+  it("binds login, refresh and recovery to the customer portal workspace", async () => {
+    const signup = await post("/signup", SIGNUP_BODY);
+    expect(signup.status).toBe(201);
+    const tenantId = signup.json.data.user.tenantId;
+    const token = new URL(lastVerifyUrl!).searchParams.get("token");
+    expect((await post("/verify-email", { token })).status).toBe(200);
+    expect((await post("/signup", { ...SIGNUP_BODY, email: "foreign@example.com" }, tenantId)).status).toBe(403);
+    const payload = { email: SIGNUP_BODY.email, password: SIGNUP_BODY.password };
+    expect((await post("/login", payload, "other-tenant")).status).toBe(401);
+    expect((await post("/request-password-reset", { email: SIGNUP_BODY.email }, "other-tenant")).status).toBe(200);
+    expect(lastResetUrl).toBeNull();
+
+    const login = await post("/login", payload, tenantId);
+    expect(login.status).toBe(200);
+    const refresh = { refreshToken: login.json.data.refreshToken };
+    expect((await post("/refresh", refresh, "other-tenant")).status).toBe(403);
+    expect((await post("/refresh", refresh, tenantId)).status).toBe(200);
+  });
+
   it("sends signup verification and password reset links to the configured Nexadly hosts", async () => {
     vi.stubEnv("NEXTEDLY_SPLIT_ORIGINS", "true");
     vi.stubEnv("API_URL", "https://api.nexadly.com");
@@ -441,6 +494,66 @@ describe("auth E2E: signup → verify → login → refresh → logout", () => {
     expect(login.json.data.user.emailVerified).toBe(true);
     expect((await post("/login", { email: SIGNUP_BODY.email, password: passwords[1 - winner] })).status).toBe(401);
     expect(auditLogRows.filter(({ action }) => action === "PASSWORD_RESET_COMPLETE")).toHaveLength(1);
+  });
+
+  it("revokes older access, refresh, and browser sessions when the password is reset", async () => {
+    const { authService } = await import("../services/auth.service");
+    const { isPlatformSessionActive } = await import("../services/platformSession.service");
+    const { disconnectAccountSessionVersion } = await import("../lib/realtime");
+    const { NEXTEDLY_ORIGINS } = await import("@nexaflow/shared");
+    vi.stubEnv("NEXTEDLY_SPLIT_ORIGINS", "true");
+    vi.stubEnv("API_URL", NEXTEDLY_ORIGINS.api);
+    const signup = await post("/signup", SIGNUP_BODY);
+    expect(signup.status).toBe(201);
+    const userId = signup.json.data.user.id;
+    expect((await post("/verify-email", { token: new URL(lastVerifyUrl!).searchParams.get("token") })).status).toBe(200);
+    const oldLogin = await post("/login", { email: SIGNUP_BODY.email, password: SIGNUP_BODY.password });
+    expect(oldLogin.status).toBe(200);
+    const oldTokens = oldLogin.json.data;
+    const privateAccess = (token: string) => fetch(`${baseUrl}/private-test-resource`, { headers: { Authorization: "Bearer " + token } });
+    const browser = (action: "access" | "establish", extraHeaders: Record<string, string>, body = {}) =>
+      fetch(`${baseUrl}/platform-session/${action}`, { method: "POST", headers: {
+        "X-Forwarded-Host": new URL(NEXTEDLY_ORIGINS.api).hostname,
+        Origin: action === "establish" ? NEXTEDLY_ORIGINS.login : NEXTEDLY_ORIGINS.inbox,
+        "Content-Type": "application/json",
+        ...extraHeaders,
+      }, body: JSON.stringify(body) });
+    const establish = (accessToken: string, refreshToken: string) =>
+      browser("establish", { Authorization: "Bearer " + accessToken }, { refreshToken });
+    const originalBrowser = await establish(oldTokens.accessToken, oldTokens.refreshToken);
+    expect(originalBrowser.status).toBe(200);
+    const oldCookie = originalBrowser.headers.get("set-cookie")!.split(";")[0];
+    const oldBrowserToken = (await originalBrowser.json()).data.accessToken;
+    const oldSessionId = authService.verifyAccessToken(oldBrowserToken).platformSessionId!;
+    expect((await privateAccess(oldTokens.accessToken)).status).toBe(204);
+    expect((await privateAccess(oldBrowserToken)).status).toBe(204);
+    expect((await browser("access", { Cookie: oldCookie })).status).toBe(200);
+    expect(await isPlatformSessionActive(oldSessionId, userId)).toBe(true);
+
+    expect((await post("/request-password-reset", { email: SIGNUP_BODY.email })).status).toBe(200);
+    const newPassword = "new-password-after-reset";
+    expect((await post("/reset-password", { token: new URL(lastResetUrl!).searchParams.get("token"), newPassword })).status).toBe(200);
+    expect(disconnectAccountSessionVersion).toHaveBeenCalledWith(userId, 0);
+    expect((await privateAccess(oldTokens.accessToken)).status).toBe(401);
+    expect((await privateAccess(oldBrowserToken)).status).toBe(401);
+    expect((await browser("access", { Cookie: oldCookie })).status).toBe(401);
+    expect(await isPlatformSessionActive(oldSessionId, userId)).toBe(false);
+    expect((await post("/refresh", { refreshToken: oldTokens.refreshToken })).status).toBe(401);
+
+    const newLogin = await post("/login", { email: SIGNUP_BODY.email, password: newPassword });
+    expect(newLogin.status).toBe(200);
+    const newTokens = newLogin.json.data;
+    expect(authService.verifyAccessToken(newTokens.accessToken).authSessionVersion).toBe(1);
+    expect((await privateAccess(newTokens.accessToken)).status).toBe(204);
+    expect((await establish(newTokens.accessToken, oldTokens.refreshToken)).status).toBe(401);
+    const freshBrowser = await establish(newTokens.accessToken, newTokens.refreshToken);
+    expect(freshBrowser.status).toBe(200);
+    const newCookie = freshBrowser.headers.get("set-cookie")!.split(";")[0];
+    const newBrowserToken = (await freshBrowser.json()).data.accessToken;
+    const newSessionId = authService.verifyAccessToken(newBrowserToken).platformSessionId!;
+    expect((await browser("access", { Cookie: newCookie })).status).toBe(200);
+    expect(await isPlatformSessionActive(newSessionId, userId)).toBe(true);
+    expect((await post("/refresh", { refreshToken: newTokens.refreshToken })).status).toBe(200);
   });
 
   it("rejects a password reset token whose user belongs to a different tenant", async () => {

@@ -91,6 +91,7 @@ router.get("/file/:tenantId/:fileName", async (req, res: Response) => {
   try {
     const buf = await readMedia({ tenantId: req.params.tenantId, fileName: req.params.fileName });
     res.setHeader("Content-Type", contentTypeForExt(extFromName(req.params.fileName)));
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.send(buf);
   } catch {
@@ -107,6 +108,8 @@ async function uploadMedia(req: RequestWithAuth, res: Response, next: NextFuncti
     const mimeType = (req.headers["content-type"] ?? "application/octet-stream").split(";")[0].trim();
     const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
     const templateUpload = req.path === "/template-upload";
+    const catalogUpload = req.path === "/catalog-upload";
+    if (catalogUpload && kind !== "image") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a product image.");
     const campaignUpload = req.path === "/campaign-upload";
     if (campaignUpload && kind !== "gif") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose an MP4 for a campaign GIF header.");
     if (templateUpload || campaignUpload) {
@@ -133,6 +136,7 @@ async function uploadMedia(req: RequestWithAuth, res: Response, next: NextFuncti
 }
 
 router.post("/upload", requireAuth, requireTenantScope, requirePermission(Permissions.CONVERSATION_REPLY), parseMedia, uploadMedia);
+router.post("/catalog-upload", requireAuth, requireTenantScope, requirePermission(Permissions.COMMERCE_MANAGE), parseMedia, uploadMedia);
 router.post("/flow-upload", requireAuth, requireTenantScope, requirePermission(Permissions.FLOW_PUBLISH), requireFeature("flows"), parseMedia, uploadMedia);
 router.post("/template-upload", requireAuth, requireTenantScope, requirePermission(Permissions.TEMPLATE_SUBMIT), parseMedia, uploadMedia);
 router.post("/campaign-upload", requireAuth, requireTenantScope, requirePermission(Permissions.CAMPAIGN_CREATE), parseMedia, uploadMedia);

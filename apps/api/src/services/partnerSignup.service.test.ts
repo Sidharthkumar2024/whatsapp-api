@@ -19,7 +19,7 @@ vi.mock("@nexaflow/db", () => {
     },
   };
 });
-vi.mock("./partnerProgram.service", () => ({ trialSlotsLeft: m.slots, trialSubscriptionFields: m.trial }));
+vi.mock("./partnerProgram.service", () => ({ trialSlotsLeft: m.slots, trialSubscriptionFields: m.trial, recordPartnerActivationDeadline: vi.fn() }));
 vi.mock("./partnerDomainSleep.service", () => ({ notifyPartnerOwners: m.notify }));
 
 import { partnerSignupsOpen, provisionPartnerTrialWorkspace, signupPlanFor, SIGNUPS_CLOSED, SIGNUPS_FULL } from "./partnerSignup.service";
@@ -85,10 +85,14 @@ describe("provisionPartnerTrialWorkspace", () => {
     expect(m.tenantCreate).not.toHaveBeenCalled();
   });
 
-  it("resends for an unverified account and refuses a verified one", async () => {
+  it("resends only for a pending owner belonging to the requesting partner", async () => {
     m.userFindFirst.mockResolvedValueOnce({ id: "u0", status: "PENDING_EMAIL_VERIFICATION", tenantId: "c0" });
     expect((await provisionPartnerTrialWorkspace(input)).kind).toBe("pending");
-    m.userFindFirst.mockResolvedValueOnce({ id: "u0", status: "ACTIVE", tenantId: "c0" });
+    expect(m.userFindFirst).toHaveBeenCalledWith({ where: {
+      email: "owner@biz.test", role: "BUSINESS_ADMIN", status: "PENDING_EMAIL_VERIFICATION",
+      tenant: { type: "BUSINESS", parentTenantId: "p1", status: "ACTIVE" },
+    } });
+    m.userFindFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "u0" });
     await expect(provisionPartnerTrialWorkspace(input)).rejects.toMatchObject({ statusCode: 409 });
     expect(m.tenantCreate).not.toHaveBeenCalled();
   });

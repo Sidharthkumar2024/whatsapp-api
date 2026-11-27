@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   autoReplyFind: vi.fn(),
   autoReplyUpsert: vi.fn(),
+  transaction: vi.fn(),
   flowFind: vi.fn(),
   contactFind: vi.fn(),
   convFind: vi.fn(),
@@ -10,20 +11,24 @@ const mocks = vi.hoisted(() => ({
   hours: vi.fn(),
 }));
 
-vi.mock("@nexaflow/db", () => ({
-  prisma: {
+vi.mock("@nexaflow/db", async (original) => {
+  const { Prisma } = await original<typeof import("@nexaflow/db")>();
+  const models = {
     inboxAutoReply: { findUnique: mocks.autoReplyFind, upsert: mocks.autoReplyUpsert },
     chatbotFlow: { findFirst: mocks.flowFind },
     contact: { findFirst: mocks.contactFind },
     conversation: { findFirst: mocks.convFind, updateMany: mocks.convUpdateMany },
-  },
-}));
+  };
+  mocks.transaction.mockImplementation((work) => work(models));
+  return { Prisma, prisma: { ...models, $transaction: mocks.transaction } };
+});
 vi.mock("./businessHours.service", async (orig) => ({
   ...(await orig<typeof import("./businessHours.service")>()),
   getBusinessHours: mocks.hours,
 }));
 
 import { awayDue, maybeSendAway, maybeSendWelcome, renderAutoReply, updateInboxAutoReply } from "./inboxAutoReply.service";
+import { Prisma } from "@nexaflow/db";
 
 const settings = {
   welcomeEnabled: true, welcomeText: "Hi {{name}}!", welcomeFlowId: null,
@@ -59,6 +64,38 @@ describe("updateInboxAutoReply", () => {
     mocks.flowFind.mockResolvedValue(null);
     await expect(updateInboxAutoReply("t1", { welcomeText: "Hi", welcomeFlowId: "other-tenant-flow" })).rejects.toThrow(/not found/);
     expect(mocks.flowFind).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "other-tenant-flow", tenantId: "t1" } }));
+  });
+
+  it("normalizes welcome input and leaves away settings outside the partial update", async () => {
+    mocks.autoReplyUpsert.mockResolvedValue({ ...settings, welcomeText: "Hello!", welcomeFlowId: null });
+    await expect(updateInboxAutoReply("t1", { welcomeText: "  Hello!  ", welcomeFlowId: null })).resolves.toEqual({
+      before: settings,
+      after: { ...settings, welcomeText: "Hello!" },
+    });
+    expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
+    expect(mocks.autoReplyUpsert).toHaveBeenCalledWith({
+      where: { tenantId: "t1" },
+      update: { welcomeText: "Hello!", welcomeFlowId: null },
+      create: { tenantId: "t1", welcomeText: "Hello!", welcomeFlowId: null },
+    });
+    expect(mocks.flowFind).not.toHaveBeenCalled();
+  });
+
+  it("retries a write conflict and preserves a newer welcome message during an away save", async () => {
+    const newest = { ...settings, welcomeText: "New welcome" };
+    mocks.transaction.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("Write conflict", { code: "P2034", clientVersion: "test" }));
+    mocks.autoReplyFind.mockResolvedValue(newest);
+    mocks.autoReplyUpsert.mockResolvedValue({ ...newest, awayEveryHours: 6 });
+    await expect(updateInboxAutoReply("t1", { awayEveryHours: 6 })).resolves.toEqual({
+      before: newest,
+      after: { ...newest, awayEveryHours: 6 },
+    });
+    expect(mocks.transaction).toHaveBeenCalledTimes(2);
+    expect(mocks.autoReplyUpsert).toHaveBeenCalledWith({
+      where: { tenantId: "t1" },
+      update: { awayEveryHours: 6 },
+      create: { tenantId: "t1", awayEveryHours: 6 },
+    });
   });
 });
 

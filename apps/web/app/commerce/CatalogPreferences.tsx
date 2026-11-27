@@ -6,6 +6,7 @@ import { api } from "../../src/lib/api";
 
 type NumberOption = { id: string; label: string | null; displayPhoneNumber: string | null; isPrimary: boolean; status: string };
 type Preferences = { catalogVisible: boolean; cartEnabled: boolean };
+const numberConnectionError = "Select a connected WhatsApp number.";
 
 export function CatalogPreferences() {
   const [numbers, setNumbers] = useState<NumberOption[] | null>(null);
@@ -81,9 +82,9 @@ export function CatalogPreferences() {
           <h2 id="catalog-preferences-heading" className="font-semibold text-[var(--nx-text)]">WhatsApp catalog settings</h2>
           <p className="mt-1 text-sm text-[var(--nx-muted)]">Choose what customers can see and do on a connected number.</p>
         </div>
-        {numbers && numbers.length > 0 && <label className="flex items-center gap-2 text-sm text-[var(--nx-text)]">
+        {numbers && numbers.length > 0 && <label className="grid w-full gap-2 text-sm font-semibold text-[var(--nx-text)] sm:w-auto">
           WhatsApp number
-          <select className="nx-workspace-field max-w-full" value={selected} disabled={saving} onChange={(event) => {
+          <select className="nx-workspace-field nx-workspace-select min-h-12 w-full sm:min-w-64" value={selected} disabled={saving} onChange={(event) => {
             reset();
             setSelected(event.target.value);
           }}>
@@ -94,7 +95,7 @@ export function CatalogPreferences() {
       {numbers?.length === 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <p className="text-sm text-[var(--nx-muted)]">Connect a WhatsApp number to manage profile and cart settings.</p>
-          <Link href="/whatsapp-settings" className="nx-workspace-button">Open WhatsApp setup</Link>
+          <Link href="/whatsapp-settings" className="nx-workspace-button min-h-11">Connect a WhatsApp number</Link>
         </div>
       )}
       {!draft && !error && (selected || numbers === null) && <p role="status" className="mt-3 text-sm text-[var(--nx-muted)]">Loading commerce settings…</p>}
@@ -102,16 +103,31 @@ export function CatalogPreferences() {
         {([
           ["catalogVisible", "Show the catalog on your WhatsApp profile"],
           ["cartEnabled", "Let customers add to cart and send orders"],
-        ] as const).map(([key, label]) => <label key={key} className="flex items-center gap-2 rounded-lg border border-[var(--nx-border)] p-3 text-sm text-[var(--nx-text)]">
-          <input type="checkbox" role="switch" checked={draft[key]} disabled={saving} className="accent-emerald-600" onChange={(event) => {
+        ] as const).map(([key, label]) => <label key={key} className="flex min-h-14 cursor-pointer items-center gap-3 rounded-lg border border-[var(--nx-border)] p-3 text-sm text-[var(--nx-text)] has-[:disabled]:cursor-not-allowed">
+          <input type="checkbox" role="switch" checked={draft[key]} disabled={saving} className="peer sr-only" onChange={(event) => {
             setNotice("");
             setDraft({ ...draft, [key]: event.target.checked });
-          }} />{label}
+          }} />
+          <span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface-raised)] after:absolute after:start-0.5 after:top-0.5 after:size-[18px] after:rounded-full after:bg-[var(--nx-muted)] peer-checked:bg-emerald-700 peer-checked:after:start-5 peer-checked:after:bg-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-disabled:opacity-60" />
+          {label}
         </label>)}
       </div>}
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        {draft && <button type="button" className="nx-workspace-button nx-workspace-button-primary" disabled={!dirty || saving} onClick={() => void save()}>{saving ? "Saving…" : "Save commerce settings"}</button>}
-        {error && <><p role="alert" className="text-sm text-red-600">{error}</p><button type="button" className="nx-workspace-button" onClick={() => { reset(); setAttempt((value) => value + 1); }}>Reload from Meta</button></>}
+        {draft && <button type="button" className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4" disabled={!dirty || saving} onClick={() => void save()}>{saving ? "Saving…" : "Save commerce settings"}</button>}
+        {error && (
+          <>
+            {error === numberConnectionError ? (
+              <Link href="/whatsapp-settings" className="nx-workspace-button nx-workspace-button-primary min-h-11">
+                Select a connected WhatsApp number
+              </Link>
+            ) : (
+              <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>
+            )}
+            <button type="button" className="nx-workspace-button min-h-11" onClick={() => { reset(); setAttempt((value) => value + 1); }}>
+              Reload from Meta
+            </button>
+          </>
+        )}
         {notice && <p role="status" className="text-sm text-[var(--ag-green-strong)]">{notice}</p>}
       </div>
     </section>

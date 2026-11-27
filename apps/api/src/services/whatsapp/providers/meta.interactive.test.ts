@@ -23,6 +23,15 @@ describe("metaProvider interactive", () => {
     });
   }
 
+  it("uses the text step's link preview preference and keeps the default disabled", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(okResponse({ messages: [{ id: "wamid.text" }] })));
+    const { metaProvider } = await import("./meta");
+    const args = { phoneNumberId: "PN1", accessToken: "tok", to: "919999999999", body: "https://example.com" };
+    await metaProvider.sendText(args);
+    await metaProvider.sendText({ ...args, previewUrl: true });
+    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body).text.preview_url)).toEqual([false, true]);
+  });
+
   it("sendButtons emits interactive button payload", async () => {
     fetchMock.mockResolvedValue(okResponse({ messages: [{ id: "wamid.btn" }] }));
     const { metaProvider } = await import("./meta");

@@ -16,6 +16,7 @@ const rupees = new Intl.NumberFormat("en-IN", {
 
 const plans = [
   {
+    tierCode: "REFERRAL",
     name: "Referral",
     audience: "For consultants and communities",
     description: "Introduce businesses that want to use WhatsApp with their team and let Nexa Flow handle onboarding.",
@@ -25,6 +26,7 @@ const plans = [
     cta: "Ask about referrals",
   },
   {
+    tierCode: "RESELLER",
     name: "Reseller",
     audience: "For agencies and implementers",
     description: "Set up and manage separate client accounts under the Nexa Flow brand.",
@@ -34,6 +36,7 @@ const plans = [
     cta: "Enquire about reseller access",
   },
   {
+    tierCode: "FREE_WHITE_LABEL",
     name: "White-label Starter",
     audience: "For your first branded client",
     description: "Plan a branded web portal around your first customer account.",
@@ -44,6 +47,7 @@ const plans = [
     cta: "Enquire about Starter",
   },
   {
+    tierCode: "PAID_WHITE_LABEL",
     name: "White-label Growth",
     audience: "For a growing client base",
     description: "Plan a branded portal and a yearly bundle of client accounts.",
@@ -54,6 +58,7 @@ const plans = [
     cta: "Request a Growth quote",
   },
   {
+    tierCode: "WHITE_LABEL_2_YEAR",
     name: "White-label Scale",
     audience: "For an established client portfolio",
     description: "Plan a larger bundle of branded client accounts on a two-year platform term.",
@@ -74,9 +79,9 @@ const models = [
 ] as const;
 
 const launchSteps = [
-  { title: "Share your client mix", description: "Tell us how many accounts you expect, which tools they need and whether you want your own brand." },
-  { title: "Review a written quote", description: "Agree on the client plans, number and agent limits, term, and how your team will support customers." },
-  { title: "Pilot with one client", description: "Check sign-in, branding and WhatsApp setup with one account before inviting more customers." },
+  { title: "Apply for a partner account", description: "Choose Referral, Reseller or White-label and tell us about your business. After approval, use the email link to set your password." },
+  { title: "Review your plan and pay", description: "Sign in and open Partner plan to see your confirmed tier, included accounts and renewal term. Pay any assigned tier fee from your partner wallet." },
+  { title: "Onboard your first client", description: "Referral partners can copy their referral link from Partner plan. Resellers can activate accounts in Customers. White-label partners can also connect their own domain." },
 ] as const;
 
 const questions = [
@@ -153,10 +158,10 @@ function PartnerPlanCard({ plan }: { plan: PartnerPlan }) {
         </div>
       )}
       <div className="mt-auto pt-6">
-        <a href="#apply" className="inline-flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-[#d7d4f5] px-4 py-2 text-sm font-semibold text-[#5147c3] hover:bg-[#f1efff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]">
+        <Link href={`/partners?tier=${plan.tierCode}#apply`} prefetch={false} className="inline-flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-[#d7d4f5] px-4 py-2 text-sm font-semibold text-[#5147c3] hover:bg-[#f1efff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]">
           {plan.cta}
           <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
-        </a>
+        </Link>
       </div>
     </article>
   );
@@ -167,7 +172,9 @@ export const metadata: Metadata = {
   description: `Explore ${PRODUCT_NAME} referral, reseller and white-label proposals for agencies, consultants and implementation partners.`,
 };
 
-export default function PartnersPage() {
+export default async function PartnersPage({ searchParams }: { searchParams: Promise<{ tier?: string | string[] }> }) {
+  const { tier } = await searchParams;
+  const selectedTier = plans.find((plan) => plan.tierCode === tier)?.tierCode ?? "";
   return (
     <MarketingPageShell>
       <section className="border-b border-[#e4e4eb] bg-[radial-gradient(circle_at_top_left,#eeedff,transparent_58%),#fbfbfd] px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
@@ -179,12 +186,15 @@ export default function PartnersPage() {
               Help businesses run their team inbox, campaigns and follow-ups. Choose how much of the customer relationship you want to manage.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
-              <a href="#partner-plans" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#34571b] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]">
-                Explore partner plans <ArrowDown aria-hidden="true" className="h-4 w-4" />
+              <a href="#apply" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#34571b] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]">
+                Apply for a partner account <ArrowRight aria-hidden="true" className="h-4 w-4" />
               </a>
               <Link href={partnerPortalHref("/login")} className="inline-flex min-h-11 items-center rounded-xl border border-[#dedbea] bg-white px-5 py-2.5 text-sm font-semibold text-[#454550] hover:bg-[#f7f7fa] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]">
                 Partner sign in
               </Link>
+              <a href="#partner-plans" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#dedbea] bg-white px-5 py-2.5 text-sm font-semibold text-[#454550] hover:bg-[#f7f7fa] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]">
+                Compare partner plans <ArrowDown aria-hidden="true" className="h-4 w-4" />
+              </a>
             </div>
           </div>
           <ul aria-label="Ways to partner" className="divide-y divide-white/15 rounded-3xl bg-[#222043] px-5 py-2 text-white shadow-[0_24px_60px_rgba(31,29,73,.2)] sm:px-7">
@@ -240,10 +250,10 @@ export default function PartnersPage() {
             <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#5147c3]">Become a partner</p>
             <h2 id="partner-apply-heading" className="nx-display mt-3 text-3xl text-[#17171f] sm:text-4xl">Apply in two minutes</h2>
             <p className="mt-3 max-w-sm text-base leading-7 text-[#5f5f6b]">
-              Tell us about your business. After approval you get your own partner portal to add clients, set your branding and manage your wallet.
+              Tell us about your business. After approval, you’ll receive an email to set your password and sign in to the partner portal.
             </p>
           </div>
-          <PartnerApplyForm />
+          <PartnerApplyForm selectedTier={selectedTier} />
         </div>
       </section>
 

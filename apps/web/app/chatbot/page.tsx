@@ -6,11 +6,12 @@
 
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, BellRing, BookOpen, Bot as BotIcon, ClipboardList, Download, GitBranch, LayoutTemplate, MessageCircle, Plus, Search, SlidersHorizontal, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, BellRing, BookOpen, Bot as BotIcon, ClipboardList, Download, GitBranch, LayoutTemplate, MessageCircle, Plus, Repeat2, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Permissions, RolePermissions, type Permission } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { ChatbotTemplatePreview, type StarterDefinition } from "../../src/components/ChatbotTemplatePreview";
 import { api, ApiClientError } from "../../src/lib/api";
 
 interface Bot {
@@ -47,7 +48,12 @@ interface StarterTemplate {
 const triggerLabels: Record<string, string> = {
   keyword: "Keyword match", message_received: "New message", ad_referral: "Click-to-WhatsApp ad", first_message: "First message",
   unmatched_message: "Unmatched message", outside_business_hours: "Outside business hours", manual: "Manual / API",
+  shopify_order_created: "Shopify order created", shopify_order_paid: "Shopify payment confirmed",
+  shopify_order_fulfilled: "Shopify order fulfilled", shopify_payment_failed: "Shopify payment failed",
+  woo_order_created: "WooCommerce order created", woo_order_completed: "WooCommerce order completed",
 };
+
+const industryLabel = (value: string) => value === "ecommerce" ? "E-commerce" : value.replace(/[-_]/g, " ").replace(/\b\w/g, char => char.toUpperCase());
 
 export default function ChatbotPage() {
   const router = useRouter();
@@ -78,9 +84,10 @@ export default function ChatbotPage() {
   const canManageKnowledge = can(Permissions.KNOWLEDGE_BASE_MANAGE) && features?.knowledgeBase !== false && products?.knowledge_base !== false;
   const tools = [
     { href: "/auto-reminders", label: "Auto reminders", icon: BellRing, visible: canUseReminders },
+    { href: "/dashboard/workflow-builder", label: "Drip sequences", icon: Repeat2, visible: can(Permissions.DRIP_SEQUENCE_MANAGE) },
     { href: "/settings/auto-replies", label: "Welcome & away", icon: MessageCircle, visible: canUseReminders },
     { href: "/whatsapp-forms", label: "WhatsApp Flows", icon: ClipboardList, visible: canManageForms },
-    { href: "/settings/automation", label: "Inbox rules", icon: SlidersHorizontal, visible: canManageRules },
+    { href: "/settings/automation", label: "Auto-assign rules", icon: SlidersHorizontal, visible: canManageRules },
     { href: "/knowledge-base", label: "AI & Knowledge", icon: BookOpen, visible: canManageKnowledge },
   ].filter(({ visible }) => visible);
 
@@ -241,7 +248,7 @@ export default function ChatbotPage() {
       <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">Automation</h1>
-          <p className="mt-1 max-w-xl text-sm leading-6 text-[var(--nx-muted)]">Manage WhatsApp keyword replies, multi-step chatbots, and Inbox rules.</p>
+          <p className="mt-1 max-w-xl text-sm leading-6 text-[var(--nx-muted)]">Manage WhatsApp keyword replies, multi-step chatbots, and auto-assign rules.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canManageRules && <Link href="/settings/automation?new=1" className={action}><SlidersHorizontal aria-hidden="true" size={16} /> New rule</Link>}
@@ -346,7 +353,7 @@ export default function ChatbotPage() {
                     {bot.isSimple && <button type="button" onClick={() => openEdit(bot)} disabled={rowAction !== null} className={action}>Edit</button>}
                     {!bot.isSimple && canUseVisualBuilder && <Link href={`/flows/${encodeURIComponent(bot.id)}/edit`} className={action}>Open builder</Link>}
                     <button type="button" onClick={() => void patchBot(bot.id, { isPublished: !bot.isPublished })} disabled={rowAction !== null} className={action}>{bot.isPublished ? "Unpublish" : "Publish"}</button>
-                    <button type="button" onClick={() => void remove(bot.id)} disabled={rowAction !== null} aria-label={`Delete ${bot.name}`} className="min-h-10 rounded-lg px-1.5 text-xs font-semibold text-red-700 hover:underline disabled:opacity-50">Delete</button>
+                    <button type="button" onClick={() => void remove(bot.id)} disabled={rowAction !== null} aria-label={`Delete ${bot.name}`} className="nx-workspace-button nx-action-danger min-h-10 gap-2 rounded-xl px-3"><Trash2 size={15} aria-hidden="true" /> Delete</button>
                   </div>
                 </li>
               ))}
@@ -373,6 +380,11 @@ function NewChatbot({ canUseVisualBuilder, disabled, onKeyword, onCreated }: {
   const [name, setName] = useState("");
   const [templates, setTemplates] = useState<StarterTemplate[] | null>(null);
   const [industry, setIndustry] = useState("");
+  const [search, setSearch] = useState("");
+  const [selectedTemplate, setSelectedTemplate] = useState<StarterTemplate | null>(null);
+  const [definition, setDefinition] = useState<StarterDefinition | null>(null);
+  const previewBack = useRef<HTMLButtonElement>(null);
+  const templateButton = useRef<HTMLButtonElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
 
@@ -392,12 +404,34 @@ function NewChatbot({ canUseVisualBuilder, disabled, onKeyword, onCreated }: {
     if (view === "blank") nameInput.current?.focus();
   }, [view]);
 
+  useEffect(() => {
+    if (!selectedTemplate) return;
+    const request = new AbortController();
+    previewBack.current?.focus();
+    void api.get<{ definition: StarterDefinition }>(`/api/v1/flow-templates/${encodeURIComponent(selectedTemplate.slug)}`, { signal: request.signal })
+      .then(data => { if (!request.signal.aborted) setDefinition(data.definition); })
+      .catch(cause => {
+        if (!request.signal.aborted) setError(cause instanceof ApiClientError ? cause.message : "Unable to load template preview.");
+      });
+    return () => request.abort();
+  }, [selectedTemplate]);
+
+  function closePreview() {
+    setSelectedTemplate(null);
+    setDefinition(null);
+    setError(null);
+    window.requestAnimationFrame(() => templateButton.current?.focus());
+  }
+
   function open() {
     setView("choose");
     setError(null);
     setTemplates(null);
     setIndustry("");
     setName("");
+    setSearch("");
+    setSelectedTemplate(null);
+    setDefinition(null);
     dialog.current?.showModal();
   }
 
@@ -453,22 +487,53 @@ function NewChatbot({ canUseVisualBuilder, disabled, onKeyword, onCreated }: {
     }
   }
 
-  const industries = [...new Set(templates?.map((item) => item.industry))].sort();
-  const visibleTemplates = templates?.filter((item) => !industry || item.industry === industry);
+  const industries = [...new Set(templates?.map((item) => item.industry))].sort((a, b) => industryLabel(a).localeCompare(industryLabel(b)));
+  const searchTerms = search.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const visibleTemplates = templates?.filter(item =>
+    (!industry || item.industry === industry) &&
+    searchTerms.every(term => `${item.name} ${item.description ?? ""} ${industryLabel(item.industry)}`.toLowerCase().includes(term)),
+  );
 
   return <>
     {canUseVisualBuilder && <button type="button" aria-haspopup="dialog" disabled={disabled} className={action} onClick={() => { open(); void loadTemplates(); }}>
       <LayoutTemplate aria-hidden="true" size={16} /> Templates
     </button>}
     <button type="button" aria-haspopup="dialog" onClick={open} disabled={disabled} className={primary}><Plus aria-hidden="true" size={16} /> New chatbot</button>
-    <dialog ref={dialog} aria-labelledby="new-chatbot-title" onClose={(event) => {
-      if (!event.currentTarget.open) templateRequest.current?.abort();
+    <dialog ref={dialog} aria-labelledby={selectedTemplate ? "chatbot-preview-title" : "new-chatbot-title"} onClose={(event) => {
+      if (!event.currentTarget.open) {
+        templateRequest.current?.abort();
+        setSelectedTemplate(null);
+        setDefinition(null);
+      }
     }}
       onCancel={(event) => {
         event.preventDefault();
-        if (!pending) closePicker();
+        if (!pending) {
+          if (selectedTemplate) closePreview();
+          else closePicker();
+        }
       }}
-      className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55 sm:p-5">
+      className={selectedTemplate
+        ? "fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-none w-full max-w-xl overflow-y-auto border-l border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55"
+        : "m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55 sm:p-5"}>
+      {selectedTemplate && <div className="flex min-h-full flex-col gap-4">
+        <div className="flex items-start gap-3 border-b border-[var(--nx-border)] pb-4">
+          <button ref={previewBack} type="button" disabled={Boolean(pending)} onClick={closePreview} aria-label="Back to chatbot templates" className="nx-workspace-button size-9 shrink-0 px-0"><ArrowLeft size={16} aria-hidden="true" /></button>
+          <div className="min-w-0 flex-1">
+            <h2 id="chatbot-preview-title" className="text-lg font-semibold">{selectedTemplate.name}</h2>
+            <p className="mt-1 text-sm text-[var(--nx-muted)]">{selectedTemplate.description}</p>
+          </div>
+          <button type="button" disabled={Boolean(pending)} onClick={closePicker} aria-label="Close template preview" className="nx-workspace-button size-9 shrink-0 px-0"><X size={16} aria-hidden="true" /></button>
+        </div>
+        {definition && <ChatbotTemplatePreview definition={definition} />}
+        {!definition && !error && <p role="status">Loading template preview…</p>}
+        {error && <p role="alert" className="nx-action-danger text-sm">{error}</p>}
+        <footer className="mt-auto flex items-center justify-between gap-3 border-t border-[var(--nx-border)] pt-4">
+          {definition?.starterTrigger?.trigger && <p className="text-sm text-[var(--nx-muted)]">{triggerLabels[definition.starterTrigger.trigger] ?? definition.starterTrigger.trigger.replaceAll("_", " ")}</p>}
+          <button type="button" disabled={!definition || Boolean(pending)} onClick={() => void createDraft(selectedTemplate)} className={`${primary} ml-auto`}>{pending ? "Creating…" : "Use this template"}</button>
+        </footer>
+      </div>}
+      <div hidden={Boolean(selectedTemplate)}>
       <div className="mb-4 flex items-center gap-2 border-b border-[var(--nx-border)] pb-3">
         {view !== "choose" && <button ref={stepBack} type="button" onClick={returnToChoices} disabled={Boolean(pending)} aria-label="Back to starting options" className="nx-workspace-button size-9 px-0"><ArrowLeft size={16} aria-hidden="true" /></button>}
         <h2 id="new-chatbot-title" className="mr-auto text-lg font-semibold">{view === "templates" ? "Chatbot templates" : "New chatbot"}</h2>
@@ -507,24 +572,28 @@ function NewChatbot({ canUseVisualBuilder, disabled, onKeyword, onCreated }: {
           {templates?.length === 0 && <p className="text-sm text-[var(--nx-muted)]">No chatbot templates are available.</p>}
           {templates && templates.length > 0 && visibleTemplates && <>
             <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+              <label className="grid flex-1 gap-1.5 text-xs font-medium text-[var(--nx-muted)]">Search templates
+                <input type="search" value={search} onChange={event => setSearch(event.target.value)} className={field} />
+              </label>
               <label className="grid w-full gap-1.5 text-xs font-medium text-[var(--nx-muted)] sm:w-52">Industry
-                <select value={industry} disabled={Boolean(pending)} onChange={(event) => setIndustry(event.target.value)} className={`${field} nx-workspace-select`}>
+                <select value={industry} disabled={Boolean(pending)} onChange={(event) => setIndustry(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-12 w-full">
                   <option value="">All industries</option>
-                  {industries.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ").replace(/\b\w/g, (char) => char.toUpperCase())}</option>)}
+                  {industries.map((value) => <option key={value} value={value}>{industryLabel(value)}</option>)}
                 </select>
               </label>
               <p role="status" className="flex min-h-10 items-center text-xs font-medium text-[var(--nx-muted)]">
                 {visibleTemplates.length} {visibleTemplates.length === 1 ? "template" : "templates"}
               </p>
             </div>
+            {!visibleTemplates.length && <p className="text-sm text-[var(--nx-muted)]">No templates match your search and industry.</p>}
             <ul aria-label="Chatbot starter templates" className="grid auto-rows-fr gap-3 sm:grid-cols-2">
               {visibleTemplates.map((template) => <li key={template.slug} className="flex min-w-0 flex-col rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
-                <p className="text-xs font-medium capitalize text-[var(--nx-muted)]">{template.industry.replaceAll("_", " ")}</p>
+                <p className="text-xs font-medium text-[var(--nx-muted)]">{industryLabel(template.industry)}</p>
                 <h3 className="mt-1.5 break-words text-sm font-semibold leading-5">{template.name}</h3>
                 {template.description && <p className="mt-1.5 text-sm leading-5 text-[var(--nx-muted)]">{template.description}</p>}
                 <div className="mt-auto pt-4">
-                  <button type="button" disabled={Boolean(pending)} aria-label={`Use template: ${template.name}`} onClick={() => void createDraft(template)} className={`${action} w-full`}>
-                    {pending === template.slug ? "Creating…" : "Use template"}
+                  <button type="button" disabled={Boolean(pending)} aria-label={`Preview template: ${template.name}`} onClick={event => { templateButton.current = event.currentTarget; setError(null); setSelectedTemplate(template); }} className={`${action} w-full`}>
+                    Preview template
                   </button>
                 </div>
               </li>)}
@@ -532,6 +601,7 @@ function NewChatbot({ canUseVisualBuilder, disabled, onKeyword, onCreated }: {
           </>}
         </div>
       )}
+      </div>
     </dialog>
   </>;
 }

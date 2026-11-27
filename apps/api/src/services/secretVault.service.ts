@@ -28,6 +28,16 @@ export interface SecretContext {
   tenantId: string | null;
 }
 
+const merchantSecretPrefix = "partner merchant checkout:";
+function reservedMerchantSecret(label: string, metadata?: unknown) {
+  if (label.trim().toLowerCase().startsWith(merchantSecretPrefix)) return true;
+  const parsed = typeof metadata === "string" ? safeParseMetadata(metadata) : metadata;
+  return !!parsed && typeof parsed === "object" && "purpose" in parsed && parsed.purpose === "PARTNER_MERCHANT_CHECKOUT";
+}
+function assertGenericSecret(label: string, metadata?: unknown) {
+  if (reservedMerchantSecret(label, metadata)) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Manage merchant payment credentials from Payment gateways. Existing payment credential versions cannot be edited or revealed.");
+}
+
 /** Safe, ciphertext-free view returned to clients. */
 export interface SafeSecret {
   id: string;
@@ -163,7 +173,7 @@ export async function listSecrets(
     },
     orderBy: [{ provider: "asc" }, { label: "asc" }],
   });
-  return rows.map(toSafeSecret);
+  return rows.filter(row => !reservedMerchantSecret(row.label, row.metadata)).map(toSafeSecret);
 }
 
 export interface CreateSecretInput {
@@ -179,6 +189,7 @@ export async function createSecret(
   input: CreateSecretInput,
 ): Promise<SafeSecret> {
   const label = input.label.trim();
+  assertGenericSecret(label, input.metadata);
   if (!label) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "A label is required.");
   }
@@ -232,6 +243,7 @@ async function findOwnedOrThrow(ctx: SecretContext, id: string) {
   if (!row) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Secret not found.");
   }
+  assertGenericSecret(row.label, row.metadata);
   return row;
 }
 
@@ -254,6 +266,7 @@ export async function updateSecret(
   input: UpdateSecretInput,
 ): Promise<SafeSecret> {
   await findOwnedOrThrow(ctx, id);
+  assertGenericSecret(input.label ?? "", input.metadata);
   const row = await prisma.secretVaultEntry.update({
     where: { id },
     data: {
@@ -330,9 +343,9 @@ export async function resolveSecretValue(
       tenantId: ctx.tenantId,
       status: SecretStatus.ACTIVE,
     },
-    select: { ciphertext: true },
+    select: { ciphertext: true, label: true, metadata: true },
   });
-  if (!row) return null;
+  if (!row || reservedMerchantSecret(row.label, row.metadata)) return null;
   return decryptToken(row.ciphertext);
 }
 

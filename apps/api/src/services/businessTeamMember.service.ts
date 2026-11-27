@@ -8,7 +8,8 @@ import {
 } from "@nexaflow/shared";
 import { invalidateAuthContext } from "../lib/redis";
 import { authService } from "./auth.service";
-import { sendEmail } from "./email.service";
+import { loginWebOrigin } from "../lib/webOrigins";
+import { buildPasswordResetEmail, sendEmail } from "./email.service";
 
 const WEB_URL = process.env.WEB_URL ?? "http://localhost:3000";
 
@@ -396,4 +397,22 @@ export async function resendBusinessTeamInvite(args: {
     role: member.role as UserRole,
     inviteUrl,
   });
+}
+
+export async function sendBusinessMemberPasswordReset(tenantId: string, memberId: string): Promise<void> {
+  const member = await prisma.user.findFirst({
+    where: { id: memberId, tenantId, role: { in: [...BUSINESS_MEMBER_ROLES] }, status: UserStatus.ACTIVE },
+    select: { id: true, email: true },
+  });
+  if (!member) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Active team member not found.");
+  const { raw, hash } = authService.generateUrlSafeToken();
+  await prisma.passwordResetToken.create({
+    data: { userId: member.id, tenantId, tokenHash: hash, expiresAt: new Date(Date.now() + 30 * 60 * 1000) },
+  });
+  try {
+    const resetUrl = `${loginWebOrigin()}/reset-password?token=${raw}`;
+    await sendEmail({ ...buildPasswordResetEmail(member.email, resetUrl), authentication: true });
+  } catch {
+    throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 502, "Could not send the password reset email.");
+  }
 }

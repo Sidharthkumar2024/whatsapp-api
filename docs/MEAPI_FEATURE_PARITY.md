@@ -87,11 +87,11 @@ The reference audit distinguishes visible controls, dialogs opened during review
 | Two-step verification (PIN) | Primary Cloud API registration accepts the six-digit PIN. | PIN management for other eligible numbers and live registration. |
 | Open in WhatsApp Manager | Direct billing section opens the primary Meta account in WhatsApp Manager. | Dedicated link on every eligible number card and confirmation of live customer-paid messaging. |
 | Rename | Number cards save an editable workspace label. | Live authenticated acceptance. |
-| Make default | Primary number is determined by the workspace connection. | Explicit default-sender selection with routing and billing checks. |
+| Make default | A Business Admin can save an active number as their Inbox default from the card menu or number Settings. The browser reload preserves the preference. | Cross-device defaults and an explicit change of the workspace's sending number remain separate. |
 | Reconnect | Primary credentials refresh only when Meta returns the saved account and phone. The flow preserves billing and offers a webhook retry. | Authorized Meta pilot and secondary-number reconnect. |
-| Blue ticks and typing | Inbox delivery status and workspace realtime are available. | Number-level controls for Meta read receipts and typing indicators. |
-| Upload the Flows encryption key | WhatsApp Forms editor and publishing are available. | Number-specific public-key registration and dynamic Flow endpoint verification. |
-| Conversions API dataset | Ads and attribution features exist separately. | Assign and verify a dataset from the number screen. |
+| Blue ticks and typing | Number Settings offer read receipts on arrival, on chat open or never, plus a typing switch. Local database and browser checks cover save and reload. Simulated Meta checks cover routing and duplicate arrival handling. | Live provider delivery. Receipt settings start off for numbers without an explicit preference. |
+| Upload the Flows encryption key | Number Settings accept the RSA public key used by the Flow endpoint. | Live public key registration and dynamic endpoint verification. |
+| Conversions API dataset | Number Settings can check the linked account's dataset and create one after confirmation. Reopening the card can verify the same dataset. | Live Meta permissions and conversion-event delivery. |
 | Move to another provider | The provider handoff was reviewed in MeAPI. | Guided cutover and rollback with destination delivery and billing checks. |
 | Disconnect from MeAPI | Additional numbers can be disabled or removed from the workspace. | Provider disconnect, including webhook and credential cleanup and explicit handling of retained history. |
 | Report this | After a number health check, the link opens an editable support draft. The draft includes the validated workspace number reference and a fixed subject. | Test submission and the support reply in a controlled workspace. |
@@ -217,7 +217,7 @@ MeAPI was checked on November 10, 2026. The public site and the signed-in screen
 | Partner program | Referral, reseller and three white-label tiers. The public application starts with plan and business details. | The public program compares five indicative quote-only offers and opens a plan-specific email draft. Automated partner signup, payouts, white-label activation and checkout need additional work. [MeAPI partners](https://meapi.in/partners/) |
 | Mobile | MeAPI's public Android APK endpoint responded with an APK and the site describes iPhone web access. | The Android and iPhone guide opens the browser inbox, explains home-screen shortcuts and includes a demo chat with public Sidhita product photos. Demo replies stay on the page. Nexa Flow signed mobile builds and push delivery remain open. [MeAPI mobile](https://meapi.in/app/) |
 
-The isolated Nexa Flow catalog shows Free Forever with one number, Growth at ₹3,999/year with five, and Pro at ₹4,999/year with ten. Growth and Pro are ₹500 below MeAPI's promotion at those capacities before taxes. The quoted annual subscription comparison excludes direct Meta charges and the conditional ₹0.08 fee per eligible template delivery. The production catalog requires its own release and guarded publication. [MeAPI pricing](https://meapi.in/#pricing)
+The Nexa Flow launch catalog retains Free Forever with one number. Solo at ₹3,999/year with one, Growth at ₹5,999/year with five, and Pro at ₹7,499/year with ten match MeAPI’s published standard annual prices before tax, checked November 15, 2026. MeAPI’s partner wholesale rates are a different catalog. Meta usage is billed separately. The production catalog requires its own release and guarded publication. [MeAPI pricing](https://meapi.in/#pricing) · [MeAPI partner prices](https://meapi.in/partners/)
 
 ### Local phone and media acceptance
 
@@ -242,6 +242,32 @@ The reference workspace was inspected as an owner. All 23 sidebar destinations o
 - The Bluehost configuration check found no authentication email transport or Meta Embedded Signup configuration. Successful public page loads therefore do not establish production email delivery or a connected Meta sender.
 - Scheduled campaigns can be stopped before dispatch and explicitly resumed. Stale queue entries cannot start a stopped campaign. Browser and API tests exercised these controls with disposable data.
 
+### Customer portal verification, 15 November 2026
+
+This pass used the saved reference screenshots and current MeAPI guides, plus Chromium against a local production build. The signed-in reference browser was unavailable for a new measurement of every screen. Provider writes were exercised with simulated responses where applicable.
+
+| Screen | Controls checked locally | Remaining acceptance |
+| --- | --- | --- |
+| WhatsApp Numbers list | Search, five sort options, attention filter, Grid/List after reload, one open action menu, Escape and outside click, and per-number health. Checked the list at 390 and 1440 pixels. | Fresh signed-in reference measurements and live health for a Meta-connected number. |
+| WhatsApp Numbers detail | Profile fields and preview, Display name dialogs, PIN confirmation, QR download, callback copy, all detail tabs, Make default, three Blue ticks options, typing and dataset creation. | Live Meta registration and display-name switch, multi-provider cutover, conversion event delivery and portal calling. Calling preview uses simulated controls. |
+| Agents & roles, Developer, Refer & earn and Webhooks | Agent invite, role preview, edit, reset-password request and suspend/reactivate. Developer code and table fit on mobile. Referral copy and webhook event edits and log refresh were exercised. | Signed-in visual comparison, live reset email and delivery to a real webhook. Agent number access follows the selected role. |
+| Subscription | Current plan and usage, template deliveries, Monthly and Yearly, one-time add-on request and payment history. Validated the annual catalog publisher on disposable PostgreSQL without changing production. | Verified MeAPI retail monthly amounts, live payments and the production catalog release. |
+| Security, Account, Support and Learn Hub | Connected accounts from Security, authenticator dialog, clipboard recovery-code feedback, sign-in history, support draft and contextual guide links. | Live Google connection and support delivery. |
+| AI & Knowledge → Bots & Playground | Status filter, New and Edit bot, selection after saving, provider and knowledge controls, the Test bot dialog with simulated sources, and deletion. Checked dark mode at 390 and 1440 pixels. | Signed-in visual comparison, real AI responses and the MeAPI unanswered-questions workflow. |
+| WhatsApp Notifications | Six Business Admin preferences, recipient validation, normalized save and reload, role restrictions and masked audit history. Scoped source events use the Nexa Flow platform sender. PostgreSQL recovery retries a failed Redis handoff using the same delivery identity. | Template provisioning and live delivery. A process crash before the post-commit callback writes its outbox row can still lose that alert. |
+
+[MeAPI Numbers guide](https://meapi.in/learn/connect/manage-numbers/) · [MeAPI authenticated panel tour](https://meapi.in/learn/getting-started/panel-tour/) · [MeAPI pricing](https://meapi.in/#pricing)
+
+The Numbers grid card colors and action placement, and the detail tab and Profile controls, were compared with saved reference captures. The reference List view, expanded action menu, QR tab, dialogs and lower Settings and Move sections still need a current signed-in comparison. Overview displays throughput and the business portfolio ID when Meta returns them.
+
+The local release includes the Android preview link on the landing page, a single-page workspace profile, the Use app QR and account-owner passkeys. Passkey enrollment, sign-in with authenticator 2FA and rejection after revocation passed in Chromium with disposable PostgreSQL and Redis. The hosted passkey feature remains disabled.
+
+Customer Billing and Payment History show paid recharge invoices, and Billing shows the most recent expired plan when there is no active subscription. Super Admin Finance can edit the template and download PDFs. Existing invoices retain their issued template. A plan or add-on request does not capture a payment.
+
+Account Profile saves personal contact details separately from the sign-in identity. A Business Admin can save or clear the workspace GSTIN. New invoices snapshot it at issuance, and existing PDFs retain the original value. Direct paid plan activation, renewal and expiry trigger email to the verified workspace admin. The signed wallet payment flow and software plan purchase workflow remain separate. Software checkout still needs the final amount, including any applicable tax, and a confirmed payment that activates the subscription.
+
+The question-mark menu opens Learn and contextual articles. Guides have numbered steps and direct links to the relevant workspace screens. Developer can filter the OpenAPI operations and create scoped API keys with optional expiration. Webhooks can be created paused, filter visible event groups and inspect recent delivery attempts. Orders and Meta Catalog were checked on mobile and in dark mode.
+
 ### Finite recurring broadcasts
 
 - Repeat is a separate opt-in for standard broadcasts. Choose 2–12 daily or weekly sends and review the dates before scheduling. A recurring run reserves a campaign slot and has its own status and counts. Group membership and opt-out state are checked again at dispatch. A run that missed its one-hour dispatch window is skipped.
@@ -259,3 +285,10 @@ The signed-in MeAPI comparison used two named QA drafts. The chatbot remains off
 | Templates | The Salon & spa filter returned matching examples. Opening a marketing template updated the phone preview. New template exposed categories and formats. In the Standard composer, adding variables, entering examples, and adding a quick reply updated the phone preview. Submit was disabled with missing examples and became available after valid input. [Template library](https://meapi.in/learn/templates/template-library/) · [Composer guide](https://meapi.in/learn/templates/template-basics/) | The starter library filters by industry and format in addition to category and language. Header, body, and carousel examples display separately and keep their positions in drafts. Missing required header examples are rejected before a provider request. |
 
 The customer sidebar and direct builder routes follow the existing API permissions for Business Admin. Team Lead template viewing stays available. The remaining builder gaps include secondary-number reply-button routes, form import and dynamic endpoints, and live Meta submission and delivery. Other platform controls are tracked in the earlier sections. External sends, imports, account changes, and payment controls were outside this editor test.
+
+
+### Calling implementation follow-up, 20 November 2026
+
+The 15 November table above is historical. The reviewed source now implements real browser incoming-audio handling behind a default-off gate, durable signed call ingestion, scoped first-answer claims, encrypted short-lived signalling, mute/hangup and recent history. Per-number hours/timezone, local closed dates, team/member availability, personal panel ringing and opt-in browser sound follow the current reference controls without broadening existing number/chat permissions. The Android 0.2.1 standalone preview includes foreground native audio and the same routing/availability boundary.
+
+The Learn guide has eight steps, original controlled screenshots and explicit simulated-provider captions. Provider eligibility, actual two-way Meta audio, physical-device acceptance and signed iPhone distribution remain unverified. Recent history is bounded to 50 visible calls plus up to 10 owned ongoing calls; full date-range reports/exports and native locked/background ringing are not claimed. See [Calling implementation](WHATSAPP_CALLING.md), [mobile build evidence](MOBILE_RELEASE_REVIEW_2026-11-20.md) and [remaining gates](PENDING_WORK_2026-11-20.md).

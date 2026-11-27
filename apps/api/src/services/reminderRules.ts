@@ -9,13 +9,40 @@ import { z } from "zod";
  * - monthly_tag: every month on a day, to contacts with a tag.
  * - no_reply:    hours after our last message when the customer has not replied.
  * - tag_repeat:  while a contact has a tag: first after N days, then every M days, up to K times.
+ * - event:       minutes after a named event (e.g. cart_abandoned), unless a stop
+ *                event (e.g. order_placed) came after it (ADR-090).
  * Any kind may set stopIfTag: contacts with that tag are skipped (e.g. "paid").
+ * Payment kinds may add an "Already paid" quick-reply button (ADR-090).
  */
 
 const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Expected HH:MM");
 const FIELD = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,40}$/, "Use letters, digits or underscores");
 const TAG = z.string().trim().min(1).max(40);
 const stopIfTag = TAG.optional();
+/** Event names: lower case letters, digits and underscores. */
+export const EVENT_NAME = /^[a-z][a-z0-9_]{0,39}$/;
+const EVENT = z.string().regex(EVENT_NAME, "Use lower-case letters, digits and underscores");
+
+/**
+ * "Already paid" (ADR-090): the template has a quick-reply button with this
+ * text. A tap pauses the linked payment reminders and asks for a reference.
+ * The claimTag setting keeps pause tags from older claims working.
+ */
+export const alreadyPaidSchema = z.object({
+  buttonText: z.string().trim().min(1).max(25),
+  claimTag: TAG.default("payment_claimed"),
+  askText: z.string().trim().min(1).max(500),
+  thanksText: z.string().trim().min(1).max(500),
+});
+export type AlreadyPaid = z.infer<typeof alreadyPaidSchema>;
+const alreadyPaid = alreadyPaidSchema.optional();
+
+export const DEFAULT_ALREADY_PAID: AlreadyPaid = {
+  buttonText: "Already paid",
+  claimTag: "payment_claimed",
+  askText: "Thanks! Please reply with your payment reference (UTR or transaction ID) so we can match your payment.",
+  thanksText: "Got it, thank you. We'll check and confirm shortly.",
+};
 
 export const ruleConfigSchemas = {
   appointment: z.object({
@@ -29,8 +56,9 @@ export const ruleConfigSchemas = {
     time: HHMM,
     repeat: z.enum(["once", "yearly"]),
     stopIfTag,
+    alreadyPaid,
   }),
-  monthly_tag: z.object({ tag: TAG, dayOfMonth: z.number().int().min(1).max(28), time: HHMM, stopIfTag }),
+  monthly_tag: z.object({ tag: TAG, dayOfMonth: z.number().int().min(1).max(28), time: HHMM, stopIfTag, alreadyPaid }),
   no_reply: z.object({ hours: z.array(z.number().int().min(1).max(720)).min(1).max(5), stopIfTag }),
   tag_repeat: z.object({
     tag: TAG,
@@ -38,6 +66,16 @@ export const ruleConfigSchemas = {
     everyDays: z.number().int().min(1).max(60),
     maxTimes: z.number().int().min(1).max(20),
     time: HHMM,
+    alreadyPaid,
+  }),
+  event: z.object({
+    event: EVENT,
+    /** Minutes after the event; up to 30 days. */
+    offsetsMinutes: z.array(z.number().int().min(1).max(60 * 24 * 30)).min(1).max(5),
+    /** A later event with one of these names stops the reminder for that contact. */
+    stopOnEvents: z.array(EVENT).max(5).default([]),
+    stopIfTag,
+    alreadyPaid,
   }),
 } as const;
 
@@ -67,11 +105,11 @@ export const RECIPES: Recipe[] = [
     description: "24 hours and 2 hours before each pending or confirmed appointment.",
     config: { offsetsMinutes: [-1440, -120], statuses: ["PENDING", "CONFIRMED"] }, bodyParams: ["{{name}}", "{{service}}", "{{date}} {{time}}"] },
   { id: "payment_due", name: "Payment due", kind: "date_field",
-    description: "3 days before the due date, on the day, then every 3 days until the contact is tagged paid.",
-    config: { field: "due_date", offsetsDays: [-3, 0, 3, 6, 9], time: "10:00", repeat: "once", stopIfTag: "paid" }, bodyParams: ["{{name}}", "{{date}}"] },
+    description: "3 days before the due date, on the day, then every 3 days up to 9 days late. Customers can tap Already paid and send a reference for that due date.",
+    config: { field: "due_date", offsetsDays: [-3, 0, 3, 6, 9], time: "10:00", repeat: "once", stopIfTag: "paid", alreadyPaid: DEFAULT_ALREADY_PAID }, bodyParams: ["{{name}}", "{{date}}"] },
   { id: "emi", name: "EMI reminder", kind: "date_field",
-    description: "2 days before the EMI date, on the day, and 2 days after unless tagged paid. Update the date each month by import or API.",
-    config: { field: "emi_date", offsetsDays: [-2, 0, 2], time: "10:00", repeat: "once", stopIfTag: "paid" }, bodyParams: ["{{name}}", "{{date}}"] },
+    description: "2 days before the EMI date, on the day, and 2 days after. Customers can tap Already paid for that EMI. Update the date each month by import or API.",
+    config: { field: "emi_date", offsetsDays: [-2, 0, 2], time: "10:00", repeat: "once", stopIfTag: "paid", alreadyPaid: DEFAULT_ALREADY_PAID }, bodyParams: ["{{name}}", "{{date}}"] },
   { id: "renewal", name: "Renewal reminder", kind: "date_field",
     description: "Insurance, subscription or AMC renewal: 30, 7 and 1 day before the renewal date.",
     config: { field: "renewal_date", offsetsDays: [-30, -7, -1], time: "10:00", repeat: "once", stopIfTag: "renewed" }, bodyParams: ["{{name}}", "{{date}}"] },
@@ -90,6 +128,12 @@ export const RECIPES: Recipe[] = [
   { id: "after_visit", name: "After-visit feedback", kind: "appointment",
     description: "2 hours after an appointment is marked completed, asks for a quick rating.",
     config: { offsetsMinutes: [120], statuses: ["COMPLETED"] }, bodyParams: ["{{first_name}}", "{{service}}"] },
+  { id: "abandoned_cart", name: "Abandoned cart", kind: "event",
+    description: "1 hour after a checkout is left without an order, and again after a day. Stops as soon as the order is placed. Shopify sends these events itself; other stores can post them to the API.",
+    config: { event: "cart_abandoned", offsetsMinutes: [60, 1440], stopOnEvents: ["order_placed"] }, bodyParams: ["{{first_name}}", "{{checkout_url}}"] },
+  { id: "woo_order_review", name: "WooCommerce review request", kind: "event",
+    description: "Request a review one day after WooCommerce marks an order completed. Set a longer delay if your store completes orders before delivery.",
+    config: { event: "woo_order_completed", offsetsMinutes: [1440], stopOnEvents: [] }, bodyParams: ["{{first_name}}", "{{order_name}}"] },
   { id: "documents", name: "Document pending", kind: "tag_repeat",
     description: "While a contact is tagged docs_pending: the next day, then every 2 days, up to 5 times.",
     config: { tag: "docs_pending", firstAfterDays: 1, everyDays: 2, maxTimes: 5, time: "11:00" }, bodyParams: ["{{first_name}}"] },
@@ -138,4 +182,27 @@ export function renderParams(params: string[], vars: Record<string, string | und
 
 export function firstName(name: string | null | undefined): string {
   return (name ?? "").trim().split(/\s+/)[0] || "there";
+}
+
+/**
+ * Pure (ADR-090): template variables from an event's data — {{checkout_url}},
+ * {{cart_total}} and so on. Keys are lower-cased; values are one line.
+ */
+export function eventVars(data: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!data || typeof data !== "object" || Array.isArray(data)) return out;
+  for (const [rawKey, value] of Object.entries(data as Record<string, unknown>).slice(0, 20)) {
+    const key = rawKey.toLowerCase().replace(/[^a-z0-9_]/g, "_").slice(0, 40);
+    if (!key || ["name", "first_name"].includes(key)) continue;
+    if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") continue;
+    const text = String(value).replace(/[\r\n\t]+/g, " ").trim().slice(0, 300);
+    if (text) out[key] = text;
+  }
+  return out;
+}
+
+/** Pure (ADR-090): does an inbound message match this rule's "Already paid" button? */
+export function matchesAlreadyPaid(config: { alreadyPaid?: AlreadyPaid } | null | undefined, texts: Array<string | null | undefined>): boolean {
+  const button = config?.alreadyPaid?.buttonText.trim().toLowerCase();
+  return !!button && texts.some((t) => typeof t === "string" && t.trim().toLowerCase() === button);
 }

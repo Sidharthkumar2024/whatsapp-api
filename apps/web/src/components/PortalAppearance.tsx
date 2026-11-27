@@ -64,6 +64,7 @@ function setPreference(preference: Preference) {
   } catch {
     sessionPreference = preference;
   }
+  delete document.documentElement.dataset.portalCanvas;
   window.dispatchEvent(new Event(preferenceChanged));
 }
 

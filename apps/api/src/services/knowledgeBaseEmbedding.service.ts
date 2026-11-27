@@ -16,6 +16,8 @@ import {
   type KnowledgeBaseEmbeddingJobData,
 } from "../lib/queue";
 
+import { nextKnowledgeResync, previewKnowledgeWebSource } from "./knowledgeWebSource";
+
 const LOCAL_EMBEDDING_MODEL = "local-hash-v1";
 const LOCAL_EMBEDDING_DIMENSIONS = 384;
 const DEFAULT_OPENAI_EMBEDDING_MODEL = "text-embedding-3-small";
@@ -347,6 +349,7 @@ export async function retrieveKnowledge(
   tenantId: string,
   input: {
     query: string;
+    knowledgeBaseId?: string;
     limit?: number;
     category?: KnowledgeBaseCategory;
     tags?: string[];
@@ -372,6 +375,7 @@ export async function retrieveKnowledge(
     where: {
       tenantId,
       status: "PUBLISHED",
+      ...(input.knowledgeBaseId ? { knowledgeBaseId: input.knowledgeBaseId } : {}),
       ...(input.category ? { category: input.category } : {}),
       ...(tags.length > 0 ? { tags: { hasSome: tags } } : {}),
     },
@@ -420,7 +424,7 @@ export async function retrieveKnowledge(
 }
 
 export async function enqueueKnowledgeBaseEmbedding(
-  data: KnowledgeBaseEmbeddingJobData,
+  data: Exclude<KnowledgeBaseEmbeddingJobData, { kind: "resync-sources" }>,
 ): Promise<void> {
   const queue = getKnowledgeBaseEmbeddingQueue();
   const jobName = "entryId" in data ? "embed-entry" : "embed-stale";
@@ -431,8 +435,38 @@ export async function enqueueKnowledgeBaseEmbedding(
   await queue.add(jobName, data, { jobId });
 }
 
+export async function resyncDueKnowledgeSources(): Promise<void> {
+  const due = await prisma.knowledgeBaseEntry.findMany({
+    where: { nextResyncAt: { lte: new Date() }, status: { not: "ARCHIVED" }, tenant: { status: "ACTIVE" } },
+    orderBy: { nextResyncAt: "asc" },
+    take: 20,
+  });
+  for (const entry of due) {
+    if (!entry.sourceUrl?.startsWith("https://") || (entry.source !== "page" && entry.source !== "website")) continue;
+    const where = { id: entry.id, tenantId: entry.tenantId, updatedAt: entry.updatedAt };
+    try {
+      const { content } = await previewKnowledgeWebSource(entry.sourceUrl, entry.source === "website");
+      const changed = content !== entry.content;
+      const result = await prisma.knowledgeBaseEntry.updateMany({
+        where,
+        data: {
+          nextResyncAt: nextKnowledgeResync(entry.resyncInterval),
+          ...(changed ? { content, embeddingVector: [], embeddingModel: null, embeddingTextHash: null, lastEmbeddedAt: null, embeddingError: null } : {}),
+        },
+      });
+      if (result.count && changed && entry.status === "PUBLISHED") await embedKnowledgeBaseEntry(entry.tenantId, entry.id);
+    } catch (error) {
+      console.error("[knowledge-base] source re-sync failed", entry.id, error instanceof Error ? error.message : "unknown error");
+      await prisma.knowledgeBaseEntry.updateMany({ where, data: { nextResyncAt: new Date(Date.now() + 3_600_000) } });
+    }
+  }
+}
+
 export async function startKnowledgeBaseEmbeddingWorker(): Promise<void> {
   if (knowledgeBaseWorker) return;
+
+  const queue = getKnowledgeBaseEmbeddingQueue();
+  await queue.upsertJobScheduler("knowledge-source-resync", { every: 15 * 60_000 }, { name: "resync-sources", data: { kind: "resync-sources" } });
 
   knowledgeBaseWorker = new Worker<KnowledgeBaseEmbeddingJobData>(
     getKnowledgeBaseEmbeddingQueue().name,
@@ -441,7 +475,8 @@ export async function startKnowledgeBaseEmbeddingWorker(): Promise<void> {
         await embedKnowledgeBaseEntry(job.data.tenantId, job.data.entryId);
         return;
       }
-      await embedStaleKnowledgeBaseEntries(job.data.tenantId, job.data.limit);
+      if (job.data.kind === "resync-sources") await resyncDueKnowledgeSources();
+      else await embedStaleKnowledgeBaseEntries(job.data.tenantId, job.data.limit);
     },
     { connection: getQueueConnection(), concurrency: 3 },
   );

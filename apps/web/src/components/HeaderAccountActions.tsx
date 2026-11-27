@@ -85,7 +85,7 @@ export function HeaderNotifications({ user, className = HEADER_ICON_ACTION }: { 
 
 const accountLinks = [
   { href: "/dashboard/settings", label: "Account settings", icon: Settings },
-  { href: "/settings/teams", label: "Team", icon: Users },
+  { href: "/settings/teams", label: "Agents & roles", icon: Users },
   { href: "/dashboard/billing", label: "Plan & billing", icon: CreditCard },
   { href: "/dashboard/support", label: "Contact support", icon: LifeBuoy },
 ] satisfies ReadonlyArray<{ href: string; label: string; icon: LucideIcon }>;

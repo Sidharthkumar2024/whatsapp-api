@@ -98,6 +98,17 @@ export async function createRazorpayOrder(
   return JSON.parse(text) as RazorpayOrderResponse;
 }
 
+export async function getRazorpayOrder(id: string): Promise<RazorpayOrderResponse> {
+  if (!isRazorpayConfigured()) throw new Error("Razorpay is not configured.");
+  const auth = Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString("base64");
+  const response = await fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(id)}`, {
+    headers: { Authorization: `Basic ${auth}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`Razorpay order lookup failed (${response.status}).`);
+  return response.json() as Promise<RazorpayOrderResponse>;
+}
+
 /**
  * Charge a customer's saved payment token off-session (auto-recharge).
  *
@@ -121,6 +132,7 @@ export async function chargeWithSavedToken(params: {
   contact: string; // required by create/recurring
   receipt: string;
   notes?: Record<string, string>;
+  beforeCharge: (orderId: string) => Promise<void>;
 }): Promise<{
   success: boolean;
   paymentId?: string;
@@ -167,6 +179,11 @@ export async function chargeWithSavedToken(params: {
       };
     }
 
+    if (typeof orderData.id !== "string" || !/^order_[A-Za-z0-9]+$/.test(orderData.id)) {
+      return { success: false, error: "Razorpay did not return a valid order ID." };
+    }
+    await params.beforeCharge(orderData.id);
+
     // Step 2 — charge the saved token against the order.
     const payRes = await fetch(
       "https://api.razorpay.com/v1/payments/create/recurring",
@@ -210,6 +227,19 @@ export async function chargeWithSavedToken(params: {
   }
 }
 
+export async function listRazorpayOrderPayments(orderId: string): Promise<RazorpayPayment[]> {
+  if (!isRazorpayConfigured()) throw new Error("Razorpay is not configured.");
+  const auth = Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString("base64");
+  const response = await fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(orderId)}/payments`, {
+    headers: { Authorization: `Basic ${auth}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`Razorpay payment lookup failed (${response.status}).`);
+  const data = await response.json();
+  if (!Array.isArray(data.items)) throw new Error("Razorpay payment lookup returned an invalid response.");
+  return data.items as RazorpayPayment[];
+}
+
 // ----------------------------------------------------------------------------
 // Payment Links (Phase 2c — payments in chat). These run against the
 // TENANT's own Razorpay account (creds from the Secret Vault), never the
@@ -224,6 +254,8 @@ export interface RazorpayPaymentLink {
   amount_paid?: number;
   currency: string;
   reference_id?: string;
+  expire_by?: number;
+  updated_at?: number;
   notes?: Record<string, unknown> | null;
   payments?: Array<{
     amount: number;
@@ -300,6 +332,43 @@ export async function getRazorpayPaymentLink(params: {
     );
   }
   return JSON.parse(text) as RazorpayPaymentLink;
+}
+
+async function platformPaymentLinkRequest(path: string, body?: object): Promise<Response> {
+  if (!isRazorpayConfigured()) throw new Error("Razorpay is unavailable.");
+  const auth = Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString("base64");
+  const response = await fetch(`https://api.razorpay.com/v1/payment_links${path}`, {
+    method: body ? "POST" : "GET",
+    headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+    redirect: "error",
+    signal: AbortSignal.timeout(4_000),
+  });
+  if (!response.ok) throw new Error(`Razorpay payment link request failed (${response.status}).`);
+  return response;
+}
+
+export async function findPlatformPaymentLink(referenceId: string): Promise<RazorpayPaymentLink | null> {
+  const response = await platformPaymentLinkRequest(`?${new URLSearchParams({ reference_id: referenceId })}`);
+  const data = await response.json() as { payment_links?: RazorpayPaymentLink[] };
+  if (!Array.isArray(data.payment_links)) throw new Error("Razorpay returned invalid payment links.");
+  return data.payment_links.find(link => link.reference_id === referenceId) ?? null;
+}
+
+export async function createPlatformPlanPaymentLink(input: {
+  referenceId: string; amount: number; currency: string; description: string; callbackUrl: string; expiresAt: Date;
+}): Promise<RazorpayPaymentLink> {
+  const response = await platformPaymentLinkRequest("", {
+    reference_id: input.referenceId, amount: input.amount, currency: input.currency, description: input.description,
+    callback_url: input.callbackUrl, callback_method: "get", expire_by: Math.floor(input.expiresAt.getTime() / 1000),
+    accept_partial: false, notify: { sms: false, email: false }, reminder_enable: false,
+  });
+  return await response.json() as RazorpayPaymentLink;
+}
+
+export async function getPlatformPaymentLink(paymentLinkId: string): Promise<RazorpayPaymentLink> {
+  const response = await platformPaymentLinkRequest(`/${encodeURIComponent(paymentLinkId)}`);
+  return await response.json() as RazorpayPaymentLink;
 }
 
 /**

@@ -199,7 +199,7 @@ function formContent(input: { questions?: unknown; screens?: FormScreenInput[] }
   return content as unknown as Prisma.InputJsonValue;
 }
 
-async function validateContactMappings(tenantId: string, questions: FormQuestion[]) {
+async function validateContactMappings(tenantId: string, questions: FormQuestion[], db: Pick<Prisma.TransactionClient, "customAttribute"> = prisma) {
   const mapped = questions.filter((question) => question.contactAttributeId);
   if (!mapped.length) return;
 
@@ -212,7 +212,7 @@ async function validateContactMappings(tenantId: string, questions: FormQuestion
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Mapped questions must have unique response keys.");
   }
 
-  const targets = await prisma.customAttribute.findMany({
+  const targets = await db.customAttribute.findMany({
     where: { tenantId, appliesTo: "CONTACT", id: { in: ids } },
     select: { id: true, type: true },
   });
@@ -225,11 +225,16 @@ async function validateContactMappings(tenantId: string, questions: FormQuestion
   }
 }
 
-export async function createForm(tenantId: string, input: FormInput): Promise<FormPublic> {
+export async function createForm(
+  tenantId: string,
+  input: FormInput,
+  { id, db = prisma }: { id?: string; db?: Pick<Prisma.TransactionClient, "whatsAppForm" | "customAttribute"> } = {},
+): Promise<FormPublic> {
   const questions = formContent(input);
-  await validateContactMappings(tenantId, readFormQuestions(questions));
-  const row = await prisma.whatsAppForm.create({
+  await validateContactMappings(tenantId, readFormQuestions(questions), db);
+  const row = await db.whatsAppForm.create({
     data: {
+      ...(id ? { id } : {}),
       tenantId,
       name: input.name.trim(),
       description: input.description?.trim() || null,
@@ -239,9 +244,17 @@ export async function createForm(tenantId: string, input: FormInput): Promise<Fo
   return toPublic(row);
 }
 
-export async function listForms(tenantId: string): Promise<FormPublic[]> {
-  const rows = await prisma.whatsAppForm.findMany({ where: { tenantId }, orderBy: { updatedAt: "desc" } });
-  return rows.map(toPublic);
+export async function listForms(tenantId: string): Promise<Array<FormPublic & { responseCount: number }>> {
+  const [rows, counts] = await Promise.all([
+    prisma.whatsAppForm.findMany({ where: { tenantId }, orderBy: { updatedAt: "desc" } }),
+    prisma.whatsAppFormResponse.groupBy({
+      by: ["formId"],
+      where: { tenantId, status: "SUBMITTED" },
+      _count: { _all: true },
+    }),
+  ]);
+  const countByForm = new Map(counts.map((entry) => [entry.formId, entry._count._all]));
+  return rows.map((row) => ({ ...toPublic(row), responseCount: countByForm.get(row.id) ?? 0 }));
 }
 
 async function findScoped(tenantId: string, id: string): Promise<FormRow> {

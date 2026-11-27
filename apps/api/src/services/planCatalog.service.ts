@@ -35,6 +35,8 @@ export function defaultPlanDescription(name: string): string {
   switch (name) {
     case "STARTER":
       return "Start with a free account for your contacts and team inbox. No card is required at signup.";
+    case "SOLO":
+      return "Run campaigns, chatbots, and API integrations on one WhatsApp number.";
     case "GROWTH":
       return "Run WhatsApp conversations, customer follow-ups, and scheduled broadcasts from one account.";
     case "PRO":
@@ -71,6 +73,7 @@ export function planFeatures(plan: PlanCatalogRecord): string[] {
         "No payment card required at signup",
         "Nexa Flow branding",
       ];
+    case "SOLO":
     case "GROWTH":
     case "PRO":
       return [

@@ -16,8 +16,9 @@ JWT/RBAC boundary.
   actions and AI reply suggestions.
 - Gallery, camera, image preview, video and document sharing through the
   tenant-scoped media API.
-- Automatically retried tenant-isolated offline text outbox, including reply
-  context.
+- User- and tenant-scoped offline text outbox with reply context. Unattempted
+  drafts can send after reconnection; interrupted or unconfirmed attempts stay
+  held for explicit conversation review, retry or local cancellation.
 - Foreground message banners plus background/cold-start notification deep links.
 - Shared light/dark NexaFlow visual system with loading, empty and error states.
 
@@ -36,8 +37,8 @@ When using the Expo web preview, include `http://localhost:8091` in the API's
 comma-separated `WEB_ORIGINS`. `EXPO_PUBLIC_API_URL` is the API origin only;
 the client appends `/api/v1` to route paths.
 
-Use existing NexaFlow credentials to sign in. The **Create account** and
-**Forgot password?** links open the Nextedly signup and login sites. In a
+Use existing Nexa Flow credentials to sign in. The **Create account** and
+**Forgot password?** links open the Nexadly signup and login sites by default. In a
 development build with a loopback API or Android emulator API on port 3001 or
 3201, they open the same host on web port 3000. These links carry no auth data.
 `@react-native-firebase/messaging` requires a development build or store build;
@@ -84,12 +85,72 @@ iPhone push and set `FIREBASE_SERVICE_ACCOUNT_JSON` on the API for FCM delivery.
 
 Android internal, iPhone internal, and store builds use `https://api.nexadly.com`.
 Development and the iOS simulator use their configured API environment or the
-existing localhost default. Before store submission, verify sign-in, push
+hosted default for bundled builds. Before store submission, verify sign-in, push
 delivery and notification-tap deep links on physical devices. Store accounts,
 privacy metadata and platform review are separate release requirements.
+
+## Local standalone preview
+
+Generate the Android project in a disposable checkout. The preview uses
+`com.nexaflow.ai.preview`, bundles the JavaScript, and signs the APK with
+Gradle's local debug key. Native push is disabled in this variant. It can
+run alongside the customer app without a Firebase configuration file.
+
+```sh
+cd apps/mobile
+export APP_ENV=preview NEXAFLOW_MOBILE_PREVIEW=1
+export EXPO_PUBLIC_API_URL=https://api.nexadly.com
+npx expo prebuild --platform android --no-install
+cd android
+./gradlew :app:assembleRelease
+```
+
+The Android package is `android/app/build/outputs/apk/release/app-release.apk`
+relative to `apps/mobile`. Verify it with Android SDK `apksigner verify`.
+A signed iPhone device build uses the `preview-device` EAS profile and Apple
+provisioning. The public [Nexa Flow mobile guide](https://whatsapp.nexadly.com/mobile)
+also covers access through the iPhone Home Screen.
 
 ## Current release boundary
 
 TypeScript, ESLint, Jest, Expo Doctor and Metro export check the source and
 bundles. Run the focused production dependency audit before the store build
 and record any approved release exception for upstream advisories.
+
+## Offline draft safety
+
+Text is saved before its HTTP submission. The outbox holds up to 100 drafts per
+signed-in user and workspace; a full queue rejects new text and leaves it in the
+composer instead of deleting an older draft. Queue edits are serialized while
+network calls run outside the storage lock.
+
+A response can be lost after the server accepted a message. The text endpoint
+does not support a client idempotency key, so the app does **not** promise exactly
+once delivery. Interrupted and failed submissions stay **Needs review** and do
+not automatically resend. Later queued texts in that conversation also wait.
+Open the conversation's outbox, refresh and compare the latest messages, then
+explicitly retry only when appropriate. A retry may duplicate an earlier send.
+Removing a local draft cannot recall a server-accepted message.
+
+Draft bodies remain in this device's AsyncStorage after sign-out so the owner
+can recover them; they are not shown or sent by another signed-in user or
+workspace. This is local persistence, not encrypted message storage. Remove
+local drafts before handing a shared device to another person. Old drafts with
+no recorded user owner are preserved but hidden and never adopted by a new
+sign-in; automated recovery cannot safely establish their owner. Device backups
+need the same privacy treatment as other local app data.
+
+`postOnce` pins the authorization for one text command, rechecks the account
+after asynchronous token access and prevents automatic interceptor refresh or
+request replay. The server still checks the JWT, conversation assignment,
+number access, consent and WhatsApp reply window. Sign out immediately clears the
+active in-memory account before network cleanup and never deletes another
+account's drafts.
+
+### Account lifecycle and native calling safety
+
+Token storage operations are serialized separately from network calls. Login/logout intent increments a session generation; refresh joins only the same generation and refresh token, then compares that token again before saving. Late refresh/login/hydrate results and earlier HTTP responses cannot overwrite a later account. Every started native storage write/delete settles before the queue advances, including partial failures; a partial pair is cleared within the same boundary and unsafe reads stay blocked if native cleanup also fails. A complete later sign-in can recover.
+
+Logout clears local credentials first and immediately attempts to revoke only its captured refresh token. That request never reads a replacement account or replays with its bearer. Shared device cleanup remains guarded and uses the captured old-account bearer. Pending socket reads/reconnects and media uploads also check the generation before dispatch and after asynchronous results. Calling refreshes an expiring bearer before a command; signalling never uses automatic401 replay. These controls do not make an unconfirmed provider operation exactly once.
+
+A pre-dispatch account change is known not to have sent a queued text. A post-dispatch account/response change has a different error code and remains held for conversation review; it cannot silently requeue and resend when the original account returns. Queued logout snapshots follow storage order so they still revoke the captured old refresh session while later-account writes remain behind their clear.
