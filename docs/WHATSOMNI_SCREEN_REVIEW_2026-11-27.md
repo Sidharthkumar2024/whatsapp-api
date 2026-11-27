@@ -115,3 +115,7 @@ template as the customer panel in step 1 below.
    reply, template and campaign editors already filled in.
 4. **Bigger features from the gap plan**: comment-to-DM v2, product sync,
    ads campaign creation, email/SMS/Telegram in the inbox, voice agents.
+   *Comment to DM slice 1 done (27 Nov, ADR-095):* signed Instagram and
+   Facebook webhooks, Facebook Page comments, per-platform and per-post
+   rules, public note, one reply per comment, hit counts and a reply log.
+   Next: slice 2 (AI intent, start a chatbot, post picker).
