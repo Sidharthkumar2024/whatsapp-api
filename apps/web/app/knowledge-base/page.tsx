@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
+import { KnowledgeTestSearch } from "../../src/components/KnowledgeTestSearch";
 
 type Category =
   | "FAQ"
@@ -39,21 +40,6 @@ interface KnowledgeEntry {
 interface EntryListResponse {
   entries: KnowledgeEntry[];
   pagination: { page: number; limit: number; total: number };
-}
-
-interface RetrievalResult {
-  query: string;
-  embeddingModel: string;
-  results: Array<{
-    id: string;
-    title: string;
-    summary: string | null;
-    category: Category;
-    tags: string[];
-    score: number;
-    scoreSource: string;
-    snippet: string;
-  }>;
 }
 
 const CATEGORIES: Array<{ value: Category; label: string }> = [
@@ -94,8 +80,6 @@ export default function KnowledgeBasePage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [retrieveQuery, setRetrieveQuery] = useState("");
-  const [retrieval, setRetrieval] = useState<RetrievalResult | null>(null);
 
   const selected = useMemo(
     () => entries.find((entry) => entry.id === selectedId) ?? null,
@@ -248,23 +232,6 @@ export default function KnowledgeBasePage() {
       await refresh(selectedId);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Embedding batch failed.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function runRetrieval(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setBusy(true);
-    setErr(null);
-    try {
-      const result = await api.post<RetrievalResult>("/api/v1/knowledge-base/retrieve", {
-        query: retrieveQuery,
-        limit: 5,
-      });
-      setRetrieval(result);
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Retrieval test failed.");
     } finally {
       setBusy(false);
     }
@@ -609,54 +576,7 @@ export default function KnowledgeBasePage() {
             </div>
           </form>
 
-          <form
-            onSubmit={runRetrieval}
-            className="rounded-lg border border-slate-200 bg-white p-5"
-          >
-            <div className="flex flex-wrap items-end gap-3">
-              <label className="min-w-[260px] flex-1 text-sm font-medium text-slate-700">
-                Test AI retrieval
-                <input
-                  required
-                  value={retrieveQuery}
-                  onChange={(e) => setRetrieveQuery(e.target.value)}
-                  placeholder="What are your opening hours?"
-                  className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-                />
-              </label>
-              <button
-                type="submit"
-                disabled={busy}
-                className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-60"
-              >
-                Search facts
-              </button>
-            </div>
-
-            {retrieval && (
-              <div className="mt-4 space-y-3">
-                <div className="text-xs text-slate-500">
-                  Model: {retrieval.embeddingModel}. Results: {retrieval.results.length}.
-                </div>
-                {retrieval.results.map((result) => (
-                  <div
-                    key={result.id}
-                    className="rounded-md border border-slate-200 bg-slate-50 p-3 text-sm"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-medium">{result.title}</span>
-                      <span className="text-xs text-slate-500">
-                        {result.scoreSource} score {result.score}
-                      </span>
-                    </div>
-                    <p className="mt-2 text-slate-600">
-                      {result.summary || result.snippet}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </form>
+          <KnowledgeTestSearch />
         </section>
       </div>
     </DashboardShell>
