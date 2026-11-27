@@ -16,6 +16,8 @@ import {
   RequestWithAuth,
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { redisRateLimit } from "../middleware/redisRateLimit";
+import { COMMAND_KINDS, draftFromCommand, guessCommandKind, type CommandKind } from "../services/aiCommand.service";
 import {
   analyzeSentiment,
   describeSegmentFilter,
@@ -69,6 +71,54 @@ router.post(
       const payload = copySchema.parse(req.body);
       const variants = await generateCopy(req.tenantId!, payload);
       res.json({ success: true, data: { variants } });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// ----------------------------------------------------------------------------
+// AI command bar (ADR-094): drafts only, nothing is sent or saved here.
+// Chatbot requests come back as { kind: "flow" } without a model call; the
+// console hands them to the flow builder's own generator.
+// ----------------------------------------------------------------------------
+
+const commandSchema = z.object({
+  prompt: z.string().trim().min(5).max(1000),
+  kind: z.enum(["auto", ...COMMAND_KINDS]).default("auto"),
+}).strict();
+
+const COMMAND_PERMISSION: Record<CommandKind, (typeof Permissions)[keyof typeof Permissions]> = {
+  broadcast: Permissions.CAMPAIGN_CREATE,
+  quick_reply: Permissions.CONVERSATION_REPLY,
+  template: Permissions.TEMPLATE_SUBMIT,
+};
+
+const commandLimiter = redisRateLimit({
+  name: "ai-command",
+  windowMs: 60_000,
+  max: 10,
+  key: (req) => `tenant:${(req as RequestWithAuth).tenantId}`,
+});
+
+router.post(
+  "/command",
+  requireFeature("aiStudio"),
+  commandLimiter,
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const { prompt, kind } = commandSchema.parse(req.body);
+      const chosen = kind === "auto" ? guessCommandKind(prompt) : kind;
+      if (chosen === "flow") {
+        res.json({ success: true, data: { kind: "flow", prompt } });
+        return;
+      }
+      // Same rule as the screen the draft is for.
+      await new Promise<void>((resolve, reject) =>
+        requirePermission(COMMAND_PERMISSION[chosen])(req, res, (err?: unknown) => (err ? reject(err) : resolve())));
+      const tenant = await prisma.tenant.findFirst({ where: { id: req.tenantId! }, select: { name: true } });
+      const result = await draftFromCommand(req.tenantId!, tenant?.name || "the business", prompt, chosen);
+      res.json({ success: true, data: result });
     } catch (err) {
       next(err);
     }

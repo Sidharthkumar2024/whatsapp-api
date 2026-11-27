@@ -88,6 +88,7 @@ import { HEADER_ICON_ACTION, HeaderInbox, HeaderNotifications, UserMenu } from "
 import { HeaderPageHelp } from "./HeaderPageHelp";
 import { HeaderWhatsAppNumbers } from "./HeaderWhatsAppNumbers";
 import { PortalAppearance, usePortalAppearance } from "./PortalAppearance";
+import { AiCommandBar } from "./AiCommandBar";
 
 type RoleName =
   | "SUPER_ADMIN"
@@ -2094,6 +2095,8 @@ export function AppShell({
           {children}
         </main>
       </div>
+      {/* ADR-094: drafts only; customer console, not over the inbox or builders. */}
+      {(user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") && features?.aiStudio !== false && !inboxLayout && !builderLayout && <AiCommandBar />}
 
       <BottomNav items={bottomItems} activeHref={activeHref} inFlow={viewportLayout} />
     </div>

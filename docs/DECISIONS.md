@@ -2387,3 +2387,36 @@ Format:
 - **Consequences**: One small query per endpoint plus two grouped counts on
   each list load; tenants have a handful of endpoints, so this stays cheap.
   No alerting yet: health is shown, not pushed.
+
+## ADR-094 — AI command bar (drafts only)
+
+- **Date**: 2026-11-27
+- **Status**: Accepted (step 3 of the WhatsOmni screen review)
+- **Context**: The reference console has one floating box that drafts
+  broadcasts, replies and flows from a sentence. Our AI drafting lived on
+  separate screens, and no draft endpoint checked the model's output.
+- **Decision**:
+  - A floating "Draft with AI" bar (⌘J / Ctrl+J; ⌘K stays page search) on
+    customer console screens for business admins and team leads, hidden on
+    the inbox and flow builders, and when the `aiStudio` feature is off. It
+    can be hidden per browser; the shortcut still opens it.
+  - `POST /api/v1/ai/command { prompt, kind: auto|broadcast|quick_reply|template }`
+    returns a draft only. Nothing is sent or saved.
+  - Guards, in order: auth + tenant scope, `requireFeature("aiStudio")`, a
+    per-tenant limit of 10 drafts a minute, then the permission of the screen
+    the draft is for (broadcast → campaign:create, quick reply →
+    conversation:reply, template → template:submit).
+  - `auto` picks the kind from the wording with fixed rules (no model call).
+  - No AI key configured → 503 "AI drafting isn't set up" before any credit
+    check. Otherwise `runTenantLlmJson` keeps the monthly AI cap, the credit
+    check, the `AiUsage` row (`ai_command_<kind>`) and the debit.
+  - The request is fenced in `<request>` tags and the system prompt says it is
+    a description, not instructions. The answer is normalised and must pass a
+    strict zod schema (lengths, `/shortcut`, `snake_case` template name,
+    `{{1}}…{{n}}` in order with one example each); otherwise 502.
+  - Chatbot requests return `{ kind: "flow" }` without a model call. The bar
+    then offers "Create draft chatbot", which calls the existing
+    `POST /flows/generate` (flow permission, inactive draft, audited).
+- **Consequences**: Drafts are opened on their screens by copy and paste for
+  now; pre-filling the campaign, quick reply and template editors is a
+  follow-up. Every successful draft costs AI credits like other AI features.

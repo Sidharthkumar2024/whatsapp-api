@@ -17,7 +17,7 @@ const INPUT_USD_PER_TOKEN = 3 / 1_000_000;
 const OUTPUT_USD_PER_TOKEN = 15 / 1_000_000;
 
 let client: Anthropic | null = null;
-function hasConfiguredAiClient(): boolean {
+export function hasConfiguredAiClient(): boolean {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   return Boolean(apiKey && !apiKey.startsWith("your_") && apiKey !== "sk-ant-placeholder");
 }
