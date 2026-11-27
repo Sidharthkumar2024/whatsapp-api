@@ -100,7 +100,10 @@ template as the customer panel in step 1 below.
    Node.js, Python and PHP; this month's API calls per key. The API request
    log already existed (time, request, status, latency, IP per key). Not
    done: a monthly API allowance on plans (a plan-limit change, left for the
-   super admin plan-limits work) and the Home KPI dashboard.
+   super admin plan-limits work). Home already had number cards with trend
+   lines, the 14-day chart, conversations and recent campaigns; it now also
+   shows upcoming bookings. Still open from the reference Home: an AI-handled
+   share and the e-commerce recovery view (both need new data).
 2. **Small screen gaps**: Home KPI dashboard; pipeline KPI cards, priority
    and coloured stages; calendar month view and several booking links;
    knowledge-base search sandbox; quick-reply usage counts; webhook health;
