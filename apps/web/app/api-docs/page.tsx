@@ -11,6 +11,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { API_BASE } from "../../src/lib/api";
 import { DEFAULT_API_KEY_RATE_LIMIT, PUBLIC_API_ERRORS } from "@nexaflow/shared";
+import { CodeTabs } from "../../src/components/CodeTabs";
 
 const BASE = `${API_BASE}/api/public/v1`;
 // Checks X-NexaFlow-Signature-256 ("t=<seconds>,v1=<hex>"), signed over "<t>.<raw body>".
@@ -514,7 +515,7 @@ export default function ApiDocsPage() {
                     <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
                       Example request
                     </div>
-                    <CodeBlock code={e.curl} />
+                    <CodeTabs curl={e.curl} />
                   </div>
                   <div className="min-w-0">
                     <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
