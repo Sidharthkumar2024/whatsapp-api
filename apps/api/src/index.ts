@@ -1,4 +1,7 @@
+import { startPartnerWalletTopUpWorker, stopPartnerWalletTopUpWorker } from "./services/partnerWalletTopUp.service";
+import swiftUpiWebhookRoutes from "./routes/swiftupi-webhook.routes";
 import "dotenv/config";
+import shopifyCommerceRoutes from "./routes/shopify-commerce.routes";
 import express, { Express, NextFunction, Request, Response } from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -127,6 +130,8 @@ import onboardingRoutes from "./routes/onboarding.routes";
 import customerAccountProfileRoutes from "./routes/customer-account-profile.routes";
 import dripSequencesRoutes from "./routes/drip-sequences.routes";
 import metaAdsRoutes from "./routes/meta-ads.routes";
+import adPlansRoutes from "./routes/ad-plans.routes";
+import channelAvailabilityRoutes, { adminChannelAvailabilityRouter } from "./routes/channel-availability.routes";
 import googleAdsRoutes from "./routes/google-ads.routes";
 import adsOAuthRoutes from "./routes/ads-oauth.routes";
 import devicesRoutes from "./routes/devices.routes";
@@ -496,6 +501,8 @@ app.use("/api/v1/admin/products", adminProductsRoutes);
 app.use("/api/v1/admin/platform-settings", adminPlatformSettingsRoutes);
 app.use("/api/v1/admin/template-starters", adminTemplateStartersRoutes);
 app.use("/api/v1/admin/review-requests", adminReviewRequestsRoutes);
+app.use("/api/v1/channel-availability", channelAvailabilityRoutes);
+app.use("/api/v1/admin/channel-availability", adminChannelAvailabilityRouter);
 app.use("/api/v1/admin", adminRoutes);
 app.use("/api/v1/canned-replies", cannedRepliesRoutes);
 app.use("/api/v1/support-tickets", supportTicketsRoutes);
@@ -511,6 +518,7 @@ app.use("/api/v1/commerce", commerceRoutes);
 // Razorpay callbacks before this handler can verify the signature.
 app.use("/api/v1/webhooks/razorpay", razorpayWebhookRoutes);
 app.use("/api/v1/webhooks/stripe", stripeWebhookRoutes);
+app.use("/api/v1/webhooks/swiftupi", swiftUpiWebhookRoutes);
 app.use("/api/v1/admin/recharge-requests", adminRechargeRequestsRoutes);
 app.use("/api/v1/admin/credit-lines", creditLinesRoutes);
 app.use("/api/v1/admin/payments", adminPaymentsRoutes);
@@ -565,7 +573,12 @@ app.use("/api/v1/partner/demo", demoRoutes);
 app.use("/api/v1/partner/proposals", proposalRoutes);
 // Public "Become a partner" form: 5 applications per IP per hour.
 const partnerApplyLimiter = redisRateLimit({ name: "public-partner-apply", windowMs: 60 * 60 * 1000, max: 5 });
-app.use("/api/v1/public/partner-applications", partnerApplyLimiter, publicPartnerApplicationRouter);
+app.use("/api/v1/shopify-commerce", shopifyCommerceRoutes);
+app.use("/api/v1/public/partner-applications", (req, res, next) => {
+  // Browsing available tiers must not consume the registration submission quota.
+  if (req.method !== "POST") return next();
+  return partnerApplyLimiter(req, res, next);
+}, publicPartnerApplicationRouter);
 // Brand + paused state for partner custom domains: 120 lookups per IP per minute.
 const portalStatusLimiter = redisRateLimit({ name: "public-portal-status", windowMs: 60 * 1000, max: 120 });
 app.use("/api/v1/public/portal-status", portalStatusLimiter, publicPortalStatusRoutes);
@@ -628,6 +641,7 @@ app.use("/api/v1/onboarding", onboardingRoutes);
 app.use("/api/v1/customer/account-profile", customerAccountProfileRoutes);
 app.use("/api/v1/drip-sequences", dripSequencesRoutes);
 app.use("/api/v1/meta-ads", metaAdsRoutes);
+app.use("/api/v1/ad-plans", adPlansRoutes);
 app.use("/api/v1/google-ads", googleAdsRoutes);
 app.use("/api/v1/ads-oauth", adsOAuthRoutes);
 app.use("/api/v1/devices", devicesRoutes);
@@ -672,6 +686,7 @@ async function startWorkers(): Promise<void> {
   await startWabaTokenExpiryWorker();
   await startKnowledgeBaseEmbeddingWorker();
   await startWalletReconciliationWorker();
+  startPartnerWalletTopUpWorker();
   await startComplianceEscalationWorker();
   await startWalletAlertsWorker();
   await startAutoRechargeWorker();
@@ -704,6 +719,7 @@ function stopWorkers(): void {
   stopWabaTokenExpiryWorker();
   stopKnowledgeBaseEmbeddingWorker();
   stopWalletReconciliationWorker();
+  stopPartnerWalletTopUpWorker();
   stopComplianceEscalationWorker();
   stopWalletAlertsWorker();
   stopAutoRechargeWorker();

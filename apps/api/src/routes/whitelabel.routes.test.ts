@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { ZodError } from "zod";
 import router from "./whitelabel.routes";
 
-const mocks = vi.hoisted(() => ({ findUnique: vi.fn(), update: vi.fn(), upsert: vi.fn(), audit: vi.fn(), deleteSmtp: vi.fn() }));
+const mocks = vi.hoisted(() => ({ findUnique: vi.fn(), update: vi.fn(), upsert: vi.fn(), audit: vi.fn(), deleteSmtp: vi.fn(), firstTerm: vi.fn() }));
 const setupMocks = vi.hoisted(() => ({
   transaction: vi.fn(),
   partner: vi.fn(),
@@ -19,7 +19,7 @@ const setupMocks = vi.hoisted(() => ({
 
 vi.mock("@nexaflow/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@nexaflow/db")>()),
-  prisma: { branding: mocks, $transaction: setupMocks.transaction, domain: { findFirst: setupMocks.readDomainStatus } },
+  prisma: { tenant: { findFirst: mocks.firstTerm }, branding: mocks, $transaction: setupMocks.transaction, domain: { findFirst: setupMocks.readDomainStatus } },
 }));
 vi.mock("../services/domain.service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/domain.service")>()),
@@ -86,6 +86,7 @@ afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.firstTerm.mockResolvedValue({ partnerFirstTermPaymentRequired: false, partnerTierPaidUntil: null });
   mocks.findUnique.mockResolvedValue(existing);
   mocks.update.mockImplementation(async ({ data }) => ({ ...existing, ...data }));
   mocks.upsert.mockImplementation(async ({ update }) => ({ ...existing, ...update }));
@@ -255,4 +256,15 @@ describe("White Label partner SMTP and profile", () => {
     expect((await put({ brandName: "Acme Chat", privacyUrl: "" })).status).toBe(200);
     expect(mocks.upsert.mock.calls[0][0].update).toEqual({ brandName: "Acme Chat", privacyUrl: null });
   });
+});
+
+
+it("blocks a newly registered unpaid White-label owner before any setup, theme or SMTP work", async () => {
+  mocks.firstTerm.mockResolvedValue({ partnerFirstTermPaymentRequired: true, partnerTierPaidUntil: null });
+  expect((await reset({ scope: "theme" })).status).toBe(403);
+  expect((await setup({ domain: "app.brand.example" })).status).toBe(403);
+  expect((await fetch(setupUrl.replace(/\/setup$/, "/smtp"), { method: "DELETE" })).status).toBe(403);
+  expect(setupMocks.transaction).not.toHaveBeenCalled();
+  expect(mocks.upsert).not.toHaveBeenCalled();
+  expect(mocks.deleteSmtp).not.toHaveBeenCalled();
 });

@@ -22,6 +22,7 @@ export function PixelArt({ scenes, interval = 6000, className = "", captionClass
   const [index, setIndex] = useState(0);
   const indexRef = useRef(0);
   const hoverRef = useRef(false);
+  const focusedRef = useRef(false);
   useEffect(() => { indexRef.current = index; }, [index]);
 
   // Next scene on a timer, unless hovered or motion is reduced.
@@ -29,7 +30,7 @@ export function PixelArt({ scenes, interval = 6000, className = "", captionClass
     if (scenes.length < 2) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     const id = window.setInterval(() => {
-      if (!hoverRef.current) setIndex((i) => (i + 1) % scenes.length);
+      if (!hoverRef.current && !focusedRef.current && !document.hidden) setIndex((i) => (i + 1) % scenes.length);
     }, interval);
     return () => window.clearInterval(id);
   }, [scenes.length, interval]);
@@ -119,6 +120,8 @@ export function PixelArt({ scenes, interval = 6000, className = "", captionClass
         onClick={next}
         onMouseEnter={() => { hoverRef.current = true; }}
         onMouseLeave={() => { hoverRef.current = false; }}
+        onFocus={() => { focusedRef.current = true; }}
+        onBlur={() => { focusedRef.current = false; }}
         aria-label={scenes.length > 1 ? `Picture: ${current?.caption}. Show the next one` : current?.caption}
         className="block w-full cursor-pointer rounded-xl transition-transform duration-300 hover:scale-[1.02] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#4ade80] active:scale-[0.99]"
       >

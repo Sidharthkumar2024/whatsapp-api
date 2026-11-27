@@ -9,7 +9,7 @@ import { PRODUCT_NAME } from "../../../lib/brand";
 import { customerPortalHref } from "../../../lib/portalLinks";
 import { FAQS, MARQUEE, STORIES, type Story } from "../v2/landingContent";
 import { Reveal } from "../v2/Reveal";
-import { CHANNEL_STRIP, CHIP_GLYPHS, STORY_ART, CLOSING, FAQ_COPY, GRID, GRID_COPY, HERO, HERO_SCENES, ORBIT_INNER, PRICING_COPY } from "./content";
+import { CHANNEL_STRIP, CHIP_GLYPHS, STORY_ART, STORY_PAGES, CLOSING, FAQ_COPY, GRID, GRID_COPY, HERO, HERO_SCENES, ORBIT_INNER, PRICING_COPY } from "./content";
 import { Faq } from "./Faq";
 import { Glyph } from "./Glyph";
 import { HubOrbit } from "./HubOrbit";
@@ -72,6 +72,7 @@ function Chips({ label, chips }: { label?: string; chips?: readonly string[] }) 
 
 /** One feature: a black card with an animated scene beside the copy. */
 function StorySection({ story, graphicFirst, tint }: { story: Story; graphicFirst: boolean; tint: boolean }) {
+  const detail = STORY_PAGES[story.id];
   return (
     <section id={story.id} aria-labelledby={`${story.id}-title`}
       className={`scroll-mt-20 px-4 py-20 sm:px-6 lg:px-8 lg:py-28 ${tint ? "bg-[#f4f4f5]" : "bg-white"}`}>
@@ -83,6 +84,11 @@ function StorySection({ story, graphicFirst, tint }: { story: Story; graphicFirs
           </Reveal>
           <PointCards points={story.points} onTint={tint} />
           <Chips label={story.chipsLabel} chips={story.chips} />
+          {detail && (
+            <Link href={detail.href} className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-bold text-[#166534] hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#166534]">
+              {detail.label}<ArrowRight aria-hidden="true" className="h-4 w-4" />
+            </Link>
+          )}
         </div>
         <Reveal className={graphicFirst ? "lg:order-first" : ""}>
           <div className={`${styles.blackCard} mx-auto w-full max-w-[520px] rounded-[28px] p-7 sm:p-9`}>
@@ -169,7 +175,7 @@ export function LandingPage() {
               <HubOrbit
                 outer={CHANNEL_STRIP.slice(0, 6)}
                 inner={ORBIT_INNER}
-                label="WhatsApp, Instagram, Messenger, Facebook, website chat, email, SMS, ads and campaigns around one workspace"
+                label="WhatsApp, Instagram, Messenger, Facebook, website chat, email, SMS, ads and campaigns around one business account"
               />
             </Reveal>
           </div>

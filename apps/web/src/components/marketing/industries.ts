@@ -29,7 +29,7 @@ export const INDUSTRIES: readonly IndustryPage[] = [
     intro: "Connect Shopify or WooCommerce and let WhatsApp carry the order from cart to doorstep, while a chatbot handles the questions your team answers every day.",
     icon: ShoppingBag,
     useCases: [
-      { title: "Bring back unfinished checkouts", text: "A Shopify checkout left without an order tags the customer. A chatbot or follow-up sequence on that tag sends the checkout link and stops once they buy.", href: "/features/integrations", link: "Store integrations" },
+      { title: "Bring back unfinished checkouts", text: "Configure an approved reminder for an opted-in customer. Before sending, the system checks that the same Shopify checkout is still open and its phone matches the recipient. A matching purchase stops later reminders.", href: "/learn/guide/shopify-commerce", link: "Shopify checkout setup" },
       { title: "Order and delivery updates", text: "New and completed orders from your store can start a chatbot that confirms the order, and Shiprocket can post shipping updates — no one copies details by hand.", href: "/features/workflows", link: "Chatbot triggers" },
       { title: "Shop inside the chat", text: "Share products from your Meta catalogue. Carts customers send arrive as orders you can pack, mark delivered and update from the inbox.", href: "/features/integrations", link: "Catalogue and orders" },
       { title: "Sale days that don't flood the team", text: "Send a limited-time offer to a saved segment and let the chatbot answer size, stock and delivery questions first.", href: "/features/campaigns", link: "Campaigns" },
@@ -42,7 +42,7 @@ export const INDUSTRIES: readonly IndustryPage[] = [
     ],
     reminders: ["Payment due", "No reply", "After-visit feedback"],
     questions: [
-      { q: "Do I need Shopify?", a: "No. Shopify and WooCommerce connect in a few clicks, and any other store can send events through incoming webhooks or the API." },
+      { q: "Do I need Shopify?", a: "No. Shopify and WooCommerce connectors are available when their required credentials, permissions and webhook setup are ready. Other systems can send supported events through incoming webhooks or the API." },
       { q: "Can customers pay in the chat?", a: "Yes. Send a Razorpay payment link; when it is paid the chatbot carries on and the order is updated." },
     ],
   },

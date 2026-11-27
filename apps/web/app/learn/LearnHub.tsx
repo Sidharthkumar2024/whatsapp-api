@@ -12,7 +12,7 @@ import { GUIDE_DETAILS } from "./guideDetails";
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#168562]";
 const topicLink = `rounded-lg px-3 py-2 text-sm font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-live-soft)] ${focus}`;
 const resources = [
-  { id: "api-reference", title: "API reference", summary: "Authentication, API routes and example requests.", href: "/api-docs" },
+  { id: "api-reference", title: "API reference (sign-in required)", summary: "Authenticated account reference for API routes and example requests.", href: "/api-docs" },
   { id: "api-quickstart", title: "Developer documentation", summary: "Quickstart, API keys and webhook examples.", href: "/docs" },
   { id: "incoming-webhook", title: "Incoming webhooks", summary: "Start a flow from an external system and deduplicate repeated requests.", href: "/docs#incoming-webhook" },
   { id: "outgoing-webhooks", title: "Outgoing webhooks", summary: "Verify webhook signatures and review delivery attempts.", href: "/api-docs#outgoing-webhooks" },
@@ -99,7 +99,7 @@ export function LearnHub({ searchOnly = false }: { searchOnly?: boolean }) {
             <Link href="/learn" className={topicLink}>Learn</Link>
             <Link href="/api-docs" className={topicLink}>API docs</Link>
             <Link href="/learn/search" className={topicLink} aria-current={searchOnly ? "page" : undefined}>Advanced search</Link>
-            <Link href={platformAppHref("/dashboard")} className={`${topicLink} inline-flex items-center gap-1`}>Workspace <ExternalLink aria-hidden="true" className="size-3.5" /></Link>
+            <Link href={platformAppHref("/dashboard")} className={`${topicLink} inline-flex items-center gap-1`}>Business account <ExternalLink aria-hidden="true" className="size-3.5" /></Link>
             <PortalAppearance className="ms-1" />
           </nav>
         </div>
@@ -141,6 +141,12 @@ export function LearnHub({ searchOnly = false }: { searchOnly?: boolean }) {
               </div>
             )}
           </section>
+
+          {!filtering && <nav aria-label="Product workflow guides" className="mt-4 flex flex-wrap gap-2">
+            <Link href="/learn/guide/connected-channels" className="nx-workspace-button min-h-11 px-4">Connected channels &amp; Inbox</Link>
+            <Link href="/learn/guide/shopify-commerce" className="nx-workspace-button min-h-11 px-4">Shopify setup</Link>
+            <Link href="/learn/guide/comment-to-dm" className="nx-workspace-button min-h-11 px-4">Comment to DM</Link>
+          </nav>}
 
           {filtering ? (
             <section aria-labelledby="learn-results" className="mt-7">

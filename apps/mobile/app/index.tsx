@@ -1,18 +1,22 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect } from "expo-router";
-import { useEffect, useState } from "react";
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, I18nManager, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, { FadeInUp, ReduceMotion } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { MOBILE_DISPLAY_NAME, PARTNER_APP_BRAND } from "../src/lib/appBrand";
 import { PrimaryButton } from "../src/components/ui";
 import { useAuth } from "../src/store/auth";
 import { radius, space, usePalette } from "../src/theme";
 
-const WELCOME_KEY = "nexadly_inbox_welcome_completed_v1";
+const WELCOME_KEY = "nexadly_inbox_welcome_completed_v3";
+const ENTER_SLIDE = FadeInUp.duration(420).reduceMotion(ReduceMotion.System);
 const slides = [
   {
-    title: "Welcome to Nexadly Inbox",
-    description: "Your all-in-one conversation assistant. Chat smarter. Work faster.",
+    title: `Welcome to ${MOBILE_DISPLAY_NAME}`,
+    description: PARTNER_APP_BRAND?.welcomeText ?? "Your all-in-one conversation assistant. Chat smarter. Work faster.",
     icon: null,
   },
   {
@@ -29,13 +33,30 @@ const slides = [
 
 export default function Index() {
   const user = useAuth((state) => state.user);
-  return user ? <Redirect href="/(tabs)/inbox" /> : <Welcome />;
+  return <Welcome destination={user ? "/(tabs)/inbox" : "/login"} />;
 }
 
-function Welcome() {
+function Welcome({ destination }: { destination: "/(tabs)/inbox" | "/login" }) {
   const colors = usePalette();
   const [welcome, setWelcome] = useState<"loading" | "ready" | "saving" | "done">("loading");
   const [step, setStep] = useState(0);
+  const canNavigate = welcome === "ready";
+  const isRTL = I18nManager.isRTL;
+
+  const move = useCallback((direction: 1 | -1) => {
+    if (canNavigate) setStep((current) => Math.max(0, Math.min(current + direction, slides.length - 1)));
+  }, [canNavigate]);
+
+  const swipe = useMemo(() => Gesture.Pan()
+    .enabled(canNavigate)
+    .activeOffsetX([-16, 16])
+    .failOffsetY([-12, 12])
+    .runOnJS(true)
+    .onEnd(({ translationX, translationY }, succeeded) => {
+      if (!succeeded || Math.abs(translationX) < 44 || Math.abs(translationX) <= Math.abs(translationY)) return;
+      const forwards = isRTL ? translationX > 0 : translationX < 0;
+      move(forwards ? 1 : -1);
+    }), [canNavigate, isRTL, move]);
 
   useEffect(() => {
     let mounted = true;
@@ -59,11 +80,11 @@ function Welcome() {
     }
   }
 
-  if (welcome === "done") return <Redirect href="/login" />;
+  if (welcome === "done") return <Redirect href={destination} />;
   if (welcome === "loading") {
     return (
       <View style={[styles.loading, { backgroundColor: colors.background }]}>
-        <ActivityIndicator accessibilityLabel="Loading Nexadly Inbox" color={colors.primary} />
+        <ActivityIndicator accessibilityLabel={`Loading ${MOBILE_DISPLAY_NAME}`} color={colors.primary} />
       </View>
     );
   }
@@ -88,26 +109,39 @@ function Welcome() {
           </Pressable>
         </View>
 
-        <ScrollView
-          contentContainerStyle={styles.slide}
-          showsVerticalScrollIndicator={false}
-          style={styles.scroll}
-        >
-          <View accessible={false} style={[styles.visual, { backgroundColor: colors.primarySoft }]}>
-            {slide.icon ? (
-              <Ionicons accessible={false} color={colors.primaryStrong} name={slide.icon} size={64} />
-            ) : (
-              <Image accessible={false} source={require("../assets/icon.png")} style={styles.logo} />
-            )}
+        <GestureDetector gesture={swipe} touchAction="pan-y">
+          <View collapsable={false} style={styles.scroll}>
+            <ScrollView contentContainerStyle={styles.slide} showsVerticalScrollIndicator={false} style={styles.scroll}>
+              <Animated.View entering={ENTER_SLIDE} key={slide.title} style={styles.slideContent}>
+                <View accessible={false} style={[styles.visual, { backgroundColor: colors.primarySoft }]}>
+                  {slide.icon ? (
+                    <Ionicons accessible={false} color={colors.primaryStrong} name={slide.icon} size={64} />
+                  ) : (
+                    <Image accessible={false} source={require("../assets/icon.png")} style={styles.logo} />
+                  )}
+                </View>
+                <Text accessibilityLiveRegion="polite" accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
+                  {slide.title}
+                </Text>
+                <Text style={[styles.description, { color: colors.textMuted }]}>{slide.description}</Text>
+              </Animated.View>
+            </ScrollView>
           </View>
-          <Text accessibilityLiveRegion="polite" accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
-            {slide.title}
-          </Text>
-          <Text style={[styles.description, { color: colors.textMuted }]}>{slide.description}</Text>
-        </ScrollView>
+        </GestureDetector>
 
         <View style={styles.bottom}>
-          <View accessible accessibilityLabel={`Step ${step + 1} of ${slides.length}`} style={styles.progress}>
+          <View
+            accessible
+            accessibilityRole="adjustable"
+            accessibilityLabel={`Step ${step + 1} of ${slides.length}`}
+            accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+            accessibilityState={{ disabled: saving }}
+            onAccessibilityAction={({ nativeEvent }) => {
+              if (nativeEvent.actionName === "increment") move(1);
+              if (nativeEvent.actionName === "decrement") move(-1);
+            }}
+            style={styles.progress}
+          >
             {slides.map(({ title }, index) => (
               <View
                 key={title}
@@ -118,9 +152,9 @@ function Welcome() {
           <PrimaryButton
             accessibilityLabel={nextLabel}
             busy={saving}
-            icon="arrow-forward"
+            icon={isRTL ? "arrow-back" : "arrow-forward"}
             label={nextLabel}
-            onPress={isLast ? () => void finish() : () => setStep((current) => Math.min(current + 1, slides.length - 1))}
+            onPress={isLast ? () => void finish() : () => move(1)}
           />
         </View>
       </View>
@@ -137,7 +171,8 @@ const styles = StyleSheet.create({
   skipText: { fontSize: 15, fontWeight: "700" },
   pressed: { opacity: 0.7 },
   scroll: { flex: 1 },
-  slide: { flexGrow: 1, alignItems: "center", justifyContent: "center", gap: space.lg, paddingVertical: space.xxl },
+  slide: { flexGrow: 1, justifyContent: "center", paddingVertical: space.xxl },
+  slideContent: { alignItems: "center", gap: space.lg },
   visual: { width: 136, height: 136, alignItems: "center", justifyContent: "center", borderRadius: 38, marginBottom: space.sm },
   logo: { width: 102, height: 102, borderRadius: radius.xl },
   title: { fontSize: 39, fontWeight: "900", letterSpacing: -1.2, textAlign: "center" },

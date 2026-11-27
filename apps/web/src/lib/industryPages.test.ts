@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { INDUSTRIES, industryBySlug } from "../components/marketing/industries";
 import { featurePages } from "../components/marketing/data";
 import { TEMPLATE_STARTERS } from "../../app/templates/templateStarters";
+import { LEARN_GUIDES } from "../../app/learn/guides";
 
 describe("industry pages (ADR-089)", () => {
   it("has ten unique pages, each with its own starter templates", () => {
@@ -16,11 +17,13 @@ describe("industry pages (ADR-089)", () => {
     }
   });
 
-  it("only links to feature pages that exist", () => {
+  it("only links to feature pages or Learn guides that exist", () => {
     for (const i of INDUSTRIES) {
       for (const u of i.useCases) {
         const slug = u.href.replace(/^\/features\//, "");
-        expect(u.href.startsWith("/features/") && slug in featurePages, `${i.slug}: ${u.href}`).toBe(true);
+        const feature = u.href.startsWith("/features/") && slug in featurePages;
+        const guide = u.href.startsWith("/learn/guide/") && LEARN_GUIDES.some(guide => u.href === `/learn/guide/${guide.id}`);
+        expect(feature || guide, `${i.slug}: ${u.href}`).toBe(true);
       }
     }
   });

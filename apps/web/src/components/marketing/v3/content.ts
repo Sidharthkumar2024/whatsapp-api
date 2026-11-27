@@ -12,8 +12,8 @@ import type { GlyphSpec } from "./Glyph";
 
 export const HERO = {
   lead: "Every chat, every sale,",
-  rest: "one WhatsApp workspace.",
-  text: "A shared inbox, AI agents, chatbots, campaigns, bookings and payments on the official WhatsApp Cloud API — with Instagram, Messenger and your website chat in the same place.",
+  rest: "one connected inbox.",
+  text: "Bring your connected WhatsApp, Instagram, Messenger and website conversations into one business account. Give your team AI assistance, chatbots, campaigns, bookings and payment workflows.",
   primary: "Start free",
   secondary: "See how it works",
   note: ["Free plan", "No card needed", "Official WhatsApp Cloud API"],
@@ -41,6 +41,17 @@ export const STORY_ART: Readonly<Record<string, ReadonlyArray<ArtScene>>> = {
   pipeline: [{ scene: "kanban", caption: "A deal moving to the next stage" }, { scene: "funnel", caption: "Leads in, qualified leads out" }],
   bookings: [{ scene: "calendar", caption: "A free slot, picked and confirmed" }, { scene: "clock", caption: "A reminder the day before" }],
   commerce: [{ scene: "cart", caption: "A cart filling up in WhatsApp" }, { scene: "payment", caption: "Paid by link, confirmed" }],
+};
+
+export const STORY_PAGES: Readonly<Record<string, { label: string; href: string }>> = {
+  ai: { label: "Explore AI assistance", href: "/features/ai-agents" },
+  chatbots: { label: "Explore workflow automation", href: "/features/workflows" },
+  campaigns: { label: "Explore campaigns", href: "/features/campaigns" },
+  ads: { label: "Explore connected tools", href: "/features/integrations" },
+  social: { label: "Explore social publishing", href: "/features/social" },
+  pipeline: { label: "Explore your business inbox", href: "/features/inbox" },
+  bookings: { label: "Explore appointment workflows", href: "/features/appointments" },
+  commerce: { label: "Explore commerce integrations", href: "/features/commerce" },
 };
 
 /** Channels your team works from: brand marks where the channel has one. */
@@ -79,9 +90,9 @@ export const CHIP_GLYPHS: Readonly<Record<string, GlyphSpec>> = {
 
 /** "Everything else" grid under the feature sections. */
 export const GRID: ReadonlyArray<{ Icon: LucideIcon; title: string; text: string }> = [
-  { Icon: Code2, title: "Developer API", text: "Send messages and receive signed webhooks for every event." },
+  { Icon: Code2, title: "Developer API", text: "Send messages through scoped API keys and subscribe to signed event webhooks." },
   { Icon: Gauge, title: "Number health", text: "Quality rating and messaging limits for every connected number." },
-  { Icon: ShieldCheck, title: "Opt-out safety", text: "STOP works everywhere: chatbots, reminders and campaigns." },
+  { Icon: ShieldCheck, title: "Opt-out safety", text: "Keep customer consent and opt-outs in your messaging workflows." },
   { Icon: KeyRound, title: "Secure sign-in", text: "Two-step sign-in, passkeys, trusted devices and an audit log." },
   { Icon: Users, title: "Team roles", text: "Limit people to their own chats, a team's chats or chosen numbers." },
   { Icon: FileText, title: "WhatsApp forms", text: "Multi-screen forms inside WhatsApp for leads, bookings and surveys." },
@@ -90,7 +101,7 @@ export const GRID: ReadonlyArray<{ Icon: LucideIcon; title: string; text: string
   { Icon: CalendarCheck, title: "Staff calendars", text: "Each person's hours, services and time off; customers pick who." },
   { Icon: BarChart3, title: "Reports", text: "Delivered, read and replied, response times and pipeline totals." },
   { Icon: Globe, title: "Partners & white label", text: "Resell under your own brand, domain and prices." },
-  { Icon: Smartphone, title: "On your phone", text: "Add the inbox to your home screen for alerts on the go." },
+  { Icon: Smartphone, title: "On your phone", text: "Open your inbox on mobile or download the Android preview." },
 ];
 
 export const PRICING_COPY = {
@@ -114,5 +125,5 @@ export const GRID_COPY = {
 export const CLOSING = {
   lead: "Ready to put every chat",
   rest: "to work?",
-  text: "Connect your number in minutes. The inbox, AI agents and chatbots take it from there.",
+  text: "Create your business account, connect your number and choose the workflows your team needs.",
 } as const;

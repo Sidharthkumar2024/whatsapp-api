@@ -87,3 +87,9 @@ describe("template delivery fee outbound opt-in", () => {
     expect(mocks.recordSample).not.toHaveBeenCalled();
   });
 });
+
+// These regression fixtures model an enabled channel rollout; dedicated rollout tests cover denial.
+vi.mock("../channelAvailability.service", () => ({
+  assertChannelAvailable: vi.fn(async () => {}), isChannelAvailable: vi.fn(async () => true),
+  getEffectiveChannelAvailability: vi.fn(async () => ({ channels: { WHATSAPP: true, INSTAGRAM: true, FACEBOOK: true, WEBCHAT: true, TELEGRAM: false }, updatedAt: null })),
+}));

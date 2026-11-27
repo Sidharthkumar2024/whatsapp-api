@@ -16,6 +16,7 @@ import {
   FileText,
   Globe,
   LifeBuoy,
+  KeyRound,
   Menu,
   MessageCircle,
   MessageSquare,
@@ -352,6 +353,13 @@ export function PartnerShell({
       group: "White label",
     },
     {
+      key: "ApiKeys",
+      href: "/partner/api-keys",
+      label: "API keys",
+      icon: KeyRound,
+      group: "Management",
+    },
+    {
       key: "Audit",
       href: "/partner/audit",
       label: "Audit Log",
@@ -593,7 +601,7 @@ export function PartnerShell({
               <button
                 type="button"
                 onClick={signOut}
-                className="nx-workspace-button mt-3 min-h-11 w-full hover:border-red-300 hover:text-red-700"
+                className="nx-workspace-button nx-button-danger mt-3 min-h-11 w-full"
               >
                 Sign out
               </button>
@@ -677,7 +685,7 @@ export function PartnerShell({
             <button
               type="button"
               onClick={signOut}
-              className="nx-workspace-button mt-3 min-h-11 w-full hover:border-red-300 hover:text-red-700"
+              className="nx-workspace-button nx-button-danger mt-3 min-h-11 w-full"
             >
               Sign out
             </button>

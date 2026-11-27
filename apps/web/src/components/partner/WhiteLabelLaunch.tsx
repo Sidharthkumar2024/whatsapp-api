@@ -42,7 +42,7 @@ interface LaunchResult extends LaunchStatus {
 
 interface PartnerPlan {
   tier: { name: string; whiteLabel: boolean; isActive: boolean } | null;
-  tierFee?: { overdue: boolean; feePaise: number; paidUntil: string | null; dueBy: string | null };
+  tierFee?: { overdue: boolean; feePaise: number; paidUntil: string | null; dueBy: string | null; firstPaymentRequired?: boolean };
   domainSleep?: { asleep: boolean };
   renewalsDueIn30Days?: number;
 }
@@ -65,28 +65,40 @@ export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disable
   const [savedDomain, setSavedDomain] = useState<PortalDomain | null>(null);
   const [domainLoadError, setDomainLoadError] = useState(false);
   const [plan, setPlan] = useState<PartnerPlan | null>(null);
+  const [planLoadError, setPlanLoadError] = useState(false);
+  const [reload, setReload] = useState(0);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    let current = true;
-    void api.get<PartnerPlan>("/api/v1/partner/program").then((data) => {
-      if (current) setPlan(data);
-    }).catch(() => {});
-    const query = new URLSearchParams({ tenantId, portalType: "CUSTOMER" });
-    void api.get<PortalDomain[]>(`/api/v1/domains?${query}`).then(([first]) => {
-      if (current && first) {
-        setSavedDomain(first);
-        setHost((value) => value || first.domain);
+    const controller = new AbortController();
+    setPlan(null);
+    setPlanLoadError(false);
+    setSavedDomain(null);
+    setResult(null);
+    setDomainLoadError(false);
+    void api.get<PartnerPlan>("/api/v1/partner/program", { signal: controller.signal }).then(async (data) => {
+      if (controller.signal.aborted) return;
+      setPlan(data);
+      if (!data.tier?.whiteLabel || data.tier.isActive === false || data.tierFee?.firstPaymentRequired) return;
+      const query = new URLSearchParams({ tenantId, portalType: "CUSTOMER" });
+      try {
+        const [first] = await api.get<PortalDomain[]>(`/api/v1/domains?${query}`, { signal: controller.signal });
+        if (!controller.signal.aborted && first) {
+          setSavedDomain(first);
+          setHost(value => value || first.domain);
+        }
+      } catch {
+        if (!controller.signal.aborted) setDomainLoadError(true);
       }
     }).catch(() => {
-      if (current) setDomainLoadError(true);
+      if (!controller.signal.aborted) setPlanLoadError(true);
     });
-    return () => { current = false; };
-  }, [tenantId]);
+    return () => controller.abort();
+  }, [tenantId, reload]);
 
-  const blocked = plan?.tier?.whiteLabel === false || plan?.tier?.isActive === false || plan?.tierFee?.overdue === true;
+  const blocked = !plan?.tier?.whiteLabel || plan.tier.isActive === false || plan.tierFee?.overdue === true || plan.tierFee?.firstPaymentRequired === true;
   const domain = result?.domain ?? savedDomain;
   const activeDomain = host.trim().toLowerCase() === domain?.domain ? domain : null;
   const paused = result?.paused ?? plan?.domainSleep?.asleep;
@@ -154,7 +166,9 @@ export function WhiteLabelLaunch({ tenantId, initialBrandName, branding, disable
         </div>
         <Link href="/partner/plan" className={button}>{plan?.tier?.name ?? "Partner plan"} ↗</Link>
       </div>
-      {blocked && <p className="mb-3 text-sm text-[var(--nx-text)]">{plan?.tierFee?.overdue ? "Pay the overdue fee from Partner plan to continue." : "Your current plan does not include white-label setup."}</p>}
+      {!plan && <p role="status" className="mb-3 text-sm text-[var(--nx-muted)]">{planLoadError ? "Your plan could not load. Setup is paused until the plan is checked." : "Checking your plan…"}</p>}
+      {planLoadError && <button type="button" className={`${button} mb-3`} onClick={() => setReload(value => value + 1)}>Retry plan check</button>}
+      {plan && blocked && <p className="mb-3 text-sm text-[var(--nx-text)]">{plan.tierFee?.firstPaymentRequired ? "Buy your first term from Partner plan to unlock setup." : plan.tierFee?.overdue ? "Pay the overdue fee from Partner plan to continue." : "Your current plan does not include white-label setup."}</p>}
       {domainLoadError && <p role="status" className="mb-3 text-sm text-[var(--nx-muted)]">Saved domains could not load. Enter your domain to check it.</p>}
       {fee && fee.feePaise > 0 && !fee.overdue && (
         <p className="mb-3 text-sm text-[var(--nx-muted)]">

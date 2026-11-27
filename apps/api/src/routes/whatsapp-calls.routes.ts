@@ -6,9 +6,12 @@ import { requirePermission } from "../middleware/rbac";
 import { acceptWhatsAppCall, currentCallActor, claimWhatsAppCall, endWhatsAppCall, heartbeatWhatsAppCall, listWhatsAppCalls, preAcceptWhatsAppCall, readWhatsAppCall, whatsAppCallingEnabled } from "../services/whatsappCalling.service";
 import { assertFreshCallingNumberScope, getCallingPolicy, recheckCallingPolicy, saveCallingPolicy, setOwnCallRing, writeCallingPanelPresence } from "../services/whatsappCallingPolicy.service";
 import { numberCallingSettings } from "../services/numberManagement.service";
+import { requireAvailableChannel } from "../middleware/channelAvailability";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
+const availableChannel = requireAvailableChannel("WHATSAPP");
+router.use((req, res, next) => /\/end\/?$/.test(req.path) ? next() : availableChannel(req, res, next));
 router.use((_req, res, next) => { res.set("Cache-Control", "no-store"); next(); });
 const wrap = (fn: (req: RequestWithAuth, res: Response) => Promise<unknown>) => (req: RequestWithAuth, res: Response, next: NextFunction) => { void fn(req, res).catch(next); };
 const tokenBody = z.object({ claimToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict();

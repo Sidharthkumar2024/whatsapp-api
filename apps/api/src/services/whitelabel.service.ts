@@ -1,3 +1,5 @@
+import { assertUnmanagedHostname } from "../lib/resellerManagedHost";
+import { assertPartnerFirstTermPaid, firstTermPaymentSelect } from "./partnerFirstTerm.service";
 import { prisma, Prisma } from "@nexaflow/db";
 import { ApiError, DomainPortalType, DomainStatus, ErrorCodes, TenantType } from "@nexaflow/shared";
 import { buildDomainRecords, normalizeDomain } from "./domain.service";
@@ -45,6 +47,7 @@ export async function prepareWhiteLabelSetup(
   now = new Date(),
 ) {
   const domain = normalizeDomain(hostname);
+  assertUnmanagedHostname(domain);
   const run = () => prisma.$transaction(async (tx) => {
     const partner = await tx.tenant.findFirst({
       where: { id: tenantId, type: TenantType.WHITE_LABEL },
@@ -52,7 +55,7 @@ export async function prepareWhiteLabelSetup(
         status: true,
         domainAsleepSince: true,
         partnerTierSince: true,
-        partnerTierPaidUntil: true,
+        ...firstTermPaymentSelect,
         partnerTier: { select: { whiteLabel: true, isActive: true, feePaise: true, termMonths: true } },
       },
     });
@@ -62,6 +65,7 @@ export async function prepareWhiteLabelSetup(
     if (partner.partnerTier && (!partner.partnerTier.whiteLabel || !partner.partnerTier.isActive)) {
       throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Your partner plan does not include white-label setup.");
     }
+    assertPartnerFirstTermPaid(partner);
     const fee = tierFeeStatus(partner.partnerTier, partner.partnerTierPaidUntil, now, partner.partnerTierSince);
     if (fee.overdue) {
       throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Pay the overdue fee from Partner plan to continue.");

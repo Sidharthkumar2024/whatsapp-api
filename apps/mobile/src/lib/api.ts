@@ -5,13 +5,14 @@ import { AxiosError, create as createAxiosClient, type AxiosRequestConfig, type 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
+import { PARTNER_APP_BRAND } from "./appBrand";
 import { shouldSkipAuthRefresh } from "./authRefresh";
 
 const ACCESS_KEY = "nx_access";
 const REFRESH_KEY = "nx_refresh";
 let credentialStorageUnsafe = false;
 
-export const API_BASE = process.env.EXPO_PUBLIC_API_URL?.trim() ||
+export const API_BASE = PARTNER_APP_BRAND?.apiOrigin || process.env.EXPO_PUBLIC_API_URL?.trim() ||
   (__DEV__ ? "http://localhost:3001" : "https://api.nexadly.com");
 
 async function getStored(key: string): Promise<string | null> {
@@ -128,11 +129,15 @@ export class ApiClientError extends Error {
 // ApiClientError.
 // ---------------------------------------------------------------------------
 
+export const NATIVE_PARTNER_ORIGIN_HEADERS = PARTNER_APP_BRAND && Platform.OS !== "web"
+  ? { Origin: PARTNER_APP_BRAND.portalOrigin } : undefined;
+
 const http = createAxiosClient({
   baseURL: API_BASE,
   timeout: 20_000,
+  headers: NATIVE_PARTNER_ORIGIN_HEADERS,
 });
-const refreshHttp = createAxiosClient({ timeout: 20_000 });
+const refreshHttp = createAxiosClient({ timeout: 20_000, headers: NATIVE_PARTNER_ORIGIN_HEADERS });
 
 interface RetryableConfig extends InternalAxiosRequestConfig {
   _nexaFlowRetried?: boolean;
@@ -275,6 +280,7 @@ export async function uploadMobileMedia(input: {
     method: "POST",
     headers: {
       "Content-Type": input.mimeType || "application/octet-stream",
+      ...NATIVE_PARTNER_ORIGIN_HEADERS,
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: blob,

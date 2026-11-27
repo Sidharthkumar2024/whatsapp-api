@@ -82,9 +82,9 @@ export default function KanbanPage() {
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-4">
-        <h1 className="text-2xl font-semibold text-slate-950">Kanban Board</h1>
+        <h1 className="text-2xl font-semibold text-slate-950">Chats by label</h1>
         <p className="text-sm text-slate-500">
-          Drag conversations across label columns. Moves apply the label in real time.
+          Organize conversations by label. Dragging a chat changes its label; sales deals and their stages remain in Sales pipeline.
         </p>
       </header>
 

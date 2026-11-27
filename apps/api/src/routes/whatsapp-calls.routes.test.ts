@@ -10,9 +10,15 @@ vi.mock("../services/whatsappCalling.service", () => ({ whatsAppCallingEnabled: 
 vi.mock("../services/numberManagement.service", () => ({ numberCallingSettings:m.status }));
 vi.mock("../services/whatsappCallingPolicy.service",()=>({assertFreshCallingNumberScope:(req:unknown)=>m.fresh(req),getCallingPolicy:vi.fn(),recheckCallingPolicy:vi.fn(),saveCallingPolicy:vi.fn(),setOwnCallRing:vi.fn(),writeCallingPanelPresence:vi.fn()}));
 import router from "./whatsapp-calls.routes";
+import { assertChannelAvailable } from "../services/channelAvailability.service";
 let server: Server, origin: string;
 async function request(path: string, body?: unknown, headers: Record<string,string> = {}) { return fetch(origin+path,{method:body === undefined ? "GET":"POST",headers:{Authorization:"Bearer route-test","Content-Type":"application/json",...headers},...(body === undefined ? {} : {body:JSON.stringify(body)})}); }
 describe("WhatsApp Calling HTTP boundaries", () => {
+  it("blocks new call controls while channel rollout is off but permits existing-call cleanup", async () => {
+    vi.mocked(assertChannelAvailable).mockRejectedValueOnce(Object.assign(new Error("Channel disabled"), { statusCode: 403 }));
+    expect((await request("/call/claim", {})).status).toBe(403); expect(m.claim).not.toHaveBeenCalled();
+    expect((await request("/call/end", {})).status).toBe(200); expect(m.end).toHaveBeenCalled();
+  });
   beforeAll(async () => { const app=express(); app.use(express.json(),router); app.use((error:any,_req:any,res:any,_next:any)=>res.status(error.statusCode ?? (error.name === "ZodError" ? 400:500)).json({success:false})); server=app.listen(0,"127.0.0.1"); await new Promise<void>(resolve=>server.once("listening",resolve)); origin=`http://127.0.0.1:${(server.address() as {port:number}).port}`; });
   afterAll(async()=>{await new Promise<void>(resolve=>server.close(()=>resolve()));});
   beforeEach(()=>{vi.clearAllMocks(); process.env.WHATSAPP_CALLING_ENABLED="true"; delete process.env.WHATSAPP_CALL_ICE_SERVERS_JSON; m.fresh.mockImplementation(async(req:any)=>{if(req.actorUserId)throw Error("Support");return req;}); m.claim.mockResolvedValue({claimToken:"a".repeat(43),offer:{type:"offer",sdp:"private-offer"}});m.list.mockResolvedValue({calls:[],numbers:[]});m.pre.mockResolvedValue({status:"PRE_ACCEPTED"});m.accept.mockResolvedValue({status:"CONNECTED"});m.end.mockResolvedValue({ended:true}); });
@@ -25,3 +31,6 @@ describe("WhatsApp Calling HTTP boundaries", () => {
   it("rechecks fresh authority before checking Meta number status",async()=>{m.fresh.mockRejectedValue(Object.assign(Error("Revoked"),{statusCode:403}));expect((await request("/numbers/n/status",undefined,{"x-role":"BUSINESS_ADMIN"})).status).toBe(403);expect(m.status).not.toHaveBeenCalled();});
 
 });
+
+// Existing calling fixtures model an enabled channel; rollout denial is tested separately.
+vi.mock("../services/channelAvailability.service", () => ({ assertChannelAvailable: vi.fn(async () => {}) }));

@@ -1,3 +1,4 @@
+import { assertPartnerFirstTermPaid, firstTermPaymentRequired, firstTermPaymentSelect } from "./partnerFirstTerm.service";
 import { prisma, Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { z } from "zod";
@@ -22,7 +23,7 @@ export type EffectiveRetailPlan = PublicPlan & {
 };
 
 const partnerSelect = {
-  id: true, name: true, type: true, status: true,
+  id: true, name: true, type: true, status: true, ...firstTermPaymentSelect,
   partnerTier: { select: { whiteLabel: true, isActive: true } },
 } satisfies Prisma.TenantSelect;
 
@@ -36,6 +37,7 @@ async function requireRetailPartner(partnerTenantId: string, db: PricingDb) {
       !partner.partnerTier?.whiteLabel || !partner.partnerTier.isActive) {
     throw new ApiError(ErrorCodes.FORBIDDEN, 403, "An active white-label partner plan is required to configure customer prices.");
   }
+  assertPartnerFirstTermPaid(partner);
   return partner;
 }
 
@@ -114,7 +116,7 @@ export async function resolveCustomerPlanCatalog(tenantId: string, db: PricingDb
   // A managed workspace never falls back to NexaFlow direct prices.
   const partner = await db.tenant.findUnique({ where: { id: partnerTenantId }, select: partnerSelect });
   if (tenant.status !== "ACTIVE" || !partner || partner.type !== "WHITE_LABEL" || partner.status !== "ACTIVE" ||
-      !partner.partnerTier?.whiteLabel || !partner.partnerTier.isActive) {
+      !partner.partnerTier?.whiteLabel || !partner.partnerTier.isActive || firstTermPaymentRequired(partner)) {
     return { source: "PARTNER", partnerTenantId, plans: [] };
   }
   const prices = await db.partnerRetailPrice.findMany({

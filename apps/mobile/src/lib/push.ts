@@ -1,7 +1,9 @@
 import type { RemoteMessage } from "@react-native-firebase/messaging";
 import Constants from "expo-constants";
 import type { Href } from "expo-router";
-import { PermissionsAndroid, Platform } from "react-native";
+import * as SecureStore from "expo-secure-store";
+import { AppState, PermissionsAndroid, Platform } from "react-native";
+import { PARTNER_APP_BRAND } from "./appBrand";
 import { api, ApiClientError, authSession } from "./api";
 import { useNotification } from "../store/notification";
 
@@ -11,10 +13,15 @@ interface PushRouter {
 
 type NotificationPermission = "allowed" | "blocked" | "unavailable" | "unknown";
 type RegistrationResult = "registered" | "denied" | "unavailable" | "failed" | "session-changed";
+type AndroidPermissionResult = boolean | "already-asked" | "deferred";
+
+const ANDROID_NOTIFICATION_PROMPT_KEY = "nexaflow_android_notification_prompt_attempted_v1";
+let androidPermissionRequest: Promise<AndroidPermissionResult> | undefined;
 
 function getNativeMessaging() {
   if (Platform.OS !== "android" && Platform.OS !== "ios") return null;
-  if (Constants.expoConfig?.extra?.nativePushEnabled === false) return null;
+  const extra = Constants.expoConfig?.extra;
+  if (extra?.nativePushEnabled === false && !(Platform.OS === "android" && extra.previewAndroidPushEnabled === true)) return null;
   try {
     // Resolve lazily so the web preview and Expo Go can open without Firebase.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -29,12 +36,61 @@ function getNativeMessaging() {
   }
 }
 
-async function ensurePermission({ sdk, messaging }: NonNullable<ReturnType<typeof getNativeMessaging>>) {
+async function askAndroidNotificationPermission(firstOpen: boolean): Promise<AndroidPermissionResult> {
+  if (androidPermissionRequest) {
+    const result = await androidPermissionRequest;
+    // A Settings action may arrive while an automatic check is skipping a prior attempt.
+    return !firstOpen && (result === "already-asked" || result === "deferred")
+      ? askAndroidNotificationPermission(false)
+      : result;
+  }
+
+  androidPermissionRequest = (async () => {
+    const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
+    const alreadyAllowed = await PermissionsAndroid.check(permission);
+    if (firstOpen && AppState.currentState !== "active") return "deferred";
+    if (!firstOpen && alreadyAllowed) return true;
+
+    try {
+      if (firstOpen && await SecureStore.getItemAsync(ANDROID_NOTIFICATION_PROMPT_KEY)) {
+        return alreadyAllowed || "already-asked";
+      }
+      if (firstOpen && AppState.currentState !== "active") return "deferred";
+      // Remember the attempt before asking in case the app is closed with the dialog open.
+      await SecureStore.setItemAsync(ANDROID_NOTIFICATION_PROMPT_KEY, "1");
+    } catch {
+      // Settings can still ask if this install cannot save the attempt marker.
+      if (firstOpen) return alreadyAllowed;
+    }
+
+    if (firstOpen && !alreadyAllowed && AppState.currentState !== "active") {
+      await SecureStore.deleteItemAsync(ANDROID_NOTIFICATION_PROMPT_KEY).catch(() => undefined);
+      return "deferred";
+    }
+    return alreadyAllowed || (await PermissionsAndroid.request(permission)) === PermissionsAndroid.RESULTS.GRANTED;
+  })().finally(() => { androidPermissionRequest = undefined; });
+  return androidPermissionRequest;
+}
+
+export async function requestFirstAndroidNotificationPermission(): Promise<"complete" | "deferred"> {
+  if (Platform.OS !== "android" || Number(Platform.Version) < 33 || !getNativeMessaging()) return "complete";
+  if (AppState.currentState !== "active") return "deferred";
+  try {
+    return (await askAndroidNotificationPermission(true)) === "deferred" ? "deferred" : "complete";
+  } catch {
+    return "complete";
+  }
+}
+
+async function ensurePermission(
+  { sdk, messaging }: NonNullable<ReturnType<typeof getNativeMessaging>>,
+  allowAndroidPrompt: boolean,
+) {
   if (Platform.OS === "android") {
     if (Number(Platform.Version) < 33) return true;
-    const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
-    if (await PermissionsAndroid.check(permission)) return true;
-    return (await PermissionsAndroid.request(permission)) === PermissionsAndroid.RESULTS.GRANTED;
+    return allowAndroidPrompt
+      ? (await askAndroidNotificationPermission(false)) === true
+      : PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
   }
   const status = await sdk.requestPermission(messaging);
   return status === sdk.AuthorizationStatus.AUTHORIZED || status === sdk.AuthorizationStatus.PROVISIONAL;
@@ -54,12 +110,12 @@ export async function getNotificationPermission(): Promise<NotificationPermissio
   }
 }
 
-export async function registerThisDevice(): Promise<RegistrationResult> {
+export async function registerThisDevice({ allowAndroidPrompt = true } = {}): Promise<RegistrationResult> {
   const generation = authSession.generation();
   const native = getNativeMessaging();
   if (!native) return "unavailable";
   try {
-    if (!(await ensurePermission(native))) return "denied";
+    if (!(await ensurePermission(native, allowAndroidPrompt))) return "denied";
     const fcmToken = await native.sdk.getToken(native.messaging);
     if (authSession.generation() !== generation) return "session-changed";
     if (!fcmToken) return "failed";
@@ -110,7 +166,7 @@ export async function wirePushHandlers(router: PushRouter, signal: AbortSignal):
     if (signal.aborted) return;
     useNotification.getState().show({
       title: message.notification?.title ?? "New WhatsApp message",
-      body: message.notification?.body ?? "Open NexaFlow to reply.",
+      body: message.notification?.body ?? `Open ${PARTNER_APP_BRAND?.appName ?? "NexaFlow"} to reply.`,
       conversationId: getConversationId(message),
     });
   });

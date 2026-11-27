@@ -246,7 +246,7 @@ async function loadShopifyOAuth(args: ShopifyConnection, appSecret: string) {
   }
 }
 
-async function resolveShopifyOAuth(args: ShopifyConnection, signal: AbortSignal) {
+export async function resolveShopifyOAuth(args: ShopifyConnection, signal: AbortSignal) {
   const appSecret = process.env.SHOPIFY_CLIENT_SECRET?.trim();
   if (!appSecret) return null;
   const oauth = await loadShopifyOAuth(args, appSecret);
@@ -292,10 +292,10 @@ async function resolveShopifyOAuth(args: ShopifyConnection, signal: AbortSignal)
   return current?.tokenExpiresAt && current.tokenExpiresAt.getTime() > Date.now() ? current : null;
 }
 
-function shopifyAdminQuery(
+export function shopifyAdminQuery(
   { domain, accessToken }: { domain: string; accessToken: string },
   query: string,
-  variables: Record<string, string | null>,
+  variables: Record<string, unknown>,
   signal: AbortSignal,
 ) {
   return fetch(`https://${domain}/admin/api/2026-10/graphql.json`, {

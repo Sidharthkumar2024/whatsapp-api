@@ -6,6 +6,7 @@ import { conversationViewers } from "../services/conversationAccess";
 import { logAudit } from "../services/audit.service";
 import { emitToConversation, emitToTenant } from "../lib/realtime";
 import { sendToConversationViewers } from "../services/pushNotification.service";
+import { assertChannelAvailable, getEffectiveChannelAvailability, isChannelAvailable } from "../services/channelAvailability.service";
 import conversations from "./conversations.routes";
 
 vi.hoisted(() => {
@@ -147,6 +148,30 @@ beforeEach(() => {
       (where.agentId === undefined || candidate.agentId === where.agentId)
     ));
     return row ? { ...row, messages: [] } : null;
+  });
+});
+
+describe("channel rollout restrictions", () => {
+  it("suppresses disabled-channel push and realtime audiences without deleting inbound history", async () => {
+    vi.mocked(isChannelAvailable).mockResolvedValueOnce(false);
+    expect(await conversationViewers("tenant-a", "owned")).toEqual([]); expect(mocks.findUsers).not.toHaveBeenCalled();
+  });
+  it("refuses bulk read changes on a disabled WhatsApp channel", async () => {
+    vi.mocked(assertChannelAvailable).mockRejectedValueOnce(new ApiError("FORBIDDEN", 403, "Channel disabled"));
+    expect((await fetch(`${base}/read-all`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).status).toBe(403);
+    expect(mocks.markRead).not.toHaveBeenCalled();
+  });
+  it("refuses an unavailable direct conversation before sending or changing it", async () => {
+    vi.mocked(assertChannelAvailable).mockRejectedValueOnce(new ApiError("FORBIDDEN", 403, "Channel disabled"));
+    expect((await fetch(`${base}/owned`)).status).toBe(403);
+    expect(mocks.updateConversation).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("keeps disabled channels out of all-channel queries and refuses a forced channel filter", async () => {
+    vi.mocked(getEffectiveChannelAvailability).mockResolvedValueOnce({ channels: { WHATSAPP: true, INSTAGRAM: false, FACEBOOK: false, WEBCHAT: true, TELEGRAM: false }, updatedAt: null });
+    expect((await fetch(base)).status).toBe(200);
+    expect(mocks.listAgentConversations.mock.calls[0][0].where.AND).toContainEqual({ channel: { in: ["WHATSAPP", "WEBCHAT"] } });
+    vi.mocked(getEffectiveChannelAvailability).mockResolvedValueOnce({ channels: { WHATSAPP: true, INSTAGRAM: false, FACEBOOK: true, WEBCHAT: true, TELEGRAM: false }, updatedAt: null });
+    expect((await fetch(`${base}?channel=INSTAGRAM`)).status).toBe(403);
   });
 });
 
@@ -761,3 +786,10 @@ describe("team lead with a custom role limited to assigned chats (ADR-073/087)",
     expect(where.AND).toEqual(expect.arrayContaining([{ agentId: "agent-a" }]));
   });
 });
+
+// These regression fixtures model an enabled channel rollout; dedicated rollout tests cover denial.
+vi.mock("../services/channelAvailability.service", () => ({
+  SUPPORTED_INBOX_CHANNELS: ["WHATSAPP", "INSTAGRAM", "FACEBOOK", "WEBCHAT"],
+  assertChannelAvailable: vi.fn(async () => {}), isChannelAvailable: vi.fn(async () => true),
+  getEffectiveChannelAvailability: vi.fn(async () => ({ channels: { WHATSAPP: true, INSTAGRAM: true, FACEBOOK: true, WEBCHAT: true, TELEGRAM: false }, updatedAt: null })),
+}));

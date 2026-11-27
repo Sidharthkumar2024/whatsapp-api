@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { PublicCmsPage } from "../../src/components/marketing/PublicCmsPage";
 import { LEGAL_OPERATOR, PRODUCT_NAME } from "../../src/lib/brand";
+import { publicPageMetadata } from "../../src/lib/publicSeo";
 
-export const metadata: Metadata = { title: "Privacy Policy" };
+export const metadata: Metadata = publicPageMetadata("/privacy-policy", "Privacy Policy", "How Nexadly Technologies Private Limited handles Nexa Flow business account, contact, messaging, billing and diagnostic data.");
 
 const fallbackBody = [
   "Last updated: August 2026",

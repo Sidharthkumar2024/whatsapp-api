@@ -1,444 +1,150 @@
 "use client";
 
-// Partner wallet page — REAL backend integration.
-//
-// Previous version was a localStorage mock that faked a balance + invented
-// transactions. This rewrite reads from /api/v1/wallets/:tenantId and the
-// transactions endpoint so what you see is what's in Postgres.
-//
-// Recharge: the existing payment integration (Razorpay/Stripe) is a stub
-// until T-021b lands real provider keys. Until then we show a "manual
-// recharge" workflow — operator submits an adjustment which posts to the
-// ledger via /api/v1/wallets/:tenantId/adjust (permission-gated to
-// WALLET_MANAGE; partners typically have it on their own tenant).
-
-import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
-import { api, ApiClientError } from "../../../src/lib/api";
+import { PartnerWalletTopUp } from "../../../src/components/partner/PartnerWalletTopUp";
+import { api, browserSessionIsCurrent, captureBrowserSession, tokenStore } from "../../../src/lib/api";
+import { isImpersonating } from "../../../src/lib/jwtDecode";
 
-interface Wallet {
-  id: string;
-  tenantId: string;
+type Wallet = {
   status: "ACTIVE" | "SUSPENDED";
   billingMode: "PREPAID" | "POSTPAID";
   balanceCredits: number;
   reservedCredits: number;
   creditLimit: number;
   lowBalanceThreshold: number;
-  autoRechargeEnabled: boolean;
-  autoRechargeAmountCredits: number | null;
-  autoRechargePaymentProvider: string | null;
-  lastAutoRechargeAt: string | null;
-  lastAutoRechargeError: string | null;
-}
+};
 
-interface WalletResponse {
-  tenant: { id: string; name: string };
-  wallet: Wallet;
-}
-
-interface TxItem {
+type Transaction = {
   id: string;
-  type: string;
   direction: "CREDIT" | "DEBIT";
   amountCredits: number;
   balanceAfterCredits: number;
   reason: string;
-  referenceType: string | null;
-  referenceId: string | null;
-  actorUser: { id: string; name: string; email: string } | null;
   createdAt: string;
-}
+};
 
-interface TxResponse {
-  items: TxItem[];
-  pagination: { page: number; limit: number; total: number; totalPages: number };
-}
+type WalletResult = {
+  workspace: string;
+  wallet: Wallet | null;
+  transactions: Transaction[] | null;
+};
 
-const PRESET_PACKS = [
-  { credits: 1_000, label: "Starter — 1,000 credits" },
-  { credits: 5_000, label: "Growth — 5,000 credits" },
-  { credits: 25_000, label: "Scale — 25,000 credits" },
-  { credits: 100_000, label: "Enterprise — 100,000 credits" },
-];
+const credits = new Intl.NumberFormat("en-IN");
+const date = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
 
 export default function PartnerWalletPage() {
-  const { user, loading, signOut } = useAuth({
-    required: true,
-    roles: ["WHITE_LABEL_ADMIN"],
-  });
-
-  const tenantId = user?.tenantId ?? null;
-
-  const [wallet, setWallet] = useState<Wallet | null>(null);
-  const [tenantName, setTenantName] = useState<string>("");
-  const [transactions, setTransactions] = useState<TxItem[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  // Recharge request form
-  const [rechargeCredits, setRechargeCredits] = useState<number>(5_000);
-  const [rechargeNote, setRechargeNote] = useState<string>("");
-  const [rechargeMode, setRechargeMode] = useState<"preset" | "custom">("preset");
-  const [customCredits, setCustomCredits] = useState<string>("");
-
-  async function refreshWallet() {
-    if (!tenantId) return;
-    try {
-      const data = await api.get<WalletResponse>(`/api/v1/wallets/${tenantId}`);
-      setWallet(data.wallet);
-      setTenantName(data.tenant.name);
-    } catch (e) {
-      setErr(
-        e instanceof ApiClientError
-          ? `Failed to load wallet: ${e.message}`
-          : "Failed to load wallet.",
-      );
-    }
-  }
-
-  async function refreshTransactions() {
-    if (!tenantId) return;
-    try {
-      const data = await api.get<TxResponse>(
-        `/api/v1/wallets/${tenantId}/transactions?limit=25`,
-      );
-      setTransactions(data.items);
-    } catch (e) {
-      // Transactions failing is not page-fatal — the balance card is what
-      // matters most. Log + continue.
-      console.warn("[partner-wallet] transaction load failed", e);
-    }
-  }
+  const { user, loading, signOut } = useAuth({ required: true, roles: ["WHITE_LABEL_ADMIN"] });
+  const tenantId = user?.tenantId;
+  const workspace = tenantId && user ? `${tenantId}:${user.id}` : null;
+  const [loaded, setLoaded] = useState<WalletResult | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const result = loaded?.workspace === workspace ? loaded : null;
+  const wallet = result?.wallet;
 
   useEffect(() => {
-    if (!user || !tenantId) return;
-    void refreshWallet();
-    void refreshTransactions();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, tenantId]);
+    if (!workspace || !tenantId) return;
+    const controller = new AbortController();
+    const session = captureBrowserSession();
+    const path = `/api/v1/wallets/${encodeURIComponent(tenantId)}`;
+    const options = { signal: controller.signal };
+    void Promise.allSettled([
+      api.get<{ wallet: Wallet }>(`${path}?walletType=PARTNER_CREDIT`, options),
+      api.get<{ items: Transaction[] }>(`${path}/transactions?walletType=PARTNER_CREDIT&limit=25`, options),
+    ]).then(([balance, ledger]) => {
+      if (!controller.signal.aborted && browserSessionIsCurrent(session)) {
+        setLoaded({
+          workspace,
+          wallet: balance.status === "fulfilled" ? balance.value.wallet : null,
+          transactions: ledger.status === "fulfilled" ? ledger.value.items : null,
+        });
+      }
+    });
+    return () => controller.abort();
+  }, [refresh, tenantId, workspace]);
 
-  async function submitRechargeRequest(e: FormEvent) {
-    e.preventDefault();
-    if (!tenantId) return;
-    const credits =
-      rechargeMode === "preset"
-        ? rechargeCredits
-        : Math.max(100, Math.floor(Number(customCredits) || 0));
-    if (credits < 100) {
-      setErr("Minimum recharge is 100 credits.");
-      return;
-    }
-    setBusy(true);
-    setErr(null);
-    setNotice(null);
-    try {
-      // Until T-021b ships Razorpay/Stripe, file as a manual adjustment.
-      // The endpoint exists; only operators with WALLET_MANAGE on this
-      // tenant can hit it. Partners typically have it for their own tenant.
-      await api.post(`/api/v1/wallets/${tenantId}/adjust`, {
-        direction: "CREDIT",
-        type: "MANUAL_ADJUSTMENT",
-        amountCredits: credits,
-        reason: rechargeNote.trim() || `Self-service recharge: ${credits} credits`,
-        referenceType: "PartnerRechargeRequest",
-      });
-      setNotice(
-        `${credits.toLocaleString()} credits posted to ledger. Once T-021b ships payment integration you'll be billed for these; until then this acts as an admin top-up.`,
-      );
-      setRechargeNote("");
-      setCustomCredits("");
-      await refreshWallet();
-      await refreshTransactions();
-    } catch (e) {
-      setErr(
-        e instanceof ApiClientError ? e.message : "Recharge request failed.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
+  const refreshWallet = useCallback(() => {
+    setLoaded(null);
+    setRefresh((value) => value + 1);
+  }, []);
 
-  if (loading || !user) {
-    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
-  }
-  if (!tenantId) {
-    return (
-      <PartnerShell user={user} signOut={signOut}>
-        <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          Your user account is not associated with a tenant. Contact a
-          SuperAdmin to assign you to a tenant before using the wallet.
-        </div>
-      </PartnerShell>
-    );
-  }
-
-  const isLow =
-    wallet !== null && wallet.balanceCredits <= wallet.lowBalanceThreshold;
-  const isEmpty = wallet !== null && wallet.balanceCredits <= 0;
+  if (loading || !user) return <p role="status" className="p-6 text-sm text-[var(--nx-muted)]">Loading partner wallet…</p>;
+  const canTopUp = (user.partnerRole ?? "OWNER") === "OWNER" && !isImpersonating(tokenStore.getAccess());
 
   return (
     <PartnerShell user={user} signOut={signOut}>
-      <header className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">Wallet</h1>
-        <p className="mt-1 text-sm text-[var(--nx-muted)]">
-          {tenantName ? `${tenantName} · ` : ""}credits, ledger, and recharge.
-          All numbers are live from your Postgres ledger.
-        </p>
-      </header>
-
-      {(err || notice) && (
-        <div
-          className={`mb-4 rounded-md px-3 py-2 text-sm ${
-            err
-              ? "border border-red-200 bg-red-50 text-red-700"
-              : "border border-emerald-200 bg-emerald-50 text-emerald-700"
-          }`}
-        >
-          {err ?? notice}
-        </div>
-      )}
-
-      {/* Balance card */}
-      <section
-        className={`mb-6 rounded-lg border p-5 shadow-sm ${
-          isEmpty
-            ? "border-red-300 bg-red-50"
-            : isLow
-              ? "border-amber-300 bg-amber-50"
-              : "border-[var(--nx-border)] bg-[var(--nx-surface)]"
-        }`}
-      >
-        {!wallet && <div className="text-sm text-[var(--nx-muted)]">Loading balance…</div>}
-        {wallet && (
-          <>
-            <div className="flex items-end justify-between gap-3">
-              <div>
-                <div className="text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">
-                  Available balance
-                </div>
-                <div
-                  className={`mt-1 font-mono text-3xl font-semibold ${
-                    isEmpty
-                      ? "text-red-900"
-                      : isLow
-                        ? "text-amber-900"
-                        : "text-[var(--nx-text)]"
-                  }`}
-                >
-                  {wallet.balanceCredits.toLocaleString()}{" "}
-                  <span className="text-base text-[var(--nx-muted)]">credits</span>
-                </div>
-                {wallet.reservedCredits > 0 && (
-                  <div className="mt-1 text-xs text-[var(--nx-muted)]">
-                    {wallet.reservedCredits.toLocaleString()} credits reserved
-                    (in-flight sends)
-                  </div>
-                )}
-              </div>
-              <div className="text-right text-xs text-[var(--nx-muted)]">
-                <div>
-                  Threshold:{" "}
-                  <span className="font-mono">
-                    {wallet.lowBalanceThreshold.toLocaleString()}
-                  </span>
-                </div>
-                <div>
-                  Status:{" "}
-                  <span
-                    className={
-                      wallet.status === "ACTIVE"
-                        ? "font-semibold text-emerald-700"
-                        : "font-semibold text-red-700"
-                    }
-                  >
-                    {wallet.status}
-                  </span>
-                </div>
-                <div>
-                  Mode: <span className="font-mono">{wallet.billingMode}</span>
-                </div>
-              </div>
-            </div>
-            {isLow && (
-              <div className="mt-3 rounded-md bg-white/50 px-3 py-2 text-xs">
-                <strong>
-                  {isEmpty
-                    ? "Wallet is empty."
-                    : "Wallet balance is below your low-balance threshold."}
-                </strong>{" "}
-                {wallet.autoRechargeEnabled
-                  ? `Auto-recharge is on (${(wallet.autoRechargeAmountCredits ?? 0).toLocaleString()} credits per top-up via ${wallet.autoRechargePaymentProvider ?? "—"}).`
-                  : "Auto-recharge is off — submit a recharge below."}
-              </div>
-            )}
-            {wallet.lastAutoRechargeError && (
-              <div className="mt-2 rounded-md border border-red-200 bg-[var(--nx-surface)] px-3 py-2 text-xs text-red-700">
-                <strong>Last auto-recharge attempt failed:</strong>{" "}
-                {wallet.lastAutoRechargeError}
-              </div>
-            )}
-          </>
-        )}
-      </section>
-
-      <div className="grid gap-6 lg:grid-cols-[1fr,360px]">
-        {/* Recharge form */}
-        <section className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
-          <h2 className="text-base font-semibold text-[var(--nx-text)]">
-            Submit recharge
-          </h2>
-          <p className="mt-1 text-xs text-[var(--nx-muted)]">
-            Razorpay / Stripe integration ships in T-021b. Until then,
-            submitted recharges post to your ledger as a manual adjustment for
-            audit. You&apos;ll be billed when the payment integration is wired.
-          </p>
-
-          <form onSubmit={submitRechargeRequest} className="mt-4 space-y-4">
-            <div className="flex gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => setRechargeMode("preset")}
-                className={`rounded px-3 py-1.5 font-medium ${
-                  rechargeMode === "preset"
-                    ? "min-h-12 bg-[#0b8560] text-white"
-                    : "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)]"
-                }`}
-              >
-                Preset
-              </button>
-              <button
-                type="button"
-                onClick={() => setRechargeMode("custom")}
-                className={`rounded px-3 py-1.5 font-medium ${
-                  rechargeMode === "custom"
-                    ? "min-h-12 bg-[#0b8560] text-white"
-                    : "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)]"
-                }`}
-              >
-                Custom amount
-              </button>
-            </div>
-
-            {rechargeMode === "preset" ? (
-              <div className="grid gap-2 sm:grid-cols-2">
-                {PRESET_PACKS.map((p) => (
-                  <label
-                    key={p.credits}
-                    className={`flex cursor-pointer items-center gap-2 rounded-md border p-3 text-sm transition ${
-                      rechargeCredits === p.credits
-                        ? "border-emerald-500 bg-emerald-50"
-                        : "border-[var(--nx-border)] hover:border-[var(--nx-border)]"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="pack"
-                      value={p.credits}
-                      checked={rechargeCredits === p.credits}
-                      onChange={() => setRechargeCredits(p.credits)}
-                      className="h-3 w-3"
-                    />
-                    <div className="flex-1">
-                      <div className="font-medium">{p.label}</div>
-                      <div className="font-mono text-[10px] text-[var(--nx-muted)]">
-                        {p.credits.toLocaleString()} credits
-                      </div>
-                    </div>
-                  </label>
-                ))}
-              </div>
-            ) : (
-              <label className="block text-xs font-medium text-[var(--nx-text)]">
-                Credits (minimum 100)
-                <input
-                  type="number"
-                  min="100"
-                  step="100"
-                  value={customCredits}
-                  onChange={(e) => setCustomCredits(e.target.value)}
-                  placeholder="10000"
-                  className="min-h-12 mt-1 w-full rounded border border-[var(--nx-border)] px-2 py-1.5 font-mono text-sm focus:border-emerald-500 focus:outline-none"
-                />
-              </label>
-            )}
-
-            <label className="block text-xs font-medium text-[var(--nx-text)]">
-              Note (optional, shown in the ledger)
-              <input
-                value={rechargeNote}
-                onChange={(e) => setRechargeNote(e.target.value)}
-                placeholder="Top-up for Q2 sales push"
-                className="min-h-12 mt-1 w-full rounded border border-[var(--nx-border)] px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
-              />
-            </label>
-
-            <button
-              type="submit"
-              disabled={busy}
-              className="min-h-12 rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-700 disabled:opacity-50"
-            >
-              {busy ? "Submitting…" : "Submit recharge"}
-            </button>
-          </form>
-        </section>
-
-        {/* Recent transactions */}
-        <section className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-base font-semibold text-[var(--nx-text)]">
-              Recent ledger
-            </h2>
-            <button
-              type="button"
-              onClick={() => void refreshTransactions()}
-              className="text-xs font-medium text-emerald-700 hover:underline"
-            >
-              Refresh
-            </button>
+      <div className="mx-auto max-w-6xl space-y-5">
+        <header className="nx-surface flex flex-wrap items-start justify-between gap-4 p-5 sm:p-6">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">Partner wallet</h1>
+            <p className="mt-1.5 text-sm leading-6 text-[var(--nx-muted)]">Credits for your partner plan and additional customer accounts.</p>
           </div>
-          {transactions.length === 0 && (
-            <div className="rounded border border-dashed border-[var(--nx-border)] py-6 text-center text-xs text-[var(--nx-muted)]">
-              No transactions yet
+          <div className="flex flex-wrap gap-2">
+            <Link href="/partner/plan" className="nx-workspace-button min-h-11 px-4">Partner plan</Link>
+            <Link href="/partner/customers" className="nx-workspace-button min-h-11 px-4">Customers</Link>
+          </div>
+        </header>
+
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+          <section className="nx-surface p-5 sm:p-6" aria-labelledby="partner-wallet-balance">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="partner-wallet-balance" className="font-semibold text-[var(--nx-text)]">Available balance</h2>
+              <button type="button" className="nx-workspace-button min-h-10 px-3 text-sm" onClick={refreshWallet}>Refresh</button>
             </div>
+            {!result && <p role="status" className="mt-3 text-sm text-[var(--nx-muted)]">Loading balance…</p>}
+            {result && !wallet && <p role="alert" className="mt-3 text-sm text-[var(--nx-muted)]">The partner credit balance could not be loaded.</p>}
+            {wallet && (
+              <>
+                <p className="mt-2 text-3xl font-bold tracking-tight text-[var(--nx-text)]">{credits.format(wallet.balanceCredits)} <span className="text-sm font-medium text-[var(--nx-muted)]">credits</span></p>
+                <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                  <div><dt className="text-[var(--nx-muted)]">Status</dt><dd className="mt-1 font-semibold">{wallet.status === "ACTIVE" ? "Active" : "Suspended"}</dd></div>
+                  <div><dt className="text-[var(--nx-muted)]">Billing mode</dt><dd className="mt-1 font-semibold">{wallet.billingMode === "PREPAID" ? "Prepaid" : "Postpaid"}</dd></div>
+                  <div><dt className="text-[var(--nx-muted)]">Reserved</dt><dd className="mt-1 font-semibold">{credits.format(wallet.reservedCredits)}</dd></div>
+                  <div><dt className="text-[var(--nx-muted)]">Credit limit</dt><dd className="mt-1 font-semibold">{credits.format(wallet.creditLimit)}</dd></div>
+                </dl>
+                {wallet.balanceCredits <= wallet.lowBalanceThreshold && (
+                  <p role="status" className="mt-4 rounded-lg bg-[var(--nx-warning-soft)] p-3 text-sm text-[var(--nx-text)]">
+                    {wallet.balanceCredits <= 0 ? "Your wallet is empty." : "Your wallet balance is below its low-balance threshold."}
+                  </p>
+                )}
+              </>
+            )}
+          </section>
+          {canTopUp ? (
+            <PartnerWalletTopUp key={workspace} onSettled={refreshWallet} />
+          ) : (
+            <section className="nx-surface p-5 sm:p-6" aria-labelledby="partner-wallet-topups">
+              <h2 id="partner-wallet-topups" className="font-semibold text-[var(--nx-text)]">Top-up payments</h2>
+              <p className="mt-2 text-sm leading-6 text-[var(--nx-muted)]">The owner can add partner credits from their own session.</p>
+            </section>
           )}
-          <ul className="max-h-[60vh] divide-y divide-[var(--nx-border)] overflow-y-auto text-xs">
-            {transactions.map((t) => (
-              <li key={t.id} className="py-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                      t.direction === "CREDIT"
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-red-100 text-red-800"
-                    }`}
-                  >
-                    {t.direction === "CREDIT" ? "+" : "−"}
-                    {t.amountCredits.toLocaleString()}
-                  </span>
-                  <span className="font-mono text-[9px] text-[var(--nx-muted)]">
-                    {t.type}
-                  </span>
-                </div>
-                <div className="mt-1 truncate text-[var(--nx-text)]">{t.reason}</div>
-                <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px] text-[var(--nx-muted)]">
-                  <span>
-                    {new Date(t.createdAt).toLocaleString("en-IN", {
-                      day: "2-digit",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </span>
-                  <span className="font-mono">
-                    bal {t.balanceAfterCredits.toLocaleString()}
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ul>
+        </div>
+
+        <section className="nx-surface p-5 sm:p-6" aria-labelledby="partner-wallet-ledger">
+          <h2 id="partner-wallet-ledger" className="font-semibold text-[var(--nx-text)]">Recent ledger</h2>
+          {!result && <p role="status" className="mt-3 text-sm text-[var(--nx-muted)]">Loading transactions…</p>}
+          {result && !result.transactions && <p role="alert" className="mt-3 text-sm text-[var(--nx-muted)]">The ledger could not be loaded. Refresh the wallet to try again.</p>}
+          {result?.transactions?.length === 0 && <p className="mt-3 text-sm text-[var(--nx-muted)]">No partner credit transactions yet.</p>}
+          {Boolean(result?.transactions?.length) && (
+            <ul className="mt-3 divide-y divide-[var(--nx-border)]">
+              {result?.transactions?.map((transaction) => (
+                <li key={transaction.id} className="flex flex-wrap justify-between gap-3 py-3 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words font-medium text-[var(--nx-text)]">{transaction.reason}</p>
+                    <p className="mt-1 text-xs text-[var(--nx-muted)]">{date.format(new Date(transaction.createdAt))}</p>
+                  </div>
+                  <div className="shrink-0 text-end">
+                    <p className={transaction.direction === "CREDIT" ? "font-semibold text-[var(--ag-green-strong)]" : "font-semibold text-[var(--nx-text)]"}>
+                      {transaction.direction === "CREDIT" ? "+" : "−"}{credits.format(transaction.amountCredits)} credits
+                    </p>
+                    <p className="mt-1 text-xs text-[var(--nx-muted)]">Balance {credits.format(transaction.balanceAfterCredits)}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       </div>
     </PartnerShell>

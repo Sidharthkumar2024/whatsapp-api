@@ -14,6 +14,9 @@ function ResetPasswordInner() {
   const { t } = useI18n();
   const params = useSearchParams();
   const token = params?.get("token");
+  const portal = params?.get("portal");
+  const invitePortal = params?.get("invite") === "1" && (portal === "reseller" || portal === "partner") ? portal : null;
+  const inviteAccount = invitePortal === "reseller" ? "reseller" : "White-label";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +44,7 @@ function ResetPasswordInner() {
     setBusy(true);
     try {
       await resetPassword(token, password);
-      setInfo(t("auth.reset.updated"));
+      setInfo(invitePortal ? `Your ${inviteAccount} account is active. Sign in to open your portal.` : t("auth.reset.updated"));
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : t("auth.reset.resetFailed"));
     } finally {
@@ -52,7 +55,7 @@ function ResetPasswordInner() {
   return (
     <>
       <h1 className="text-xl font-semibold">
-        {token ? t("auth.reset.setTitle") : t("auth.reset.requestTitle")}
+        {token && invitePortal ? `Set your ${inviteAccount} password` : token ? t("auth.reset.setTitle") : t("auth.reset.requestTitle")}
       </h1>
 
       {info && (
@@ -90,7 +93,7 @@ function ResetPasswordInner() {
             {busy ? t("auth.login.resending") : t("auth.reset.sendLink")}
           </button>
         </form>
-      ) : (
+      ) : info && invitePortal ? null : (
         <form onSubmit={onReset} className="mt-6 space-y-4">
           <div>
             <label htmlFor="reset-password" className="block text-sm font-medium text-slate-700">
@@ -118,8 +121,8 @@ function ResetPasswordInner() {
       )}
 
       <p className="mt-6 text-center text-sm text-slate-600">
-        <Link href="/login" className="font-medium text-emerald-700 hover:underline">
-          {t("auth.signup.backToLogin")}
+        <Link href={invitePortal ? `/login?portal=${invitePortal}` : "/login"} className="font-medium text-emerald-700 hover:underline">
+          {invitePortal ? `Sign in to the ${inviteAccount} portal` : t("auth.signup.backToLogin")}
         </Link>
       </p>
     </>

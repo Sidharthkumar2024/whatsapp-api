@@ -4,6 +4,7 @@ import { prisma, ConversationChannel, MessageDirection } from "@nexaflow/db";
 import { ingestInboundChannelMessage, channelContactKey } from "../services/channelIngest.service";
 import { buildWebchatWidgetJs } from "../services/webchatWidget.service";
 import { subscribeWebchat } from "../services/webchatStream.service";
+import { assertChannelAvailable } from "../services/channelAvailability.service";
 
 // Public web-chat channel (T-042). Unauthenticated widget endpoints:
 //   POST /:tenantId/message  — visitor sends a message (lands in the inbox)
@@ -13,6 +14,9 @@ import { subscribeWebchat } from "../services/webchatStream.service";
 // surfaced here on poll; a live socket transport is a follow-up.
 
 const router = Router();
+router.use("/:tenantId", async (req, _res, next) => {
+  try { const { tenantId } = paramsSchema.parse(req.params); await assertChannelAvailable("WEBCHAT", tenantId); next(); } catch (error) { next(error); }
+});
 
 const paramsSchema = z.object({
   tenantId: z.string().trim().min(1).max(64),

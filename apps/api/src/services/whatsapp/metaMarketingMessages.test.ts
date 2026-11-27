@@ -112,3 +112,6 @@ describe("native GIF template transport", () => {
     expect(JSON.parse(String(fetchMeta.mock.calls[0][1]?.body))).not.toHaveProperty("product_policy");
   });
 });
+
+// Existing transport/config fixtures model an enabled rollout.
+vi.mock("../channelAvailability.service", () => ({ assertChannelAvailable: vi.fn(async () => {}), isChannelAvailable: vi.fn(async () => true) }));

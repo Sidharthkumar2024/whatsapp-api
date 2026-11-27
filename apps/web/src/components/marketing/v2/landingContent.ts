@@ -68,7 +68,7 @@ export const STORIES: Story[] = [
       { Icon: BrainCircuit, title: "Knowledge base", text: "Answers come only from the documents and pages you add." },
       { Icon: Users, title: "Hand-over to people", text: "Unsure or upset customers go straight to your team with the full chat." },
       { Icon: KeyRound, title: "Your own AI key", text: "Pay your AI provider directly; keys are encrypted and never shown again." },
-      { Icon: Gauge, title: "Spend you control", text: "Daily and monthly limits per workspace, plus a log of every key change." },
+      { Icon: Gauge, title: "Spend you control", text: "Daily and monthly limits per business account, plus a log of every key change." },
     ],
     chipsLabel: "Use a key from",
     chips: ["OpenAI", "Anthropic", "Gemini", "DeepSeek", "Groq", "Mistral", "OpenRouter", "xAI", "Azure OpenAI"],
@@ -181,7 +181,7 @@ export const STORIES: Story[] = [
 
 export const FAQS = [
   { q: "Is this the official WhatsApp API?", a: "Yes. Numbers connect through Meta's own sign-up window to the WhatsApp Cloud API — no WhatsApp Web automation and no risk of a ban for using unofficial tools." },
-  { q: "Which channels can my team answer from?", a: "WhatsApp, Instagram, Messenger and your website chat share one inbox. Email and SMS campaigns and Facebook and Instagram posts run from the same workspace." },
+  { q: "Which channels can my team answer from?", a: "WhatsApp, Instagram, Messenger and your website chat share one inbox. Email and SMS campaigns and Facebook and Instagram posts run from the same business account." },
   { q: "Can I use my own AI provider?", a: "Yes. Add a key from OpenAI, Anthropic, Google Gemini and others. The AI answers from your own documents and hands over to a person when it isn't sure." },
   { q: "What do I pay for?", a: "Your plan covers the software. WhatsApp's own charges per message are shown separately — use the cost calculator to estimate them." },
   { q: "Do I need a card to start?", a: "No. Create an account, connect your number when you're ready, and upgrade from inside the panel." },

@@ -1,0 +1,34 @@
+import { availableInboxChannels, channelComposerCapabilities, channelInfo, enabledInboxRows, inboxEndpoint, isInboxChannelEnabled, parseChannelAvailability, type ChannelAvailability } from "./inboxChannels";
+
+describe("Inbox channels", () => {
+  it("fails closed until availability is known and omits disabled or unimplemented channels", () => {
+    expect(availableInboxChannels(null)).toEqual([]);
+    const result: ChannelAvailability = { updatedAt: null, channels: { WHATSAPP: false, INSTAGRAM: true, FACEBOOK: false, WEBCHAT: true, TELEGRAM: false } };
+    expect(availableInboxChannels(result).map(c => c.key)).toEqual(["INSTAGRAM", "WEBCHAT"]);
+    expect(channelInfo("TELEGRAM")).toBeUndefined();
+  });
+  it("retains agent assignment and applies the exact channel scope", () => {
+    const url = new URL(inboxEndpoint("INSTAGRAM", "AGENT"), "https://local.example");
+    expect(url.searchParams.get("channel")).toBe("INSTAGRAM");
+    expect(url.searchParams.get("assignedToMe")).toBe("true");
+    expect(url.searchParams.has("wabaNumberId")).toBe(false);
+    expect(new URL(inboxEndpoint("ALL", "BUSINESS_ADMIN"), "https://local.example").searchParams.has("channel")).toBe(false);
+  });
+  it("offers only the supported composer actions for each channel", () => {
+    expect(channelComposerCapabilities("WHATSAPP")).toMatchObject({ voice: true, location: true, templates: true, reactions: true });
+    for (const channel of ["INSTAGRAM", "FACEBOOK"]) expect(channelComposerCapabilities(channel)).toMatchObject({ text: true, image: true, richMedia: false, voice: false, location: false, templates: false, reactions: false, quotedReply: false });
+    expect(channelComposerCapabilities("WEBCHAT")).toMatchObject({ text: true, richMedia: true, voice: false, templates: false });
+    expect(Object.values(channelComposerCapabilities("TELEGRAM")).some(Boolean)).toBe(false);
+  });
+  it("rejects malformed availability and never promotes unknown or missing channels to WhatsApp", () => {
+    for (const value of [null, {}, { channels: {} }, { channels: { WHATSAPP: "true" }, updatedAt: null }]) expect(parseChannelAvailability(value)).toBeNull();
+    const state: ChannelAvailability = { channels: { WHATSAPP: true, INSTAGRAM: false, FACEBOOK: true, WEBCHAT: false }, updatedAt: "2026-11-27T12:00:00Z" };
+    expect(parseChannelAvailability(state)).toEqual(state);
+    expect(parseChannelAvailability({ ...state, updatedAt: "invalid" })).toBeNull();
+    expect(parseChannelAvailability({ ...state, channels: { ...state.channels, TELEGRAM: true } })).toBeNull();
+    expect(isInboxChannelEnabled(state, undefined)).toBe(false);
+    expect(isInboxChannelEnabled(state, "TELEGRAM")).toBe(false);
+    expect(enabledInboxRows([{ channel: undefined }, { channel: "TELEGRAM" }, { channel: "INSTAGRAM" }, { channel: "FACEBOOK" }, { channel: "WHATSAPP" }], state, "ALL")).toEqual([{ channel: "FACEBOOK" }, { channel: "WHATSAPP" }]);
+    expect(enabledInboxRows([{ channel: "WHATSAPP" }, { channel: "FACEBOOK" }], state, "FACEBOOK")).toEqual([{ channel: "FACEBOOK" }]);
+  });
+});

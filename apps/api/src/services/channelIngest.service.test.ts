@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  transaction: vi.fn(), lock: vi.fn(), replay: vi.fn(), accounts: vi.fn(), tenant: vi.fn(),
   contactUpsert: vi.fn(),
   convFindFirst: vi.fn(),
   convCreate: vi.fn(),
@@ -15,6 +16,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => {
   return {
     ...actual,
     prisma: {
+      $transaction: mocks.transaction,
       contact: { upsert: mocks.contactUpsert },
       conversation: {
         findFirst: mocks.convFindFirst,
@@ -38,6 +40,12 @@ import {
 
 beforeEach(() => {
   Object.values(mocks).forEach((m) => (m as ReturnType<typeof vi.fn>).mockReset());
+  mocks.transaction.mockImplementation(async work => work({
+    $executeRaw: mocks.lock, tenant: { findFirst: mocks.tenant }, instagramAccount: { findMany: mocks.accounts }, socialAccount: { findMany: mocks.accounts },
+    contact: { upsert: mocks.contactUpsert }, conversation: { findFirst: mocks.convFindFirst, create: mocks.convCreate, update: mocks.convUpdate },
+    message: { findUnique: mocks.replay, create: mocks.msgCreate },
+  }));
+  mocks.accounts.mockResolvedValue([{ tenantId: "t1" }]); mocks.tenant.mockResolvedValue({ id: "t1" }); mocks.replay.mockResolvedValue(null);
   mocks.contactUpsert.mockResolvedValue({ id: "c1" });
   mocks.convFindFirst.mockResolvedValue(null);
   mocks.convCreate.mockResolvedValue({ id: "conv1" });
@@ -117,7 +125,33 @@ describe("ingestInboundChannelMessage", () => {
     });
     expect(mocks.convCreate).not.toHaveBeenCalled();
     expect(mocks.convUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "existing" } }),
+      expect.objectContaining({ where: { id: "existing", tenantId: "t1" } }),
     );
+  });
+});
+
+describe("social message identity and durable dedupe", () => {
+  const input = { tenantId: "t1", channel: ConversationChannel.INSTAGRAM, externalId: "sender", receivingAccountId: "IG1", providerMessageId: "mid-1", text: "hi" };
+  it("requires the signed message and receiving account identity", async () => {
+    await expect(ingestInboundChannelMessage({ ...input, providerMessageId: undefined })).rejects.toMatchObject({ statusCode: 400 });
+    expect(mocks.contactUpsert).not.toHaveBeenCalled();
+  });
+  it("keeps receiving accounts separate and saves the provider namespace", async () => {
+    await ingestInboundChannelMessage(input);
+    expect(mocks.contactUpsert.mock.calls[0][0].where.tenantId_phoneNumber.phoneNumber).toBe("instagram:IG1:sender");
+    expect(mocks.msgCreate.mock.calls[0][0].data.metaMessageId).toMatch(/^omni:INSTAGRAM:IG1:[a-f0-9]{64}$/);
+    expect(channelContactKey(ConversationChannel.INSTAGRAM, "sender", "IG2")).toBe("instagram:IG2:sender");
+  });
+  it("returns the existing message without creating contacts/threads or emitting again", async () => {
+    mocks.replay.mockResolvedValue({ id: "old-message", conversation: { id: "old-thread", tenantId: "t1", channel: "INSTAGRAM", channelUserId: "sender", contactId: "old-contact" } });
+    expect(await ingestInboundChannelMessage(input)).toEqual({ conversationId: "old-thread", contactId: "old-contact", messageId: "old-message", duplicate: true });
+    expect(mocks.contactUpsert).not.toHaveBeenCalled(); expect(mocks.emitToConversation).not.toHaveBeenCalled();
+  });
+  it("fails closed on ambiguous or changed tenant binding before writing", async () => {
+    for (const accounts of [[{ tenantId: "foreign" }], [{ tenantId: "t1" }, { tenantId: "foreign" }]]) {
+      mocks.accounts.mockResolvedValueOnce(accounts);
+      await expect(ingestInboundChannelMessage(input)).rejects.toMatchObject({ statusCode: 409 });
+    }
+    expect(mocks.contactUpsert).not.toHaveBeenCalled();
   });
 });

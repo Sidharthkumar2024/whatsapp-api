@@ -1,21 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  accountFindFirst: vi.fn(),
+  accountFindMany: vi.fn(),
+  ingest: vi.fn(),
   ruleFindMany: vi.fn(),
+  ruleFindFirst: vi.fn(),
+  ruleCreate: vi.fn(),
+  ruleUpdate: vi.fn(),
+  numberFindFirst: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
+  ConversationChannel: { INSTAGRAM: "INSTAGRAM" },
   prisma: {
-    instagramAccount: { findFirst: mocks.accountFindFirst },
-    instagramAutoReply: { findMany: mocks.ruleFindMany },
+    instagramAccount: { findMany: mocks.accountFindMany },
+    instagramAutoReply: { findMany: mocks.ruleFindMany, findFirst: mocks.ruleFindFirst, create: mocks.ruleCreate, update: mocks.ruleUpdate },
+    wabaNumber: { findFirst: mocks.numberFindFirst },
   },
 }));
+
+vi.mock("./channelIngest.service", () => ({ ingestInboundChannelMessage: mocks.ingest }));
 
 import {
   matchAutoReply,
   parseInstagramWebhook,
   processInstagramEvents,
+  createRule,
+  updateRule,
+  validateCommentRuleOptions,
   type AutoReplyRule,
 } from "./instagram.service";
 
@@ -31,6 +43,56 @@ function rule(over: Partial<AutoReplyRule>): AutoReplyRule {
     ...over,
   };
 }
+
+describe("comment rule configuration", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("requires a comment trigger and a nonempty intent for AI matching", () => {
+    expect(() => validateCommentRuleOptions({ trigger: "DM", matchType: "AI_INTENT", intent: "Wants a quote" })).toThrow();
+    expect(() => validateCommentRuleOptions({ trigger: "COMMENT", matchType: "AI_INTENT", intent: " " })).toThrow();
+    expect(() => validateCommentRuleOptions({ trigger: "COMMENT", matchType: "AI_INTENT", intent: "Wants a quote" })).not.toThrow();
+  });
+
+  it("allows a WhatsApp continuation only in a private comment reply", () => {
+    expect(() => validateCommentRuleOptions({ trigger: "COMMENT", replyVia: "COMMENT", waNumberId: "number" })).toThrow();
+    expect(() => validateCommentRuleOptions({ trigger: "COMMENT", replyVia: "DM", waText: "Hello" })).toThrow();
+    expect(() => validateCommentRuleOptions({ trigger: "COMMENT", replyVia: "DM", waNumberId: "number", waText: "Hello" })).not.toThrow();
+  });
+
+  it("refuses a WhatsApp number belonging to another workspace before saving", async () => {
+    mocks.numberFindFirst.mockResolvedValue(null);
+    await expect(createRule("tenant-a", {
+      name: "Product question", trigger: "COMMENT", replyVia: "DM", matchType: "ANY",
+      responseText: "Message us here", waNumberId: "number-b",
+    })).rejects.toMatchObject({ statusCode: 400 });
+    expect(mocks.numberFindFirst).toHaveBeenCalledWith({
+      where: { id: "number-b", tenantId: "tenant-a", status: "ACTIVE" }, select: { id: true },
+    });
+    expect(mocks.ruleCreate).not.toHaveBeenCalled();
+  });
+
+  it("persists validated intent and continuation fields on the owning tenant", async () => {
+    mocks.numberFindFirst.mockResolvedValue({ id: "number-a" });
+    mocks.ruleCreate.mockResolvedValue({ id: "rule-a" });
+    await createRule("tenant-a", {
+      name: "Product question", trigger: "COMMENT", replyVia: "DM", matchType: "AI_INTENT",
+      responseText: "Message us here", intent: "  Wants a price  ", waNumberId: "number-a", waText: "  Price please  ",
+    });
+    expect(mocks.ruleCreate).toHaveBeenCalledWith({ data: expect.objectContaining({
+      tenantId: "tenant-a", matchType: "AI_INTENT", intent: "Wants a price", waNumberId: "number-a", waText: "Price please",
+    }) });
+  });
+
+  it("allows disabling a rule after its connected number becomes unavailable", async () => {
+    mocks.ruleFindFirst.mockResolvedValue({
+      id: "rule-a", name: "Rule", trigger: "COMMENT", replyVia: "DM", matchType: "ANY",
+      responseText: "Hello", enabled: true, waNumberId: "old-number", waText: "hello",
+    });
+    await updateRule("tenant-a", "rule-a", { enabled: false });
+    expect(mocks.numberFindFirst).not.toHaveBeenCalled();
+    expect(mocks.ruleUpdate).toHaveBeenCalledWith({ where: { id: "rule-a", tenantId: "tenant-a" }, data: { enabled: false } });
+  });
+});
 
 describe("matchAutoReply", () => {
   it("CONTAINS matches when text includes any keyword (case-insensitive)", () => {
@@ -74,11 +136,11 @@ describe("parseInstagramWebhook", () => {
       entry: [
         {
           id: "acct1",
-          messaging: [{ sender: { id: "u9" }, recipient: { id: "acct1" }, message: { text: "price?" } }],
+          messaging: [{ sender: { id: "u9" }, recipient: { id: "acct1" }, message: { mid: "ig-mid", text: "price?" } }],
         },
       ],
     });
-    expect(events).toEqual([{ igUserId: "acct1", trigger: "DM", text: "price?", senderId: "u9" }]);
+    expect(events).toEqual([{ igUserId: "acct1", trigger: "DM", text: "price?", senderId: "u9", providerMessageId: "ig-mid" }]);
   });
 
   it("extracts a comment event with comment id", () => {
@@ -104,33 +166,76 @@ describe("parseInstagramWebhook", () => {
 });
 
 describe("processInstagramEvents", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => { vi.clearAllMocks(); mocks.ingest.mockResolvedValue({ messageId: "m1" }); });
+
+  it("persists a signed inbound DM while rollout is disabled and skips outbound rule dispatch", async () => {
+    const { isChannelAvailable } = await import("./channelAvailability.service");
+    mocks.accountFindMany.mockResolvedValue([{ tenantId: "t1" }]);
+    vi.mocked(isChannelAvailable).mockResolvedValueOnce(false);
+    expect(await processInstagramEvents([{ igUserId: "acct1", trigger: "DM", text: "hello", senderId: "user1", providerMessageId: "signed-message" }])).toMatchObject([{ status: "no_match" }]);
+    expect(mocks.ingest).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1", providerMessageId: "signed-message" }));
+    expect(mocks.ruleFindMany).not.toHaveBeenCalled();
+  });
 
   it("returns no_account when the IG id isn't connected", async () => {
-    mocks.accountFindFirst.mockResolvedValue(null);
+    mocks.accountFindMany.mockResolvedValue([]);
     const out = await processInstagramEvents([
-      { igUserId: "x", trigger: "DM", text: "hi", senderId: "u1" },
+      { igUserId: "x", trigger: "DM", text: "hi", senderId: "u1", providerMessageId: "ig-mid" },
     ]);
     expect(out[0].status).toBe("no_account");
   });
 
   it("resolves the matching rule for a connected account", async () => {
-    mocks.accountFindFirst.mockResolvedValue({ tenantId: "t1" });
+    mocks.accountFindMany.mockResolvedValue([{ tenantId: "t1" }]);
     mocks.ruleFindMany.mockResolvedValue([
       { id: "r1", trigger: "DM", replyVia: "DM", matchType: "CONTAINS", keywords: ["price"], responseText: "₹999", enabled: true, order: 0 },
     ]);
     const out = await processInstagramEvents([
-      { igUserId: "acct1", trigger: "DM", text: "what is the price?", senderId: "u1" },
+      { igUserId: "acct1", trigger: "DM", text: "what is the price?", senderId: "u1", providerMessageId: "ig-mid" },
     ]);
     expect(out[0]).toMatchObject({ status: "matched", ruleId: "r1", reply: "₹999", replyVia: "DM" });
   });
 
   it("returns no_match when no rule applies", async () => {
-    mocks.accountFindFirst.mockResolvedValue({ tenantId: "t1" });
+    mocks.accountFindMany.mockResolvedValue([{ tenantId: "t1" }]);
     mocks.ruleFindMany.mockResolvedValue([]);
     const out = await processInstagramEvents([
-      { igUserId: "acct1", trigger: "DM", text: "hello", senderId: "u1" },
+      { igUserId: "acct1", trigger: "DM", text: "hello", senderId: "u1", providerMessageId: "ig-mid" },
     ]);
     expect(out[0].status).toBe("no_match");
   });
 });
+
+describe("Instagram signed-DM boundary", () => {
+  it("ignores missing message IDs, self echoes, deletions and inconsistent receiving IDs", () => {
+    const event = { sender: { id: "user" }, recipient: { id: "IG1" }, message: { mid: "signed-mid", text: "hello" } };
+    for (const patch of [
+      { message: { text: "no id" } }, { sender: { id: "IG1" } }, { recipient: { id: "other" } },
+      { message: { ...event.message, is_echo: true } }, { message: { ...event.message, is_self: true } }, { message: { ...event.message, is_deleted: true } },
+    ]) expect(parseInstagramWebhook({ entry: [{ id: "IG1", messaging: [{ ...event, ...patch }] }] })).toEqual([]);
+  });
+  it("retains unsupported attachments as an honest placeholder without a media URL", () => {
+    const events = parseInstagramWebhook({ entry: [{ id: "IG1", messaging: [{ sender: { id: "user" }, recipient: { id: "IG1" }, message: { mid: "attachment-mid", attachments: [{ type: "video", payload: { url: "https://private.example/token" } }] } }] }] });
+    expect(events[0]).toMatchObject({ unsupportedMedia: true, providerMessageId: "attachment-mid", text: expect.stringContaining("Open it in Instagram") });
+    expect(JSON.stringify(events)).not.toContain("private.example");
+  });
+  it("does not choose a tenant from an ambiguous connected account or run automation on a replay", async () => {
+    const event = { igUserId: "IG1", trigger: "DM" as const, senderId: "user", providerMessageId: "mid", text: "hi" };
+    mocks.accountFindMany.mockResolvedValueOnce([{ tenantId: "t1" }, { tenantId: "foreign" }]);
+    const before = mocks.ingest.mock.calls.length;
+    await expect(processInstagramEvents([event])).rejects.toMatchObject({ statusCode: 409 });
+    expect(mocks.ingest.mock.calls.length).toBe(before);
+    mocks.accountFindMany.mockResolvedValueOnce([{ tenantId: "t1" }]); mocks.ingest.mockResolvedValueOnce({ duplicate: true });
+    expect((await processInstagramEvents([event]))[0].status).toBe("duplicate");
+  });
+  it("propagates ingestion failure for webhook retry", async () => {
+    mocks.accountFindMany.mockResolvedValueOnce([{ tenantId: "t1" }]); mocks.ingest.mockRejectedValueOnce(new Error("storage unavailable"));
+    await expect(processInstagramEvents([{ igUserId: "IG1", trigger: "DM", senderId: "user", providerMessageId: "mid", text: "hi" }])).rejects.toThrow("storage unavailable");
+  });
+});
+
+// These regression fixtures model an enabled channel rollout; dedicated rollout tests cover denial.
+vi.mock("./channelAvailability.service", () => ({
+  assertChannelAvailable: vi.fn(async () => {}), isChannelAvailable: vi.fn(async () => true),
+  getEffectiveChannelAvailability: vi.fn(async () => ({ channels: { WHATSAPP: true, INSTAGRAM: true, FACEBOOK: true, WEBCHAT: true, TELEGRAM: false }, updatedAt: null })),
+}));

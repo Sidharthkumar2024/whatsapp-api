@@ -13,14 +13,15 @@ export const NEXADLY_ORIGINS = {
   login: "https://login.nexadly.com",
   signup: "https://signup.nexadly.com",
   inbox: "https://inbox.nexadly.com",
+  partner: "https://partner.nexadly.com",
   api: "https://api.nexadly.com",
 } as const;
 
-export type NextedlyWebHost = Exclude<keyof typeof NEXTEDLY_ORIGINS, "api">;
-export type PlatformOrigins = Readonly<Record<keyof typeof NEXTEDLY_ORIGINS, string>>;
+export type NextedlyWebHost = Exclude<keyof typeof NEXADLY_ORIGINS, "api">;
+export type PlatformOrigins = Readonly<Record<keyof typeof NEXTEDLY_ORIGINS, string> & { partner?: string }>;
 
 const originFamilies: readonly PlatformOrigins[] = [NEXADLY_ORIGINS, NEXTEDLY_ORIGINS];
-const webHosts: readonly NextedlyWebHost[] = ["home", "whatsapp", "login", "signup", "inbox"];
+const webHosts: readonly NextedlyWebHost[] = ["home", "whatsapp", "login", "signup", "inbox", "partner"];
 
 export function platformOriginsFor(origin: string): PlatformOrigins | null {
   return originFamilies.find((family) => Object.values(family).includes(origin)) ?? null;

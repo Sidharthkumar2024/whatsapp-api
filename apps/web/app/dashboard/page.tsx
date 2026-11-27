@@ -156,22 +156,21 @@ function DashboardContent() {
       signOut={signOut}
     >
       {!businessWorkspace && (
-        <header className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <header className="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 sm:flex-row sm:items-center sm:p-6">
           <div>
-            <p className="nx-mono mb-2 text-[9px] font-semibold text-[#5c52d6]">
+            <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--ag-green-strong)]">
               {user.role === "SUPER_ADMIN" ? PUBLIC_BRAND : "WhatsApp customer operations"}
             </p>
-            <h1 className="nx-display text-3xl text-[#17171f]">
+            <h1 className="text-2xl font-semibold tracking-tight text-[var(--nx-text)] sm:text-3xl">
               {t("dashboard.welcome", { name: user.name.split(" ")[0] })}
             </h1>
-            <p className="mt-2 text-sm text-[#6c6c78]">
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--nx-muted)]">
               {user.role === "SUPER_ADMIN"
                 ? t("dashboard.subtitleSuperAdmin")
                 : t("dashboard.subtitleBusiness")}
             </p>
           </div>
-          <div className="inline-flex w-fit items-center gap-2 rounded-full border border-[#ccecdf] bg-[#e9f8f1] px-3 py-2 text-xs font-semibold text-[#0f7a57]">
-            <span className="h-2 w-2 rounded-full bg-[#159669]" />
+          <div className="inline-flex w-fit items-center gap-2 rounded-lg border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] px-3 py-2 text-xs font-semibold text-[var(--ag-green-strong)]">
             {user.role === "SUPER_ADMIN" ? "Super Admin" : "Portal"}
           </div>
         </header>
@@ -232,10 +231,10 @@ function DashboardContent() {
 
 function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="rounded-[18px] border border-[#e4e4eb] bg-white p-5 shadow-[0_1px_2px_rgba(18,18,26,.03)]">
-      <div className="nx-mono text-[9px] font-semibold text-[#8b8b97]">{label}</div>
-      <div className="nx-display mt-2 text-3xl text-[#17171f]">{value}</div>
-      {hint && <div className="mt-1 text-xs text-[#6c6c78]">{hint}</div>}
+    <div className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-[0_1px_2px_rgba(18,18,26,.03)]">
+      <div className="text-xs font-medium text-[var(--nx-muted)]">{label}</div>
+      <div className="mt-2 text-3xl font-semibold tabular-nums tracking-tight text-[var(--nx-text)]">{value}</div>
+      {hint && <div className="mt-2 text-xs text-[var(--nx-muted)]">{hint}</div>}
     </div>
   );
 }
@@ -389,12 +388,13 @@ function BusinessDashboardHeader({ name, numberId, analyticsHref, campaignsEnabl
   const greeting = hour === null ? "welcome" : hour < 5 ? "goodNight" : hour < 12 ? "goodMorning"
     : hour < 17 ? "goodAfternoon" : hour < 21 ? "goodEvening" : "goodNight";
   return (
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <header className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 sm:p-6">
       <div>
-        <h1 className="nx-display text-3xl text-[var(--nx-text)] sm:text-4xl">
+        <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--ag-green-strong)]">Business account</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-[var(--nx-text)] sm:text-3xl">
           {t(`dashboard.${greeting}`, { name })}
         </h1>
-        <p className="mt-2 text-sm text-[var(--nx-muted)]">Your WhatsApp workspace at a glance.</p>
+        <p className="mt-2 text-sm text-[var(--nx-muted)]">Your conversations, team and business activity at a glance.</p>
       </div>
       <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
         {analyticsHref && <Link href={analyticsHref} className="nx-workspace-button min-h-10 flex-1 px-2 sm:flex-none sm:px-3">Open analytics</Link>}
@@ -493,7 +493,7 @@ function BusinessCards({
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"><Smartphone aria-hidden="true" className="size-5" /></span>
             <div>
               <h2 className="font-semibold text-[var(--nx-text)]">Local preview · Demo data</h2>
-              <p className="mt-1 text-sm text-[var(--nx-muted)]">Sample workspace activity. Live WhatsApp delivery and Meta billing are unavailable for these sample numbers.</p>
+              <p className="mt-1 text-sm text-[var(--nx-muted)]">Sample business activity. Live WhatsApp delivery and Meta billing are unavailable for these sample numbers.</p>
             </div>
           </div>
           {canManageWorkspace && <Link href="/whatsapp-numbers" className="nx-workspace-button min-h-10">View sample numbers <ArrowRight aria-hidden="true" className="size-4 rtl:rotate-180" /></Link>}
@@ -556,17 +556,17 @@ function BusinessCards({
       <section className="mt-7" aria-labelledby="business-activity-heading" aria-busy={!summary && !summaryFailed}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 id="business-activity-heading" className="text-lg font-semibold text-slate-900">Workspace activity</h2>
-            <p className="text-sm text-slate-600">A snapshot across this workspace.</p>
+            <h2 id="business-activity-heading" className="text-lg font-semibold text-[var(--nx-text)]">Business activity</h2>
+            <p className="text-sm text-[var(--nx-muted)]">A snapshot across your business account.</p>
           </div>
           <Link href="/reports/overview" className="nx-workspace-button min-h-10">
             <FileBarChart2 aria-hidden="true" className="h-4 w-4" /> Open reports
           </Link>
         </div>
         {summaryFailed ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">
-            <span role="status">Workspace activity could not be loaded.</span>
-            <button type="button" onClick={retrySummary} className="font-semibold text-[#5147c3] hover:underline">Retry activity</button>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-sm text-[var(--nx-text)]">
+            <span role="status">Business activity could not be loaded.</span>
+            <button type="button" onClick={retrySummary} className="font-semibold text-[var(--ag-green-strong)] hover:underline">Retry activity</button>
           </div>
         ) : (
           <dl className="grid auto-rows-fr grid-cols-2 gap-3 xl:grid-cols-4">

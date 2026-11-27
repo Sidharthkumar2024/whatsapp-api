@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import {
@@ -17,7 +17,9 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Avatar } from "../../src/components/ui";
 import { canViewAssignedAgentTasks } from "../../src/lib/agentTasks";
-import { api, ApiClientError } from "../../src/lib/api";
+import { api, ApiClientError, authSession, type AuthUser } from "../../src/lib/api";
+import { availableInboxChannels, channelInfo, enabledInboxRows, inboxEndpoint, parseChannelAvailability, type ChannelAvailability, type InboxChannelFilter } from "../../src/lib/inboxChannels";
+import { createChannelRequestGuard } from "../../src/lib/channelRequestGuard";
 import { conversationPreview } from "../../src/lib/chatFormat";
 import { subscribe } from "../../src/lib/socket";
 import { useAuth } from "../../src/store/auth";
@@ -25,6 +27,7 @@ import { radius, shadow, usePalette } from "../../src/theme";
 
 interface Conversation {
   id: string;
+  channel?: string;
   isActive: boolean;
   labels: string[];
   unreadCount?: number;
@@ -67,9 +70,13 @@ function lastMessage(item: Conversation) {
 }
 
 export default function InboxScreen() {
+  const user = useAuth((state) => state.user);
+  return user ? <AccountInbox key={JSON.stringify([user.tenantId, user.id])} user={user} /> : null;
+}
+
+function AccountInbox({ user }: { user: AuthUser }) {
   const colors = usePalette();
   const router = useRouter();
-  const user = useAuth((state) => state.user)!;
   const signOut = useAuth((state) => state.signOut);
   const [items, setItems] = useState<Conversation[]>([]);
   const [query, setQuery] = useState("");
@@ -78,22 +85,39 @@ export default function InboxScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [channelMenu, setChannelMenu] = useState(false);
+  const [channel, setChannel] = useState<InboxChannelFilter>("ALL");
+  const [availability, setAvailability] = useState<ChannelAvailability | null>(null);
+  const requests = useRef(createChannelRequestGuard(() => {
+    const current = useAuth.getState().user;
+    return current ? JSON.stringify([authSession.generation(), current.tenantId, current.id]) : null;
+  }));
+  const available = availableInboxChannels(availability);
 
   const load = useCallback(async () => {
+    const current = requests.current.start();
+    if (!current()) return;
     setError(null);
     try {
-      setItems(await api.get<Conversation[]>("/api/v1/conversations?limit=100&isActive=true"));
+      const readiness = parseChannelAvailability(await api.get<unknown>("/api/v1/channel-availability"));
+      if (!current()) return;
+      if (!readiness) throw new ApiClientError("CHANNELS_UNAVAILABLE", 503, "Channel availability could not be verified. Try again.");
+      const permitted = availableInboxChannels(readiness);
+      setAvailability(readiness);
+      if (channel !== "ALL" && !permitted.some(item => item.key === channel)) { setItems([]); setChannel("ALL"); return; }
+      if (!permitted.length) { setItems([]); return; }
+      const rows = await api.get<Conversation[]>(inboxEndpoint(channel, user.role));
+      if (!current()) return;
+      setItems(enabledInboxRows(rows, readiness, channel));
     } catch (caught) {
-      setError(errorMessage(caught));
+      if (current()) { setError(errorMessage(caught)); setItems([]); setAvailability(null); setChannelMenu(false); }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (current()) { setLoading(false); setRefreshing(false); }
     }
-  }, []);
+  }, [channel, user.role]);
 
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
-
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
+    requests.current.focus(); setItems([]); setAvailability(null); setChannelMenu(false); setLoading(true); void load();
     const refresh = () => void load();
     const unsubscribeReceived = subscribe("message:received", refresh);
     const unsubscribeSent = subscribe("message:sent", refresh);
@@ -102,8 +126,9 @@ export default function InboxScreen() {
       unsubscribeReceived();
       unsubscribeSent();
       unsubscribeUpdated();
+      requests.current.blur();
     };
-  }, [load]);
+  }, [load]));
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -141,7 +166,7 @@ export default function InboxScreen() {
             <Text style={[styles.title, { color: colors.text }]}>Chats</Text>
             <View style={styles.liveRow}>
               <View style={[styles.liveDot, { backgroundColor: colors.primary }]} />
-              <Text style={[styles.liveText, { color: colors.textMuted }]}>WhatsApp inbox · live</Text>
+              <Text style={[styles.liveText, { color: colors.textMuted }]}>Customer conversations</Text>
             </View>
           </View>
         </View>
@@ -192,6 +217,9 @@ export default function InboxScreen() {
       </View>
 
       <View style={styles.filters}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Choose Inbox channel" accessibilityState={{ expanded: channelMenu, disabled: !available.length }} disabled={!available.length} onPress={() => setChannelMenu(true)} style={[styles.filter, { backgroundColor: colors.surface, borderColor: colors.border, flexDirection: "row", gap: 6 }]}>
+          <Text style={[styles.filterText, { color: colors.text }]}>{channel === "ALL" ? "All channels" : channelInfo(channel)?.label}</Text><Ionicons name="chevron-down" color={colors.textMuted} size={14} />
+        </Pressable>
         {(["ALL", "UNREAD"] as const).map((value) => {
           const active = filter === value;
           const label = value === "ALL" ? "All" : `Unread${unread ? ` ${unread}` : ""}`;
@@ -242,7 +270,7 @@ export default function InboxScreen() {
           const pinned = item.labels.some((label) => label.toLowerCase() === "pinned");
           return (
             <Pressable
-              accessibilityHint="Opens this WhatsApp conversation"
+              accessibilityHint={`Opens this ${channelInfo(item.channel)?.label ?? "customer"} conversation`}
               accessibilityRole="button"
               onPress={() => router.push(`/conversations/${item.id}`)}
               style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfaceMuted }]}
@@ -258,6 +286,7 @@ export default function InboxScreen() {
                   </Text>
                 </View>
                 <View style={styles.previewRow}>
+                  <Ionicons name={channelInfo(item.channel)?.icon ?? "chatbubble-outline"} color={colors.textMuted} size={15} />
                   {message?.direction === "OUTBOUND" ? (
                     <Ionicons color={colors.textMuted} name="checkmark-done" size={16} />
                   ) : null}
@@ -291,13 +320,19 @@ export default function InboxScreen() {
               {loading ? "Syncing chats…" : query || filter === "UNREAD" ? "No matching chats" : "Your inbox is clear"}
             </Text>
             {!loading ? (
-              <Text style={[styles.emptyBody, { color: colors.textMuted }]}>Incoming WhatsApp conversations will appear here.</Text>
+              <Text style={[styles.emptyBody, { color: colors.textMuted }]}>{availability && !available.length ? "Channels are disabled for this account. Contact your administrator." : "Incoming conversations from enabled channels will appear here."}</Text>
             ) : null}
           </View>
         }
         showsVerticalScrollIndicator={false}
       />
 
+      <Modal animationType="fade" onRequestClose={() => setChannelMenu(false)} transparent visible={channelMenu}>
+        <Pressable accessibilityLabel="Close channel picker" onPress={() => setChannelMenu(false)} style={[styles.modalBackdrop, { backgroundColor: colors.overlay }]}><Pressable onPress={event => event.stopPropagation()} accessibilityViewIsModal style={[styles.accountCard, { backgroundColor: colors.elevated }]}>
+          <Text style={[styles.accountName, { color: colors.text }]}>Inbox channel</Text>
+          {[{ key: "ALL" as const, label: "All channels", icon: "chatbubbles-outline" as const }, ...available].map(item => <Pressable key={item.key} accessibilityRole="button" accessibilityState={{ selected: channel === item.key }} onPress={() => { setChannelMenu(false); setChannel(item.key); }} style={styles.accountAction}><Ionicons name={item.icon} color={colors.primaryStrong} size={21} /><Text style={[styles.accountActionText, { color: colors.text }]}>{item.label}</Text>{channel === item.key && <Ionicons name="checkmark" color={colors.primaryStrong} size={20} />}</Pressable>)}
+        </Pressable></Pressable>
+      </Modal>
       <Modal animationType="fade" onRequestClose={() => setMenuOpen(false)} transparent visible={menuOpen}>
         <Pressable onPress={() => setMenuOpen(false)} style={[styles.modalBackdrop, { backgroundColor: colors.overlay }]}>
           <Pressable onPress={(event) => event.stopPropagation()} style={[styles.accountCard, { backgroundColor: colors.elevated }]}>
@@ -349,8 +384,8 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.72 },
   search: { minHeight: 48, marginHorizontal: 16, marginTop: 8, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 15, flexDirection: "row", alignItems: "center", gap: 9 },
   searchInput: { flex: 1, fontSize: 15, paddingVertical: 10 },
-  filters: { minHeight: 52, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 8 },
-  filter: { minHeight: 32, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 14, alignItems: "center", justifyContent: "center" },
+  filters: { minHeight: 52, paddingHorizontal: 16, paddingVertical: 8, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  filter: { minHeight: 44, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 14, alignItems: "center", justifyContent: "center" },
   filterText: { fontSize: 12, fontWeight: "800" },
   error: { marginHorizontal: 16, marginBottom: 7, borderRadius: radius.md, padding: 10, flexDirection: "row", alignItems: "center", gap: 8 },
   errorText: { flex: 1, fontSize: 11, fontWeight: "700" },

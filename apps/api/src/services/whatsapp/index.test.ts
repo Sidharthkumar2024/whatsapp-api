@@ -27,6 +27,7 @@ vi.mock("@nexaflow/db", () => ({
     TWILIO: "TWILIO",
     HAPTIK: "HAPTIK",
   },
+  WhatsAppSendKind: { TEXT: "TEXT" },
 }));
 
 import { resetCircuitCache } from "../providerCircuit.service";
@@ -46,6 +47,14 @@ describe("whatsapp factory", () => {
     const provider = await getWhatsAppProvider();
     expect(provider.key).toBe("meta");
     expect(mocks.routeFindFirst).not.toHaveBeenCalled();
+  });
+
+  it("refuses a disabled rollout before selecting or sending through any provider", async () => {
+    const { assertChannelAvailable } = await import("../channelAvailability.service");
+    const { sendWhatsAppText } = await import("./index");
+    vi.mocked(assertChannelAvailable).mockRejectedValueOnce(new Error("WhatsApp disabled"));
+    await expect(sendWhatsAppText({ tenantId: "tenant1", phoneNumberId: "phone1", accessToken: "private-token", to: "15550000000", body: "Blocked" })).rejects.toThrow("WhatsApp disabled");
+    expect(assertChannelAvailable).toHaveBeenCalledWith("WHATSAPP", "tenant1"); expect(mocks.routeFindFirst).not.toHaveBeenCalled();
   });
 
   it("pins the matched customer Meta credentials and preserves routing for other senders", async () => {
@@ -333,3 +342,9 @@ describe("whatsapp factory — health-based failover", () => {
     expect(provider.key).toBe("gupshup");
   });
 });
+
+// These regression fixtures model an enabled channel rollout; dedicated rollout tests cover denial.
+vi.mock("../channelAvailability.service", () => ({
+  assertChannelAvailable: vi.fn(async () => {}), isChannelAvailable: vi.fn(async () => true),
+  getEffectiveChannelAvailability: vi.fn(async () => ({ channels: { WHATSAPP: true, INSTAGRAM: true, FACEBOOK: true, WEBCHAT: true, TELEGRAM: false }, updatedAt: null })),
+}));

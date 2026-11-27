@@ -60,7 +60,6 @@ function PlanCard({ plan }: { plan: PublicPlan }) {
       <div className="rounded-[20px] bg-[#0a0a0b] p-6 text-white">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xl font-bold tracking-tight">{plan.displayName}</h3>
-          {featured && <span className="rounded-full bg-[#4ade80]/15 px-2.5 py-1 text-[11px] font-bold text-[#86efac]">Most chosen</span>}
         </div>
         <p className="mt-2 min-h-[3.75rem] text-sm leading-6 text-white/60">{plan.description}</p>
         <p className="mt-5 flex items-baseline gap-1">
@@ -70,7 +69,7 @@ function PlanCard({ plan }: { plan: PublicPlan }) {
         <p className="mt-1 h-4 text-[11px] text-white/45">{!custom && !free ? "Before GST" : ""}</p>
         <a href={href}
           className={`mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4ade80] ${featured ? "bg-white text-[#0a0a0b] hover:bg-white/85" : "bg-white/10 text-white hover:bg-white/15"}`}>
-          {custom ? "Talk to sales" : free ? "Create free account" : `Choose ${plan.displayName}`}
+          {custom ? "Talk to sales" : free ? "Create free account" : `Buy ${plan.displayName}`}
           <ArrowRight aria-hidden="true" className="h-4 w-4" />
         </a>
       </div>
@@ -92,7 +91,7 @@ function PlanCard({ plan }: { plan: PublicPlan }) {
           </button>
         )}
         {!custom && !free && (
-          <p className="mt-auto pt-4 text-[11px] leading-4 text-[#8b8b94]">Start free, then request this plan from Billing.</p>
+          <p className="mt-auto pt-4 text-xs leading-5 text-[#6b6b75]">Create your account, then review the total and pay in Billing.</p>
         )}
       </div>
     </article>

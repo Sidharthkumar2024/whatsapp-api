@@ -304,3 +304,6 @@ describe("WhatsApp chatbot reply webhook", () => {
     expect(mocks.dispatch.mock.calls.map(([args]) => args.text)).toEqual(["Sales", "legacy-item"]);
   });
 });
+
+// Existing transport/config fixtures model an enabled rollout.
+vi.mock("../services/channelAvailability.service", () => ({ assertChannelAvailable: vi.fn(async () => {}), isChannelAvailable: vi.fn(async () => true) }));

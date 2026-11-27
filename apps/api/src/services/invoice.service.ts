@@ -278,6 +278,16 @@ export async function createInvoiceForPaymentOrder(
   return createPaidInvoice({ ...order, paidAt: order.paidAt, source: { paymentOrderId: order.id } });
 }
 
+export async function createInvoiceForPartnerWalletTopUp(tx: Prisma.TransactionClient, input: {
+  id: string; tenantId: string; amount: number; paidAt: Date;
+}): Promise<Invoice> {
+  const { id, tenantId, amount, paidAt } = input;
+  const { invoice } = await writePaidInvoice(tx, {
+    tenantId, amount, paidAt, currency: "INR", source: { paymentOrderId: id },
+  });
+  return invoice;
+}
+
 export async function createInvoiceForRechargeRequest(
   request: Pick<RechargeRequest, "id" | "tenantId" | "amount" | "currency" | "approvedAt" | "status" | "ledgerTransactionId">,
 ): Promise<Invoice> {

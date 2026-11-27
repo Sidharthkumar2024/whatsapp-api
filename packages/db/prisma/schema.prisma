@@ -300,6 +300,7 @@ model Tenant {
   metaAdsLeadForms                MetaAdsLeadForm[]
   metaAdsAudiences                MetaAdsAudience[]
   googleAdsConnection             GoogleAdsConnection?
+  adPlans                         AdPlan[]
   adsOAuthStates                  AdsOAuthState[]
   walletRiskAssessments           WalletRiskAssessment[]
   providerHealthSamples           ProviderHealthSample[]
@@ -329,6 +330,7 @@ model Tenant {
   partnerTierSince      DateTime?
   /// Tier fee is paid up to this date (null = never paid). Paid tiers can't activate customers once it passes.
   partnerTierPaidUntil  DateTime?
+  partnerFirstTermPaymentRequired Boolean @default(false)
   partnerRetailPrices   PartnerRetailPrice[]
   retailPlanCheckouts   PartnerRetailCheckout[] @relation("RetailCheckoutCustomer")
   partnerRetailCheckouts PartnerRetailCheckout[] @relation("RetailCheckoutPartner")
@@ -1381,6 +1383,7 @@ model User {
   whatsappNotificationPreference WhatsAppNotificationPreference?
   whatsappNotificationDeliveries WhatsAppNotificationDelivery[]
   customerAccountProfile         CustomerAccountProfile?
+  createdAdPlans                 AdPlan[]                         @relation("AdPlanCreator")
 
   lastLoginAt DateTime?
   createdAt   DateTime  @default(now())
@@ -2760,6 +2763,7 @@ model Wallet {
 enum PaymentGateway {
   RAZORPAY
   STRIPE
+  SWIFTUPI
   // PAYPAL, MANUAL_BANK_TRANSFER added later in their own slices.
 }
 
@@ -2803,6 +2807,12 @@ model PaymentOrder {
 
   /// Gateway's order/intent id — never null after a successful create.
   gatewayOrderId String?
+  /// Versioned SwiftUPI credential and recoverable checkout state.
+  swiftUpiCredentialId String?
+  swiftUpiCheckoutUrl  String?
+  swiftUpiExpiresAt    DateTime?
+  swiftUpiNextCheckAt  DateTime?
+
   /// Client-supplied idempotency key. UNIQUE per tenant — two POSTs
   /// with the same key resolve to the same PaymentOrder row.
   idempotencyKey String
@@ -2829,6 +2839,7 @@ model PaymentOrder {
   @@index([walletId])
   @@index([status, createdAt])
   @@index([couponId])
+  @@index([gateway, status, swiftUpiNextCheckAt])
 }
 
 model PaymentWebhookLog {
@@ -4480,6 +4491,49 @@ model DripEnrollment {
 // surfacing via the Marketing API; future slices add Lead Ads sync,
 // click-to-WhatsApp ad creation, and audience export.
 // ============================================================================
+
+enum AdPlanPlatform {
+  META
+  GOOGLE
+}
+
+enum AdPlanObjective {
+  WHATSAPP_MESSAGES
+  WEBSITE_TRAFFIC
+  LEAD_GENERATION
+  SALES
+}
+
+enum AdPlanStatus {
+  DRAFT
+  READY_FOR_REVIEW
+}
+
+model AdPlan {
+  id                  String          @id @default(cuid())
+  tenantId            String
+  tenant              Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  platform            AdPlanPlatform
+  name                String          @default("")
+  objective           AdPlanObjective
+  businessName        String          @default("")
+  audience            String          @default("")
+  destinationUrl      String?
+  currency            String          @default("INR")
+  dailyBudgetMinor    Int?
+  durationDays        Int             @default(7)
+  countries           String[]        @default([])
+  creative            Json
+  keywords            String[]        @default([])
+  status              AdPlanStatus    @default(DRAFT)
+  revision            Int             @default(1)
+  createdByUserId     String?
+  createdBy           User?           @relation("AdPlanCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  @@index([tenantId, platform, updatedAt])
+}
 
 model MetaAdsConnection {
   id       String @id @default(cuid())
@@ -6747,6 +6801,9 @@ model OrderItem {
 model PlatformSetting {
   // Fixed id — there is only ever one row (see PLATFORM_SETTING_ID).
   id String @id
+
+  // Supported Inbox channel rollout switches. Null preserves existing installs.
+  channelAvailability String?
 
   // Platform domain.
   webUrl String?

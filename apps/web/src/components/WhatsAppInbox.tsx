@@ -378,18 +378,33 @@ const CHANNEL_LABEL: Record<string, string> = {
   WEBCHAT: "WEB",
 };
 
+export type InboxChannelFilter = "ALL" | "WHATSAPP" | "INSTAGRAM" | "FACEBOOK" | "WEBCHAT";
+const INBOX_CHANNELS: ReadonlyArray<{ value: InboxChannelFilter; label: string }> = [
+  { value: "ALL", label: "All channels" },
+  { value: "WHATSAPP", label: "WhatsApp" },
+  { value: "INSTAGRAM", label: "Instagram" },
+  { value: "FACEBOOK", label: "Messenger" },
+  { value: "WEBCHAT", label: "Website chat" },
+];
+
 export function WhatsAppInbox({
   user,
   agentPortal,
   numberId,
   numberOptions,
   onNumberChange,
+  channelFilter = "ALL",
+  onChannelChange,
+  availableChannels = ["WHATSAPP", "INSTAGRAM", "FACEBOOK", "WEBCHAT"],
 }: {
   user: AuthUserPublic;
   agentPortal: boolean;
   numberId?: string;
   numberOptions: InboxNumberOption[];
   onNumberChange: (numberId: string) => void;
+  channelFilter?: InboxChannelFilter;
+  onChannelChange?: (channel: InboxChannelFilter) => void;
+  availableChannels?: ReadonlyArray<Exclude<InboxChannelFilter, "ALL">>;
 }) {
   const { dark, setPreference } = usePortalAppearance();
   const [assignment, setAssignment] = useState<Assignment>("all");
@@ -400,6 +415,8 @@ export function WhatsAppInbox({
   const [markingUnread, setMarkingUnread] = useState(false);
   const [readNotice, setReadNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [selection, setSelection] = useState<InboxSelection | null>(null);
+  const effectiveChannel = numberId ? "WHATSAPP" : channelFilter;
+  const whatsAppScope = availableChannels.includes("WHATSAPP") && (effectiveChannel === "ALL" || effectiveChannel === "WHATSAPP");
   const lastTypingPing = useRef<{ id: string; at: number } | null>(null);
   const selectedId = selection?.id ?? null;
   const currentConversationId = useRef(selectedId);
@@ -448,6 +465,11 @@ export function WhatsAppInbox({
   const sequencePanel = useRef<HTMLElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const [sending, setSending] = useState(false);
+  const [audioDraftSelection, setAudioDraftSelection] = useState<InboxSelection | null>(null);
+  const audioPending = audioDraftSelection !== null && audioDraftSelection === selection;
+  const onAudioPendingChange = useCallback((pending: boolean) => {
+    setAudioDraftSelection(pending ? selection : null);
+  }, [selection]);
   const sendingText = useRef(false);
   const [uploading, setUploading] = useState(false);
   const uploadInFlight = useRef(false);
@@ -541,12 +563,13 @@ export function WhatsAppInbox({
     else if (assignment !== "all") params.set("assignment", assignment);
     if (statusFilter !== "all") params.set("status", statusFilter);
     if (unreadOnly) params.set("unreadOnly", "true");
+    if (effectiveChannel !== "ALL") params.set("channel", effectiveChannel);
     if (numberId) {
       params.set("wabaNumberId", numberId);
       params.set("includePrimaryFallback", "true");
     }
     return `/api/v1/conversations?${params.toString()}`;
-  }, [user.role, assignment, numberId, statusFilter, unreadOnly]);
+  }, [user.role, assignment, numberId, statusFilter, unreadOnly, effectiveChannel]);
 
   const {
     data: convos,
@@ -567,7 +590,7 @@ export function WhatsAppInbox({
   const countsScope = `${user.tenantId}:${user.id}:${countsEndpoint}`;
   const countDescriptionId = useId();
   const [loadedCounts, setLoadedCounts] = useState<{ scope: string; counts: InboxCounts } | null>(null);
-  const inboxCounts = !listError && loadedCounts?.scope === countsScope ? loadedCounts.counts : undefined;
+  const inboxCounts = whatsAppScope && !listError && loadedCounts?.scope === countsScope ? loadedCounts.counts : undefined;
   const unreadChats = inboxCounts?.unread ?? 0;
   useInboxDesktopAlerts(user, countsScope, inboxCounts?.unread);
   const [listNow, setListNow] = useState(() => Date.now());
@@ -584,7 +607,7 @@ export function WhatsAppInbox({
     return () => { if (document.title === title) document.title = originalTitle; };
   }, [unreadChats]);
   useEffect(() => {
-    if (!user.tenantId || listLoading || listError) return;
+    if (!user.tenantId || listLoading || listError || !whatsAppScope) return;
     const request = new AbortController();
     void api.get<InboxCounts>(countsEndpoint, { signal: request.signal })
       .then((counts) => {
@@ -600,7 +623,7 @@ export function WhatsAppInbox({
       })
       .catch(() => { if (!request.signal.aborted) setLoadedCounts(null); });
     return () => request.abort();
-  }, [convos, countsEndpoint, countsScope, listError, listLoading, user.tenantId]);
+  }, [convos, countsEndpoint, countsScope, listError, listLoading, user.tenantId, whatsAppScope]);
 
   async function markInboxRead() {
     const scope = numberId ? "on this WhatsApp number" : "across your inbox";
@@ -935,6 +958,7 @@ export function WhatsAppInbox({
   const quickReplyContact = selectedThread?.contact ?? selectedConvo?.contact;
   const quickReplyContext = { contactName: quickReplyContact?.name, contactPhone: quickReplyContact?.phoneNumber, agentName: user.name };
   const isWhatsApp = (selectedThread?.channel ?? selectedConvo?.channel) === "WHATSAPP";
+  const socialImageOnly = ["INSTAGRAM", "FACEBOOK"].includes(selectedThread?.channel ?? selectedConvo?.channel ?? "");
 
   function toggleSignature() {
     if (!threadReady || signatureRequired) return;
@@ -1177,6 +1201,10 @@ export function WhatsAppInbox({
     async (file: File) => {
       if (!selection || currentSelection.current !== selection || activeSequence || uploadInFlight.current || freeFormWindowExpired()) return false;
       const kind = resolveSendKind(file.type);
+      if (socialImageOnly && kind !== "image") {
+        setAttachErr("Instagram and Messenger replies support JPG/PNG image attachments only. This file was not uploaded or sent.");
+        return false;
+      }
       if (!kind) {
         setAttachErr(
           "Unsupported file type. Send a JPG/PNG image, MP4/3GP video, MP3/OGG/AAC/M4A/AMR audio, or PDF / Word / Excel / TXT document.",
@@ -1218,7 +1246,7 @@ export function WhatsAppInbox({
         setUploading(false);
       }
     },
-    [selection, activeSequence, draft, replyTo, freeFormWindowExpired, loadThread, setDraft],
+    [selection, activeSequence, draft, replyTo, freeFormWindowExpired, loadThread, setDraft, socialImageOnly],
   );
 
   // Share the agent's current location as a WhatsApp location pin.
@@ -1362,8 +1390,8 @@ export function WhatsAppInbox({
             >
               <RefreshCw aria-hidden="true" className="h-4 w-4" />
             </button>
-            <button type="button" disabled={listLoading || markingInboxRead || markingUnread} onClick={() => void markInboxRead()}
-              title="Mark all as read" aria-label="Mark all as read" className={INBOX_TOOL_BUTTON}>
+            <button type="button" disabled={!whatsAppScope || listLoading || markingInboxRead || markingUnread} onClick={() => void markInboxRead()}
+              title={whatsAppScope ? "Mark all WhatsApp chats as read" : "Bulk read is available for WhatsApp chats"} aria-label="Mark all as read" className={INBOX_TOOL_BUTTON}>
               <CheckCheck aria-hidden="true" className="h-4 w-4" />
             </button>
             {user.tenantId && (
@@ -1430,7 +1458,22 @@ export function WhatsAppInbox({
           </div>
         )}
 
-        {(numberOptions.length > 0 || numberId) && (
+        {onChannelChange && (
+          <label className="flex shrink-0 items-center gap-2 px-3 pb-2 text-xs">
+            <span className="shrink-0 font-medium">Channel</span>
+            <select aria-label="Inbox channel" value={effectiveChannel} className="nx-workspace-field min-w-0 flex-1 dark:border-[#384751] dark:bg-[#202c33] dark:text-[#e9edef]"
+              disabled={sending || uploading || sendingQuickReply || Boolean(sendingFormId) || sendingLocation}
+              onChange={event => {
+                const next = INBOX_CHANNELS.find(item => item.value === event.target.value)?.value;
+                if (!next || next === effectiveChannel) return;
+                if ((draft.trim() || audioPending) && !window.confirm("Switch channels and discard your unsent reply or recording?")) return;
+                onChannelChange(next);
+              }}>
+              {INBOX_CHANNELS.filter(item => item.value === "ALL" || availableChannels.includes(item.value)).map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </select>
+          </label>
+        )}
+        {whatsAppScope && (numberOptions.length > 0 || numberId) && (
           <div className="space-y-2 px-3 pb-2 text-xs">
             {numberOptions.length > 0 && (
               <label className="flex items-center gap-2">
@@ -2137,7 +2180,7 @@ export function WhatsAppInbox({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/jpeg,image/png,video/mp4,video/3gpp,audio/aac,audio/mp4,audio/mpeg,audio/amr,audio/ogg,.mp3,.m4a,.aac,.ogg,.amr,application/pdf,.doc,.docx,.xls,.xlsx,.txt"
+                accept={socialImageOnly ? "image/jpeg,image/png" : "image/jpeg,image/png,video/mp4,video/3gpp,audio/aac,audio/mp4,audio/mpeg,audio/amr,audio/ogg,.mp3,.m4a,.aac,.ogg,.amr,application/pdf,.doc,.docx,.xls,.xlsx,.txt"}
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
@@ -2156,7 +2199,7 @@ export function WhatsAppInbox({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading || sending || windowExpired}
-                title="Attach an image, video, audio file, or document"
+                title={socialImageOnly ? "Attach a JPG or PNG image" : "Attach an image, video, audio file, or document"}
                 aria-label="Attach"
                 className={INBOX_TOOL_BUTTON}
               >
@@ -2169,6 +2212,7 @@ export function WhatsAppInbox({
                     disabled={!threadReady || uploading || sending || windowExpired}
                     buttonClassName={INBOX_TOOL_BUTTON}
                     onSend={handleAttach}
+                    onPendingChange={onAudioPendingChange}
                   />
                   <button
                     type="button"

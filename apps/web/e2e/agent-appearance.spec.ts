@@ -30,7 +30,7 @@ for (const theme of ["light", "dark"] as const) {
       if (url.pathname === "/api/v1/auth/me") data = { user: { id: "agent", tenantId: "business", role: "AGENT", name: "Support Agent", email: "agent@example.test" } };
       if (url.pathname === "/api/v1/conversations") data = [];
       if (url.pathname === "/api/v1/notifications/unread-count") data = { count: 0 };
-      if (url.pathname === "/api/v1/workforce/me/heartbeat") { heartbeats += 1; data = { success: true }; }
+      if (url.pathname === "/api/v1/workforce/me/heartbeat") { heartbeats += 1; data = { config: { availability: "AVAILABLE", livePresenceEnabled: true }, liveOnline: true }; }
       return route.fulfill({ headers, json: { success: true, data } });
     });
 
@@ -63,3 +63,36 @@ for (const theme of ["light", "dark"] as const) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }
+
+test("Agent uses verified partner branding and retries unavailable presence", async ({ page, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  let failed = true;
+  let heartbeats = 0;
+  await page.addInitScript(() => localStorage.setItem("nx_access", "agent-portal-fixture"));
+  await page.route("**/api/v1/**", async (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (pathname === "/api/v1/auth/me") return route.fulfill({ headers, json: { success: true, data: { user: { id: "agent", tenantId: "business", role: "AGENT", name: "Support Agent", email: "agent@example.test" } } } });
+    if (pathname === "/api/v1/public/portal-status") return route.fulfill({ headers, json: { success: true, data: { found: true, asleep: false, signupsOpen: false, brand: { name: "Bloom Support", logoUrl: null } } } });
+    if (pathname === "/api/v1/workforce/me/heartbeat") {
+      heartbeats += 1;
+      return route.fulfill({ status: failed ? 503 : 200, headers, json: failed
+        ? { success: false, error: { message: "Presence temporarily unavailable" } }
+        : { success: true, data: { config: { availability: "BUSY", livePresenceEnabled: true }, liveOnline: true } } });
+    }
+    return route.fulfill({ headers, json: { success: true, data: pathname === "/api/v1/notifications/unread-count" ? { count: 0 } : [] } });
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/agent/home");
+  await expect(page.locator("aside").getByText("Bloom Support", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Agent account" }).getByRole("status")).toHaveText("Presence could not be refreshed");
+  await expect(page.getByText("Available", { exact: true })).toHaveCount(0);
+  failed = false;
+  await page.getByRole("button", { name: "Retry availability" }).click();
+  await expect(page.locator("header").getByText("Busy", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Agent account" }).getByRole("status")).toHaveText("Live presence active");
+  expect(heartbeats).toBeGreaterThan(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator("header").getByText("Bloom Support", { exact: true })).toBeVisible();
+});

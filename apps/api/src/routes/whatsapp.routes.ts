@@ -87,6 +87,7 @@ import {
   getPlatformReviewRequestConfig,
 } from "../services/platformSettings.service";
 import { notifyTenantInboundReply } from "../services/whatsappNotification.service";
+import { requireAvailableChannel } from "../middleware/channelAvailability";
 import { confirmTemplateDeliveryFee } from "../services/templateDeliveryFee.service";
 import { handleInboundOptIn, isOptOutKeyword } from "../services/optIn.service";
 import { checkNumberConversionsDataset, createNumberConversionsDataset, deregisterNumberAtMeta, getNumberLink, getNumberOverview, getNumberProfile, numberCallingSettings, PROFILE_VERTICALS, requestNumberDisplayName, updateNumberPin, updateNumberPhoto, updateNumberProfile, uploadNumberFlowsPublicKey } from "../services/numberManagement.service";
@@ -833,6 +834,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
 // ----------------------------------------------------------------------------
 
 router.use(requireAuth, requireTenantScope);
+router.use(requireAvailableChannel("WHATSAPP", true));
 
 const sendTextSchema = z.object({
   contactId: z.string().cuid(),

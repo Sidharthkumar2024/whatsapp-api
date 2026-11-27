@@ -4,12 +4,12 @@ import NetInfo from "@react-native-community/netinfo";
 import { Stack, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { flushQueuedMessages } from "../src/lib/outbox";
 import { isOutboxAccountCurrent, sendOutboxText } from "../src/lib/outboxTransport";
-import { registerThisDevice, wirePushHandlers } from "../src/lib/push";
+import { registerThisDevice, requestFirstAndroidNotificationPermission, wirePushHandlers } from "../src/lib/push";
 import { useAuth } from "../src/store/auth";
 import { useNotification } from "../src/store/notification";
 import { radius, shadow, usePalette } from "../src/theme";
@@ -76,8 +76,49 @@ function Navigation() {
   }, [hydrating]);
 
   useEffect(() => {
-    if (user) void registerThisDevice();
-  }, [user]);
+    if (hydrating) return;
+    if (Platform.OS !== "android" || Number(Platform.Version) < 33) {
+      if (user) void registerThisDevice();
+      return;
+    }
+
+    let cancelled = false;
+    let checking = false;
+    let complete = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedulePermissionCheck = () => {
+      if (cancelled || checking || complete || timer !== undefined || AppState.currentState !== "active") return;
+      // Give the splash transition time to show the Welcome screen first.
+      timer = setTimeout(() => {
+        timer = undefined;
+        checking = true;
+        void requestFirstAndroidNotificationPermission().then((result) => {
+          checking = false;
+          if (cancelled) return;
+          if (result === "deferred") {
+            schedulePermissionCheck();
+            return;
+          }
+          complete = true;
+          if (user && useAuth.getState().user === user) void registerThisDevice({ allowAndroidPrompt: false });
+        });
+      }, 400);
+    };
+
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active") schedulePermissionCheck();
+      else if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    });
+    schedulePermissionCheck();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) clearTimeout(timer);
+      listener.remove();
+    };
+  }, [hydrating, user]);
 
   useEffect(() => {
     const tenantId = user?.tenantId;

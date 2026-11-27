@@ -39,20 +39,16 @@ async function signedByMeta(req: Request): Promise<boolean> {
 }
 
 router.post("/webhook", async (req: Request, res: Response) => {
-  if (!(await signedByMeta(req))) {
-    res.sendStatus(403);
-    return;
-  }
-  // Ack immediately (Meta retries on non-200); process best-effort after.
-  res.sendStatus(200);
   try {
+    if (!(await signedByMeta(req))) { res.sendStatus(403); return; }
     const events = parseFacebookWebhook(req.body);
     if (events.length > 0) await processFacebookEvents(events);
     // ADR-095: Page comments (feed) → Comment to DM.
     const comments = parseFacebookComments(req.body);
     if (comments.length > 0) await handleCommentEvents(comments);
+    res.sendStatus(200);
   } catch {
-    // Meta already got its 200.
+    res.sendStatus(503);
   }
 });
 

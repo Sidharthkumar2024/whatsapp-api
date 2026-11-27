@@ -1,11 +1,16 @@
 import {
   BarChart3,
   Bot,
+  CalendarCheck,
+  Camera,
   GitBranch,
   Inbox,
   Megaphone,
+  MessagesSquare,
+  Phone,
   Plug,
   ShieldCheck,
+  ShoppingCart,
   Workflow,
 } from "lucide-react";
 import { PRODUCT_NAME } from "../../lib/brand";
@@ -155,6 +160,80 @@ export const featurePages = {
       "Export-ready data surfaces are prepared for reporting and partner operations.",
     ],
     workflow: ["Collect", "Score", "Segment", "Alert", "Act"],
+  },
+  channels: {
+    title: "Connected Channels",
+    intro: "Bring WhatsApp, Instagram, Messenger and website conversations into the same team inbox.",
+    icon: MessagesSquare,
+    bullets: [
+      "Connect an official WhatsApp number and review its messaging health.",
+      "Check the saved connection status of Instagram and Facebook accounts.",
+      "Manage website chat, social publishing, email campaigns and SMS from your business account.",
+      "Give teammates access to the conversations and numbers their role permits.",
+    ],
+    workflow: ["Choose a channel", "Connect account", "Check status", "Assign your team", "Open inbox"],
+  },
+  "comment-to-dm": {
+    title: "Comment to DM",
+    intro: "Turn Instagram and Facebook Page comments into useful replies and new customer conversations.",
+    icon: Camera,
+    bullets: [
+      "Choose Instagram, Facebook or both for each comment rule.",
+      "Match keywords or configured AI intent and scope a rule to selected posts. Keyword rules take precedence.",
+      "Send a private reply, a public comment, or a private reply with a public acknowledgement.",
+      "Review rule hits and recent reply results to understand what happened.",
+      "Optionally include a customer-chosen WhatsApp continuation link to an active number in the same business account.",
+    ],
+    workflow: ["Connect your account", "Choose posts", "Set a trigger", "Write the reply", "Review results"],
+  },
+  social: {
+    title: "Social Publishing",
+    intro: "Prepare and schedule Facebook and Instagram posts alongside your customer conversations.",
+    icon: Camera,
+    bullets: [
+      "Connect the Facebook Pages and Instagram accounts your business uses.",
+      "Write a post, attach supported media and choose its destination accounts.",
+      "Save a draft, publish immediately or choose a scheduled time.",
+      "Review the publishing queue and recorded failures from one screen.",
+    ],
+    workflow: ["Connect accounts", "Prepare content", "Choose destinations", "Set a time", "Review publishing"],
+  },
+  commerce: {
+    title: "Catalog, Orders and Payments",
+    intro: "Help customers discover products, place orders and follow payment and shipping updates from WhatsApp.",
+    icon: ShoppingCart,
+    bullets: [
+      "Connect a Meta catalog and share supported catalog content in conversations.",
+      "Review cart orders with their customer and conversation context.",
+      "Connect Shopify or WooCommerce order events to your automations.",
+      "Explicitly import pages of Shopify variants into a selected catalog; publishing to Meta is a separate action.",
+      "Use payment links and shipping updates with their recorded payment or delivery status.",
+    ],
+    workflow: ["Connect your store", "Share products", "Receive an order", "Confirm payment", "Send updates"],
+  },
+  appointments: {
+    title: "Team Booking Calendars",
+    intro: "Let customers choose a service, a staff member and an available time, then keep your team ready for the visit.",
+    icon: CalendarCheck,
+    bullets: [
+      "Configure each staff member's services, working hours and time off.",
+      "Review appointments in day, week or month view.",
+      "Share the booking link for your business, a service or a staff member.",
+      "Use confirmed booking events for reminders and eligible follow-up workflows.",
+    ],
+    workflow: ["Add services", "Set availability", "Share a booking link", "Confirm a visit", "Send reminders"],
+  },
+  calling: {
+    title: "Calling from Your Business Account",
+    intro: "Manage supported calls alongside your team inbox, customer context and call history.",
+    icon: Phone,
+    bullets: [
+      "Check whether calling is available for your connected number and account.",
+      "Use the supported calling controls while your browser or Android app is open.",
+      "Review recorded call outcomes and related customer information.",
+      "Manage provider configuration and call flows through the existing Calling module.",
+    ],
+    workflow: ["Connect a provider", "Check availability", "Open the customer", "Make or answer a call", "Review the outcome"],
   },
 } as const;
 

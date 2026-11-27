@@ -65,7 +65,7 @@ describe("connector OAuth browser binding", () => {
     const url = new URL(started.authorizationUrl);
     expect(url.searchParams.get("state")).toBe(cookie.state);
     expect(cookie.secure).toBe(true);
-    if (provider === "SHOPIFY") expect(url.searchParams.get("scope")).toBe("read_orders");
+    if (provider === "SHOPIFY") expect(url.searchParams.get("scope")).toBe("read_orders,read_products");
     const stored = states.create.mock.calls[0][0].data;
     expect(stored.metadata.browserNonceHash)
       .toBe(crypto.createHash("sha256").update(cookie.browserNonce).digest("hex"));

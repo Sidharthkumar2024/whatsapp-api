@@ -1,6 +1,7 @@
 import { prisma } from "@nexaflow/db";
 import { META_GRAPH_BASE } from "../lib/metaGraph";
 import { resolveNumberCredentials } from "./wabaNumber.service";
+import { isChannelAvailable } from "./channelAvailability.service";
 
 export async function sendWhatsAppReadReceipt(input: {
   tenantId: string;
@@ -9,6 +10,7 @@ export async function sendWhatsAppReadReceipt(input: {
   phoneNumberId?: string;
   typing?: boolean;
 }) {
+  if (!await isChannelAvailable("WHATSAPP", input.tenantId)) return;
   const credentials = await resolveNumberCredentials(input.tenantId, input.numberId);
   if (credentials?.status !== "ACTIVE" || !credentials.accessToken ||
       (input.phoneNumberId && credentials.phoneNumberId !== input.phoneNumberId)) return;

@@ -12,6 +12,30 @@ export type LearnGuideDetails = {
 
 /** Product-specific guidance. Changes to a feature should update its guide here. */
 export const GUIDE_DETAILS: Readonly<Record<string, LearnGuideDetails>> = {
+  "connected-channels": {
+    goal: "Choose the right connected channel and confirm a controlled conversation without granting unintended number or team access.",
+    prerequisites: ["An active business account and permission to configure the intended channel.", "Provider account access and an authorized test contact."], roles: ["Business administrator", "Authorized Inbox operator"],
+    stepTitles: ["Review the saved connections", "Complete provider setup", "Open the intended conversation", "Check team access", "Verify a controlled reply"],
+    checks: ["Confirm the channel, receiving number and conversation belong to the intended business account.", "Check an incoming message, manual reply and provider delivery outcome separately."],
+    availability: { title: "Channel configuration and provider access required", description: "The shared Inbox supports connected WhatsApp, Instagram, Messenger and website conversations. Email campaigns and SMS remain separate modules. Connection status does not establish provider permission or live delivery." },
+    troubleshooting: [{ issue: "A teammate cannot see the conversation", resolution: "Review role, assignment and receiving-number permissions. Connecting a channel does not expand an Agent’s access." }], relatedGuideIds: ["first-conversation", "team", "numbers", "comment-to-dm"],
+  },
+  "shopify-commerce": {
+    prerequisites: ["Business Admin access with Integrations enabled, an authorized Shopify store and the required provider scopes.", "A public HTTPS callback for webhook setup, Commerce access for catalog import, and approved templates plus WhatsApp opt-in for later messaging."], roles: ["Business administrator"],
+    stepTitles: ["Connect and select the store", "Review webhook readiness", "Set up supported subscriptions", "Import one catalog page", "Prepare automation drafts", "Verify real store events and delivery"],
+    checks: ["Every subscription result is reviewed, including partial or unavailable outcomes.", "Catalog import targets the selected catalog and preserves unrelated products.", "A real signed event, chosen automation and actual provider delivery are verified independently."],
+    availability: { title: "Store configuration and live acceptance required", description: "Webhook setup and catalog import are explicit actions. Neither activates messaging, publishes products to Meta, verifies Shopify protected-data approval or proves actual WhatsApp delivery. COD-to-prepaid conversion and product upsells are not provided by the hub." },
+    troubleshooting: [{ issue: "Setup or import is unavailable", resolution: "Review the saved connection, HTTPS callback and granted scopes. Reconnect when requested, then refresh readiness. An unsupported store currency stops import before catalog writes." }, { issue: "Only some webhook topics were registered", resolution: "Read each topic’s error, resolve access or throttling and refresh before explicitly retrying. Existing matching subscriptions are retained." }],
+    relatedGuideIds: ["integrations", "commerce", "chatbot-builder", "campaigns", "contacts-and-audience"],
+  },
+  "comment-to-dm": {
+    prerequisites: ["Permission to manage Instagram/Facebook automation and a connected account with provider access.", "A controlled post for real-provider testing and an active same-account WhatsApp number if a continuation link is used."], roles: ["Business administrator", "Authorized automation manager"],
+    stepTitles: ["Connect the intended account", "Choose platforms and posts", "Choose keyword or intent matching", "Write replies and the optional WhatsApp link", "Review the sandbox and enabled state", "Check rule results and real delivery"],
+    checks: ["A rule targets the intended platform, posts and active destination number.", "Keyword precedence, AI limits and the saved enabled state are understood before using real comments.", "Keyword sandbox results, AI classification and provider reply delivery are checked separately."],
+    availability: { title: "Provider permissions and configured AI required", description: "AI intent is for Comment triggers and uses the configured customer own-key chain or available metered platform fallback. The keyword sandbox does not invoke AI. A WhatsApp continuation does not automatically start a chatbot, and provider delivery requires an authorized live test." },
+    troubleshooting: [{ issue: "The keyword test does not check an intent rule", resolution: "That sandbox only tests deterministic matching. Review AI settings and usage limits separately, then verify intent with an eligible controlled inbound comment." }, { issue: "A destination number is unavailable", resolution: "Choose an active WhatsApp number owned by the same business account. Dispatch rechecks ownership and status." }],
+    relatedGuideIds: ["connected-channels", "chatbot-builder", "knowledge-base", "numbers"],
+  },
   "first-conversation": {
     goal: "Receive a message on your connected number, send a reply and check the result on your test phone.",
     prerequisites: ["A workspace you can administer.", "A WhatsApp number you are authorized to connect and a separate test phone."],

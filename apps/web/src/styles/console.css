@@ -144,7 +144,7 @@ body:has(.nx-console[data-portal-appearance="dark"]) [data-portal-appearance-ove
   color: var(--nx-text);
   font-weight: 600;
 }
-.nx-console .nx-workspace-button:hover {
+.nx-console .nx-workspace-button:hover:where(:not([aria-expanded="true"], [aria-pressed="true"], [aria-selected="true"], [aria-current="page"], :active)) {
   background: var(--nx-console-nav-hover);
 }
 .nx-console .nx-workspace-button-primary,
@@ -171,7 +171,7 @@ body:has(.nx-console[data-portal-appearance="dark"]) [data-portal-appearance-ove
 }
 .nx-console .nx-workspace-field {
   border-color: var(--nx-border-strong);
-  background: var(--nx-surface);
+  background-color: var(--nx-surface);
   color: var(--nx-text);
 }
 .nx-console .nx-workspace-field:focus,

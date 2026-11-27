@@ -181,11 +181,11 @@ export function PrimaryButton({
       {...props}
     >
       {busy ? (
-        <ActivityIndicator color="#FFFFFF" size="small" />
+        <ActivityIndicator color={colors.onPrimary} size="small" />
       ) : (
         <>
-          {icon ? <Ionicons color="#FFFFFF" name={icon} size={17} /> : null}
-          <Text style={styles.primaryButtonText}>{label}</Text>
+          {icon ? <Ionicons color={colors.onPrimary} name={icon} size={17} /> : null}
+          <Text style={[styles.primaryButtonText, { color: colors.onPrimary }]}>{label}</Text>
         </>
       )}
     </Pressable>

@@ -10,6 +10,7 @@
 // and audience export. The token is encrypted server-side.
 
 import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -696,6 +697,7 @@ export default function MetaAdsPage() {
             an ad account to see live performance metrics from Meta&apos;s
             Marketing API.
           </p>
+          <Link href="/ads-planner" className="nx-workspace-button mt-3 min-h-11 px-4">Plan an ad</Link>
         </div>
         {conn && (
           <div className="flex gap-2">

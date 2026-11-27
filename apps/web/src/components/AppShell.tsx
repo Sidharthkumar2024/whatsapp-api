@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
 import { showPlatformLink } from "../lib/platformNavigation";
+import { channelEnabled, channelRouteEnabled, SUPPORTED_CHANNELS } from "../lib/channelAvailability";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -13,8 +14,10 @@ import "../styles/console.css";
 import { inboxDestination, platformAppHref } from "../lib/platformOrigins";
 import {
   api,
+  AUTH_TOKEN_CHANGED_EVENT,
+  browserSessionIsCurrent,
+  captureBrowserSession,
   fetchCurrencySettings,
-  fetchCustomerProductAccess,
   fetchLanguageSettings,
   updateCurrencyPreference,
   updateLanguagePreference,
@@ -135,41 +138,82 @@ const BUSINESS_NAV_GROUPS = [
     ],
   },
   {
-    label: "Messaging",
+    label: "Conversations",
     items: [
       { href: "/dashboard/inbox", label: "Inbox" },
+      { href: "/channels", label: "Connected channels" },
+      { href: "/webchat", label: "Website live chat" },
       { href: "/canned-replies", label: "Quick replies" },
+      { href: "/kanban", label: "Chats by label" },
+      { href: "/agent-tasks", label: "Team tasks" },
+      { href: "/settings/teams", label: "Agents & roles" },
+    ],
+  },
+  {
+    label: "Marketing",
+    items: [
       { href: "/dashboard/campaigns", label: "Campaigns" },
       { href: "/dashboard/templates", label: "Templates" },
+      { href: "/instagram", label: "Instagram & Comment to DM" },
+      { href: "/social", label: "Social publishing" },
+      { href: "/sms", label: "SMS" },
+      { href: "/email-marketing", label: "Email marketing" },
+      { href: "/ads-planner", label: "Ads planner" },
+      { href: "/meta-ads", label: "Meta Ads" },
+      { href: "/google-ads", label: "Google Ads" },
+      { href: "/review-requests", label: "Ask for Reviews" },
     ],
   },
   {
-    label: "Audience",
+    label: "Audience & CRM",
     items: [
       { href: "/dashboard/contacts", label: "Contacts" },
+      { href: "/contact-groups", label: "Contact groups" },
+      { href: "/segments", label: "Segments" },
       { href: "/pipelines", label: "Sales pipeline" },
       { href: "/appointments", label: "Appointments" },
+      { href: "/follow-ups", label: "Follow-ups" },
+      { href: "/cdp", label: "Customer data" },
     ],
   },
   {
-    label: "Automation",
+    label: "AI & Automation",
     items: [
-      { href: "/chatbot", label: "Automation" },
-      { href: "/settings/automation", label: "Auto-assign rules" },
+      { href: "/chatbot", label: "Chatbots & flows" },
+      { href: "/dashboard/ai-agents", label: "AI agents" },
+      { href: "/knowledge-base", label: "Knowledge bases" },
+      { href: "/ai-providers", label: "AI providers" },
+      { href: "/ai-studio", label: "AI Studio" },
+      { href: "/ai-usage", label: "AI usage & limits" },
       { href: "/dashboard/workflow-builder", label: "Drip sequences" },
+      { href: "/autopilot", label: "Autopilot" },
+      { href: "/ai-segment", label: "AI segments" },
+      { href: "/settings/automation", label: "Auto-assign rules" },
       { href: "/settings/auto-replies", label: "Welcome & away" },
       { href: "/auto-reminders", label: "Auto reminders" },
       { href: "/settings/business-hours", label: "Business hours" },
       { href: "/whatsapp-forms", label: "WhatsApp forms" },
       { href: "/settings/custom-attributes", label: "Form fields" },
+      { href: "/settings/macros", label: "Macros" },
     ],
   },
   {
-    label: "Grow & connect",
+    label: "Voice",
+    items: [
+      { href: "/calling", label: "Calls & numbers" },
+      { href: "/call-assistants", label: "AI call assistants" },
+      { href: "/ai-receptionist", label: "AI receptionist" },
+    ],
+  },
+  {
+    label: "Commerce & Growth",
     items: [
       { href: "/commerce", label: "Commerce" },
+      { href: "/integrations/shopify", label: "Shopify hub" },
+      { href: "/retention", label: "Customer retention" },
       { href: "/dashboard/integrations", label: "Integrations" },
       { href: "/chat-widgets", label: "Growth tools" },
+      { href: "/qr-codes", label: "Links & QR codes" },
     ],
   },
   {
@@ -177,8 +221,6 @@ const BUSINESS_NAV_GROUPS = [
     items: [
       { href: "/whatsapp-numbers", label: "WhatsApp numbers" },
       { href: "/whatsapp-settings", label: "WhatsApp setup" },
-      { href: "/call-assistants", label: "AI Call Assistants" },
-      { href: "/settings/teams", label: "Agents & roles" },
       { href: "/dashboard/billing", label: "Billing" },
       { href: "/refer", label: "Refer & earn" },
       { href: "/developer", label: "Developer" },
@@ -187,6 +229,8 @@ const BUSINESS_NAV_GROUPS = [
       { href: "/settings/whatsapp-notifications", label: "WhatsApp notifications" },
       { href: "/security", label: "Security" },
       { href: "/settings/support-access", label: "Support access" },
+      { href: "/audit-logs", label: "Audit logs" },
+      { href: "/compliance", label: "Compliance" },
       { href: "/dashboard/support", label: "Support" },
     ],
   },
@@ -201,9 +245,25 @@ const SUPER_ADMIN_NAV_GROUPS = [
       { href: "/partner-overview", label: "Partners" },
       { href: "/partner-health", label: "Partner health" },
       { href: "/trials", label: "Trials" },
-      { href: "/customer-referrals", label: "Refer & earn payouts" },
-      { href: "/partner-tiers", label: "Partner tiers" },
       { href: "/partner-applications", label: "Partner applications" },
+    ],
+  },
+  {
+    label: "Plans & Commerce",
+    items: [
+      { href: "/billing", label: "Plans & billing" },
+      { href: "/partner-tiers", label: "Partner tiers" },
+      { href: "/plan-pricing", label: "Commercial pricing" },
+      { href: "/products", label: "Product access" },
+      { href: "/payments", label: "Payment gateways" },
+      { href: "/invoices", label: "Invoices" },
+      { href: "/wallets", label: "Wallet transactions" },
+      { href: "/recharge-requests", label: "Recharge requests" },
+      { href: "/credit-rules", label: "Credit rules" },
+      { href: "/rates", label: "WhatsApp rates" },
+      { href: "/currency-rates", label: "Currency rates" },
+      { href: "/partner-commissions", label: "Partner commissions" },
+      { href: "/customer-referrals", label: "Refer & earn payouts" },
     ],
   },
   {
@@ -211,15 +271,28 @@ const SUPER_ADMIN_NAV_GROUPS = [
     items: [
       { href: "/platform-settings", label: "WhatsApp setup" },
       { href: "/template-starters", label: "Template library" },
+      { href: "/display-name-status", label: "Display names" },
+      { href: "/number-migrations", label: "Number migrations" },
+      { href: "/domains", label: "Custom domains" },
       { href: "/storage-config", label: "Media storage" },
-      { href: "/billing", label: "Plans & billing" },
-      { href: "/invoices", label: "Invoices" },
+    ],
+  },
+  {
+    label: "AI & Content",
+    items: [
+      { href: "/ai-routing", label: "AI routing & defaults" },
+      { href: "/ai-providers", label: "AI providers" },
+      { href: "/ai-prompts", label: "AI prompts" },
+      { href: "/ai-template-categories", label: "AI categories" },
+      { href: "/cms", label: "Website & sign-in content" },
     ],
   },
   {
     label: "Operations",
     items: [
       { href: "/platform-health", label: "Platform health" },
+      { href: "/platform-monitor", label: "Platform monitor" },
+      { href: "/provider-routes", label: "Provider incidents" },
       { href: "/platform-operations", label: "Backup & releases" },
       { href: "/platform-support", label: "Customer support" },
       { href: "/audit-logs", label: "Audit logs" },
@@ -231,6 +304,8 @@ const SUPER_ADMIN_NAV_GROUPS = [
       { href: "/platform-staff", label: "Platform staff" },
       { href: "/smtp-config", label: "Email delivery" },
       { href: "/google-login-config", label: "Google sign-in" },
+      { href: "/secret-vault", label: "Secret vault" },
+      { href: "/languages", label: "Languages" },
     ],
   },
 ] as const;
@@ -275,7 +350,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
       },
       {
         href: "/kanban",
-        label: "Kanban Board",
+        label: "Chats by label",
         icon: LayoutGrid,
         roles: INBOX_ROLES,
         product: "inbox",
@@ -387,6 +462,11 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: BUSINESS_ROLES,
         activeRoutes: ["/chat-widgets", "/qr-codes"],
       },
+      { href: "/ads-planner", label: "Ads planner", icon: Megaphone, roles: BUSINESS_ROLES, feature: "adsIntegration" },
+      { href: "/meta-ads", label: "Meta Ads", icon: Megaphone, roles: BUSINESS_ROLES },
+      { href: "/google-ads", label: "Google Ads", icon: Megaphone, roles: BUSINESS_ROLES },
+      { href: "/calling", label: "Calls & numbers", icon: Headphones, roles: ["BUSINESS_ADMIN"] },
+      { href: "/retention", label: "Customer retention", icon: Users, roles: BUSINESS_ROLES, feature: "retentionEngine" },
       {
         href: "/social",
         label: "Social",
@@ -402,6 +482,14 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["BUSINESS_ADMIN"],
         product: "commerce",
         activeRoutes: ["/commerce"],
+      },
+      {
+        href: "/integrations/shopify",
+        label: "Shopify hub",
+        icon: ShoppingBag,
+        roles: ["BUSINESS_ADMIN"],
+        feature: "integrations",
+        product: "developer_hub",
       },
       {
         href: "/dashboard/templates",
@@ -681,7 +769,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/ai-providers",
         label: "AI Providers",
         icon: Bot,
-        roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+        roles: ["SUPER_ADMIN", "BUSINESS_ADMIN", "TEAM_LEAD"],
       },
       {
         href: "/cdp",
@@ -1057,6 +1145,7 @@ function filterSections(
     items: section.items.filter(
       (item) =>
         item.roles.includes(user.role as RoleName) &&
+        channelRouteEnabled(features, item.href) &&
         isFeatureOn(item.feature) &&
         isProductOn(item.product),
     ),
@@ -1099,7 +1188,7 @@ function filterSections(
 }
 
 function pageTitleFromPath(pathname: string, sections: AppNavSection[]) {
-  if (pathname === "/onboarding") return "Workspace setup";
+  if (pathname === "/onboarding") return "Business account setup";
 
   const findLabel = (source: AppNavSection[]) => {
     const href = activeHrefFromPath(pathname, source);
@@ -1406,7 +1495,8 @@ function SidebarUserCard({
         type="button"
         onClick={signOut}
         title="Log out"
-        className={workspace ? `mx-auto ${WORKSPACE_SIDEBAR_ACTION}` : "flex h-10 w-full items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"}
+        aria-label="Log out"
+        className={cn("nx-button-danger", workspace ? `mx-auto ${WORKSPACE_SIDEBAR_ACTION}` : "flex h-10 w-full items-center justify-center rounded-lg")}
       >
         <LogOut className="h-4 w-4" />
       </button>
@@ -1429,7 +1519,7 @@ function SidebarUserCard({
       <button
         type="button"
         onClick={signOut}
-        className={cn("inline-flex h-8 w-full items-center justify-center gap-2 rounded-lg border text-xs font-semibold", workspace ? "mt-2 border-[#385346] text-[#c1d7cc] hover:bg-[#244438] hover:text-white" : "mt-3 border-[#dfe7ef] bg-white text-[#687789] hover:border-[#c9d8e8] hover:text-[#1769e0]")}
+        className={cn("nx-button-danger inline-flex h-8 w-full items-center justify-center gap-2 rounded-lg border text-xs font-semibold", workspace ? "mt-2" : "mt-3")}
       >
         <LogOut className="h-3.5 w-3.5" />
         Log out
@@ -1562,7 +1652,7 @@ export function MobileDrawer({
               onClose();
               signOut();
             }}
-            className={workspace ? "nx-workspace-button nx-workspace-button-primary w-full" : "inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#5c52d6] text-sm font-semibold text-white hover:bg-[#6d62e4]"}
+            className="nx-button nx-button-danger w-full"
           >
             <LogOut className="h-4 w-4" />
             Log out
@@ -1585,6 +1675,7 @@ export function Topbar({
   onLocaleChange,
   languageLocked,
   walletCredits,
+  whatsAppEnabled = true,
 }: {
   title: string;
   user: AuthUserPublic;
@@ -1597,6 +1688,7 @@ export function Topbar({
   onLocaleChange?: (locale: string) => void;
   languageLocked?: boolean;
   walletCredits?: number | null;
+  whatsAppEnabled?: boolean;
 }) {
   const { t } = useI18n();
   const workspace = BUSINESS_ROLES.includes(user.role);
@@ -1684,11 +1776,12 @@ export function Topbar({
           </kbd>
         </button>
 
-        {workspace && <HeaderWhatsAppNumbers user={user} className={WORKSPACE_TOPBAR_ACTION} destination={pathname === "/dashboard" || pathname === "/dashboard/analytics" ? pathname : "/inbox"} />}
+        {workspace && whatsAppEnabled && <HeaderWhatsAppNumbers user={user} className={WORKSPACE_TOPBAR_ACTION} destination={pathname === "/dashboard" || pathname === "/dashboard/analytics" ? pathname : "/inbox"} />}
 
-        {workspace && inbox && (
+        {workspace && inbox && whatsAppEnabled && (
           <HeaderInbox key={`inbox:${user.tenantId}:${user.id}`} user={user} href={inbox} className={cn(WORKSPACE_TOPBAR_ACTION, "max-md:hidden")} />
         )}
+        {workspace && inbox && !whatsAppEnabled && <Link href={platformAppHref(inbox)} aria-label="Open Inbox" className={WORKSPACE_TOPBAR_ACTION}><Inbox aria-hidden="true" className="h-4 w-4" /></Link>}
 
         {canOpenSupport && (
           <Link href={platformAppHref("/dashboard/support#support-guides-heading")} aria-label="Ask Nexa Flow" title="Ask Nexa Flow" className={cn(WORKSPACE_TOPBAR_ACTION, "max-md:hidden")}>
@@ -1888,14 +1981,21 @@ export function AppShell({
     useState<TenantLanguageSettings | null>(null);
   const [currencySettings, setCurrencySettings] =
     useState<TenantCurrencySettings | null>(null);
-  const [productAccess, setProductAccess] =
-    useState<CustomerProductAccessResponse | null>(null);
+  const accountIdentity = `${user.tenantId}:${user.id}:${user.role}`;
+  const [loadedProductAccess, setLoadedProductAccess] =
+    useState<{ identity: string; data: CustomerProductAccessResponse } | null>(null);
+  const productAccess = loadedProductAccess?.identity === accountIdentity ? loadedProductAccess.data : null;
   const [walletCredits, setWalletCredits] = useState<number | null>(null);
   const resolvedFeatures = useMemo(
-    () => ({
-      ...(features ?? {}),
-      ...(productAccess?.features ?? {}),
-    }),
+    () => {
+      const resolved = { ...(features ?? {}), ...(productAccess?.features ?? {}) };
+      // Product grants retain their legacy precedence for other features, but
+      // cannot reopen a channel disabled by verified global/account access.
+      for (const channel of SUPPORTED_CHANNELS) {
+        if (features?.[channel.feature] === false) resolved[channel.feature] = false;
+      }
+      return resolved;
+    },
     [features, productAccess?.features],
   );
   const resolvedProducts = productAccess?.productsByKey ?? products;
@@ -1918,19 +2018,31 @@ export function AppShell({
 
   useEffect(() => {
     if (!user.tenantId) return;
-    let cancelled = false;
-    void fetchCustomerProductAccess()
+    const controller = new AbortController();
+    const session = captureBrowserSession();
+    const invalidate = () => {
+      if (browserSessionIsCurrent(session)) return;
+      controller.abort();
+      setLoadedProductAccess(null);
+    };
+    window.addEventListener(AUTH_TOKEN_CHANGED_EVENT, invalidate);
+    window.addEventListener("storage", invalidate);
+    void api.get<CustomerProductAccessResponse>("/api/v1/products/customer-access", { signal: controller.signal })
       .then((access) => {
-        if (!cancelled) setProductAccess(access);
+        if (!controller.signal.aborted && browserSessionIsCurrent(session)) {
+          setLoadedProductAccess({ identity: accountIdentity, data: access });
+        }
       })
       .catch(() => {
         // Product access is a navigation enhancement; legacy feature flags
         // still keep the shell usable if this endpoint is temporarily down.
       });
     return () => {
-      cancelled = true;
+      controller.abort();
+      window.removeEventListener(AUTH_TOKEN_CHANGED_EVENT, invalidate);
+      window.removeEventListener("storage", invalidate);
     };
-  }, [user.tenantId]);
+  }, [accountIdentity, user.tenantId]);
 
   useEffect(() => {
     if (!user.tenantId) return;
@@ -2084,6 +2196,7 @@ export function AppShell({
           title={title}
           user={user}
           navItems={flatItems}
+          whatsAppEnabled={channelEnabled(resolvedFeatures, "WHATSAPP")}
           onOpenMenu={() => setDrawerOpen(true)}
           signOut={signOut}
           currencySettings={currencySettings}
@@ -2105,11 +2218,10 @@ export function AppShell({
         >
           <ReadOnlyBanner />
           <GlobalAnnouncement />
+          {(user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") && resolvedFeatures?.aiStudio !== false && !inboxLayout && !builderLayout && <AiCommandBar />}
           {children}
         </main>
       </div>
-      {/* ADR-094: drafts only; customer console, not over the inbox or builders. */}
-      {(user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") && features?.aiStudio !== false && !inboxLayout && !builderLayout && <AiCommandBar />}
 
       {!builderLayout && <BottomNav items={bottomItems} activeHref={activeHref} inFlow={viewportLayout} />}
     </div>

@@ -23,7 +23,8 @@ import {
   updateRule,
   upsertAccount,
 } from "../services/instagram.service";
-import { COMMENT_PLATFORMS, handleCommentEvents, listCommentReplies, parseInstagramComments } from "../services/commentAutomation.service";
+import { COMMENT_PLATFORMS, handleCommentEvents, listCommentReplies, listRecentPosts, parseInstagramComments } from "../services/commentAutomation.service";
+import { extractRequestMeta, logAudit } from "../services/audit.service";
 import { verifyMetaSignature } from "../services/whatsappWebhook.service";
 import { getMetaAppCredentials } from "../services/platformSettings.service";
 
@@ -53,21 +54,18 @@ async function signedByMeta(req: Request): Promise<boolean> {
 }
 
 // Inbound DM/comment events. Unsigned payloads get 403; signed ones are
-// acknowledged at once (Meta retries otherwise) and processed after. Comments
+// acknowledged after persistence, so a failed ingestion can retry. Comments
 // go to Comment to DM (one reply per comment); DMs keep the DM rules path.
 router.post("/webhook", async (req: Request, res) => {
-  if (!(await signedByMeta(req))) {
-    res.sendStatus(403);
-    return;
-  }
-  res.sendStatus(200);
   try {
+    if (!(await signedByMeta(req))) { res.sendStatus(403); return; }
     const dms = parseInstagramWebhook(req.body).filter((event) => event.trigger === "DM");
     if (dms.length > 0) await processInstagramEvents(dms);
     const comments = parseInstagramComments(req.body);
     if (comments.length > 0) await handleCommentEvents(comments);
+    res.sendStatus(200);
   } catch {
-    // best-effort; Meta already got its 200
+    res.sendStatus(503);
   }
 });
 
@@ -95,6 +93,9 @@ const ruleSchema = z.object({
   platform: z.enum(COMMENT_PLATFORMS).optional(),
   postIds: z.array(z.string().trim().regex(/^[A-Za-z0-9_]{1,64}$/)).max(20).optional(),
   publicReply: z.string().trim().max(500).nullable().optional(),
+  intent: z.string().trim().max(300).nullable().optional(),
+  waNumberId: z.string().cuid().nullable().optional(),
+  waText: z.string().trim().max(200).nullable().optional(),
 });
 const ruleUpdateSchema = ruleSchema.partial();
 const testSchema = z.object({
@@ -136,7 +137,9 @@ router.get("/rules", async (req: RequestWithAuth, res: Response, next: NextFunct
 
 router.post("/rules", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    res.status(201).json({ success: true, data: await createRule(req.tenantId!, ruleSchema.parse(req.body)) });
+    const data = await createRule(req.tenantId!, ruleSchema.parse(req.body));
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "InstagramAutoReply", resourceId: data.id, ...extractRequestMeta(req), newValues: { trigger: data.trigger, matchType: data.matchType, platform: data.platform } });
+    res.status(201).json({ success: true, data });
   } catch (err) {
     next(err);
   }
@@ -144,7 +147,9 @@ router.post("/rules", async (req: RequestWithAuth, res: Response, next: NextFunc
 
 router.patch("/rules/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    res.json({ success: true, data: await updateRule(req.tenantId!, req.params.id, ruleUpdateSchema.parse(req.body)) });
+    const data = await updateRule(req.tenantId!, req.params.id, ruleUpdateSchema.parse(req.body));
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "InstagramAutoReply", resourceId: data.id, ...extractRequestMeta(req), newValues: { enabled: data.enabled, trigger: data.trigger, matchType: data.matchType } });
+    res.json({ success: true, data });
   } catch (err) {
     next(err);
   }
@@ -153,6 +158,7 @@ router.patch("/rules/:id", async (req: RequestWithAuth, res: Response, next: Nex
 router.delete("/rules/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     await deleteRule(req.tenantId!, req.params.id);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "DELETE", resource: "InstagramAutoReply", resourceId: req.params.id, ...extractRequestMeta(req) });
     res.json({ success: true });
   } catch (err) {
     next(err);
@@ -160,6 +166,16 @@ router.delete("/rules/:id", async (req: RequestWithAuth, res: Response, next: Ne
 });
 
 // Recent comment replies and how they went (ADR-095).
+router.get("/posts", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const platform = z.enum(["INSTAGRAM", "FACEBOOK"]).parse(req.query.platform);
+    const data = await listRecentPosts(req.tenantId!, platform);
+    res.set("Cache-Control", "no-store").json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get("/comment-replies", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const limit = z.coerce.number().int().min(1).max(50).default(20).parse(req.query.limit);

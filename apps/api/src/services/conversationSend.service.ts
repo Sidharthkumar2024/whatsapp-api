@@ -1,3 +1,4 @@
+import { channelReceivingAccount } from "../lib/channelMessageIdentity";
 import { prisma, ConversationChannel, Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, MessageDirection, MessageStatus } from "@nexaflow/shared";
 import {
@@ -20,6 +21,7 @@ import { sendInstagramReply, sendInstagramMediaReply } from "./igSend.service";
 import { sendFacebookReply, sendFacebookMediaReply } from "./facebook.service";
 import { publishWebchatMessage } from "./webchatStream.service";
 import { assertWhatsAppReplyWindow } from "../lib/whatsappReplyWindow";
+import { assertChannelAvailable } from "./channelAvailability.service";
 
 // =====================================================================
 // Shared outbound-reply pipeline. The agent inbox routes and (soon) the
@@ -100,6 +102,7 @@ async function checkWhatsAppSender(tenantId: string, conversation: ReplyConversa
 
 /** Preflight before the caller creates an external resource for a reply. */
 export async function checkConversationReplyEligibility(tenantId: string, conversation: ReplyConversation) {
+  await assertChannelAvailable(conversation.channel, tenantId);
   assertReplyContact(conversation);
   if (conversation.channel === ConversationChannel.WHATSAPP) await checkWhatsAppSender(tenantId, conversation);
 }
@@ -123,6 +126,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
   if (!conversation) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
   }
+  await assertChannelAvailable(conversation.channel, tenantId);
   assertReplyContact(conversation);
 
   // Reply-to-quote: resolve the quoted message ONCE, scoped to THIS
@@ -163,20 +167,29 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
     ) {
       if (!conversation.channelUserId) {
         deliveryError = `${conversation.channel} recipient id is unavailable.`;
+      } else if (input.mediaUrl && input.mediaType !== "image") {
+        deliveryError = "Only image attachments are supported for Instagram and Messenger replies. This attachment was not sent.";
       } else {
+        const inbound = await prisma.message.findFirst({
+          where: { conversationId: conversation.id, conversation: { tenantId }, direction: MessageDirection.INBOUND,
+            metaMessageId: { startsWith: `omni:${conversation.channel}:` } },
+          select: { metaMessageId: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        });
+        const receivingAccountId = channelReceivingAccount(inbound?.metaMessageId, conversation.channel);
+        if (!receivingAccountId) deliveryError = "This legacy social thread has no verified receiving account. Reply in a newly verified thread.";
         const sendText = conversation.channel === ConversationChannel.INSTAGRAM
           ? sendInstagramReply
           : sendFacebookReply;
         const sendMedia = conversation.channel === ConversationChannel.INSTAGRAM
           ? sendInstagramMediaReply
           : sendFacebookMediaReply;
-        if (body) {
-          const result = await sendText(tenantId, conversation.channelUserId, body);
+        if (body && !deliveryError) {
+          const result = await sendText(tenantId, conversation.channelUserId, body, receivingAccountId!);
           if (!result.ok) deliveryError = result.error ?? `${conversation.channel} text delivery failed.`;
           if (result.messageId) providerIds.push(result.messageId);
         }
         if (!deliveryError && input.mediaUrl) {
-          const result = await sendMedia(tenantId, conversation.channelUserId, input.mediaUrl);
+          const result = await sendMedia(tenantId, conversation.channelUserId, input.mediaUrl, receivingAccountId!);
           if (!result.ok) deliveryError = result.error ?? `${conversation.channel} media delivery failed.`;
           if (result.messageId) providerIds.push(result.messageId);
         }

@@ -8,14 +8,8 @@ import { MessageCircle } from "lucide-react";
 import { COMPANY_BRAND, LEGAL_OPERATOR, PRODUCT_NAME } from "../../../lib/brand";
 import { customerPortalHref, partnerPortalHref } from "../../../lib/portalLinks";
 
-/** Header links, the same on every page. */
-export const SITE_LINKS = [
-  { label: "Features", href: "/#features" },
-  { label: "AI agents", href: "/#ai" },
-  { label: "Industries", href: "/industries" },
-  { label: "Pricing", href: "/pricing" },
-  { label: "Partners", href: "/partners" },
-] as const;
+/** The shared header exposes the same existing page inventories everywhere. */
+export { PUBLIC_NAVIGATION as SITE_LINKS } from "./publicNavigation";
 
 const SIGN_IN = customerPortalHref("/login");
 /** Digits only, e.g. 919876543210. Unset = no floating chat button. */
@@ -50,7 +44,8 @@ export function SiteFooter() {
       <div className="grid gap-10 sm:grid-cols-3">
         <FooterColumn title="Platform" links={[
           ["Shared inbox", "/features/inbox"], ["Campaigns", "/features/campaigns"], ["AI agents", "/features/ai-agents"],
-          ["Workflows", "/features/workflows"], ["Pricing", "/pricing"],
+          ["Workflows", "/features/workflows"], ["Channels", "/features/channels"],
+          ["Commerce", "/features/commerce"], ["Appointments", "/features/appointments"], ["Pricing", "/pricing"],
         ]} />
         <FooterColumn title="Resources" links={[
           ["Industries", "/industries"], ["WhatsApp cost calculator", "/whatsapp-cost-calculator"], ["Compare options", "/compare"],
@@ -58,7 +53,8 @@ export function SiteFooter() {
         ]} />
         <FooterColumn title="Company & account" links={[
           ["Contact us", "/contact-us"], ["Privacy policy", "/privacy-policy"], ["Partner program", "/partners"],
-          ["Customer login", SIGN_IN], ["Partner login", partnerPortalHref("/login")],
+          ["Create customer account", customerPortalHref("/signup")], ["Customer sign in", SIGN_IN],
+          ["Partner portal", partnerPortalHref("/partner/dashboard")],
         ]} />
       </div>
     </div>
@@ -70,7 +66,7 @@ export function SiteFooter() {
 }
 
 export function SalesChatButton() {
-  if (!SALES_WHATSAPP) return null;
+  if (!/^[1-9]\d{7,14}$/.test(SALES_WHATSAPP)) return null;
   return (
         <a href={`https://wa.me/${SALES_WHATSAPP}`} target="_blank" rel="noopener noreferrer"
           className="fixed bottom-5 end-5 z-40 grid h-14 w-14 place-items-center rounded-full bg-[#22c55e] text-white shadow-[0_14px_34px_rgba(34,197,94,.45)] transition hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#22c55e]">

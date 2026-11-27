@@ -32,6 +32,7 @@ import { isRetryableSendError } from "./retry";
 import { resolveWhatsAppMessageBilling, type WhatsAppMessageBilling } from "./metaBilling";
 import { hasGifTemplateHeader, isNativeGifSender } from "./metaMarketingMessages";
 import type { TemplateDeliveryFeeSource } from "../templateDeliveryFee.service";
+import { assertChannelAvailable } from "../channelAvailability.service";
 
 // Factory + back-compat thin wrappers (T-005 steps 1 + 2).
 //
@@ -223,6 +224,7 @@ export async function resolveWhatsAppRoute(
 export async function getWhatsAppProvider(
   selector?: ProviderSelector,
 ): Promise<WhatsAppProvider> {
+  await assertChannelAvailable("WHATSAPP", selector?.tenantId);
   return (await resolveWhatsAppRoute(selector)).provider;
 }
 
@@ -357,16 +359,19 @@ async function routedSend<R extends SendResult>(args: ProviderSelector & {
   kind: WhatsAppSendKind;
   send: (provider: WhatsAppProvider) => Promise<R>;
 }): Promise<R> {
+  await assertChannelAvailable("WHATSAPP", args.tenantId);
   const { provider, retryTarget } = await resolveWhatsAppRoute(args);
 
-  const attempt = (p: WhatsAppProvider) =>
-    sampledSend({
+  const attempt = async (p: WhatsAppProvider) => {
+    await assertChannelAvailable("WHATSAPP", args.tenantId);
+    return sampledSend({
       tenantId: args.tenantId,
       phoneNumberId: args.phoneNumberId,
       providerKey: providerKeyToEnum(p.key),
       kind: args.kind,
       send: () => args.send(p),
     });
+  };
 
   try {
     return await attempt(provider);
@@ -424,6 +429,7 @@ export async function sendWhatsAppTemplate(
     deliveryFee?: { templateId: string; source: TemplateDeliveryFeeSource };
   },
 ): Promise<string> {
+  await assertChannelAvailable("WHATSAPP", args.tenantId);
   const nativeGif = hasGifTemplateHeader(args.extraComponents);
   if (nativeGif && (!isNativeGifSender(args.marketingMessages, args) || args.marketingMessages.tenantId !== args.tenantId)) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "GIF templates require a WhatsApp number enrolled in Meta Marketing Messages.");

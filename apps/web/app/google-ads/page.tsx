@@ -10,6 +10,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import Link from "next/link";
 import { api, ApiClientError } from "../../src/lib/api";
 
 interface Connection {
@@ -249,6 +250,7 @@ export default function GoogleAdsPage() {
             Read-only view of your Google Ads campaigns. Connect a customer
             account to see live performance metrics from the Google Ads API.
           </p>
+          <Link href="/ads-planner" className="nx-workspace-button mt-3 min-h-11 px-4">Plan an ad</Link>
         </div>
         {conn && (
           <div className="flex gap-2">

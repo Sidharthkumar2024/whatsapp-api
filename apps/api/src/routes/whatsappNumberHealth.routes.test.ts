@@ -171,3 +171,6 @@ describe("WhatsApp Conversions API dataset creation", () => {
     expect(mocks.logAudit).not.toHaveBeenCalled();
   });
 });
+
+// Existing transport/config fixtures model an enabled rollout.
+vi.mock("../services/channelAvailability.service", () => ({ assertChannelAvailable: vi.fn(async () => {}), isChannelAvailable: vi.fn(async () => true) }));

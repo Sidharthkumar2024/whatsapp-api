@@ -1,5 +1,6 @@
 import { prisma, ConversationChannel } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { assertChannelAvailable, getEffectiveChannelAvailability, isChannelAvailable } from "./channelAvailability.service";
 
 // =====================================================================
 // Instagram automation — connect an IG account and run keyword auto-replies
@@ -9,7 +10,7 @@ import { ApiError, ErrorCodes } from "@nexaflow/shared";
 
 export const IG_TRIGGERS = ["DM", "COMMENT"] as const;
 export const IG_REPLY_VIA = ["DM", "COMMENT"] as const;
-export const IG_MATCH_TYPES = ["CONTAINS", "EXACT", "ANY"] as const;
+export const IG_MATCH_TYPES = ["CONTAINS", "EXACT", "ANY", "AI_INTENT"] as const;
 
 export interface AutoReplyRule {
   id?: string;
@@ -80,6 +81,7 @@ export function toPublicAccount(row: AccountRow | null): AccountPublic {
 }
 
 export async function getAccount(tenantId: string): Promise<AccountPublic> {
+  await assertChannelAvailable("INSTAGRAM", tenantId);
   return toPublicAccount(await prisma.instagramAccount.findUnique({ where: { tenantId } }));
 }
 
@@ -92,6 +94,7 @@ export interface AccountInput {
 }
 
 export async function upsertAccount(tenantId: string, input: AccountInput): Promise<AccountPublic> {
+  if (input.connected !== false) await assertChannelAvailable("INSTAGRAM", tenantId);
   const connected = input.connected ?? true;
   const data = {
     username: input.username?.trim() || null,
@@ -132,9 +135,34 @@ export interface RuleInput {
   platform?: string;
   postIds?: string[];
   publicReply?: string | null;
+  intent?: string | null;
+  waNumberId?: string | null;
+  waText?: string | null;
 }
 
 const RULE_PLATFORMS = ["INSTAGRAM", "FACEBOOK", "ALL"] as const;
+
+export function validateCommentRuleOptions(rule: Pick<RuleInput, "trigger" | "replyVia" | "matchType" | "intent" | "waNumberId" | "waText">) {
+  if (rule.matchType === "AI_INTENT" && (rule.trigger !== "COMMENT" || !rule.intent?.trim())) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "AI intent needs a comment rule and a description of the intent.");
+  }
+  if ((rule.waNumberId || rule.waText?.trim()) && (rule.trigger !== "COMMENT" || rule.replyVia !== "DM")) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Continue on WhatsApp requires a private reply to a comment.");
+  }
+  if (rule.waText?.trim() && !rule.waNumberId) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a WhatsApp number for the opening message.");
+  }
+}
+
+async function validateRuleTarget(tenantId: string, input: RuleInput) {
+  validateCommentRuleOptions(input);
+  if (!input.waNumberId || input.enabled === false) return;
+  const number = await prisma.wabaNumber.findFirst({
+    where: { id: input.waNumberId, tenantId, status: "ACTIVE" },
+    select: { id: true },
+  });
+  if (!number) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose an active WhatsApp number from this workspace.");
+}
 
 function oneOf(value: unknown, allowed: readonly string[], fallback: string): string {
   const v = String(value ?? "").toUpperCase();
@@ -142,17 +170,30 @@ function oneOf(value: unknown, allowed: readonly string[], fallback: string): st
 }
 
 export async function listRules(tenantId: string) {
-  return prisma.instagramAutoReply.findMany({ where: { tenantId }, orderBy: { order: "asc" } });
+  const { channels } = await getEffectiveChannelAvailability(tenantId);
+  const platforms = [channels.INSTAGRAM ? "INSTAGRAM" : null, channels.FACEBOOK ? "FACEBOOK" : null, channels.INSTAGRAM || channels.FACEBOOK ? "ALL" : null].filter((value): value is string => value !== null);
+  return prisma.instagramAutoReply.findMany({ where: { tenantId, platform: { in: platforms } }, orderBy: { order: "asc" } });
+}
+
+async function assertRuleChannel(tenantId: string, platform: string | undefined, waNumberId?: string | null) {
+  if (platform === "ALL") { await assertChannelAvailable("INSTAGRAM", tenantId); await assertChannelAvailable("FACEBOOK", tenantId); }
+  else await assertChannelAvailable(platform === "FACEBOOK" ? "FACEBOOK" : "INSTAGRAM", tenantId);
+  if (waNumberId) await assertChannelAvailable("WHATSAPP", tenantId);
 }
 
 export async function createRule(tenantId: string, input: RuleInput) {
+  await assertRuleChannel(tenantId, input.platform, input.waNumberId);
+  const trigger = oneOf(input.trigger, IG_TRIGGERS, "DM");
+  const replyVia = oneOf(input.replyVia, IG_REPLY_VIA, "DM");
+  const matchType = oneOf(input.matchType, IG_MATCH_TYPES, "CONTAINS");
+  await validateRuleTarget(tenantId, { ...input, trigger, replyVia, matchType });
   return prisma.instagramAutoReply.create({
     data: {
       tenantId,
       name: input.name.trim(),
-      trigger: oneOf(input.trigger, IG_TRIGGERS, "DM"),
-      replyVia: oneOf(input.replyVia, IG_REPLY_VIA, "DM"),
-      matchType: oneOf(input.matchType, IG_MATCH_TYPES, "CONTAINS"),
+      trigger,
+      replyVia,
+      matchType,
       keywords: (input.keywords ?? []).map((k) => k.trim()).filter(Boolean).slice(0, 50),
       responseText: input.responseText.trim(),
       enabled: input.enabled ?? true,
@@ -160,6 +201,9 @@ export async function createRule(tenantId: string, input: RuleInput) {
       platform: oneOf(input.platform, RULE_PLATFORMS, "INSTAGRAM"),
       postIds: [...new Set((input.postIds ?? []).map((p) => p.trim()).filter(Boolean))].slice(0, 20),
       publicReply: input.publicReply?.trim() || null,
+      intent: input.intent?.trim() || null,
+      waNumberId: input.waNumberId || null,
+      waText: input.waText?.trim() || null,
     },
   });
 }
@@ -169,6 +213,8 @@ export async function updateRule(tenantId: string, id: string, input: Partial<Ru
   if (!existing) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Rule not found.");
   }
+  if (input.enabled !== false) await assertRuleChannel(tenantId, input.platform ?? existing.platform, input.waNumberId ?? existing.waNumberId);
+  await validateRuleTarget(tenantId, { ...existing, ...input });
   const data: Record<string, unknown> = {};
   if (input.name !== undefined) data.name = input.name.trim();
   if (input.trigger !== undefined) data.trigger = oneOf(input.trigger, IG_TRIGGERS, "DM");
@@ -182,7 +228,10 @@ export async function updateRule(tenantId: string, id: string, input: Partial<Ru
   if (input.platform !== undefined) data.platform = oneOf(input.platform, RULE_PLATFORMS, "INSTAGRAM");
   if (input.postIds !== undefined) data.postIds = [...new Set(input.postIds.map((p) => p.trim()).filter(Boolean))].slice(0, 20);
   if (input.publicReply !== undefined) data.publicReply = input.publicReply?.trim() || null;
-  return prisma.instagramAutoReply.update({ where: { id }, data });
+  if (input.intent !== undefined) data.intent = input.intent?.trim() || null;
+  if (input.waNumberId !== undefined) data.waNumberId = input.waNumberId || null;
+  if (input.waText !== undefined) data.waText = input.waText?.trim() || null;
+  return prisma.instagramAutoReply.update({ where: { id, tenantId }, data });
 }
 
 export async function deleteRule(tenantId: string, id: string): Promise<void> {
@@ -190,12 +239,12 @@ export async function deleteRule(tenantId: string, id: string): Promise<void> {
   if (!existing) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Rule not found.");
   }
-  await prisma.instagramAutoReply.delete({ where: { id } });
+  await prisma.instagramAutoReply.delete({ where: { id, tenantId } });
 }
 
 /** Preview which rule would fire for a given message/comment (test box). */
 export async function previewMatch(tenantId: string, text: string, trigger: string) {
-  const rules = await prisma.instagramAutoReply.findMany({ where: { tenantId } });
+  const rules = await listRules(tenantId);
   const matched = matchAutoReply(rules as unknown as AutoReplyRule[], text, trigger);
   return { matched };
 }
@@ -208,6 +257,8 @@ export interface IgEvent {
   text: string;
   senderId: string;
   commentId?: string;
+  providerMessageId?: string;
+  unsupportedMedia?: boolean;
 }
 
 function asObj(v: unknown): Record<string, unknown> {
@@ -233,12 +284,17 @@ export function parseInstagramWebhook(body: unknown): IgEvent[] {
     if (Array.isArray(messaging)) {
       for (const mRaw of messaging) {
         const m = asObj(mRaw);
-        const text = asStr(asObj(m.message).text);
+        const message = asObj(m.message);
         const senderId = asStr(asObj(m.sender).id);
         const recipientId = asStr(asObj(m.recipient).id);
-        if (text && senderId) {
-          out.push({ igUserId: recipientId || entryId, trigger: "DM", text, senderId });
-        }
+        const receiver = recipientId || entryId;
+        const providerMessageId = asStr(message.mid);
+        if (message.is_echo === true || message.is_self === true || message.is_deleted === true ||
+            !providerMessageId.trim() || providerMessageId.length > 1024 || !/^[A-Za-z0-9_-]{1,128}$/.test(senderId) || !/^[A-Za-z0-9_-]{1,128}$/.test(receiver) || senderId === receiver || senderId === entryId ||
+            (entryId && recipientId && entryId !== recipientId)) continue;
+        const unsupportedMedia = message.is_unsupported === true || (Array.isArray(message.attachments) && message.attachments.length > 0);
+        const text = asStr(message.text) || (unsupportedMedia ? "[Attachment received. Open it in Instagram to view.]" : "");
+        if (text) out.push({ igUserId: receiver, trigger: "DM", text, senderId, providerMessageId, ...(unsupportedMedia ? { unsupportedMedia: true } : {}) });
       }
     }
 
@@ -267,7 +323,7 @@ export function parseInstagramWebhook(body: unknown): IgEvent[] {
 }
 
 export interface IgOutcome extends IgEvent {
-  status: "no_account" | "no_match" | "matched";
+  status: "no_account" | "no_match" | "matched" | "duplicate" | "invalid_message";
   ruleId?: string;
   replyVia?: string;
   reply?: string;
@@ -281,31 +337,21 @@ export interface IgOutcome extends IgEvent {
 export async function processInstagramEvents(events: IgEvent[]): Promise<IgOutcome[]> {
   const outcomes: IgOutcome[] = [];
   for (const ev of events) {
-    const account = await prisma.instagramAccount.findFirst({
-      where: { igUserId: ev.igUserId, connected: true },
-    });
-    if (!account) {
-      outcomes.push({ ...ev, status: "no_account" });
-      continue;
+    if (ev.trigger === "DM" && (!ev.providerMessageId || !ev.igUserId || !ev.senderId || ev.senderId === ev.igUserId)) {
+      outcomes.push({ ...ev, status: "invalid_message" }); continue;
     }
-    // Omnichannel (T-042): mirror inbound DMs into the unified inbox as an
-    // INSTAGRAM conversation so agents see them alongside WhatsApp — matched
-    // or not. Comments are public, not inbox threads, so they're excluded.
-    // Fire-and-forget: never block the auto-reply path.
+    const accounts = await prisma.instagramAccount.findMany({ where: { igUserId: ev.igUserId, connected: true }, take: 2 });
+    if (accounts.length > 1) throw new ApiError(ErrorCodes.CONFLICT, 409, "The Instagram account binding is ambiguous.");
+    const account = accounts.length === 1 ? accounts[0] : null;
+    if (!account) { outcomes.push({ ...ev, status: "no_account" }); continue; }
     if (ev.trigger === "DM") {
-      // Lazy import so this module's test graph stays light (channelIngest
-      // pulls the realtime/routing chain, which validates env at import).
-      void import("./channelIngest.service")
-        .then((m) =>
-          m.ingestInboundChannelMessage({
-            tenantId: account.tenantId,
-            channel: ConversationChannel.INSTAGRAM,
-            externalId: ev.senderId,
-            text: ev.text,
-          }),
-        )
-        .catch(() => undefined);
+      const { ingestInboundChannelMessage } = await import("./channelIngest.service");
+      const result = await ingestInboundChannelMessage({ tenantId: account.tenantId, channel: ConversationChannel.INSTAGRAM,
+        externalId: ev.senderId, receivingAccountId: ev.igUserId, providerMessageId: ev.providerMessageId, text: ev.text });
+      if (result.duplicate) { outcomes.push({ ...ev, status: "duplicate" }); continue; }
+      if (ev.unsupportedMedia) { outcomes.push({ ...ev, status: "no_match" }); continue; }
     }
+    if (!await isChannelAvailable("INSTAGRAM", account.tenantId)) { outcomes.push({ ...ev, status: "no_match" }); continue; }
     const rules = await prisma.instagramAutoReply.findMany({ where: { tenantId: account.tenantId } });
     const matched = matchAutoReply(rules as unknown as AutoReplyRule[], ev.text, ev.trigger);
     if (!matched) {

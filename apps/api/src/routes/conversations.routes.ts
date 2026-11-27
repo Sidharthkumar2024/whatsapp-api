@@ -42,9 +42,10 @@ import {
 import { routeBestAgent } from "../services/agentRouter.service";
 import { emitToConversation, emitToTenant } from "../lib/realtime";
 import { emitWebhookEvent } from "../services/webhook.service";
-import { conversationAssignmentScope, conversationReaderRoles, conversationScopeConditions, isChatRestricted, type ChatAccess } from "../services/conversationAccess";
+import { conversationAssignmentScope, conversationReaderRoles, conversationScopeConditions, type ChatAccess } from "../services/conversationAccess";
 import { setConversationChatbotPause } from "../services/chatbotPause.service";
 import { signReply } from "../services/customRole.service";
+import { assertChannelAvailable, getEffectiveChannelAvailability, SUPPORTED_INBOX_CHANNELS } from "../services/channelAvailability.service";
 
 const router = Router();
 
@@ -59,7 +60,6 @@ router.use(requireAuth, requireTenantScope);
 // including notes, AI actions and sends that delegate to another service.
 router.param("id", async (req: RequestWithAuth, _res, next, conversationId) => {
   // Agents and any custom role that limits chats (ADR-073/087).
-  if (!isChatRestricted(req.userRole, req.customRole)) return next();
   try {
     const conversation = await prisma.conversation.findFirst({
       where: {
@@ -67,9 +67,12 @@ router.param("id", async (req: RequestWithAuth, _res, next, conversationId) => {
         tenantId: req.tenantId!,
         ...conversationAssignmentScope(req.userRole, req.userId, req.customRole),
       },
-      select: { id: true },
+      select: { id: true, channel: true },
     });
     if (!conversation) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+    // Platform oversight/cleanup retains saved history; customer direct URLs
+    // cannot reopen an administratively disabled channel.
+    if (req.userRole !== UserRole.SUPER_ADMIN || !["GET", "DELETE"].includes(req.method)) await assertChannelAvailable(conversation.channel, req.tenantId);
     next();
   } catch (error) {
     next(error);
@@ -269,6 +272,7 @@ router.get(
   requirePermission(Permissions.CONVERSATION_READ),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      if (!(await getEffectiveChannelAvailability(req.tenantId)).channels.WHATSAPP) { res.set("Cache-Control", "private, no-store").json({ success: true, data: { count: 0 } }); return; }
       const count = await prisma.conversation.count({
         where: {
           tenantId: req.tenantId!,
@@ -291,6 +295,8 @@ router.get(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const q = listSchema.parse(req.query);
+      const availability = await getEffectiveChannelAvailability(req.tenantId);
+      if (q.channel && !availability.channels[q.channel]) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "This messaging channel is unavailable.");
       const where: Record<string, unknown> = { tenantId: req.tenantId };
       // Access rules go into AND (below) so the assignment filter can only narrow them.
       const accessConditions = conversationScopeConditions(req.userRole, req.userId, req.customRole);
@@ -311,6 +317,7 @@ router.get(
       if (q.slaBreached === false) where.slaBreachedAt = null;
       // Conversations snoozed until a future time drop out of the active inbox.
       const inboxConditions: Prisma.ConversationWhereInput[] = [
+        { channel: { in: SUPPORTED_INBOX_CHANNELS.filter(channel => availability.channels[channel]) } },
         { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: new Date() } }] },
         onlyHiddenCampaignMessages,
         ...accessConditions,
@@ -432,7 +439,9 @@ router.get(
   requirePermission(Permissions.CONVERSATION_READ),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      const availability = await getEffectiveChannelAvailability(req.tenantId);
       if (req.query.inbox === "1") {
+        if (!availability.channels.WHATSAPP) { res.json({ success: true, data: { mine: 0, assigned: 0, unassigned: 0, all: 0, unread: 0 } }); return; }
         const query = listSchema.pick({ wabaNumberId: true }).safeParse(req.query);
         if (!query.success) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Invalid WhatsApp number.");
         const { wabaNumberId } = query.data;
@@ -462,7 +471,8 @@ router.get(
       }
       // Counts use the same access rules as the list (ADR-087).
       const scope = conversationAssignmentScope(req.userRole, req.userId, req.customRole);
-      const base: Prisma.ConversationWhereInput = { tenantId: req.tenantId, ...onlyHiddenCampaignMessages, ...scope };
+      const base: Prisma.ConversationWhereInput = { tenantId: req.tenantId, ...onlyHiddenCampaignMessages, ...scope,
+        channel: { in: SUPPORTED_INBOX_CHANNELS.filter(channel => availability.channels[channel]) } };
       const [mine, unassigned, all] = await Promise.all([
         prismaRead.conversation.count({ where: { ...base, agentId: req.userId } }),
         req.userRole === UserRole.AGENT
@@ -601,6 +611,7 @@ router.patch(
 
 router.post("/read-all", requirePermission(Permissions.CONVERSATION_READ), async (req: RequestWithAuth, res, next) => {
   try {
+    await assertChannelAvailable("WHATSAPP", req.tenantId);
     const { wabaNumberId } = z.object({ wabaNumberId: inboxNumberId.optional() }).strict().parse(req.body);
     const tenantId = req.tenantId!;
     const readAt = new Date();

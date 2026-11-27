@@ -55,7 +55,7 @@ const post = (path: string, payload: unknown, signature?: string) => {
 const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 const igPayload = { entry: [{ id: "ig-1", changes: [{ field: "comments", value: { id: "c-1", text: "price?", from: { id: "u-1" }, media: { id: "m-1" } } }],
-  messaging: [{ sender: { id: "u-2" }, recipient: { id: "ig-1" }, message: { text: "hi" } }] }] };
+  messaging: [{ sender: { id: "u-2" }, recipient: { id: "ig-1" }, message: { mid: "signed-mid", text: "hi" } }] }] };
 const fbPayload = { entry: [{ id: "page-1", changes: [{ field: "feed", value: { item: "comment", verb: "add", comment_id: "p_c1", post_id: "p_1", message: "price", from: { id: "u-3" } } }] }] };
 
 describe("Meta comment webhooks", () => {
@@ -82,4 +82,10 @@ describe("Meta comment webhooks", () => {
     await flush();
     expect(m.comments).toHaveBeenCalledWith([expect.objectContaining({ platform: "FACEBOOK", commentId: "p_c1" })]);
   });
+});
+
+it.each(["/ig/webhook", "/fb/webhook"])("%s returns a retryable failure if durable message ingestion fails", async path => {
+  const payload = path.startsWith("/ig") ? igPayload : { entry: [{ id: "page-1", messaging: [{ sender: { id: "user" }, recipient: { id: "page-1" }, message: { mid: "signed-mid", text: "hi" } }] }] };
+  (path.startsWith("/ig") ? m.igDms : m.fbDms).mockRejectedValueOnce(new Error("database unavailable"));
+  expect((await post(path, payload, sign(JSON.stringify(payload)))).status).toBe(503);
 });

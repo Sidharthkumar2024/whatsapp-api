@@ -50,7 +50,11 @@ import { sessionOverLimit } from "../services/customRole.service";
 import { asleepPartnerForOrigin, partnerForOrigin, pausedMessage } from "../services/partnerDomainSleep.service";
 import { buildPartnerVerifyEmail, provisionPartnerTrialWorkspace, SIGNUPS_CLOSED } from "../services/partnerSignup.service";
 
+import { redisRateLimit } from "../middleware/redisRateLimit";
+import { activateResellerRegistration, activateWhiteLabelRegistration, isResellerSetupToken, isWhiteLabelSetupToken } from "../services/resellerRegistration.service";
+
 const router = Router();
+const resellerActivationLimit = redisRateLimit({ name: "reseller-activation", windowMs: 60_000, max: 10 });
 
 // ----------------------------------------------------------------------------
 // Validation schemas
@@ -758,9 +762,25 @@ router.post(
 
 router.post(
   "/reset-password",
+  (req: Request, res: Response, next: NextFunction) => {
+    if (typeof req.body?.token === "string" && (isResellerSetupToken(req.body.token) || isWhiteLabelSetupToken(req.body.token))) {
+      return resellerActivationLimit(req, res, next);
+    }
+    return next();
+  },
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { token, newPassword } = parseBody(resetSchema, req.body);
+      const resellerSetup = isResellerSetupToken(token);
+      if (resellerSetup || isWhiteLabelSetupToken(token)) {
+        if (getCustomerWebOrigin(req)) throw invalidPasswordResetLink();
+        const activate = resellerSetup ? activateResellerRegistration : activateWhiteLabelRegistration;
+        await activate(token, newPassword, extractRequestMeta(req));
+        res.json({ success: true, data: { message: resellerSetup
+          ? "Reseller account activated. You can now sign in."
+          : "White-label account activated. Sign in to fund the wallet and pay for your plan." } });
+        return;
+      }
       const hash = authService.hashOpaqueToken(token);
 
       const record = await prisma.passwordResetToken.findUnique({

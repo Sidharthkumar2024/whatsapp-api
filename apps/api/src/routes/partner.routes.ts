@@ -1,3 +1,6 @@
+import partnerWalletTopUpRoutes from "./partner-wallet-top-up.routes";
+import { requirePartnerFirstTermPaid } from "../middleware/partnerFirstTerm";
+import { assertPartnerFirstTermPaid, firstTermPaymentSelect } from "../services/partnerFirstTerm.service";
 import { clearTrustedDevices } from "../services/signInSecurity.service";
 import crypto from "node:crypto";
 import { Router, Response, NextFunction } from "express";
@@ -107,7 +110,9 @@ router.use(
   requireTenantScope,
   requireRole(UserRole.WHITE_LABEL_ADMIN),
 );
+router.use(["/customers", "/domains", "/coupons", "/menu-config", "/program/signup-plan"], requirePartnerFirstTermPaid);
 router.use("/retail-prices", partnerRetailPricingRoutes);
+router.use("/wallet-top-up", partnerWalletTopUpRoutes);
 
 async function assertPartnerTenant(tenantId: string) {
   const tenant = await prisma.tenant.findFirst({
@@ -796,6 +801,12 @@ router.post(
       });
 
       const created = await prisma.$transaction(async (tx) => {
+        const currentPartner = await tx.tenant.findFirst({
+          where: { id: partner.id, type: TenantType.WHITE_LABEL, status: TenantStatus.ACTIVE },
+          select: firstTermPaymentSelect,
+        });
+        if (!currentPartner) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "An active partner workspace is required.");
+        assertPartnerFirstTermPaid(currentPartner);
         // Login resolves accounts by email. Keep the existence check and the
         // customer/admin inserts in the same serializable transaction.
         const existing = await tx.user.findFirst({
@@ -952,10 +963,22 @@ router.post("/program/account-bundles", requirePartnerCapability(PartnerCapabili
   } catch (error) { next(error); }
 });
 
+const tierFeePaymentBody = z.union([
+  z.object({
+    tierId: z.string().cuid(),
+    amountPaise: z.number().int().positive().max(1_000_000_000),
+    termMonths: z.number().int().positive().max(120),
+    paidUntil: z.string().datetime({ offset: true }).pipe(z.coerce.date()).nullable(),
+  }).strict(),
+  z.object({}).strict().transform(() => undefined),
+]);
+
 router.post("/program/pay-tier-fee", requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
+    const quote = tierFeePaymentBody.parse(req.body ?? {});
+    if (!quote) throw new ApiError(ErrorCodes.CONFLICT, 409, "Refresh your partner plan and review the current price and term before paying.");
     const partner = await assertPartnerTenant(req.tenantId!);
-    const result = await payTierFee(partner.id, req.userId);
+    const result = await payTierFee(partner.id, req.userId, undefined, quote);
     await logAudit({
       tenantId: partner.id, userId: req.userId!, action: "UPDATE", resource: "PartnerTierFee", resourceId: partner.id,
       newValues: result, ...extractRequestMeta(req),

@@ -6,23 +6,27 @@ import { platformWebHost, type AuthUserPublic } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { AgentShell } from "../../src/components/AgentShell";
-import { WhatsAppInbox, type InboxNumberOption } from "../../src/components/WhatsAppInbox";
+import { WhatsAppInbox, type InboxChannelFilter, type InboxNumberOption } from "../../src/components/WhatsAppInbox";
 import { inboxDefaultNumberKey } from "../../src/lib/inboxDefaultNumber";
 import { api } from "../../src/lib/api";
 import { navigatePlatform, platformAppHref } from "../../src/lib/platformOrigins";
+import { enabledChannels } from "../../src/lib/channelAvailability";
 
-function InboxConversationView({ user, agentPortal }: { user: AuthUserPublic; agentPortal: boolean }) {
+function InboxConversationView({ user, agentPortal, features }: { user: AuthUserPublic; agentPortal: boolean; features: Record<string, boolean> | null }) {
   const params = useSearchParams();
   const router = useRouter();
-  const canChooseNumber = user.role === "BUSINESS_ADMIN";
+  const availableChannels = enabledChannels(features);
+  const canChooseNumber = user.role === "BUSINESS_ADMIN" && availableChannels.includes("WHATSAPP");
   const tenantId = user.tenantId;
   const explicitNumber = params?.get("number");
+  const requestedChannel = params?.get("channel");
+  const channel: InboxChannelFilter = requestedChannel === "WHATSAPP" || requestedChannel === "INSTAGRAM" || requestedChannel === "FACEBOOK" || requestedChannel === "WEBCHAT" ? requestedChannel : "ALL";
   const [defaultNumber, setDefaultNumber] = useState<string | null>(null);
   const [loadedNumbers, setLoadedNumbers] = useState<{ tenantId: string; items: InboxNumberOption[] } | null>(null);
   const numberOptions = loadedNumbers?.tenantId === tenantId ? loadedNumbers.items : [];
 
-  const numberId = canChooseNumber
-    ? explicitNumber ?? (numberOptions.some(number => number.id === defaultNumber && number.status === "ACTIVE") ? defaultNumber : null)
+  const numberId = canChooseNumber && (channel === "ALL" || channel === "WHATSAPP")
+    ? explicitNumber ?? (!requestedChannel && numberOptions.some(number => number.id === defaultNumber && number.status === "ACTIVE") ? defaultNumber : null)
     : null;
 
   useEffect(() => {
@@ -42,18 +46,30 @@ function InboxConversationView({ user, agentPortal }: { user: AuthUserPublic; ag
 
   function chooseNumber(nextNumberId: string) {
     if (!canChooseNumber || (nextNumberId && !numberOptions.some(({ id }) => id === nextNumberId))) return;
-    const query = `?${new URLSearchParams({ number: nextNumberId })}`;
+    const query = `?${new URLSearchParams({ number: nextNumberId, ...(nextNumberId ? { channel: "WHATSAPP" } : {}) })}`;
     navigatePlatform(platformAppHref(`/inbox${query}`), router.push);
   }
 
+  function chooseChannel(nextChannel: InboxChannelFilter) {
+    const query = new URLSearchParams();
+    query.set("channel", nextChannel);
+    if (numberId && nextChannel === "WHATSAPP") query.set("number", numberId);
+    navigatePlatform(platformAppHref(`${agentPortal ? "/agent/inbox" : "/inbox"}${query.size ? `?${query}` : ""}`), router.push);
+  }
+
+  if (!availableChannels.length || (channel !== "ALL" && !availableChannels.includes(channel))) return <section className="nx-surface m-4 space-y-3 p-5"><h1 className="font-semibold text-[var(--nx-text)]">Channel unavailable</h1><p role="status" className="text-sm text-[var(--nx-muted)]">This channel is disabled for your account. Existing conversations remain stored.</p>{availableChannels.length > 0 && <button type="button" className="nx-workspace-button min-h-11 px-4" onClick={() => chooseChannel("ALL")}>Open enabled channels</button>}</section>;
+
   return (
     <WhatsAppInbox
-      key={numberId || "all-chats"}
+      key={`${numberId || "all-chats"}:${channel}:${availableChannels.join(",")}`}
       user={user}
       agentPortal={agentPortal}
       numberId={numberId || undefined}
       numberOptions={canChooseNumber ? numberOptions : []}
       onNumberChange={chooseNumber}
+      channelFilter={channel}
+      onChannelChange={chooseChannel}
+      availableChannels={availableChannels}
     />
   );
 }
@@ -84,7 +100,7 @@ export default function InboxPage() {
   return (
     <Shell user={user} signOut={signOut} features={features}>
       <Suspense fallback={<p className="p-4 text-sm text-slate-500">Loading chats…</p>}>
-        <InboxConversationView user={user} agentPortal={agentPortal} />
+        <InboxConversationView user={user} agentPortal={agentPortal} features={features} />
       </Suspense>
     </Shell>
   );

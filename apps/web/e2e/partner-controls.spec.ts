@@ -1,6 +1,33 @@
-import { expect, test, type Page, type Request } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 
 type Reply = { data?: unknown; status?: number; error?: string };
+
+async function expectReadableHeading(heading: Locator) {
+  await expect(heading).toBeVisible();
+  const contrast = await heading.evaluate(element => {
+    let background = "rgb(255, 255, 255)";
+    let parent: Element | null = element;
+    while (parent) {
+      const color = getComputedStyle(parent).backgroundColor;
+      if (color !== "transparent" && color !== "rgba(0, 0, 0, 0)") {
+        background = color;
+        break;
+      }
+      parent = parent.parentElement;
+    }
+    const luminance = (color: string) => {
+      const [r, g, b] = (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(value => {
+        const channel = Number(value) / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const text = luminance(getComputedStyle(element).color);
+    const surface = luminance(background);
+    return (Math.max(text, surface) + 0.05) / (Math.min(text, surface) + 0.05);
+  });
+  expect(contrast).toBeGreaterThanOrEqual(4.5);
+}
 
 async function partnerFixture(page: Page, baseURL: string, handle: (path: string, request: Request) => Reply) {
   const origin = new URL(baseURL).origin;
@@ -37,7 +64,7 @@ test("customer connections support business search and health filters without te
   await page.goto("/partner/channels");
   await expect(page.getByRole("heading", { name: "Customer connections", exact: true })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Token", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "API keys", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("link", { name: "API keys", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Healthy", exact: true }).click();
   await expect(page.getByRole("link", { name: "Salon customer", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Clinic customer", exact: true })).toHaveCount(0);
@@ -96,7 +123,7 @@ test("domain owner retries a failed settings load and uses scoped health control
   });
 
   await page.goto("/partner/domains");
-  await expect(page.getByRole("heading", { name: "Domain health" })).toHaveCSS("color", "rgb(232, 241, 236)");
+  await expectReadableHeading(page.getByRole("heading", { name: "Domain health" }));
   await expect(page.getByRole("link", { name: "Set up a domain" })).toHaveAttribute("href", "/partner/whitelabel#white-label-launch-title");
   await expect(page.getByText("Not checked", { exact: true }).locator("..")).toHaveText(/Not checked\s*2/);
   await expect(page.getByText("Healthy", { exact: true }).locator("..")).toHaveText(/Healthy\s*0/);
@@ -133,7 +160,7 @@ test("domain owner retries a failed settings load and uses scoped health control
 });
 
 test("partner plan controls distinguish payment, trial-plan and clipboard results", async ({ page, baseURL }) => {
-  const tier = { name: "Reseller", whiteLabel: true, feePaise: 20000, termMonths: 12, basicPricePaise: 25000, fullPricePaise: 40000, freeAccounts: 3, maxTrials: 4, trialDays: 14, referralPercent: 5, referralMonths: 12, volumeDiscounts: [] };
+  const tier = { id: "tier-1", name: "Reseller", whiteLabel: true, feePaise: 20000, termMonths: 12, basicPricePaise: 25000, fullPricePaise: 40000, freeAccounts: 3, maxTrials: 4, trialDays: 14, referralPercent: 5, referralMonths: 12, volumeDiscounts: [] };
   const fee = { feePaise: 20000, paidUntil: null, dueBy: "2027-01-01", overdue: true, canPay: true, nextPaidUntil: "2028-01-01" };
   const plans = [{ id: "basic", displayName: "Basic", partnerLevel: "BASIC" }, { id: "full", displayName: "Full", partnerLevel: "FULL" }];
   const referralLink = "https://example.test/partner-referral";
@@ -146,6 +173,7 @@ test("partner plan controls distinguish payment, trial-plan and clipboard result
       case "/api/v1/partner/program":
         return { data: { tier, tierFee: paid ? { ...fee, paidUntil: fee.nextPaidUntil, overdue: false, canPay: false } : fee, wallet: { balanceCredits: 30000 }, domainSleep: { requiresLivePaidCustomer: true, asleep: true } } };
       case "/api/v1/partner/program/pay-tier-fee":
+        expect(req.postDataJSON()).toEqual({ tierId: tier.id, amountPaise: fee.feePaise, termMonths: tier.termMonths, paidUntil: null });
         payRequests += 1;
         paid = true;
         return { data: { paidUntil: fee.nextPaidUntil } };
@@ -161,7 +189,7 @@ test("partner plan controls distinguish payment, trial-plan and clipboard result
   });
 
   await page.goto("/partner/plan");
-  await expect(page.getByRole("heading", { name: "Partner plan" })).toHaveCSS("color", "rgb(232, 241, 236)");
+  await expectReadableHeading(page.getByRole("heading", { name: "Partner plan" }));
   await expect(page.getByRole("link", { name: "White-label setup", exact: true })).toHaveAttribute("href", "/partner/whitelabel");
   await expect(page.getByRole("link", { name: "Manage customers" })).toHaveAttribute("href", "/partner/customers");
   await expect(page.getByRole("link", { name: "Wallet & recharge" })).toHaveAttribute("href", "/partner/wallet");
@@ -173,7 +201,7 @@ test("partner plan controls distinguish payment, trial-plan and clipboard result
   await page.getByRole("combobox", { name: "Trial plan" }).selectOption("");
   await expect(page.getByRole("option", { name: "Automatic (Basic)" })).toBeAttached();
 
-  const pay = page.getByRole("button", { name: /Pay .* from wallet/ });
+  const pay = page.getByRole("button", { name: /Buy now .* from wallet/ });
   page.once("dialog", (dialog) => void dialog.dismiss());
   await pay.click();
   expect(payRequests).toBe(0);
@@ -191,6 +219,120 @@ test("partner plan controls distinguish payment, trial-plan and clipboard result
   await expect(page.getByText("Clipboard access failed.")).toBeVisible();
   await expect(page.getByText("Referral link copied.")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Share on WhatsApp" })).toHaveAttribute("href", new RegExp(encodeURIComponent(referralLink)));
+});
+
+test("purchase and domain alerts remain readable in light and dark appearances", async ({ page, baseURL }) => {
+  const tier = { id: "tier-1", name: "White-label", whiteLabel: true, isActive: true, feePaise: 20000, termMonths: 12,
+    basicPricePaise: 25000, fullPricePaise: 40000, freeAccounts: 0, maxTrials: 4, trialDays: 14, referralPercent: 0, referralMonths: 0, volumeDiscounts: [] };
+  const domainSleep = { requiresLivePaidCustomer: true, asleep: true, sleepsAt: "2027-01-01" };
+  let payments = 0;
+  await partnerFixture(page, baseURL!, (path) => {
+    if (path === "/api/v1/partner/program") return { data: { tier, domainSleep,
+      tierFee: { feePaise: 20000, paidUntil: null, overdue: true, canPay: true, firstPaymentRequired: true },
+      activationPolicy: { enabled: true, graceDays: 14 }, wallet: { balanceCredits: 30000 },
+    } };
+    if (path === "/api/v1/partner/account-charges") return { data: [] };
+    if (path === "/api/v1/partner/program/pay-tier-fee") payments += 1;
+    return {};
+  });
+
+  for (const asleep of [true, false]) {
+    domainSleep.asleep = asleep;
+    await page.goto("/partner/plan");
+    for (const appearance of ["Light", "Dark"]) {
+      await test.step(`${appearance} · domain ${asleep ? "paused" : "pause warning"}`, async () => {
+        await page.getByRole("button", { name: "Appearance", exact: true }).click();
+        await page.getByRole("button", { name: appearance, exact: true }).click();
+        await expect(page.locator(".nx-partner-shell")).toHaveAttribute("data-portal-appearance", appearance.toLowerCase());
+        const fee = page.getByRole("region", { name: "Tier fee · ₹200 per 12 months" });
+        await expectReadableHeading(fee.getByRole("heading"));
+        await expectReadableHeading(fee.getByText(/Buy your first term/));
+        await expectReadableHeading(fee.getByRole("link", { name: "Recharge wallet" }));
+        await expectReadableHeading(fee.getByRole("button", { name: "Buy now · ₹200 from wallet" }));
+        const domain = page.getByRole("status").filter({ hasText: asleep ? "Your custom domain is paused" : "Your custom domain pauses on" });
+        await expectReadableHeading(domain.getByRole("heading"));
+        await expectReadableHeading(domain.getByRole("paragraph"));
+        await expectReadableHeading(domain.getByRole("link", { name: "Manage customers" }));
+        await expectReadableHeading(page.getByRole("status").filter({ hasText: "New customer accounts must be activated" }));
+      });
+    }
+  }
+  expect(payments).toBe(0);
+});
+
+test("unpaid White-label owners see purchase steps before protected setup requests", async ({ page, baseURL }) => {
+  const protectedRequests: string[] = [];
+  await partnerFixture(page, baseURL!, path => {
+    if (path === "/api/v1/partner/program") return { data: {
+      tier: { name: "White-label", whiteLabel: true, isActive: true },
+      tierFee: { firstPaymentRequired: true, feePaise: 1_999_900 },
+    } };
+    if (path.startsWith("/api/v1/partner/whitelabel") || path === "/api/v1/domains") protectedRequests.push(path);
+    return {};
+  });
+  await page.goto("/partner/whitelabel");
+  await expect(page.getByRole("heading", { name: "Buy your White-label plan to begin" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Buy plan", exact: true })).toHaveAttribute("href", "/partner/plan");
+  await expect(page.getByRole("link", { name: "Recharge wallet", exact: true })).toHaveAttribute("href", "/partner/wallet");
+  await expect(page.getByRole("textbox", { name: "Logo URL", exact: true })).toHaveCount(0);
+  expect(protectedRequests).toEqual([]);
+});
+
+test("White-label setup fails closed when the plan check fails and can retry", async ({ page, baseURL }) => {
+  let planLoads = 0;
+  let protectedRequests = 0;
+  await partnerFixture(page, baseURL!, path => {
+    if (path === "/api/v1/partner/program") {
+      planLoads += 1;
+      return planLoads === 1 ? { status: 503, error: "Plan check unavailable." } : { data: {
+        tier: { name: "White-label", whiteLabel: true, isActive: true }, tierFee: { firstPaymentRequired: true },
+      } };
+    }
+    if (path.startsWith("/api/v1/partner/whitelabel") || path === "/api/v1/domains") protectedRequests += 1;
+    return {};
+  });
+  await page.goto("/partner/whitelabel");
+  await expect(page.getByRole("heading", { name: "Your plan could not load" })).toBeVisible();
+  await page.getByRole("button", { name: "Retry plan check" }).click();
+  await expect(page.getByRole("heading", { name: "Buy your White-label plan to begin" })).toBeVisible();
+  expect(protectedRequests).toBe(0);
+});
+
+test("changed plan fee refreshes the quote and requires a second payment confirmation", async ({ page, baseURL }) => {
+  const tier = { id: "tier-1", name: "White-label", whiteLabel: true, isActive: true, feePaise: 20000, termMonths: 12,
+    basicPricePaise: 25000, fullPricePaise: 40000, freeAccounts: 0, maxTrials: 4, trialDays: 14, referralPercent: 0, referralMonths: 0, volumeDiscounts: [] };
+  const fee = { feePaise: 20000, paidUntil: null, dueBy: null, overdue: true, canPay: true, nextPaidUntil: "2028-01-01", firstPaymentRequired: true };
+  const payments: unknown[] = [];
+  let paid = false;
+  await partnerFixture(page, baseURL!, (path, req) => {
+    switch (path) {
+      case "/api/v1/partner/program": return { data: { tier, wallet: { balanceCredits: 100000 }, tierFee: paid ? { ...fee, paidUntil: fee.nextPaidUntil, canPay: false, firstPaymentRequired: false, overdue: false } : fee } };
+      case "/api/v1/partner/account-charges": return { data: [] };
+      case "/api/v1/partner/program/pay-tier-fee":
+        payments.push(req.postDataJSON());
+        if (payments.length === 1) {
+          fee.feePaise = 25000;
+          return { status: 409, error: "Your partner plan terms changed. Review the price before paying." };
+        }
+        paid = true;
+        return { data: { paidUntil: fee.nextPaidUntil } };
+      default: return {};
+    }
+  });
+  await page.goto("/partner/plan");
+  await expect(page.getByRole("button", { name: "Buy now · ₹200 from wallet" })).toBeVisible();
+  page.once("dialog", dialog => void dialog.accept());
+  await page.getByRole("button", { name: "Buy now · ₹200 from wallet" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "terms changed" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Buy now · ₹250 from wallet" })).toBeVisible();
+  expect(payments).toHaveLength(1);
+  page.once("dialog", dialog => void dialog.accept());
+  await page.getByRole("button", { name: "Buy now · ₹250 from wallet" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Tier fee paid" })).toBeVisible();
+  expect(payments).toEqual([
+    { tierId: tier.id, amountPaise: 20000, termMonths: 12, paidUntil: null },
+    { tierId: tier.id, amountPaise: 25000, termMonths: 12, paidUntil: null },
+  ]);
 });
 
 test("white-label owner saves readable branding and tests only saved sender settings", async ({ page, baseURL }) => {
@@ -246,7 +388,7 @@ test("white-label owner saves readable branding and tests only saved sender sett
   });
 
   await page.goto("/partner/whitelabel");
-  await expect(page.getByRole("heading", { name: "White-label setup and domains" })).toHaveCSS("color", "rgb(232, 241, 236)");
+  await expectReadableHeading(page.getByRole("heading", { name: "White-label setup and domains" }));
   await page.getByRole("textbox", { name: "Primary color hex value" }).fill("#ffffff");
   await expect(page.getByText("Customer Portal", { exact: true })).toHaveCSS("color", "rgb(0, 0, 0)");
   await page.getByRole("textbox", { name: "Accent color hex value" }).fill("#000000");

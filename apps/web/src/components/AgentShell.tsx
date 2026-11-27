@@ -3,10 +3,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { AuthUserPublic } from "@nexaflow/shared";
 import {
   Activity,
+  AlertTriangle,
   CalendarDays,
   CheckCircle2,
   ClipboardCheck,
@@ -16,12 +17,13 @@ import {
   Target,
   type LucideIcon,
 } from "lucide-react";
-import { api } from "../lib/api";
+import { api, browserSessionIsCurrent, captureBrowserSession } from "../lib/api";
 import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
 import { platformAppHref } from "../lib/platformOrigins";
 import { SignInNotice } from "./SignInNotice";
 import { HeaderNotifications, UserMenu } from "./HeaderAccountActions";
 import { PortalAppearance, usePortalAppearance } from "./PortalAppearance";
+import { safeHttpUrl, usePartnerPortal, type PartnerPortalBrand } from "../hooks/usePartnerPortal";
 
 const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
   { href: "/agent/home", label: "My Queue", icon: LayoutDashboard },
@@ -31,13 +33,25 @@ const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
   { href: "/agent/appointments", label: "Schedule", icon: CalendarDays },
 ];
 
-function AgentBrand() {
+interface AgentPresence {
+  config: { availability: "AVAILABLE" | "BUSY" | "OFFLINE"; livePresenceEnabled: boolean };
+  liveOnline: boolean;
+}
+
+const AVAILABILITY_LABELS = { AVAILABLE: "Available", BUSY: "Busy", OFFLINE: "Offline" } as const;
+
+function AgentBrand({ brand }: { brand: PartnerPortalBrand | null }) {
+  const logo = safeHttpUrl(brand?.logoUrl);
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <Image src="/brand/nexadly-mark.png" alt="" width={36} height={36} className="flex-none" />
+      {logo ? (
+        <img src={logo} alt="" className="h-9 max-w-24 shrink-0 object-contain" />
+      ) : brand ? (
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--ag-green-strong)] text-sm font-bold text-white">{brand.name.slice(0, 1).toUpperCase()}</span>
+      ) : <Image src="/brand/nexadly-mark.png" alt="" width={36} height={36} className="flex-none" />}
       <span className="flex min-w-0 flex-col leading-tight">
-        <span className="truncate text-[15px] font-extrabold tracking-[-0.03em] text-[var(--nx-text)]">{PRODUCT_NAME}</span>
-        <span className="nx-mono truncate text-[8px] font-semibold text-[var(--nx-muted)]">by {COMPANY_BRAND}</span>
+        <span className="truncate text-[15px] font-extrabold tracking-[-0.03em] text-[var(--nx-text)]">{brand?.name ?? PRODUCT_NAME}</span>
+        <span className="nx-mono truncate text-[8px] font-semibold text-[var(--nx-muted)]">{brand ? "Agent portal" : `by ${COMPANY_BRAND}`}</span>
       </span>
     </div>
   );
@@ -58,29 +72,57 @@ export function AgentShell({
   const pathname = usePathname() ?? "/";
   const inboxLayout = pathname === "/agent/inbox";
   const appearance = usePortalAppearance();
+  const portal = usePartnerPortal();
+  const brand = portal?.found ? portal.brand : null;
+  const identity = `${user.tenantId}:${user.id}`;
+  const [presence, setPresence] = useState<{ identity: string; data: AgentPresence } | null>(null);
+  const [presenceError, setPresenceError] = useState<string | null>(null);
+  const [retryPresence, setRetryPresence] = useState(0);
+  const currentPresence = presence?.identity === identity ? presence.data : null;
+  const presenceUnavailable = presenceError === identity;
+  const availability = presenceUnavailable ? "Availability unavailable"
+    : currentPresence ? AVAILABILITY_LABELS[currentPresence.config.availability] : "Checking availability";
+  const presenceLabel = presenceUnavailable ? "Presence could not be refreshed"
+    : !currentPresence ? "Checking presence"
+      : !currentPresence.config.livePresenceEnabled ? "Live presence is off"
+        : currentPresence.liveOnline ? "Live presence active" : "Live presence inactive";
 
   useEffect(() => {
-    const heartbeat = () => {
-      if (document.visibilityState !== "visible") return;
-      void api
-        .post("/api/v1/workforce/me/heartbeat", {})
-        .catch(() => undefined);
+    const controller = new AbortController();
+    const session = captureBrowserSession();
+    let pending = false;
+    const heartbeat = async () => {
+      if (document.visibilityState !== "visible" || pending) return;
+      pending = true;
+      try {
+        const data = await api.post<AgentPresence>("/api/v1/workforce/me/heartbeat", {}, { signal: controller.signal });
+        if (!data?.config || !(data.config.availability in AVAILABILITY_LABELS)) throw new Error("Availability could not be read.");
+        if (!controller.signal.aborted && browserSessionIsCurrent(session)) {
+          setPresence({ identity, data });
+          setPresenceError(null);
+        }
+      } catch {
+        if (!controller.signal.aborted && browserSessionIsCurrent(session)) setPresenceError(identity);
+      } finally {
+        pending = false;
+      }
     };
-    heartbeat();
-    const interval = window.setInterval(heartbeat, 60_000);
+    void heartbeat();
+    const interval = window.setInterval(() => void heartbeat(), 60_000);
     document.addEventListener("visibilitychange", heartbeat);
     return () => {
+      controller.abort();
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", heartbeat);
     };
-  }, [user.id]);
+  }, [identity, retryPresence]);
 
   return (
     <div className={`flex bg-[var(--nx-canvas)] ${inboxLayout ? "h-dvh overflow-hidden" : "min-h-full"}${appearance.dark ? " dark" : ""}`} data-portal-appearance={appearance.dark ? "dark" : "light"}>
       <SignInNotice />
       <aside className="hidden w-64 shrink-0 border-r border-[var(--nx-border)] bg-[var(--nx-surface)] md:flex md:flex-col">
         <div className="flex h-16 items-center border-b border-[var(--nx-border)] px-4">
-          <AgentBrand />
+          <AgentBrand brand={brand} />
         </div>
         <nav className={`flex-1 space-y-0.5 p-3${inboxLayout ? " min-h-0 overflow-y-auto" : ""}`}>
           <p className="nx-mono px-3 pb-2 pt-1 text-[8.5px] font-semibold text-[var(--nx-muted)]">
@@ -119,14 +161,14 @@ export function AgentShell({
                 <div className="truncate text-[11px] text-[var(--nx-muted)]">{user.email}</div>
               </div>
             </div>
-            <div className="mt-3 flex items-center gap-2 rounded-lg border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] px-2.5 py-2 text-[11px] font-semibold text-[var(--ag-green-strong)]">
-              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Live presence active
+            <div role="status" className={`mt-3 flex items-center gap-2 rounded-lg border px-2.5 py-2 text-[11px] font-semibold ${presenceUnavailable ? "nx-status-warning" : "nx-status-success"}`}>
+              {presenceUnavailable ? <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+              {presenceLabel}
             </div>
             <button
               type="button"
               onClick={signOut}
-              className="nx-button nx-button-secondary mt-2 min-h-11 w-full justify-start text-left text-xs"
+              className="nx-button nx-button-danger mt-2 min-h-11 w-full justify-start text-left text-xs"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               Sign out
@@ -136,7 +178,7 @@ export function AgentShell({
       </aside>
       <div className={`min-w-0 flex-1${inboxLayout ? " flex min-h-0 flex-col" : ""}`}>
         <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 backdrop-blur md:h-16 md:px-6">
-          <div className="min-w-0 md:hidden"><AgentBrand /></div>
+          <div className="min-w-0 md:hidden"><AgentBrand brand={brand} /></div>
           <div className="hidden md:block">
             <p className="nx-mono text-[8.5px] font-semibold text-[var(--nx-muted)]">
               Agent portal
@@ -146,8 +188,9 @@ export function AgentShell({
           <div className="flex shrink-0 items-center gap-2 md:gap-3">
             <span className="hidden items-center gap-2 rounded-full border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--ag-green-strong)] md:inline-flex">
               <Activity className="h-3.5 w-3.5" aria-hidden="true" />
-              Available
+              {availability}
             </span>
+            {presenceUnavailable && <button type="button" onClick={() => setRetryPresence((value) => value + 1)} className="nx-button nx-button-secondary min-h-11 text-xs" aria-label="Retry availability">Retry availability</button>}
             <PortalAppearance />
             <HeaderNotifications key={`${user.tenantId}:${user.id}`} user={user} />
             <UserMenu user={user} signOut={signOut} workspace />

@@ -1,3 +1,4 @@
+import { assertPartnerFirstTermPaid, firstTermPaymentSelect } from "./partnerFirstTerm.service";
 import { z } from "zod";
 import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
@@ -43,8 +44,9 @@ export function merchantGatewayPublic(row: { id: string; ciphertext: string; sta
 }
 
 async function assertPartner(db: typeof prisma, partnerTenantId: string) {
-  const partner = await db.tenant.findFirst({ where: { id: partnerTenantId, type: "WHITE_LABEL", status: "ACTIVE", partnerTier: { whiteLabel: true, isActive: true } }, select: { id: true } });
+  const partner = await db.tenant.findFirst({ where: { id: partnerTenantId, type: "WHITE_LABEL", status: "ACTIVE", partnerTier: { whiteLabel: true, isActive: true } }, select: firstTermPaymentSelect });
   if (!partner) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "An active white-label partner tier is required for merchant payments.");
+  assertPartnerFirstTermPaid(partner);
 }
 
 export async function listMerchantGateways(partnerTenantId: string) {

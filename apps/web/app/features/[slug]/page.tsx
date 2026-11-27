@@ -9,6 +9,9 @@ import {
 import { CompactProductPreview } from "../../../src/components/marketing/ProductMockup";
 import { featurePages, productPillars } from "../../../src/components/marketing/data";
 import { PRODUCT_NAME } from "../../../src/lib/brand";
+import { customerPortalHref } from "../../../src/lib/portalLinks";
+import { publicPageMetadata } from "../../../src/lib/publicSeo";
+import { PublicBreadcrumbs } from "../../../src/components/marketing/PublicStructuredData";
 
 type FeatureSlug = keyof typeof featurePages;
 
@@ -20,10 +23,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const feature = featurePages[slug as FeatureSlug];
   if (!feature) return {};
-  return {
-    title: feature.title,
-    description: feature.intro,
-  };
+  return publicPageMetadata(`/features/${slug}`, feature.title, feature.intro);
 }
 
 export default async function FeaturePage({ params }: { params: Promise<{ slug: string }> }) {
@@ -35,6 +35,7 @@ export default async function FeaturePage({ params }: { params: Promise<{ slug: 
 
   return (
     <MarketingPageShell>
+      <PublicBreadcrumbs items={[{ label: "Home", path: "/" }, { label: "Platform features", path: "/features" }, { label: feature.title, path: `/features/${slug}` }]} />
       <section className="border-b border-slate-200 bg-white px-4 py-16 sm:px-6 lg:px-8">
         <div className="mx-auto grid max-w-7xl gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:items-center">
           <div>
@@ -47,7 +48,7 @@ export default async function FeaturePage({ params }: { params: Promise<{ slug: 
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link
-                href="/signup"
+                href={customerPortalHref("/signup")}
                 className="inline-flex items-center justify-center gap-2 rounded-md bg-slate-950 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-800"
               >
                 Get started
@@ -107,12 +108,11 @@ export default async function FeaturePage({ params }: { params: Promise<{ slug: 
               Add {feature.title.toLowerCase()} to your WhatsApp stack.
             </h2>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">
-              Start locally with one tenant, then expand into campaigns,
-              automation, analytics, and partner controls as the team grows.
+              Create your business account, connect the channels you use and invite your team.
             </p>
           </div>
           <Link
-            href="/signup"
+            href={customerPortalHref("/signup")}
             className="inline-flex items-center justify-center gap-2 rounded-md bg-emerald-500 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-400"
           >
             Create account

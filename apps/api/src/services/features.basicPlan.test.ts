@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({ tenantFind: vi.fn(), productAccess: vi.fn() }));
-vi.mock("@nexaflow/db", () => ({ prisma: { tenant: { findUnique: m.tenantFind } } }));
+vi.mock("@nexaflow/db", () => ({ prisma: { tenant: { findUnique: m.tenantFind }, platformSetting: { findUnique: async () => null } } }));
 vi.mock("./productAccess.service", () => ({ getTenantProductFeatureAccess: m.productAccess }));
 
 import { BASIC_PLAN_DISABLED, getTenantFeatures, isPartnerBasicPlanTenant } from "./features.service";
@@ -42,5 +42,9 @@ describe("partner basic plans", () => {
     expect(flags.flows).toBe(true);
     expect(flags.crm).toBe(true);
     expect(flags.integrations).toBe(true);
+    expect(flags.channelWhatsApp).toBe(true);
+    expect(flags.channelInstagram).toBe(true);
+    expect(flags.channelMessenger).toBe(true);
+    expect(flags.channelWebchat).toBe(true);
   });
 });

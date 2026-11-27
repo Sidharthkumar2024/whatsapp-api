@@ -1,4 +1,4 @@
-import { Prisma, prisma } from "@nexaflow/db";
+import { Prisma, prisma, type PaymentOrder } from "@nexaflow/db";
 import {
   ApiError,
   ErrorCodes,
@@ -209,16 +209,16 @@ async function ensureWalletTx(
   }
 }
 
-async function applyWalletEntryTx(tx: Tx, input: WalletEntryInput, purpose?: WalletEntryPurpose) {
+async function applyWalletEntryTx(tx: Tx, input: WalletEntryInput, purpose?: WalletEntryPurpose, capturedWalletId?: string) {
   assertPositiveCredits(input.amountCredits);
-  const wallet = await ensureWalletTx(
-    tx,
-    input.tenantId,
-    input.walletType ?? DEFAULT_WALLET_TYPE,
-    purpose,
-  );
+  const wallet = capturedWalletId
+    ? await tx.wallet.findUnique({
+      where: { id: capturedWalletId, tenantId: input.tenantId, type: WalletType.PARTNER_CREDIT },
+    })
+    : await ensureWalletTx(tx, input.tenantId, input.walletType ?? DEFAULT_WALLET_TYPE, purpose);
+  if (!wallet) throw new ApiError(ErrorCodes.CONFLICT, 409, "The payment's partner wallet could not be found.");
 
-  if (wallet.status !== WalletStatus.ACTIVE) {
+  if (wallet.status !== WalletStatus.ACTIVE && !capturedWalletId) {
     throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Wallet is suspended.");
   }
 
@@ -516,4 +516,28 @@ export async function updateWalletSettings(input: {
 /** Apply a wallet entry inside a caller-owned transaction (the caller pairs it with its own writes). */
 export function applyWalletEntryInTransaction(tx: Tx, input: WalletEntryInput) {
   return applyWalletEntryTx(tx, input);
+}
+
+/** Record an already verified SwiftUPI capture against its original wallet, even if spending is suspended. */
+export function creditCapturedSwiftUpiPartnerTopUpInTransaction(
+  tx: Tx,
+  order: Pick<PaymentOrder, "id" | "tenantId" | "walletId" | "gateway" | "walletType" | "currency" | "amount" | "walletCreditAmount">,
+  gatewayOrderId: string,
+) {
+  if (order.gateway !== "SWIFTUPI" || order.walletType !== WalletType.PARTNER_CREDIT || order.currency !== "INR" ||
+      order.walletCreditAmount !== order.amount || !order.walletId) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "The verified payment does not match a partner wallet top-up.");
+  }
+
+  return applyWalletEntryTx(tx, {
+    tenantId: order.tenantId,
+    walletType: WalletType.PARTNER_CREDIT,
+    type: WalletTransactionType.CREDIT_ALLOCATION,
+    direction: WalletTransactionDirection.CREDIT,
+    amountCredits: order.amount,
+    reason: "SwiftUPI partner wallet top-up",
+    referenceType: "payment_order",
+    referenceId: order.id,
+    metadata: { gatewayOrderId, currency: order.currency, paidAmount: order.amount },
+  }, undefined, order.walletId);
 }

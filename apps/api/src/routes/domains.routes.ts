@@ -1,3 +1,5 @@
+import { assertExternallyManagedDomain, assertUnmanagedHostname, MANAGED_RESELLER_TOKEN_PREFIX } from "../lib/resellerManagedHost";
+import { requirePartnerFirstTermPaid } from "../middleware/partnerFirstTerm";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
@@ -57,6 +59,7 @@ router.use(
   requireAuth,
   requirePermission(Permissions.WHITELABEL_CONFIG),
   requirePartnerCapability(PartnerCapabilities.BRANDING_MANAGE),
+  requirePartnerFirstTermPaid,
 );
 
 async function getManageableTenantId(
@@ -294,7 +297,7 @@ router.get(
       const q = listSchema.parse(req.query);
       const requestedTenantId = await getManageableTenantId(req, q.tenantId);
 
-      const where: Record<string, unknown> = {};
+      const where: Record<string, unknown> = { NOT: { verificationToken: { startsWith: MANAGED_RESELLER_TOKEN_PREFIX } } };
       if (q.portalType) where.portalType = q.portalType;
       if (q.status) where.status = q.status;
 
@@ -348,6 +351,7 @@ router.post(
       }
 
       const normalizedDomain = normalizeDomain(body.domain);
+      assertUnmanagedHostname(normalizedDomain);
       const existing = await prisma.domain.findUnique({
         where: { domain: normalizedDomain },
       });
@@ -443,6 +447,7 @@ router.patch(
     try {
       const body = updateSchema.parse(req.body);
       const existing = await assertDomainAccess(req, req.params.id);
+      assertExternallyManagedDomain(existing);
 
       if (
         body.status &&
@@ -530,6 +535,7 @@ router.delete(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const existing = await assertDomainAccess(req, req.params.id);
+      assertExternallyManagedDomain(existing);
       await prisma.domain.delete({ where: { id: existing.id } });
 
       await logAudit({

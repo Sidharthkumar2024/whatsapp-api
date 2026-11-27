@@ -1,6 +1,7 @@
 import { prisma, type Prisma } from "@nexaflow/db";
 import { Permissions, RolePermissions, UserRole } from "@nexaflow/shared";
 import type { CustomRoleRules } from "../lib/redis";
+import { isChannelAvailable } from "./channelAvailability.service";
 
 export const conversationReaderRoles = Object.values(UserRole).filter(
   (role) => RolePermissions[role].includes(Permissions.CONVERSATION_READ),
@@ -100,9 +101,12 @@ export function canReadConversationAsMember(
 export async function conversationViewers(tenantId: string, conversationId: string): Promise<Array<{ id: string; maskPhone: boolean }>> {
   const conversation = await prisma.conversation.findFirst({
     where: { id: conversationId, tenantId },
-    select: { agentId: true, teamId: true, wabaNumberId: true },
+    select: { agentId: true, teamId: true, wabaNumberId: true, channel: true },
   });
   if (!conversation) return [];
+  // Persist signed inbound traffic while suppressing disabled-channel realtime
+  // and push previews, which share this tenant-qualified audience resolver.
+  if (!await isChannelAvailable(conversation.channel, tenantId)) return [];
 
   const users = await prisma.user.findMany({
     where: {

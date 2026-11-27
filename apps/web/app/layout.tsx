@@ -3,8 +3,12 @@ import type { Metadata } from "next";
 import "../src/globals.css";
 import { I18nProvider } from "../src/i18n/I18nProvider";
 import { PRODUCT_NAME, PUBLIC_BRAND } from "../src/lib/brand";
+import { publicSiteOrigin } from "../src/lib/publicSeo";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(publicSiteOrigin()),
+  // Public content pages explicitly opt in; auth and private portals stay out.
+  robots: { index: false, follow: false, googleBot: { index: false, follow: false } },
   title: {
     default: `${PUBLIC_BRAND} · WhatsApp Customer Operations`,
     template: `%s · ${PUBLIC_BRAND}`,

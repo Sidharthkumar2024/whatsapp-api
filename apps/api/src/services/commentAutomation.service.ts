@@ -3,8 +3,9 @@ import { prisma, Prisma, SocialAccountStatus, SocialPlatform } from "@nexaflow/d
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { matchAutoReply, type AutoReplyRule } from "./instagram.service";
-import { hasConfiguredAiClient, runTenantLlmJson } from "./ai.service";
+import { runCommentIntentJson } from "./commentIntentAi.service";
 import { getTenantFeatures } from "./features.service";
+import { isChannelAvailable } from "./channelAvailability.service";
 
 // =====================================================================
 // Comment to DM (ADR-095). Instagram and Facebook Page comments are matched
@@ -168,7 +169,7 @@ export async function matchIntentRule<T extends CommentRule>(tenantId: string, r
     .filter((r) => r.enabled && r.trigger === "COMMENT" && r.matchType === "AI_INTENT" && r.intent?.trim())
     .sort((a, b) => a.order - b.order)
     .slice(0, MAX_INTENT_RULES);
-  if (candidates.length === 0 || !hasConfiguredAiClient()) return null;
+  if (candidates.length === 0) return null;
   try {
     const features = await getTenantFeatures(tenantId);
     if (features.aiStudio === false) return null;
@@ -177,7 +178,7 @@ export async function matchIntentRule<T extends CommentRule>(tenantId: string, r
     });
     if (used >= INTENT_HOURLY_CAP) return null;
     const { system, prompt } = buildIntentPrompt(candidates, event.text);
-    const raw = await runTenantLlmJson<unknown>({ tenantId, feature: "comment_intent", system, prompt, maxTokens: 60, temperature: 0 });
+    const raw = await runCommentIntentJson({ tenantId, system, prompt });
     return pickIntentRule(candidates, raw);
   } catch {
     return null;
@@ -204,11 +205,15 @@ interface Target { tenantId: string; pageId: string; token: string | null; ownId
 
 async function resolveTarget(event: CommentEvent): Promise<Target | null> {
   if (event.platform === "INSTAGRAM") {
-    const account = await prisma.instagramAccount.findFirst({
+    const accounts = await prisma.instagramAccount.findMany({
       where: { igUserId: event.accountId, connected: true },
       select: { tenantId: true, pageId: true, accessToken: true, igUserId: true },
+      take: 2,
     });
-    if (!account) return null;
+    // Connected external IDs are not globally unique in the legacy schema.
+    // An ambiguous binding must never choose another tenant's reply rules.
+    if (accounts.length !== 1) return null;
+    const account = accounts[0];
     return {
       tenantId: account.tenantId,
       pageId: account.pageId ?? "",
@@ -216,11 +221,13 @@ async function resolveTarget(event: CommentEvent): Promise<Target | null> {
       ownId: account.igUserId ?? event.accountId,
     };
   }
-  const page = await prisma.socialAccount.findFirst({
+  const pages = await prisma.socialAccount.findMany({
     where: { externalId: event.accountId, platform: SocialPlatform.FACEBOOK, status: SocialAccountStatus.CONNECTED },
     select: { tenantId: true, externalId: true, accessToken: true },
+    take: 2,
   });
-  if (!page) return null;
+  if (pages.length !== 1) return null;
+  const page = pages[0];
   return {
     tenantId: page.tenantId,
     pageId: page.externalId ?? event.accountId,
@@ -235,12 +242,14 @@ async function graphPost(path: string, token: string, body: object): Promise<str
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(12_000),
+      redirect: "error",
     });
     if (res.ok) return null;
-    const text = await res.text().catch(() => "");
-    return `Meta ${res.status}: ${text.slice(0, 200)}`;
-  } catch (err) {
-    return `Meta request failed: ${(err as Error).message}`.slice(0, 240);
+    await res.body?.cancel();
+    return `Meta rejected the reply (HTTP ${res.status}). Check the account's permissions and connection.`;
+  } catch {
+    return "The Meta reply could not be confirmed. Review this recorded result before trying another reply.";
   }
 }
 
@@ -267,6 +276,9 @@ export type CommentOutcome =
 export async function handleCommentEvent(event: CommentEvent): Promise<CommentOutcome> {
   const target = await resolveTarget(event);
   if (!target) return { status: "no_account" };
+  // Signed inbound ingestion remains intact. Disabling a channel suppresses
+  // automatic outbound work before AI spending or a send claim is created.
+  if (!await isChannelAvailable(event.platform, target.tenantId)) return { status: "no_match" };
   if (event.senderId === target.ownId || event.senderId === target.pageId) return { status: "own_comment" };
 
   const rules = (await prisma.instagramAutoReply.findMany({
@@ -315,6 +327,7 @@ export async function handleCommentEvent(event: CommentEvent): Promise<CommentOu
   if (!error && !target.pageId && rule.replyVia !== "COMMENT") error = "No linked Facebook Page id for private replies.";
   if (!error && target.token) {
     for (const call of buildCommentReplies(event, target.pageId, rule, waLink)) {
+      if (!await isChannelAvailable(event.platform, target.tenantId)) { error = "This messaging channel is unavailable."; break; }
       const failed = await graphPost(call.path, target.token, call.body);
       if (failed) { error = `${call.kind === "private" ? "DM" : "Public reply"}: ${failed}`; break; }
     }
@@ -371,6 +384,8 @@ export function toRecentPosts(platform: CommentPlatform, body: unknown): RecentP
 
 /** The tenant's 25 latest posts on one platform, for limiting rules to posts. */
 export async function listRecentPosts(tenantId: string, platform: CommentPlatform): Promise<RecentPost[]> {
+  const { assertChannelAvailable } = await import("./channelAvailability.service");
+  await assertChannelAvailable(platform, tenantId);
   let path: string;
   let token: string | null;
   if (platform === "INSTAGRAM") {
@@ -389,7 +404,11 @@ export async function listRecentPosts(tenantId: string, platform: CommentPlatfor
   if (!token) throw new ApiError(ErrorCodes.CONFLICT, 409, "Connect this account with an access token to load its posts.");
   let res: Response;
   try {
-    res = await fetch(`${GRAPH()}/${path}`, { headers: { Authorization: `Bearer ${token}` } });
+    res = await fetch(`${GRAPH()}/${path}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(12_000),
+      redirect: "error",
+    });
   } catch {
     throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 502, "Meta didn't answer. Try again.");
   }

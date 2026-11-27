@@ -36,6 +36,11 @@ interface Branding {
   customCss: string | null;
 }
 
+interface SetupPlan {
+  tier: { name: string; whiteLabel: boolean; isActive?: boolean } | null;
+  tierFee?: { firstPaymentRequired?: boolean };
+}
+
 interface DomainSummary {
   id: string;
   domain: string;
@@ -116,10 +121,14 @@ export default function WhitelabelPage() {
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [check, setCheck] = useState<DomainCheckResult | null>(null);
+  const [plan, setPlan] = useState<SetupPlan | null>(null);
+  const [planLoaded, setPlanLoaded] = useState(false);
+  const [planReload, setPlanReload] = useState(0);
 
-  async function refreshBranding() {
+  async function refreshBranding(signal?: AbortSignal) {
     try {
-      const data = await api.get<Branding>("/api/v1/partner/whitelabel");
+      const data = await api.get<Branding>("/api/v1/partner/whitelabel", { signal });
+      if (signal?.aborted) return;
       setBranding(data);
       setLogoUrl(data.logoUrl ?? "");
       setLogoSquareUrl(data.logoSquareUrl ?? "");
@@ -129,6 +138,7 @@ export default function WhitelabelPage() {
       setAccentColor(data.accentColor);
       setFontFamily(data.fontFamily);
     } catch (e) {
+      if (signal?.aborted) return;
       setErr(
         e instanceof ApiClientError
           ? `Failed to load branding: ${e.message}`
@@ -137,24 +147,28 @@ export default function WhitelabelPage() {
     }
   }
 
-  async function refreshDomains() {
+  async function refreshDomains(signal?: AbortSignal) {
     setDomainLoad("loading");
     try {
-      const data = await api.get<DomainSummary[]>("/api/v1/domains");
+      const data = await api.get<DomainSummary[]>("/api/v1/domains", { signal });
+      if (signal?.aborted) return;
       setDomains(data);
       setDomainLoad("ready");
     } catch {
+      if (signal?.aborted) return;
       setDomainLoad("error");
     }
   }
 
-  async function refreshEmailSender() {
+  async function refreshEmailSender(signal?: AbortSignal) {
     try {
-      const data = await api.get<EmailSender>("/api/v1/partner/whitelabel/email-sender");
+      const data = await api.get<EmailSender>("/api/v1/partner/whitelabel/email-sender", { signal });
+      if (signal?.aborted) return;
       setSender(data);
       setDraftAddress(data.emailFromAddress ?? "");
       setDraftName(data.emailFromName ?? "");
     } catch (e) {
+      if (signal?.aborted) return;
       setErr(
         e instanceof ApiClientError
           ? `Failed to load email sender settings: ${e.message}`
@@ -167,11 +181,27 @@ export default function WhitelabelPage() {
   }
 
   useEffect(() => {
-    if (!user) return;
-    void refreshBranding();
-    void refreshDomains();
-    void refreshEmailSender();
-  }, [user]);
+    if (!user?.id || !user.tenantId) return;
+    const controller = new AbortController();
+    setPlan(null);
+    setPlanLoaded(false);
+    setErr(null);
+    setBranding(null);
+    setDomains(null);
+    setSender(null);
+    void api.get<SetupPlan>("/api/v1/partner/program", { signal: controller.signal }).then(async (data) => {
+      if (controller.signal.aborted) return;
+      setPlan(data);
+      setPlanLoaded(true);
+      if (!data.tier?.whiteLabel || data.tier.isActive === false || data.tierFee?.firstPaymentRequired) return;
+      await Promise.all([refreshBranding(controller.signal), refreshDomains(controller.signal), refreshEmailSender(controller.signal)]);
+    }).catch((error) => {
+      if (controller.signal.aborted) return;
+      setPlanLoaded(true);
+      setErr(error instanceof ApiClientError ? error.message : "Unable to check your White-label plan.");
+    });
+    return () => controller.abort();
+  }, [user?.id, user?.tenantId, planReload]);
 
   async function saveBranding(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -246,6 +276,28 @@ export default function WhitelabelPage() {
 
   if (loading || !user) {
     return <div className="p-10 text-center text-sm text-[var(--nx-muted)]">Loading Configuration Panel…</div>;
+  }
+
+  if (!plan?.tier?.whiteLabel || plan.tier.isActive === false || plan.tierFee?.firstPaymentRequired) {
+    const unpaid = plan?.tierFee?.firstPaymentRequired === true;
+    return (
+      <PartnerShell user={user} signOut={signOut}>
+        <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">White-label setup and domains</h1>
+        {!planLoaded ? <p role="status" className="mt-4 text-sm text-[var(--nx-muted)]">Checking your plan…</p> : (
+          <section className="nx-surface mt-6 space-y-3 p-5">
+            <h2 className="text-lg font-semibold text-[var(--nx-text)]">{unpaid ? "Buy your White-label plan to begin" : err ? "Your plan could not load" : "White-label plan required"}</h2>
+            <p role={err ? "alert" : undefined} className="text-sm text-[var(--nx-muted)]">
+              {err ?? (unpaid ? "Recharge your partner wallet and pay your first term. Branding, customer domains and email settings unlock after payment." : "Choose an active White-label plan to configure your own customer portal and sender branding.")}
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <Link href="/partner/plan" className="nx-button nx-button-primary">{unpaid ? "Buy plan" : "View partner plan"}</Link>
+              {unpaid && <Link href="/partner/wallet" className="nx-button nx-button-secondary">Recharge wallet</Link>}
+              {err && <button type="button" className="nx-button nx-button-secondary" onClick={() => setPlanReload(value => value + 1)}>Retry plan check</button>}
+            </div>
+          </section>
+        )}
+      </PartnerShell>
+    );
   }
 
   const senderHasEdits = (sender?.emailFromAddress ?? "") !== draftAddress.trim() ||

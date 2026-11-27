@@ -1,3 +1,4 @@
+import { assertExternallyManagedDomain } from "../lib/resellerManagedHost";
 import crypto from "node:crypto";
 import dns from "node:dns/promises";
 import tls from "node:tls";
@@ -221,6 +222,7 @@ export async function checkDomain(domainId: string) {
   if (!domain) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Domain not found.");
   }
+  assertExternallyManagedDomain(domain);
   if (domain.status === DomainStatus.SUSPENDED) {
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,

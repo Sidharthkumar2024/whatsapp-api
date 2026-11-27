@@ -19,7 +19,7 @@ export const LEARN_TOPICS = [
   {
     id: "getting-started",
     title: "Getting started",
-    description: "Set up your workspace and handle your first WhatsApp conversation.",
+    description: "Set up your business account and handle your first WhatsApp conversation.",
     guides: [
       {
         id: "first-conversation",
@@ -44,6 +44,19 @@ export const LEARN_TOPICS = [
     title: "Inbox & team",
     description: "Understand number settings and the tools available to your team.",
     guides: [{
+      id: "connected-channels", title: "Connect channels and choose the right Inbox",
+      summary: "Review WhatsApp, Instagram, Messenger and website chat connections and keep number and team access in view.",
+      keywords: "channels connected inbox whatsapp instagram messenger facebook website webchat number roles assignment email sms",
+      level: "beginner", tutorial: true,
+      steps: [
+        "Open Connected channels to review the saved connections available to your business account. A saved connection is separate from a live provider health check.",
+        "Use WhatsApp setup for a number you manage. Complete Meta requirements and recheck messaging health. For Instagram or Messenger, review the connected account and required provider permissions in the relevant channel settings.",
+        "Open the intended channel and conversation in Inbox. WhatsApp replies must use the conversation’s receiving number, the operator’s number access and the available service window.",
+        "Check assignment before asking an Agent to reply. A connection does not grant a teammate access to every customer or number.",
+        "Use an authorized test contact to verify an incoming message, manual reply and delivery result. Email campaigns and SMS remain separate modules; they are not enabled as two-way shared Inbox channels by this guide.",
+      ],
+      links: [{ label: "Open Connected channels", href: "/channels" }, { label: "Open Inbox", href: "/inbox" }, { label: "Review WhatsApp setup", href: "/whatsapp-settings" }, { label: "Instagram and Facebook automation", href: "/instagram" }],
+    }, {
       id: "whatsapp-calling", title: "WhatsApp Calling (Beta)",
       summary: "Set a number’s calling hours and routing, choose how your panel rings, and answer an incoming call after activation.",
       keywords: "calling call audio voice answer microphone mute unmute hang up play incoming browser Android foreground demo beta phone enabled disabled status recent calls end unconfirmed timezone hours holiday closed dates team agents routing ringtone ring panel pending recheck retry",
@@ -168,7 +181,7 @@ export const LEARN_TOPICS = [
       },
       {
         id: "integrations",
-        title: "Connect a workspace integration",
+        title: "Connect a business integration",
         summary: "Find connector setup and review which events can start a flow.",
         keywords: "shopify woocommerce shiprocket zapier make integration google sheets incoming webhook",
         steps: [
@@ -176,6 +189,36 @@ export const LEARN_TOPICS = [
           "Follow the connector’s setup. Check the connected account and verify a test event before relying on the automation.",
         ],
         links: [{ label: "Open Integrations", href: "/dashboard/integrations" }],
+      },
+      {
+        id: "shopify-commerce", title: "Set up Shopify events and product imports",
+        summary: "Check store readiness, register supported webhooks, import catalog variants and prepare consented order or checkout automation.",
+        keywords: "shopify hub store commerce webhook setup orders paid fulfilled failed checkout abandoned cart products variants catalog import scopes consent",
+        level: "advanced", tutorial: true,
+        steps: [
+          "As a Business Admin with Integrations access, connect the store in Integrations using its myshopify.com domain. Complete approval in Shopify and return to Shopify hub. A disabled or unavailable connection must be resolved first.",
+          "Select the intended store and refresh Webhook readiness. Review every topic and issue. A public HTTPS callback and the provider’s required access must be available before setup can run.",
+          "Click Set up webhooks. Read the topic-level results, including missing permissions, unavailable topics or partial failures. Refresh and explicitly retry when appropriate; matching subscriptions are preserved. Subscription registration does not verify a live event or send a WhatsApp message.",
+          "For product import, check import readiness and choose a destination catalog. Click Import product page, inspect imported, updated, unchanged, skipped and conflict counts, then request the next page if needed. This copies variants into Nexa Flow; it does not change Shopify or publish to Meta.",
+          "Review the existing Shopify starter pack or chatbot library for order created, paid, fulfilled and payment-failed triggers. Imports remain drafts. For abandoned checkout reminders, choose an approved marketing template, a positive delay and customers with recorded WhatsApp consent.",
+          "Before activation, use an authorized test store and recipient to verify the signed event, selected flow and actual delivery separately. Checkout reminders must recheck the same open checkout and matching phone with Shopify. A matching purchase stops that checkout’s later reminders.",
+        ],
+        links: [{ label: "Open Shopify hub", href: "/integrations/shopify" }, { label: "Manage store connection", href: "/dashboard/integrations" }, { label: "Open chatbot library", href: "/chatbot" }, { label: "Checkout reminder setup", href: "/auto-reminders?recipe=abandoned-cart" }, { label: "Review catalog", href: "/commerce" }],
+      },
+      {
+        id: "comment-to-dm", title: "Create Instagram and Facebook Comment to DM rules",
+        summary: "Choose posts, keyword or AI intent matching and an optional WhatsApp continuation while reviewing provider limits.",
+        keywords: "instagram facebook comment dm ai intent byok keyword recent posts private reply public acknowledgement whatsapp link number",
+        level: "advanced", tutorial: true,
+        steps: [
+          "Connect the correct Instagram account and Facebook Page with the required provider permissions. Open Instagram and Facebook automation and select the Comment trigger.",
+          "Choose Instagram, Facebook or both, then explicitly load recent posts or enter the intended post IDs. Review the selected posts before saving a rule.",
+          "Choose a keyword match or describe a customer intent in up to 300 characters. Keyword and catch-all rules take precedence over AI intent. Intent matching runs only for eligible inbound comments, with the configured AI provider, spending controls, hourly limits and confidence checks.",
+          "Write the private or public reply. If you add a WhatsApp continuation, explicitly select an active number in the same business account and optionally provide an opening message of up to 200 characters. The link opens a chat the customer can choose to send; it does not start a chatbot automatically.",
+          "Use Test keyword rules for deterministic keyword checks. This sandbox does not run AI, apply platform or post filters, or verify real provider delivery. Saving an enabled rule can reply to new matching comments, so use a controlled test post and account before opening the rule to customers.",
+          "Review rule hits and the reply log. Verify an authorized real comment and its provider result separately. A recorded rule or successful sandbox test is not proof that Instagram, Facebook or WhatsApp delivered a reply.",
+        ],
+        links: [{ label: "Open Comment to DM", href: "/instagram" }, { label: "Review AI providers", href: "/ai-providers" }, { label: "Review WhatsApp numbers", href: "/whatsapp-numbers" }],
       },
       {
         id: "growth-tools",
@@ -204,16 +247,16 @@ export const LEARN_GUIDES: readonly Guide[] = LEARN_TOPICS.flatMap(({ guides }) 
 export const LEARN_CATEGORIES = [
   { id: "getting-started", title: "Getting started", guideIds: ["first-conversation", "account", "subscription", "mobile"] },
   { id: "connect-number", title: "Connect your number", guideIds: ["numbers"] },
-  { id: "inbox-team", title: "Inbox & team", guideIds: ["team", "first-conversation", "whatsapp-calling"] },
+  { id: "inbox-team", title: "Inbox & team", guideIds: ["team", "first-conversation", "connected-channels", "whatsapp-calling"] },
   { id: "contacts-audience", title: "Contacts & audience", guideIds: ["contacts-and-audience"] },
   { id: "templates", title: "Templates", guideIds: ["campaigns"] },
   { id: "campaigns-analytics", title: "Campaigns & analytics", guideIds: ["campaigns"] },
-  { id: "automation", title: "Automation & chatbot builder", guideIds: ["greetings-and-away", "chatbot-builder"] },
+  { id: "automation", title: "Automation & chatbot builder", guideIds: ["greetings-and-away", "chatbot-builder", "comment-to-dm"] },
   { id: "whatsapp-flows", title: "WhatsApp Flows", guideIds: ["whatsapp-forms"] },
   { id: "ai-knowledge", title: "AI & knowledge base", guideIds: ["knowledge-base"] },
   { id: "sales-pipeline", title: "Sales pipeline", guideIds: ["sales-pipeline"] },
-  { id: "commerce-payments", title: "Commerce & payments", guideIds: ["commerce"] },
-  { id: "integrations", title: "Integrations", guideIds: ["integrations"] },
+  { id: "commerce-payments", title: "Commerce & payments", guideIds: ["commerce", "shopify-commerce"] },
+  { id: "integrations", title: "Integrations", guideIds: ["integrations", "shopify-commerce", "connected-channels", "comment-to-dm"] },
   { id: "growth-tools", title: "Growth tools", guideIds: ["growth-tools"] },
   { id: "developer-api", title: "Developer API", guideIds: ["api"] },
 ] as const;

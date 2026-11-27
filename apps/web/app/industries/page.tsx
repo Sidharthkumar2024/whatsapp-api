@@ -1,13 +1,11 @@
+import { publicPageMetadata } from "../../src/lib/publicSeo";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
 import { INDUSTRIES } from "../../src/components/marketing/industries";
 import { TEMPLATE_STARTERS } from "../templates/templateStarters";
 
-export const metadata = {
-  title: "WhatsApp for your industry",
-  description: "How clinics, salons, schools, online stores, restaurants and more use the WhatsApp Business API for bookings, reminders, orders and payments.",
-};
+export const metadata = publicPageMetadata("/industries", "WhatsApp for your industry", "How clinics, salons, schools, online stores, restaurants and more use the WhatsApp Business API for bookings, reminders, orders and payments.");
 
 export default function IndustriesPage() {
   return (

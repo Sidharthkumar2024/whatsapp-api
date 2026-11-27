@@ -30,9 +30,11 @@ import { InboxTemplateSheet } from "../../src/components/InboxTemplateSheet";
 import { OutboxReview } from "../../src/components/OutboxReview";
 import { VoiceRecordingSheet } from "../../src/components/VoiceRecordingSheet";
 import { Avatar, PrimaryButton } from "../../src/components/ui";
-import { API_BASE, api, ApiClientError, uploadMobileMedia } from "../../src/lib/api";
+import { API_BASE, api, ApiClientError, authSession, uploadMobileMedia } from "../../src/lib/api";
 import { appendEmoji, messageDayLabel } from "../../src/lib/chatFormat";
 import { mergeConversationMessages } from "../../src/lib/conversationMessages";
+import { channelComposerCapabilities, channelInfo, isInboxChannelEnabled, parseChannelAvailability, type ChannelAvailability } from "../../src/lib/inboxChannels";
+import { createChannelRequestGuard } from "../../src/lib/channelRequestGuard";
 import { flushQueuedMessages, listQueuedMessages, queueTextMessage, subscribeOutbox } from "../../src/lib/outbox";
 import { subscribe } from "../../src/lib/socket";
 import { isOutboxAccountCurrent, sendOutboxText } from "../../src/lib/outboxTransport";
@@ -65,6 +67,7 @@ interface MessageRow {
 
 interface ConversationDetail {
   id: string;
+  channel?: string;
   isActive: boolean;
   signatureRequired?: boolean;
   contact: { id: string; name: string; phoneNumber: string; avatar?: string | null };
@@ -123,6 +126,10 @@ function ConversationDetailScreen() {
   const tenantId = useAuth((state) => state.user?.tenantId) ?? "";
   const userId = useAuth((state) => state.user?.id) ?? "";
   const [conversation, setConversation] = useState<ConversationDetail | null>(null);
+  const channel = conversation?.channel;
+  const [availability, setAvailability] = useState<ChannelAvailability | null>(null);
+  const latestAvailability = useRef<ChannelAvailability | null>(null);
+  const capabilities = channelComposerCapabilities(isInboxChannelEnabled(availability, channel) ? channel : undefined);
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -146,6 +153,15 @@ function ConversationDetailScreen() {
   const sendingText = useRef(false);
   const sendingRichReply = useRef(false);
   const mounted = useRef(true);
+  const requests = useRef(createChannelRequestGuard(() => {
+    const user = useAuth.getState().user;
+    return user ? JSON.stringify([authSession.generation(), user.tenantId, user.id]) : null;
+  }));
+  const aiRequest = useRef(0);
+  const clearComposerTools = useCallback(() => {
+    aiRequest.current += 1;
+    setSuggestions(null); setSuggesting(false); setTool(null); setPosition(null); setAttachmentsOpen(false); setEmojiOpen(false); setReplyingTo(null);
+  }, []);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   const signatureKey = `nexaflow_inbox_signature:${JSON.stringify([tenantId, userId])}`;
@@ -160,14 +176,20 @@ function ConversationDetailScreen() {
 
   const load = useCallback(async () => {
     if (!conversationId || !tenantId || !userId) return false;
-    const stillHere = () => mounted.current && isOutboxAccountCurrent({ tenantId, userId });
+    const stillHere = requests.current.start();
+    if (!stillHere()) return false;
     setError(null);
     try {
-      const [data, queued] = await Promise.all([
+      const [data, queued, rawAvailability] = await Promise.all([
         api.get<ConversationDetail>(`/api/v1/conversations/${conversationId}`),
         listQueuedMessages({ tenantId, userId }, conversationId),
+        api.get<unknown>("/api/v1/channel-availability"),
       ]);
       if (!stillHere()) return false;
+      const nextAvailability = parseChannelAvailability(rawAvailability);
+      if (!nextAvailability || data.id !== conversationId) throw new ApiClientError("CHANNELS_UNAVAILABLE", 503, "Channel availability could not be verified. Refresh before replying.");
+      latestAvailability.current = nextAvailability; setAvailability(nextAvailability);
+      if (!isInboxChannelEnabled(nextAvailability, data.channel)) clearComposerTools();
       const queuedRows: MessageRow[] = queued.map((item) => ({
         id: `queued:${item.id}`,
         direction: "OUTBOUND",
@@ -187,12 +209,16 @@ function ConversationDetailScreen() {
         .catch(() => undefined);
       return true;
     } catch (caught) {
-      if (stillHere()) setError(errorMessage(caught, "Unable to load this conversation."));
+      if (stillHere()) {
+        latestAvailability.current = null; setAvailability(null); clearComposerTools();
+        setError(errorMessage(caught, "Unable to load this conversation."));
+        if (caught instanceof ApiClientError && (caught.status === 403 || caught.status === 404)) setConversation(null);
+      }
       return false;
     } finally {
       if (stillHere()) setLoading(false);
     }
-  }, [conversationId, tenantId, userId]);
+  }, [conversationId, tenantId, userId, clearComposerTools]);
 
 
   useEffect(() => {
@@ -212,15 +238,16 @@ function ConversationDetailScreen() {
     return () => { active = false; unsubscribe(); };
   }, [tenantId, userId, conversationId]);
 
-  useEffect(() => {
-    const timer = setTimeout(() => void load(), 0);
-    return () => clearTimeout(timer);
-  }, [load]);
-
-  useEffect(() => {
-    if (!conversationId) return;
+  useFocusEffect(useCallback(() => {
+    requests.current.focus(); latestAvailability.current = null; setAvailability(null); setLoading(true); setSuggesting(false); setSuggestions(null);
+    if (!conversationId || !tenantId || !userId) {
+      setLoading(false); setConversation(null); setError("Sign in and open a valid conversation from Chats.");
+      return () => requests.current.blur();
+    }
+    void load();
+    const current = requests.current.capture();
     const append = (payload: { conversationId?: string; message?: MessageRow }) => {
-      if (payload.conversationId !== conversationId || !payload.message) return;
+      if (!current() || payload.conversationId !== conversationId || !payload.message) return;
       setConversation((current) => {
         if (!current || current.messages.some((message) => message.id === payload.message!.id)) return current;
         return { ...current, messages: [...current.messages, payload.message!] };
@@ -228,28 +255,20 @@ function ConversationDetailScreen() {
     };
     const inbound = subscribe("message:received", append);
     const outbound = subscribe("message:sent", append);
-    return () => { inbound(); outbound(); };
-  }, [conversationId]);
-
-  useFocusEffect(useCallback(() => {
-    if (!conversationId || !tenantId) return;
-    let revision = 0;
-    const unsubscribe = subscribe<{ conversationId?: string }>("conversation:updated", (event) => {
-      if (event?.conversationId !== conversationId) return;
-      const request = ++revision;
-      void api.get<ConversationDetail>(`/api/v1/conversations/${conversationId}`).then((data) => {
-        if (request !== revision || data.id !== conversationId) return;
-        setConversation((current) => ({
-          ...data,
-          messages: mergeConversationMessages(current?.id === data.id ? current.messages : [], data.messages),
-        }));
-      }).catch(() => undefined);
-    });
+    const refresh = (event: { conversationId?: string }) => { if (current() && event.conversationId === conversationId) void load(); };
+    const unsubscribe = subscribe("conversation:updated", refresh);
+    const status = subscribe("message:status", refresh);
     return () => {
-      revision += 1;
-      unsubscribe();
+      requests.current.blur(); latestAvailability.current = null; aiRequest.current += 1;
+      setAvailability(null); setTool(null); setAttachmentsOpen(false); setEmojiOpen(false); setActionMessage(null); setSuggestions(null);
+      inbound(); outbound(); unsubscribe(); status();
     };
-  }, [conversationId, tenantId]));
+  }, [conversationId, tenantId, userId, load]));
+
+  function captureAction() {
+    const current = requests.current.capture();
+    return () => current() && isInboxChannelEnabled(latestAvailability.current, channel);
+  }
 
   useEffect(() => {
     if (!tenantId || !userId) return;
@@ -279,13 +298,16 @@ function ConversationDetailScreen() {
   async function sendText() {
     const body = draft.trim();
     const account = { tenantId, userId };
-    if (!body || !conversation || !tenantId || !userId || sendingText.current || !isOutboxAccountCurrent(account)) return;
-    const stillHere = () => mounted.current && isOutboxAccountCurrent(account);
+    if (!body || !conversation || !capabilities.text || !tenantId || !userId || sendingText.current || !isOutboxAccountCurrent(account)) return;
+    const stillHere = captureAction();
+    if (!stillHere()) return;
     const replyToMessageId = replyingTo?.id;
     sendingText.current = true; setSending(true); setError(null);
     try {
       // Persist before attempting HTTP; a lost response is held, never requeued as a fresh send.
       await queueTextMessage({ ...account, conversationId: conversation.id, body, replyToMessageId, ...(signature ? { includeSignature: true } : {}) });
+      // A saved outbox item must not remain as a second editable draft after a focus change.
+      if (mounted.current && isOutboxAccountCurrent(account)) setDraft(current => current.trim() === body ? "" : current);
       if (!stillHere()) return;
       setDraft(""); setReplyingTo(null); setSuggestions(null); setEmojiOpen(false);
       const connection = await NetInfo.fetch();
@@ -303,18 +325,21 @@ function ConversationDetailScreen() {
   }
 
   async function getSuggestions() {
-    if (!conversation) return;
+    const current = captureAction();
+    if (!conversation || !capabilities.text || suggesting || !current()) return;
+    const request = ++aiRequest.current;
     setSuggesting(true);
     setError(null);
     setEmojiOpen(false);
     setAttachmentsOpen(false);
     try {
       const result = await api.post<{ suggestions: string[] }>(`/api/v1/conversations/${conversation.id}/ai-reply-suggest`, {});
+      if (!current() || request !== aiRequest.current) return;
       setSuggestions(result.suggestions ?? []);
     } catch (caught) {
-      setError(errorMessage(caught, "AI suggestions are unavailable right now."));
+      if (current() && request === aiRequest.current) setError(errorMessage(caught, "AI suggestions are unavailable right now."));
     } finally {
-      setSuggesting(false);
+      if (current() && request === aiRequest.current) setSuggesting(false);
     }
   }
 
@@ -324,8 +349,12 @@ function ConversationDetailScreen() {
     mimeType: string;
     kind: "image" | "video" | "audio" | "document";
   }) {
-    const current = () => mounted.current && isOutboxAccountCurrent({ tenantId, userId });
+    const current = captureAction();
     if (!conversation || !online || !current() || sendingRichReply.current) return;
+    if (!capabilities.image || (input.kind !== "image" && !capabilities.richMedia)) {
+      setError("This channel supports text and image replies. Choose an image before uploading.");
+      return;
+    }
     sendingRichReply.current = true;
     const voice = input.kind === "audio";
     setAttachmentsOpen(false);
@@ -355,12 +384,13 @@ function ConversationDetailScreen() {
       }
     } finally {
       sendingRichReply.current = false;
-      if (current()) setUploading(false);
+      if (mounted.current) setUploading(false);
     }
   }
 
   function openTool(next: "voice" | "template" | "location") {
     if (!conversation || !online || uploading) return;
+    if ((next === "voice" && !capabilities.voice) || (next === "template" && !capabilities.templates) || (next === "location" && !capabilities.location)) return;
     setPosition(null);
     setAttachmentsOpen(false);
     setEmojiOpen(false);
@@ -370,8 +400,8 @@ function ConversationDetailScreen() {
   }
 
   async function locate() {
-    const current = () => mounted.current && isOutboxAccountCurrent({ tenantId, userId });
-    if (sendingRichReply.current || !current()) return;
+    const current = captureAction();
+    if (!capabilities.location || sendingRichReply.current || !current()) return;
     sendingRichReply.current = true;
     setUploading(true);
     setToolError(null);
@@ -398,13 +428,14 @@ function ConversationDetailScreen() {
       if (current()) setToolError("Could not find your current location. Check location services and try again.");
     } finally {
       sendingRichReply.current = false;
-      if (current()) setUploading(false);
+      if (mounted.current) setUploading(false);
     }
   }
 
   async function sendToolReply(path: "reply" | "location", body: object) {
-    const current = () => mounted.current && isOutboxAccountCurrent({ tenantId, userId });
+    const current = captureAction();
     if (!conversation || !online || !current() || sendingRichReply.current) return;
+    if (path === "location" ? !capabilities.location : !capabilities.templates) return;
     sendingRichReply.current = true;
     setUploading(true);
     setToolError(null);
@@ -419,12 +450,12 @@ function ConversationDetailScreen() {
       if (current()) setToolError(errorMessage(caught, "Send was not confirmed. Check the conversation before trying again."));
     } finally {
       sendingRichReply.current = false;
-      if (current()) setUploading(false);
+      if (mounted.current) setUploading(false);
     }
   }
 
   async function toggleSignature() {
-    if (!signatureReady || conversation?.signatureRequired) return;
+    if (!capabilities.text || !signatureReady || conversation?.signatureRequired) return;
     const next = !signature;
     setSignature(next);
     setSignatureReady(false);
@@ -453,7 +484,10 @@ function ConversationDetailScreen() {
   }
 
   async function pickGallery() {
+    const current = captureAction();
+    if (!capabilities.image || !current()) return;
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!current()) return;
     if (!permission.granted) {
       Alert.alert("Photo access needed", "Allow photo access in Settings to share from your gallery.", [
         { text: "Cancel", style: "cancel" },
@@ -461,7 +495,8 @@ function ConversationDetailScreen() {
       ]);
       return;
     }
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images", "videos"], quality: 0.82 });
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: capabilities.richMedia ? ["images", "videos"] : ["images"], quality: 0.82 });
+    if (!current()) return;
     const asset = result.assets?.[0];
     if (!result.canceled && asset) {
       const kind = asset.type === "video" ? "video" : "image";
@@ -475,7 +510,10 @@ function ConversationDetailScreen() {
   }
 
   async function takePhoto() {
+    const current = captureAction();
+    if (!capabilities.image || !current()) return;
     const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!current()) return;
     if (!permission.granted) {
       Alert.alert("Camera access needed", "Allow camera access in Settings to take a photo.", [
         { text: "Cancel", style: "cancel" },
@@ -484,6 +522,7 @@ function ConversationDetailScreen() {
       return;
     }
     const result = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.82 });
+    if (!current()) return;
     const asset = result.assets?.[0];
     if (!result.canceled && asset) {
       await sendAttachment({
@@ -496,7 +535,10 @@ function ConversationDetailScreen() {
   }
 
   async function pickDocument() {
+    const current = captureAction();
+    if (!capabilities.richMedia || !current()) return;
     const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false });
+    if (!current()) return;
     const asset = result.assets?.[0];
     if (!result.canceled && asset) {
       await sendAttachment({ uri: asset.uri, fileName: asset.name, mimeType: asset.mimeType ?? "application/octet-stream", kind: "document" });
@@ -504,24 +546,27 @@ function ConversationDetailScreen() {
   }
 
   async function reactToMessage(message: MessageRow, emoji: string) {
-    if (!conversation || message.id.startsWith("queued:")) return;
+    const current = captureAction();
+    if (!conversation || !capabilities.reactions || message.id.startsWith("queued:") || !current()) return;
     setActionMessage(null);
     try {
-      const result = await api.post<{ message: MessageRow }>(`/api/v1/conversations/${conversation.id}/react`, {
+      const result = await api.postOnce<{ message: MessageRow }>(`/api/v1/conversations/${conversation.id}/react`, {
         messageId: message.id,
         emoji,
-      });
+      }, current);
+      if (!current()) return;
       setConversation((current) => current ? {
         ...current,
         messages: current.messages.map((item) => item.id === message.id ? result.message : item),
       } : current);
       void Haptics.selectionAsync();
     } catch (caught) {
-      setError(errorMessage(caught, "Reaction could not be sent."));
+      if (current()) setError(errorMessage(caught, "Reaction could not be sent."));
     }
   }
 
   function beginReply(message: MessageRow) {
+    if (!capabilities.quotedReply) return;
     setActionMessage(null);
     setReplyingTo(message);
     setTimeout(() => inputRef.current?.focus(), 50);
@@ -534,15 +579,15 @@ function ConversationDetailScreen() {
   }
 
   const contact = conversation?.contact;
-  const attachActions = [
+  const attachActions = ([
     { label: "Camera", icon: "camera", color: "#923AB1", action: "camera", disabled: !online },
     { label: "Gallery", icon: "images", color: "#6945BC", action: "gallery", disabled: !online },
     { label: "Document", icon: "document-text", color: "#2563A9", action: "document", disabled: !online },
     { label: "Current location", icon: "location", color: "#047B63", action: "location", disabled: !online },
     { label: "WhatsApp template", icon: "chatbox-ellipses", color: "#2B6F8C", action: "template", disabled: !online },
     { label: conversation?.signatureRequired ? "Signature required" : signature ? "Signature on" : "Signature off", icon: "create", color: "#655591", action: "signature", disabled: !signatureReady || Boolean(conversation?.signatureRequired) },
-  ] as const;
-  const canRecord = nativeAudioRecording && !draft.trim();
+  ] as const).filter(item => item.action === "document" ? capabilities.richMedia : item.action === "location" ? capabilities.location : item.action === "template" ? capabilities.templates : item.action === "camera" || item.action === "gallery" ? capabilities.image : capabilities.text);
+  const canRecord = capabilities.voice && nativeAudioRecording && !draft.trim();
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.chatBackground }]}>
@@ -554,10 +599,10 @@ function ConversationDetailScreen() {
         <View style={styles.contactCopy}>
           <Text numberOfLines={1} style={[styles.contactName, { color: colors.text }]}>{contact?.name || "Conversation"}</Text>
           <Text numberOfLines={1} style={[styles.contactStatus, { color: colors.textMuted }]}>
-            {contact ? `WhatsApp · ${contact.phoneNumber}` : "Loading contact…"}
+            {contact ? `${channelInfo(channel)?.label ?? "Customer chat"}${channel === "WHATSAPP" ? ` · ${contact.phoneNumber}` : ""}` : "Loading contact…"}
           </Text>
         </View>
-        {contact ? (
+        {contact && channel === "WHATSAPP" ? (
           <Pressable accessibilityLabel="Call contact" hitSlop={8} onPress={() => void Linking.openURL(`tel:${contact.phoneNumber}`)} style={styles.headerButton}>
             <Ionicons color={colors.primary} name="call-outline" size={22} />
           </Pressable>
@@ -579,6 +624,11 @@ function ConversationDetailScreen() {
             </Pressable>
           </View>
         ) : null}
+
+        {conversation && !capabilities.text && !loading && <View style={[styles.error, { backgroundColor: colors.warningSoft }]}>
+          <Text accessibilityRole="alert" style={[styles.errorText, { color: colors.warning }]}>{!channelInfo(channel) ? "This conversation’s channel is not supported by this app. Replies are unavailable." : availability ? "This channel is disabled for this account. History is available; replies are unavailable." : "Channel availability has not been verified. Refresh before replying."}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Recheck channel availability" onPress={() => void load()}><Ionicons name="refresh" color={colors.warning} size={22} /></Pressable>
+        </View>}
 
         {tenantId && userId && conversation && <OutboxReview key={`${tenantId}:${userId}:${conversationId}`} account={{ tenantId, userId }} conversationId={conversationId} online={online} onReview={load} />}
 
@@ -743,6 +793,7 @@ function ConversationDetailScreen() {
         <View style={[styles.composer, { backgroundColor: colors.background, borderTopColor: colors.border }]}>
           <Pressable
             accessibilityLabel="Choose emoji"
+            disabled={!capabilities.text}
             onPress={() => { setEmojiOpen((open) => !open); setAttachmentsOpen(false); }}
             style={styles.composerButton}
           >
@@ -752,7 +803,7 @@ function ConversationDetailScreen() {
             <TextInput
               ref={inputRef}
               accessibilityLabel="Message"
-              editable={!sending && Boolean(conversation)}
+              editable={!sending && Boolean(conversation) && capabilities.text}
               multiline
               onChangeText={setDraft}
               onFocus={() => { setEmojiOpen(false); setAttachmentsOpen(false); }}
@@ -761,13 +812,13 @@ function ConversationDetailScreen() {
               style={[styles.input, { color: colors.text }]}
               value={conversation ? draft : ""}
             />
-            <Pressable accessibilityLabel="AI reply suggestions" disabled={suggesting || !conversation || !online} onPress={() => void getSuggestions()} style={styles.inputAction}>
+            <Pressable accessibilityLabel="AI reply suggestions" disabled={suggesting || !conversation || !online || !capabilities.text} onPress={() => void getSuggestions()} style={styles.inputAction}>
               {suggesting ? <ActivityIndicator color={colors.primary} size="small" /> : <Ionicons color={colors.primary} name="sparkles-outline" size={19} />}
             </Pressable>
           </View>
           <Pressable
             accessibilityLabel="Attach"
-            disabled={uploading || !conversation}
+            disabled={uploading || !conversation || !capabilities.image}
             onPress={() => { setAttachmentsOpen((open) => !open); setEmojiOpen(false); }}
             style={styles.composerButton}
           >
@@ -781,9 +832,9 @@ function ConversationDetailScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Send message"
-              disabled={sending || uploading || !draft.trim() || !conversation}
+              disabled={sending || uploading || !draft.trim() || !conversation || !capabilities.text}
               onPress={() => void sendText()}
-              style={[styles.sendButton, { backgroundColor: colors.primary }, (!draft.trim() || !conversation) && styles.disabled]}
+              style={[styles.sendButton, { backgroundColor: colors.primary }, (!draft.trim() || !conversation || !capabilities.text) && styles.disabled]}
             >
               {sending ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Ionicons color="#FFFFFF" name="send" size={19} />}
             </Pressable>
@@ -791,7 +842,7 @@ function ConversationDetailScreen() {
         </View>
       </KeyboardAvoidingView>
 
-      {tool === "template" && conversation ? (
+      {tool === "template" && conversation && capabilities.templates ? (
         <InboxTemplateSheet
           conversationId={conversation.id}
           disabled={!online}
@@ -801,7 +852,7 @@ function ConversationDetailScreen() {
           onSend={(templateId, bodyParams) => void sendToolReply("reply", { templateId, bodyParams })}
         />
       ) : null}
-      {tool === "voice" && conversation ? (
+      {tool === "voice" && conversation && capabilities.voice ? (
         <VoiceRecordingSheet
           disabled={!online}
           sending={uploading}
@@ -810,7 +861,7 @@ function ConversationDetailScreen() {
           onSend={(uri) => void sendAttachment({ uri, fileName: "voice-message.m4a", mimeType: "audio/mp4", kind: "audio" })}
         />
       ) : null}
-      <Modal animationType="fade" onRequestClose={() => { if (!uploading) setTool(null); }} transparent visible={tool === "location" && Boolean(conversation)}>
+      <Modal animationType="fade" onRequestClose={() => { if (!uploading) setTool(null); }} transparent visible={tool === "location" && Boolean(conversation) && capabilities.location}>
         <View style={[styles.actionBackdrop, { backgroundColor: colors.overlay }]}>
           <View accessibilityViewIsModal style={[styles.actionSheet, styles.locationSheet, { backgroundColor: colors.elevated }]}>
             <View style={styles.suggestionHeader}>
@@ -833,18 +884,17 @@ function ConversationDetailScreen() {
       <Modal animationType="fade" onRequestClose={() => setActionMessage(null)} transparent visible={Boolean(actionMessage && conversation)}>
         <Pressable onPress={() => setActionMessage(null)} style={[styles.actionBackdrop, { backgroundColor: colors.overlay }]}>
           <Pressable onPress={(event) => event.stopPropagation()} style={[styles.actionSheet, { backgroundColor: colors.elevated }]}>
-            <View style={styles.reactionRow}>
+            {capabilities.reactions && <View style={styles.reactionRow}>
               {REACTION_EMOJIS.map((emoji) => (
                 <Pressable key={emoji} accessibilityLabel={`React ${emoji}`} onPress={() => actionMessage && void reactToMessage(actionMessage, emoji)} style={styles.quickReaction}>
                   <Text style={styles.quickReactionText}>{emoji}</Text>
                 </Pressable>
               ))}
-            </View>
-            <View style={[styles.sheetDivider, { backgroundColor: colors.border }]} />
-            <Pressable onPress={() => actionMessage && beginReply(actionMessage)} style={styles.sheetAction}>
+            </View>}
+            {capabilities.quotedReply && <Pressable onPress={() => actionMessage && beginReply(actionMessage)} style={styles.sheetAction}>
               <Ionicons color={colors.text} name="arrow-undo-outline" size={21} />
               <Text style={[styles.sheetActionText, { color: colors.text }]}>Reply</Text>
-            </Pressable>
+            </Pressable>}
             {actionMessage?.content ? (
               <Pressable onPress={() => actionMessage && void copyMessage(actionMessage)} style={styles.sheetAction}>
                 <Ionicons color={colors.text} name="copy-outline" size={21} />

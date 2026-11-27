@@ -8,6 +8,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Plug, X } from "lucide-react";
 import { AiDeleteButton } from "../../src/components/AiDeleteButton";
+import { ModernAlert } from "../../src/components/ui/ModernUI";
 import { AiKnowledgeNav } from "../../src/components/AiKnowledgeNav";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -259,10 +260,10 @@ export default function AiProvidersPage() {
       </div>
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>
+        <ModernAlert type="error" title="AI provider request failed" message={err} onDismiss={() => setErr(null)} dismissLabel="Dismiss provider error" className="mb-4" />
       )}
       {notice && (
-        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>
+        <ModernAlert type="success" title="AI provider updated" message={notice} onDismiss={() => setNotice(null)} dismissLabel="Dismiss provider update" className="mb-4" />
       )}
 
       {usage && (

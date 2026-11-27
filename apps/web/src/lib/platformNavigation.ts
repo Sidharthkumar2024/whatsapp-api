@@ -7,12 +7,13 @@ const operatorLinks = {
     "/platform-monitor", "/provider-routes", "/platform-operations", "/audit-logs",
     "/platform-staff", "/platform-support", "/domains", "/secret-vault", "/partner-health",
     "/storage-config", "/google-login-config", "/smtp-config",
-    "/template-starters",
+    "/template-starters", "/ai-providers", "/ai-routing", "/ai-prompts", "/ai-template-categories", "/cms", "/languages",
   ]),
   FINANCE: new Set([
     "/dashboard", "/partner-overview", "/billing", "/wallets", "/rates",
     "/recharge-requests", "/plan-pricing", "/products", "/currency-rates",
     "/payments", "/invoices", "/audit-logs", "/platform-staff", "/partner-health", "/platform-health",
+    "/partner-tiers", "/partner-commissions", "/credit-rules", "/customer-referrals",
   ]),
   SUPPORT: new Set([
     "/dashboard", "/tenants", "/partner-overview", "/number-migrations",

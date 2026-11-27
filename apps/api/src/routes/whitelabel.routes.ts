@@ -1,3 +1,4 @@
+import { requirePartnerFirstTermPaid } from "../middleware/partnerFirstTerm";
 import { Router } from "express";
 import { z } from "zod";
 import { ApiError, DomainStatus, ErrorCodes, Permissions, UserRole } from "@nexaflow/shared";
@@ -91,6 +92,7 @@ router.use(requirePermission(Permissions.WHITELABEL_CONFIG));
 // Branding, theme & domains are Owner-only within a partner (T-030b).
 // SUPER_ADMIN and other platform roles pass through (see requirePartnerRole).
 router.use(requirePartnerCapability(PartnerCapabilities.BRANDING_MANAGE));
+router.use(requirePartnerFirstTermPaid);
 
 type SetupDomain = Parameters<typeof getDomainRecordInstructions>[0] & {
   id: string;

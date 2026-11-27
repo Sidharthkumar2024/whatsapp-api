@@ -3,6 +3,7 @@ import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { RequestWithAuth } from "../middleware/auth";
 import { getTenantProductFeatureAccess } from "./productAccess.service";
+import { applyGlobalChannelFeatures } from "./channelAvailability.service";
 
 /**
  * Per-tenant feature flags.
@@ -17,6 +18,10 @@ import { getTenantProductFeatureAccess } from "./productAccess.service";
  */
 
 export type FeatureKey =
+  | "channelWhatsApp"
+  | "channelInstagram"
+  | "channelMessenger"
+  | "channelWebchat"
   | "aiStudio"        // AI copy generator (/api/v1/ai/copy)
   | "smartSegment"    // AI smart segmentation (/api/v1/ai/segment)
   | "leadScoring"     // AI lead scoring (/api/v1/ai/score-contact)
@@ -39,6 +44,7 @@ export type FeatureKey =
   | "integrations";  // Store and app integrations (Shopify, WooCommerce, Sheets…)
 
 export const ALL_FEATURES: FeatureKey[] = [
+  "channelWhatsApp", "channelInstagram", "channelMessenger", "channelWebchat",
   "aiStudio",
   "smartSegment",
   "leadScoring",
@@ -85,6 +91,10 @@ export async function isPartnerBasicPlanTenant(tenantId: string): Promise<boolea
 }
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
+  channelWhatsApp: "WhatsApp channel",
+  channelInstagram: "Instagram channel",
+  channelMessenger: "Facebook Messenger channel",
+  channelWebchat: "Web chat channel",
   aiStudio: "AI Copy Studio",
   smartSegment: "AI Smart Segmentation",
   leadScoring: "AI Lead Scoring",
@@ -163,6 +173,8 @@ export async function getTenantFeatures(
   if (await isPartnerBasicPlanTenant(tenantId)) {
     for (const key of BASIC_PLAN_DISABLED) flags[key] = false;
   }
+  for (const key of ["channelWhatsApp", "channelInstagram", "channelMessenger", "channelWebchat"] as const) flags[key] = legacy[key] && flags[key];
+  await applyGlobalChannelFeatures(flags);
   return flags;
 }
 
@@ -181,7 +193,7 @@ export async function setTenantFeatures(
     where: { id: tenantId },
     data: { featuresEnabled: JSON.stringify(stored) },
   });
-  return merged;
+  return getTenantFeatures(tenantId);
 }
 
 // ----------------------------------------------------------------------------

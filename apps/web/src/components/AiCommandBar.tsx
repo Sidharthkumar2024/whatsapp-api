@@ -123,7 +123,7 @@ export function AiCommandBar() {
   if (!open) {
     if (hidden) return null;
     return (
-      <div className="pointer-events-none fixed inset-x-0 bottom-24 z-30 flex justify-center px-4 md:bottom-5">
+      <div className="mb-3 flex justify-end" aria-label="AI drafting tools">
         <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 shadow-lg">
           <button type="button" onClick={show} className="flex min-h-10 items-center gap-2 rounded-full px-4 text-sm font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)]">
             <Sparkles aria-hidden="true" className="size-4 text-[var(--nx-console-accent,#16a34a)]" />

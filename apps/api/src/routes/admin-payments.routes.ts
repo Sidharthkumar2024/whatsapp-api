@@ -1,3 +1,4 @@
+import { getPlatformSwiftUpiSettings, updatePlatformSwiftUpiSettings } from "../services/platformSwiftUpiSettings.service";
 // ============================================================================
 // SuperAdmin payment operations routes (Claude FINAL §4)
 //
@@ -11,7 +12,7 @@ import { ApiError, ErrorCodes, UserRole } from "@nexaflow/shared";
 import { prisma } from "@nexaflow/db";
 import { z } from "zod";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
-import { PlatformCapabilities, requirePlatformCapability, requireRole } from "../middleware/rbac";
+import { PlatformCapabilities, platformRoleHasCapability, requirePlatformCapability, requireRole } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   listInvoices,
@@ -29,6 +30,28 @@ import { getInvoiceTemplate, loadInvoicePdfBytes, renderInvoiceTemplatePreview, 
 
 const router = Router();
 router.use(requireAuth, requireRole(UserRole.SUPER_ADMIN));
+
+function excludeSupportSession(req: RequestWithAuth, _res: Response, next: NextFunction) {
+  if (req.impersonating || req.actorUserId) {
+    return next(new ApiError(ErrorCodes.IMPERSONATION_BLOCKED, 403, "Manage payment settings from your own account."));
+  }
+  next();
+}
+
+router.get("/settings/swiftupi", excludeSupportSession, async (req: RequestWithAuth, res, next) => {
+  try {
+    const settings = await getPlatformSwiftUpiSettings();
+    const canManage = platformRoleHasCapability(req.platformRole, PlatformCapabilities.FINANCE_MUTATE);
+    res.set("Cache-Control", "no-store").json({ success: true, data: { ...settings, canManage } });
+  } catch (error) { next(error); }
+});
+
+router.patch("/settings/swiftupi", excludeSupportSession, requirePlatformCapability(PlatformCapabilities.FINANCE_MUTATE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const settings = await updatePlatformSwiftUpiSettings(req.body, { userId: req.userId!, ...extractRequestMeta(req) });
+    res.set("Cache-Control", "no-store").json({ success: true, data: { ...settings, canManage: true } });
+  } catch (error) { next(error); }
+});
 
 function requireInvoiceReadAccess(req: RequestWithAuth, _res: Response, next: NextFunction) {
   if (!["OWNER", "FINANCE", "AUDITOR"].includes(req.platformRole ?? "OWNER")) {

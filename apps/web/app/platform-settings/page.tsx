@@ -26,6 +26,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
 import { canEditPlatformOperations, showPlatformLink } from "../../src/lib/platformNavigation";
 import { MetaCreditLineSetup } from "./MetaCreditLineSetup";
+import { ChannelAvailabilitySettings } from "./ChannelAvailabilitySettings";
 
 const platformTools = [
   { href: "/provider-routes", label: "Provider incidents" },
@@ -439,6 +440,7 @@ export default function PlatformSettingsPage() {
         </div>
 
       {(!user.platformRole || user.platformRole === "OWNER") && <MetaCreditLineSetup />}
+      <ChannelAvailabilitySettings canEdit={canEditPlatformOperations(user.platformRole)} />
 
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>

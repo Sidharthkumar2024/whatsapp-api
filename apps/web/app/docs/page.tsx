@@ -11,6 +11,15 @@ import {
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
 import { PRODUCT_NAME } from "../../src/lib/brand";
 import { customerPortalHref, partnerPortalHref } from "../../src/lib/portalLinks";
+import { publicPageMetadata } from "../../src/lib/publicSeo";
+
+export const metadata = publicPageMetadata("/docs", "Nexa Flow Setup & Developer Documentation", "Learn how to connect WhatsApp, set up your business account, use scoped APIs and signed webhooks, and prepare customer automation in Nexa Flow by Nexadly.");
+
+const workflowGuides = [
+  { title: "Connected channels & Inbox", text: "Choose the intended channel, receiving number and team access, then verify a controlled incoming message and reply.", href: "/learn/guide/connected-channels" },
+  { title: "Shopify events & catalog import", text: "Check store readiness, explicitly set up supported webhooks and import variants into a selected catalog. Message workflows are activated separately.", href: "/learn/guide/shopify-commerce" },
+  { title: "Instagram & Facebook Comment to DM", text: "Choose posts, keyword or AI intent matching and an optional same-account WhatsApp continuation. Review sandbox limits and provider results.", href: "/learn/guide/comment-to-dm" },
+];
 
 const quickstart = [
   {
@@ -112,6 +121,17 @@ export default function DocumentationPage() {
               </article>
             ))}
           </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="workflow-guides" className="border-t border-[#e4e4eb] bg-[#f7f7fa] px-4 py-14 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-6xl">
+          <h2 id="workflow-guides" className="text-3xl font-semibold text-[#17171f]">Set up a real customer workflow.</h2>
+          <p className="mt-3 max-w-3xl text-sm leading-7 text-[#63636f]">These guides describe the available controls and the provider checks that follow. A configured connection or local preview does not confirm live delivery.</p>
+          <div className="mt-6 grid gap-4 lg:grid-cols-3">{workflowGuides.map(guide => <article key={guide.href} className="flex flex-col rounded-2xl border border-[#e4e4eb] bg-white p-5">
+            <h3 className="font-semibold text-[#17171f]">{guide.title}</h3><p className="mt-2 flex-1 text-sm leading-6 text-[#63636f]">{guide.text}</p><Link href={guide.href} className="mt-4 inline-flex min-h-11 items-center gap-2 self-start rounded-lg text-sm font-semibold text-[#166534] focus-visible:outline-2 focus-visible:outline-offset-2">Read the guide<ArrowRight size={15} aria-hidden="true" /></Link>
+          </article>)}</div>
+          <Link href="/learn" className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold text-[#166534] focus-visible:outline-2 focus-visible:outline-offset-2">Browse all Nexa Flow guides<ArrowRight size={15} aria-hidden="true" /></Link>
         </div>
       </section>
 

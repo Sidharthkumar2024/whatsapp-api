@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { AlertTriangle, ArrowUpRight, CheckCircle2, Info, X, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // Modern Stat Card with gradient backgrounds
@@ -26,7 +27,7 @@ export function ModernStatCard({
   return (
     <div
       className={cn(
-        "relative overflow-hidden rounded-[18px] border border-[#e4e4eb] bg-white p-5 shadow-[0_1px_2px_rgba(18,18,26,.03)] transition-all duration-300 hover:-translate-y-0.5 hover:border-[#d3d0fb] hover:shadow-[0_18px_42px_rgba(35,31,90,.09)] animate-fade-in",
+        "relative overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-[0_1px_2px_rgba(18,18,26,.03)] transition-shadow hover:shadow-md motion-reduce:transition-none",
         className
       )}
     >
@@ -41,10 +42,10 @@ export function ModernStatCard({
       <div className="relative">
         <div className="flex items-start justify-between">
           <div>
-            <p className="nx-mono text-[9px] font-semibold text-[#8b8b97]">{title}</p>
-            <p className="nx-display mt-2 text-3xl text-[#17171f]">{value}</p>
+            <p className="text-xs font-medium text-[var(--nx-muted)]">{title}</p>
+            <p className="mt-2 text-3xl font-semibold tabular-nums tracking-tight text-[var(--nx-text)]">{value}</p>
             {subtitle && (
-              <p className="mt-1 text-xs text-slate-500">{subtitle}</p>
+              <p className="mt-1 text-xs text-[var(--nx-muted)]">{subtitle}</p>
             )}
           </div>
           <div
@@ -71,7 +72,7 @@ export function ModernStatCard({
             >
               {trend === "up" ? "↑" : trend === "down" ? "↓" : "→"} {trendValue}
             </span>
-            <span className="text-xs text-slate-500">vs last period</span>
+            <span className="text-xs text-[var(--nx-muted)]">vs last period</span>
           </div>
         )}
       </div>
@@ -104,30 +105,29 @@ export function ModernActionCard({
       href={href}
       onClick={onClick}
       className={cn(
-        "group relative overflow-hidden rounded-[18px] border border-[#e4e4eb] bg-white p-5 shadow-[0_1px_2px_rgba(18,18,26,.03)] transition-all duration-300 hover:-translate-y-0.5 hover:border-[#d3d0fb] hover:shadow-[0_18px_42px_rgba(35,31,90,.09)] animate-scale-in",
+        "group relative block overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-left shadow-[0_1px_2px_rgba(18,18,26,.03)] transition-colors hover:border-[var(--nx-control-selected-border)] hover:bg-[var(--nx-surface-raised)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--ag-green-strong)] motion-reduce:transition-none",
         onClick && "cursor-pointer",
         className
       )}
     >
       <div className="flex items-start gap-4">
-        <div className="inline-flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-[#eeedff] text-[#5c52d6] transition-transform duration-300 group-hover:scale-105">
+        <div className="inline-flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]">
           {icon}
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h3 className="text-base font-bold text-[#17171f]">{title}</h3>
+            <h3 className="text-base font-semibold text-[var(--nx-text)]">{title}</h3>
             {badge && (
               <span className="rounded-full bg-primary-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary-700">
                 {badge}
               </span>
             )}
           </div>
-          <p className="mt-1 text-sm leading-6 text-[#6c6c78]">{description}</p>
+          <p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">{description}</p>
         </div>
+        {(href || onClick) && <ArrowUpRight aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--nx-muted)] transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 motion-reduce:transform-none" />}
       </div>
 
-      {/* Hover effect */}
-      <div className="absolute inset-0 -z-10 bg-gradient-to-br from-primary-50/50 to-accent-purple/50 opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
     </Component>
   );
 }
@@ -145,11 +145,11 @@ export function ModernBadge({
   className?: string;
 }) {
   const variants = {
-    default: "bg-slate-100 text-slate-700 border-slate-200",
-    success: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    warning: "bg-amber-50 text-amber-700 border-amber-200",
-    error: "bg-rose-50 text-rose-700 border-rose-200",
-    info: "bg-blue-50 text-blue-700 border-blue-200",
+    default: "nx-status-neutral",
+    success: "nx-status-success",
+    warning: "nx-status-warning",
+    error: "nx-status-danger",
+    info: "nx-status-info",
     purple: "bg-purple-50 text-purple-700 border-purple-200",
   };
 
@@ -185,7 +185,7 @@ export function ModernButton({
   className,
 }: {
   children: ReactNode;
-  variant?: "primary" | "secondary" | "outline" | "ghost" | "gradient";
+  variant?: "primary" | "secondary" | "outline" | "ghost" | "gradient" | "danger" | "destructive";
   size?: "sm" | "md" | "lg";
   icon?: ReactNode;
   loading?: boolean;
@@ -197,12 +197,14 @@ export function ModernButton({
     primary:
       "bg-[#17171f] text-white hover:bg-[#292934] shadow-soft hover:shadow-medium",
     secondary:
-      "bg-white text-[#17171f] border border-[#e4e4eb] hover:bg-[#f7f7fa] shadow-soft",
+      "bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-border-strong)] hover:bg-[var(--nx-surface-raised)] shadow-soft",
     outline:
-      "bg-transparent text-slate-900 border-2 border-slate-900 hover:bg-slate-50",
-    ghost: "bg-transparent text-slate-700 hover:bg-slate-100",
+      "bg-transparent text-[var(--nx-text)] border-2 border-[var(--nx-border-strong)] hover:bg-[var(--nx-surface-raised)]",
+    ghost: "bg-transparent text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)]",
     gradient:
       "bg-[#5c52d6] text-white hover:bg-[#4b41be] shadow-lg hover:shadow-glow-primary",
+    danger: "nx-button-danger border",
+    destructive: "nx-button-danger border",
   };
 
   const sizes = {
@@ -215,8 +217,9 @@ export function ModernButton({
     <button
       onClick={onClick}
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50 active:scale-[.98]",
+        "nx-semantic-focus inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50 active:scale-[.98]",
         variants[variant],
         sizes[size],
         className
@@ -308,6 +311,8 @@ export function ModernAlert({
   type = "info",
   icon,
   action,
+  onDismiss,
+  dismissLabel = "Dismiss notification",
   className,
 }: {
   title: string;
@@ -315,24 +320,28 @@ export function ModernAlert({
   type?: "info" | "success" | "warning" | "error";
   icon?: ReactNode;
   action?: ReactNode;
+  onDismiss?: () => void;
+  dismissLabel?: string;
   className?: string;
 }) {
   const types = {
-    info: "bg-blue-50 border-blue-200 text-blue-900",
-    success: "bg-emerald-50 border-emerald-200 text-emerald-900",
-    warning: "bg-amber-50 border-amber-200 text-amber-900",
-    error: "bg-rose-50 border-rose-200 text-rose-900",
+    info: "nx-status-info",
+    success: "nx-status-success",
+    warning: "nx-status-warning",
+    error: "nx-status-danger",
   };
 
   const icons = {
-    info: "ℹ️",
-    success: "✓",
-    warning: "⚠",
-    error: "✕",
+    info: <Info aria-hidden="true" className="size-5" />,
+    success: <CheckCircle2 aria-hidden="true" className="size-5" />,
+    warning: <AlertTriangle aria-hidden="true" className="size-5" />,
+    error: <XCircle aria-hidden="true" className="size-5" />,
   };
 
   return (
     <div
+      role={type === "error" ? "alert" : "status"}
+      aria-atomic="true"
       className={cn(
         "rounded-2xl border p-4 animate-slide-down",
         types[type],
@@ -340,12 +349,13 @@ export function ModernAlert({
       )}
     >
       <div className="flex items-start gap-3">
-        <div className="flex-shrink-0 text-xl">{icon || icons[type]}</div>
+        <div aria-hidden="true" className="mt-0.5 flex-shrink-0 text-xl">{icon || icons[type]}</div>
         <div className="flex-1 min-w-0">
-          <h4 className="text-sm font-semibold">{title}</h4>
+          <h4 className="text-sm font-semibold"><span className="sr-only">{type}: </span>{title}</h4>
           {message && <p className="mt-1 text-sm opacity-90">{message}</p>}
         </div>
         {action && <div className="flex-shrink-0">{action}</div>}
+        {onDismiss && <button type="button" onClick={onDismiss} aria-label={dismissLabel} className="nx-icon-button nx-action-neutral nx-semantic-close -me-1 -mt-1 size-8"><X aria-hidden="true" className="size-4" /></button>}
       </div>
     </div>
   );

@@ -43,8 +43,13 @@
 - Formal Security diff startup was rejected by its runtime before a scan ID was
   created. Scoped source, payment, tenant and concurrency reviews/tests are
   recorded separately; the older unfinished scan is not a current clearance.
-- AI-assisted Meta Ads remains explicitly future scope. Meta Tech Provider
-  verification is paused at the user's request.
+- The local Meta/Google Ads planner now stores tenant-owned draft objectives,
+  audience, creative and exact budgets, with revision guards and review
+  validation. Its AI helper inserts a suggestion only after operator review.
+  This is not live ad publication: provider launch, active spend and acceptance
+  remain unverified. Existing Meta paused CTWA creation/optimization and Google
+  reporting keep their current behavior. Meta Tech Provider verification is
+  paused at the user's request.
 
 See [remaining scope](PENDING_WORK_2026-11-20.md),
 [merchant billing](PARTNER_MERCHANT_PAYMENTS.md),

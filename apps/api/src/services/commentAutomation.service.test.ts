@@ -19,8 +19,8 @@ vi.mock("@nexaflow/db", async () => {
     SocialPlatform: { FACEBOOK: "FACEBOOK" },
     SocialAccountStatus: { CONNECTED: "CONNECTED" },
     prisma: {
-      instagramAccount: { findFirst: m.igAccount },
-      socialAccount: { findFirst: m.fbPage },
+      instagramAccount: { findMany: m.igAccount },
+      socialAccount: { findMany: m.fbPage },
       instagramAutoReply: { findMany: m.rules, updateMany: m.hit },
       commentReplyLog: { create: m.logCreate, update: m.logUpdate },
     },
@@ -116,7 +116,7 @@ describe("handleCommentEvent", () => {
     vi.clearAllMocks();
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
-    m.igAccount.mockResolvedValue({ tenantId: "t-1", pageId: "page-7", accessToken: "tok", igUserId: "ig-1" });
+    m.igAccount.mockResolvedValue([{ tenantId: "t-1", pageId: "page-7", accessToken: "tok", igUserId: "ig-1" }]);
     m.rules.mockResolvedValue([rule()]);
     m.logCreate.mockResolvedValue({ id: "log-1" });
     m.logUpdate.mockResolvedValue({});
@@ -148,27 +148,66 @@ describe("handleCommentEvent", () => {
   });
 
   it("does nothing for accounts we don't know", async () => {
-    m.igAccount.mockResolvedValue(null);
+    m.igAccount.mockResolvedValue([]);
     expect(await handleCommentEvent(igEvent)).toEqual({ status: "no_account" });
   });
 
   it("logs a failed send instead of throwing", async () => {
-    fetchMock.mockResolvedValue(new Response("bad", { status: 400 }));
+    fetchMock.mockResolvedValue(new Response('OAuth error access_token=private-provider-secret', { status: 400 }));
     const out = await handleCommentEvent(igEvent);
     expect(out).toMatchObject({ status: "failed", ruleId: "r1" });
     expect(m.logUpdate.mock.calls[0][0].data.status).toBe("FAILED");
+    expect(JSON.stringify(out)).not.toContain("private-provider-secret");
+    expect(JSON.stringify(m.logUpdate.mock.calls)).not.toContain("private-provider-secret");
   });
 
   it("logs a missing token without calling Meta", async () => {
-    m.igAccount.mockResolvedValue({ tenantId: "t-1", pageId: "page-7", accessToken: null, igUserId: "ig-1" });
+    m.igAccount.mockResolvedValue([{ tenantId: "t-1", pageId: "page-7", accessToken: null, igUserId: "ig-1" }]);
     expect(await handleCommentEvent(igEvent)).toMatchObject({ status: "failed" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("resolves Facebook comments by connected Page", async () => {
-    m.fbPage.mockResolvedValue({ tenantId: "t-2", externalId: "page-1", accessToken: "fbtok" });
+    m.fbPage.mockResolvedValue([{ tenantId: "t-2", externalId: "page-1", accessToken: "fbtok" }]);
     const fb: CommentEvent = { ...igEvent, platform: "FACEBOOK", accountId: "page-1", commentId: "p_c1" };
     expect(await handleCommentEvent(fb)).toMatchObject({ status: "sent", tenantId: "t-2" });
     expect(m.fbPage).toHaveBeenCalledWith(expect.objectContaining({ where: { externalId: "page-1", platform: "FACEBOOK", status: "CONNECTED" } }));
   });
+
+  it("does not read rules or send from ambiguous Instagram tenant bindings", async () => {
+    m.igAccount.mockResolvedValue([
+      { tenantId: "t-1", pageId: "page-7", accessToken: "tok", igUserId: "ig-1" },
+      { tenantId: "t-2", pageId: "page-8", accessToken: "other-token", igUserId: "ig-1" },
+    ]);
+    expect(await handleCommentEvent(igEvent)).toEqual({ status: "no_account" });
+    expect(m.igAccount).toHaveBeenCalledWith({ where: { igUserId: "ig-1", connected: true }, select: { tenantId: true, pageId: true, accessToken: true, igUserId: true }, take: 2 });
+    expect(m.rules).not.toHaveBeenCalled();
+    expect(m.logCreate).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not read rules or send from ambiguous Facebook Page bindings", async () => {
+    m.fbPage.mockResolvedValue([
+      { tenantId: "t-1", externalId: "page-1", accessToken: "token-1" },
+      { tenantId: "t-2", externalId: "page-1", accessToken: "token-2" },
+    ]);
+    expect(await handleCommentEvent({ ...igEvent, platform: "FACEBOOK", accountId: "page-1" })).toEqual({ status: "no_account" });
+    expect(m.fbPage).toHaveBeenCalledWith({ where: { externalId: "page-1", platform: "FACEBOOK", status: "CONNECTED" }, select: { tenantId: true, externalId: true, accessToken: true }, take: 2 });
+    expect(m.rules).not.toHaveBeenCalled();
+    expect(m.logCreate).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not send for an unknown Facebook Page", async () => {
+    m.fbPage.mockResolvedValue([]);
+    expect(await handleCommentEvent({ ...igEvent, platform: "FACEBOOK", accountId: "missing" })).toEqual({ status: "no_account" });
+    expect(m.rules).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
+
+// These regression fixtures model an enabled channel rollout; dedicated rollout tests cover denial.
+vi.mock("./channelAvailability.service", () => ({
+  assertChannelAvailable: vi.fn(async () => {}), isChannelAvailable: vi.fn(async () => true),
+  getEffectiveChannelAvailability: vi.fn(async () => ({ channels: { WHATSAPP: true, INSTAGRAM: true, FACEBOOK: true, WEBCHAT: true, TELEGRAM: false }, updatedAt: null })),
+}));

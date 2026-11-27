@@ -125,7 +125,7 @@ describe("manual partner wallet credit authorization", () => {
     expect(db.audit).not.toHaveBeenCalled();
   });
 
-  it("blocks partner owners from adjusting or transferring partner credits and preserves their existing WhatsApp adjustment", async () => {
+  it("blocks partner owners from minting credits in partner or default usage wallets", async () => {
     const role = UserRole.WHITE_LABEL_ADMIN;
     expect((await post(credit(partnerId), { amountCredits: 25, reason }, undefined, role)).status).toBe(403);
     expect((await post(adjust(partnerId), partnerAdjustment, undefined, role)).status).toBe(403);
@@ -133,8 +133,9 @@ describe("manual partner wallet credit authorization", () => {
     expect(db.transaction).not.toHaveBeenCalled();
 
     const response = await post(adjust(partnerId), { direction: "CREDIT", amountCredits: 25, reason }, undefined, role);
-    expect(response.status).toBe(200);
-    expect(db.walletLookup).toHaveBeenCalledWith({ where: { tenantId_type: { tenantId: partnerId, type: WalletType.WHATSAPP_USAGE } } });
+    expect(response.status).toBe(403);
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(db.walletLookup).not.toHaveBeenCalled();
   });
 
   it("rejects non-partners or missing partner models before creating an adjustment or transfer entry", async () => {
@@ -155,4 +156,17 @@ describe("manual partner wallet credit authorization", () => {
       [partnerId, "MANUAL_ADJUSTMENT", 25], [partnerId, "TRANSFER_OUT", 25], [secondPartnerId, "TRANSFER_IN", 25],
     ]);
   });
+});
+
+
+it("prevents partner owners from granting themselves postpaid spending or clearing suspension", async () => {
+  for (const patch of [{ creditLimit: 999_999 }, { billingMode: "POSTPAID" }, { status: "ACTIVE" }]) {
+    const response = await fetch(`${api}/wallets/${partnerId}/settings`, {
+      method: "PATCH", headers: { "Content-Type": "application/json", "x-test-user-role": UserRole.WHITE_LABEL_ADMIN },
+      body: JSON.stringify(patch),
+    });
+    expect(response.status).toBe(403);
+  }
+  expect(db.transaction).not.toHaveBeenCalled();
+  expect(db.walletUpdate).not.toHaveBeenCalled();
 });

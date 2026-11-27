@@ -2,6 +2,7 @@ import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { encryptToken } from "../lib/tokenCrypto";
 import { isSupportedPlatform, normalizeHandle } from "./socialCore";
+import { assertChannelAvailable, getEffectiveChannelAvailability } from "./channelAvailability.service";
 import {
   resolveInitialStatus,
   summarizePost,
@@ -54,11 +55,12 @@ function toSafe(row: SocialAccountRow): SocialAccountSafe {
 }
 
 export async function listAccounts(tenantId: string): Promise<SocialAccountSafe[]> {
+  const { channels } = await getEffectiveChannelAvailability(tenantId);
   const rows = await prisma.socialAccount.findMany({
     where: { tenantId },
     orderBy: { createdAt: "desc" },
   });
-  return rows.map((r) => toSafe(r as SocialAccountRow));
+  return rows.filter(row => (row.platform !== "INSTAGRAM" || channels.INSTAGRAM) && (row.platform !== "FACEBOOK" || channels.FACEBOOK)).map((r) => toSafe(r as SocialAccountRow));
 }
 
 export interface ConnectAccountInput {
@@ -77,6 +79,7 @@ export async function connectAccount(
   tenantId: string,
   input: ConnectAccountInput,
 ): Promise<SocialAccountSafe> {
+  if (input.platform === "INSTAGRAM" || input.platform === "FACEBOOK") await assertChannelAvailable(input.platform, tenantId);
   if (!isSupportedPlatform(input.platform)) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Unsupported social platform.");
   }
@@ -125,7 +128,8 @@ export async function setAccountStatus(
   id: string,
   status: "CONNECTED" | "DISCONNECTED" | "ERROR",
 ): Promise<SocialAccountSafe> {
-  await findScoped(tenantId, id);
+  const existing = await findScoped(tenantId, id);
+  if (status === "CONNECTED" && (existing.platform === "INSTAGRAM" || existing.platform === "FACEBOOK")) await assertChannelAvailable(existing.platform, tenantId);
   const row = await prisma.socialAccount.update({
     where: { id },
     data: { status: status as never },

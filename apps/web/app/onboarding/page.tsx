@@ -104,7 +104,7 @@ export default function OnboardingPage() {
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Workspace setup</h1>
+        <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Business account setup</h1>
         {!showIntake && <Link href="/dashboard" className="nx-workspace-button min-h-11">Back to Home</Link>}
       </header>
 

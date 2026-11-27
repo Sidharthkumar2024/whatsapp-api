@@ -1,5 +1,8 @@
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { channelProviderMessageId } from "../lib/channelMessageIdentity";
 import {
   prisma,
+  Prisma,
   ConversationChannel,
   MessageDirection,
   MessageStatus,
@@ -26,8 +29,11 @@ import { pickNextAgent } from "./routing.service";
 export function channelContactKey(
   channel: ConversationChannel,
   externalId: string,
+  receivingAccountId?: string,
 ): string {
-  return `${channel.toLowerCase()}:${externalId}`;
+  return receivingAccountId && channel !== ConversationChannel.WEBCHAT
+    ? `${channel.toLowerCase()}:${receivingAccountId}:${externalId}`
+    : `${channel.toLowerCase()}:${externalId}`;
 }
 
 export interface IngestInput {
@@ -35,6 +41,9 @@ export interface IngestInput {
   channel: ConversationChannel;
   /** Channel-scoped user id (webchat session id, IG/FB PSID). */
   externalId: string;
+  /** Signed provider message id and receiving account, required for social DMs. */
+  providerMessageId?: string;
+  receivingAccountId?: string;
   /** Visitor-supplied display name, if any. */
   displayName?: string | null;
   /** Message text. */
@@ -48,6 +57,7 @@ export interface IngestResult {
   conversationId: string;
   contactId: string;
   messageId: string;
+  duplicate?: boolean;
 }
 
 /**
@@ -57,92 +67,60 @@ export interface IngestResult {
  * realtime events the WhatsApp inbound path uses so the live inbox
  * updates. Returns the created ids.
  */
-export async function ingestInboundChannelMessage(
-  input: IngestInput,
-): Promise<IngestResult> {
-  if (input.channel === ConversationChannel.WHATSAPP) {
-    // WhatsApp has its own richer inbound path; refuse to double-handle.
-    throw new Error("Use the WhatsApp webhook path for WHATSAPP channel.");
-  }
-  const key = channelContactKey(input.channel, input.externalId);
+export async function ingestInboundChannelMessage(input: IngestInput): Promise<IngestResult> {
+  if (input.channel === ConversationChannel.WHATSAPP) throw new Error("Use the WhatsApp webhook path for WHATSAPP channel.");
+  const social = input.channel === ConversationChannel.INSTAGRAM || input.channel === ConversationChannel.FACEBOOK;
+  if (social && (!input.receivingAccountId || !input.providerMessageId)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "A signed provider message identity is required.");
+  const providerId = social ? channelProviderMessageId(input.tenantId, input.channel as "INSTAGRAM" | "FACEBOOK", input.receivingAccountId!, input.providerMessageId!) : null;
+  const key = channelContactKey(input.channel, input.externalId, social ? input.receivingAccountId : undefined);
   const name = input.displayName?.trim() || key;
   const now = new Date();
-
-  const contact = await prisma.contact.upsert({
-    where: { tenantId_phoneNumber: { tenantId: input.tenantId, phoneNumber: key } },
-    update: { lastInteractionAt: now },
-    create: {
-      tenantId: input.tenantId,
-      phoneNumber: key,
-      name,
-      tags: [],
-      channel: input.channel,
-      source: input.channel, // feeds Segments (WEBCHAT / INSTAGRAM / FACEBOOK)
-      lastInteractionAt: now,
-    },
-  });
-
-  const existing = await prisma.conversation.findFirst({
-    where: {
-      tenantId: input.tenantId,
-      contactId: contact.id,
-      channel: input.channel,
-      isActive: true,
-    },
-    select: { id: true, agentId: true },
-  });
-
-  const assignedAgentId =
-    existing?.agentId ?? (await pickNextAgent(input.tenantId));
-
-  const conversation = existing
-    ? await prisma.conversation.update({
-        where: { id: existing.id },
-        data: {
-          lastMessageAt: now,
-          lastInboundAt: now,
-          agentId: assignedAgentId ?? undefined,
-          slaBreachedAt: null,
-        },
-        select: { id: true },
-      })
-    : await prisma.conversation.create({
-        data: {
-          tenantId: input.tenantId,
-          contactId: contact.id,
-          channel: input.channel,
-          channelUserId: input.externalId,
-          isActive: true,
-          lastMessageAt: now,
-          lastInboundAt: now,
-          agentId: assignedAgentId ?? undefined,
-        },
-        select: { id: true },
-      });
-
-  const message = await prisma.message.create({
-    data: {
-      conversationId: conversation.id,
-      direction: MessageDirection.INBOUND,
-      status: MessageStatus.DELIVERED,
-      content: input.text,
-      mediaUrl: input.mediaUrl ?? null,
-      mediaType: input.mediaType ?? null,
-    },
-    select: { id: true },
-  });
-
-  emitToConversation(input.tenantId, conversation.id, "message:received", {
-    conversationId: conversation.id,
-    messageId: message.id,
-  });
-  emitToConversation(input.tenantId, conversation.id, "conversation:updated", {
-    conversationId: conversation.id,
-  });
-
-  return {
-    conversationId: conversation.id,
-    contactId: contact.id,
-    messageId: message.id,
-  };
+  const persist = () => prisma.$transaction(async tx => {
+    // Serialize first-contact and active-thread creation across deliveries/processes.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`channel-inbox:${input.tenantId}:${key}`}, 0))`;
+    if (social) {
+      const accounts = input.channel === ConversationChannel.INSTAGRAM
+        ? await tx.instagramAccount.findMany({ where: { igUserId: input.receivingAccountId, connected: true }, select: { tenantId: true }, take: 2 })
+        : await tx.socialAccount.findMany({ where: { externalId: input.receivingAccountId, platform: "FACEBOOK", status: "CONNECTED" }, select: { tenantId: true }, take: 2 });
+      const active = await tx.tenant.findFirst({ where: { id: input.tenantId, status: "ACTIVE", OR: [{ parentTenantId: null }, { parentTenant: { status: "ACTIVE" } }] }, select: { id: true } });
+      if (accounts.length !== 1 || accounts[0].tenantId !== input.tenantId || !active) throw new ApiError(ErrorCodes.CONFLICT, 409, "The social account binding is unavailable or ambiguous.");
+    }
+    if (providerId) {
+      const replay = await tx.message.findUnique({ where: { metaMessageId: providerId }, select: { id: true, conversation: { select: { id: true, tenantId: true, contactId: true, channel: true, channelUserId: true } } } });
+      if (replay) {
+        if (replay.conversation.tenantId !== input.tenantId || replay.conversation.channel !== input.channel || replay.conversation.channelUserId !== input.externalId) throw new ApiError(ErrorCodes.CONFLICT, 409, "The social message identity does not match its conversation.");
+        return { conversationId: replay.conversation.id, contactId: replay.conversation.contactId, messageId: replay.id, duplicate: true };
+      }
+    }
+    const contact = await tx.contact.upsert({
+      where: { tenantId_phoneNumber: { tenantId: input.tenantId, phoneNumber: key } },
+      update: { lastInteractionAt: now },
+      create: { tenantId: input.tenantId, phoneNumber: key, name, tags: [], channel: input.channel, source: input.channel, lastInteractionAt: now },
+    });
+    const existing = await tx.conversation.findFirst({
+      where: { tenantId: input.tenantId, contactId: contact.id, channel: input.channel, isActive: true },
+      select: { id: true, agentId: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    const assignedAgentId = existing?.agentId ?? await pickNextAgent(input.tenantId);
+    const conversation = existing
+      ? await tx.conversation.update({ where: { id: existing.id, tenantId: input.tenantId }, data: { lastMessageAt: now, lastInboundAt: now, agentId: assignedAgentId ?? undefined, slaBreachedAt: null }, select: { id: true } })
+      : await tx.conversation.create({ data: { tenantId: input.tenantId, contactId: contact.id, channel: input.channel, channelUserId: input.externalId, isActive: true, lastMessageAt: now, lastInboundAt: now, agentId: assignedAgentId ?? undefined }, select: { id: true } });
+    const message = await tx.message.create({ data: {
+      conversationId: conversation.id, direction: MessageDirection.INBOUND, status: MessageStatus.DELIVERED, content: input.text,
+      mediaUrl: input.mediaUrl ?? null, mediaType: input.mediaType ?? null, ...(providerId ? { metaMessageId: providerId } : {}),
+    }, select: { id: true } });
+    return { conversationId: conversation.id, contactId: contact.id, messageId: message.id };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 });
+  let result: IngestResult;
+  for (let attempt = 0; ; attempt += 1) {
+    try { result = await persist(); break; }
+    catch (error) {
+      if (attempt >= 2 || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2034") throw error;
+    }
+  }
+  if (!result.duplicate) {
+    emitToConversation(input.tenantId, result.conversationId, "message:received", { conversationId: result.conversationId, messageId: result.messageId });
+    emitToConversation(input.tenantId, result.conversationId, "conversation:updated", { conversationId: result.conversationId });
+  }
+  return result;
 }

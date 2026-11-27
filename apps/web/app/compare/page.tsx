@@ -1,13 +1,11 @@
+import { publicPageMetadata } from "../../src/lib/publicSeo";
 import Link from "next/link";
 import { ArrowRight, Check, Minus, Wrench, X } from "lucide-react";
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
 import { PRODUCT_NAME } from "../../src/lib/brand";
 import { customerPortalHref } from "../../src/lib/portalLinks";
 
-export const metadata = {
-  title: "Compare WhatsApp options",
-  description: "How the official WhatsApp API with a full panel compares with the WhatsApp Business app, unofficial WhatsApp Web tools and building on the Cloud API yourself.",
-};
+export const metadata = publicPageMetadata("/compare", "Compare WhatsApp options", "How the official WhatsApp API with a full panel compares with the WhatsApp Business app, unofficial WhatsApp Web tools and building on the Cloud API yourself.");
 
 // Comparison against kinds of tools, not named products (ADR-089): every
 // cell is something that holds for the whole kind, and every PRODUCT cell
@@ -19,7 +17,7 @@ const COLUMNS = [PRODUCT_NAME, "WhatsApp Business app", "Unofficial WhatsApp Web
 
 const ROWS: ReadonlyArray<{ feature: string; cells: readonly [Cell, Cell, Cell, Cell] }> = [
   { feature: "Built on Meta's official platform", cells: ["yes", "yes", ["no", "Automates WhatsApp Web, which WhatsApp's terms don't allow"], "yes"] },
-  { feature: "No ban risk from the tool itself", cells: ["yes", "yes", ["no", "Numbers using them are often restricted"], "yes"] },
+  { feature: "Number eligibility and messaging quality still depend on Meta", cells: ["yes", "yes", "yes", "yes"] },
   { feature: "Message customers first with approved templates", cells: ["yes", ["partly", "Broadcast lists only reach people who saved your number"], ["partly", "Bulk sends risk the number"], "yes"] },
   { feature: "Shared inbox with a login and role per person", cells: ["yes", ["partly", "Linked devices share one account"], ["partly", "Varies by tool"], ["build", "You build the inbox"]] },
   { feature: "Several WhatsApp numbers in one panel", cells: ["yes", ["no", "Each number is managed on its own"], ["partly", "Varies by tool"], ["build", "You build it"]] },

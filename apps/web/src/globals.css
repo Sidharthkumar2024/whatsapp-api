@@ -36,6 +36,21 @@
   --nx-live-soft: #e9f8f1;
   --nx-warning: #b7791f;
   --nx-warning-soft: #fff7e6;
+  --nx-danger-text: #b91c1c;
+  --nx-danger-surface: #fef2f2;
+  --nx-danger-border: #fca5a5;
+  --nx-danger-hover: #fee2e2;
+  --nx-success-text: #047857;
+  --nx-success-surface: #ecfdf5;
+  --nx-success-border: #6ee7b7;
+  --nx-warning-text: #92400e;
+  --nx-warning-surface: #fffbeb;
+  --nx-warning-border: #fcd34d;
+  --nx-info-text: #1d4ed8;
+  --nx-info-surface: #eff6ff;
+  --nx-info-border: #93c5fd;
+  --nx-neutral-action: #475569;
+  --nx-focus-ring: #1d4ed8;
 
   /* Legacy aliases used by existing feature pages. */
   --nx-sidebar-bg: 18 18 26;
@@ -199,6 +214,25 @@ button.nx-portal-appearance-trigger:is([aria-expanded="true"], :active),
 .nx-workspace-select:dir(rtl) {
   background-position: left 8px center;
 }
+
+/* Shared fields keep native select behavior with an explicit, theme-aware
+   arrow and room for the selected value. The popup remains browser-native. */
+select.nx-workspace-field,
+select.nx-input {
+  appearance: none;
+  min-height: 2.5rem;
+  padding-inline-end: 2.5rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right .75rem center;
+  background-repeat: no-repeat;
+  background-size: 16px;
+}
+:is([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay]) :is(select.nx-workspace-field, select.nx-input) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+:is(select.nx-workspace-field, select.nx-input):dir(rtl) { background-position: left .75rem center; }
+:is(select.nx-workspace-field, select.nx-input) option { background-color: var(--nx-surface); color: var(--nx-text); }
+:is(select.nx-workspace-field, select.nx-input):disabled { color: var(--nx-muted); cursor: default; }
 
 :where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay]) .nx-workspace-select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238dd9b7' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
@@ -605,11 +639,34 @@ html[data-portal-canvas="dark"]:has([data-portal-appearance="light"]) {
   color: var(--nx-text);
 }
 
-:where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
+:is([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
   :is([class~="hover:bg-white"], [class~="hover:bg-slate-50"], [class~="hover:bg-slate-100"],
-      [class~="hover:bg-[#edf6f1]"], [class~="hover:bg-[#f4f4f8]"]):hover:where(:not([aria-expanded="true"], [aria-pressed="true"], :active)) {
+      [class~="hover:bg-[#edf6f1]"], [class~="hover:bg-[#f4f4f8]"]):is(:hover, :focus-visible):where(:not(:disabled,
+      .nx-workspace-button-primary, .nx-button-primary, .nx-button-brand, .nx-button-danger,
+      [aria-expanded="true"], [aria-pressed="true"], [aria-selected="true"], [aria-current="page"])) {
   background-color: var(--nx-surface-raised);
   color: var(--nx-text);
+}
+
+/* Match the literal hover utility's specificity even when its utility layer
+   is emitted later. Primary/brand controls retain their own hover palette. */
+:is(button, a).nx-button-secondary:not(:disabled):is(:hover, :focus-visible) {
+  color: var(--nx-text);
+  background-color: var(--nx-surface-raised);
+  border-color: var(--nx-border-strong);
+}
+:is(button, a).nx-button-secondary:disabled,
+button.nx-workspace-button:not(.nx-workspace-button-primary):disabled {
+  color: var(--nx-muted);
+  background-color: var(--nx-surface-raised);
+  border-color: var(--nx-border);
+  cursor: default;
+}
+.nx-workspace-button:focus-visible,
+.nx-button:focus-visible,
+.nx-button-secondary:focus-visible {
+  outline: 2px solid var(--nx-focus-ring);
+  outline-offset: 3px;
 }
 
 :where([data-portal-appearance="dark"]) :is(.nx-input, .nx-workspace-field):focus {
@@ -628,28 +685,50 @@ html[data-portal-canvas="dark"]:has([data-portal-appearance="light"]) {
   }
 }
 
-.nx-action-info {
-  color: #1d4ed8 !important;
+:is(.dark, [data-portal-appearance="dark"]),
+body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay],
+[data-semantic-surface="inverse"] {
+  --nx-danger-text: #fca5a5;
+  --nx-danger-surface: #3b1f25;
+  --nx-danger-border: #ad525d;
+  --nx-danger-hover: #522931;
+  --nx-success-text: #6ee7b7;
+  --nx-success-surface: #163a2c;
+  --nx-success-border: #438366;
+  --nx-warning-text: #fcd34d;
+  --nx-warning-surface: #403117;
+  --nx-warning-border: #9c7731;
+  --nx-info-text: #93c5fd;
+  --nx-info-surface: #1c304c;
+  --nx-info-border: #527bad;
+  --nx-neutral-action: #cbd5e1;
+  --nx-focus-ring: #93c5fd;
 }
 
-.nx-action-positive {
-  color: #047857 !important;
-}
+.nx-action-info { color: var(--nx-info-text) !important; }
+.nx-action-positive { color: var(--nx-success-text) !important; }
+.nx-action-danger { color: var(--nx-danger-text) !important; }
+.nx-action-warning { color: var(--nx-warning-text) !important; }
+.nx-action-neutral { color: var(--nx-neutral-action) !important; }
 
-.nx-action-danger {
-  color: #b91c1c !important;
+.nx-button-danger,
+.nx-status-danger {
+  color: var(--nx-danger-text) !important;
+  background-color: var(--nx-danger-surface) !important;
+  border-color: var(--nx-danger-border) !important;
 }
+.nx-button-danger:hover:not(:disabled) { background-color: var(--nx-danger-hover) !important; }
+.nx-status-success { color: var(--nx-success-text) !important; background-color: var(--nx-success-surface) !important; border-color: var(--nx-success-border) !important; }
+.nx-status-warning { color: var(--nx-warning-text) !important; background-color: var(--nx-warning-surface) !important; border-color: var(--nx-warning-border) !important; }
+.nx-status-info { color: var(--nx-info-text) !important; background-color: var(--nx-info-surface) !important; border-color: var(--nx-info-border) !important; }
+.nx-status-neutral { color: var(--nx-text); background-color: var(--nx-surface-raised); border-color: var(--nx-border-strong); }
 
-:is(.dark, [data-portal-appearance="dark"]) .nx-action-info {
-  color: #93c5fd !important;
-}
-
-:is(.dark, [data-portal-appearance="dark"]) .nx-action-positive {
-  color: #6ee7b7 !important;
-}
-
-:is(.dark, [data-portal-appearance="dark"]) .nx-action-danger {
-  color: #fca5a5 !important;
+.nx-button-danger:focus-visible,
+.nx-action-danger:focus-visible,
+.nx-semantic-focus:focus-visible,
+.nx-semantic-close:focus-visible {
+  outline: 2px solid var(--nx-focus-ring) !important;
+  outline-offset: 3px;
 }
 
 .nx-rule-action-warning {

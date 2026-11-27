@@ -1,3 +1,4 @@
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import {
   prisma,
   SocialPlatform,
@@ -5,6 +6,7 @@ import {
   ConversationChannel,
 } from "@nexaflow/db";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
+import { assertChannelAvailable, isChannelAvailable } from "./channelAvailability.service";
 
 // =====================================================================
 // Facebook Messenger channel (T-042 follow-up). Brings Page DMs into the
@@ -18,7 +20,7 @@ import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 //
 // channelIngest is lazy-imported so this module's test graph stays light
 // (channelIngest pulls the realtime/routing chain, which validates env at
-// import). Send errors are returned, never thrown.
+// import). Send errors are returned; ingestion failures propagate for retry.
 // =====================================================================
 
 const META_GRAPH_BASE =
@@ -32,6 +34,8 @@ export interface FbEvent {
   /** The user who sent it (PSID) — the reply recipient. */
   senderId: string;
   text: string;
+  providerMessageId?: string;
+  unsupportedMedia?: boolean;
 }
 
 function asObj(v: unknown): Record<string, unknown> {
@@ -59,13 +63,16 @@ export function parseFacebookWebhook(body: unknown): FbEvent[] {
     for (const mRaw of messaging) {
       const m = asObj(mRaw);
       const message = asObj(m.message);
-      if (message.is_echo === true) continue;
-      const text = asStr(message.text);
+      if (message.is_echo === true || message.is_self === true || message.is_deleted === true) continue;
       const senderId = asStr(asObj(m.sender).id);
       const recipientId = asStr(asObj(m.recipient).id);
-      if (text && senderId) {
-        out.push({ pageId: recipientId || pageId, senderId, text });
-      }
+      const receiver = recipientId || pageId;
+      const providerMessageId = asStr(message.mid);
+      if (!providerMessageId.trim() || providerMessageId.length > 1024 || !/^[A-Za-z0-9_-]{1,128}$/.test(senderId) || !/^[A-Za-z0-9_-]{1,128}$/.test(receiver) || senderId === receiver || senderId === pageId ||
+          (pageId && recipientId && pageId !== recipientId)) continue;
+      const unsupportedMedia = message.is_unsupported === true || (Array.isArray(message.attachments) && message.attachments.length > 0);
+      const text = asStr(message.text) || (unsupportedMedia ? "[Attachment received. Open it in Messenger to view.]" : "");
+      if (text) out.push({ pageId: receiver, senderId, text, providerMessageId, ...(unsupportedMedia ? { unsupportedMedia: true } : {}) });
     }
   }
   return out;
@@ -75,44 +82,37 @@ export function parseFacebookWebhook(body: unknown): FbEvent[] {
 
 async function resolveFacebookAccount(pageId: string) {
   if (!pageId) return null;
-  return prisma.socialAccount.findFirst({
+  const accounts = await prisma.socialAccount.findMany({
     where: {
       platform: SocialPlatform.FACEBOOK,
       externalId: pageId,
       status: SocialAccountStatus.CONNECTED,
     },
-    select: { tenantId: true, accessToken: true },
+    select: { tenantId: true }, take: 2,
   });
+  if (accounts.length > 1) throw new ApiError(ErrorCodes.CONFLICT, 409, "The Messenger Page binding is ambiguous.");
+  return accounts.length === 1 ? accounts[0] : null;
 }
 
 export interface FbOutcome extends FbEvent {
-  status: "no_account" | "ingested";
+  status: "no_account" | "ingested" | "duplicate" | "invalid_message";
   tenantId?: string;
 }
 
 /**
  * Resolve each event's tenant by Page id and mirror the DM into the unified
- * inbox (channel FACEBOOK). Never throws; returns per-event outcomes.
+ * inbox (channel FACEBOOK). Persistence failures propagate for webhook retry.
  */
 export async function processFacebookEvents(events: FbEvent[]): Promise<FbOutcome[]> {
   const outcomes: FbOutcome[] = [];
   for (const ev of events) {
+    if (!ev.providerMessageId || !ev.pageId || !ev.senderId || ev.pageId === ev.senderId) { outcomes.push({ ...ev, status: "invalid_message" }); continue; }
     const account = await resolveFacebookAccount(ev.pageId);
-    if (!account) {
-      outcomes.push({ ...ev, status: "no_account" });
-      continue;
-    }
-    // Lazy import keeps this module's test graph light.
-    void import("./channelIngest.service")
-      .then((m) =>
-        m.ingestInboundChannelMessage({
-          tenantId: account.tenantId,
-          channel: ConversationChannel.FACEBOOK,
-          externalId: ev.senderId,
-          text: ev.text,
-        }),
-      )
-      .catch(() => undefined);
+    if (!account) { outcomes.push({ ...ev, status: "no_account" }); continue; }
+    const { ingestInboundChannelMessage } = await import("./channelIngest.service");
+    const result = await ingestInboundChannelMessage({ tenantId: account.tenantId, channel: ConversationChannel.FACEBOOK,
+      externalId: ev.senderId, receivingAccountId: ev.pageId, providerMessageId: ev.providerMessageId, text: ev.text });
+    if (result.duplicate) { outcomes.push({ ...ev, status: "duplicate", tenantId: account.tenantId }); continue; }
     outcomes.push({ ...ev, status: "ingested", tenantId: account.tenantId });
   }
   return outcomes;
@@ -141,9 +141,10 @@ export function buildFbAttachmentPayload(recipientId: string, url: string) {
 }
 
 async function postToGraph(token: string, payload: object): Promise<FbSendResult> {
+  if (!await isChannelAvailable("FACEBOOK")) return { ok: false, error: "Messenger is unavailable." };
   try {
     const res = await fetch(`${META_GRAPH_BASE}/me/messages`, {
-      method: "POST",
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(15_000),
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       body: JSON.stringify(payload),
     });
@@ -151,11 +152,12 @@ async function postToGraph(token: string, payload: object): Promise<FbSendResult
     if (res.ok) {
       let parsed: { message_id?: string } = {};
       try { parsed = body ? JSON.parse(body) as { message_id?: string } : {}; } catch { /* provider id is optional */ }
+      if (typeof parsed.message_id !== "string" || !parsed.message_id || parsed.message_id.length > 1024) return { ok: false, error: "Facebook did not confirm the message id." };
       return { ok: true, messageId: parsed.message_id };
     }
-    return { ok: false, error: `Facebook ${res.status}: ${body.slice(0, 200)}` };
-  } catch (err) {
-    return { ok: false, error: `Facebook request failed: ${(err as Error).message}` };
+    return { ok: false, error: `Facebook ${res.status}: delivery could not be confirmed.` };
+  } catch {
+    return { ok: false, error: "Facebook request failed. Try again." };
   }
 }
 
@@ -168,17 +170,24 @@ export async function sendFacebookMessage(
 }
 
 /** Resolve + decrypt the tenant's connected FACEBOOK page token, or null. */
-async function resolveFacebookToken(tenantId: string): Promise<string | null> {
-  const account = await prisma.socialAccount.findFirst({
-    where: {
-      tenantId,
-      platform: SocialPlatform.FACEBOOK,
-      status: SocialAccountStatus.CONNECTED,
-    },
-    select: { accessToken: true },
+async function resolveFacebookToken(tenantId: string, receivingAccountId?: string): Promise<string | null> {
+  await assertChannelAvailable("FACEBOOK", tenantId);
+  if (!receivingAccountId) return null;
+  const accounts = await prisma.socialAccount.findMany({
+    where: { externalId: receivingAccountId, platform: SocialPlatform.FACEBOOK, status: SocialAccountStatus.CONNECTED }, select: { tenantId: true, accessToken: true }, take: 2,
   });
-  if (!account?.accessToken) return null;
-  return decryptTokenIfNeeded(account.accessToken);
+  if (accounts.length !== 1 || accounts[0].tenantId !== tenantId || !accounts[0].accessToken) return null;
+  const tenant = await prisma.tenant.findFirst({ where: { id: tenantId, status: "ACTIVE", OR: [{ parentTenantId: null }, { parentTenant: { status: "ACTIVE" } }] }, select: { id: true } });
+  if (!tenant) return null;
+  try {
+    const token = decryptTokenIfNeeded(accounts[0].accessToken);
+    const profile = await fetch(`${META_GRAPH_BASE}/me?fields=id`, { headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(10_000) });
+    if (!profile.ok || (await profile.json() as { id?: string }).id !== receivingAccountId) return null;
+    const current = await prisma.socialAccount.findMany({ where: { externalId: receivingAccountId, platform: SocialPlatform.FACEBOOK, status: SocialAccountStatus.CONNECTED }, select: { tenantId: true, accessToken: true }, take: 2 });
+    if (current.length !== 1 || current[0].tenantId !== tenantId || current[0].accessToken !== accounts[0].accessToken) return null;
+    const stillActive = await prisma.tenant.findFirst({ where: { id: tenantId, status: "ACTIVE", OR: [{ parentTenantId: null }, { parentTenant: { status: "ACTIVE" } }] }, select: { id: true } });
+    return stillActive ? token : null;
+  } catch { return null; }
 }
 
 /**
@@ -189,9 +198,10 @@ export async function sendFacebookReply(
   tenantId: string,
   recipientId: string,
   text: string,
+  receivingAccountId?: string,
 ): Promise<FbSendResult> {
   if (!recipientId) return { ok: false, error: "No Facebook recipient id." };
-  const token = await resolveFacebookToken(tenantId);
+  const token = await resolveFacebookToken(tenantId, receivingAccountId);
   if (!token) return { ok: false, error: "Facebook is not connected." };
   return postToGraph(token, buildFbMessagePayload(recipientId, text));
 }
@@ -201,9 +211,10 @@ export async function sendFacebookMediaReply(
   tenantId: string,
   recipientId: string,
   url: string,
+  receivingAccountId?: string,
 ): Promise<FbSendResult> {
   if (!recipientId) return { ok: false, error: "No Facebook recipient id." };
-  const token = await resolveFacebookToken(tenantId);
+  const token = await resolveFacebookToken(tenantId, receivingAccountId);
   if (!token) return { ok: false, error: "Facebook is not connected." };
   return postToGraph(token, buildFbAttachmentPayload(recipientId, url));
 }

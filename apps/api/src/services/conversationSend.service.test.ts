@@ -1,3 +1,4 @@
+import { channelProviderMessageId } from "../lib/channelMessageIdentity";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -72,6 +73,7 @@ vi.mock("../lib/tokenCrypto", () => ({ decryptTokenIfNeeded: mocks.decryptTokenI
 
 import { sendConversationInteractive, sendConversationLocation, sendConversationReply } from "./conversationSend.service";
 import { stampVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
+import { assertChannelAvailable } from "./channelAvailability.service";
 
 function happyPath() {
   mocks.convFindFirst.mockResolvedValue({
@@ -103,6 +105,14 @@ beforeEach(() => {
 
 describe("sendConversationReply", () => {
   const day = 24 * 60 * 60 * 1000;
+
+  it.each(["WHATSAPP", "INSTAGRAM", "FACEBOOK", "WEBCHAT"])("blocks a disabled %s reply before transport, charging or message persistence", async channel => {
+    happyPath(); const conversation = await mocks.convFindFirst(); mocks.convFindFirst.mockResolvedValue({ ...conversation, channel });
+    vi.mocked(assertChannelAvailable).mockRejectedValueOnce(new Error("Channel disabled"));
+    await expect(sendConversationReply({ tenantId: "t1", conversationId: "c1", body: "Do not send" })).rejects.toThrow("Channel disabled");
+    expect(assertChannelAvailable).toHaveBeenCalledWith(channel, "t1");
+    expect(mocks.msgCreate).not.toHaveBeenCalled(); expect(mocks.sendWhatsAppText).not.toHaveBeenCalled(); expect(mocks.sendInstagramReply).not.toHaveBeenCalled(); expect(mocks.sendFacebookReply).not.toHaveBeenCalled(); expect(mocks.publishWebchatMessage).not.toHaveBeenCalled(); expect(mocks.debitMessage).not.toHaveBeenCalled();
+  });
 
   it("rejects text, media and location at a known expired WhatsApp window before charging or sending", async () => {
     happyPath();
@@ -306,6 +316,7 @@ describe("sendConversationReply", () => {
   });
 
   it("waits for Instagram acknowledgement and persists the provider id", async () => {
+    mocks.msgFindFirst.mockResolvedValue({ metaMessageId: channelProviderMessageId("t1", "INSTAGRAM", "IG1", "inbound") });
     mocks.convFindFirst.mockResolvedValue({
       id: "c1",
       channel: "INSTAGRAM",
@@ -314,7 +325,7 @@ describe("sendConversationReply", () => {
     });
     mocks.msgCreate.mockResolvedValue({ id: "m-ig", createdAt: new Date() });
     const out = await sendConversationReply({ tenantId: "t1", conversationId: "c1", body: "hello" });
-    expect(mocks.sendInstagramReply).toHaveBeenCalledWith("t1", "ig-user", "hello");
+    expect(mocks.sendInstagramReply).toHaveBeenCalledWith("t1", "ig-user", "hello", "IG1");
     expect(mocks.msgCreate).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: "SENT", metaMessageId: "ig.mid", failureReason: null }),
     }));
@@ -322,6 +333,7 @@ describe("sendConversationReply", () => {
   });
 
   it("persists a FAILED Facebook message and surfaces the transport error", async () => {
+    mocks.msgFindFirst.mockResolvedValue({ metaMessageId: channelProviderMessageId("t1", "FACEBOOK", "PAGE1", "inbound") });
     mocks.convFindFirst.mockResolvedValue({
       id: "c1",
       channel: "FACEBOOK",
@@ -414,3 +426,23 @@ describe("sendConversationReply", () => {
     expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
   });
 });
+
+it("fails legacy social threads closed instead of selecting the current connection", async () => {
+  mocks.convFindFirst.mockResolvedValue({ id: "legacy", channel: "INSTAGRAM", channelUserId: "user", contact: { id: "contact", phoneNumber: "instagram:user", optedOut: false } });
+  mocks.msgFindFirst.mockResolvedValue(null);
+  await expect(sendConversationReply({ tenantId: "t1", conversationId: "legacy", body: "hi" })).rejects.toThrow(/newly verified thread/);
+  expect(mocks.sendInstagramReply).not.toHaveBeenCalled();
+});
+
+it("does not send text or relabel an unsupported social attachment as an image", async () => {
+  mocks.convFindFirst.mockResolvedValue({ id: "social", channel: "FACEBOOK", channelUserId: "user", contact: { id: "contact", phoneNumber: "facebook:user", optedOut: false } });
+  await expect(sendConversationReply({ tenantId: "t1", conversationId: "social", body: "caption", mediaUrl: "https://example.test/audio.ogg", mediaType: "audio" })).rejects.toThrow(/Only image attachments/);
+  expect(mocks.sendFacebookReply).not.toHaveBeenCalled(); expect(mocks.sendFacebookMediaReply).not.toHaveBeenCalled();
+  expect(mocks.msgCreate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "FAILED" }) }));
+});
+
+// These regression fixtures model an enabled channel rollout; dedicated rollout tests cover denial.
+vi.mock("./channelAvailability.service", () => ({
+  assertChannelAvailable: vi.fn(async () => {}), isChannelAvailable: vi.fn(async () => true),
+  getEffectiveChannelAvailability: vi.fn(async () => ({ channels: { WHATSAPP: true, INSTAGRAM: true, FACEBOOK: true, WEBCHAT: true, TELEGRAM: false }, updatedAt: null })),
+}));

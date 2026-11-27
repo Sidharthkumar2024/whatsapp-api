@@ -81,7 +81,7 @@ const COMMERCE_EVENTS: Partial<Record<string, { heading: string; labels: string[
 const STORE_SETUP_STEPS: Partial<Record<string, string[]>> = {
   SHOPIFY: [
     "Connect your store using its myshopify.com domain and approve access in Shopify.",
-    "Copy the signed webhook URL from the connected store below. In Shopify, register it for order creation, payment, fulfillment, or order transactions, depending on the trigger.",
+    "Open the Shopify hub to check and set up supported order and checkout webhooks. The signed webhook URL below remains available for manual setup.",
     "Open Automation, choose a chatbot, and set the matching Shopify trigger.",
   ],
   WOOCOMMERCE: [
@@ -467,6 +467,7 @@ export default function IntegrationsPage() {
                   return (
                     <section
                       key={connector.provider}
+                      id={connector.provider === "SHOPIFY" ? "shopify" : undefined}
                       className="nx-surface flex min-w-0 flex-col p-4 sm:p-5"
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -487,6 +488,7 @@ export default function IntegrationsPage() {
                           ? "Use signed order events to start a chatbot flow for a consenting customer."
                           : connector.description}
                       </p>
+                      {connector.provider === "SHOPIFY" && <Link href="/integrations/shopify" className="nx-workspace-button mt-3 min-h-11 self-start">Open Shopify hub <ArrowUpRight size={14} aria-hidden="true" /></Link>}
                       {commerceEvents && (
                         <div className="mt-3 space-y-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-xs">
                           <p className="font-semibold text-[var(--nx-text)]">{commerceEvents.heading}</p>

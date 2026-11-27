@@ -112,6 +112,14 @@ function requirePartnerWalletFinance(req: RequestWithAuth, res: Response, next: 
   next();
 }
 
+function requireWalletFinancialSettings(req: RequestWithAuth, res: Response, next: NextFunction) {
+  if (req.userRole === UserRole.SUPER_ADMIN ||
+      ["status", "billingMode", "creditLimit"].some(field => Object.prototype.hasOwnProperty.call(req.body ?? {}, field))) {
+    return requireFinanceCapability(req, res, next);
+  }
+  next();
+}
+
 async function assertTenantAccess(req: RequestWithAuth, tenantId: string) {
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
@@ -349,6 +357,7 @@ router.get(
 router.patch(
   "/:tenantId/settings",
   requirePermission(Permissions.WALLET_MANAGE),
+  requireWalletFinancialSettings,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       await assertTenantAccess(req, req.params.tenantId);
@@ -380,7 +389,7 @@ router.patch(
 router.post(
   "/:tenantId/adjust",
   requirePermission(Permissions.WALLET_MANAGE),
-  requirePartnerWalletFinance,
+  requireFinanceCapability,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       await assertTenantAccess(req, req.params.tenantId);

@@ -152,7 +152,7 @@ test("Home preserves Inbox access while retrying and minimizing setup", async ({
   await expect(action).toBeVisible();
   await expect(connect).toBeVisible();
 
-  const activity = home.getByRole("region", { name: "Workspace activity" });
+  const activity = home.getByRole("region", { name: "Business activity" });
   await expect(activity.getByText("Messages today")).toBeVisible();
   await expect(activity.getByText("82", { exact: true })).toBeVisible();
   await expect(activity.getByRole("link", { name: "Open reports" })).toHaveAttribute("href", "/reports/overview");
@@ -293,6 +293,11 @@ test("Super Admin Home can retry its summary and links to the operations and par
   await home.getByRole("button", { name: "Retry platform activity" }).click();
   await expect(home.getByText("82", { exact: true })).toBeVisible();
   await expect(home.getByRole("link", { name: /Partner health/ })).toHaveAttribute("href", "/partner-health");
+  const navigation = page.getByRole("navigation", { name: "Super Admin navigation", exact: true });
+  await navigation.getByRole("button", { name: /AI & Content/ }).click();
+  await expect(navigation.getByRole("link", { name: "AI routing & defaults", exact: true })).toHaveAttribute("href", "/ai-routing");
+  await expect(navigation.getByRole("link", { name: "AI providers", exact: true })).toHaveAttribute("href", "/ai-providers");
+  await expect(navigation.getByRole("link", { name: "Payment gateways", exact: true })).toHaveCount(0);
   await home.getByRole("link", { name: /Backup & releases/ }).click();
   await expect(page).toHaveURL(/\/platform-operations$/);
 });
@@ -420,4 +425,35 @@ test("Inbox Report applies date and number to both table and actual CSV download
   expect(download.suggestedFilename()).toBe("inbox-report-30-days.csv");
   expect(await readFile((await download.path())!, "utf8")).toContain("Support number,7");
   expect(data.exports).toEqual(["?days=30&wabaNumberId=support"]);
+});
+
+test("Customer navigation discovers existing modules and search respects disabled products", async ({ page, baseURL }) => {
+  await fixture(page, baseURL!, { features: { aiAgents: false }, products: { social_scheduling: false } });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/dashboard");
+  const navigation = page.getByRole("navigation", { name: "Portal navigation", exact: true });
+  await expect(navigation.getByRole("link", { name: "Connected channels", exact: true })).toHaveAttribute("href", "/channels");
+  await expect(navigation.getByRole("link", { name: "Meta Ads", exact: true })).toHaveAttribute("href", "/meta-ads");
+  await expect(navigation.getByRole("link", { name: "Knowledge bases", exact: true })).toHaveAttribute("href", "/knowledge-base");
+  await expect(navigation.getByRole("link", { name: "Social publishing", exact: true })).toHaveCount(0);
+  await expect(navigation.getByRole("link", { name: "AI agents", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Search pages and tools", exact: true }).click();
+  const search = page.getByRole("dialog", { name: "Search pages and tools", exact: true });
+  await search.getByRole("searchbox").fill("Knowledge bases");
+  await expect(search.getByRole("link", { name: /Knowledge bases/ })).toHaveAttribute("href", "/knowledge-base");
+  await search.getByRole("searchbox").fill("Social publishing");
+  await expect(search.getByRole("link")).toHaveCount(0);
+});
+
+test("Channels reads the connected Facebook page from the social accounts endpoint", async ({ page, baseURL }) => {
+  await fixture(page, baseURL!);
+  await page.route("**/api/v1/social/accounts", (route) => route.fulfill({
+    headers: { "Access-Control-Allow-Origin": new URL(baseURL!).origin, "Access-Control-Allow-Headers": "Authorization, Content-Type" },
+    json: { success: true, data: [{ platform: "FACEBOOK", handle: "Bloom Studio", status: "CONNECTED", externalId: "bloom-page", hasToken: true }] },
+  }));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/channels");
+  const facebook = page.getByRole("region", { name: "Facebook Messenger", exact: true });
+  await expect(facebook.getByText("Settings saved", { exact: true })).toBeVisible();
+  await expect(facebook.getByText("Bloom Studio", { exact: true })).toBeVisible();
 });

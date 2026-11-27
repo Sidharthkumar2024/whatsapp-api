@@ -5,6 +5,8 @@ import { MarketingPageShell } from "../../../src/components/marketing/MarketingS
 import { INDUSTRIES, industryBySlug } from "../../../src/components/marketing/industries";
 import { TEMPLATE_STARTERS, STARTER_LANGUAGES } from "../../templates/templateStarters";
 import { customerPortalHref } from "../../../src/lib/portalLinks";
+import { publicPageMetadata } from "../../../src/lib/publicSeo";
+import { PublicBreadcrumbs } from "../../../src/components/marketing/PublicStructuredData";
 
 export function generateStaticParams() {
   return INDUSTRIES.map(({ slug }) => ({ slug }));
@@ -14,7 +16,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const industry = industryBySlug(slug);
   if (!industry) return {};
-  return { title: `WhatsApp for ${industry.name.toLowerCase()}`, description: industry.intro };
+  return publicPageMetadata(`/industries/${slug}`, `WhatsApp for ${industry.name.toLowerCase()}`, industry.intro);
 }
 
 /** A template body with its sample values filled in, as the customer would see it. */
@@ -33,6 +35,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ slug:
 
   return (
     <MarketingPageShell>
+      <PublicBreadcrumbs items={[{ label: "Home", path: "/" }, { label: "Industries", path: "/industries" }, { label: name, path: `/industries/${slug}` }]} />
       <section className="border-b border-[#e4e4eb] bg-[radial-gradient(ellipse_at_top_right,#e3efcc,transparent_58%),linear-gradient(145deg,#f9fbf4_40%,#f3faf6)] px-4 pb-12 pt-10 sm:px-6 lg:px-8 lg:pt-14">
         <div className="mx-auto grid max-w-7xl gap-10 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-center">
           <div>

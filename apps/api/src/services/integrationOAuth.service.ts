@@ -255,7 +255,7 @@ export async function startIntegrationOAuth(args: {
     const browserCookie = await createBoundState({ ...args, metadata }, redirectUri);
     const params = new URLSearchParams({
       client_id: creds.clientId,
-      scope: "read_orders",
+      scope: "read_orders,read_products",
       redirect_uri: redirectUri,
       state: browserCookie.state,
     });
@@ -550,7 +550,7 @@ export async function completeShopifyOAuth(args: { state: string; code: string; 
     refreshToken: typeof token.refresh_token === "string" ? token.refresh_token : undefined,
     expiresIn: typeof token.expires_in === "number" ? token.expires_in : undefined,
     externalAccountLabel: shop,
-    extraConfig: { shopDomain: shop },
+    extraConfig: { shopDomain: shop, shopifyGrantedScopes: [...new Set((token.scope as string).split(",").map((scope) => scope.trim()).filter(Boolean))] },
     shopifyBinding: {
       domain: shop,
       proof: shopifyBindingProof(creds.clientSecret, state.tenantId, shop, token.access_token),

@@ -1,4 +1,35 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+async function controlAppearance(control: Locator) {
+  return control.evaluate(element => {
+    const style = getComputedStyle(element);
+    const normalize = (value: string) => { const probe = document.createElement("span"); probe.style.color = value; return probe.style.color; };
+    const token = (name: string) => normalize(style.getPropertyValue(name).trim());
+    const luminance = (color: string) => {
+      const [r, g, b] = (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number).map(value => { const v = value / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
+      return .2126 * r + .7152 * g + .0722 * b;
+    };
+    const [low, high] = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => a - b);
+    return { background: style.backgroundColor, foreground: style.color, contrast: (high + .05) / (low + .05),
+      surface: token("--nx-surface"), raised: token("--nx-surface-raised"), selected: token("--nx-control-selected"),
+      hover: token("--nx-console-nav-hover"), text: token("--nx-text"), muted: token("--nx-muted"),
+      outline: style.outlineStyle, outlineWidth: parseFloat(style.outlineWidth) };
+  });
+}
+
+async function expectReadablePalette(control: Locator, background: "surface" | "raised" | "selected" | "hover", foreground?: "text" | "muted") {
+  const palette = await controlAppearance(control);
+  await expect(control).toHaveCSS("background-color", palette[background]);
+  if (foreground) await expect(control).toHaveCSS("color", palette[foreground]);
+  expect((await controlAppearance(control)).contrast).toBeGreaterThanOrEqual(4.5);
+}
+
+async function expectKeyboardFocus(control: Locator) {
+  await control.focus(); await control.page().keyboard.press("Tab"); await control.page().keyboard.press("Shift+Tab");
+  await expect(control).toBeFocused(); const appearance = await controlAppearance(control);
+  expect(appearance.outline).not.toBe("none"); expect(appearance.outlineWidth).toBeGreaterThanOrEqual(2);
+  expect(appearance.contrast).toBeGreaterThanOrEqual(4.5);
+}
 
 const number = {
   id: "ckv89xei00001siv2n7bfqwgg",
@@ -46,6 +77,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
   const sends: unknown[] = [];
   const locations: unknown[] = [];
   const audioSends: unknown[] = [];
+  const socialSends: unknown[] = [];
   const audioUploads: Array<{ type?: string; size?: number }> = [];
   const quickReplySends: unknown[] = [];
   const templateSends: unknown[] = [];
@@ -56,6 +88,11 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
   let completeTemplateSend: () => void = () => {};
   const templateSend = new Promise<void>((resolve) => { completeTemplateSend = resolve; });
   const numberConvo = conversation("number", "Support line contact", 2, lastInboundAt);
+  const socialConvos = [
+    { ...conversation("instagram-thread", "Instagram customer", 1, lastInboundAt), channel: "INSTAGRAM" },
+    { ...conversation("facebook-thread", "Messenger customer", 1, lastInboundAt), channel: "FACEBOOK" },
+    { ...conversation("website-thread", "Website visitor", 1, lastInboundAt), channel: "WEBCHAT" },
+  ];
   const assignedConvo = conversation("assigned", "Assigned contact", 1, lastInboundAt);
   const resolvedConvo = conversation("resolved", "Resolved contact", 0, lastInboundAt);
   resolvedConvo.contact.phoneNumber = "+12025550103";
@@ -137,11 +174,17 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         const query = url.searchParams;
         queries.push(query);
         const target = query.get("wabaNumberId");
+        const channel = query.get("channel");
+        if (channel && channel !== "WHATSAPP") return success(socialConvos.filter(item => item.channel === channel));
         if (target && target !== number.id) return missing("WhatsApp number not found.");
         if (target) return success(query.get("unreadOnly") === "true" ? [numberConvo, resolvedConvo].filter((chat) => (chat.unreadCount ?? 0) > 0) : [numberConvo, resolvedConvo]);
         if (query.get("assignedToMe") === "true") return success([assignedConvo]);
         return success([conversation("all", "Other line contact")]);
       }
+      case "/api/v1/conversations/instagram-thread":
+      case "/api/v1/conversations/facebook-thread":
+      case "/api/v1/conversations/website-thread":
+        return success(socialConvos.find(item => url.pathname.endsWith(item.id)));
       case `/api/v1/conversations/${openedConvo.id}`:
         return success(openedConvo);
       case "/api/v1/conversations/resolved":
@@ -184,8 +227,12 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
       case "/api/v1/media/upload": {
         const type = request.headers()["content-type"];
         audioUploads.push({ type, size: request.postDataBuffer()?.length });
-        return success({ url: "https://example.test/recorded-audio.m4a", mimeType: type });
+        return success({ url: type?.startsWith("image/") ? "https://example.test/uploaded-image.png" : "https://example.test/recorded-audio.m4a", mimeType: type });
       }
+      case "/api/v1/conversations/instagram-thread/reply":
+      case "/api/v1/conversations/facebook-thread/reply":
+        socialSends.push(request.postDataJSON());
+        return success({ message: { id: "social-message-sent" } });
       case `/api/v1/conversations/${openedConvo.id}/approved-templates`:
         return success(role === "AGENT" ? [approvedTemplate, variableTemplate] : []);
       case `/api/v1/conversations/${openedConvo.id}/reply`: {
@@ -230,7 +277,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         return missing("Outside this fixture.");
     }
   });
-  return { queries, ticketWrites, markedRead, markedUnread, bulkReads, sends, locations, audioSends, audioUploads, quickReplySends, openedConvo, templateSends, formSends, assignments, reactions, chatbotPauses, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
+  return { queries, ticketWrites, markedRead, markedUnread, bulkReads, sends, locations, audioSends, audioUploads, socialSends, quickReplySends, openedConvo, templateSends, formSends, assignments, reactions, chatbotPauses, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
 }
 
 test("Inbox reaction and timed chatbot pause use the open thread", async ({ page, baseURL }) => {
@@ -457,7 +504,7 @@ test("Owner can switch Inbox numbers and open contact details on mobile", async 
   const picker = page.getByRole("complementary", { name: "Chat list" }).getByRole("combobox", { name: "WhatsApp number" });
   await expect(picker).toHaveValue("");
   await picker.selectOption(number.id);
-  await expect(page).toHaveURL(new URL(`/inbox?number=${number.id}`, baseURL).toString());
+  await expect(page).toHaveURL(new URL(`/inbox?number=${number.id}&channel=WHATSAPP`, baseURL).toString());
   await expect(picker).toHaveValue(number.id);
   await expect.poll(() => queries.at(-1)?.get("wabaNumberId")).toBe(number.id);
   expect(queries.at(-1)?.get("includePrimaryFallback")).toBe("true");
@@ -526,6 +573,47 @@ test("Open inbox scopes the list to the number row, and All chats clears the sco
   await expect(page.getByText("Chats for this WhatsApp number")).toBeHidden();
   expect(queries.at(-1)?.has("wabaNumberId")).toBe(false);
   expect(queries.at(-1)?.has("includePrimaryFallback")).toBe(false);
+});
+
+test("Inbox channel selection clears a saved WhatsApp number and retains separate channel scopes", async ({ page, baseURL }) => {
+  const { queries, bulkReads } = await mockInbox(page, baseURL!);
+  await page.addInitScript(id => localStorage.setItem("nx-inbox-default-number:fixture:operator", id), number.id);
+  await page.goto(`/inbox?number=${number.id}`);
+  const channels = page.getByRole("combobox", { name: "Inbox channel", exact: true });
+  await expect(page.getByText("Support line contact", { exact: true })).toBeVisible();
+  await channels.selectOption("INSTAGRAM");
+  await expect(page).toHaveURL(/\/inbox\?channel=INSTAGRAM$/);
+  await expect(page.getByText("Instagram customer", { exact: true })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "WhatsApp number", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Mark all as read", exact: true })).toBeDisabled();
+  expect(queries.at(-1)?.get("channel")).toBe("INSTAGRAM");
+  expect(queries.at(-1)?.has("wabaNumberId")).toBe(false);
+  for (const [channel, name] of [["FACEBOOK", "Messenger customer"], ["WEBCHAT", "Website visitor"]]) {
+    await channels.selectOption(channel);
+    await expect(page.getByText(name, { exact: true })).toBeVisible();
+    expect(queries.at(-1)?.get("channel")).toBe(channel);
+  }
+  await channels.selectOption("ALL");
+  await expect(page.getByText("Other line contact", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/inbox\?channel=ALL$/);
+  expect(queries.at(-1)?.has("wabaNumberId")).toBe(false);
+  expect(bulkReads).toEqual([]);
+});
+
+test("Agent social channels retain assignment restrictions and a channel switch confirms unsent text", async ({ page, baseURL }) => {
+  const { queries } = await mockInbox(page, baseURL!, "AGENT", new Date().toISOString());
+  await page.goto("/agent/inbox");
+  await page.getByRole("button", { name: /Assigned contact.*1 unread message/ }).click();
+  await page.getByRole("textbox", { name: "Message", exact: true }).fill("Keep this draft");
+  page.once("dialog", d => d.dismiss());
+  await page.getByRole("combobox", { name: "Inbox channel", exact: true }).selectOption("INSTAGRAM");
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("Keep this draft");
+  await expect(page.getByRole("combobox", { name: "Inbox channel", exact: true })).toHaveValue("ALL");
+  page.once("dialog", d => d.accept());
+  await page.getByRole("combobox", { name: "Inbox channel", exact: true }).selectOption("INSTAGRAM");
+  await expect(page.getByText("Instagram customer", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/agent\/inbox\?channel=INSTAGRAM$/);
+  expect(queries.every(q => q.get("assignedToMe") === "true" && !q.has("wabaNumberId"))).toBe(true);
 });
 
 test("an unavailable number shows the scoped error and does not fetch all chats", async ({ page, baseURL }) => {
@@ -624,6 +712,9 @@ test("Inbox assignment filters stay distinct and toolbar icons remain readable i
   expect(await assignments.evaluate((item) => item.scrollWidth <= item.clientWidth)).toBe(true);
   const light = await backgrounds();
   expect(new Set(light).size).toBe(4);
+  await expectReadablePalette(theme, "surface", "muted");
+  await theme.hover(); await expectReadablePalette(theme, "hover", "text");
+  await page.mouse.move(0, 0); await expectKeyboardFocus(theme);
   await mine.press("Enter");
   await expect(mine).toHaveAttribute("aria-pressed", "true");
   await expect.poll(() => queries.at(-1)?.get("assignment")).toBe("mine");
@@ -631,8 +722,9 @@ test("Inbox assignment filters stay distinct and toolbar icons remain readable i
   await theme.click();
   await page.mouse.move(0, 0);
   await expect(theme).toHaveAttribute("title", "Switch to light mode");
-  await expect(theme).toHaveCSS("background-color", "rgb(32, 44, 51)");
-  await expect(theme).toHaveCSS("color", "rgb(233, 237, 239)");
+  await expectReadablePalette(theme, "surface", "muted");
+  await theme.hover(); await expectReadablePalette(theme, "hover", "text");
+  await page.mouse.move(0, 0); await expectKeyboardFocus(theme);
   const dark = await backgrounds();
   expect(new Set(dark).size).toBe(4);
   expect(dark.every((background, index) => background !== light[index] && background !== "rgb(255, 255, 255)")).toBe(true);
@@ -641,12 +733,13 @@ test("Inbox assignment filters stay distinct and toolbar icons remain readable i
   await expect(assignments).toBeInViewport();
   expect(await assignments.evaluate((item) => item.scrollWidth <= item.clientWidth)).toBe(true);
   const appearance = page.getByRole("button", { name: "Appearance", exact: true });
-  await expect(appearance).toHaveCSS("background-color", "rgb(27, 41, 35)");
-  await expect(appearance).toHaveCSS("color", "rgb(180, 197, 187)");
+  await expectReadablePalette(appearance, "surface", "muted");
+  await expectKeyboardFocus(appearance);
   await theme.click();
   await page.mouse.move(0, 0);
   await expect(theme).toHaveAttribute("title", "Switch to dark mode");
   expect(await backgrounds()).toEqual(light);
+  await expectReadablePalette(theme, "surface", "muted");
 });
 
 test("Inbox keeps the latest server filter when an older request is delayed", async ({ page, baseURL }) => {
@@ -703,15 +796,22 @@ test("Inbox customer activity and composer actions use aligned theme-aware butto
   const quickReplies = page.getByRole("button", { name: "Quick replies", exact: true });
   const boxes = await Promise.all([templates.boundingBox(), quickReplies.boundingBox()]);
   expect(boxes.map((box) => [box?.y, box?.height])).toEqual(Array(2).fill([boxes[0]?.y, 32]));
+  await page.mouse.move(0, 0); await expectReadablePalette(templates, "surface", "text");
+  const resting = (await controlAppearance(templates)).background;
   await templates.hover();
-  await expect(templates).toHaveCSS("background-color", "rgb(36, 53, 45)");
+  await expectReadablePalette(templates, "raised", "text");
+  const hovering = (await controlAppearance(templates)).background; expect(hovering).not.toBe(resting);
   await templates.click();
   await expect(templates).toHaveAttribute("aria-expanded", "true");
-  await expect(templates).toHaveCSS("background-color", "rgb(32, 70, 55)");
+  await expectReadablePalette(templates, "selected");
+  expect((await controlAppearance(templates)).background).not.toBe(hovering);
   await expect(page.getByRole("region", { name: "Approved WhatsApp templates" })).toBeVisible();
   await templates.press("Escape");
   await expect(templates).toBeFocused();
+  await expectKeyboardFocus(templates);
+  await quickReplies.hover(); await expectReadablePalette(quickReplies, "raised", "text");
   await quickReplies.click();
+  await expect(quickReplies).toHaveAttribute("aria-expanded", "true"); await expectReadablePalette(quickReplies, "selected");
   await expect(page.getByRole("searchbox", { name: "Search quick replies" })).toBeVisible();
   await quickReplies.click();
 
@@ -725,7 +825,8 @@ test("Inbox customer activity and composer actions use aligned theme-aware butto
     await expect(link).toHaveCSS("border-top-width", "1px");
     await expect(link).toHaveCSS("text-decoration-line", "none");
     await link.hover();
-    await expect(link).toHaveCSS("background-color", "rgb(36, 53, 45)");
+    await expectReadablePalette(link, "raised", "text");
+    await expectKeyboardFocus(link);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.evaluate(() => {
@@ -733,7 +834,12 @@ test("Inbox customer activity and composer actions use aligned theme-aware butto
     window.dispatchEvent(new Event("nx-theme-changed"));
   });
   const allDeals = details.getByRole("link", { name: "All deals", exact: true });
-  await expect(allDeals).toHaveCSS("background-color", "rgb(234, 240, 237)");
+  await allDeals.hover(); await expectReadablePalette(allDeals, "hover", "text"); await expectKeyboardFocus(allDeals);
+  await details.getByRole("button", { name: "Close details", exact: true }).click();
+  await page.mouse.move(0, 0); await expectReadablePalette(templates, "surface", "text");
+  await templates.hover(); await expectReadablePalette(templates, "hover", "text");
+  await templates.click(); await expect(templates).toHaveAttribute("aria-expanded", "true"); await expectReadablePalette(templates, "selected");
+  await templates.press("Escape"); await expectKeyboardFocus(templates);
   expect([...sends, ...templateSends, ...quickReplySends]).toEqual([]);
 });
 
@@ -1287,6 +1393,7 @@ test("Report this opens an editable diagnostic draft and submits only on demand"
   const draft = `WhatsApp number reference: ${number.id}\nI cannot check delivery status.`;
   await message.fill(draft);
   expect(ticketWrites).toEqual([]);
+  await expect(page.locator('[aria-label="AI drafting tools"]')).toHaveCSS("position", "static");
   await page.getByRole("button", { name: "Submit ticket" }).click();
   await expect(page.getByRole("heading", { name: "WhatsApp delivery issue" })).toBeVisible();
   expect(ticketWrites).toEqual([{ subject: "WhatsApp delivery issue", initialMessage: draft, priority: "MEDIUM" }]);
@@ -1300,4 +1407,64 @@ test("a raw Meta phone ID or unknown workspace number cannot prefill a support d
     await expect(page.getByRole("textbox", { name: "Subject" })).toHaveCount(0);
   }
   expect(ticketWrites).toEqual([]);
+});
+
+for (const [channel, contact] of [["INSTAGRAM", "Instagram customer"], ["FACEBOOK", "Messenger customer"]]) {
+  test(`${channel} rejects unsupported attachments before upload and accepts an image`, async ({ page, baseURL }) => {
+    const { audioUploads, socialSends } = await mockInbox(page, baseURL!);
+    await page.goto(`/inbox?channel=${channel}`);
+    await page.getByRole("button", { name: new RegExp(contact) }).click();
+    const input = page.locator('input[type="file"]');
+    await expect(input).toHaveAttribute("accept", "image/jpeg,image/png");
+    await expect(page.getByRole("button", { name: "Attach", exact: true })).toHaveAttribute("title", "Attach a JPG or PNG image");
+    await expect(page.getByRole("button", { name: "Record audio", exact: true })).toHaveCount(0);
+    const composer = page.getByRole("textbox", { name: "Message", exact: true });
+    await composer.fill("Keep this caption");
+    for (const file of [{ name: "voice.ogg", mimeType: "audio/ogg" }, { name: "invoice.pdf", mimeType: "application/pdf" }]) {
+      await input.setInputFiles({ ...file, buffer: Buffer.from("local unsupported fixture") });
+      await expect(page.getByRole("alert").filter({ hasText: "This file was not uploaded or sent" })).toBeVisible();
+      await expect(composer).toHaveValue("Keep this caption");
+      expect(audioUploads).toEqual([]);
+      expect(socialSends).toEqual([]);
+    }
+    await input.setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64") });
+    await expect.poll(() => socialSends).toEqual([{ body: "Keep this caption", mediaUrl: "https://example.test/uploaded-image.png", mediaType: "image" }]);
+    expect(audioUploads).toHaveLength(1);
+    await expect(composer).toHaveValue("");
+  });
+}
+
+test("channel switches preserve a cancelled audio preview and discard it only after confirmation", async ({ page, baseURL }) => {
+  const { audioUploads, audioSends } = await mockInbox(page, baseURL!);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: async () => {
+      const audio = new AudioContext();
+      const oscillator = audio.createOscillator();
+      const stream = audio.createMediaStreamDestination();
+      oscillator.connect(stream); oscillator.start(); await audio.resume();
+      (window as Window & { testRecordingContext?: AudioContext }).testRecordingContext = audio;
+      return stream.stream;
+    } });
+  });
+  await page.goto(`/inbox?number=${number.id}`);
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  await page.getByRole("button", { name: "Record audio", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Recording audio" })).toBeVisible();
+  await page.waitForFunction(() => ((window as Window & { testRecordingContext?: AudioContext }).testRecordingContext?.currentTime ?? 0) > 0.4);
+  await page.getByRole("button", { name: "Stop recording", exact: true }).click();
+  await expect(page.getByLabel("Audio recording preview")).toBeVisible();
+  const channels = page.getByRole("combobox", { name: "Inbox channel", exact: true });
+  page.once("dialog", dialog => dialog.dismiss());
+  await channels.selectOption("INSTAGRAM");
+  await expect(channels).toHaveValue("WHATSAPP");
+  await expect(page.getByLabel("Audio recording preview")).toBeVisible();
+  page.once("dialog", dialog => dialog.accept());
+  await channels.selectOption("INSTAGRAM");
+  await expect(page.getByText("Instagram customer", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Audio recording preview")).toHaveCount(0);
+  expect(audioUploads).toEqual([]);
+  expect(audioSends).toEqual([]);
+  await channels.selectOption("WEBCHAT");
+  await page.getByRole("button", { name: /Website visitor/ }).click();
+  await expect(page.locator('input[type="file"]')).toHaveAttribute("accept", /application\/pdf/);
 });

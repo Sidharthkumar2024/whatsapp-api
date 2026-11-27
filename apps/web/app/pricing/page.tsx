@@ -1,3 +1,4 @@
+import { publicPageMetadata } from "../../src/lib/publicSeo";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import {
@@ -8,34 +9,32 @@ import { PricingComparison } from "../../src/components/marketing/PricingCompari
 import { PricingPlans } from "../../src/components/marketing/PricingPlans";
 import { PublicPricingCatalog } from "../../src/components/marketing/PublicPricingCatalog";
 import { CustomerAddOns } from "../../src/components/marketing/CustomerAddOns";
+import { PublicChannelCapabilities } from "../../src/components/marketing/PublicChannelCapabilities";
 import { PRODUCT_NAME } from "../../src/lib/brand";
 import { customerPortalHref } from "../../src/lib/portalLinks";
 
 const questions = [
   {
     q: "When does my paid plan start?",
-    a: "You start on Free after email verification. If you select a paid plan, open Subscription in your account to review and submit your upgrade request.",
+    a: "Your account opens on Free after email verification. Your selected paid plan is carried into Billing, where you review the price and tax. Paid access starts after payment is confirmed.",
   },
   {
     q: "Can I connect more than one number?",
     a: "Each plan lists how many numbers it supports. An account administrator can add another number in WhatsApp Setup while capacity is available.",
   },
   {
-    q: "How do I get a reseller or white-label quote?",
-    a: "Open the partner program to compare the options and send an enquiry for the plan that fits your business.",
+    q: "Where do I buy a reseller or White-label plan?",
+    a: "Open the partner program to compare the available terms and create your Partner account. Your Partner plan shows the activation fee, included accounts and wallet balance before you pay.",
   },
 ];
 
 const billingItems = [
-  { title: "Account subscription", description: "Choose a plan for your team, connected numbers, and tools. Start free and request an upgrade when you need it." },
+  { title: "Account subscription", description: "Choose a plan for your team, connected numbers and tools. Billing shows your plan, payment total and renewal date." },
   { title: "WhatsApp messaging from Meta", description: "For eligible direct connections, add your own payment method in WhatsApp Manager. Meta bills your messaging usage directly." },
   { title: "Template delivery fee", description: `When enabled, ${PRODUCT_NAME} charges ₹0.08 for each eligible template confirmed delivered. Your Billing page shows the rate and recorded deliveries.` },
 ];
 
-export const metadata = {
-  title: "Pricing",
-  description: `${PRODUCT_NAME} pricing for WhatsApp CRM, campaigns, AI agents, workflows, compliance, and partner operations.`,
-};
+export const metadata = publicPageMetadata("/pricing", "Pricing", `${PRODUCT_NAME} pricing for WhatsApp CRM, campaigns, AI agents, workflows, compliance, and partner operations.`);
 
 export default function PricingPage() {
   const signupHref = customerPortalHref("/signup");
@@ -50,7 +49,7 @@ export default function PricingPage() {
             Start free. Upgrade when your team needs more.
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-slate-600">
-            Create an account without adding a card. Use Billing after signup to request a plan with more team capacity, automation or API access.
+            Create an account without adding a card. Choose your plan and review your team capacity, automation, tax and payment total in Billing.
           </p>
         </div>
       </section>
@@ -107,6 +106,8 @@ export default function PricingPage() {
           </div>
         </section>
       </PublicPricingCatalog>
+
+      <PublicChannelCapabilities />
 
       <section className="border-y border-slate-200 bg-slate-950 px-4 py-16 text-white sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-7xl flex-col justify-between gap-8 md:flex-row md:items-center">
