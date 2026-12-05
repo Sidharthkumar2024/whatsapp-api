@@ -147,6 +147,15 @@ describe("aiAgentRunner.runAgent", () => {
     expect(out.escalationBehavior).toBe("ESCALATE_TO_HUMAN");
   });
 
+  it("reduces native tools without granting unsaved tools or exposing WhatsApp template actions", async () => {
+    mocks.aiAgentFindFirst.mockResolvedValue({ ...baseAgent, tools: ["SEND_TEMPLATE", "TRANSFER_TO_HUMAN"] });
+    mocks.anthropicCreate.mockResolvedValue({ content: [{ type: "text", text: '{"tool":"SEND_TEMPLATE","arguments":{}}' }], usage: { input_tokens: 10, output_tokens: 10 } });
+    const out = await runAgent({ tenantId: "tenant_1", agentId: "agent_1", conversation: [{ role: "user", content: "help" }], allowedTools: ["TRANSFER_TO_HUMAN", "CREATE_LEAD"] });
+    const prompt = mocks.anthropicCreate.mock.calls[0][0].system as string;
+    expect(prompt).toContain("TRANSFER_TO_HUMAN"); expect(prompt).not.toContain("SEND_TEMPLATE"); expect(prompt).not.toContain("CREATE_LEAD");
+    expect(out.toolCalls).toEqual([]);
+  });
+
   it("happy path: retrieves KB, calls Anthropic, debits wallet, returns reply + citations", async () => {
     mocks.aiAgentFindFirst.mockResolvedValue(baseAgent);
     mocks.retrieveKnowledge.mockResolvedValue({

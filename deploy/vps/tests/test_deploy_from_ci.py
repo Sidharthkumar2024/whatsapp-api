@@ -8,6 +8,10 @@ import unittest
 
 SOURCE = Path(__file__).resolve().parents[1]
 COMMIT = "a" * 40
+OLD_HOST = "129.121.171.118"
+NEW_HOST = "129.121.186.160"
+# Synthetic public host key: never use this fixture as a trusted production pin.
+NEW_HOST_PIN = NEW_HOST + " ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB fixture-only\n"
 
 MOCK = r'''#!/usr/bin/env python3
 import json, os, pathlib, shutil, subprocess, sys
@@ -24,6 +28,7 @@ if name=="git":
  else:sys.exit(2)
 elif name=="ssh-keygen":
  if args[0]=="-y":
+  (root/"credential-validation").write_text("attempted")
   assert pathlib.Path(args[args.index("-f")+1]).read_text().strip()=="synthetic-not-a-real-key"
  else:sys.exit(subprocess.call([os.environ["TEST_KEYGEN"],*args]))
 elif name in ("ssh","scp"):
@@ -86,18 +91,24 @@ class DeployTransport(unittest.TestCase):
         self.env = {**os.environ, "PATH": str(bins) + os.pathsep + os.environ["PATH"],
                     "TEST_ROOT": str(self.root), "TEST_COMMIT": COMMIT,
                     "TEST_PREPARE": PREPARE, "TEST_KEYGEN": shutil.which("ssh-keygen"),
-                    "VPS_SSH_PRIVATE_KEY": "synthetic-not-a-real-key", "RELEASE_COMMIT": COMMIT}
-        for key in ("VPS_HOST", "VPS_SSH_PORT", "VPS_SSH_KNOWN_HOSTS", "TEST_DEPLOY_FAILURE"):
+                    "VPS_HOST": OLD_HOST, "VPS_SSH_PRIVATE_KEY": "synthetic-not-a-real-key", "RELEASE_COMMIT": COMMIT}
+        for key in ("VPS_SSH_PORT", "VPS_SSH_KNOWN_HOSTS", "TEST_DEPLOY_FAILURE"):
             self.env.pop(key, None)
 
     def tearDown(self):
         self.temp.cleanup()
 
     def run_deploy(self, **overrides):
-        return subprocess.run(["/bin/bash", str(self.script)], env={**self.env, **overrides},
+        env = dict(self.env)
+        for key, value in overrides.items():
+            if value is None:
+                env.pop(key, None)
+            else:
+                env[key] = value
+        return subprocess.run(["/bin/bash", str(self.script)], env=env,
                               capture_output=True, text=True)
 
-    def test_canonical_host_uses_exact_public_pin_and_advances_after_verification(self):
+    def test_explicit_old_host_uses_exact_public_pin_and_advances_after_verification(self):
         result = self.run_deploy()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.root / "observed_known_hosts").read_bytes(),
@@ -106,6 +117,40 @@ class DeployTransport(unittest.TestCase):
         self.assertEqual((self.root / "events").read_text().splitlines(),
                          ["access-check", "prepare", "deploy-start", "verified", "marker-advance"])
         self.assertEqual(list(self.current.parent.glob(".current.*")), [])
+
+    def test_missing_or_empty_host_fails_before_credentials_or_ssh(self):
+        for host in (None, ""):
+            with self.subTest(host=host):
+                result = self.run_deploy(VPS_HOST=host)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Configure an explicit VPS_HOST", result.stderr)
+                self.assertFalse((self.root / "credential-validation").exists())
+                self.assertFalse((self.root / "events").exists())
+                self.assertFalse((self.root / "observed_known_hosts").exists())
+                self.assertEqual(os.readlink(self.current), "releases/previous")
+
+    def test_new_host_requires_an_explicit_trusted_pin_before_credentials(self):
+        result = self.run_deploy(VPS_HOST=NEW_HOST)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Configure trusted VPS_SSH_KNOWN_HOSTS", result.stderr)
+        self.assertFalse((self.root / "credential-validation").exists())
+        self.assertFalse((self.root / "events").exists())
+        self.assertEqual(os.readlink(self.current), "releases/previous")
+
+    def test_new_host_uses_only_its_explicit_pin(self):
+        result = self.run_deploy(VPS_HOST=NEW_HOST, VPS_SSH_KNOWN_HOSTS=NEW_HOST_PIN)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / "observed_known_hosts").read_text(), NEW_HOST_PIN + "\n")
+        self.assertEqual((self.root / "events").read_text().splitlines()[-2:],
+                         ["verified", "marker-advance"])
+
+    def test_new_host_cannot_use_the_old_host_entry_as_a_fallback(self):
+        result = self.run_deploy(VPS_HOST=NEW_HOST,
+                                 VPS_SSH_KNOWN_HOSTS=(SOURCE / "known_hosts.nexadly").read_text())
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no entry for the configured VPS", result.stderr)
+        self.assertFalse((self.root / "events").exists())
+        self.assertEqual(os.readlink(self.current), "releases/previous")
 
     def test_explicit_secret_takes_precedence(self):
         trusted = (SOURCE / "known_hosts.nexadly").read_text().rstrip() + "\n# explicit trusted pin\n"
@@ -144,7 +189,7 @@ class DeployTransport(unittest.TestCase):
                          ["access-check", "prepare", "deploy-start"])
         self.assertEqual(list(self.current.parent.glob(".current.*")), [])
 
-    def test_missing_canonical_pin_fails_closed(self):
+    def test_explicit_old_host_with_missing_fallback_pin_fails_closed(self):
         (self.script.parent / "known_hosts.nexadly").unlink()
         result = self.run_deploy()
         self.assertNotEqual(result.returncode, 0)

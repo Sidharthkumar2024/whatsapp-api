@@ -108,6 +108,26 @@ describe("tenant advertising plan drafts", () => {
     expect((await updateAdPlan(actor, base.id, { expectedRevision: 1, ...ready, status: "READY_FOR_REVIEW" })).readinessIssues).toEqual([]);
   });
 
+  it("persists Meta lead options and workspace assets while validating incompatible targeting", async () => {
+    const meta = {
+      conversionLocation: "INSTANT_FORM", audienceMode: "ADVANTAGE_PLUS", placementMode: "ADVANTAGE_PLUS",
+      startDate: "2026-12-06", placement: "STORY", format: "IMAGE",
+      ageMin: 24, ageMax: 49, gender: "ALL", interests: "Bookings", location: "Mumbai",
+      specialCategory: "NONE", conversionEvent: "", assetReference: "Consultation form", followUp: "Route to the booking team",
+    };
+    const imageUrl = "/api/v1/media/file/tenant-1/ad-variant.jpg";
+    const input = { ...ready, platform: "META", objective: "LEAD_GENERATION", creative: { ...ready.creative, imageUrl, meta } };
+    const draft = await createAdPlan(actor, input);
+    expect(draft).toMatchObject({ objective: "LEAD_GENERATION", creative: { imageUrl, meta }, readinessIssues: [] });
+    await expect(updateAdPlan(actor, draft.id, {
+      expectedRevision: 1, creative: { meta: { ...meta, specialCategory: "HOUSING" } },
+    })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(updateAdPlan(actor, draft.id, {
+      expectedRevision: 1, creative: { imageUrl: "/api/v1/media/file/tenant-2/ad-variant.jpg" },
+    })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(createAdPlan(actor, { ...input, objective: "APP_PROMOTION" })).rejects.toMatchObject({ statusCode: 400 });
+  });
+
   it("validates currencies, exact integer budgets, ISO countries and safe URLs", async () => {
     for (const patch of [{ currency: "JPY" }, { currency: "BHD" }, { dailyBudgetMinor: 1.5 }, { dailyBudgetMinor: -100 }, { countries: ["XX"] }, { countries: ["in", "IN"] }, { destinationUrl: "https://user:password@shop.example.test" }, { creative: { imageUrl: "javascript:alert(1)" } }]) {
       await expect(createAdPlan(actor, { platform: "META", ...patch })).rejects.toHaveProperty("name", "ZodError");

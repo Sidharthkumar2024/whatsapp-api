@@ -57,13 +57,13 @@ export function CodeTabs({ curl }: { curl: string }) {
         <div role="group" aria-label="Example language" className="flex flex-wrap gap-0.5">
           {SAMPLE_LANGUAGES.map((l) => (
             <button key={l} type="button" aria-pressed={language === l} onClick={() => { choose(l); setCopyState("idle"); }}
-              className={`min-h-9 rounded-md px-2.5 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-white ${language === l ? "bg-slate-700 text-white" : "text-slate-400 hover:text-slate-100"}`}>
+              className={`min-h-11 rounded-md px-2.5 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-white ${language === l ? "bg-slate-700 text-white" : "text-slate-400 hover:text-slate-100"}`}>
               {l}
             </button>
           ))}
         </div>
         <button type="button" onClick={() => void copy()}
-          className="min-h-9 rounded-md border border-slate-600 px-3 text-xs font-semibold text-slate-100 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-white">
+          className="min-h-11 rounded-md border border-slate-600 px-3 text-xs font-semibold text-slate-100 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-white">
           {copyState === "copied" ? "Copied" : "Copy"}
         </button>
       </div>

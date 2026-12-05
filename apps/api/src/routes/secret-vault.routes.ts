@@ -3,7 +3,7 @@ import { z } from "zod";
 import { SecretProvider, SecretStatus } from "@nexaflow/db";
 import { Permissions } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import { requirePermission, requirePlatformRequestPolicy } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   createSecret,
@@ -24,7 +24,7 @@ import {
 // reveal/rotate/test/delete write audit logs.
 
 const router = Router();
-router.use(requireAuth, requirePermission(Permissions.SECRET_VAULT_MANAGE));
+router.use(requireAuth, requirePlatformRequestPolicy, requirePermission(Permissions.SECRET_VAULT_MANAGE));
 
 function contextFor(req: RequestWithAuth) {
   return deriveSecretContext(req.userRole, req.tenantId ?? null);

@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import { api, ApiClientError } from "../../src/lib/api";
-import { showPlatformLink } from "../../src/lib/platformNavigation";
+import { ApiClientError } from "../../src/lib/api";
+import { platformActorUiKey, showPlatformLink } from "../../src/lib/platformNavigation";
+import { useScopedPlatformApi } from "../../src/hooks/useScopedPlatformApi";
+import { PlanEntitlementsPanel } from "../../src/components/PlanEntitlementsPanel";
 
 const billingTools = [
   { href: "/invoices", label: "Invoice records & template" },
@@ -183,10 +185,21 @@ function findPlanByRequest(plans: Plan[], requestedPlan: string | null) {
 }
 
 export default function BillingPage() {
-  const { user, loading, signOut } = useAuth({
+  const auth = useAuth({
     required: true,
     roles: ["SUPER_ADMIN"],
   });
+  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  return <BillingWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
+}
+
+function BillingWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
+  const { user, loading, signOut } = auth;
+  const { api, isCurrent, invalidated } = useScopedPlatformApi();
+  const canManage = Boolean(user && (user.platformRole ?? "OWNER") === "OWNER");
+  const [readReady, setReadReady] = useState(false);
+  const [assigning, setAssigning] = useState(false);
+  const subscriptionPending = useRef(false), readVersion = useRef(0);
   const [billing, setBilling] = useState<BillingResponse | null>(null);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [tenantId, setTenantId] = useState("");
@@ -194,20 +207,27 @@ export default function BillingPage() {
   const [status, setStatus] = useState("ACTIVE");
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
   const [planDraft, setPlanDraft] = useState<PlanDraft | null>(null);
+  const [policyDirty, setPolicyDirty] = useState(false);
   const [requestedPlan, setRequestedPlan] = useState<string | null>(null);
   const [savingPlan, setSavingPlan] = useState(false);
   const [activatingRequestId, setActivatingRequestId] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const selection = useRef({ requestedPlan, editingPlanId });
+  useLayoutEffect(() => { selection.current = { requestedPlan, editingPlanId }; }, [requestedPlan, editingPlanId]);
 
-  async function loadBilling() {
+  const loadBilling = useCallback(async () => {
+    if (!isCurrent()) return;
+    const version = ++readVersion.current;
+    setReadReady(false);
     setErr(null);
     try {
       const [billingData, tenantData] = await Promise.all([
         api.get<BillingResponse>("/api/v1/admin/billing"),
         api.get<Tenant[]>("/api/v1/tenants?limit=100"),
       ]);
-      const selectedPlan = findPlanByRequest(billingData.plans, requestedPlan);
+      if (!isCurrent() || version !== readVersion.current) return;
+      const selectedPlan = findPlanByRequest(billingData.plans, selection.current.requestedPlan);
       setBilling(billingData);
       setTenants(tenantData.filter((tenant) => tenant.status !== "DELETED"));
       setPlanId((current) => selectedPlan?.id || current || billingData.plans[0]?.id || "");
@@ -215,16 +235,20 @@ export default function BillingPage() {
       if (selectedPlan) {
         setEditingPlanId(selectedPlan.id);
         setPlanDraft(planToDraft(selectedPlan));
-      } else if (!editingPlanId && billingData.plans[0]) {
+      } else if (!selection.current.editingPlanId && billingData.plans[0]) {
         setEditingPlanId(billingData.plans[0].id);
         setPlanDraft(planToDraft(billingData.plans[0]));
       }
+      setReadReady(true);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to load billing");
+      if (isCurrent() && version === readVersion.current) setErr(e instanceof ApiClientError ? e.message : "Failed to load billing");
     }
-  }
+  }, [api, isCurrent]);
 
   function startEditPlan(plan: Plan) {
+    if (savingPlan || !isCurrent()) return;
+    if (editingPlanId !== plan.id && policyDirty && !window.confirm("Discard unsaved channel policy changes before opening another plan?")) return;
+    if (!isCurrent()) return;
     setEditingPlanId(plan.id);
     setPlanDraft(planToDraft(plan));
     setNotice(null);
@@ -233,7 +257,7 @@ export default function BillingPage() {
 
   async function savePlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!editingPlanId || !planDraft) return;
+    if (!canManage || !readReady || !isCurrent() || savingPlan || !editingPlanId || !planDraft) return;
     setSavingPlan(true);
     setErr(null);
     setNotice(null);
@@ -258,18 +282,21 @@ export default function BillingPage() {
         creativeStudioEnabled: planDraft.creativeStudioEnabled,
         apiAccessEnabled: planDraft.apiAccessEnabled,
       });
+      if (!isCurrent()) return;
       setNotice(`${updated.displayName} updated. Public pricing will refresh from this catalog.`);
       setPlanDraft(planToDraft(updated));
       await loadBilling();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to update plan");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Failed to update plan");
     } finally {
-      setSavingPlan(false);
+      if (isCurrent()) setSavingPlan(false);
     }
   }
 
   async function assignPlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canManage || !readReady || !isCurrent() || subscriptionPending.current || !tenantId || !planId) return;
+    subscriptionPending.current = true; setAssigning(true);
     setErr(null);
     setNotice(null);
     try {
@@ -278,6 +305,7 @@ export default function BillingPage() {
         planId,
         status,
       });
+      if (!isCurrent()) return;
       setNotice(
         status === "ACTIVE"
           ? "Subscription created and tenant limits updated."
@@ -285,16 +313,21 @@ export default function BillingPage() {
       );
       await loadBilling();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to create subscription");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Failed to create subscription");
+    } finally {
+      subscriptionPending.current = false;
+      if (isCurrent()) setAssigning(false);
     }
   }
 
   async function activatePlanRequest(request: PlanRequest) {
+    if (!canManage || !readReady || !isCurrent() || subscriptionPending.current) return;
     const requestedPlanId = request.requestedPlan?.requestedPlanId;
     if (!requestedPlanId) {
       setErr("This request is missing a requested plan id.");
       return;
     }
+    subscriptionPending.current = true;
     setErr(null);
     setNotice(null);
     setActivatingRequestId(request.id);
@@ -304,6 +337,7 @@ export default function BillingPage() {
         planId: requestedPlanId,
         status: "ACTIVE",
       });
+      if (!isCurrent()) return;
       setTenantId(request.tenant.id);
       setPlanId(requestedPlanId);
       setStatus("ACTIVE");
@@ -314,9 +348,10 @@ export default function BillingPage() {
       );
       await loadBilling();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to activate plan request");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Failed to activate plan request");
     } finally {
-      setActivatingRequestId(null);
+      subscriptionPending.current = false;
+      if (isCurrent()) setActivatingRequestId(null);
     }
   }
 
@@ -327,12 +362,13 @@ export default function BillingPage() {
   useEffect(() => {
     if (!user) return;
     void loadBilling();
-  }, [user, requestedPlan]);
+  }, [user, requestedPlan, loadBilling]);
 
   const planMap = useMemo(() => {
     return new Map((billing?.plans ?? []).map((plan) => [plan.id, plan]));
   }, [billing]);
 
+  if (invalidated) return <p role="status" className="p-8 text-sm">The browser account changed. Reopen Billing to continue.</p>;
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">Loading...</div>;
   }
@@ -347,6 +383,9 @@ export default function BillingPage() {
           Manage software plans and subscriptions. Businesses with direct billing pay Meta for WhatsApp messages.
         </p>
       </header>
+
+      {!canManage && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your role can review billing. Plan changes, subscription assignment and activation require Owner access.</p>}
+      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-11 px-4" onClick={() => void loadBilling()}>Retry billing data</button>}
 
       {visibleBillingTools.length > 0 && <details className="mb-6 rounded-xl border border-slate-200 bg-white p-4">
         <summary className="cursor-pointer text-sm font-semibold text-slate-900">
@@ -547,7 +586,8 @@ export default function BillingPage() {
                     type="button"
                     onClick={() => activatePlanRequest(request)}
                     disabled={
-                      activatingRequestId === request.id ||
+                      !canManage || !readReady || assigning ||
+                      activatingRequestId !== null ||
                       !request.requestedPlan?.requestedPlanId
                     }
                     className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
@@ -609,6 +649,7 @@ export default function BillingPage() {
                   <td className="px-4 py-3 text-right">
                     <button
                       type="button"
+                      disabled={savingPlan}
                       onClick={() => startEditPlan(plan)}
                       className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                     >
@@ -634,10 +675,11 @@ export default function BillingPage() {
               onSubmit={savePlan}
               className="rounded-lg border border-slate-200 bg-white p-4"
             >
+              <fieldset disabled={savingPlan || !readReady || !canManage} className="min-w-0">
               <h2 className="text-sm font-semibold">Public Plan Editor</h2>
               <p className="mt-1 text-xs text-slate-500">
                 These values power the website pricing cards and subscription limits.
-                WhatsApp usage is wallet/rate based; the message field below is only an optional safety cap.
+                Meta bills verified customer connections directly. The message field below is an optional safety cap.
               </p>
               <label className="mt-4 block text-sm">
                 <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -767,13 +809,17 @@ export default function BillingPage() {
               >
                 {savingPlan ? "Saving..." : "Save Plan"}
               </button>
+              </fieldset>
             </form>
           )}
+
+          {editingPlanId && <PlanEntitlementsPanel key={editingPlanId} planId={editingPlanId} canManage={canManage} onDirtyChange={setPolicyDirty} />}
 
           <form
             onSubmit={assignPlan}
             className="rounded-lg border border-slate-200 bg-white p-4"
           >
+            <fieldset disabled={!canManage || !readReady || assigning || activatingRequestId !== null}>
             <h2 className="text-sm font-semibold">Assign Plan</h2>
             <p className="mt-1 text-xs text-slate-500">
               Create an active subscription and apply the plan limits to the tenant.
@@ -829,7 +875,7 @@ export default function BillingPage() {
               disabled={!tenantId || !planId}
               className="mt-4 w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Create Subscription
+              {assigning ? "Creating subscription…" : "Create Subscription"}
             </button>
             {planId && planMap.get(planId) && (
               <p className="mt-3 text-xs text-slate-500">
@@ -838,6 +884,7 @@ export default function BillingPage() {
                 {formatCompact(planMap.get(planId)!.aiCreditsPerMonth)} AI credits.
               </p>
             )}
+            </fieldset>
           </form>
         </div>
       </section>

@@ -17,6 +17,7 @@
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { requestPublicUrl } from "./flow/flowHttp";
+import { assertOwnedIntegrationDispatchAllowed } from "./planIntegrationAccess.service";
 
 const MAX_CSV_BYTES = 5 * 1024 * 1024; // 5 MB
 const MAX_CSV_REDIRECTS = 5;
@@ -84,12 +85,12 @@ function normalizePhone(raw: string): string | null {
   return `+${digits}`;
 }
 
-export async function downloadCsv(url: string): Promise<string> {
+export async function downloadCsv(url: string, beforeRequest?: () => Promise<void>): Promise<string> {
   const signal = AbortSignal.timeout(CSV_DOWNLOAD_TIMEOUT_MS);
   const options = { method: "GET", headers: {}, signal, maxResponseBytes: MAX_CSV_BYTES, redirect: "manual" as const };
   try {
     for (let redirects = 0; ; redirects += 1) {
-      const response = await requestPublicUrl(url, options);
+      const response = await requestPublicUrl(url, { ...options, beforeRequest });
       signal.throwIfAborted();
       if (response.location) {
         if (redirects === MAX_CSV_REDIRECTS) throw new Error("Sheet link redirected too many times.");
@@ -127,6 +128,7 @@ export async function syncGoogleSheetContacts(
   if (!integration) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Integration not found.");
   }
+  await assertOwnedIntegrationDispatchAllowed(tenantId, integrationId, "GOOGLE_SHEETS");
   const config = (integration.config ?? {}) as Record<string, unknown>;
   const csvUrl = typeof config.csvUrl === "string" ? config.csvUrl.trim() : "";
   if (!csvUrl) {
@@ -139,7 +141,7 @@ export async function syncGoogleSheetContacts(
 
   let text: string;
   try {
-    text = await downloadCsv(csvUrl);
+    text = await downloadCsv(csvUrl, () => assertOwnedIntegrationDispatchAllowed(tenantId, integrationId, "GOOGLE_SHEETS"));
   } catch (err) {
     const message = err instanceof Error ? err.message : "fetch failed";
     await prisma.integration.update({
@@ -183,6 +185,7 @@ export async function syncGoogleSheetContacts(
   };
 
   for (const row of rows.slice(1, MAX_ROWS + 1)) {
+    await assertOwnedIntegrationDispatchAllowed(tenantId, integrationId, "GOOGLE_SHEETS");
     const phoneNumber = normalizePhone(row[phoneCol] ?? "");
     if (!phoneNumber) {
       result.skipped += 1;

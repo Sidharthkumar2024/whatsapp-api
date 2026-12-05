@@ -28,7 +28,10 @@ for (const theme of ["light", "dark"] as const) {
       if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
       let data: unknown = null;
       if (url.pathname === "/api/v1/auth/me") data = { user: { id: "agent", tenantId: "business", role: "AGENT", name: "Support Agent", email: "agent@example.test" } };
-      if (url.pathname === "/api/v1/conversations") data = [];
+      if (url.pathname === "/api/v1/conversations") data = [{ id: "queue-chat", channel: "WHATSAPP", isActive: true,
+        lastMessageAt: "2026-12-03T18:00:00Z", lastInboundAt: null, lastOutboundAt: null, slaBreachedAt: null,
+        contact: { id: "queue-contact", name: "Queue Customer", phoneNumber: "+15555550100" },
+        messages: [{ id: "queue-message", content: "Can we change my appointment?", direction: "INBOUND" }] }];
       if (url.pathname === "/api/v1/notifications/unread-count") data = { count: 0 };
       if (url.pathname === "/api/v1/workforce/me/heartbeat") { heartbeats += 1; data = { config: { availability: "AVAILABLE", livePresenceEnabled: true }, liveOnline: true }; }
       return route.fulfill({ headers, json: { success: true, data } });
@@ -52,6 +55,34 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.locator("aside").getByRole("link", { name: "Inbox", exact: true })).toHaveAttribute("href", "/agent/inbox");
     await expect(card.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
     await expect.poll(() => heartbeats).toBeGreaterThan(0);
+    const queueRow = page.getByRole("link").filter({ has: page.getByText("Queue Customer", { exact: true }) });
+    for (const state of ["hover", "focus"] as const) {
+      if (state === "hover") await queueRow.hover();
+      else { await page.mouse.move(0, 0); await queueRow.focus(); }
+      for (const text of ["Queue Customer", "Can we change my appointment?"]) {
+        const colors = await queueRow.getByText(text, { exact: true }).evaluate((element) => {
+          // A hover transition can still be transparent. Measure the rendered
+          // background through its ancestors, not transparent black as opaque.
+          let result = [0, 0, 0, 0];
+          const behind = (layer: number[]) => {
+            const alpha = result[3] + layer[3] * (1 - result[3]);
+            if (alpha > 0) result = [
+              ...result.slice(0, 3).map((channel, index) =>
+                (channel * result[3] + layer[index] * layer[3] * (1 - result[3])) / alpha),
+              alpha,
+            ];
+          };
+          for (let current: Element | null = element; current && result[3] < 1; current = current.parentElement) {
+            const channels = (getComputedStyle(current).backgroundColor.match(/[\d.]+/g) ?? []).map(Number);
+            if (channels.length >= 3) behind([channels[0], channels[1], channels[2], channels[3] ?? 1]);
+          }
+          if (result[3] < 1) behind([255, 255, 255, 1]);
+          return { foreground: getComputedStyle(element).color, background: `rgb(${result.slice(0, 3).join(", ")})` };
+        });
+        expect(contrast(colors.foreground, colors.background), `Queue ${state} ${text} contrast`).toBeGreaterThanOrEqual(4.5);
+      }
+      if (state === "hover" && process.env.NEXAFLOW_ACCEPTANCE_SCREENSHOTS === "1") await page.screenshot({ path: test.info().outputPath(`nexa-agent-queue-hover-${theme}.png`), fullPage: true });
+    }
     await page.screenshot({ path: test.info().outputPath(`nexa-agent-sidebar-${theme}.png`) });
 
     await page.setViewportSize({ width: 390, height: 844 });

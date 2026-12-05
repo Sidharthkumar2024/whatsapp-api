@@ -301,11 +301,11 @@ test("template list keeps common actions available while AI access fails closed"
   const saved = page.getByRole("complementary", { name: "Saved templates" });
   const draftBadge = saved.getByText("DRAFT", { exact: true });
   await expect(draftBadge).toBeVisible();
-  await expect(draftBadge).toHaveCSS("background-color", "rgb(36, 53, 45)");
-  await expect(draftBadge).toHaveCSS("color", "rgb(232, 241, 236)");
+  await expect(draftBadge).toHaveCSS("background-color", "rgb(27, 27, 31)");
+  await expect(draftBadge).toHaveCSS("color", "rgb(244, 244, 245)");
   await saved.getByRole("button", { name: /^service_feedback/ }).click();
   const details = page.getByRole("dialog", { name: "Template details" });
-  await expect(details.getByText("DRAFT", { exact: true })).toHaveCSS("background-color", "rgb(36, 53, 45)");
+  await expect(details.getByText("DRAFT", { exact: true })).toHaveCSS("background-color", "rgb(27, 27, 31)");
   await page.getByRole("button", { name: "Close template details" }).click();
   const filters = page.getByRole("group", { name: "Template filters" });
   await filters.getByRole("combobox", { name: "Status" }).selectOption({ label: "Approved" });
@@ -433,7 +433,7 @@ test("new template opens Basics directly and previews supported formats before C
   await expect(preview).toContainText("New arrivals");
   const catalogue = format.getByRole("button", { name: "Catalogue", exact: true });
   await catalogue.click();
-  await expect(catalogue).toHaveCSS("background-color", "rgb(32, 70, 55)");
+  await expect(catalogue).toHaveCSS("background-color", "rgb(22, 48, 31)");
   await expect(preview.getByRole("heading", { name: "Catalogue preview" })).toBeVisible();
   await expect(preview).toContainText("View catalog");
   await expect(preview).toContainText("Full catalogue or multi-product layout");
@@ -589,7 +589,7 @@ test("stopping a recurring broadcast stops future runs and keeps results from co
   const fourthRun = page.getByRole("row").filter({ hasText: "Run 4 of 4" });
   const stopSeries = thirdRun.getByRole("button", { name: "Stop future runs" });
   const delivered = page.locator("dl[aria-label='Campaign totals'] div").filter({ hasText: "Delivered" }).locator("dd");
-  await expect(delivered).toHaveText("9");
+  await expect(delivered).toHaveText(/^9\s*75% of sent$/);
   await page.getByLabel("More campaign statuses").selectOption("SKIPPED");
   await expect(secondRun).toContainText("SKIPPED");
   await expect(secondRun).toContainText("Send window elapsed");
@@ -609,7 +609,7 @@ test("stopping a recurring broadcast stops future runs and keeps results from co
   await stopSeries.click();
   await expect(page.getByText(/Future runs stopped/)).toBeVisible();
   await expect(firstRun).toContainText("COMPLETED");
-  await expect(firstRun.getByRole("cell", { name: "9", exact: true })).toBeVisible();
+  await expect(firstRun.getByRole("cell", { name: /^9\s*75%$/ })).toBeVisible();
   await expect(secondRun).toContainText("SKIPPED");
   for (const row of [thirdRun, fourthRun]) {
     await expect(row).toContainText("PAUSED");

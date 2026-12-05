@@ -6,11 +6,12 @@
 
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, BellRing, BookOpen, Bot as BotIcon, ClipboardList, Download, GitBranch, LayoutTemplate, MessageCircle, Plus, Repeat2, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, BellRing, BookOpen, Bot as BotIcon, ClipboardList, Download, GitBranch, LayoutTemplate, MessageCircle, Plus, RefreshCw, Repeat2, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Permissions, RolePermissions, type Permission } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { AutomationChannelsNav } from "../../src/components/AutomationChannelsNav";
 import { ChatbotTemplatePreview, type StarterDefinition } from "../../src/components/ChatbotTemplatePreview";
 import { api, ApiClientError } from "../../src/lib/api";
 
@@ -19,6 +20,8 @@ interface Bot {
   name: string;
   isActive: boolean;
   isPublished: boolean;
+  whatsappEnabled?: boolean;
+  nativeChannels?: string[];
   trigger: string;
   triggerKeywords: string[];
   aiIntentEnabled: boolean;
@@ -73,12 +76,14 @@ export default function ChatbotPage() {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [triggerFilter, setTriggerFilter] = useState("");
+  const listRequest = useRef<AbortController | null>(null);
   const formName = useRef<HTMLInputElement>(null);
   const rolePermissions = user ? RolePermissions[user.role] : [];
   const can = (permission: Permission) => rolePermissions.includes(permission) && (!access || access.permissions.includes(permission));
   const canManageBots = can(Permissions.FLOW_PUBLISH);
-  const canUseVisualBuilder = canManageBots && features?.flows !== false && products?.chatbot_builder !== false;
-  const canUseReminders = canManageBots && features?.flows !== false;
+  const canUseVisualBuilder = user?.role === "BUSINESS_ADMIN" && canManageBots && features?.flows !== false && products?.chatbot_builder !== false;
+  const canUseReminders = user?.role === "BUSINESS_ADMIN" && canManageBots && features?.flows !== false;
   const canManageRules = can(Permissions.TEAM_MANAGE);
   const canManageForms = user?.role === "BUSINESS_ADMIN" && canManageRules;
   const canManageKnowledge = can(Permissions.KNOWLEDGE_BASE_MANAGE) && features?.knowledgeBase !== false && products?.knowledge_base !== false;
@@ -96,6 +101,7 @@ export default function ChatbotPage() {
     const from = fromDate ? new Date(`${fromDate}T00:00:00`).getTime() : null;
     const to = toDate ? new Date(`${toDate}T23:59:59.999`).getTime() : null;
     return bots.filter((bot) => {
+      if (triggerFilter && bot.trigger !== triggerFilter) return false;
       if ((statusFilter === "published" && !bot.isPublished) || (statusFilter === "draft" && bot.isPublished)) return false;
       const updated = new Date(bot.updatedAt).getTime();
       if (from !== null && updated < from) return false;
@@ -106,29 +112,37 @@ export default function ChatbotPage() {
         .toLowerCase()
         .includes(needle);
     });
-  }, [bots, fromDate, query, statusFilter, toDate]);
+  }, [bots, fromDate, query, statusFilter, toDate, triggerFilter]);
+  const triggerOptions = [...new Set([...bots.map(bot => bot.trigger), triggerFilter])]
+    .filter(Boolean)
+    .map(value => ({ value, label: triggerLabels[value] ?? value.replaceAll("_", " ") }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
+  const refresh = useCallback(async () => {
+    listRequest.current?.abort();
+    const request = new AbortController();
+    listRequest.current = request;
     try {
       setListState("loading");
       setErr(null);
-      const rows = await api.get<Bot[]>("/api/v1/chatbot", { signal });
-      if (signal?.aborted) return;
+      const rows = await api.get<Bot[]>("/api/v1/chatbot", { signal: request.signal });
+      if (request.signal.aborted) return;
       setBots(rows);
       setListState("loaded");
     } catch (e) {
-      if (signal?.aborted) return;
+      if (request.signal.aborted) return;
       setErr(e instanceof ApiClientError ? e.message : "Unable to load chatbots.");
       setListState("error");
+    } finally {
+      if (listRequest.current === request) listRequest.current = null;
     }
   }, []);
   const userId = user?.id;
   const tenantId = user?.tenantId;
   useEffect(() => {
     if (!userId || !tenantId || !canManageBots) return;
-    const controller = new AbortController();
-    void refresh(controller.signal);
-    return () => controller.abort();
+    void refresh();
+    return () => listRequest.current?.abort();
   }, [userId, tenantId, canManageBots, refresh]);
 
   useEffect(() => { if (editorOpen) formName.current?.focus(); }, [editorOpen]);
@@ -245,10 +259,11 @@ export default function ChatbotPage() {
 
   return (
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>
+      <AutomationChannelsNav current="/chatbot" role={user.role} permissions={access?.permissions} features={features} products={products} />
       <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">Automation</h1>
-          <p className="mt-1 max-w-xl text-sm leading-6 text-[var(--nx-muted)]">Manage WhatsApp keyword replies, multi-step chatbots, and auto-assign rules.</p>
+          <p className="mt-1 max-w-xl text-sm leading-6 text-[var(--nx-muted)]">Manage keyword replies and multi-step conversations. Choose receiving channels before publishing a visual chatbot.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canManageRules && <Link href="/settings/automation?new=1" className={action}><SlidersHorizontal aria-hidden="true" size={16} /> New rule</Link>}
@@ -310,6 +325,13 @@ export default function ChatbotPage() {
               <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-3 size-4 text-[var(--nx-muted)]" />
               <input type="search" aria-label="Search chatbots" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search chatbots" className={`${field} ps-9`} />
             </label>
+            <label className="grid min-w-36 gap-1 text-xs font-medium text-[var(--nx-muted)]">
+              Trigger
+              <select className={field} value={triggerFilter} onChange={event => setTriggerFilter(event.target.value)}>
+                <option value="">All triggers</option>
+                {triggerOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+            </label>
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-1.5 text-xs text-[var(--nx-muted)]">From
                 <input type="date" aria-label="Updated from" max={toDate || undefined} value={fromDate} onChange={(event) => setFromDate(event.target.value)} className="nx-workspace-field min-h-10 rounded-xl text-xs" />
@@ -319,6 +341,9 @@ export default function ChatbotPage() {
               </label>
             </div>
             <Link href="/settings/custom-attributes" className={action}>Form fields</Link>
+            <button type="button" onClick={() => void refresh()} disabled={listState === "loading" || busy || rowAction !== null} className={action}>
+              <RefreshCw aria-hidden="true" size={16} /> {listState === "loading" ? "Refreshing…" : "Refresh"}
+            </button>
             <button type="button" onClick={exportBots} disabled={!visibleBots.length} className={action}><Download aria-hidden="true" size={16} /> Export</button>
           </div>
           {listState === "loading" && !bots.length && <p role="status" className="p-6 text-sm text-[var(--nx-muted)]">Loading chatbots…</p>}
@@ -344,6 +369,10 @@ export default function ChatbotPage() {
                     {bot.trigger === "keyword" && !bot.triggerKeywords.length && <span>Any message</span>}
                     {bot.aiIntentEnabled && <span className="rounded-md bg-[var(--nx-surface)] px-2 py-1">AI intent</span>}
                   </div>
+                  <p className="mb-3 text-xs text-[var(--nx-muted)]">Channels: {[
+                    ...(bot.whatsappEnabled !== false ? ["WhatsApp"] : []),
+                    ...(bot.nativeChannels ?? []).map(channel => ({ INSTAGRAM: "Instagram", FACEBOOK: "Messenger", WEBCHAT: "Website chat" }[channel] ?? channel)),
+                  ].join(", ") || "None enabled"}</p>
                   <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-[var(--nx-border)] pt-3">
                     <button type="button" role="switch" aria-checked={bot.isActive} aria-label={`${bot.name} active`} disabled={rowAction !== null} onClick={() => void patchBot(bot.id, { isActive: !bot.isActive })}
                       className="inline-flex min-h-10 items-center gap-2 rounded-lg pe-1 text-xs font-medium text-[var(--nx-muted)]">
@@ -352,6 +381,7 @@ export default function ChatbotPage() {
                     </button>
                     {bot.isSimple && <button type="button" onClick={() => openEdit(bot)} disabled={rowAction !== null} className={action}>Edit</button>}
                     {!bot.isSimple && canUseVisualBuilder && <Link href={`/flows/${encodeURIComponent(bot.id)}/edit`} className={action}>Open builder</Link>}
+                    {canUseVisualBuilder && <Link href={`/flows/${encodeURIComponent(bot.id)}/edit#reply-channels`} className={action}>Channels</Link>}
                     <button type="button" onClick={() => void patchBot(bot.id, { isPublished: !bot.isPublished })} disabled={rowAction !== null} className={action}>{bot.isPublished ? "Unpublish" : "Publish"}</button>
                     <button type="button" onClick={() => void remove(bot.id)} disabled={rowAction !== null} aria-label={`Delete ${bot.name}`} className="nx-workspace-button nx-action-danger min-h-10 gap-2 rounded-xl px-3"><Trash2 size={15} aria-hidden="true" /> Delete</button>
                   </div>
@@ -576,7 +606,7 @@ function NewChatbot({ canUseVisualBuilder, disabled, onKeyword, onCreated }: {
                 <input type="search" value={search} onChange={event => setSearch(event.target.value)} className={field} />
               </label>
               <label className="grid w-full gap-1.5 text-xs font-medium text-[var(--nx-muted)] sm:w-52">Industry
-                <select value={industry} disabled={Boolean(pending)} onChange={(event) => setIndustry(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-12 w-full">
+                <select value={industry} disabled={Boolean(pending)} onChange={(event) => setIndustry(event.target.value)} className="nx-workspace-field nx-workspace-select !min-h-12 w-full">
                   <option value="">All industries</option>
                   {industries.map((value) => <option key={value} value={value}>{industryLabel(value)}</option>)}
                 </select>

@@ -67,12 +67,17 @@ export interface SendConversationReplyInput {
   replyToMessageId?: string;
   /** Attributed actor for the wallet-debit audit trail; omit for system/automation sends. */
   actorUserId?: string;
+  actorImpersonating?: boolean;
+  actorAuthSessionVersion?: number;
+  actorPlatformSessionId?: string;
   /** An authenticated operator deliberately sent this from the Inbox. */
   isHumanInboxReply?: boolean;
   /** Debit reason; defaults to `Conversation reply <id>`. */
   reason?: string;
   /** Run the compliance firewall (heuristics-only) before sending. Default true. */
   enforceComplianceCheck?: boolean;
+  /** Internal policy recheck after reply preparation, immediately before the WhatsApp send. */
+  beforeWhatsAppSend?: () => Promise<void>;
 }
 
 type ReplyConversation = {
@@ -153,6 +158,11 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
       content: body,
       heuristicsOnly: true,
     });
+  }
+
+  if (conversation.channel === ConversationChannel.TELEGRAM) {
+    if (!input.actorUserId || input.mediaUrl || input.mediaType || input.replyToMessageId) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Telegram currently supports an authenticated plain-text Inbox reply only.");
+    return (await import("./telegramOutbound.service")).sendTelegramInboxText({ tenantId, userId: input.actorUserId, authSessionVersion: input.actorAuthSessionVersion, platformSessionId: input.actorPlatformSessionId, impersonating: input.actorImpersonating }, conversationId, body);
   }
 
   // Non-WhatsApp channels are not wallet-billed. Instagram/Facebook are
@@ -241,6 +251,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
   // Quoted message's provider id (from the conversation-scoped lookup above)
   // so WhatsApp threads the reply. undefined when there is no valid quote.
   const contextMessageId = quoted?.metaMessageId ?? undefined;
+  await input.beforeWhatsAppSend?.();
   const metaMessageId = input.mediaUrl
     ? await sendWhatsAppMedia({
         ...billing,

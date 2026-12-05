@@ -6,9 +6,11 @@
 // 1 base = rate quote. Backed by /api/v1/admin/currency-rates
 // (GET/POST/PATCH/:id/deactivate).
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useMemo, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
+import { canManagePlatformFinance, platformActorUiKey } from "../../src/lib/platformNavigation";
+import { useScopedUiSession } from "../../src/hooks/useScopedUiSession";
 import { api, ApiClientError } from "../../src/lib/api";
 
 interface CurrencyRateRow {
@@ -63,10 +65,19 @@ const EMPTY_FORM: CreateForm = {
 };
 
 export default function CurrencyRatesPage() {
-  const { user, features, loading, signOut } = useAuth({
-    required: true,
-    roles: ["SUPER_ADMIN"],
-  });
+  const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
+  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  return <CurrencyRatesPageWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
+}
+
+function CurrencyRatesPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
+  const { user, features, loading, signOut } = auth;
+  const { isCurrent, invalidated } = useScopedUiSession();
+  const canWrite = Boolean(user && canManagePlatformFinance(user.platformRole));
+  const [readReady, setReadReady] = useState(false);
+  const canMutate = canWrite && readReady;
+  const readVersion = useRef(0);
+
 
   const [rows, setRows] = useState<CurrencyRateRow[]>([]);
   const [base, setBase] = useState("");
@@ -81,7 +92,9 @@ export default function CurrencyRatesPage() {
   const [form, setForm] = useState<CreateForm>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
+    if (!isCurrent()) return;
+    const version = ++readVersion.current; setReadReady(false);
     setBusy(true);
     setErr(null);
     try {
@@ -92,23 +105,27 @@ export default function CurrencyRatesPage() {
       const data = await api.get<CurrencyRateRow[]>(
         `/api/v1/admin/currency-rates?${params}`,
       );
-      setRows(data);
+      if (!isCurrent() || version !== readVersion.current) return;
+      setRows(data); setReadReady(true);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to load currency rates");
+      if (isCurrent() && version === readVersion.current) setErr(e instanceof ApiClientError ? e.message : "Failed to load currency rates");
     } finally {
-      setBusy(false);
+      if (isCurrent() && version === readVersion.current) setBusy(false);
     }
-  };
+  }, [base, quote, activeOnly, isCurrent]);
+
+  const latestRead = useRef(load);
+  useLayoutEffect(() => { latestRead.current = load; }, [load]);
 
   useEffect(() => {
     if (user) void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, base, quote, activeOnly]);
+  }, [user, load]);
 
   const update = <K extends keyof CreateForm>(key: K, value: CreateForm[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
   const submitCreate = async () => {
+    if (!canMutate || saving || !isCurrent()) return;
     setErr(null);
     setNotice(null);
     const rateMicros = rateToMicros(form.rate);
@@ -130,31 +147,35 @@ export default function CurrencyRatesPage() {
     setSaving(true);
     try {
       await api.post<CurrencyRateRow>("/api/v1/admin/currency-rates", payload);
+      if (!isCurrent()) return;
       setNotice("Currency rate created.");
       setForm(EMPTY_FORM);
       setShowForm(false);
-      await load();
+      await latestRead.current();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to create currency rate");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Failed to create currency rate");
     } finally {
-      setSaving(false);
+      if (isCurrent()) setSaving(false);
     }
   };
 
   const deactivate = async (id: string) => {
+    if (!canMutate || !isCurrent()) return;
     setErr(null);
     setNotice(null);
     try {
       await api.post<CurrencyRateRow>(`/api/v1/admin/currency-rates/${id}/deactivate`);
+      if (!isCurrent()) return;
       setNotice("Currency rate deactivated.");
-      await load();
+      await latestRead.current();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to deactivate currency rate");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Failed to deactivate currency rate");
     }
   };
 
   const activeCount = useMemo(() => rows.filter((r) => r.isActive).length, [rows]);
 
+  if (invalidated) return <p role="status" className="p-8 text-sm">The browser account changed. Reopen this page to continue.</p>;
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">Loading…</div>;
   }
@@ -177,6 +198,7 @@ export default function CurrencyRatesPage() {
           </p>
         </div>
         <button
+          disabled={!canMutate}
           onClick={() => {
             setShowForm((s) => !s);
             setNotice(null);
@@ -188,8 +210,8 @@ export default function CurrencyRatesPage() {
         </button>
       </div>
 
-      {showForm && (
-        <section className="mb-6 rounded-lg border border-slate-200 bg-white p-5">
+      {canWrite && showForm && (
+        <section className="mb-6 rounded-lg border border-slate-200 bg-white p-5"><fieldset disabled={!canMutate || saving} className="min-w-0">
           <h2 className="mb-4 text-sm font-semibold text-slate-900">New currency rate</h2>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <label className="text-sm">
@@ -272,13 +294,13 @@ export default function CurrencyRatesPage() {
             </label>
             <button
               onClick={() => void submitCreate()}
-              disabled={saving}
+              disabled={!canMutate || saving}
               className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
             >
               {saving ? "Saving…" : "Create rate"}
             </button>
           </div>
-        </section>
+        </fieldset></section>
       )}
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -316,6 +338,8 @@ export default function CurrencyRatesPage() {
         </span>
       </div>
 
+      {!canWrite && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your role has read-only access. Changes require Owner or Finance.</p>}
+      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-11 px-4" onClick={() => void load()}>Retry page data</button>}
       {err && (
         <div className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {err}
@@ -369,6 +393,7 @@ export default function CurrencyRatesPage() {
                   {r.isActive && (
                     <button
                       onClick={() => void deactivate(r.id)}
+                      disabled={!canMutate}
                       className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                     >
                       Deactivate

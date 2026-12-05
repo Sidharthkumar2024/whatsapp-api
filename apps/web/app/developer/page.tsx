@@ -55,6 +55,7 @@ function formatDate(value: string | null): string {
 const DEVELOPER_RESOURCES = [
   { href: "/api-docs", title: "API reference", description: "Browse endpoints, parameters and request examples.", icon: BookOpen },
   { href: "/docs#api", title: "Integration quickstart", description: "Authenticate and verify a key before sending.", icon: ArrowUpRight },
+  { href: "/docs#channel-workflows", title: "Channel workflow guides", description: "SMS, email, Instagram and YouTube setup and public API scope.", icon: BookOpen },
   { href: "/webhooks", title: "Outgoing webhooks", description: "Subscribe to events and inspect deliveries.", icon: Webhook },
 ];
 

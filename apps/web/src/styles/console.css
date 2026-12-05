@@ -33,6 +33,16 @@
   background-color: var(--nx-canvas) !important;
 }
 
+.nx-console[data-portal-appearance="light"] {
+  color-scheme: light;
+  color: var(--nx-text);
+}
+
+:where(.nx-console[data-portal-appearance="light"]) :is(input, textarea)::placeholder {
+  color: var(--nx-muted);
+  opacity: 1;
+}
+
 .nx-console[data-portal-appearance="dark"],
 body:has(.nx-console[data-portal-appearance="dark"]) [data-portal-appearance-overlay] {
   --nx-canvas: #0a0a0b;

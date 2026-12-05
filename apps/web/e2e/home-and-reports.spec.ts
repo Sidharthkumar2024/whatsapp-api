@@ -17,6 +17,9 @@ async function fixture(page: Page, baseURL: string, account: {
   const origin = new URL(baseURL).origin;
   const reportRequests: string[] = [];
   const homeRequests: string[] = [];
+  let homeGate: Promise<void> | null = null;
+  let finishHome: (() => void) | undefined;
+  let failHome = false;
   const campaignRequests: string[] = [];
   const exports: string[] = [];
   let failSetup = true;
@@ -65,6 +68,8 @@ async function fixture(page: Page, baseURL: string, account: {
       case "/api/v1/analytics/home": {
         const number = url.searchParams.get("wabaNumberId");
         homeRequests.push(number ?? "");
+        if (homeGate) await homeGate;
+        if (failHome) return error("WhatsApp activity temporarily unavailable.");
         const totals = number === "support" ? { sent: 10, delivered: 8, read: 6, received: 9 }
           : { sent: 0, delivered: 0, read: 0, received: 0 };
         return success({
@@ -118,6 +123,10 @@ async function fixture(page: Page, baseURL: string, account: {
   return {
     reportRequests,
     homeRequests,
+    holdHome: () => { homeGate = new Promise<void>(resolve => { finishHome = resolve; }); },
+    finishHome: () => { finishHome?.(); homeGate = null; },
+    failHome: () => { failHome = true; },
+    restoreHome: () => { failHome = false; },
     campaignRequests,
     exports,
     restoreSetup: () => { failSetup = false; },
@@ -157,6 +166,35 @@ test("Home preserves Inbox access while retrying and minimizing setup", async ({
   await expect(activity.getByText("82", { exact: true })).toBeVisible();
   await expect(activity.getByRole("link", { name: "Open reports" })).toHaveAttribute("href", "/reports/overview");
 });
+
+for (const width of [1440, 390]) {
+  test(`Home refreshes the selected number activity and recovers a failed refresh at ${width}px`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const data = await fixture(page, baseURL!, { connected: true });
+    await page.goto("/dashboard?number=support", { waitUntil: "domcontentloaded" });
+    const activity = page.getByRole("region", { name: "WhatsApp activity", exact: true });
+    const refresh = activity.getByRole("button", { name: "Refresh WhatsApp activity", exact: true });
+    await expect(activity.getByText("80.0%", { exact: true })).toBeVisible();
+    const initial = data.homeRequests.length;
+    data.holdHome();
+    await refresh.click();
+    await expect(refresh).toBeDisabled();
+    await expect(activity).toHaveAttribute("aria-busy", "true");
+    await expect.poll(() => data.homeRequests.length).toBe(initial + 1);
+    expect(data.homeRequests.at(-1)).toBe("support");
+    data.finishHome();
+    await expect(refresh).toBeEnabled();
+    await expect(activity.getByText("80.0%", { exact: true })).toBeVisible();
+    data.failHome();
+    await refresh.click();
+    await expect(activity.getByRole("alert")).toContainText("WhatsApp activity temporarily unavailable.");
+    data.restoreHome();
+    await activity.getByRole("button", { name: "Retry WhatsApp activity", exact: true }).click();
+    await expect(activity.getByText("80.0%", { exact: true })).toBeVisible();
+    expect(data.homeRequests.every(numberId => numberId === "support")).toBe(true);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
 
 test("Home links to Meta payment when Meta confirms a billing issue", async ({ page, baseURL }) => {
   await fixture(page, baseURL!, { connected: true, metaBilling: "action_required" });
@@ -253,14 +291,14 @@ test("Home opens Analytics with its selected number and matches its dark palette
   await expect(tools.getByRole("link", { name: /Chatbots/ })).toHaveAttribute("href", "/chatbot");
   await page.getByRole("button", { name: "Appearance", exact: true }).click();
   await page.getByRole("button", { name: "Dark", exact: true }).click();
-  await expect(tools.getByRole("link", { name: /Templates/ })).toHaveCSS("background-color", "rgb(27, 41, 35)");
+  await expect(tools.getByRole("link", { name: /Templates/ })).toHaveCSS("background-color", "rgb(20, 20, 22)");
   await expect(home.getByRole("link", { name: "New campaign" })).toHaveCount(0);
   const analytics = home.getByRole("link", { name: "Open analytics" });
   await expect(analytics).toHaveAttribute("href", "/dashboard/analytics?number=support");
   await analytics.hover();
   await page.mouse.down();
   try {
-    await expect(analytics).toHaveCSS("background-color", "rgb(32, 70, 55)");
+    await expect(analytics).toHaveCSS("background-color", "rgb(22, 48, 31)");
   } finally {
     await page.mouse.move(0, 0);
     await page.mouse.up();
@@ -316,24 +354,24 @@ test("Dark header popups keep green open and selected states with visible icons"
     page.getByRole("link", { name: "Ask Nexa Flow", exact: true }),
   ]) {
     await control.hover();
-    await expect(control).toHaveCSS("background-color", "rgb(36, 53, 45)");
-    await expect(control.locator("svg").first()).toHaveCSS("color", "rgb(232, 241, 236)");
+    await expect(control).toHaveCSS("background-color", "rgb(27, 27, 31)");
+    await expect(control.locator("svg").first()).toHaveCSS("color", "rgb(244, 244, 245)");
   }
 
-  const numbers = page.getByRole("button", { name: "WhatsApp numbers" });
+  const numbers = page.getByRole("banner").getByRole("button", { name: "WhatsApp numbers", exact: true });
   await numbers.click();
   const popup = page.getByRole("dialog", { name: "WhatsApp numbers" });
   await expect(numbers).toHaveAttribute("aria-expanded", "true");
-  await expect(numbers).toHaveCSS("background-color", "rgb(32, 70, 55)");
-  await expect(numbers.locator("svg").first()).toHaveCSS("color", "rgb(141, 217, 183)");
-  await expect(popup).toHaveCSS("background-color", "rgb(27, 41, 35)");
-  await expect(popup.getByRole("link", { name: "All numbers" })).toHaveCSS("background-color", "rgb(32, 70, 55)");
+  await expect(numbers).toHaveCSS("background-color", "rgb(22, 48, 31)");
+  await expect(numbers.locator("svg").first()).toHaveCSS("color", "rgb(134, 239, 172)");
+  await expect(popup).toHaveCSS("background-color", "rgb(20, 20, 22)");
+  await expect(popup.getByRole("link", { name: "All numbers" })).toHaveCSS("background-color", "rgb(22, 48, 31)");
   await page.keyboard.press("Escape");
   await expect(numbers).toBeFocused();
   await expect(popup).toBeHidden();
 
   await appearance.click();
-  await expect(appearance).toHaveCSS("background-color", "rgb(32, 70, 55)");
+  await expect(appearance).toHaveCSS("background-color", "rgb(22, 48, 31)");
   await expect(page.getByRole("button", { name: "Dark", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 

@@ -2,7 +2,11 @@
 
 import { spawnSync } from 'node:child_process';
 
-const sshHost = process.env.NEXAFLOW_VPS_HOST || 'root@148.230.120.36';
+const sshHost = process.env.NEXAFLOW_VPS_HOST;
+if (!sshHost) {
+  console.error('Set NEXAFLOW_VPS_HOST for the intended release. No remote check was started. See docs/DEPLOY_VPS.md.');
+  process.exit(1);
+}
 const appDir = process.env.NEXAFLOW_VPS_APP_DIR || '/opt/whatsapp-api';
 const postgresContainer = process.env.NEXAFLOW_POSTGRES_CONTAINER || 'nexaflow-postgres';
 const postgresUser = process.env.NEXAFLOW_POSTGRES_USER || 'nexaflow';

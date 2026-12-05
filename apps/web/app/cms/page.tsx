@@ -4,9 +4,11 @@
 // (pages, blogs, FAQs, testimonials, legal, SEO meta). Backed by module 7:
 // /api/v1/admin/cms. Public surface reads published rows at /api/v1/public/cms.
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
+import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
+import { useScopedUiSession } from "../../src/hooks/useScopedUiSession";
 import { api, ApiClientError } from "../../src/lib/api";
 
 const TYPES = ["PAGE", "BLOG", "FAQ", "TESTIMONIAL", "LEGAL", "SEO_META"] as const;
@@ -33,7 +35,21 @@ const STATUS_STYLES: Record<string, string> = {
 };
 
 export default function CmsPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
+  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  return <CmsPageWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
+}
+
+function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
+  const { user, features, loading, signOut } = auth;
+  const { isCurrent, invalidated } = useScopedUiSession();
+  const canWrite = Boolean(user && canEditPlatformOperations(user.platformRole));
+  const [readReady, setReadReady] = useState(false);
+  const canMutate = canWrite && readReady;
+  const [creating, setCreating] = useState(false);
+  const createInFlight = useRef(false);
+  const readVersion = useRef(0);
+
   const [items, setItems] = useState<Content[]>([]);
   const [typeFilter, setTypeFilter] = useState<string>("");
   const [err, setErr] = useState<string | null>(null);
@@ -166,14 +182,21 @@ export default function CmsPage() {
   }
 
   const refresh = useCallback(async () => {
+    if (!isCurrent()) return;
+    const version = ++readVersion.current; setReadReady(false);
     try {
       setErr(null);
       const q = typeFilter ? `?type=${typeFilter}` : "";
-      setItems(await api.get<Content[]>(`/api/v1/admin/cms${q}`));
+      const rows = await api.get<Content[]>(`/api/v1/admin/cms${q}`);
+      if (!isCurrent() || version !== readVersion.current) return;
+      setItems(rows); setReadReady(true);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to load content (Super Admin only).");
+      if (isCurrent() && version === readVersion.current) setErr(e instanceof ApiClientError ? e.message : "Unable to load content (Super Admin only).");
     }
-  }, [typeFilter]);
+  }, [typeFilter, isCurrent]);
+
+  const latestRead = useRef(refresh);
+  useLayoutEffect(() => { latestRead.current = refresh; }, [refresh]);
 
   useEffect(() => {
     if (user) void refresh();
@@ -181,6 +204,8 @@ export default function CmsPage() {
 
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!canMutate || createInFlight.current || !isCurrent()) return;
+    createInFlight.current = true; setCreating(true);
     setErr(null);
     setNotice(null);
     try {
@@ -196,37 +221,44 @@ export default function CmsPage() {
       };
       if (editingId) {
         await api.patch(`/api/v1/admin/cms/${editingId}`, payload);
+        if (!isCurrent()) return;
         setNotice("Content changes saved.");
       } else {
         await api.post("/api/v1/admin/cms", { ...payload, type });
+        if (!isCurrent()) return;
         setNotice("Content created (draft). Review it, then publish when ready.");
       }
       resetEditor();
-      await refresh();
+      await latestRead.current();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to create content.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Unable to create content.");
+    } finally {
+      if (isCurrent()) { createInFlight.current = false; setCreating(false); }
     }
   }
 
   async function setStatus(id: string, status: string) {
+    if (!canMutate || !isCurrent()) return;
     try {
       await api.patch(`/api/v1/admin/cms/${id}`, { status });
-      await refresh();
+      await latestRead.current();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to update status.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Unable to update status.");
     }
   }
 
   async function remove(id: string) {
-    if (!window.confirm("Delete this content?")) return;
+    if (!canMutate || !isCurrent()) return;
+    if (!window.confirm("Delete this content?") || !isCurrent()) return;
     try {
       await api.delete(`/api/v1/admin/cms/${id}`);
-      await refresh();
+      await latestRead.current();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to delete.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Unable to delete.");
     }
   }
 
+  if (invalidated) return <p role="status" className="p-8 text-sm">The browser account changed. Reopen this page to continue.</p>;
   if (loading || !user) {
     return <div className="p-8 text-sm text-slate-500">Loading...</div>;
   }
@@ -241,23 +273,25 @@ export default function CmsPage() {
         </p>
       </div>
 
+      {!canWrite && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your role has read-only access. Changes require Owner or Operations.</p>}
+      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-11 px-4" onClick={() => void refresh()}>Retry page data</button>}
       {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
       {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
       <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <button type="button" onClick={() => prefillPortalTemplate("privacy")} className="rounded-2xl border border-[#dedcff] bg-[#f6f5ff] p-4 text-left transition hover:border-[#b9b4ef]">
+        <button type="button" disabled={creating} onClick={() => prefillPortalTemplate("privacy")} className="rounded-2xl border border-[#dedcff] bg-[#f6f5ff] p-4 text-left transition hover:border-[#b9b4ef]">
           <span className="text-sm font-bold text-[#393184]">Privacy Policy</span>
           <span className="mt-1 block text-xs text-[#777783]">Create or replace the public privacy-policy page.</span>
         </button>
-        <button type="button" onClick={() => prefillPortalTemplate("contact")} className="rounded-2xl border border-[#dce8e3] bg-[#f3faf7] p-4 text-left transition hover:border-[#acd7c5]">
+        <button type="button" disabled={creating} onClick={() => prefillPortalTemplate("contact")} className="rounded-2xl border border-[#dce8e3] bg-[#f3faf7] p-4 text-left transition hover:border-[#acd7c5]">
           <span className="text-sm font-bold text-[#176f54]">Contact Us</span>
           <span className="mt-1 block text-xs text-[#777783]">Manage public sales, support and office details.</span>
         </button>
-        <button type="button" onClick={() => prefillPortalTemplate("auth-login")} className="rounded-2xl border border-[#d8e5f2] bg-[#f5f9fd] p-4 text-left transition hover:border-[#aecae4]">
+        <button type="button" disabled={creating} onClick={() => prefillPortalTemplate("auth-login")} className="rounded-2xl border border-[#d8e5f2] bg-[#f5f9fd] p-4 text-left transition hover:border-[#aecae4]">
           <span className="text-sm font-bold text-[#285f91]">Login &amp; auth pages</span>
           <span className="mt-1 block text-xs text-[#777783]">Start login copy, then use the presets below for signup, reset and OTP.</span>
         </button>
-        <button type="button" onClick={() => prefillPortalTemplate("system-announcement")} className="rounded-2xl border border-[#f2dfbd] bg-[#fff9ed] p-4 text-left transition hover:border-[#e6c788]">
+        <button type="button" disabled={creating} onClick={() => prefillPortalTemplate("system-announcement")} className="rounded-2xl border border-[#f2dfbd] bg-[#fff9ed] p-4 text-left transition hover:border-[#e6c788]">
           <span className="text-sm font-bold text-[#8a5b11]">Portal announcement</span>
           <span className="mt-1 block text-xs text-[#777783]">Publish a dismissible banner across every signed-in panel.</span>
         </button>
@@ -269,7 +303,7 @@ export default function CmsPage() {
           <button
             key={preset}
             type="button"
-            onClick={() => prefillPortalTemplate(preset)}
+            disabled={creating} onClick={() => prefillPortalTemplate(preset)}
             className="rounded-full border border-[#dedcff] bg-[#f8f7ff] px-3 py-1.5 font-semibold text-[#5147c3] hover:bg-[#efedff]"
           >
             {preset === "auth-signup" ? "Signup" : preset === "auth-reset-password" ? "Reset password" : "OTP / verification"}
@@ -279,7 +313,7 @@ export default function CmsPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[380px,1fr]">
-        <form onSubmit={create} className="h-fit rounded-2xl border border-[#e4e4eb] bg-white p-5 shadow-sm lg:sticky lg:top-20">
+        <form onSubmit={create} className="h-fit rounded-2xl border border-[#e4e4eb] bg-white p-5 shadow-sm lg:sticky lg:top-20"><fieldset disabled={!canMutate || creating} className="min-w-0">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-base font-bold text-slate-950">{editingId ? "Edit content" : "New content"}</h2>
             {editingId && <button type="button" onClick={resetEditor} className="text-xs font-semibold text-[#5c52d6] hover:underline">Cancel edit</button>}
@@ -325,7 +359,7 @@ export default function CmsPage() {
             <input type="number" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
           </label>
           <button type="submit" className="nx-button nx-button-primary mt-4 w-full justify-center">{editingId ? "Save changes" : "Create draft"}</button>
-        </form>
+        </fieldset></form>
 
         <div>
           <div className="mb-3 flex items-center gap-2">
@@ -346,20 +380,20 @@ export default function CmsPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[c.status]}`}>{c.status}</span>
-                    <button onClick={() => void remove(c.id)} className="text-xs text-slate-400 hover:text-red-600">Delete</button>
+                    <button onClick={() => void remove(c.id)} disabled={!canMutate} className="text-xs text-slate-400 hover:text-red-600">Delete</button>
                   </div>
                 </div>
                 {c.excerpt && <p className="mt-1 text-sm text-slate-500">{c.excerpt}</p>}
                 <div className="mt-3 flex gap-2">
-                  <button onClick={() => edit(c)} className="rounded-md border border-[#dedcff] bg-[#f6f5ff] px-3 py-1.5 text-sm font-semibold text-[#5147c3] hover:bg-[#eeedff]">Edit</button>
+                  <button onClick={() => edit(c)} disabled={!canMutate || creating} className="rounded-md border border-[#dedcff] bg-[#f6f5ff] px-3 py-1.5 text-sm font-semibold text-[#5147c3] hover:bg-[#eeedff]">Edit</button>
                   {c.status !== "PUBLISHED" && (
-                    <button onClick={() => void setStatus(c.id, "PUBLISHED")} className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700">Publish</button>
+                    <button onClick={() => void setStatus(c.id, "PUBLISHED")} disabled={!canMutate} className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700">Publish</button>
                   )}
                   {c.status === "PUBLISHED" && (
-                    <button onClick={() => void setStatus(c.id, "DRAFT")} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Unpublish</button>
+                    <button onClick={() => void setStatus(c.id, "DRAFT")} disabled={!canMutate} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Unpublish</button>
                   )}
                   {c.status !== "ARCHIVED" && (
-                    <button onClick={() => void setStatus(c.id, "ARCHIVED")} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Archive</button>
+                    <button onClick={() => void setStatus(c.id, "ARCHIVED")} disabled={!canMutate} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Archive</button>
                   )}
                 </div>
               </div>

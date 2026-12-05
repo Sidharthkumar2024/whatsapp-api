@@ -1,5 +1,10 @@
 # Automation-First PDF Gap Matrix
 
+> Historical 1 June snapshot below. Its Android/backlog and shipped labels are
+> not current release acceptance. Use [current verification](CURRENT_LOCAL_VERIFICATION_2026-12-04.md)
+> and [the 5 December completion record](PRE_DEPLOY_COMPLETION_2026-12-05.md)
+> for current source/provider/device boundaries.
+
 Source: `/Users/sidharthkumar/Downloads/NexaFlow_AI_Claude_Codex_Final_Package/NexaFlow_Codex_Automation_First_Implementation.pdf`
 
 Last aligned: 2026-06-01

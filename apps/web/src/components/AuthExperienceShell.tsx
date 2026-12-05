@@ -3,13 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import {
-  Bot,
-  CheckCircle2,
-  MessageCircle,
-  ShieldCheck,
-  Users,
-} from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { api } from "../lib/api";
 import { LEGAL_OPERATOR, PUBLIC_BRAND } from "../lib/brand";
 import {
@@ -18,6 +12,7 @@ import {
   type PublicPortalContent,
 } from "../lib/portalExperience";
 import { PublicBrandLockup } from "./marketing/PublicBrandLockup";
+import { AuthFeaturePreview } from "./AuthFeaturePreview";
 import { safeHttpUrl, usePartnerPortal, type PartnerPortalBrand } from "../hooks/usePartnerPortal";
 
 /** The partner's logo, or its name, on its own custom domain. */
@@ -27,13 +22,6 @@ function PartnerLockup({ brand, dark = false }: { brand: PartnerPortalBrand; dar
     ? <img src={logo} alt={brand.name} className="h-10 w-auto max-w-[220px] object-contain" />
     : <span className={`text-lg font-extrabold tracking-tight ${dark ? "text-white" : "text-[#17271b]"}`}>{brand.name}</span>;
 }
-
-const outcomes = [
-  { icon: MessageCircle, label: "Shared WhatsApp inbox" },
-  { icon: Bot, label: "Automated follow-ups" },
-  { icon: Users, label: "Conversation assignments" },
-  { icon: ShieldCheck, label: "Meta onboarding" },
-];
 
 const FALLBACK: PublicPortalContent = {
   title: "Bring your team together on WhatsApp",
@@ -95,43 +83,28 @@ export function AuthExperienceShell({ children, homeHref }: { children: ReactNod
   const partnerTerms = safeHttpUrl(partner?.termsUrl);
 
   return (
-    <div className="min-h-full bg-[#f7f9f3]">
+    <div className="min-h-full bg-[#f7f9f3] [color-scheme:light]">
       <div className="mx-auto grid min-h-svh max-w-[1680px] lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-        <aside className="relative isolate hidden flex-col overflow-hidden bg-[#17271b] bg-[radial-gradient(ellipse_at_top_right,#3a522a,transparent_65%)] px-10 py-9 text-white lg:flex xl:px-16">
+        <aside className="relative isolate hidden flex-col items-center overflow-hidden bg-[#080c09] px-8 py-9 text-white lg:flex xl:px-12">
           {partner ? (
-            <span className="relative inline-flex self-start">{lockup(true)}</span>
+            <span className="relative inline-flex">{lockup(true)}</span>
           ) : (
-            <Link href={homeHref} className="relative inline-flex self-start rounded-xl" aria-label={`${brandLabel} home`}>
+            <Link href={homeHref} className="relative inline-flex rounded-xl" aria-label={`${brandLabel} home`}>
               {lockup(true)}
             </Link>
           )}
 
-          <div className="relative my-auto max-w-xl py-14">
-            <span className="inline-flex rounded-full border border-[#93b879]/45 bg-[#a9d38b]/10 px-3 py-1.5 text-xs font-bold text-[#d5ebbd]">
-              WhatsApp for business teams
-            </span>
-            <h2 className="nx-display mt-5 text-pretty text-4xl leading-[1.08] text-white xl:text-5xl">
+          {publishedContent && <div className="relative mt-8 max-w-xl text-center">
+            <h2 className="nx-display text-pretty text-2xl leading-tight text-white xl:text-3xl">
               {content.title}
             </h2>
-            <p className="mt-5 max-w-lg text-base leading-7 text-[#cedec7]">
+            <p className="mt-3 max-w-lg text-sm leading-6 text-[#cedec7]">
               {content.excerpt}
             </p>
-            <ul className="mt-8 grid gap-3 xl:grid-cols-2">
-              {outcomes.map((item) => (
-                <li
-                  key={item.label}
-                  className="flex items-center gap-3 rounded-xl border border-white/15 bg-white/5 px-4 py-3"
-                >
-                  <item.icon aria-hidden="true" className="h-4 w-4 shrink-0 text-[#c7ea9f]" />
-                  <span className="text-sm font-medium text-[#eef5e9]">
-                    {item.label}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          </div>}
+          <AuthFeaturePreview accent={partner?.primaryColor} />
 
-          <div className="relative flex items-center gap-2 text-sm text-[#cedec7]">
+          <div className="relative mt-5 flex items-center gap-2 text-xs text-[#a9b5aa]">
             <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0 text-[#c7ea9f]" />
             {content.body}
           </div>

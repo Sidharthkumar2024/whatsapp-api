@@ -4,10 +4,12 @@
 // Backed by /api/v1/admin/languages. Lets operators manage launch
 // languages, tenant defaults, and translation-job queue rows.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { useScopedPlatformApi } from "../../src/hooks/useScopedPlatformApi";
 import { useAuth } from "../../src/hooks/useAuth";
-import { api, ApiClientError } from "../../src/lib/api";
+import { ApiClientError } from "../../src/lib/api";
 
 type Direction = "LTR" | "RTL";
 type SourceType =
@@ -127,11 +129,18 @@ const SOURCE_TYPES: SourceType[] = [
 ];
 
 export default function LanguagesPage() {
-  const { user, features, loading, signOut } = useAuth({
-    required: true,
-    roles: ["SUPER_ADMIN"],
-  });
+  const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
+  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  return <LanguagesWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
+}
 
+function LanguagesWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
+  const { user, features, signOut } = auth;
+  const { api, isCurrent, invalidated } = useScopedPlatformApi();
+
+  const languageReadSequence = useRef(0);
+  const [languagesLoaded, setLanguagesLoaded] = useState(false);
+  const canManage = canEditPlatformOperations(user?.platformRole) && !invalidated;
   const [languages, setLanguages] = useState<LanguageRow[]>([]);
   const [jobs, setJobs] = useState<TranslationJobRow[]>([]);
   const [jobTotal, setJobTotal] = useState(0);
@@ -147,15 +156,20 @@ export default function LanguagesPage() {
   const [saving, setSaving] = useState(false);
 
   const loadLanguages = async () => {
+    if (!isCurrent()) return;
+    const sequence = ++languageReadSequence.current;
     setBusy(true);
     setErr(null);
     try {
       const suffix = activeOnly ? "?activeOnly=true" : "";
       const rows = await api.get<LanguageRow[]>(`/api/v1/admin/languages${suffix}`);
-      setLanguages(rows);
+      if (!isCurrent() || sequence !== languageReadSequence.current) return;
+      setLanguages(rows); setLanguagesLoaded(true);
     } catch (e) {
+      if (!isCurrent() || sequence !== languageReadSequence.current) return;
       setErr(e instanceof ApiClientError ? e.message : "Failed to load languages");
     } finally {
+      if (!isCurrent() || sequence !== languageReadSequence.current) return;
       setBusy(false);
     }
   };
@@ -163,9 +177,11 @@ export default function LanguagesPage() {
   const loadJobs = async () => {
     try {
       const data = await api.get<TranslationJobsResponse>("/api/v1/admin/languages/jobs?limit=12");
+      if (!isCurrent()) return;
       setJobs(data.items);
       setJobTotal(data.total);
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Failed to load translation jobs");
     }
   };
@@ -209,6 +225,7 @@ export default function LanguagesPage() {
   };
 
   const saveLanguage = async () => {
+    if (!canManage || !languagesLoaded || !isCurrent()) return;
     setSaving(true);
     setErr(null);
     setNotice(null);
@@ -227,32 +244,41 @@ export default function LanguagesPage() {
         isLaunchLanguage: languageForm.isLaunchLanguage,
         displayOrder,
       });
+      if (!isCurrent()) return;
       setNotice("Language saved.");
+      if (!isCurrent()) return;
       setLanguageForm(EMPTY_LANGUAGE_FORM);
       await loadLanguages();
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Failed to save language");
     } finally {
+      if (!isCurrent()) return;
       setSaving(false);
     }
   };
 
   const seedLaunchLanguages = async () => {
+    if (!canManage || !languagesLoaded || !isCurrent()) return;
     setSaving(true);
     setErr(null);
     setNotice(null);
     try {
       const rows = await api.post<LanguageRow[]>("/api/v1/admin/languages/seed-launch");
       setLanguages(rows);
+      if (!isCurrent()) return;
       setNotice("Launch languages seeded.");
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Failed to seed launch languages");
     } finally {
+      if (!isCurrent()) return;
       setSaving(false);
     }
   };
 
   const saveCustomerDefaults = async () => {
+    if (!canManage || !languagesLoaded || !isCurrent()) return;
     setSaving(true);
     setErr(null);
     setNotice(null);
@@ -263,15 +289,19 @@ export default function LanguagesPage() {
         allowAutoTranslate: tenantForm.allowAutoTranslate,
         requireApprovalForSensitive: tenantForm.requireApprovalForSensitive,
       });
+      if (!isCurrent()) return;
       setNotice("Customer language defaults saved.");
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Failed to save customer language defaults");
     } finally {
+      if (!isCurrent()) return;
       setSaving(false);
     }
   };
 
   const savePartnerDefaults = async () => {
+    if (!canManage || !languagesLoaded || !isCurrent()) return;
     setSaving(true);
     setErr(null);
     setNotice(null);
@@ -284,15 +314,19 @@ export default function LanguagesPage() {
           .filter(Boolean),
         allowCustomerOverride: partnerForm.allowCustomerOverride,
       });
+      if (!isCurrent()) return;
       setNotice("Partner language defaults saved.");
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Failed to save partner language defaults");
     } finally {
+      if (!isCurrent()) return;
       setSaving(false);
     }
   };
 
   const createJob = async () => {
+    if (!canManage || !languagesLoaded || !isCurrent()) return;
     setSaving(true);
     setErr(null);
     setNotice(null);
@@ -304,22 +338,24 @@ export default function LanguagesPage() {
         sourceLanguageCode: jobForm.sourceLanguageCode,
         targetLanguageCode: jobForm.targetLanguageCode,
       });
+      if (!isCurrent()) return;
       setNotice("Translation job queued.");
       setJobForm((form) => ({ ...EMPTY_JOB_FORM, tenantId: form.tenantId }));
       await loadJobs();
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Failed to queue translation job");
     } finally {
+      if (!isCurrent()) return;
       setSaving(false);
     }
   };
 
-  if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
-  }
+  if (invalidated || !user) return <p role="status" className="p-5 text-sm">The browser account changed. Reopen this page to continue.</p>;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
+      {!canManage && <p role="status" className="mb-4 text-sm text-slate-600">Read-only: language changes and translation jobs require Owner or Operations access.</p>}
       <div className="mb-6 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">
@@ -337,7 +373,7 @@ export default function LanguagesPage() {
         <div className="flex flex-wrap gap-2">
           <button
             onClick={() => void seedLaunchLanguages()}
-            disabled={saving}
+            disabled={!canManage || !languagesLoaded || saving}
             className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
           >
             Seed launch set
@@ -457,14 +493,15 @@ export default function LanguagesPage() {
           <section className="rounded-lg border border-slate-200 bg-white p-5">
             <h2 className="text-sm font-semibold text-slate-950">Add or edit language</h2>
             <div className="mt-4 grid grid-cols-1 gap-3">
-              <Input label="Code" value={languageForm.code} onChange={(value) => setLanguageForm((form) => ({ ...form, code: value.toLowerCase() }))} placeholder="en" maxLength={16} />
-              <Input label="English name" value={languageForm.name} onChange={(value) => setLanguageForm((form) => ({ ...form, name: value }))} placeholder="English" />
-              <Input label="Native name" value={languageForm.nativeName} onChange={(value) => setLanguageForm((form) => ({ ...form, nativeName: value }))} placeholder="English" />
+              <Input disabled={saving || !canManage || !languagesLoaded} label="Code" value={languageForm.code} onChange={(value) => setLanguageForm((form) => ({ ...form, code: value.toLowerCase() }))} placeholder="en" maxLength={16} />
+              <Input disabled={saving || !canManage || !languagesLoaded} label="English name" value={languageForm.name} onChange={(value) => setLanguageForm((form) => ({ ...form, name: value }))} placeholder="English" />
+              <Input disabled={saving || !canManage || !languagesLoaded} label="Native name" value={languageForm.nativeName} onChange={(value) => setLanguageForm((form) => ({ ...form, nativeName: value }))} placeholder="English" />
               <div className="grid grid-cols-2 gap-3">
                 <label className="text-sm">
                   <span className="mb-1 block font-medium text-slate-700">Direction</span>
                   <select
                     value={languageForm.direction}
+                    disabled={saving || !canManage || !languagesLoaded}
                     onChange={(event) => setLanguageForm((form) => ({ ...form, direction: event.target.value as Direction }))}
                     className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
                   >
@@ -472,12 +509,13 @@ export default function LanguagesPage() {
                     <option value="RTL">RTL</option>
                   </select>
                 </label>
-                <Input label="Order" value={languageForm.displayOrder} onChange={(value) => setLanguageForm((form) => ({ ...form, displayOrder: value }))} inputMode="numeric" />
+                <Input disabled={saving || !canManage || !languagesLoaded} label="Order" value={languageForm.displayOrder} onChange={(value) => setLanguageForm((form) => ({ ...form, displayOrder: value }))} inputMode="numeric" />
               </div>
               <label className="flex items-center gap-2 text-sm text-slate-600">
                 <input
                   type="checkbox"
                   checked={languageForm.isActive}
+                    disabled={saving || !canManage || !languagesLoaded}
                   onChange={(event) => setLanguageForm((form) => ({ ...form, isActive: event.target.checked }))}
                 />
                 Active
@@ -486,13 +524,14 @@ export default function LanguagesPage() {
                 <input
                   type="checkbox"
                   checked={languageForm.isLaunchLanguage}
+                    disabled={saving || !canManage || !languagesLoaded}
                   onChange={(event) => setLanguageForm((form) => ({ ...form, isLaunchLanguage: event.target.checked }))}
                 />
                 Launch language
               </label>
               <button
                 onClick={() => void saveLanguage()}
-                disabled={saving}
+                disabled={!canManage || !languagesLoaded || saving}
                 className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
               >
                 {saving ? "Saving…" : "Save language"}
@@ -503,20 +542,22 @@ export default function LanguagesPage() {
           <section className="rounded-lg border border-slate-200 bg-white p-5">
             <h2 className="text-sm font-semibold text-slate-950">Customer defaults</h2>
             <div className="mt-4 space-y-3">
-              <Input label="Customer tenant ID" value={tenantForm.tenantId} onChange={(value) => setTenantForm((form) => ({ ...form, tenantId: value }))} placeholder="tenant cuid" />
+              <Input disabled={saving || !canManage || !languagesLoaded} label="Customer tenant ID" value={tenantForm.tenantId} onChange={(value) => setTenantForm((form) => ({ ...form, tenantId: value }))} placeholder="tenant cuid" />
               <div className="grid grid-cols-2 gap-3">
                 <LanguageSelect
+                disabled={saving || !canManage || !languagesLoaded}
                   label="Language"
                   value={tenantForm.languageCode}
                   options={languageOptions}
                   onChange={(value) => setTenantForm((form) => ({ ...form, languageCode: value }))}
                 />
-                <Input label="Locale" value={tenantForm.locale} onChange={(value) => setTenantForm((form) => ({ ...form, locale: value }))} placeholder="en-IN" />
+                <Input disabled={saving || !canManage || !languagesLoaded} label="Locale" value={tenantForm.locale} onChange={(value) => setTenantForm((form) => ({ ...form, locale: value }))} placeholder="en-IN" />
               </div>
               <label className="flex items-center gap-2 text-sm text-slate-600">
                 <input
                   type="checkbox"
                   checked={tenantForm.allowAutoTranslate}
+                    disabled={saving || !canManage || !languagesLoaded}
                   onChange={(event) => setTenantForm((form) => ({ ...form, allowAutoTranslate: event.target.checked }))}
                 />
                 Allow auto-translate
@@ -525,13 +566,14 @@ export default function LanguagesPage() {
                 <input
                   type="checkbox"
                   checked={tenantForm.requireApprovalForSensitive}
+                    disabled={saving || !canManage || !languagesLoaded}
                   onChange={(event) => setTenantForm((form) => ({ ...form, requireApprovalForSensitive: event.target.checked }))}
                 />
                 Sensitive copy needs approval
               </label>
               <button
                 onClick={() => void saveCustomerDefaults()}
-                disabled={saving || !tenantForm.tenantId.trim()}
+                disabled={!canManage || !languagesLoaded || saving || !tenantForm.tenantId.trim()}
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
               >
                 Save customer defaults
@@ -545,25 +587,27 @@ export default function LanguagesPage() {
         <section className="rounded-lg border border-slate-200 bg-white p-5">
           <h2 className="text-sm font-semibold text-slate-950">Partner language policy</h2>
           <div className="mt-4 space-y-3">
-            <Input label="Partner tenant ID" value={partnerForm.partnerTenantId} onChange={(value) => setPartnerForm((form) => ({ ...form, partnerTenantId: value }))} placeholder="white-label tenant cuid" />
+            <Input disabled={saving || !canManage || !languagesLoaded} label="Partner tenant ID" value={partnerForm.partnerTenantId} onChange={(value) => setPartnerForm((form) => ({ ...form, partnerTenantId: value }))} placeholder="white-label tenant cuid" />
             <LanguageSelect
+                disabled={saving || !canManage || !languagesLoaded}
               label="Default language"
               value={partnerForm.defaultLanguageCode}
               options={languageOptions}
               onChange={(value) => setPartnerForm((form) => ({ ...form, defaultLanguageCode: value }))}
             />
-            <Input label="Allowed languages" value={partnerForm.allowedLanguages} onChange={(value) => setPartnerForm((form) => ({ ...form, allowedLanguages: value }))} placeholder="en,hi,ar" />
+            <Input disabled={saving || !canManage || !languagesLoaded} label="Allowed languages" value={partnerForm.allowedLanguages} onChange={(value) => setPartnerForm((form) => ({ ...form, allowedLanguages: value }))} placeholder="en,hi,ar" />
             <label className="flex items-center gap-2 text-sm text-slate-600">
               <input
                 type="checkbox"
                 checked={partnerForm.allowCustomerOverride}
+                    disabled={saving || !canManage || !languagesLoaded}
                 onChange={(event) => setPartnerForm((form) => ({ ...form, allowCustomerOverride: event.target.checked }))}
               />
               Customers may override partner default
             </label>
             <button
               onClick={() => void savePartnerDefaults()}
-              disabled={saving || !partnerForm.partnerTenantId.trim()}
+              disabled={!canManage || !languagesLoaded || saving || !partnerForm.partnerTenantId.trim()}
               className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
             >
               Save partner policy
@@ -584,7 +628,7 @@ export default function LanguagesPage() {
             </span>
           </div>
           <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-            <Input label="Tenant ID" value={jobForm.tenantId} onChange={(value) => setJobForm((form) => ({ ...form, tenantId: value }))} placeholder="tenant cuid" />
+            <Input disabled={saving || !canManage || !languagesLoaded} label="Tenant ID" value={jobForm.tenantId} onChange={(value) => setJobForm((form) => ({ ...form, tenantId: value }))} placeholder="tenant cuid" />
             <label className="text-sm">
               <span className="mb-1 block font-medium text-slate-700">Source type</span>
               <select
@@ -599,15 +643,17 @@ export default function LanguagesPage() {
                 ))}
               </select>
             </label>
-            <Input label="Source ID" value={jobForm.sourceId} onChange={(value) => setJobForm((form) => ({ ...form, sourceId: value }))} placeholder="template id, flow id, key id" />
+            <Input disabled={saving || !canManage || !languagesLoaded} label="Source ID" value={jobForm.sourceId} onChange={(value) => setJobForm((form) => ({ ...form, sourceId: value }))} placeholder="template id, flow id, key id" />
             <div className="grid grid-cols-2 gap-3">
               <LanguageSelect
+                disabled={saving || !canManage || !languagesLoaded}
                 label="From"
                 value={jobForm.sourceLanguageCode}
                 options={languageOptions}
                 onChange={(value) => setJobForm((form) => ({ ...form, sourceLanguageCode: value }))}
               />
               <LanguageSelect
+                disabled={saving || !canManage || !languagesLoaded}
                 label="To"
                 value={jobForm.targetLanguageCode}
                 options={languageOptions}
@@ -617,7 +663,7 @@ export default function LanguagesPage() {
           </div>
           <button
             onClick={() => void createJob()}
-            disabled={saving || !jobForm.tenantId.trim() || !jobForm.sourceId.trim()}
+            disabled={!canManage || !languagesLoaded || saving || !jobForm.tenantId.trim() || !jobForm.sourceId.trim()}
             className="mt-4 rounded-md bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
           >
             Queue translation job
@@ -700,6 +746,7 @@ function StatusBadge({ active }: { active: boolean }) {
 }
 
 function Input({
+  disabled,
   label,
   value,
   onChange,
@@ -707,6 +754,7 @@ function Input({
   maxLength,
   inputMode,
 }: {
+  disabled?: boolean;
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -718,6 +766,7 @@ function Input({
     <label className="text-sm">
       <span className="mb-1 block font-medium text-slate-700">{label}</span>
       <input
+        disabled={disabled}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
@@ -730,11 +779,13 @@ function Input({
 }
 
 function LanguageSelect({
+  disabled,
   label,
   value,
   options,
   onChange,
 }: {
+  disabled?: boolean;
   label: string;
   value: string;
   options: Array<{ code: string; name: string }>;
@@ -744,6 +795,7 @@ function LanguageSelect({
     <label className="text-sm">
       <span className="mb-1 block font-medium text-slate-700">{label}</span>
       <select
+        disabled={disabled}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"

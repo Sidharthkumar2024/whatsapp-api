@@ -1,14 +1,17 @@
 import { expect, test } from "@playwright/test";
+import { ANDROID_PREVIEW_APK_URL, ANDROID_PREVIEW_VERSION } from "../src/lib/portalLinks";
 
 test("mobile page presents native availability and keeps browser guides secondary", async ({ page }) => {
   await page.goto("/mobile");
   await expect(page.getByRole("heading", { level: 1, name: "Your team inbox. Ready to go." })).toBeVisible();
   const download = page.getByRole("link", { name: "Download Android preview", exact: true });
-  await expect(download).toHaveAttribute("href", "https://whatsapp.nexadly.com/downloads/Nexa-Flow-Preview-0.2.1.apk");
+  await expect(download).toHaveAttribute("href", ANDROID_PREVIEW_APK_URL);
+  await expect(download).toHaveAttribute("href", /^https:\/\/whatsapp\.nexadly\.com\/downloads\/Nexa-Flow-Inbox-Preview-[\d.]+\.apk$/);
+  await expect(page.getByText(`Android preview ${ANDROID_PREVIEW_VERSION}`, { exact: false })).toBeVisible();
   expect((await download.boundingBox())?.height).toBeGreaterThanOrEqual(48);
 
   const apps = page.getByRole("region", { name: "Native mobile apps" });
-  await expect(apps).toContainText("Background push notifications are not included.");
+  await expect(apps).toContainText("open Notification settings from your Inbox account menu, choose Set up alerts and allow notifications.");
   await expect(apps).toContainText("The native iPhone app is not available for download yet.");
   await expect(apps.getByRole("link", { name: /iPhone|TestFlight|App Store/ })).toHaveCount(0);
 

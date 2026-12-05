@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assertChannelAvailable } from "./channelAvailability.service";
 
 const mocks = vi.hoisted(() => ({
   accountFindMany: vi.fn(),
@@ -59,6 +60,30 @@ describe("comment rule configuration", () => {
     expect(() => validateCommentRuleOptions({ trigger: "COMMENT", replyVia: "DM", waNumberId: "number", waText: "Hello" })).not.toThrow();
   });
 
+  it("limits rotation to comment rules with a first public reply", async () => {
+    const publicReplyVariants = ["We sent the information."];
+    expect(() => validateCommentRuleOptions({ trigger: "DM", publicReplyVariants })).toThrow();
+    expect(() => validateCommentRuleOptions({ trigger: "COMMENT", replyVia: "DM", publicReplyVariants })).toThrow();
+    await createRule("tenant-a", {
+      name: "Comment rotation", trigger: "COMMENT", replyVia: "DM", matchType: "ANY",
+      responseText: "The private response", publicReply: "  Check your inbox.  ", publicReplyVariants,
+    });
+    expect(mocks.ruleCreate).toHaveBeenCalledWith({ data: expect.objectContaining({
+      tenantId: "tenant-a", publicReply: "Check your inbox.", publicReplyVariants,
+    }) });
+  });
+
+  it("keeps rotation when toggling a rule, and clears it when an older editor removes the public note", async () => {
+    mocks.ruleFindFirst.mockResolvedValue({
+      id: "rule-a", trigger: "COMMENT", replyVia: "DM", matchType: "ANY", enabled: true,
+      publicReply: "Check your inbox.", publicReplyVariants: ["The details are in your inbox."],
+    });
+    await updateRule("tenant-a", "rule-a", { enabled: false });
+    expect(mocks.ruleUpdate).toHaveBeenLastCalledWith({ where: { id: "rule-a", tenantId: "tenant-a" }, data: { enabled: false } });
+    await updateRule("tenant-a", "rule-a", { publicReply: null });
+    expect(mocks.ruleUpdate).toHaveBeenLastCalledWith({ where: { id: "rule-a", tenantId: "tenant-a" }, data: { publicReply: null, publicReplyVariants: [] } });
+  });
+
   it("refuses a WhatsApp number belonging to another workspace before saving", async () => {
     mocks.numberFindFirst.mockResolvedValue(null);
     await expect(createRule("tenant-a", {
@@ -91,6 +116,63 @@ describe("comment rule configuration", () => {
     await updateRule("tenant-a", "rule-a", { enabled: false });
     expect(mocks.numberFindFirst).not.toHaveBeenCalled();
     expect(mocks.ruleUpdate).toHaveBeenCalledWith({ where: { id: "rule-a", tenantId: "tenant-a" }, data: { enabled: false } });
+  });
+});
+
+describe("existing rule editor updates", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("keeps the full editor payload tenant-bound and does not recreate the rule", async () => {
+    mocks.ruleFindFirst.mockResolvedValue({ id: "rule-a", trigger: "COMMENT", replyVia: "DM", matchType: "ANY", enabled: true, platform: "FACEBOOK", waNumberId: null, waText: null });
+    mocks.numberFindFirst.mockResolvedValue({ id: "number-a" });
+    const input = { name: "  Edited rule  ", trigger: "COMMENT", replyVia: "DM", matchType: "AI_INTENT", keywords: [], responseText: "  Your price  ", enabled: true, order: 4, platform: "FACEBOOK", postIds: ["post-a", "post-a"], publicReply: "  Check your inbox  ", intent: "  Wants a quote  ", waNumberId: "number-a", waText: "  Hello  " };
+    await updateRule("tenant-a", "rule-a", input);
+    expect(mocks.ruleFindFirst).toHaveBeenCalledWith({ where: { id: "rule-a", tenantId: "tenant-a" } });
+    expect(mocks.ruleUpdate).toHaveBeenCalledWith({ where: { id: "rule-a", tenantId: "tenant-a" }, data: { ...input, name: "Edited rule", responseText: "Your price", postIds: ["post-a"], publicReply: "Check your inbox", intent: "Wants a quote", waText: "Hello" } });
+    expect(mocks.ruleCreate).not.toHaveBeenCalled();
+  });
+
+  it("does not consult or update another workspace's rule", async () => {
+    mocks.ruleFindFirst.mockResolvedValue(null);
+    await expect(updateRule("tenant-a", "foreign-rule", { responseText: "Hello" })).rejects.toMatchObject({ statusCode: 404 });
+    expect(mocks.ruleUpdate).not.toHaveBeenCalled();
+  });
+
+  it("permits clearing a WhatsApp continuation when the Facebook rule remains enabled", async () => {
+    mocks.ruleFindFirst.mockResolvedValue({ id: "rule-a", trigger: "COMMENT", replyVia: "DM", matchType: "ANY", enabled: true, platform: "FACEBOOK", waNumberId: "old-number", waText: "Hello" });
+    vi.mocked(assertChannelAvailable).mockImplementation(async channel => {
+      if (channel === "WHATSAPP") throw new Error("WhatsApp is disabled");
+    });
+    try {
+      await updateRule("tenant-a", "rule-a", { waNumberId: null, waText: null });
+      expect(assertChannelAvailable).toHaveBeenCalledExactlyOnceWith("FACEBOOK", "tenant-a");
+      expect(mocks.ruleUpdate).toHaveBeenCalledWith({ where: { id: "rule-a", tenantId: "tenant-a" }, data: { waNumberId: null, waText: null } });
+    } finally {
+      vi.mocked(assertChannelAvailable).mockResolvedValue(undefined);
+    }
+  });
+});
+
+describe("once-per-sender editor options", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("persists the comment-only option on create and edit for the authenticated tenant", async () => {
+    await createRule("tenant-a", { name: "Once", trigger: "COMMENT", replyVia: "DM", responseText: "Details", oncePerSender: true });
+    expect(mocks.ruleCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ tenantId: "tenant-a", oncePerSender: true }) });
+    mocks.ruleFindFirst.mockResolvedValue({ id: "rule-a", trigger: "COMMENT", replyVia: "DM", enabled: true, platform: "FACEBOOK", waNumberId: null, oncePerSender: true });
+    await updateRule("tenant-a", "rule-a", { oncePerSender: false });
+    expect(mocks.ruleUpdate).toHaveBeenCalledWith({ where: { id: "rule-a", tenantId: "tenant-a" }, data: { oncePerSender: false } });
+  });
+
+  it("rejects enabling the option for a DM rule", async () => {
+    await expect(createRule("tenant-a", { name: "Wrong trigger", trigger: "DM", responseText: "Details", oncePerSender: true })).rejects.toMatchObject({ statusCode: 400 });
+    expect(mocks.ruleCreate).not.toHaveBeenCalled();
+  });
+
+  it("lets an older editor change a comment rule to DM without retaining an invisible comment restriction", async () => {
+    mocks.ruleFindFirst.mockResolvedValue({ id: "rule-a", trigger: "COMMENT", replyVia: "DM", enabled: true, platform: "INSTAGRAM", waNumberId: null, oncePerSender: true });
+    await updateRule("tenant-a", "rule-a", { trigger: "DM" });
+    expect(mocks.ruleUpdate).toHaveBeenCalledWith({ where: { id: "rule-a", tenantId: "tenant-a" }, data: expect.objectContaining({ trigger: "DM", oncePerSender: false }) });
   });
 });
 

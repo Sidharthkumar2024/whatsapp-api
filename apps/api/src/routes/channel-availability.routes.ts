@@ -26,7 +26,7 @@ adminChannelAvailabilityRouter.get("/", requirePlatformCapability(PlatformCapabi
 });
 
 const patchSchema = z.object({
-  channels: z.object({ WHATSAPP: z.boolean().optional(), INSTAGRAM: z.boolean().optional(), FACEBOOK: z.boolean().optional(), WEBCHAT: z.boolean().optional() })
+  channels: z.object({ WHATSAPP: z.boolean().optional(), INSTAGRAM: z.boolean().optional(), FACEBOOK: z.boolean().optional(), WEBCHAT: z.boolean().optional(), TELEGRAM: z.boolean().optional() })
     .strict().refine(value => Object.keys(value).length > 0, "Choose at least one channel."),
   expectedUpdatedAt: z.string().datetime().nullable(),
 }).strict();
@@ -39,7 +39,7 @@ adminChannelAvailabilityRouter.patch("/", requirePlatformCapability(PlatformCapa
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('platform-channel-availability', 0))`;
       const current = await getGlobalChannelAvailability(tx);
       if (current.updatedAt !== input.expectedUpdatedAt) throw new ApiError(ErrorCodes.CONFLICT, 409, "Channel availability changed. Refresh before saving.");
-      const { TELEGRAM: _unsupported, ...supported } = current.channels;
+      const supported = current.channels;
       await tx.platformSetting.upsert({ where: { id: "platform" }, create: { id: "platform", channelAvailability: JSON.stringify({ ...supported, ...input.channels }) }, update: { channelAvailability: JSON.stringify({ ...supported, ...input.channels }) }, select: { id: true } });
       const updated = await getGlobalChannelAvailability(tx);
       await logAudit({ tenantId: null, userId: req.userId!, action: "UPDATE", resource: "ChannelAvailability", resourceId: "platform", oldValues: current.channels, newValues: updated.channels, ...extractRequestMeta(req) }, tx);

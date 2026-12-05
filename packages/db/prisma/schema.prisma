@@ -249,6 +249,15 @@ model Tenant {
   knowledgeBaseEntries            KnowledgeBaseEntry[]
   knowledgeBases                  KnowledgeBase[]
   aiAgents                        AiAgent[]
+  aiAgentChannelBindings          AiAgentChannelBinding[]
+  nativeAiReplyJobs                NativeAiReplyJob[]
+  nativeFlowBindings              NativeFlowBinding[]
+  telegramConnections             TelegramBotConnection[]
+  telegramUpdateReceipts          TelegramUpdateReceipt[]
+  telegramDestinations            TelegramChatDestination[]
+  telegramOutbounds               TelegramOutbound[]
+  flowNodeExecutions              FlowNodeExecution[]
+  commentContinuations            CommentContinuation[]
   invoices                        Invoice[]
   wallets                         Wallet[]
   walletTransactions              WalletTransaction[]              @relation("TenantWalletTransactions")
@@ -259,6 +268,10 @@ model Tenant {
   partnerSettlements              PartnerSettlement[]
   passwordResetTokens             PasswordResetToken[]
   emailVerificationTokens         EmailVerificationToken[]
+  emailCampaignTemplates          EmailCampaignTemplate[]
+  emailMarketingCampaigns         EmailMarketingCampaign[]
+  emailMarketingDeliveries        EmailMarketingDelivery[]
+  smsTemplates                    SmsTemplate[]
   cannedReplies                   CannedReply[]
   conversationNotes               ConversationNote[]
   followUpTasks                   FollowUpTask[]
@@ -304,6 +317,7 @@ model Tenant {
   metaAdsAudiences                MetaAdsAudience[]
   googleAdsConnection             GoogleAdsConnection?
   adPlans                         AdPlan[]
+  whatsappAdSetups                 WhatsAppAdSetup[]
   adsOAuthStates                  AdsOAuthState[]
   walletRiskAssessments           WalletRiskAssessment[]
   providerHealthSamples           ProviderHealthSample[]
@@ -315,6 +329,7 @@ model Tenant {
   retentionConfig                 RetentionConfig?
   analyticsReportSchedules        AnalyticsReportSchedule[]
   wabaNumbers                     WabaNumber[]
+  whatsAppAccountEvents           WhatsAppAccountEvent[]
   whatsappNotificationPreferences WhatsAppNotificationPreference[]
   whatsappNotificationDeliveries  WhatsAppNotificationDelivery[]
   whatsappBusinessAlertOutbox     WhatsAppBusinessAlertOutbox[]
@@ -366,6 +381,7 @@ model Tenant {
   partnerAccountCharges PartnerAccountCharge[] @relation("PartnerAccountCharges")
 
   @@index([parentTenantId])
+  @@index([wabaId])
   @@index([status])
   @@index([referredByPartnerId])
   @@index([referredByCustomerId])
@@ -424,6 +440,7 @@ model WabaNumber {
   updatedAt DateTime @updatedAt
 
   @@index([tenantId])
+  @@index([wabaId])
   @@index([tenantId, status])
 }
 
@@ -469,6 +486,26 @@ model WabaNumberHealthEvent {
   createdAt    DateTime   @default(now())
 
   @@index([tenantId, wabaNumberId, createdAt])
+}
+
+/// Signed account_update lifecycle facts; a system audit record, not a user action.
+/// Contains only allowlisted metadata, never the raw webhook or credentials.
+model WhatsAppAccountEvent {
+  id              String   @id @default(cuid())
+  tenantId        String
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  wabaId          String
+  phoneNumber     String?
+  eventKey        String   @unique
+  event           String
+  providerEventAt DateTime
+  facts           Json
+  healthStatus    String?
+  applied         Boolean  @default(false)
+  receivedAt      DateTime @default(now())
+
+  @@index([tenantId, wabaId, providerEventAt])
+  @@index([tenantId, receivedAt])
 }
 
 enum ProductCategory {
@@ -1387,6 +1424,9 @@ model User {
   whatsappNotificationDeliveries WhatsAppNotificationDelivery[]
   customerAccountProfile         CustomerAccountProfile?
   createdAdPlans                 AdPlan[]                         @relation("AdPlanCreator")
+  createdWhatsAppAdSetups         WhatsAppAdSetup[]                @relation("WhatsAppAdSetupCreator")
+  createdTelegramConnections     TelegramBotConnection[]          @relation("TelegramConnectionCreator")
+  requestedTelegramOutbounds     TelegramOutbound[]               @relation("TelegramOutboundActor")
 
   lastLoginAt DateTime?
   createdAt   DateTime  @default(now())
@@ -1702,6 +1742,8 @@ model Contact {
   customFields              String? // JSON object
   optedOut                  Boolean        @default(false)
   optedOutAt                DateTime?
+  emailOptedOut             Boolean        @default(false)
+  emailUnsubscribedAt       DateTime?
   /// Last recorded opt-in and where it came from (inbound_message, widget,
   /// link:<ref>, replied_start, website_form, checkout, in_store, qr_code,
   /// manual, imported, api, other).
@@ -2064,6 +2106,7 @@ enum ConversationChannel {
   INSTAGRAM
   FACEBOOK
   WEBCHAT
+  TELEGRAM
 }
 
 model Conversation {
@@ -2128,6 +2171,8 @@ model Conversation {
   // Relations
   messages      Message[]
   followUpTasks FollowUpTask[]
+  telegramDestinations TelegramChatDestination[]
+  telegramOutbounds TelegramOutbound[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2142,6 +2187,8 @@ model Conversation {
   @@index([tenantId, adSourceId])
   @@index([tenantId, wabaNumberId])
   @@index([tenantId, channel])
+  @@index([tenantId, channel, createdAt])
+  @@unique([tenantId, id])
 }
 
 model Message {
@@ -2173,6 +2220,8 @@ model Message {
   replies   Message[] @relation("MessageReply")
 
   aiGenerated Boolean @default(false)
+  nativePayload Json?
+  nativeAiReplyJobs NativeAiReplyJob[]
   /// True for a deliberate Inbox reply. New WhatsApp inbound rows carry false so reports can identify tracked conversations. Null means unclassified.
   inboxHumanReply Boolean?
   // Campaign message hidden from inbox threads (Campaign.showInInbox off, ADR-086).
@@ -2382,6 +2431,7 @@ model ChatbotFlow {
   name        String
   description String?
   isActive    Boolean @default(false)
+  whatsappEnabled Boolean @default(true)
 
   // Chat-Bot Builder settings (reference parity): publish state shown as
   // DRAFT/PUBLISHED, per-bot session timeout in minutes, and the fallback
@@ -2400,6 +2450,7 @@ model ChatbotFlow {
   editRevision   Int                  @default(0)
   runtimeVersion Int?
   versions       ChatbotFlowVersion[]
+  nativeBindings NativeFlowBinding[]
 
   // Loop limits (ADR-085): { maxSteps ≤50, maxStepVisits, maxJumps ≤5 }.
   // Null keeps the older behaviour (50 steps, 5 jumps, no per-step limit).
@@ -2528,6 +2579,7 @@ model Plan {
   aiCreditsPerMonth    Int
   campaignLimit        Int
   connectedNumberLimit Int? // Null preserves legacy uncapped WhatsApp connections.
+  entitlements         Json? // Optional versioned supported-channel and connector policy; null preserves legacy access.
 
   // Features
   chatbotEnabled        Boolean @default(false)
@@ -3729,11 +3781,67 @@ model AiAgent {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  channelBindings AiAgentChannelBinding[]
+
+  @@unique([tenantId, id])
+
   @@index([tenantId, status])
   @@index([tenantId, updatedAt])
   // Composite index for the inbound fallback lookup
   // (find the active default agent for a tenant).
   @@index([tenantId, isDefault, status])
+}
+
+// Explicit opt-in native text replies. The WhatsApp default agent is separate.
+model AiAgentChannelBinding {
+  id        String @id @default(cuid())
+  tenantId  String
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agentId   String
+  agent     AiAgent @relation(fields: [tenantId, agentId], references: [tenantId, id], onDelete: Cascade)
+  channel   ConversationChannel
+  accountId String
+  enabled   Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  replyJobs NativeAiReplyJob[]
+
+  @@unique([tenantId, channel, accountId])
+  @@index([tenantId, agentId])
+}
+
+// Transactional outbox and durable at-most-once claim. RUNNING/SENDING work is
+// never retried after a crash: a provider call or AI spend may have happened.
+model NativeAiReplyJob {
+  id                 String @id @default(cuid())
+  tenantId           String
+  tenant             Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  bindingId          String?
+  binding            AiAgentChannelBinding? @relation(fields: [bindingId], references: [id], onDelete: SetNull)
+  bindingUpdatedAt   DateTime
+  agentId            String?
+  kind               String @default("AI") // AI | ROUTE
+  replyToProviderMessageId String?
+  flowRunId          String?
+  flowBindingSnapshot Json?
+  inboundReplyId String?
+  providerMessageId String?
+  continuationId String?
+  inboundMessageId   String
+  inboundMessage     Message @relation(fields: [inboundMessageId], references: [id], onDelete: Cascade)
+  channel            ConversationChannel
+  accountId          String
+  accountFingerprint String
+  inboundAt          DateTime
+  status             String @default("PENDING")
+  reason             String?
+  outboundMessageId  String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([tenantId, inboundMessageId])
+  @@index([status, createdAt])
+  @@index([tenantId, bindingId])
 }
 
 // ============================================================================
@@ -3766,6 +3874,68 @@ model AuditLog {
   @@index([tenantId])
   @@index([userId])
   @@index([createdAt])
+}
+
+// Reusable plain-text email campaign content.
+model EmailCampaignTemplate {
+  id        String   @id @default(cuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String
+  subject   String
+  body      String
+  design    Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId, updatedAt])
+}
+
+// Durable marketing drafts and immutable recipient content snapshots.
+model EmailMarketingCampaign {
+  id                String   @id @default(cuid())
+  tenantId          String
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  requestedByUserId String
+  segmentId         String
+  subject           String
+  body              String
+  design            Json?
+  status            String   @default("DRAFT")
+  scheduledAt       DateTime?
+  clientRequestId   String
+  requestHash       String
+  completedAt       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  deliveries        EmailMarketingDelivery[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, clientRequestId])
+  @@index([tenantId, createdAt])
+  @@index([status, scheduledAt])
+}
+
+model EmailMarketingDelivery {
+  id            String   @id @default(cuid())
+  tenantId      String
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  campaignId    String
+  campaign      EmailMarketingCampaign @relation(fields: [tenantId, campaignId], references: [tenantId, id], onDelete: Cascade)
+  contactId     String
+  email         String
+  recipientKey  String
+  status        String   @default("PENDING")
+  claimedAt     DateTime?
+  acceptedAt    DateTime?
+  error         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([tenantId, campaignId, recipientKey])
+  @@index([tenantId, campaignId])
+  @@index([status, createdAt])
 }
 
 // ============================================================================
@@ -4124,6 +4294,18 @@ model FlowRun {
   flowVersion    Int?
   contactId      String?
   conversationId String?
+  channel ConversationChannel @default(WHATSAPP)
+  receivingAccountId String?
+  nativeBindingId String?
+  nativeBinding NativeFlowBinding? @relation(fields: [nativeBindingId], references: [id], onDelete: SetNull)
+  nativeBindingUpdatedAt DateTime?
+  nativeAccountFingerprint String?
+  nativeSourceMessageId String?
+  nativeInboundAt DateTime?
+  nativeTurnId String?
+  nativeExecutionToken String?
+  nativeRevision Int @default(0)
+  nodeExecutions FlowNodeExecution[]
 
   status        FlowRunStatus @default(RUNNING)
   currentNodeId String? // id of the node currently waiting / next to run
@@ -4139,6 +4321,44 @@ model FlowRun {
   @@index([flowId])
   @@index([conversationId])
   @@index([status, resumeAt])
+  @@unique([tenantId, id])
+  @@index([tenantId, conversationId, channel, status])
+}
+
+model NativeFlowBinding {
+  id String @id @default(cuid())
+  tenantId String
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  flowId String
+  flow ChatbotFlow @relation(fields: [tenantId, flowId], references: [tenantId, id], onDelete: Cascade)
+  channel ConversationChannel
+  accountId String
+  enabled Boolean @default(false)
+  priority Int @default(100)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  runs FlowRun[]
+
+  @@unique([tenantId, flowId, channel, accountId])
+  @@index([tenantId, channel, accountId, enabled, priority])
+}
+
+model FlowNodeExecution {
+  id String @id @default(cuid())
+  tenantId String
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  runId String
+  run FlowRun @relation(fields: [tenantId, runId], references: [tenantId, id], onDelete: Cascade)
+  nodeId String
+  visit Int
+  status String @default("RUNNING") // RUNNING | COMPLETE | UNKNOWN
+  result Json?
+  outboundMessageId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, runId, nodeId, visit])
+  @@index([status, updatedAt])
 }
 
 // ============================================================================
@@ -4623,6 +4843,9 @@ enum AdPlanObjective {
   WEBSITE_TRAFFIC
   LEAD_GENERATION
   SALES
+  AWARENESS
+  ENGAGEMENT
+  APP_PROMOTION
 }
 
 enum AdPlanStatus {
@@ -4654,6 +4877,32 @@ model AdPlan {
   updatedAt           DateTime        @updatedAt
 
   @@index([tenantId, platform, updatedAt])
+}
+
+/// A customer-owned handoff to Meta Ads Manager. Saving never publishes an ad,
+/// changes a chatbot trigger, or authorizes messaging or advertising spend.
+model WhatsAppAdSetup {
+  id                String   @id @default(cuid())
+  tenantId          String
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// Exact Meta phone identity, rechecked against current visible connections.
+  phoneNumberId     String
+  adName            String   @default("")
+  businessName      String   @default("")
+  prefill           String
+  /// Reviewed flow reference only. This does not bind or activate a flow.
+  flowId            String?
+  revision          Int      @default(1)
+  clientRequestKey  String
+  requestHash       String
+  createdByUserId   String?
+  createdBy         User?    @relation("WhatsAppAdSetupCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([tenantId, clientRequestKey])
+  @@index([tenantId, updatedAt])
+  @@index([tenantId, phoneNumberId])
 }
 
 model MetaAdsConnection {
@@ -6369,11 +6618,16 @@ model Label {
   name        String
   color       String   @default("#64748b")
   description String?
+  parentId    String?
+  parent      Label?   @relation("LabelSublabels", fields: [tenantId, parentId], references: [tenantId, id], onDelete: NoAction)
+  sublabels   Label[]  @relation("LabelSublabels")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   @@unique([tenantId, name])
+  @@unique([tenantId, id])
   @@index([tenantId])
+  @@index([tenantId, parentId])
 }
 
 // Custom attributes (Settings → Custom Attributes) — tenant-defined fields
@@ -6608,19 +6862,40 @@ model SmsConfig {
 }
 
 // SMS send log.
+model SmsTemplate {
+  id        String   @id @default(cuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId, updatedAt])
+}
+
 model SmsMessage {
   id                String   @id @default(cuid())
   tenantId          String
   to                String
   body              String
   segments          Int      @default(1)
-  status            String   @default("QUEUED") // QUEUED | SENT | FAILED
+  status            String   @default("QUEUED") // QUEUED | SCHEDULED | SENDING | SENT | FAILED | UNKNOWN | CANCELLED
   provider          String?
   providerMessageId String?
   error             String?
+  scheduledAt       DateTime?
+  claimedAt         DateTime?
+  requestedByUserId String?
+  contactId         String?
+  requestKey        String?
   createdAt         DateTime @default(now())
+  updatedAt         DateTime @default(now()) @updatedAt
 
+  @@unique([tenantId, requestKey])
   @@index([tenantId, createdAt])
+  @@index([status, scheduledAt])
 }
 
 // Agent Tasks — internal to-dos assigned to support agents (distinct from
@@ -6676,6 +6951,10 @@ model InstagramAutoReply {
   postIds      String[] @default([])
   /// Optional public answer under the comment when the reply goes by DM.
   publicReply  String?
+  /// Alternate public replies, in rotation order after the first reply.
+  publicReplyVariants String[] @default([])
+  /// Reserve only the first matched comment attempt for this sender and rule.
+  oncePerSender Boolean @default(false)
   hitCount     Int      @default(0)
   lastHitAt    DateTime?
   /// matchType AI_INTENT: what the comment should mean, in plain words.
@@ -6684,6 +6963,10 @@ model InstagramAutoReply {
   /// this opening text (a chatbot keyword).
   waNumberId   String?
   waText       String?
+  continuationType String @default("NONE")
+  continuationTargetId String?
+  autoHide Boolean @default(false)
+  autoLike Boolean @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -6699,13 +6982,49 @@ model CommentReplyLog {
   commentId String
   postId    String?
   ruleId    String?
+  /// Nullable for legacy/unrestricted attempts; scoped hash has no raw sender ID.
+  senderRuleKey String? @unique
   status    String   @default("PENDING") // PENDING | SENT | FAILED
   error     String?
+  accountId String?
+  eventPayload Json?
+  processingStatus String?
+  actionResults Json @default("[]")
+  continuation CommentContinuation?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@unique([platform, commentId])
+  @@unique([tenantId, id])
   @@index([tenantId, createdAt])
+  @@index([processingStatus, createdAt])
+}
+
+model CommentContinuation {
+  id String @id @default(cuid())
+  tenantId String
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  replyLogId String @unique
+  replyLog CommentReplyLog @relation(fields: [tenantId, replyLogId], references: [tenantId, id], onDelete: Cascade)
+  platform String
+  accountId String
+  type String
+  targetId String
+  recipientId String
+  privateReplyMessageId String
+  privateReplyText String @default("")
+  accountFingerprint String
+  confirmedAt DateTime
+  expiresAt DateTime
+  status String @default("WAITING_REPLY")
+  claimedInboundMessageId String? @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, platform, accountId, privateReplyMessageId])
+  @@unique([tenantId, replyLogId])
+  @@index([tenantId, platform, accountId, recipientId, status])
+  @@index([status, expiresAt])
 }
 
 // AI Call Assistant — a configured voice agent that answers calls. The 5-step
@@ -6756,8 +7075,14 @@ enum SocialPostStatus {
   DRAFT
   SCHEDULED
   PUBLISHING
+  PROCESSING
   PUBLISHED
   FAILED
+}
+
+enum SocialPostFormat {
+  FEED
+  VIDEO
 }
 
 model SocialAccount {
@@ -6767,6 +7092,12 @@ model SocialAccount {
   handle      String
   externalId  String?
   accessToken String? // encrypted at rest
+  oauthRefreshToken String? // encrypted offline publisher credential
+  oauthAccessExpiresAt DateTime?
+  /// Exact grants returned by OAuth; legacy empty grants do not enable comments.
+  oauthGrantedScopes String[] @default([])
+  oauthAuthorizedUserId String?
+  oauthGrantedAt DateTime?
   status      SocialAccountStatus @default(CONNECTED)
   connectedAt DateTime?
   createdAt   DateTime            @default(now())
@@ -6780,6 +7111,10 @@ model SocialPost {
   id               String           @id @default(cuid())
   tenantId         String
   caption          String
+  title            String?
+  format           SocialPostFormat @default(FEED)
+  youtubeOptions   Json?
+  locationId       String?          // Meta Place Page ID for organic posts
   mediaUrls        String[]
   targetAccountIds String[]
   scheduledAt      DateTime?
@@ -6789,6 +7124,109 @@ model SocialPost {
   updatedAt        DateTime         @updatedAt
 
   @@index([tenantId, status, scheduledAt])
+}
+
+enum SocialCommentStatus {
+  READY
+  SENDING
+  SENT
+  FAILED
+  SKIPPED
+  HANDOFF
+  UNKNOWN
+}
+
+/// Account IDs remain scalar to preserve existing SocialAccount deletion/history.
+model SocialCommentSettings {
+  id String @id @default(cuid())
+  tenantId String
+  accountId String
+  channelId String
+  enabled Boolean @default(false)
+  enabledAt DateTime?
+  consentAt DateTime?
+  enabledByUserId String?
+  accountFingerprint String?
+  policyRevision Int @default(1)
+  allOwnVideos Boolean @default(false)
+  videoIds String[] @default([])
+  dailyCap Int @default(10)
+  nextPollAt DateTime?
+  pollLeaseUntil DateTime?
+  pollLeaseToken String?
+  pollPageToken String?
+  scanBoundaryAt DateTime?
+  scanHeadAt DateTime?
+  lastPollAt DateTime?
+  lastSuccessAt DateTime?
+  backlog Boolean @default(false)
+  errorCode String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  rules SocialCommentRule[]
+  receipts SocialCommentReceipt[]
+
+  @@unique([tenantId, accountId])
+  @@unique([tenantId, id])
+  @@index([enabled, nextPollAt])
+}
+
+model SocialCommentRule {
+  id String @id @default(cuid())
+  tenantId String
+  settingsId String
+  settings SocialCommentSettings @relation(fields: [tenantId, settingsId], references: [tenantId, id], onDelete: Restrict)
+  name String
+  enabled Boolean @default(false)
+  matchType String @default("CONTAINS")
+  keywords String[] @default([])
+  replyText String
+  priority Int @default(0)
+  revision Int @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  receipts SocialCommentReceipt[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, settingsId, enabled, priority])
+}
+
+/// Durable inbound decision/outbox. One public reply claim across rule versions.
+model SocialCommentReceipt {
+  id String @id @default(cuid())
+  tenantId String
+  settingsId String
+  settings SocialCommentSettings @relation(fields: [tenantId, settingsId], references: [tenantId, id], onDelete: Restrict)
+  accountId String
+  channelId String
+  videoId String
+  threadId String
+  commentId String
+  publishedAt DateTime
+  commentText String?
+  commentHash String
+  authorChannelId String?
+  ruleId String?
+  rule SocialCommentRule? @relation(fields: [tenantId, ruleId], references: [tenantId, id], onDelete: Restrict)
+  ruleRevision Int?
+  settingsRevision Int
+  replyText String?
+  status SocialCommentStatus @default(SKIPPED)
+  reason String?
+  nextAttemptAt DateTime @default(now())
+  claimToken String?
+  claimedAt DateTime?
+  providerReplyId String?
+  sentAt DateTime?
+  lastVerifiedAt DateTime?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, accountId, commentId])
+  @@index([tenantId, accountId, createdAt])
+  @@index([status, nextAttemptAt])
+  @@index([expiresAt])
 }
 
 // ---------------------------------------------------------------------------
@@ -7095,4 +7533,248 @@ model WhatsAppCallRingPreference {
   updatedAt DateTime @updatedAt
   @@unique([wabaNumberId, userId])
   @@index([tenantId, userId])
+}
+
+
+// Telegram uses a verified bot identity and observed chats. It never borrows a
+// WhatsApp number, Meta service window, or paid-broadcast credit line.
+enum TelegramConnectionStatus {
+  SETUP_PENDING
+  ACTIVE
+  ERROR
+  DISCONNECTED
+}
+
+enum TelegramReceiptStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  IGNORED
+  FAILED
+}
+
+enum TelegramChatType {
+  PRIVATE
+  GROUP
+  SUPERGROUP
+  CHANNEL
+}
+
+enum TelegramDestinationStatus {
+  OBSERVED
+  AUTHORIZED
+  BLOCKED
+  REVOKED
+}
+
+enum TelegramOutboundSource {
+  MANUAL
+  SCHEDULED
+  AI
+  FLOW
+}
+
+enum TelegramOutboundStatus {
+  DRAFT
+  SCHEDULED
+  SENDING
+  SENT
+  FAILED
+  UNKNOWN
+  CANCELLED
+}
+
+model TelegramBotConnection {
+  id String @id @default(cuid())
+  tenantId String
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  botId String @unique
+  username String?
+  displayName String
+  encryptedToken String
+  credentialRevision Int @default(1)
+  routeKey String @unique
+  webhookSecretDigest String
+  encryptedWebhookSecret String
+  webhookEpoch Int @default(1)
+  status TelegramConnectionStatus @default(SETUP_PENDING)
+  revision Int @default(1)
+  lastCheckedAt DateTime?
+  lastInboundAt DateTime?
+  lastError String?
+  createdByUserId String?
+  createdBy User? @relation("TelegramConnectionCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  receipts TelegramUpdateReceipt[]
+  destinations TelegramChatDestination[]
+  outbounds TelegramOutbound[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status])
+}
+
+model TelegramUpdateReceipt {
+  id String @id @default(cuid())
+  tenantId String
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  connectionId String
+  connection TelegramBotConnection @relation(fields: [tenantId, connectionId], references: [tenantId, id], onDelete: Cascade)
+  updateId String
+  payloadHash String
+  payload Json
+  webhookEpoch Int
+  status TelegramReceiptStatus @default(PENDING)
+  claimToken String?
+  claimedAt DateTime?
+  attempts Int @default(0)
+  nextAttemptAt DateTime?
+  failureReason String?
+  processedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([connectionId, updateId])
+  @@unique([tenantId, id])
+  @@index([status, nextAttemptAt, createdAt])
+  @@index([tenantId, connectionId, createdAt])
+}
+
+model TelegramChatDestination {
+  id String @id @default(cuid())
+  tenantId String
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  connectionId String
+  connection TelegramBotConnection @relation(fields: [tenantId, connectionId], references: [tenantId, id], onDelete: Cascade)
+  chatId String
+  type TelegramChatType
+  title String?
+  username String?
+  status TelegramDestinationStatus @default(OBSERVED)
+  revision Int @default(1)
+  lastObservedAt DateTime
+  authorizedAt DateTime?
+  // Metadata only; group/channel rights must be checked again before dispatch.
+  postingRightsCheckedAt DateTime?
+  conversationId String?
+  conversation Conversation? @relation(fields: [tenantId, conversationId], references: [tenantId, id], onDelete: NoAction)
+  outbounds TelegramOutbound[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([connectionId, chatId])
+  @@unique([tenantId, connectionId, id])
+  @@index([tenantId, status, lastObservedAt])
+}
+
+model TelegramOutbound {
+  id String @id @default(cuid())
+  tenantId String
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  connectionId String
+  connection TelegramBotConnection @relation(fields: [tenantId, connectionId], references: [tenantId, id], onDelete: Cascade)
+  destinationId String
+  destination TelegramChatDestination @relation(fields: [tenantId, connectionId, destinationId], references: [tenantId, connectionId, id], onDelete: NoAction)
+  conversationId String
+  conversation Conversation @relation(fields: [tenantId, conversationId], references: [tenantId, id], onDelete: NoAction)
+  source TelegramOutboundSource
+  // Actor is mandatory in the service for MANUAL/SCHEDULED. AI/FLOW use an
+  // immutable native source key with their own fresh binding/run guard.
+  actorUserId String?
+  actor User? @relation("TelegramOutboundActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  sourceId String?
+  requestKey String
+  requestHash String
+  body String
+  scheduledAt DateTime?
+  status TelegramOutboundStatus @default(DRAFT)
+  revision Int @default(1)
+  credentialRevision Int
+  destinationRevision Int
+  claimToken String?
+  claimedAt DateTime?
+  attempts Int @default(0)
+  nextAttemptAt DateTime?
+  providerMessageId String?
+  inboxMessageId String?
+  failureReason String?
+  sentAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, requestKey])
+  @@index([status, scheduledAt, nextAttemptAt])
+  @@index([tenantId, connectionId, createdAt])
+  @@index([tenantId, conversationId, createdAt])
+}
+
+// YouTube live-room chatbot: explicit settings and durable reply receipts.
+/// Public live-room automation, independent from video comment replies.
+model YouTubeLiveChatSettings {
+  id String @id @default(cuid())
+  tenantId String
+  accountId String
+  channelId String
+  videoId String
+  liveChatId String?
+  enabled Boolean @default(false)
+  enabledAt DateTime?
+  consentAt DateTime?
+  enabledByUserId String?
+  accountFingerprint String?
+  policyRevision Int @default(0)
+  /// Validated exact/contains keyword rules with approved reply text; no AI generation.
+  rules Json @default("[]")
+  dailyCap Int @default(20)
+  nextPollAt DateTime?
+  pollPageToken String?
+  pollLeaseUntil DateTime?
+  pollLeaseToken String?
+  lastPollAt DateTime?
+  lastSuccessAt DateTime?
+  endedAt DateTime?
+  errorCode String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  receipts YouTubeLiveChatReceipt[]
+
+  @@unique([tenantId, accountId, videoId])
+  @@unique([tenantId, id])
+  @@index([enabled, nextPollAt])
+}
+
+/// One durable send claim per inbound message, including unconfirmed outcomes.
+model YouTubeLiveChatReceipt {
+  id String @id @default(cuid())
+  tenantId String
+  settingsId String
+  settings YouTubeLiveChatSettings @relation(fields: [tenantId, settingsId], references: [tenantId, id], onDelete: Restrict)
+  accountId String
+  channelId String
+  videoId String
+  liveChatId String
+  messageId String
+  authorChannelId String?
+  publishedAt DateTime
+  messageText String?
+  messageHash String
+  ruleKey String?
+  settingsRevision Int
+  replyText String?
+  status SocialCommentStatus @default(SKIPPED)
+  reason String?
+  nextAttemptAt DateTime @default(now())
+  claimToken String?
+  claimedAt DateTime?
+  providerReplyId String?
+  sentAt DateTime?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, accountId, messageId])
+  @@index([tenantId, accountId, createdAt])
+  @@index([tenantId, accountId, status, claimedAt])
+  @@index([status, nextAttemptAt])
+  @@index([expiresAt])
 }

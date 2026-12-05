@@ -79,4 +79,19 @@ describe("GET /contacts list filters", () => {
     expect(res.status).toBe(400);
     expect(mocks.findMany).not.toHaveBeenCalled();
   });
+
+  it.each(["INSTAGRAM", "FACEBOOK", "WEBCHAT", "CTWA", "WHATSAPP"])("filters %s contacts within the caller's tenant", async (source) => {
+    const res = await fetch(`${base}?source=${source}&tenantId=tenant-b&tag=vip`);
+    expect(res.status).toBe(200);
+    const where = mocks.findMany.mock.calls[0][0].where;
+    expect(where).toEqual({ tenantId: "tenant-a", source, tags: { has: "vip" }, mergedIntoId: null });
+    expect(mocks.count.mock.calls[0][0].where).toEqual(where);
+  });
+
+  it("rejects an unknown source without querying contacts", async () => {
+    const res = await fetch(`${base}?source=ANOTHER_CHANNEL`);
+    expect(res.status).toBe(400);
+    expect(mocks.findMany).not.toHaveBeenCalled();
+    expect(mocks.count).not.toHaveBeenCalled();
+  });
 });

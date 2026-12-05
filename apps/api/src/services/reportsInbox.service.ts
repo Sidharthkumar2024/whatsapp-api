@@ -10,6 +10,7 @@ const channelInboxNames: Record<ConversationChannel, string> = {
   INSTAGRAM: "Instagram Inbox",
   FACEBOOK: "Facebook Inbox",
   WEBCHAT: "Web Chat Inbox",
+  TELEGRAM: "Telegram Inbox",
 };
 
 export interface InboxReportRow {
@@ -41,6 +42,7 @@ function inboxTrafficScope(tenantId: string, selectedNumber: { id: string; isPri
   }
   const allowedNumbers = access?.numberIds ?? [];
   if (allowedNumbers.length) {
+    clauses.push(Prisma.sql`c."channel" <> 'TELEGRAM'`);
     clauses.push(Prisma.sql`(c."wabaNumberId" IN (${Prisma.join(allowedNumbers)})
       OR (c."wabaNumberId" IS NULL AND EXISTS (
         SELECT 1 FROM "WabaNumber" n WHERE n."tenantId" = ${tenantId} AND n."isPrimary"

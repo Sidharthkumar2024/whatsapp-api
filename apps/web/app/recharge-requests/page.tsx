@@ -6,9 +6,11 @@
 // actions inline. Approval books a CREDIT_ALLOCATION on the
 // customer wallet via the same ledger path as Razorpay.
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useMemo, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
+import { canManagePlatformFinance, platformActorUiKey } from "../../src/lib/platformNavigation";
+import { useScopedUiSession } from "../../src/hooks/useScopedUiSession";
 import { api, ApiClientError } from "../../src/lib/api";
 
 type Status = "PENDING" | "APPROVED" | "REJECTED";
@@ -52,10 +54,19 @@ function formatRupees(paise: number, currency: string): string {
 }
 
 export default function RechargeRequestsPage() {
-  const { user, features, loading, signOut } = useAuth({
-    required: true,
-    roles: ["SUPER_ADMIN"],
-  });
+  const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
+  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  return <RechargeRequestsPageWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
+}
+
+function RechargeRequestsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
+  const { user, features, loading, signOut } = auth;
+  const { isCurrent, invalidated } = useScopedUiSession();
+  const canWrite = Boolean(user && canManagePlatformFinance(user.platformRole));
+  const [readReady, setReadReady] = useState(false);
+  const canMutate = canWrite && readReady;
+  const readVersion = useRef(0);
+
 
   const [statusFilter, setStatusFilter] = useState<Status>("PENDING");
   const [requests, setRequests] = useState<RechargeRequest[]>([]);
@@ -65,26 +76,32 @@ export default function RechargeRequestsPage() {
   const [acting, setActing] = useState<Record<string, "approve" | "reject" | undefined>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
 
-  const load = async () => {
+  const load = useCallback(async () => {
+    if (!isCurrent()) return;
+    const version = ++readVersion.current; setReadReady(false);
     setBusy(true);
     setErr(null);
     try {
       const data = await api.get<RechargeRequest[]>(
         `/api/v1/admin/recharge-requests?status=${statusFilter}`,
       );
-      setRequests(data);
+      if (!isCurrent() || version !== readVersion.current) return;
+      setRequests(data); setReadReady(true);
     } catch (e) {
-      setErr(
+      if (isCurrent() && version === readVersion.current) setErr(
         e instanceof ApiClientError ? e.message : "Failed to load recharge requests.",
       );
     } finally {
-      setBusy(false);
+      if (isCurrent() && version === readVersion.current) setBusy(false);
     }
-  };
+  }, [statusFilter, isCurrent]);
+
+  const latestRead = useRef(load);
+  useLayoutEffect(() => { latestRead.current = load; }, [load]);
 
   useEffect(() => {
     if (user) void load();
-  }, [user, statusFilter]);
+  }, [user, load]);
 
   const counts = useMemo(() => {
     const c = { PENDING: 0, APPROVED: 0, REJECTED: 0 } as Record<Status, number>;
@@ -93,6 +110,7 @@ export default function RechargeRequestsPage() {
   }, [requests]);
 
   const decide = async (id: string, kind: "approve" | "reject") => {
+    if (!canMutate || acting[id] || !isCurrent()) return;
     setActing((m) => ({ ...m, [id]: kind }));
     setErr(null);
     setNotice(null);
@@ -101,6 +119,7 @@ export default function RechargeRequestsPage() {
       const note = (notes[id] ?? "").trim();
       if (note) body.adminNotes = note;
       await api.post(`/api/v1/admin/recharge-requests/${id}/${kind}`, body);
+      if (!isCurrent()) return;
       setNotice(
         kind === "approve"
           ? "Request approved. Wallet credited."
@@ -111,18 +130,19 @@ export default function RechargeRequestsPage() {
         delete next[id];
         return next;
       });
-      await load();
+      await latestRead.current();
     } catch (e) {
-      setErr(
+      if (isCurrent()) setErr(
         e instanceof ApiClientError
           ? e.message
           : `Failed to ${kind} the request.`,
       );
     } finally {
-      setActing((m) => ({ ...m, [id]: undefined }));
+      if (isCurrent()) setActing((m) => ({ ...m, [id]: undefined }));
     }
   };
 
+  if (invalidated) return <p role="status" className="p-8 text-sm">The browser account changed. Reopen this page to continue.</p>;
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">Loading…</div>;
   }
@@ -168,6 +188,8 @@ export default function RechargeRequestsPage() {
         </div>
       </div>
 
+      {!canWrite && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your role has read-only access. Changes require Owner or Finance.</p>}
+      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-11 px-4" onClick={() => void load()}>Retry page data</button>}
       {err && (
         <div className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {err}
@@ -260,7 +282,7 @@ export default function RechargeRequestsPage() {
                       )}
                     </div>
 
-                    {r.status === "PENDING" && (
+                    {canWrite && r.status === "PENDING" && (
                       <div className="w-full max-w-sm space-y-2 lg:w-auto">
                         <textarea
                           value={notes[r.id] ?? ""}
@@ -271,19 +293,19 @@ export default function RechargeRequestsPage() {
                           rows={2}
                           maxLength={1024}
                           className="w-full rounded-md border border-slate-300 px-2 py-1 text-xs"
-                          disabled={Boolean(isActing)}
+                          disabled={!canMutate || Boolean(isActing)}
                         />
                         <div className="flex items-center gap-2">
                           <button
                             onClick={() => void decide(r.id, "approve")}
-                            disabled={Boolean(isActing)}
+                            disabled={!canMutate || Boolean(isActing)}
                             className="rounded-md bg-emerald-700 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
                           >
                             {isActing === "approve" ? "Approving…" : "Approve & credit"}
                           </button>
                           <button
                             onClick={() => void decide(r.id, "reject")}
-                            disabled={Boolean(isActing)}
+                            disabled={!canMutate || Boolean(isActing)}
                             className="rounded-md border border-rose-300 bg-white px-3 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                           >
                             {isActing === "reject" ? "Rejecting…" : "Reject"}

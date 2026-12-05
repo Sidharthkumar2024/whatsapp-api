@@ -5,9 +5,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Link2, Trash2 } from "lucide-react";
+import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError, uploadCatalogImage } from "../../src/lib/api";
+import { platformActorUiKey } from "../../src/lib/platformNavigation";
+import { CatalogProductViews, type CatalogProduct } from "./CatalogProductViews";
 import { CatalogPreferences } from "./CatalogPreferences";
 import { CommerceTabs } from "./CommerceTabs";
 
@@ -19,34 +22,36 @@ interface Catalog {
   productCount: number;
 }
 
-interface Product {
-  id: string;
-  retailerId: string;
-  description: string | null;
-  imageUrl: string | null;
-  title: string;
-  price: number;
-  currency: string;
-  availability: string;
-}
-
-const money = (minor: number, currency: string) => `${(minor / 100).toFixed(2)} ${currency}`;
 const field = "nx-workspace-field min-h-11 w-full";
 const button = "nx-workspace-button min-h-11 px-4";
 const label = "grid min-w-0 gap-1.5 text-sm font-medium text-[var(--nx-text)]";
 
 export default function CommercePage() {
-  const { user, features, loading, signOut } = useAuth({
+  const auth = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN"],
   });
+  if (auth.loading || !auth.user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  const { user, features, products, access, signOut } = auth;
+  const canManage = RolePermissions[user.role].includes(Permissions.COMMERCE_MANAGE) && (!access || access.permissions.includes(Permissions.COMMERCE_MANAGE));
+  if (products?.commerce === false || features?.commerce === false || !canManage) return <DashboardShell user={user} features={features} products={products} signOut={signOut}>
+    <h1 className="mb-4 text-2xl font-semibold text-[var(--nx-text)]">Meta Catalog</h1>
+    <section className="nx-surface p-5"><h2 className="font-semibold text-[var(--nx-text)]">Catalog access is unavailable</h2><p role="status" className="mt-2 text-sm text-[var(--nx-muted)]">Catalog requires Commerce access and permission to manage commerce. Ask your administrator to review this workspace&apos;s access.</p></section>
+  </DashboardShell>;
+  return <CatalogWorkspace key={platformActorUiKey(user, access?.permissions)} user={user} features={features} products={products} signOut={signOut} />;
+}
+
+function CatalogWorkspace({ user, features, products: productAccess, signOut }: Pick<ReturnType<typeof useAuth>, "features" | "products" | "signOut"> & { user: NonNullable<ReturnType<typeof useAuth>["user"]> }) {
   const [catalogs, setCatalogs] = useState<Catalog[]>([]);
+  const [catalogsLoading, setCatalogsLoading] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
-  const [productList, setProductList] = useState<{ catalogId: string; rows: Product[] | null } | null>(null);
+  const [productList, setProductList] = useState<{ catalogId: string; rows: CatalogProduct[] | null } | null>(null);
   const productRequest = useRef<AbortController | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [catalogName, setCatalogName] = useState("");
+  const [catalogView, setCatalogView] = useState<"products" | "settings">("products");
+  const [editorOpen, setEditorOpen] = useState(false);
 
   const [editingProduct, setEditingProduct] = useState<string | null>(null);
 
@@ -66,6 +71,7 @@ export default function CommercePage() {
   const catalogBusy = busy || linking || syncing;
 
   const loadCatalogs = useCallback(async () => {
+    setCatalogsLoading(true);
     try {
       setErr(null);
       const cats = await api.get<Catalog[]>("/api/v1/commerce/catalogs");
@@ -73,6 +79,8 @@ export default function CommercePage() {
       setSelected((previous) => cats.some(({ id }) => id === previous) ? previous : cats[0]?.id ?? null);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to load catalogs.");
+    } finally {
+      setCatalogsLoading(false);
     }
   }, []);
   useEffect(() => {
@@ -86,7 +94,7 @@ export default function CommercePage() {
     const { signal } = request;
     setProductList(null);
     try {
-      const rows = await api.get<Product[]>(`/api/v1/commerce/catalogs/${catalogId}/products`, { signal });
+      const rows = await api.get<CatalogProduct[]>(`/api/v1/commerce/catalogs/${catalogId}/products`, { signal });
       if (!signal.aborted) setProductList({ catalogId, rows });
     } catch {
       if (!signal.aborted) setProductList({ catalogId, rows: null });
@@ -131,6 +139,7 @@ export default function CommercePage() {
   }
 
   function resetProductForm() {
+    setEditorOpen(false);
     setEditingProduct(null);
     setDescription("");
     setImageUrl(null);
@@ -140,7 +149,8 @@ export default function CommercePage() {
     setPriceMajor("");
   }
 
-  function editProduct(product: Product) {
+  function editProduct(product: CatalogProduct) {
+    setEditorOpen(true);
     setEditingProduct(product.id);
     setDescription(product.description ?? "");
     setImageUrl(product.imageUrl);
@@ -149,11 +159,14 @@ export default function CommercePage() {
     setTitle(product.title);
     setPriceMajor((product.price / 100).toFixed(2));
     setErr(null);
-    document.getElementById("catalog-product-title")?.focus();
   }
 
+  useEffect(() => {
+    if (editorOpen) document.getElementById("catalog-product-title")?.focus();
+  }, [editorOpen, editingProduct]);
+
   async function saveProduct() {
-    if (!selected || catalogBusy) return;
+    if (!selected || catalogBusy || products == null) return;
     const major = Number(priceMajor);
     if (!sku.trim() || !title.trim() || !priceMajor.trim() || !Number.isFinite(major) || major < 0) {
       setErr("Enter a SKU, title and a valid price.");
@@ -231,10 +244,8 @@ export default function CommercePage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
-
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
+    <DashboardShell user={user} features={features} products={productAccess} signOut={signOut}>
       <header className="mb-4">
         <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Meta Catalog</h1>
         <p className="max-w-2xl text-sm text-[var(--nx-muted)]">Manage the products customers can browse and order in WhatsApp.</p>
@@ -247,9 +258,76 @@ export default function CommercePage() {
       )}
       {notice && <p role="status" className="mb-4 text-sm text-[var(--ag-green-strong)]">{notice}</p>}
 
-      <CatalogPreferences />
+      <div role="tablist" aria-label="Catalog views" className="mb-5 grid w-full grid-cols-2 gap-1 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-1 sm:w-fit">
+        {([["products", "Catalog Products"], ["settings", "Settings & Integration"]] as const).map(([view, name]) => <button
+          type="button" key={view} role="tab" id={`catalog-tab-${view}`} aria-selected={catalogView === view} aria-controls={`catalog-panel-${view}`} tabIndex={catalogView === view ? 0 : -1}
+          onClick={() => setCatalogView(view)} onKeyDown={(event) => {
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+            event.preventDefault();
+            const next = event.key === "Home" ? "products" : event.key === "End" ? "settings" : view === "products" ? "settings" : "products";
+            setCatalogView(next); document.getElementById(`catalog-tab-${next}`)?.focus();
+          }}
+          className={`${button} min-w-0 justify-center px-2 text-center sm:px-4 ${catalogView === view ? "border-[var(--nx-border)] bg-[var(--nx-surface)] font-semibold text-[var(--nx-text)] shadow-sm" : "border-transparent bg-transparent text-[var(--nx-muted)]"}`}
+        >{name}{view === "products" && products && <span aria-hidden="true" className="rounded-full bg-[var(--nx-surface-raised)] px-2 text-xs tabular-nums">{products.length}</span>}</button>)}
+      </div>
 
-      <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(15rem,18rem)_minmax(0,1fr)]">
+      {catalogs.length > 0 && <label className={`${label} mb-5 w-full sm:max-w-sm`}>
+        Selected catalog
+        <select value={selected ?? ""} onChange={(event) => { setSelected(event.target.value); setMetaCatalogId(""); setNotice(null); }} disabled={catalogBusy} className={`${field} nx-workspace-select`}>
+          {catalogs.map((catalog) => <option value={catalog.id} key={catalog.id}>{catalog.name}</option>)}
+        </select>
+      </label>}
+
+      <section role="tabpanel" id="catalog-panel-products" aria-labelledby="catalog-tab-products" hidden={catalogView !== "products"} className="min-w-0">
+        {selected ? <>
+          <h2 id="products-heading" className="sr-only">Products</h2>
+              <form id="catalog-product-form" hidden={!editorOpen} aria-labelledby="product-form-heading" className={`nx-surface mb-4 min-w-0 gap-4 border-[var(--nx-border)] p-4 sm:p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] ${editorOpen ? "grid" : "hidden"}`} onSubmit={(event) => { event.preventDefault(); void saveProduct(); }}>
+                <h3 id="product-form-heading" className="font-semibold text-[var(--nx-text)] md:col-span-3">{editingProduct ? "Edit product" : "New product"}</h3>
+                <label className={label}>
+                  SKU
+                  <input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="SKU" required disabled={catalogBusy} className={field} />
+                </label>
+                <label className={label}>
+                  Product title
+                  <input id="catalog-product-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Product title" required disabled={catalogBusy} className={field} />
+                </label>
+                <label className={label}>
+                  Price
+                  <input value={priceMajor} onChange={(e) => setPriceMajor(e.target.value)} placeholder="Price" type="number" inputMode="decimal" min={0} step="0.01" required disabled={catalogBusy} className={field} />
+                </label>
+                <label className={`${label} md:col-span-3`}>Description
+                  <textarea className="nx-workspace-field min-h-20 w-full py-2" value={description} maxLength={2000} onChange={(event) => setDescription(event.target.value)} disabled={catalogBusy} />
+                </label>
+                <div className="flex min-w-0 flex-wrap items-center gap-3 md:col-span-3">
+                  {imageUrl && <img src={imageUrl} alt="Current product photo" className="size-16 rounded-lg object-cover" />}
+                  <label className={`${button} cursor-pointer focus-within:outline focus-within:outline-2`}>
+                    {imageUrl || photo ? "Replace photo" : "Upload photo"}
+                    <input type="file" className="sr-only" accept="image/jpeg,image/png" disabled={catalogBusy} onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (file) setPhoto(file);
+                      event.target.value = "";
+                    }} />
+                  </label>
+                  {photo && <span className="min-w-0 break-words text-sm text-[var(--nx-muted)]">{photo.name}</span>}
+                  {(imageUrl || photo) && <button type="button" disabled={catalogBusy} className={`${button} nx-action-danger`} onClick={() => { setPhoto(null); setImageUrl(null); }}>Remove photo</button>}
+                </div>
+                <div className="flex flex-wrap gap-3 md:col-span-3 md:justify-end">
+                  <button type="button" disabled={catalogBusy} onClick={resetProductForm} className={button}>{editingProduct ? "Cancel edit" : "Cancel"}</button>
+                  <button type="submit" disabled={catalogBusy || products == null} className={`${button} nx-workspace-button-primary`}>
+                    {editingProduct ? "Save product" : "Create product"}
+                  </button>
+                </div>
+              </form>
+          <CatalogProductViews products={products} busy={catalogBusy} formOpen={editorOpen} onRefresh={() => { void loadProducts(selected); void loadCatalogs(); }} onAdd={() => setEditorOpen(true)} onEdit={editProduct} onDelete={(id) => void deleteProduct(id)} onSettings={() => setCatalogView("settings")} />
+        </> : catalogsLoading ? <p role="status" className="p-4 text-sm text-[var(--nx-muted)]">Loading catalogs…</p> : err ? <button type="button" className={button} onClick={() => void loadCatalogs()}>Retry catalogs</button> : <div className="rounded-xl border border-dashed border-[var(--nx-border)] bg-[var(--nx-surface)] p-6 text-center text-sm text-[var(--nx-muted)]">
+          <p>Create or select a catalog to add products or import them from Meta.</p>
+          <button type="button" className={`mt-3 ${button}`} onClick={() => setCatalogView("settings")}>Set up a catalog</button>
+        </div>}
+      </section>
+
+      <section role="tabpanel" id="catalog-panel-settings" aria-labelledby="catalog-tab-settings" hidden={catalogView !== "settings"} className="min-w-0">
+        <CatalogPreferences />
+        <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(15rem,18rem)_minmax(0,1fr)]">
         <section aria-labelledby="catalogs-heading" className="nx-surface min-w-0 border-[var(--nx-border)] p-4 sm:p-5">
           <h2 id="catalogs-heading" className="mb-4 text-lg font-semibold text-[var(--nx-text)]">Catalogs</h2>
           <form className="mb-4 flex min-w-0 items-end gap-2" onSubmit={(event) => { event.preventDefault(); void createCatalog(); }}>
@@ -286,29 +364,15 @@ export default function CommercePage() {
                 </button>
               </li>
             ))}
-            {catalogs.length === 0 && (
+            {catalogs.length === 0 && !catalogsLoading && !err && (
               <li className="rounded-lg border border-dashed border-[var(--nx-border)] p-4 text-center text-sm text-[var(--nx-muted)]">
                 No catalogs yet.
               </li>
             )}
           </ul>
         </section>
-
-        <section className="min-w-0" aria-labelledby={selected ? "products-heading" : undefined}>
-          {selected ? (
-            <>
-              <div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-3">
-                <h2 id="products-heading" className="text-lg font-semibold text-[var(--nx-text)]">Products</h2>
-                <button
-                  type="button"
-                  onClick={() => deleteCatalog(selected)}
-                  disabled={catalogBusy}
-                  className={`${button} nx-action-danger`}
-                >
-                  <Trash2 size={15} aria-hidden="true" /> Delete catalog
-                </button>
-              </div>
-
+          <div className="min-w-0">
+            {selected ? <>
               <section aria-labelledby="meta-catalog-connection" className="mb-4 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
                 <h3 id="meta-catalog-connection" className="text-sm font-semibold text-[var(--nx-text)]">Import products from Meta</h3>
                 <p className="mt-1 text-sm text-[var(--nx-muted)]">Link the catalog to your WhatsApp Business Account in Commerce Manager, then save its catalog ID here. Product sync uses the Meta account connected under Meta Ads.</p>
@@ -330,87 +394,15 @@ export default function CommercePage() {
                   <Link href="/meta-ads" className={button}><Link2 size={15} aria-hidden="true" /> Manage Meta account connection</Link>
                 </div>
               </section>
-
-              <form aria-labelledby="product-form-heading" className="nx-surface mb-4 grid min-w-0 gap-4 border-[var(--nx-border)] p-4 sm:p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)]" onSubmit={(event) => { event.preventDefault(); void saveProduct(); }}>
-                <h3 id="product-form-heading" className="font-semibold text-[var(--nx-text)] md:col-span-3">{editingProduct ? "Edit product" : "New product"}</h3>
-                <label className={label}>
-                  SKU
-                  <input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="SKU" required disabled={catalogBusy} className={field} />
-                </label>
-                <label className={label}>
-                  Product title
-                  <input id="catalog-product-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Product title" required disabled={catalogBusy} className={field} />
-                </label>
-                <label className={label}>
-                  Price
-                  <input value={priceMajor} onChange={(e) => setPriceMajor(e.target.value)} placeholder="Price" type="number" inputMode="decimal" min={0} step="0.01" required disabled={catalogBusy} className={field} />
-                </label>
-                <label className={`${label} md:col-span-3`}>Description
-                  <textarea className="nx-workspace-field min-h-20 w-full py-2" value={description} maxLength={2000} onChange={(event) => setDescription(event.target.value)} disabled={catalogBusy} />
-                </label>
-                <div className="flex min-w-0 flex-wrap items-center gap-3 md:col-span-3">
-                  {imageUrl && <img src={imageUrl} alt="Current product photo" className="size-16 rounded-lg object-cover" />}
-                  <label className={`${button} cursor-pointer focus-within:outline focus-within:outline-2`}>
-                    {imageUrl || photo ? "Replace photo" : "Upload photo"}
-                    <input type="file" className="sr-only" accept="image/jpeg,image/png" disabled={catalogBusy} onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      if (file) setPhoto(file);
-                      event.target.value = "";
-                    }} />
-                  </label>
-                  {photo && <span className="min-w-0 break-words text-sm text-[var(--nx-muted)]">{photo.name}</span>}
-                  {(imageUrl || photo) && <button type="button" disabled={catalogBusy} className={`${button} nx-action-danger`} onClick={() => { setPhoto(null); setImageUrl(null); }}>Remove photo</button>}
-                </div>
-                <div className="flex flex-wrap gap-3 md:col-span-3 md:justify-end">
-                  {editingProduct && <button type="button" disabled={catalogBusy} onClick={resetProductForm} className={button}>Cancel edit</button>}
-                  <button type="submit" disabled={catalogBusy || products === undefined} className={`${button} nx-workspace-button-primary`}>
-                    {editingProduct ? "Save product" : "Add product"}
-                  </button>
-                </div>
-              </form>
-
-              <div className="space-y-2">
-                {products?.map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 sm:p-5"
-                  >
-                    <div className="min-w-0">
-                      <p className="break-words text-base font-semibold text-[var(--nx-text)]">{p.title}</p>
-                      <p className="mt-1 break-words text-sm text-[var(--nx-muted)]">
-                        {p.retailerId} · {money(p.price, p.currency)} · {p.availability.toLowerCase()}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" disabled={catalogBusy} onClick={() => editProduct(p)} className={button}>Edit</button>
-                      <button type="button" disabled={catalogBusy} onClick={() => deleteProduct(p.id)} className={`${button} nx-action-danger`}>
-                        <Trash2 size={16} aria-hidden="true" /> Delete
-                      </button>
-                    </div>
-                  </div>
-                ))}
-                {products === undefined && <p role="status" className="p-4 text-sm text-[var(--nx-muted)]">Loading products…</p>}
-                {products === null && (
-                  <div className="nx-surface flex flex-wrap items-center justify-between gap-3 border-[var(--nx-border)] p-4 text-sm text-[var(--nx-text)]">
-                    <p role="alert">Unable to load products.</p>
-                    <button type="button" disabled={catalogBusy} onClick={() => void loadProducts(selected)} className={button}>Retry</button>
-                  </div>
-                )}
-                {products?.length === 0 && (
-                  <div className="rounded-xl border border-dashed border-[var(--nx-border)] bg-[var(--nx-surface)] p-6 text-center text-sm text-[var(--nx-muted)]">
-                    No products in this catalog yet.
-                  </div>
-                )}
+              <div className="rounded-xl border border-[var(--nx-border)] p-4">
+                <h3 className="font-semibold text-[var(--nx-text)]">Delete selected catalog</h3>
+                <p className="mb-3 mt-1 text-sm text-[var(--nx-muted)]">Deleting the catalog also removes its saved products.</p>
+                <button type="button" onClick={() => void deleteCatalog(selected)} disabled={catalogBusy} className={`${button} nx-action-danger`}><Trash2 size={15} aria-hidden="true" />Delete catalog</button>
               </div>
-            </>
-          ) : (
-            <div className="rounded-xl border border-dashed border-[var(--nx-border)] bg-[var(--nx-surface)] p-6 text-center text-sm text-[var(--nx-muted)]">
-              <p>Create or select a catalog to add products or import them from Meta.</p>
-              <a href="https://business.facebook.com/commerce" target="_blank" rel="noreferrer" className={`mt-3 ${button}`}><ArrowUpRight size={15} aria-hidden="true" /> Open Commerce Manager</a>
-            </div>
-          )}
-        </section>
-      </div>
+            </> : <p className="rounded-xl border border-dashed border-[var(--nx-border)] p-5 text-sm text-[var(--nx-muted)]">Create a catalog to save its Meta catalog ID and import products.</p>}
+          </div>
+        </div>
+      </section>
     </DashboardShell>
   );
 }

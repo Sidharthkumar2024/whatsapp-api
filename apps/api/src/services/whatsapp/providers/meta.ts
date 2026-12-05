@@ -5,6 +5,7 @@ import { hasGifTemplateHeader, isNativeGifSender } from "../metaMarketingMessage
 import type {
   SendButtonsArgs,
   SendCatalogArgs,
+  SendProductArgs,
   SendMpmArgs,
   SendContext,
   SendCtaUrlArgs,
@@ -293,6 +294,14 @@ export const metaProvider: WhatsAppProvider = {
           parameters: { thumbnail_product_retailer_id: args.thumbnailProductId },
         },
       },
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendProduct(args: SendProductArgs, _ctx?: SendContext): Promise<SendResult> {
+    const res = await postToMeta(`${META_GRAPH_BASE}/${args.phoneNumberId}/messages`, args.accessToken, {
+      messaging_product: "whatsapp", to: args.to, type: "interactive",
+      interactive: { type: "product", body: { text: args.body }, ...(args.footer ? { footer: { text: args.footer } } : {}), action: { catalog_id: args.catalogId, product_retailer_id: args.productRetailerId } },
     });
     return { providerMessageId: unwrapMessageId(res) };
   },

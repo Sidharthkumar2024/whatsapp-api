@@ -1,5 +1,718 @@
 # TASKS.md
 
+## New VPS deployment and corporate migration — 5 December 2026
+
+User authorized new VPS `129.121.186.160`, old VPS `129.121.171.118`, migration
+of the Nexadly corporate website and necessary Cloudflare changes. Earlier
+preparation-only hold is superseded. Root owns server/DNS actions. Preserve
+production data, private keys/configuration, queues, media, corporate content,
+mail DNS and the old host for rollback. No redundant caches/archives. Current
+execution record: `docs/VPS_MIGRATION_2026-12-05.md`. Server login/fingerprints,
+old migration ledger and actual persistent mounts must be verified before
+transfer/cutover. Do not claim this migration completed from local acceptance.
+
+
+## Complete current launch work before deployment — 5 December 2026
+
+Active user instruction: finish incomplete product, automation/live readiness,
+Android, Learn Hub and developer documentation first; deployment starts only
+after that work. This does not authorize a production rollout in this stage.
+Preserve stored customer data, drafts, prices, explicit channel assignments and
+provider consent. Source implementation, configuration, local verification and
+real provider/device acceptance must be reported separately.
+
+- Root: reconcile current gaps against code, repair production API/worker
+  configuration forwarding, prepare reproducible release acceptance and preserve
+  isolated data. Shared builds, API/runtime and browser runners have one owner.
+- Mobile owner: fix forward-compatible channel parsing and native Inbox search/
+  unread behavior, align role-aware workspace/help handoffs, verify Android
+  tooling/artifact without changing signing identity or publishing.
+- Learn/docs owner: update actual Learn Hub and public/authenticated developer
+  pages and examples to match SMS/Email, Instagram DM and all three YouTube
+  workflows. Preserve public-key versus browser-session API boundaries.
+- Automation owner: audit dispatch/startup/stop contracts and close the concrete
+  unconfigured Email transport queueing gap with metadata-only readiness; retain
+  draft saves, UNKNOWN handling and recipient permissions.
+- Complete the existing Ad Analytics daily-data gap with account-scoped Meta
+  daily buckets, date/account/session guards and accessible chart/table; do not
+  infer an unrecorded CRM conversion funnel.
+- Add an explicit native Twilio SMS connection while preserving older generic
+  proxy presets. Fixed provider transport, encrypted credentials and existing
+  claim/UNKNOWN protection remain; no fake handset delivery status.
+- Local implementation and acceptance completed for the bounded current slice.
+  Final evidence, Android APK and explicit remaining provider/device/product
+  blockers: `docs/PRE_DEPLOY_COMPLETION_2026-12-05.md`. Deployment has not begun.
+  Broad blueprint backlog remains explicit; do not label missing grants, real
+  delivery or physical-device checks as completed.
+
+## Fresh marketing/chatbot workspaces and complete YouTube scope — 5 December 2026
+
+Accepted local build **`8ZLjXkunC9AjAt0vg1rEI`: 167/167 browser cases passed**,
+with zero failures/skips/flakes/retries/runner errors. Separate API checks
+passed 166/166 and disposable PostgreSQL cases 8/8. Normal login covered 40
+actual theme/viewport views with no overflow, client error or non-auth write.
+Build/types, scoped lint (three existing Instagram memoization warnings),
+migration/worker rehearsal and unchanged protected-data snapshot are recorded
+in `docs/FRESH_MARKETING_CHATBOTS_2026-12-05.md` and its accepted receipt.
+
+Implemented under the user's explicit instruction to retain SMS marketing and
+email marketing, provide Instagram DM chatbots, remove broken/duplicate UI and
+freshen the workflows. The user clarified YouTube requires all three: video/
+Shorts publishing, public comment automation and live-stream chat chatbot.
+Root owns shared navigation, integration, canonical additive schema/migrations,
+runtime/build and acceptance. Disjoint owners handle SMS/Email, Instagram DM
+workspace, and YouTube respectively. Existing drafts, tenant permissions,
+prices, stored history and valid legacy routes remain. Remove misleading or
+nonfunctional entry points, not customer data. Instagram reuses the durable
+native flow/AI engine and explicit account bindings. YouTube reuses encrypted
+same-channel OAuth and publishing/comments; live chat gets separate durable
+settings/receipts, explicit enable/stop, provider-paced polling and uncertain
+send protection. No actual provider grant, message, upload, Meta/OTP action,
+production migration/deployment or repository publish occurred in QA. Actual
+provider acceptance remains pending configured senders, account connections,
+Social Publishing provisioning and explicit enabled rules/flags. Meta/OTP stays
+deferred. Previous 64/119-case results below retain their historical scope.
+
+## Commerce and SMS screenshot continuation — 5 December 2026
+
+Accepted local build **`V45vYeEdlrxecGBMoPC1m`: 64/64 browser cases passed** with
+zero skips, flakes, failures or runner errors. Normal customer login covered 28
+non-mocked light/dark desktop/mobile views with no document overflow, client
+exception or non-auth mutation attempt. Build/TypeScript, scoped lint (zero
+warnings) and whitespace checks passed. See
+`docs/COMMERCE_SMS_UI_ALIGNMENT_2026-12-05.md` and
+`outputs/commerce-layout-2026-12-05/accepted-verification.json`.
+
+Under the user's screenshot comparison request, Catalog owns product/
+settings views, search, availability and table/grid while retaining current edit,
+Meta ID and number preference actions. Orders owns search/source/status filters,
+table and existing detail/status/create/delete workflows. Stores adds a saved
+connection table with canonical setup links and reported metadata. SMS separates
+compose, templates/schedule, history and provider settings while retaining drafts
+and existing request/permission boundaries. Root owns shared navigation, runtime,
+build and acceptance; delegated owners use disjoint files. No fake stock counts,
+Meta approval, separate payment/fulfillment state or unsupported sync controls.
+No schema, provider/OTP, price, production or repository publishing changes.
+The preceding 119-case result remains evidence for its prior immutable build;
+those overlapping older counts are not added to the new 64-case acceptance.
+
+## Accepted screenshot UI corrections — batch begun 4 December 2026
+
+**Shared build `LhqpiDMiqxak8f6BmNrMl`: 119/119 related browser cases passed**,
+zero skipped/flaky/unexpected/runner errors. Screenshot hierarchy now covers
+Comment to DM, Channels, Social list/composer, Meta campaign overview and AI bot
+editor. Mobile hidden-label overflow and retained private LinkedIn photo preview
+are corrected. Existing API/schema/roles/prices/send boundaries are preserved.
+Build/TypeScript, scoped lint (four recorded warnings) and diff checks passed.
+No commit/push/provider action/production release; Meta/OTP remains deferred.
+Native Safari final check timed out and is not certified. Full daily Ads/funnel,
+AI commerce/hour capabilities and other documented backend gaps remain open.
+See `docs/SCREENSHOT_UI_ALIGNMENT_2026-12-04.md` and
+`outputs/reference-layout-2026-12-04/accepted-verification.json`. Prior 107/111/743
+counts are separate overlapping evidence, not additive results.
+
+## AI chatbot configuration hierarchy — 4 December 2026
+
+**Source frozen; shared-build verification pending.** The supplied reference
+maps to `/ai-agents`. Reorganize only its existing bot editor into a wider native
+dialog with Basic settings, Persona, Model/response, RAG, Allowed actions,
+separate reply-channel setup and Fallback sections. Persona starters require
+explicit replacement confirmation for nonempty text and retain the other draft
+fields. Show actual saved KB entry count and truthful stored-order lookup help.
+Preserve existing provider/model/custom values, payload, DRAFT/publish lifecycle,
+Playground and native channel binding flow. Four meaningful UI preservation/
+save-retry/mobile cases are authored; scoped lint/diff checks pass. No invented
+store stock/cart/coupon/checkout, per-bot hours or unsupported channel fields.
+See `docs/AI_BOT_EDITOR_UI_2026-12-04.md` for those backend gaps. No API/schema,
+provider action, user draft mutation or server/build operation by this task.
+
+## Screenshot-driven UI correction plan — accepted below
+
+User supplied WhatsOmni Comment to DM, Channels Connect and Social Posts/list/
+composer references and identified the visual mismatch. Root owns Comment to DM
+listing layout; delegated owners handle Channels Connect and the bounded Social
+comparison. Preserve existing APIs, roles, saved-state semantics, editor/send
+boundaries and Nexa Flow/partner branding. Match the reference hierarchy through
+summary strip, toolbars, semantic tables/cards and previews; do not invent live
+monitoring, provider delivery counts, unsupported connectors or post metadata.
+One root-owned shared build follows source freeze, then meaningful controlled
+UI checks plus actual read-only local observations. Earlier 107 acceptance is
+historical for this new source. Meta/OTP stays deferred.
+
+## Final UI continuation acceptance — 4 December 2026
+
+**Build `t2yZBnuCLfC37sls3GtYO`: 107/107 browser cases passed**, zero skipped,
+flaky, unexpected or runner-error cases. Inbox saved Bot status and long-label
+layout, Agent readiness/exact-chat links, Partner modal/account safety and
+Product Access target selection are accepted for this bounded local slice.
+All four previews share the build. Final actual Inbox and Partner/Admin reads
+and Safari's existing customer Inbox were checked; no actual message, invite,
+provider effect or production release occurred. Meta/OTP remains deferred.
+
+Inbox passed 84 API/router and eight disposable PostgreSQL predicate cases;
+API types, shared build, scoped lint and diff checks passed. Older 111/743 runs
+and preceding Agent captures retain separate provenance and are not added.
+See `docs/UI_CONTINUATION_2026-12-04.md` and
+`outputs/dec4-current-ui-backend/ui-continuation-verification.json`. Full
+reference parity, modular recurring quotes, Ads follow-up and live-provider
+acceptance remain explicit unfinished scope.
+
+## Customer and Agent UI readiness follow-up — 4 December 2026
+
+**Accepted local slice on `PPN5RHyYgex_HyCss5sjA`.** A separate normal-login
+Customer/Agent pass opened 32 page/theme/viewport combinations on the existing
+`7ImTnrCkxkZs7ua1s6hEP` baseline: Website live chat, Chatbots list/dialog/existing
+editor, Social Publishing, Contacts/import dialog, Agent Queue/tasks/leads.
+No client exception or document overflow occurred; the existing chatbot draft's
+before/after hashes match. A request-only guard blocked automatic Agent presence
+heartbeats; no API response or authentication was fabricated in this actual pass.
+
+Controlled 503 fixtures reproduced false “caught up” Queue success and empty
+Leads columns without Retry. My leads also had unreadable grey surfaces in dark
+mode. The two Agent pages now distinguish loading/error from true empty data,
+provide Retry/Refresh, preserve captured account/abort boundaries, serialize lead
+moves and use shared column surface tokens. Fifteen focused browser cases are
+authored, including exact thread/channel links and a 100-chat cap disclosure;
+scoped lint/diff checks pass. All 15 pass in a corrected tests-only run on the
+same build (5.5 seconds, zero skips/flakes/errors); eight new normal-login Agent
+Home/Leads captures confirm current light/dark desktop/mobile layout. This does
+not inherit or add to the preceding 111-case acceptance. No Inbox/API policy/source,
+existing draft, provider connection or live data was changed. See
+`docs/CUSTOMER_AGENT_UI_REVIEW_2026-12-04.md`.
+
+## Prior local acceptance — 4 December 2026
+
+Final build **`7ImTnrCkxkZs7ua1s6hEP`** is locally accepted for the bounded
+follow-up slices below:
+
+- **111 targeted controlled browser cases passed**: 40 plan/Contacts/comment/review,
+  43 content/pricing/retail, 17 operational and 11 Billing/subscription cases.
+- **Actual normal-login Super Admin**: all 43 visible menu screens, headings and
+  one main landmark each; 38 safe control flows; no failed flow, client exception
+  or non-auth write. This is separate from intercepted browser fixtures.
+- **Final actual API**: 19 checks and Customer, Super Admin, Partner and Agent
+  logins. **Disposable PostgreSQL**: 9 Telegram and 5 YouTube acceptance cases.
+- The **743-case broad pass on earlier candidate `9hnrAhBO5qhz3cjPsCMZQ`** is a
+  historical baseline, not a rerun of the final edited source. Do not add it,
+  earlier overlapping batches or actual reads to the 111-case count.
+
+Existing API policy, tenant boundaries and published prices remain unchanged by
+these UI alignments. Telegram transport and YouTube comment provider effects
+stay default-off. The actual sample has no `social_scheduling` product entry;
+its denial/readiness state remains truthful. No real provider grant, reply,
+invitation, credit/payout, paid ad or production deployment occurred. Direct
+verified customer WhatsApp billing remains with Meta. Remaining reference gaps
+and live-provider acceptance are not marked complete by these local checks.
+
+See `docs/CURRENT_LOCAL_VERIFICATION_2026-12-04.md`,
+`docs/SUPER_ADMIN_ACTUAL_ACCEPTANCE_2026-12-04.md` and
+`outputs/dec4-current-ui-backend/channel-admin-verification.json`. Older task
+implementation notes below retain their dated context; this reconciliation is
+the prior accepted summary and does not sum overlapping historical runs.
+
+## Final Super Admin action-policy alignment — 4 December 2026
+
+Complete 43-surface source audit found four remaining write-affordance mismatches
+(Partner applications, customer referrals, legacy commercial planning and Billing
+subscription assignment/activation). See `docs/SUPER_ADMIN_ACTION_GUARD_AUDIT_2026-12-04.md`.
+This task's two Owner-only review/referral pages pass all 17 controlled
+role/read-failure/late-actor cases on final build `7ImTnrCkxkZs7ua1s6hEP`.
+They are part of the 40-case plan/Contacts/comment/review run (27.2 seconds,
+zero skips/flakes/errors); scoped lint and diff checks pass. See
+`outputs/final-plan-contact-review-2026-12-04/verification.json`. No policy
+expansion or real invite/credit/payout occurred. Root/delegated owners handle Billing/pricing.
+
+## Super Admin catalog controls — 4 December 2026
+
+Follow-up source: the plan policy panel renders all five backend channels with
+Telegram explicitly default-off and a bot cap; Contacts exposes the Telegram
+source; Social comment load denial has useful readiness copy and Retry. New
+five-channel/CAS/contact/readiness fixture cases pass on build
+`RpdpZFssJTCxFwnkUsLTf` (22 targeted cases, 17.7 seconds, no skips/flakes/errors).
+
+**UI alignment, P2.** Products and Credit Engine edits follow the existing
+OWNER/OPERATIONS tenant-mutation policy. Ordinary Partner tier, bundle,
+assignment and plan-level edits remain OWNER-only; fee-paid dates remain
+OWNER/FINANCE. Keep read selectors/refresh, block writes after failed reads,
+and remount editors on verified actor/role changes. Three page changes and
+11 focused browser cases pass on build `9hnrAhBO5qhz3cjPsCMZQ`; scoped web
+lint passes. No API policy, rule or price was changed.
+
+## Super Admin permissions and response contracts — 4 December 2026
+
+**Implementation, P1; follows the accepted UI batch.** Apply the existing
+platform staff method/path policy to the shared provider, vault and domain
+routers. Plaintext platform-key reveal is OWNER-only, including case-insensitive
+Express path variants. Preserve customer/partner/custom-role and first-term
+guards. Replace raw tenant/user management responses with explicit public
+query projections and DTOs; preserve directory/detail/create/update workflows.
+Verify synthetic secret canaries and real-router denials before a runtime check.
+No live settings, credential reads, provider actions or pricing changes.
+
+## YouTube comment replies and Telegram transport — 4 December 2026
+
+**Implementation, P1; newly requested scope.** Follow
+`docs/SOCIAL_REPLY_AUTOMATION_IMPLEMENTATION_PLAN.md` for explicit same-channel
+YouTube re-authorization and default-off public keyword replies. Root owns the
+canonical additive migration, client generation, isolated old-to-new upgrade,
+local data-preservation check and worker/route registration. The Social comment
+implementation and five browser cases are now authored;
+110 focused intercepted-provider tests and scoped API/web lint pass. The combined web build passes; parent
+canonical database rollback/concurrency acceptance and designated real-provider
+acceptance remain separate. The five browser cases pass on
+`9hnrAhBO5qhz3cjPsCMZQ`. The provider flag stays off; no live reply occurred.
+Existing upload
+scheduling is separate. LinkedIn comment monitoring lacks required approved
+grants and automated member DMs are outside its published API contract; expose
+that boundary instead of enabling a nonfunctional action.
+
+Follow `docs/TELEGRAM_IMPLEMENTATION_PLAN_2026-12-04.md` for verified bot
+connections, durable update receipts, authorized destinations and actor-bound
+send/schedule ownership. Start with a tested fixed-host, bounded Telegram text
+transport while root finalizes the additive model/channel contract. Telegram
+stays unavailable until real ingest/send/handoff/scheduling and permission
+checks pass. No actual bot connection, OAuth grant or public reply during QA.
+
+## Inbox assignment badge overlap — 4 December 2026
+
+**Implementation, P2.** The supplied screenshot confirms assignment labels and
+count badges overflow the four-column chat-list layout. Keep the four actions
+and API-derived counts, use two columns with wrapping within each button, and
+check 320/390/1024/1440 widths in both themes with large counts. Preserve exact
+accessible totals, selection semantics and number/assignment permissions.
+
+## Growth tools navigation, Website chat and Social Publishing — 4 December 2026
+
+**Implementation, P1; authorized UI/backend follow-up.** Preserve the desktop
+sidebar viewport during client-side page navigation, scoped to the current
+workspace/user/role, without changing authorization or preventing content loads.
+Reproduce the Growth tools jump and verify navigation does not reload the page.
+Audit Website live chat editor, embed preview, public widget, transport lifecycle
+and error/contrast behavior. Preserve user drafts; explain URL-based embed
+configuration and do not invent saved settings or a live-visitor tracker.
+
+Extend the existing LinkedIn member connection from text to image/video with
+private workspace uploads, provider processing and safe scheduling/recovery.
+Use official current platform requirements and platform-specific composer fields
+for existing Facebook, Instagram, YouTube and LinkedIn adapters. Unsupported
+channels/formats remain explicit. Preserve account/media ownership, current
+token refresh and uncertain-delivery handling; no live publication during QA.
+
+## AI Studio purpose and customer-owned Ads AI — 4 December 2026
+
+**Implementation, P1.** Retain the functional Studio copywriting workflow and
+explain that it drafts copy rather than publishing. Make customer copywriting
+and Ads optimization use explicitly selected customer text providers through
+the existing Provider Hub, without silently falling back to platform secrets.
+Expose safe readiness information, actionable setup links and clear errors;
+keep image generation's existing separate provider requirements. Preserve
+existing Agents/Voice bindings, permission/feature checks and unrelated AI
+consumers. Explain Meta Ads account tools versus WhatsApp Ads chat-entry setup
+and first-touch results, and label Google Ads' current read-only capabilities.
+No live AI/provider calls, paid ads or billing changes during verification.
+
+## Public landing motion — 4 December 2026
+
+**Implementation, P2; marketing only.** Reuse the active v3 homepage and the
+shared pixel renderer for an original microphone/equalizer illustration,
+traveling Meta pixel frame, local illustrative catalog carousel and final CTA
+pixel field/halo. Keep current pricing, Nexa Flow branding and truthful calling
+availability; do not advertise live voice agents, voice campaigns or latency.
+Provide keyboard-operable pause/product controls, pause hidden/offscreen and
+respect reduced motion. No authentication, provider, billing or API changes.
+Root owns the shared build; focused motion/navigation checks follow that build.
+
+## WhatsApp Ads durable lead follow-up — next slice
+
+**Design only, P1; runtime not implemented.** Follow
+`docs/WHATSAPP_AD_FOLLOWUP_IMPLEMENTATION_PLAN.md` for the exact ingress,
+human-reply, consent, template, quiet-time and worker hooks. Add a dedicated
+default-off per-number/versioned policy, signed acquisition/stop events,
+enrollment and delivery outbox; five acquisition-relative steps; fresh dispatch
+authorization and UNKNOWN-never-resend semantics. Fix durable pre-ACK event
+persistence/replay handling before enrolling leads. Current direct Meta billing
+and approved Inbox templates prove only the primary sender: secondary-number
+automation remains unavailable until separately extended and tested, with no
+wallet/failover or primary substitution. Preserve setup flow selection as
+metadata and require trusted server events for trial/purchase. No product,
+schema, UI or compiler change belongs to this design task; root owns the later
+ADR/migration and enablement acceptance.
+
+## Personal pinned pages and Agent hover readability — 4 December 2026
+
+**Implementation, P2.** The reference pin control creates navigation shortcuts.
+Add up to eight browser-local personal page pins, scoped by workspace, user and
+role and intersected with current filtered navigation. Render the same shortcuts
+on desktop and mobile, with visible keyboard pin/unpin controls and an explicit
+browser-storage description. Stored strings must not reopen hidden or external
+routes. This does not pin conversations or change permissions. Fix the reported
+Agent My Queue hover background/text pair using shared theme tokens, including
+keyboard focus. Verify persisted shortcuts, account/feature boundaries and
+light/dark row contrast on the rebuilt application.
+
+## Feature-selected software pricing — requirement captured 4 December 2026
+
+Keep the published launch plan prices and existing paid subscriptions intact.
+The newly requested model lets customers choose eligible modules and capacity,
+with the software price calculated by the server from an administrator-published
+catalog. Do not invent module prices, accept browser-supplied totals, or mix Meta
+usage charges into that quote. Existing add-ons are a separate one-time catalog;
+they do not yet implement a recurring feature bundle. Review plan entitlements,
+partner-owned catalog/activation and immutable checkout terms before implementing
+the new quote-to-checkout path. No pricing or payment mutation is authorized by a
+mere preview or checkbox selection.
+
+## Needs attention — 4 December 2026
+
+**In progress, P1.** Add a read-only customer action summary using saved data:
+permitted unread WhatsApp chats; failed outbound campaign attempts created in
+the past 30 days for unrestricted campaign-report viewers; current software
+subscription expiry within seven days for Billing viewers; saved number health
+requiring action for WhatsApp managers. Apply fresh user/workspace/parent and
+custom-role checks before queries and before returning. Unavailable and failed
+sections remain explicit, with no fabricated zeroes. Use bounded examples and
+exact existing destinations, refresh/retry and shared theme tokens. Agent access
+is unread only. No Meta calls, inferred missing card, mutation or migration.
+Root owns navigation and route registration; permission/API and browser checks
+must pass before reporting local acceptance.
+
+## WhatsApp Ads preparation and first-touch results — 4 December 2026
+
+**In progress, P1; ADR-106.** Reproduce the confirmed MeAPI preparation workflow
+as a separate Nexa Flow customer surface. Save a scoped number, display labels,
+300-character pre-filled text and an optional reviewed published-flow reference
+only on explicit request. Saving never creates an ad, changes a bot trigger or
+authorizes a send or spend. Preserve the customer's own Meta billing. Add
+revision/idempotency/audit controls and retain unavailable saved choices for
+explicit correction. Meta Ads Manager and a pre-filled phone link remain
+external handoff actions. Existing Marketing API and AdPlan workflows remain.
+
+Report saved signed first-touch referrals with exact date/visible-number filters,
+honest ad/day grouping and same-scope CSV; do not infer placement, spend, trials
+or a purchase from an ad ID or link click. Current number/assignment/custom-role
+and export restrictions apply. Root owns the additive setup model/migration,
+route registration and combined build; Ads reviewer owns services/UI and tests.
+The dedicated default-off durable lead follow-up policy is designed separately;
+neither this table nor a future tab establishes its runtime acceptance.
+
+## MeAPI Inbox search and activity discovery — 4 December 2026
+
+**In progress, P1; ADR-105.** The authenticated reference shows Unread, Calls,
+Missed calls, From ads and Bot controls. Extend the existing conversation list
+with bounded server search/activity predicates before pagination, preserving
+tenant, current number, assignment, custom-role and channel restrictions.
+Calling filters require current calling-history capability; the flag-off surface
+stays hidden. Bot active explicitly means unpaused RUNNING/WAITING visual-flow
+conversations, not old AI-generated replies or AI-only configuration. Bound its
+eligible-ID lookup and fail explicitly when the search is too broad. No schema,
+provider write, pricing or Meta billing change. Keep quick replies intact;
+debounce searches and prevent old-query results from replacing newer results.
+Verify API predicates/permissions/overflow and mobile keyboard/theme controls.
+
+The separate read-only WhatsApp Ads contract is documented in
+`docs/MEAPI_WHATSAPP_ADS_GAP_DESIGN_2026-12-04.md`; it is not implemented by this
+Inbox task. Root owns any later additive Ads schema and combined build.
+
+## Authentication feature preview — 4 December 2026
+
+**Visual follow-up, locally verified.** The supplied morning reference shows a
+near-black panel, white pixel artwork, green halo, centered scene copy and a
+bottom feature marquee. Replace the initial feature cards with original Nexa
+Flow pixel scenes on login and signup; preserve form state, published CMS and
+partner branding, Pause/Resume, keyboard access and reduced-motion behavior.
+The rebuilt application passed eight focused pixel/motion cases and 15 existing
+auth cases, including normal local password sign-in. Desktop login/signup were
+also inspected in the browser. See `docs/AUTH_FEATURE_PREVIEW_2026-12-04.md`.
+
+**Implementation, P2.** Add an original Nexa Flow animated feature illustration
+to the shared desktop authentication aside, reflecting the supplied reference's
+moving chips/glows and rotating scenes. Preserve published CMS copy, official
+or partner branding and the unchanged form subtree. Use supported Inbox,
+Automation and ad-preparation copy; add manual keyboard scenes, Pause/Resume,
+reduced-motion and hidden-tab handling. No auth/API/backend or dependency change.
+Verify retained typed login/signup values, motion controls, partner/CMS content
+and mobile bounds on the combined build before reporting browser acceptance.
+
+## Temporary session-check recovery — 4 December 2026
+
+**Local implementation; combined browser acceptance pending, P1; ADR-104.** A
+normal-login sweep reproduced an authorized session being erased after a 429
+from `/auth/me`. Distinguish confirmed 401/403 from 429, network, 5xx and unreadable
+responses in identity/renewal helpers. Retain credentials and saved drafts on
+temporary failure without returning cached users or permissions. A shared
+locked recovery surface provides explicit bounded, Retry-After-aware retry;
+there is no automatic request loop. Preserve original-session race checks,
+terminal logout/denial, role routing, Google/passkey completion and all API
+rate limits. Verify temporary errors, real denials, saved draft recovery,
+replacement accounts and delayed platform redirects before root's combined
+rebuild. No API, database, provider or pricing changes.
+
+## Existing screen navigation repairs — 4 December 2026
+
+**Implementation, P2.** The normal-login screen sweep confirmed that a Drip
+enrollment contact link opened a nonexistent detail route. Use the existing
+Contacts page with a bounded phone search instead. Restore the five explicitly
+curated Customer/Admin links omitted by the base navigation registry, keeping
+current role/channel/feature/product and platform-staff shortcut restrictions.
+No API, database, prices or provider writes change. Verify enrollment click to
+the selected contact, URL search limits, owner/staff/Team Lead navigation and
+the existing translated search/menu regressions on root's combined rebuild.
+
+## Supported channel and connector plan policy — 3 December 2026
+
+**Local implementation verified, P1; ADR-102.** The reference Plan editor exposes per-channel
+access/caps and an integration allowlist/count. Add a strict optional versioned
+policy to existing plans; null/omitted policy preserves legacy behavior. Keep
+all prices, software billing and direct Meta billing unchanged. Only supported
+channels/connectors can be configured. Zero cap prevents new active connections;
+reconnecting the same account consumes no extra slot. Retain history/disconnect.
+Apply channel enabled flags through existing feature intersections so current
+send/worker guards observe plan changes. New/enable/OAuth-complete writes must
+lock the tenant and count exact active owned identities in the same transaction.
+Integration allowlists must also gate sync/delivery jobs. The new UI ships only
+after enforcement and stale/current role/tenant/capacity tests pass. Broader
+monthly resource quotas need separately enforced counters, not decorative fields.
+Root owns schema, typed policy foundation, feature intersection, existing WA cap
+intersection and separate Admin policy panel/API; channel reviewer owns native
+connection/integration hooks after the current ticket safety slice.
+
+Local connection/dispatch/history acceptance: [policy checklist](docs/PLAN_CONNECTION_POLICY_ACCEPTANCE.md). Native/catalog enforcement is frozen after ten concurrent real-DB cases, 102 focused API checks, 296 dependent regressions and three mobile browser cases. Broader resource quotas remain explicitly out of scope.
+
+## Partner support safety and Admin list controls — 3 December 2026
+
+**Local implementation verified; ADR-101.** Root approved closing the demonstrated Partner ticket
+late-response/draft isolation defect and adding existing-data priority/search/
+clear controls, Platform Staff roster search/status/role filters, and the
+SuperAdmin Support workspace filter supported by its existing tenantId API.
+Preserve role/tenant restrictions, prices, quotas and direct Meta billing.
+No assignee model or new quota/entitlement schema is included. Add focused
+browser/route tests for stale responses, account changes, per-ticket drafts,
+mutation failures and authorized filter options before the combined build.
+
+Acceptance: [Admin/Partner control checklist](docs/ADMIN_SUPPORT_CONTROL_ACCEPTANCE.md).
+28 API checks and 14 browser cases passed; web types, scoped ESLint and diff
+checks are clean. No schema/pricing/provider change. Larger quota/user-directory
+and any verified named-assignee requirements stay separate.
+
+## Native visual chatbot channel controls — 3 December 2026
+
+**Local implementation verified, P1; ADR-100.** Complete the existing native-flow backend with
+explicit channel selection in the visual editor. Keep WhatsApp enabled by
+default; selecting Instagram, Messenger or Website chat never changes it
+implicitly. Show saved bindings, connection availability, ordering priority and
+capabilities. Enable new bindings only for a published active flow; unavailable
+saved assignments can be removed. Save is explicit, session-scoped and guarded
+against stale saved configuration. Preserve an unsaved selection after failure.
+Root owns this component, flow list/editor integration, additive API revision
+guard and tests; messaging reviewer checks the design independently. Existing
+provider runtime, consent, billing, pricing and flow graph architecture remain.
+Acceptance: load/save/reload, draft and unavailable states, explicit WhatsApp
+choice, priority validation, stale save/session rejection and both themes.
+
+## Email visual content and SMS reference workflows — 3 December 2026
+
+**Local implementation verified, P1; ADR-099 and ADR-103.** Complete the recorded Email template block
+editor gap (heading/text/image/CTA/divider) and the confirmed SMS reusable
+template/scheduling controls. Retain Nexa Flow branding, existing plain-text
+email templates, transport acceptance checks, opted-out contact exclusion and
+existing audiences. Do not change WhatsApp consent, billing, prices or providers.
+
+- Email: optional versioned block design on saved content; fixed escaped server
+  rendering and plain fallback, safe links/images, preview, save/reopen/reuse,
+  upload through existing storage with the email-management permission. Never
+  persist or render caller-supplied arbitrary HTML.
+- SMS: tenant-scoped reusable content and per-recipient durable scheduled rows.
+  A due-time atomic claim precedes the HTTP write. Recheck tenant/partner,
+  channel/product, original actor permission and exact contact/opt-out status.
+  Cancel only unclaimed sends; uncertain/interrupted writes require review and
+  never auto-resend. A gateway acceptance is separate from handset delivery.
+- Preserve existing static/plain clients. Use additive generated migrations,
+  isolate fixture data, verify race/rejection/cancel cases, and exercise actual
+  controls, modal focus, validation, retry and both themes on mobile/desktop.
+- Messaging reviewer owns Email/SMS services/routes/web/tests and button
+  checklist. Root owns shared schema/migrations and worker/index registration,
+  fresh reference inspection and the final combined preview build. No live
+  email/SMS delivery, external account change or deployment is authorized.
+
+The owner extended this slice to durable Email campaign history and dispatch.
+Snapshot/deduplicate the existing segment's eligible email addresses (up to500),
+pin subject/body/design, and save explicit Draft/Send/Schedule intents with a
+stable request identity. A per-recipient durable claim precedes mail transport;
+recheck original actor, tenant/partner, product access and address-level
+email-only opt-out at the final write boundary. Record transport acceptance,
+definite rejection, skipped policy, unknown outcome and cancellation separately.
+Never retry uncertain SMTP/provider writes or fall back to a second transport
+after an uncertain first attempt. Root owns the two additive Email models and
+queue/index registration; messaging reviewer owns service/API/UI/test acceptance.
+
+Acceptance: [Email/SMS control checklist](docs/MARKETING_REFERENCE_ACCEPTANCE_2026-12-03.md).
+66 focused backend tests, 26 isolated PostgreSQL/HTTP cases and 12 Chromium
+cases passed. These include actual LOCAL image upload/save/preview, both themes
+on mobile and independently authored draft/upload/send races. Scoped web ESLint
+is clean. Root separately verified real BullMQ scanner/claim/result persistence
+and duplicate-job suppression against an isolated database and Redis namespace.
+No real provider request or deployment occurred; external delivery remains open.
+
+## Social Publishing reference controls — 3 December 2026
+
+**Local implementation verified, P1.** The owner authorized completing confirmed WhatsOmni
+screen/control gaps while retaining Nexa Flow branding, pricing and direct Meta
+WhatsApp billing. This slice adds Social Grid/Table views, safe full post detail,
+Clone Post, and reopening/editing/rescheduling unattempted drafts/schedules.
+Reuse the existing upload, video, provider adapters, calendar and publishing CAS.
+
+- No schema change or new provider formats. Clone creates an unscheduled draft
+  with publishing receipts cleared and only tenant-owned targets; it never sends.
+- Full detail is tenant/permission scoped and omits credentials. Edit uses the
+  loaded revision plus existing CAS so stale editors and claimed publishes win
+  safely. Attempted/uncertain posts remain immutable; clone is a separate draft.
+- Reuse the composer and surface unavailable targets explicitly. Provide
+  platform previews, row actions, loading/error/retry, search/filter consistency,
+  and keyboard/mobile/light/dark coverage. Keep Calendar and Schedule views.
+- Channel chatbot implementer owns Social API/service, Social web components,
+  focused API/database/browser tests and the concrete button checklist. Root
+  owns fresh reference verification and shared schema coordination. No live
+  send/provider write/deployment is part of this local acceptance.
+
+Acceptance: [Social button checklist](docs/SOCIAL_PUBLISHING_CONTROLS.md).
+79 focused API checks, five real PostgreSQL race/ownership/edit cases and 18
+browser cases cover the new controls and existing calendar/upload/video paths.
+External providers are fixture boundaries; final combined build and live
+account delivery remain separate. No schema or pricing change was needed.
+
+## Signed WhatsApp account lifecycle updates — 2 December 2026
+
+**Local implementation verified, P1; ADR-098.** Close the demonstrated Tech Provider readiness
+gap: ingest Meta `account_update` before webhook acknowledgement. Validate the
+official account/partner payload, exact saved WABA ownership and optional owner
+and app identities. Persist only allowlisted facts in a tenant-scoped additive
+event ledger with durable duplicate suppression and provider-time ordering.
+Use existing account-health fields for adverse lifecycle warnings; retain
+credentials, direct-Meta ownership stamps, wallet rules and operator ACTIVE flags.
+Positive/unknown events never establish a connection or silently restore access.
+The system-event ledger is the audit record; do not fabricate a human actor.
+
+Ownership: channel chatbot reviewer owns schema, generated migrations, service,
+webhook branch and focused unit/route/database regressions. Parent owns live
+Meta dashboard setup. No live provider/config writes or production migration.
+Acceptance includes strict signature rejection, nested partner WABA identity,
+owner/app/tenant isolation, concurrency/replay, stale lifecycle delivery, safe
+customer warnings, sanitized persistence and unchanged direct billing guards.
+
+Acceptance: 87 focused checks passed, including eight real PostgreSQL lifecycle
+cases on a dedicated disposable database. Fresh canonical migrations, a separate
+existing-connection upgrade and zero fresh schema drift passed. API, shared
+types and focused test typechecks passed; independent review confirmed the
+owner/entry identity and concurrent health-CAS fixes. No production migration,
+live provider delivery, Meta dashboard change or deployment was performed.
+
+## Native visual chatbots and comment continuation — 2 December 2026
+
+**Local backend implemented and acceptance verified, P1, scope L; ADR-097.** The owner requested the remaining native
+chatbot backend after accepting the explicit AI-channel binding implementation.
+Extend the existing graph/version/run engine for Instagram, Facebook Messenger
+and Website chat, and connect a verified comment-private-reply continuation only
+after the recipient sends a signed DM. Existing WhatsApp behavior and native AI
+bindings stay intact. This work does not expand Ads, SMS or billing.
+
+1. **Channel graph runtime:** explicit disabled-by-default account bindings,
+   deterministic trigger precedence, publish-time channel capability validation,
+   pinned versions, native text/image/reply-button transports, typed questions,
+   wait/resume/delay/timeouts, supported pure/action nodes and human transfer.
+   Reject WhatsApp templates/forms/catalog/payment/phone tools on native graphs.
+2. **Durable execution:** share the existing per-inbound outbox claim across
+   native flow, comment continuation and AI fallback. Serialize a native turn per
+   conversation, checkpoint each graph step and claim each side effect before
+   model/provider/mutation work. Unknown/crashed effects halt for human review;
+   never blindly repeat an uncertain send, webhook or AI spend.
+3. **Comment continuation and supported moderation:** persist provider-confirmed
+   private-reply recipient/message identity; wait for a fresh signed inbound DM
+   before continuing an active compatible flow or AI agent. No fabricated PSID,
+   comment-created session or unsupported Instagram auto-like. Track supported
+   moderation outcomes honestly, with default-off settings and durable claims.
+4. **Operational acceptance:** tenant/account/feature/session/lifecycle gates,
+   pauses/human takeover, cross-run replay protection, concurrent resume/delay
+   claims, Redis recovery, migrations on isolated databases, and actual local
+   API→DB→worker→poll checks using mocked external providers. Production delivery
+   and deployment remain separate acceptance gates.
+
+Ownership: channel-chatbot implementer owns shared schema/migration, outbox
+routing, flow engine/native nodes, flow APIs and regression tests; comment
+reviewer owns comment/rule/continuation services and tests; operations reviewer
+owns native worker lifecycle/queue observability/RBAC tests; root owns existing
+UI integration and independent local acceptance. Coordinate schema edits through
+the runtime implementer; do not modify the same engine/worker file concurrently.
+
+Acceptance: [native backend verification](docs/NATIVE_BACKEND_VERIFICATION.md).
+Actual authenticated local HTTP→database→processor→Website polling passed with
+duplicate suppression, quick replies, pinned-version resume and foreign-account
+rejection. A separate real BullMQ recurring-scanner run dispatched both Website
+jobs and passed the same story; its worker was stopped and queue state restored.
+Twenty-four native-flow and nine comment real-PostgreSQL cases passed;
+social/model calls remain fixture boundaries. Existing and fresh canonical
+migration paths passed without losing sample records or fresh schema drift.
+Production rollout and real provider acceptance remain separate release gates.
+
+**Comment editor follow-through:** the confirmed reference controls now use the
+capability and authorized-target APIs in the existing branded rule editor.
+Native AI/visual targets, supported hide/Facebook-like actions, permission locks,
+explicit unavailable-target removal and independent recorded outcomes are
+covered by the [editor button checklist](docs/COMMENT_CHATBOT_CONTINUATION.md#comment-rule-editor-requirements-and-click-outcomes).
+Existing rotation, once-per-person and WhatsApp-link settings remain supported.
+Browser fixtures establish UI behavior; connected Meta delivery and other portal
+parity are separate acceptance work.
+
+## Requirement-led chatbot channels — 2 December 2026
+
+**Local implementation verified, P1, scope L; design recorded in ADR-096.** The owner asked for
+WhatsOmni comparison before changing any working feature. The reference bot
+creation dialog exposes connection bindings for Instagram, Facebook Messenger
+and Website live chat. Before this work, Nexa Flow persisted those messages in Inbox,
+but its visual flows and default AI-agent reply path were WhatsApp-only. The
+existing WhatsApp path, pricing and Nexa Flow components remain unchanged.
+
+This is one reviewed workstream under the authorized portal/channel review,
+split into complete slices rather than a new generic automation engine:
+
+1. **Contacts source correction:** expose the sources already saved by social
+   ingestion in Contacts filters and saved-segment validation; display channel
+   identities without treating provider IDs as telephone numbers; open the
+   existing permitted conversation on its own channel. Existing static groups,
+   WhatsApp opt-in rules and explicit contact merging remain intact.
+2. **Native AI text replies:** add explicit per-connected-account bot bindings
+   and a durable inbound job/outbox. Instagram, Messenger and Website use the
+   existing AI/knowledge runner and native transport; they do not run WhatsApp
+   visual graphs or WhatsApp template tools. New bindings are disabled unless
+   the workspace operator explicitly enables them. Keep webhook work small;
+   the worker claims each inbound once and rechecks all availability, tenant,
+   account, bot, human-handoff and AI-limit gates before model use and send.
+3. **Customer controls and acceptance:** show connected channel options with
+   loading, unavailable, conflict and save feedback; save/reload the bindings
+   independently of the existing WhatsApp default switch. Test tenant/account
+   ownership, session expiry, duplicates, worker recovery, human takeover,
+   no-provider behavior, source navigation and both themes. Validate additive
+   migrations on disposable databases before local preview acceptance.
+
+Backend/schema ownership: channel chatbot reviewer. Frontend ownership: parent
+implementer. Contacts ownership: contacts reviewer. This plan/ADR is the
+architecture-review checkpoint required before the larger implementation.
+Deployment, real provider delivery and social visual-flow continuation remain
+separate acceptance gates; a visible selector is not proof of those outcomes.
+
+**Independent backend acceptance, 2 December:** the native-channel implementation
+and additive migration tracks were reviewed. Fourteen isolated PostgreSQL tests
+pass in `apps/api/src/services/nativeAiReply.integration.test.ts`, exercising
+the real binding constraints, concurrent inbound/job claims, source/session
+separation, draft/foreign-account rejection, competing bot ownership, delayed
+social timestamps, first reply at a one-reply cap, human takeover, suspended
+parent, expired native pauses, uncertain-delivery handoff and crashed-send reconciliation. Model/provider/compliance boundaries
+are mocked; no live message is sent. The integration suite is opt-in with
+`NEXAFLOW_NATIVE_AI_DB_TEST=1` and rejects non-isolated database URLs. Production
+web build, API/web typechecks and 77 browser cases passed. Normal customer
+session save/reload was accepted locally and the sample binding was removed
+after testing. Existing and fresh release migrations passed with zero fresh
+schema drift. Actual provider delivery and deployment remain separate checks.
+
 ## Authorized portal and channel review — 27 November 2026
 
 The owner authorized the WhatsOmni/Zoko capability comparison, updates to the

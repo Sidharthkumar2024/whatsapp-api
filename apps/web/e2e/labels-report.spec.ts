@@ -37,15 +37,15 @@ test("Labels report preserves configured colors, readable mobile chips and recov
   const chip = label.locator("span").first();
   const swatch = chip.locator("span[aria-hidden='true']");
   await expect(swatch).toHaveCSS("background-color", "rgb(255, 221, 0)");
-  await expect(chip).toHaveCSS("background-color", "rgb(36, 53, 45)");
-  await expect(chip).toHaveCSS("color", "rgb(232, 241, 236)");
+  await expect(chip).toHaveCSS("background-color", "rgb(27, 27, 31)");
+  await expect(chip).toHaveCSS("color", "rgb(244, 244, 245)");
   await expect(report.getByRole("cell", { name: "12", exact: true })).toBeVisible();
   await expect(report.getByRole("rowheader", { name: /LongUnbrokenLegacyLabel/ })).toBeVisible();
   expect(await page.locator("body").evaluate((body) => body.scrollWidth)).toBeLessThanOrEqual(320);
 
   await page.getByRole("button", { name: "Appearance", exact: true }).click();
   await page.getByRole("button", { name: "Light", exact: true }).click();
-  await expect(chip).toHaveCSS("background-color", "rgb(251, 251, 253)");
+  await expect(chip).toHaveCSS("background-color", "rgb(250, 250, 250)");
   await expect(swatch).toHaveCSS("background-color", "rgb(255, 221, 0)");
 
   const range = report.getByRole("combobox", { name: "Report date range" });

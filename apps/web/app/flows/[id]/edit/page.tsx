@@ -8,6 +8,7 @@ import { ArrowLeft, Rocket, Zap } from "lucide-react";
 import { useAuth } from "../../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../../src/components/DashboardShell";
 import { FlowSchedulePanel } from "../../../../src/components/FlowSchedulePanel";
+import { FlowChannelBindings } from "../../../../src/components/FlowChannelBindings";
 import { FlowVersionsPanel, type VersionContent } from "../../../../src/components/FlowVersionsPanel";
 import { api, ApiClientError } from "../../../../src/lib/api";
 import {
@@ -343,6 +344,7 @@ export default function FlowEditPage() {
         {limitsNote && <p role="status" className="mt-1 text-xs text-[var(--nx-text)]">{limitsNote}</p>}
       </details>
 
+      <FlowChannelBindings key={flow.id} flowId={flow.id} published={isPublished} active={flow.isActive} />
       <FlowSchedulePanel key={flow.id} flowId={flow.id} configured={flow.trigger === "scheduled_date"}
         enabled={flow.trigger === "scheduled_date" && isPublished && flow.isActive} />
 

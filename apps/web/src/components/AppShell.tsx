@@ -7,7 +7,7 @@ import { showPlatformLink } from "../lib/platformNavigation";
 import { channelEnabled, channelRouteEnabled, SUPPORTED_CHANNELS } from "../lib/channelAvailability";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AuthUserPublic } from "@nexaflow/shared";
 import { SignInNotice } from "./SignInNotice";
 import "../styles/console.css";
@@ -61,6 +61,7 @@ import {
   Mail,
   Megaphone,
   Instagram,
+  Youtube,
   Menu,
   MessageCircle,
   MessageSquare,
@@ -94,6 +95,7 @@ import { HeaderPageHelp } from "./HeaderPageHelp";
 import { HeaderWhatsAppNumbers } from "./HeaderWhatsAppNumbers";
 import { PortalAppearance, usePortalAppearance } from "./PortalAppearance";
 import { AiCommandBar } from "./AiCommandBar";
+import { PagePinButton, PinnedPageNavigationProvider, usePinnedPages } from "./PinnedPageNavigation";
 
 type RoleName =
   | "SUPER_ADMIN"
@@ -129,11 +131,21 @@ const ALL_DASHBOARD_ROLES: RoleName[] = [
   "AGENT",
 ];
 
+// Pages mount their own shell. Retain only the navigation viewport between
+// those mounts; content and authorization are still loaded by the new page.
+const sidebarPositions = new Map<string, number>();
+function rememberSidebarPosition(identity: string, top: number) {
+  sidebarPositions.delete(identity);
+  sidebarPositions.set(identity, top);
+  if (sidebarPositions.size > 20) sidebarPositions.delete(sidebarPositions.keys().next().value!);
+}
+
 const BUSINESS_NAV_GROUPS = [
   {
     label: "Overview",
     items: [
       { href: "/dashboard", label: "Home" },
+      { href: "/needs-attention", label: "Needs attention" },
       { href: "/dashboard/analytics", label: "Analytics & Reports" },
     ],
   },
@@ -154,12 +166,18 @@ const BUSINESS_NAV_GROUPS = [
     items: [
       { href: "/dashboard/campaigns", label: "Campaigns" },
       { href: "/dashboard/templates", label: "Templates" },
-      { href: "/instagram", label: "Instagram & Comment to DM" },
-      { href: "/social", label: "Social publishing" },
-      { href: "/sms", label: "SMS" },
+      { href: "/sms", label: "SMS marketing" },
       { href: "/email-marketing", label: "Email marketing" },
+      { href: "/social", label: "Social publishing" },
+      { href: "/youtube", label: "YouTube" },
+    ],
+  },
+  {
+    label: "Ads & growth",
+    items: [
       { href: "/ads-planner", label: "Ads planner" },
       { href: "/meta-ads", label: "Meta Ads" },
+      { href: "/whatsapp-ads", label: "WhatsApp Ads" },
       { href: "/google-ads", label: "Google Ads" },
       { href: "/review-requests", label: "Ask for Reviews" },
     ],
@@ -169,7 +187,6 @@ const BUSINESS_NAV_GROUPS = [
     items: [
       { href: "/dashboard/contacts", label: "Contacts" },
       { href: "/contact-groups", label: "Contact groups" },
-      { href: "/segments", label: "Segments" },
       { href: "/pipelines", label: "Sales pipeline" },
       { href: "/appointments", label: "Appointments" },
       { href: "/follow-ups", label: "Follow-ups" },
@@ -180,6 +197,8 @@ const BUSINESS_NAV_GROUPS = [
     label: "AI & Automation",
     items: [
       { href: "/chatbot", label: "Chatbots & flows" },
+      { href: "/instagram/chatbots", label: "Instagram chatbot" },
+      { href: "/instagram", label: "Comment to DM" },
       { href: "/dashboard/ai-agents", label: "AI agents" },
       { href: "/knowledge-base", label: "Knowledge bases" },
       { href: "/ai-providers", label: "AI providers" },
@@ -328,6 +347,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         icon: ClipboardList,
         roles: BUSINESS_ROLES,
       },
+      { href: "/needs-attention", label: "Needs attention", icon: Bell, roles: BUSINESS_ROLES },
       {
         href: "/dashboard/inbox",
         label: "Inbox",
@@ -346,6 +366,13 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
       {
         href: "/webchat",
         label: "Web chat widget",
+        icon: MessageSquare,
+        roles: BUSINESS_ROLES,
+        product: "inbox",
+      },
+      {
+        href: "/telegram",
+        label: "Telegram",
         icon: MessageSquare,
         roles: BUSINESS_ROLES,
         product: "inbox",
@@ -388,14 +415,6 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         activeRoutes: ["/contact-groups"],
       },
       {
-        href: "/segments",
-        label: "Segments",
-        icon: Tag,
-        roles: BUSINESS_ROLES,
-        product: "contacts",
-        activeRoutes: ["/segments"],
-      },
-      {
         href: "/dashboard/campaigns",
         label: "Campaigns",
         icon: Megaphone,
@@ -426,21 +445,21 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/sms",
         label: "SMS Gateway",
         icon: Megaphone,
-        roles: BUSINESS_ROLES,
+        roles: ["BUSINESS_ADMIN"],
         activeRoutes: ["/sms"],
       },
       {
         href: "/email-marketing",
         label: "Email Marketing",
         icon: Mail,
-        roles: BUSINESS_ROLES,
+        roles: ["BUSINESS_ADMIN"],
         activeRoutes: ["/email-marketing"],
       },
       {
         href: "/instagram",
         label: "Instagram",
         icon: Instagram,
-        roles: BUSINESS_ROLES,
+        roles: ["BUSINESS_ADMIN"],
         activeRoutes: ["/instagram"],
       },
       {
@@ -466,6 +485,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
       },
       { href: "/ads-planner", label: "Ads planner", icon: Megaphone, roles: BUSINESS_ROLES, feature: "adsIntegration" },
       { href: "/meta-ads", label: "Meta Ads", icon: Megaphone, roles: BUSINESS_ROLES },
+      { href: "/whatsapp-ads", label: "WhatsApp Ads", icon: Megaphone, roles: BUSINESS_ROLES, feature: "adsIntegration" },
       { href: "/google-ads", label: "Google Ads", icon: Megaphone, roles: BUSINESS_ROLES },
       { href: "/calling", label: "Calls & numbers", icon: Headphones, roles: ["BUSINESS_ADMIN"] },
       { href: "/retention", label: "Customer retention", icon: Users, roles: BUSINESS_ROLES, feature: "retentionEngine" },
@@ -473,9 +493,17 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/social",
         label: "Social",
         icon: Share2,
-        roles: BUSINESS_ROLES,
+        roles: ["BUSINESS_ADMIN"],
         product: "social_scheduling",
         activeRoutes: ["/social"],
+      },
+      {
+        href: "/youtube",
+        label: "YouTube",
+        icon: Youtube,
+        roles: ["BUSINESS_ADMIN"],
+        product: "social_scheduling",
+        activeRoutes: ["/youtube"],
       },
       {
         href: "/commerce",
@@ -510,10 +538,17 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/chatbot",
         label: "Automation",
         icon: Bot,
-        roles: BUSINESS_ROLES,
+        roles: ["BUSINESS_ADMIN"],
         feature: "flows",
         product: "chatbot_builder",
         activeRoutes: ["/chatbot", "/flows"],
+      },
+      {
+        href: "/instagram/chatbots",
+        label: "Instagram chatbot",
+        icon: Instagram,
+        roles: BUSINESS_ROLES,
+        activeRoutes: ["/instagram/chatbots"],
       },
       {
         href: "/dashboard/workflow-builder",
@@ -652,6 +687,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/whatsapp-numbers",
         label: "WhatsApp numbers",
         icon: Smartphone,
+        roles: ["BUSINESS_ADMIN"],
+      },
+      {
+        href: "/whatsapp-settings",
+        label: "WhatsApp setup",
+        icon: Settings,
         roles: ["BUSINESS_ADMIN"],
       },
       {
@@ -805,6 +846,24 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["SUPER_ADMIN"],
       },
       {
+        href: "/white-label-customers",
+        label: "White-label customers",
+        icon: Building2,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/trials",
+        label: "Trials",
+        icon: ClipboardList,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/partner-applications",
+        label: "Partner applications",
+        icon: Users,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
         href: "/partner-overview",
         label: "Partners",
         icon: Building2,
@@ -820,6 +879,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/partner-commissions",
         label: "Commissions",
         icon: Coins,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/customer-referrals",
+        label: "Refer & earn payouts",
+        icon: Gift,
         roles: ["SUPER_ADMIN"],
       },
       {
@@ -1153,6 +1218,9 @@ function filterSections(
     items: section.items.filter(
       (item) =>
         item.roles.includes(user.role as RoleName) &&
+        (item.href !== "/instagram/chatbots" ||
+          isFeatureOn("flows") && isProductOn("chatbot_builder") ||
+          isFeatureOn("aiAgents") && isProductOn("ai_agents")) &&
         channelRouteEnabled(features, item.href) &&
         isFeatureOn(item.feature) &&
         isProductOn(item.product),
@@ -1234,6 +1302,7 @@ export function NavItem({
   const Icon = item.icon;
   const label = translatedNavLabel(t, item.label);
   return (
+    <div className="flex items-center gap-0.5">
     <Link
       href={platformAppHref(item.href)}
       title={collapsed ? label : undefined}
@@ -1243,7 +1312,7 @@ export function NavItem({
       data-nav-active={active ? "true" : "false"}
       onClick={onNavigate}
       className={cn(
-        "group flex items-center font-medium",
+        "group flex min-w-0 flex-1 items-center font-medium",
         workspace ? "h-8 gap-2.5 rounded-[10px] text-[13px] transition-colors" : "h-10 gap-3 rounded-xl text-sm transition-all duration-150",
         collapsed ? "justify-center" : "px-3",
         workspace
@@ -1267,6 +1336,8 @@ export function NavItem({
       />
       {!collapsed && <span className="truncate">{label}</span>}
     </Link>
+    {!collapsed && <PagePinButton href={item.href} label={label} workspace={workspace} />}
+    </div>
   );
 }
 
@@ -1357,6 +1428,15 @@ function NavigationGroup({
   );
 }
 
+function PinnedNavigation({ activeHref, workspace, onNavigate, idPrefix }: { activeHref: string | null; workspace: boolean; onNavigate?: () => void; idPrefix: string }) {
+  const pins = usePinnedPages();
+  if (!pins?.items.length) return null;
+  return <div aria-label="Pinned pages">
+    <NavigationGroup section={{ label: "Pinned pages", items: pins.items }} sectionIndex={-1} activeHref={activeHref} defaultOpen idPrefix={idPrefix} workspace={workspace} onNavigate={onNavigate} />
+    <p className={`px-3 pb-2 text-[10px] ${workspace ? "text-[#b8cbc2]" : "text-[#536273]"}`}>{pins.temporary ? "Shortcuts kept for this visit only." : "Shortcuts saved in this browser."}</p>
+  </div>;
+}
+
 export function Sidebar({
   sections,
   activeHref,
@@ -1373,6 +1453,12 @@ export function Sidebar({
   signOut: () => void;
 }) {
   const workspace = BUSINESS_ROLES.includes(user.role);
+  const navigation = useRef<HTMLElement>(null);
+  const identity = `${user.tenantId}:${user.id}:${user.role}:${collapsed ? "collapsed" : "expanded"}`;
+  useLayoutEffect(() => {
+    const element = navigation.current;
+    if (element) element.scrollTop = sidebarPositions.get(identity) ?? 0;
+  }, [identity, collapsed, sections]);
   return (
     <aside
       className={cn(
@@ -1428,7 +1514,8 @@ export function Sidebar({
         </button>
       )}
 
-      <nav aria-label={user.role === "SUPER_ADMIN" ? "Super Admin navigation" : "Portal navigation"} className={cn("nx-scroll flex-1 overflow-y-auto", workspace ? "space-y-2 px-2 py-3" : "space-y-2 px-3 py-4")}>
+      <nav ref={navigation} onScroll={(event) => rememberSidebarPosition(identity, event.currentTarget.scrollTop)} aria-label={user.role === "SUPER_ADMIN" ? "Super Admin navigation" : "Portal navigation"} className={cn("nx-scroll flex-1 overflow-y-auto", workspace ? "space-y-2 px-2 py-3" : "space-y-2 px-3 py-4")}>
+        {!collapsed && <PinnedNavigation activeHref={activeHref} workspace={workspace} idPrefix="desktop-pinned-nav" />}
         {sections.map((section, sectionIndex) => {
           if (collapsed) {
             return (
@@ -1615,6 +1702,7 @@ export function MobileDrawer({
         </div>
 
         <nav aria-label={user.role === "SUPER_ADMIN" ? "Super Admin navigation" : "Portal navigation"} className={cn("flex-1 space-y-2 overflow-y-auto", workspace ? "px-2 py-3" : "px-3 py-4")}>
+          <PinnedNavigation activeHref={activeHref} workspace={workspace} onNavigate={onClose} idPrefix="mobile-pinned-nav" />
           {sections.map((section, sectionIndex) => (
             <NavigationGroup
               key={section.label ?? sectionIndex}
@@ -1979,6 +2067,9 @@ export function AppShell({
   const workspace = BUSINESS_ROLES.includes(user.role);
   const customerAppearance = INBOX_ROLES.includes(user.role);
   const appearance = usePortalAppearance();
+  const portalAppearance = user.role === "SUPER_ADMIN"
+    ? "light"
+    : customerAppearance ? (appearance.dark ? "dark" : "light") : undefined;
   const pathname = usePathname() ?? "/";
   const inboxLayout = pathname === "/inbox" || pathname === "/dashboard/inbox";
   const builderLayout = /^\/flows\/[^/]+\/edit\/?$/.test(pathname ?? "");
@@ -2161,9 +2252,10 @@ export function AppShell({
   );
 
   return (
+    <PinnedPageNavigationProvider identity={accountIdentity} allowedItems={flatItems}>
     <div
       className={cn("nx-console", inboxLayout ? "flex h-dvh flex-col overflow-hidden" : builderLayout ? "min-h-dvh xl:flex xl:h-dvh xl:flex-col xl:overflow-hidden" : "min-h-screen", workspace ? "bg-[#f6f8f7]" : "bg-[#f7f7fa]", customerAppearance && appearance.dark && "dark")}
-      data-portal-appearance={customerAppearance ? (appearance.dark ? "dark" : "light") : undefined}
+      data-portal-appearance={portalAppearance}
       data-active-href={activeHref ?? ""}
     >
       <ImpersonationBanner />
@@ -2233,6 +2325,7 @@ export function AppShell({
 
       {!builderLayout && <BottomNav items={bottomItems} activeHref={activeHref} inFlow={viewportLayout} />}
     </div>
+    </PinnedPageNavigationProvider>
   );
 }
 

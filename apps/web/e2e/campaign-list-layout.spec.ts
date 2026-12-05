@@ -43,9 +43,9 @@ test("All Campaigns keeps its toolbar aligned and scrolls the table inside a nar
   const statuses = list.getByRole("group", { name: "Campaign status" });
   const all = statuses.getByRole("button", { name: "All", exact: true });
   const scheduled = statuses.getByRole("button", { name: "Scheduled", exact: true });
-  await expect(all).toHaveCSS("background-color", "rgb(32, 70, 55)");
+  await expect(all).toHaveCSS("background-color", "rgb(22, 48, 31)");
   await scheduled.hover();
-  await expect(scheduled).toHaveCSS("background-color", "rgb(27, 41, 35)");
+  await expect(scheduled).toHaveCSS("background-color", "rgb(20, 20, 22)");
   await scheduled.click();
   await expect(scheduled).toHaveAttribute("aria-pressed", "true");
   await expect(campaign).toBeVisible();
@@ -56,14 +56,14 @@ test("All Campaigns keeps its toolbar aligned and scrolls the table inside a nar
   await expect(search).toBeFocused();
   await expect(campaign).toBeVisible();
   await campaign.getByRole("link", { name: "Follow-up campaign" }).hover();
-  await expect(campaign).toHaveCSS("background-color", "rgb(36, 53, 45)");
+  await expect(campaign).toHaveCSS("background-color", "rgb(27, 27, 31)");
 
   await results.focus();
   await results.press("ArrowRight");
   await expect.poll(() => results.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
   const report = campaign.getByRole("link", { name: "View report" });
   await report.hover();
-  await expect(report).toHaveCSS("background-color", "rgb(36, 53, 45)");
+  await expect(report).toHaveCSS("background-color", "rgb(27, 27, 31)");
   await expect(report).toHaveAttribute("href", "/campaigns/campaign-a/report");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

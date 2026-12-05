@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Locator } from "@playwright/test";
 
 type Role = "BUSINESS_ADMIN" | "TEAM_LEAD" | "AGENT";
 const primary = {
@@ -110,6 +110,26 @@ function header(page: Page) {
   return page.locator("header").filter({ has: page.getByRole("button", { name: "Open profile menu" }) });
 }
 
+// Canvas normalizes browser RGB/color(srgb) serialization without changing the
+// approved CSS palette. Check the actual color channels and readable text.
+async function renderedColors(locator: Locator) {
+  return locator.evaluate(element => {
+    const style = getComputedStyle(element);
+    const context = document.createElement("canvas").getContext("2d")!;
+    const rgba = (value: string) => {
+      context.clearRect(0, 0, 1, 1); context.fillStyle = value; context.fillRect(0, 0, 1, 1);
+      return Array.from(context.getImageData(0, 0, 1, 1).data);
+    };
+    const background = rgba(style.backgroundColor), color = rgba(style.color);
+    const luminance = (rgb: number[]) => { const [r, g, b] = rgb.slice(0, 3).map(value => { const c = value / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+    const under = rgba(getComputedStyle(element.closest("[data-portal-appearance]") ?? document.querySelector("[data-portal-appearance]")!).getPropertyValue("--nx-canvas"));
+    const alpha = background[3] / 255;
+    const painted = background.slice(0, 3).map((value, index) => value * alpha + under[index] * (1 - alpha));
+    const [low, high] = [luminance(color), luminance(painted)].sort((a, b) => a - b);
+    return { surface: style.getPropertyValue("--nx-surface").trim(), background, contrast: (high + .05) / (low + .05) };
+  });
+}
+
 test("the owner header opens account shortcuts and page help", async ({ page, baseURL }) => {
   await mockHeader(page, baseURL, "BUSINESS_ADMIN");
   await page.goto("/dashboard/settings");
@@ -186,7 +206,9 @@ test("page search finds translated navigation labels using the keyboard shortcut
   await search.fill("बिलिंग");
   await expect(dialog.getByRole("link", { name: "बिलिंग", exact: true })).toHaveAttribute("href", "/dashboard/billing");
   await search.fill("segments");
-  await expect(dialog.getByRole("link", { name: "Segments", exact: true })).toHaveCount(0);
+  await expect(dialog.locator('a[href="/segments"]')).toHaveCount(0);
+  await search.fill("contacts");
+  await expect(dialog.locator('a[href="/dashboard/contacts"]')).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 });
@@ -329,15 +351,23 @@ test("owner appearance follows System and keeps explicit choices through reload 
   const menu = page.getByRole("dialog", { name: "Appearance", exact: true });
 
   await expect(shell).toHaveAttribute("data-portal-appearance", "dark");
-  await expect(bar).toHaveCSS("background-color", "rgb(27, 41, 35)");
+  await expect.poll(() => renderedColors(bar).then(value => value.surface)).toBe("#141416");
+  expect((await renderedColors(bar)).background).toEqual([20, 20, 22, 235]);
+  expect((await renderedColors(bar)).contrast).toBeGreaterThanOrEqual(4.5);
   await button.click();
-  await expect(menu).toHaveCSS("background-color", "rgb(27, 41, 35)");
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  expect((await renderedColors(menu)).surface).toBe("#141416");
+  expect((await renderedColors(menu)).background).toEqual([20, 20, 22, 255]);
+  expect((await renderedColors(menu)).contrast).toBeGreaterThanOrEqual(4.5);
   await expect(menu.getByRole("button", { name: "System", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
   await expect(button).toBeFocused();
 
   await page.emulateMedia({ colorScheme: "light" });
   await expect(shell).toHaveAttribute("data-portal-appearance", "light");
+  await expect.poll(() => renderedColors(bar).then(value => value.surface)).toBe("#ffffff");
+  expect((await renderedColors(bar)).background).toEqual([255, 255, 255, 235]);
+  expect((await renderedColors(bar)).contrast).toBeGreaterThanOrEqual(4.5);
   await button.click();
   await menu.getByRole("button", { name: "Dark", exact: true }).click();
   await expect(shell).toHaveAttribute("data-portal-appearance", "dark");
@@ -348,12 +378,17 @@ test("owner appearance follows System and keeps explicit choices through reload 
   await expect(page).toHaveURL(/\/inbox$/);
   await page.getByTitle("Switch to light mode").click();
   await expect(shell).toHaveAttribute("data-portal-appearance", "light");
+  await page.reload();
+  await expect(shell).toHaveAttribute("data-portal-appearance", "light");
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(shell).toHaveAttribute("data-portal-appearance", "light");
   await button.click();
   await expect(menu.getByRole("button", { name: "Light", exact: true })).toHaveAttribute("aria-pressed", "true");
   await menu.getByRole("button", { name: "System", exact: true }).click();
   await expect(shell).toHaveAttribute("data-portal-appearance", "dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(shell).toHaveAttribute("data-portal-appearance", "light");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("nx-theme"))).toBe("system");
 });
 
 test("Agent mobile appearance reads the existing Inbox preference and updates the shell", async ({ page, baseURL }) => {

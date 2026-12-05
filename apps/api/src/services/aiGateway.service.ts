@@ -1,4 +1,4 @@
-import { AiProviderKey, AiProviderKind } from "@nexaflow/db";
+import { AiProviderKey, AiProviderKind, SecretScope } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import type { CustomerAiModule } from "../lib/aiProviderModules";
 import {
@@ -475,16 +475,21 @@ export async function chatViaHub(
           temperature: input.temperature,
           maxTokens: input.maxTokens ?? 1024,
         });
-        const res = await fetch(req.url, {
-          method: "POST",
-          headers: req.headers,
-          body: JSON.stringify(req.body),
-          signal: AbortSignal.timeout(30_000),
-        });
-        if (!res.ok) {
-          throw new Error(`status ${res.status}`);
+        const boundedCustomerOperation = ctx.scope === SecretScope.CUSTOMER && (input.module === "COPYWRITING" || input.module === "ADS_OPTIMIZER");
+        let json: unknown;
+        if (boundedCustomerOperation) {
+          // Reuse the existing pinned public-destination transport. New BYOK
+          // copy/analysis never follows a redirect with a customer's key and
+          // never accepts an unbounded or private-network provider response.
+          const { requestPublicUrl } = await import("./flow/flowHttp");
+          const response = await requestPublicUrl(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(req.body), signal: AbortSignal.timeout(30_000), httpsOnly: true, maxResponseBytes: 1024 * 1024 });
+          if (response.status < 200 || response.status >= 300 || response.body === null) throw new Error("Provider request failed or exceeded its response limit");
+          json = JSON.parse(response.body);
+        } else {
+          const res = await fetch(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(req.body), signal: AbortSignal.timeout(30_000) });
+          if (!res.ok) throw new Error(`status ${res.status}`);
+          json = await res.json();
         }
-        const json = await res.json();
         const result = {
           provider: entry.provider,
           model: req.model,

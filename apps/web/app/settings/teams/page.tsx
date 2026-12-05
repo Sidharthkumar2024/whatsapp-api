@@ -73,7 +73,7 @@ interface InviteResult extends Member {
 }
 
 const EMPTY_TEAM = { name: "", description: "", allowAutoAssign: true };
-const teamSelect = "nx-workspace-field nx-workspace-select min-h-12 w-full text-base disabled:opacity-60";
+const teamSelect = "nx-workspace-field nx-workspace-select !min-h-12 w-full text-base disabled:opacity-60";
 const EMPTY_INVITE = {
   name: "",
   email: "",

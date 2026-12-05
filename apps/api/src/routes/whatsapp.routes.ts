@@ -86,6 +86,7 @@ import {
   getMetaWebhookVerifyToken,
   getPlatformReviewRequestConfig,
 } from "../services/platformSettings.service";
+import { readReviewSenderBinding } from "../services/reviewRequest.service";
 import { notifyTenantInboundReply } from "../services/whatsappNotification.service";
 import { requireAvailableChannel } from "../middleware/channelAvailability";
 import { confirmTemplateDeliveryFee } from "../services/templateDeliveryFee.service";
@@ -94,6 +95,7 @@ import { checkNumberConversionsDataset, createNumberConversionsDataset, deregist
 
 import { assertFreshCallingNumberScope } from "../services/whatsappCallingPolicy.service";
 import { ingestWhatsAppCalls, refreshCallViewers, validCallingSignature, whatsAppCallingEnabled } from "../services/whatsappCalling.service";
+import { ingestWhatsAppAccountUpdate } from "../services/whatsappAccountUpdate.service";
 
 const router = Router();
 
@@ -140,7 +142,7 @@ async function processDeliveryStatus(
       campaignId: true,
       deliveredAt: true,
       readAt: true,
-      campaign: { select: { tenantId: true, type: true } },
+      campaign: { select: { tenantId: true, type: true, description: true } },
       conversation: {
         select: {
           id: true,
@@ -178,11 +180,12 @@ async function processDeliveryStatus(
 
   const { tenant, wabaNumber } = existing.conversation;
   const primary = { wabaId: tenant.wabaId, phoneNumberId: tenant.wabaPhoneNumber };
-  // Campaigns use the tenant's primary or the managed review sender. Older
-  // campaign logs may be attached to a thread for a different number.
-  const sender = existing.campaign ? primary : wabaNumber ?? primary;
+  const isReview = existing.campaign?.type === "REVIEW_REQUEST";
+  const boundReviewSender = isReview && existing.campaign
+    ? readReviewSenderBinding(existing.campaign.description) : null;
+  const sender = boundReviewSender ?? (existing.campaign ? primary : wabaNumber ?? primary);
   if (!matchesDeliverySender(sender, wabaId, phoneNumberId)) {
-    if (existing.campaign?.type !== "REVIEW_REQUEST") return;
+    if (!isReview || boundReviewSender) return;
     const platformSender = await getPlatformReviewRequestConfig();
     if (!matchesDeliverySender(platformSender, wabaId, phoneNumberId)) return;
   }
@@ -203,7 +206,7 @@ async function processDeliveryStatus(
           },
         });
       }
-      await compensateFailedMessage(existing.campaign?.tenantId ?? existing.conversation.tenantId, status.id, {
+      if (!boundReviewSender) await compensateFailedMessage(existing.campaign?.tenantId ?? existing.conversation.tenantId, status.id, {
         reason: existing.campaign?.type === "REVIEW_REQUEST"
           ? "Ask for Reviews credit return: Meta delivery failed"
           : undefined,
@@ -280,7 +283,7 @@ async function processDeliveryStatus(
     ...(status.errors?.[0] ? { error: { code: status.errors[0].code ?? null, title: status.errors[0].title ?? null } } : {}),
   });
 
-  if (next === MessageStatus.FAILED) {
+  if (next === MessageStatus.FAILED && !boundReviewSender) {
     await compensateFailedMessage(existing.campaign?.tenantId ?? existing.conversation.tenantId, status.id, {
       reason: existing.campaign?.type === "REVIEW_REQUEST"
         ? "Ask for Reviews credit return: Meta delivery failed"
@@ -317,7 +320,8 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
   // secret will recover after rotation. Spoofed payloads die here.
   const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
   const sig = req.headers["x-hub-signature-256"] as string | undefined;
-  const configuredSecret = (await getMetaAppCredentials()).appSecret ?? undefined;
+  const credentials = await getMetaAppCredentials();
+  const configuredSecret = credentials.appSecret ?? undefined;
   if (!verifyMetaSignature(rawBody, sig, { secret: configuredSecret })) {
     console.warn("[whatsapp:webhook] signature mismatch — rejecting");
     res.status(403).send("Forbidden");
@@ -325,6 +329,21 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
   }
 
   const body = req.body as MetaWebhookBody;
+  const accountUpdates = (body?.entry ?? []).flatMap(entry => (entry.changes ?? [])
+    .filter(change => change.field === "account_update")
+    .map(change => ({ entryId: entry.id, timestamp: entry.time, value: change.value, appId: credentials.appId })));
+  // Lifecycle facts never inherit the unsigned development-message bypass.
+  if (accountUpdates.length && !verifyMetaSignature(rawBody, sig, { secret: configuredSecret, nodeEnv: "production" })) {
+    res.status(403).send("Forbidden"); return;
+  }
+  try {
+    if (body?.object === "whatsapp_business_account") {
+      for (const update of accountUpdates) await ingestWhatsAppAccountUpdate(update);
+    }
+  } catch {
+    // Meta retries a failed durable write; never log account payloads or secrets.
+    res.status(503).send("Temporarily unavailable"); return;
+  }
   // Calls never inherit the development bypass used by legacy message fixtures.
   const callChanges = (body?.entry ?? []).flatMap(entry => (entry.changes ?? []).filter(change => change.field === "calls").map(change => ({ wabaId: entry.id, value: change.value })));
   if (whatsAppCallingEnabled() && callChanges.length && !validCallingSignature(rawBody, sig, configuredSecret ?? process.env.META_APP_SECRET)) {

@@ -229,7 +229,23 @@ async function unwrap<T>(p: Promise<{ data: { success?: boolean; data?: T } }>):
   return data.data as T;
 }
 
+export interface CursorPage<T> { data: T[]; nextCursor: string | null; hasMore: boolean }
+
+async function unwrapPage<T>(response: Promise<{ data: unknown }>): Promise<CursorPage<T>> {
+  const { data: envelope } = await response;
+  if (!envelope || typeof envelope !== "object" || !("success" in envelope) || envelope.success !== true || !("data" in envelope) || !Array.isArray(envelope.data) || !("pagination" in envelope) || !envelope.pagination || typeof envelope.pagination !== "object") {
+    throw new ApiClientError("INVALID_PAGE", 502, "Chat pagination could not be verified. Try refreshing.");
+  }
+  const pagination = envelope.pagination as Record<string, unknown>;
+  const cursor = pagination.nextCursor;
+  if (!(cursor === null || (typeof cursor === "string" && cursor.length > 0 && cursor.length <= 2048)) || ("hasMore" in pagination && (typeof pagination.hasMore !== "boolean" || pagination.hasMore !== (cursor !== null)))) {
+    throw new ApiClientError("INVALID_PAGE", 502, "Chat pagination could not be verified. Try refreshing.");
+  }
+  return { data: envelope.data as T[], nextCursor: cursor, hasMore: cursor !== null };
+}
+
 export const api = {
+  getPage: <T>(path: string) => unwrapPage<T>(http.get(path, { _nexaFlowGeneration: sessionGeneration } as AxiosRequestConfig)),
   get: <T>(path: string) => unwrap<T>(http.get(path, { _nexaFlowGeneration: sessionGeneration } as AxiosRequestConfig)),
   post: <T>(path: string, body?: unknown) => unwrap<T>(http.post(path, body, { _nexaFlowGeneration: sessionGeneration } as AxiosRequestConfig)),
   // Calling pins a verified same-account bearer before dispatch. A 401 must not

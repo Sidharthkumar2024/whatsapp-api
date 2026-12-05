@@ -14,6 +14,7 @@ async function mockSettings(page: Page, baseURL: string, options: {
   directBilling?: boolean;
   reconnectConflict?: boolean;
   secondary?: boolean;
+  primaryHealth?: { calls: number; connected: boolean };
 } = {}) {
   const config = {
     wabaId: options.saved === false ? null : primary.wabaId,
@@ -21,8 +22,8 @@ async function mockSettings(page: Page, baseURL: string, options: {
     displayPhoneNumber: options.saved === false ? null : "+1 202 555 0101",
     hasAccessToken: options.hasToken ?? true,
     metaBillingDirect: options.directBilling ?? false,
-    tokenExpiryWarning: "expired",
-    tokenExpiresAt: "2020-01-01T00:00:00Z",
+    tokenExpiryWarning: options.primaryHealth ? "ok" : "expired",
+    tokenExpiresAt: options.primaryHealth ? "2099-01-01T00:00:00Z" : "2020-01-01T00:00:00Z",
   };
   const signupWrites: Array<{ path: string; body: unknown }> = [];
   const numbersPath = "/api/v1/whatsapp/numbers";
@@ -70,8 +71,19 @@ async function mockSettings(page: Page, baseURL: string, options: {
         return success(config);
       case "/api/v1/whatsapp/config/meta-billing/recheck":
         return success({ status: "available" });
+      case "/api/v1/whatsapp/config/register":
+        signupWrites.push({ path: pathname, body: request.postDataJSON() });
+        if (options.primaryHealth) options.primaryHealth.connected = true;
+        return success({ registered: true });
       case "/api/v1/whatsapp/numbers":
-        return success(options.secondary ? [primaryNumber, ...(extraAdded ? [extra] : [])] : []);
+        return success(options.secondary || options.primaryHealth ? [primaryNumber, ...(extraAdded ? [extra] : [])] : []);
+      case `${numbersPath}/${primaryNumber.id}/health`: {
+        if (!options.primaryHealth) return success(null);
+        options.primaryHealth.calls++;
+        const { connected } = options.primaryHealth;
+        return success({ status: connected ? "available" : "unavailable", checkedAt: "2026-11-13T12:00:00Z",
+          phoneStatus: connected ? "CONNECTED" : null, reason: connected ? null : "meta_unavailable" });
+      }
       case `${numbersPath}/embedded-signup`:
       case `${numbersPath}/${extra.id}/embedded-signup`:
         signupWrites.push({ path: pathname, body: request.postDataJSON() });
@@ -160,6 +172,27 @@ test("reconnect refreshes only the exact primary number and keeps Meta billing a
   await expect(page.getByRole("button", { name: "Recheck now" })).toBeEnabled();
   await expect(page.getByText("Meta reports messaging is available for this account.")).toBeVisible();
   expect(writes).toEqual([{ path: `${signupPath}/reconnect`, body: { code: "mock-meta-code", ...primary } }]);
+});
+
+test("registration recovers after a reload using the same Meta status check as the primary number card", async ({ page, baseURL }) => {
+  const primaryHealth = { calls: 0, connected: false };
+  const writes = await mockSettings(page, baseURL!, { directBilling: true, primaryHealth });
+  const registration = page.locator("#number-registration");
+  await expect(page.getByText("Meta reports messaging is available for this account.")).toBeVisible();
+  await expect(registration.getByText("Meta reports this number is connected to Cloud API.")).toHaveCount(0);
+  await expect(page.getByText("Meta health is currently unavailable for this number.")).toBeVisible();
+  await expect(registration.getByText(/Meta has not confirmed the phone status/)).toBeVisible();
+  await registration.getByText("Set up or retry registration", { exact: true }).click();
+  await registration.getByLabel("Six-digit PIN").fill("012345");
+  await registration.getByRole("button", { name: "Register number" }).click();
+  await expect(registration.getByRole("status")).toHaveText("Meta confirmed phone registration.");
+
+  await page.reload();
+  await expect(registration.getByRole("status")).toHaveText("Meta reports this number is connected to Cloud API.");
+  await expect(registration.getByLabel("Six-digit PIN")).toHaveCount(0);
+  await expect(page.locator("#whatsapp-numbers dd").filter({ hasText: /^CONNECTED$/ })).toBeVisible();
+  expect(primaryHealth.calls).toBe(2);
+  expect(writes).toEqual([{ path: "/api/v1/whatsapp/config/register", body: { phoneNumberId: primary.phoneNumberId, pin: "012345" } }]);
 });
 
 test("reconnect is available without a token and rejects a different account, number, or cancelled popup before posting", async ({ page, baseURL }) => {

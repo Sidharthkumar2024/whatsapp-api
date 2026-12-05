@@ -82,13 +82,13 @@ test("flag-off hides calling and never requests microphone", async ({ page, base
 test("real audio peers confirm before unmute; mute and hangup control actual tracks", async ({ page, baseURL }) => {
   const actions = await fixture(page,new URL(baseURL!).origin);
   await page.getByRole("button", { name: "Answer", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Connected",{timeout:30000});
+  await expect(page.getByRole("region", { name: "WhatsApp calls", exact: true }).getByRole("status")).toContainText("Connected",{timeout:30000});
   expect(actions.slice(0,3)).toEqual(["claim","pre_accept","accept"]); expect(await microphone(page,"live")).toBe(true);
   await page.getByRole("button", { name: "Mute", exact: true }).click(); expect(await microphone(page,"muted")).toBe(true);
   const panel = page.getByRole("region",{name:"WhatsApp calls",exact:true});
   expect(await panel.evaluate(el=>getComputedStyle(el).position)).toBe("fixed");
   expect((await page.getByRole("button",{name:"Hang up",exact:true}).boundingBox())!.height).toBeGreaterThanOrEqual(48);
-  await expect(page.getByRole("status")).toContainText(/Connected · [1-9]\d*s/);
+  await expect(page.getByRole("region", { name: "WhatsApp calls", exact: true }).getByRole("status")).toContainText(/Connected · [1-9]\d*s/);
   await expect.poll(() => unmuteContrast(page)).toBeGreaterThanOrEqual(4.5);
   await page.screenshot({ path: test.info().outputPath("nexa-calling-browser-connected-dark.png") });
   await page.evaluate(()=>{localStorage.setItem("nx-theme","light");window.dispatchEvent(new StorageEvent("storage",{key:"nx-theme",newValue:"light"}));});
@@ -117,9 +117,9 @@ test("losing claim stops microphone and never pre-accepts", async ({ page, baseU
 test("same-account token rotation preserves audio, logout closes it immediately", async ({ page, baseURL }) => {
   const actions = await fixture(page,new URL(baseURL!).origin);
   await page.getByRole("button",{name:"Answer",exact:true}).click();
-  await expect(page.getByRole("status")).toContainText("Connected",{timeout:30000});
+  await expect(page.getByRole("region", { name: "WhatsApp calls", exact: true }).getByRole("status")).toContainText("Connected",{timeout:30000});
   await page.evaluate(() => { localStorage.setItem("nx_access",`header.${btoa(JSON.stringify({userId:"agent",tenantId:"business",role:"AGENT",exp:Math.floor(Date.now()/1000)+7200}))}.rotated`); window.dispatchEvent(new Event("nexaflow:auth-token-changed")); });
-  await expect(page.getByRole("status")).toContainText("Connected"); expect(await microphone(page,"live")).toBe(true); expect(actions).not.toContain("end");
+  await expect(page.getByRole("region", { name: "WhatsApp calls", exact: true }).getByRole("status")).toContainText("Connected"); expect(await microphone(page,"live")).toBe(true); expect(actions).not.toContain("end");
   await page.evaluate(() => { localStorage.removeItem("nx_access"); window.dispatchEvent(new Event("nexaflow:auth-token-changed")); });
   expect(await microphone(page,"ended")).toBe(true); await expect(page.getByRole("button",{name:"Open WhatsApp calls"})).toHaveCount(0);
 });
@@ -139,19 +139,19 @@ test("401 during claim is never auto-replayed with refreshed credentials", async
 
 test("a microphone permission delay spanning a poll does not cancel a ringing call", async ({page,baseURL}) => {
   await fixture(page,new URL(baseURL!).origin,"mic-delay"); await page.getByRole("button",{name:"Answer",exact:true}).click();
-  await expect(page.getByRole("status")).toContainText("Waiting for microphone");
+  await expect(page.getByRole("region", { name: "WhatsApp calls", exact: true }).getByRole("status")).toContainText("Waiting for microphone");
   await page.waitForTimeout(3300);
   await page.evaluate(()=>(window as unknown as {releaseMicrophone:()=>void}).releaseMicrophone());
-  await expect(page.getByRole("status")).toContainText("Connected",{timeout:30000});
+  await expect(page.getByRole("region", { name: "WhatsApp calls", exact: true }).getByRole("status")).toContainText("Connected",{timeout:30000});
 });
 test("successful scope refresh removing this call closes microphone immediately",async({page,baseURL})=>{
-  await fixture(page,new URL(baseURL!).origin);await page.getByRole("button",{name:"Answer",exact:true}).click();await expect(page.getByRole("status")).toContainText("Connected",{timeout:30000});
+  await fixture(page,new URL(baseURL!).origin);await page.getByRole("button",{name:"Answer",exact:true}).click();await expect(page.getByRole("region", { name: "WhatsApp calls", exact: true }).getByRole("status")).toContainText("Connected",{timeout:30000});
   await page.route("**/api/v1/whatsapp-calls",route=>route.fulfill({json:{success:true,data:{calls:[],numbers:[]}}}));
   await expect.poll(()=>microphone(page,"ended"),{timeout:6000}).toBe(true);
 });
 
 test("ongoing call outside bounded history is rechecked directly; lost scope stops it",async({page,baseURL})=>{
-  await fixture(page,new URL(baseURL!).origin);await page.getByRole("button",{name:"Answer",exact:true}).click();await expect(page.getByRole("status")).toContainText("Connected",{timeout:30000});
+  await fixture(page,new URL(baseURL!).origin);await page.getByRole("button",{name:"Answer",exact:true}).click();await expect(page.getByRole("region", { name: "WhatsApp calls", exact: true }).getByRole("status")).toContainText("Connected",{timeout:30000});
   const current={id:"c1",numberId:"n1",caller:"Local test caller",status:"CONNECTED",claimedByMe:true,createdAt:new Date().toISOString(),connectedAt:new Date().toISOString(),expiresAt:new Date(Date.now()+60000).toISOString(),endedAt:null,durationSeconds:null};
   let reads=0;
   await page.route("**/api/v1/whatsapp-calls/c1",route=>{reads++;return route.fulfill({json:{success:true,data:current}});});

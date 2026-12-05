@@ -14,6 +14,10 @@ import { requireRole } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { authService } from "../services/auth.service";
 import { platformCustomerWhatsAppConnectionRouter } from "./customer-whatsapp-connection.routes";
+import {
+  createdTenantAdminSelect, publicCreatedTenantAdmin, publicTenantDetail, publicTenantListItem,
+  publicTenantManagement, tenantDetailSelect, tenantListSelect, tenantManagementSelect,
+} from "../lib/tenantPublic";
 
 const router = Router();
 
@@ -132,15 +136,13 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
         skip: (q.page - 1) * q.limit,
         take: q.limit,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        include: {
-          _count: { select: { users: true, contacts: true, campaigns: true } },
-        },
+        select: tenantListSelect,
       }),
     ]);
 
-    res.json({
+    res.set("Cache-Control", "private, no-store").json({
       success: true,
-      data: q.customerScope ? items.map(item => ({ ...item, customerScope: q.customerScope })) : items,
+      data: items.map(item => ({ ...publicTenantListItem(item), ...(q.customerScope && { customerScope: q.customerScope }) })),
       pagination: {
         page: q.page,
         limit: q.limit,
@@ -159,6 +161,7 @@ router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction)
     const body = createSchema.parse(req.body);
     const existing = await prisma.user.findFirst({
       where: { email: body.adminEmail.toLowerCase() },
+      select: { id: true },
     });
     if (existing) {
       throw new ApiError(
@@ -170,6 +173,7 @@ router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction)
     if (body.domain) {
       const domainTaken = await prisma.tenant.findUnique({
         where: { domain: body.domain },
+        select: { id: true },
       });
       if (domainTaken) {
         throw new ApiError(ErrorCodes.CONFLICT, 409, "Domain is already in use.");
@@ -184,6 +188,7 @@ router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction)
 
     const created = await prisma.$transaction(async (tx) => {
       const tenant = await tx.tenant.create({
+        select: tenantManagementSelect,
         data: {
           name: body.name,
           type: body.type,
@@ -206,6 +211,7 @@ router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction)
         },
       });
       const admin = await tx.user.create({
+        select: createdTenantAdminSelect,
         data: {
           email: body.adminEmail.toLowerCase(),
           name: body.adminName,
@@ -234,7 +240,9 @@ router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction)
       ...extractRequestMeta(req),
     });
 
-    res.status(201).json({ success: true, data: created });
+    res.set("Cache-Control", "private, no-store").status(201).json({ success: true, data: {
+      tenant: publicTenantManagement(created.tenant), admin: publicCreatedTenantAdmin(created.admin),
+    } });
   } catch (err) {
     next(err);
   }
@@ -245,23 +253,13 @@ router.get("/:id", async (req: RequestWithAuth, res: Response, next: NextFunctio
   try {
     const tenant = await prisma.tenant.findUnique({
       where: { id: req.params.id },
-      include: {
-        _count: {
-          select: {
-            users: true,
-            contacts: true,
-            campaigns: true,
-            conversations: true,
-          },
-        },
-        subscriptions: { include: { plan: true } },
-      },
+      select: tenantDetailSelect,
     });
     if (!tenant) {
       throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
     }
     const customerScope = await scopeForTenant(tenant);
-    res.json({ success: true, data: { ...tenant, customerScope } });
+    res.set("Cache-Control", "private, no-store").json({ success: true, data: { ...publicTenantDetail(tenant), customerScope } });
   } catch (err) {
     next(err);
   }
@@ -271,13 +269,14 @@ router.get("/:id", async (req: RequestWithAuth, res: Response, next: NextFunctio
 router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = updateSchema.parse(req.body);
-    const existing = await prisma.tenant.findUnique({ where: { id: req.params.id } });
+    const existing = await prisma.tenant.findUnique({ where: { id: req.params.id }, select: { id: true, type: true, name: true, status: true } });
     if (!existing) {
       throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
     }
 
     const updated = await prisma.tenant.update({
       where: { id: req.params.id },
+      select: tenantManagementSelect,
       data: {
         name: body.name,
         status: body.status,
@@ -310,7 +309,7 @@ router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunct
       ...extractRequestMeta(req),
     });
 
-    res.json({ success: true, data: updated });
+    res.set("Cache-Control", "private, no-store").json({ success: true, data: publicTenantManagement(updated) });
   } catch (err) {
     next(err);
   }
@@ -319,7 +318,7 @@ router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunct
 // DELETE /api/v1/tenants/:id  (soft-delete via status)
 router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    const existing = await prisma.tenant.findUnique({ where: { id: req.params.id } });
+    const existing = await prisma.tenant.findUnique({ where: { id: req.params.id }, select: { id: true, status: true } });
     if (!existing) {
       throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
     }
@@ -329,6 +328,7 @@ router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunc
     }
     await prisma.tenant.update({
       where: { id: req.params.id },
+      select: { id: true },
       data: { status: TenantStatus.DELETED },
     });
     await logAudit({

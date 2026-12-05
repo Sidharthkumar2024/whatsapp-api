@@ -4,7 +4,7 @@
 // ../v2/landingContent.ts; every claim there maps to a shipped feature.
 
 import Link from "next/link";
-import { ArrowRight, Sparkles } from "lucide-react";
+import { ArrowRight, Clock, Phone, Sparkles } from "lucide-react";
 import { PRODUCT_NAME } from "../../../lib/brand";
 import { customerPortalHref } from "../../../lib/portalLinks";
 import { FAQS, MARQUEE, STORIES, type Story } from "../v2/landingContent";
@@ -16,11 +16,20 @@ import { HubOrbit } from "./HubOrbit";
 import { LandingHeader } from "./LandingHeader";
 import { SalesChatButton, SITE_LINKS, SiteFooter } from "./SiteChrome";
 import { PixelArt } from "./PixelArt";
+import { LandingMotion } from "./LandingMotion";
 import { PricingCards } from "./PricingCards";
 import styles from "./landing.module.css";
 
 const SIGN_IN = customerPortalHref("/login");
 const START = customerPortalHref("/signup");
+const CALLING: Story = {
+  id: "calling", eyebrow: "Supported calling", title: "Calls with context,", highlight: "your team stays connected.",
+  text: "Manage supported calls alongside your business inbox and customer history. Availability depends on your connected number, provider and account.",
+  points: [
+    { Icon: Phone, title: "Check availability first", text: "Use supported calling controls while your browser or Android app is open." },
+    { Icon: Clock, title: "Keep the customer context", text: "Review recorded call outcomes and customer information together." },
+  ],
+};
 
 function TwoTone({ id, lead, rest, tone, className = "" }: {
   id?: string; lead: string; rest: string; tone: "hero" | "light" | "closing"; className?: string;
@@ -72,7 +81,7 @@ function Chips({ label, chips }: { label?: string; chips?: readonly string[] }) 
 
 /** One feature: a black card with an animated scene beside the copy. */
 function StorySection({ story, graphicFirst, tint }: { story: Story; graphicFirst: boolean; tint: boolean }) {
-  const detail = STORY_PAGES[story.id];
+  const detail = story.id === "calling" ? { href: "/features/calling", label: "Explore supported calling" } : STORY_PAGES[story.id];
   return (
     <section id={story.id} aria-labelledby={`${story.id}-title`}
       className={`scroll-mt-20 px-4 py-20 sm:px-6 lg:px-8 lg:py-28 ${tint ? "bg-[#f4f4f5]" : "bg-white"}`}>
@@ -92,7 +101,9 @@ function StorySection({ story, graphicFirst, tint }: { story: Story; graphicFirs
         </div>
         <Reveal className={graphicFirst ? "lg:order-first" : ""}>
           <div className={`${styles.blackCard} mx-auto w-full max-w-[520px] rounded-[28px] p-7 sm:p-9`}>
-            <PixelArt scenes={STORY_ART[story.id] ?? []} interval={5000} className="max-w-[360px]" />
+            {story.id === "calling" || story.id === "ads" || story.id === "commerce"
+              ? <LandingMotion kind={story.id} />
+              : <PixelArt scenes={STORY_ART[story.id] ?? []} interval={5000} className="max-w-[360px]" />}
           </div>
         </Reveal>
       </div>
@@ -181,7 +192,7 @@ export function LandingPage() {
           </div>
         </section>
 
-        {stories.map((story, i) => (
+        {[CALLING, ...stories].map((story, i) => (
           <StorySection key={story.id} story={story} graphicFirst={i % 2 === 0} tint={i % 2 === 1} />
         ))}
 
@@ -241,7 +252,7 @@ export function LandingPage() {
 
         {/* Closing band */}
         <section aria-labelledby="closing-title" className={`${styles.closing} relative isolate overflow-hidden px-4 py-24 text-center text-white sm:px-6 lg:px-8 lg:py-32`}>
-          <div aria-hidden="true" className={`${styles.closingDots} absolute inset-0 -z-10`} />
+          <LandingMotion kind="closing" />
           <Reveal>
             <TwoTone id="closing-title" lead={CLOSING.lead} rest={CLOSING.rest} tone="closing" className="mx-auto max-w-3xl text-[clamp(2.2rem,4.6vw,4rem)]" />
             <p className="mx-auto mt-6 max-w-xl text-base leading-7 text-white/60">{CLOSING.text}</p>

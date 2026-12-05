@@ -27,6 +27,7 @@ import { readSheetValuesOAuth } from "./googleWorkspaceSync.service";
 import { sendTemplateToPhone } from "./templateSend.service";
 import { bodyOnlyTemplateHeaderError, variableNumbers } from "./whatsappTemplate.service";
 import { getTenantFeatures } from "./features.service";
+import { assertOwnedIntegrationDispatchAllowed } from "./planIntegrationAccess.service";
 
 export const MAX_ROWS_PER_RUN = 50;
 const SWEEP_EVERY_MS = 2 * 60 * 1000;
@@ -268,6 +269,7 @@ export async function runRowSend(integrationId: string, send = sendTemplateToPho
   const settings = row ? settingsOf(row.config) : null;
   if (!row || !settings?.enabled) return { handled: 0, sent: 0, stopped: null as string | null };
   if (!(await getTenantFeatures(row.tenantId)).integrations) return { handled: 0, sent: 0, stopped: "feature" };
+  await assertOwnedIntegrationDispatchAllowed(row.tenantId, row.id, "GOOGLE_SHEETS");
   const originalConfig = comparableConfig(row.config);
   const updateSnapshot = (data: Prisma.IntegrationUpdateManyMutationInput) => prisma.integration.updateMany({
     where: { id: row.id, tenantId: row.tenantId, ...activeSheet, config: { equals: originalConfig } }, data,
@@ -379,6 +381,11 @@ export async function runRowSend(integrationId: string, send = sendTemplateToPho
           tenantId: row.tenantId, phoneNumber: r.phone, templateName: template.name, languageCode: template.language,
           bodyParams: r.params as string[], contactName: r.name ?? undefined, reason: `Google Sheets row ${r.rowNumber}: ${row.label}`.slice(0, 200),
           contactSource: "GOOGLE_SHEETS",
+          beforeSend: async () => {
+            await assertOwnedIntegrationDispatchAllowed(row.tenantId, row.id, "GOOGLE_SHEETS");
+            const active = await prisma.integration.findFirst({ where: { id: row.id, tenantId: row.tenantId, ...activeSheet, config: { equals: originalConfig } }, select: { id: true } });
+            if (!active) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "The sheet automation settings changed before sending.");
+          },
         });
       } catch (err) {
         sendError = err;

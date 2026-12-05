@@ -131,6 +131,34 @@ describe("durable subscription email delivery", () => {
   });
 });
 
+describe("marketing transport acceptance and final claim guard", () => {
+  const mail = { to: "asha@example.test", tenantId: "workspace", subject: "Offer", text: "Offer", requireDelivery: true, noTransportFallback: true, headers: { "List-Unsubscribe": "<https://api.example.test/unsubscribe>" } };
+  const platform = { host: "smtp.example.test", port: 587, secure: false, user: "f", pass: "f", fromName: "Nexa Flow", fromEmail: "sender@example.test" };
+  it("checks the claim before SMTP write and requires the exact accepted recipient", async () => {
+    mocks.getActiveSmtpCreds.mockResolvedValue(platform);
+    const guard = vi.fn(async () => { expect(mocks.sendMail).not.toHaveBeenCalled(); });
+    mocks.sendMail.mockResolvedValue({ accepted: [mail.to], rejected: [] });
+    await sendEmail({ ...mail, beforeSend: guard }); expect(guard).toHaveBeenCalledOnce();
+    expect(mocks.sendMail).toHaveBeenCalledWith(expect.objectContaining({ headers: mail.headers }));
+    mocks.sendMail.mockResolvedValue({ accepted: [], rejected: [mail.to] });
+    await expect(sendEmail(mail)).rejects.toThrow(/rejected this recipient/i);
+    mocks.sendMail.mockResolvedValue({ accepted: [] });
+    await expect(sendEmail(mail)).rejects.toThrow(/did not confirm acceptance/i);
+  });
+  it("does not fall back to platform SMTP after an uncertain partner write", async () => {
+    mocks.activePartnerSmtpFor.mockResolvedValue({ partnerTenantId: "partner", host: "smtp.partner.test", port: 587, secure: false, user: "u", pass: "secret", fromEmail: "sender@partner.test", fromName: "Partner" });
+    mocks.sendViaPartnerSmtp.mockRejectedValue(new Error("Acknowledgement lost")); mocks.getActiveSmtpCreds.mockResolvedValue(platform);
+    await expect(sendEmail(mail)).rejects.toThrow("Acknowledgement lost"); expect(mocks.getActiveSmtpCreds).not.toHaveBeenCalled(); expect(mocks.sendMail).not.toHaveBeenCalled();
+  });
+  it("requires Resend acknowledgement and sends nothing after final guard rejection", async () => {
+    vi.stubEnv("EMAIL_PROVIDER", "resend"); vi.stubEnv("RESEND_API_KEY", "fixture");
+    const fetch = vi.fn().mockResolvedValue(new Response("{}", { status: 200 })); vi.stubGlobal("fetch", fetch);
+    await expect(sendEmail(mail)).rejects.toThrow(/did not confirm acceptance/i);
+    fetch.mockClear(); await expect(sendEmail({ ...mail, beforeSend: async () => { throw new Error("Recipient opted out"); } })).rejects.toThrow("Recipient opted out"); expect(fetch).not.toHaveBeenCalled();
+    fetch.mockResolvedValue(new Response('{"id":"confirmed-email"}', { status: 200 })); await expect(sendEmail(mail)).resolves.toBeUndefined();
+  });
+});
+
 describe("account email templates", () => {
   it.each([
     { build: buildVerifyEmailEmail, route: "verify-email", expiry: "24 hours" },

@@ -164,7 +164,7 @@ router.delete(
         oldValues: { title: task.title, assigneeId: task.assigneeId },
         ...extractRequestMeta(req),
       });
-      res.json({ success: true });
+      res.json({ success: true, data: { id: task.id } });
     } catch (err) {
       next(err);
     }

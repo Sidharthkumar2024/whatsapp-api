@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   canSendNow: vi.fn(),
   recordSend: vi.fn(),
   sendTemplate: vi.fn(),
+  resolveReviewCampaignSender: vi.fn(),
   getNativeGifSender: vi.fn(),
   canAfford: vi.fn(),
   debit: vi.fn(),
@@ -49,6 +50,10 @@ vi.mock("./sendThrottle.service", async (importOriginal) => ({
 }));
 
 vi.mock("./whatsapp.service", () => ({ sendWhatsAppTemplate: mocks.sendTemplate }));
+vi.mock("./reviewRequest.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./reviewRequest.service")>(),
+  resolveReviewCampaignSender: mocks.resolveReviewCampaignSender,
+}));
 vi.mock("./whatsapp/metaMarketingMessages", () => ({ getNativeGifSender: mocks.getNativeGifSender }));
 vi.mock("./billing.service", async (importOriginal) => ({
   ...await importOriginal<typeof import("./billing.service")>(),
@@ -684,6 +689,7 @@ describe("campaign recipient eligibility at send", () => {
   it("does the same fresh check for the automatic retry", async () => {
     const { retryCampaign } = await import("./campaign.service");
     mocks.campaignFindUnique.mockResolvedValue({ ...campaign, nextRetryAt: new Date() });
+    mocks.complianceEscalationFindUnique.mockResolvedValue({ stage: "THROTTLE", reason: "test signal" });
     mocks.messageFindMany.mockResolvedValue([changed, eligible].map(({ id }) => ({
       status: "FAILED", metaMessageId: null, conversation: { contactId: id },
     })));
@@ -695,6 +701,31 @@ describe("campaign recipient eligibility at send", () => {
       where: { id: campaign.id },
       data: { sentCount: { increment: 1 }, failedCount: { decrement: 1 } },
     });
+  });
+
+  it("dispatches and retries customer reviews with the verified Meta sender and no wallet access", async () => {
+    const { dispatchCampaign, retryCampaign } = await import("./campaign.service");
+    const review = {
+      ...campaign, type: "REVIEW_REQUEST", description: "[review-request]{}",
+      nextRetryAt: new Date(),
+    };
+    const sender = { phoneNumberId: "verified-review-number", accessToken: "meta-fixture-token" };
+    mocks.campaignFindUnique.mockResolvedValue(review);
+    mocks.resolveReviewCampaignSender.mockResolvedValue(sender);
+    mocks.contactFindFirst.mockImplementation(async ({ where }) => where.id === eligible.id ? { id: eligible.id } : null);
+
+    await dispatchCampaign(review.id);
+    mocks.messageFindMany.mockResolvedValue([{ status: "FAILED", metaMessageId: null, conversation: { contactId: eligible.id } }]);
+    await retryCampaign(review.id);
+
+    expect(mocks.resolveReviewCampaignSender).toHaveBeenCalledTimes(2);
+    expect(mocks.sendTemplate).toHaveBeenCalledTimes(2);
+    expect(mocks.sendTemplate).toHaveBeenCalledWith(expect.objectContaining({
+      ...sender, tenantId: review.tenantId, metaBillingDirect: true, deliveryFee: undefined,
+    }));
+    expect(mocks.canAfford).not.toHaveBeenCalled();
+    expect(mocks.debit).not.toHaveBeenCalled();
+    expect(mocks.messageCreate).toHaveBeenCalledTimes(2);
   });
 
   it("sends the saved location with the exact same header on initial send and retry", async () => {
@@ -797,7 +828,7 @@ describe("findFailedRecipients", () => {
   });
 });
 
-describe("dispatchCampaign — compliance escalation gate", () => {
+describe("campaign send compliance escalation gate", () => {
   const snapshot = { id: "camp1", tenantId: "t1", status: "SCHEDULED", updatedAt: new Date("2026-08-12T12:00:00.000Z") };
 
   beforeEach(() => {
@@ -826,6 +857,29 @@ describe("dispatchCampaign — compliance escalation gate", () => {
       });
       // The gate must short-circuit before any WABA/template/throttle work.
       expect(mocks.campaignUpdateMany).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(["BLOCK", "SUSPEND"] as const)(
+    "clears the exact retry schedule without sending when stage changes to %s",
+    async (stage) => {
+      const nextRetryAt = new Date("2026-08-12T14:00:00.000Z");
+      mocks.campaignFindUnique.mockResolvedValue({
+        ...snapshot, status: "COMPLETED", nextRetryAt, retryCount: 0, targetContacts: "{}",
+      });
+      mocks.complianceEscalationFindUnique.mockResolvedValue({ stage, reason: "test signal" });
+      mocks.campaignUpdateMany.mockResolvedValue({ count: 1 });
+
+      const { retryCampaign } = await import("./campaign.service");
+      await retryCampaign(snapshot.id);
+
+      expect(mocks.campaignUpdateMany).toHaveBeenCalledExactlyOnceWith({
+        where: { id: snapshot.id, tenantId: snapshot.tenantId, retryCount: 0, nextRetryAt },
+        data: { nextRetryAt: null },
+      });
+      expect(mocks.messageFindMany).not.toHaveBeenCalled();
+      expect(mocks.canSendNow).not.toHaveBeenCalled();
+      expect(mocks.sendTemplate).not.toHaveBeenCalled();
     },
   );
 

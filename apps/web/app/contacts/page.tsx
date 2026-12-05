@@ -1,8 +1,8 @@
 "use client";
 
-import { type ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, ClipboardPaste, Download, FileSpreadsheet, FileUp, Layers, Link2, MessageCircle, Pencil, Plus, Search, Sheet, Trash2, Upload, X } from "lucide-react";
 import { Permissions } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -11,6 +11,7 @@ import { ListPagination } from "../../src/components/ListPagination";
 import { api, ApiClientError, API_BASE, getBrowserAccessToken } from "../../src/lib/api";
 import { inboxDestination, navigatePlatform, platformAppHref } from "../../src/lib/platformOrigins";
 import { formatRelativeTime } from "../../src/lib/utils";
+import { contactChannel, contactDisplayName, contactIdentityLabel } from "../../src/lib/contactIdentity";
 import { contactsRequest } from "./contactRequests";
 
 type LifecycleStage =
@@ -42,6 +43,7 @@ const STAGE_LABELS: Record<LifecycleStage, string> = {
 interface Contact {
   id: string;
   phoneNumber: string;
+  channel?: string;
   name: string;
   email: string | null;
   tags: string[];
@@ -103,12 +105,27 @@ const SOURCE_LABELS: Record<string, string> = {
   EMAIL_MARKETING: "Email Marketing",
   SMS_MARKETING: "SMS Marketing",
   WHATSAPP: "WhatsApp",
+  CTWA: "Click-to-WhatsApp Ad",
+  INSTAGRAM: "Instagram",
+  FACEBOOK: "Facebook Messenger",
+  WEBCHAT: "Website Chat",
+  TELEGRAM: "Telegram",
   MANUAL: "Manual",
   IMPORT: "Import",
   API: "API",
 };
 
 export default function ContactsPage() {
+  return <Suspense fallback={<p role="status" className="p-6 text-sm text-[var(--nx-muted)]">Loading contacts…</p>}><ContactsRoute /></Suspense>;
+}
+
+function ContactsRoute() {
+  const params = useSearchParams();
+  const initialSearch = (params?.get("search") ?? "").trim().slice(0, 80);
+  return <ContactsWorkspace key={initialSearch} initialSearch={initialSearch} />;
+}
+
+function ContactsWorkspace({ initialSearch }: { initialSearch: string }) {
   const router = useRouter();
   const { user, access, features, loading, signOut } = useAuth({
     required: true,
@@ -122,8 +139,8 @@ export default function ContactsPage() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [sourceFilter, setSourceFilter] = useState("");
   const [stageFilter, setStageFilter] = useState("");
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
+  const [searchInput, setSearchInput] = useState(initialSearch);
+  const [search, setSearch] = useState(searchInput);
   const [callbackOnly, setCallbackOnly] = useState(false);
   const [callbackCount, setCallbackCount] = useState<number | null>(null);
   const [total, setTotal] = useState<number | null>(null);
@@ -210,15 +227,18 @@ export default function ContactsPage() {
       const { conversations } = await api.get<{
         conversations: Array<{ id: string; channel: string }>;
       }>(`/api/v1/contacts/${encodeURIComponent(contact.id)}`);
-      const conversation = conversations.find((chat) => chat.channel === "WHATSAPP");
+      const conversation = conversations.find((chat) => chat.channel === contactChannel(contact));
       if (!conversation) {
-        setErr(`No WhatsApp conversation is available for ${contact.name}.`);
+        setErr(`No conversation is available for ${contactDisplayName(contact)}.`);
         return;
       }
       const query = new URLSearchParams({ conversation: conversation.id });
+      // Explicit social scope prevents a saved WhatsApp-number default from
+      // filtering the requested conversation out of the shared Inbox.
+      if (conversation.channel !== "WHATSAPP") query.set("channel", conversation.channel);
       navigatePlatform(platformAppHref(`${destination}?${query}`), router.push);
     } catch (error) {
-      setErr(error instanceof ApiClientError ? error.message : "Could not open the WhatsApp conversation.");
+      setErr(error instanceof ApiClientError ? error.message : "Could not open the conversation.");
     } finally {
       setOpeningContact(null);
     }
@@ -401,7 +421,7 @@ export default function ContactsPage() {
           <thead className="sticky top-0 z-10 bg-[var(--nx-surface-raised)] text-left text-xs text-[var(--nx-muted)]">
             <tr>
               <th className="px-4 py-3">Name</th>
-              <th className="px-4 py-3">Phone</th>
+              <th className="px-4 py-3">Phone / channel</th>
               <th className="px-4 py-3">Stage</th>
               <th className="px-4 py-3">Source</th>
               <th className="px-4 py-3">Tags</th>
@@ -415,7 +435,7 @@ export default function ContactsPage() {
               <tr key={c.id}>
                 <td className="px-4 py-3 font-medium">
                   <div className="flex items-center gap-1.5">
-                    <span>{c.name}</span>
+                    <span>{contactDisplayName(c)}</span>
                     {canMerge && (
                       <Link
                         href={`/contacts/${encodeURIComponent(c.id)}/merge`}
@@ -431,7 +451,7 @@ export default function ContactsPage() {
                     <div className="text-[11px] text-[var(--nx-muted)]">{c.email}</div>
                   )}
                 </td>
-                <td className="px-4 py-3 font-mono text-xs">{c.phoneNumber}</td>
+                <td className={`px-4 py-3 text-xs ${contactChannel(c) === "WHATSAPP" ? "font-mono" : "text-[var(--nx-muted)]"}`}>{contactIdentityLabel(c)}</td>
                 <td className="px-4 py-3">
                   {user.role !== "AGENT" ? (
                     <select

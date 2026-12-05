@@ -14,7 +14,8 @@ const mocks = vi.hoisted(() => ({
   scoreLead: vi.fn(),
 }));
 
-vi.mock("@nexaflow/db", () => ({
+vi.mock("@nexaflow/db", async importOriginal => ({
+  ...await importOriginal<typeof import("@nexaflow/db")>(),
   prisma: {
     $transaction: (operations: Promise<unknown>[]) => Promise.all(operations),
     conversation: { findFirst: mocks.findConversation },

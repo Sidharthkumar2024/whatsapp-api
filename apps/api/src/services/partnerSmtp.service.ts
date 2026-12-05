@@ -14,6 +14,7 @@
  *  - Enabling needs a successful test with the current settings.
  */
 import nodemailer from "nodemailer";
+import { assertSmtpAcceptance } from "../lib/emailAcceptance";
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { decryptToken, encryptToken } from "../lib/tokenCrypto";
@@ -134,13 +135,18 @@ async function transportFor(creds: Omit<PartnerSmtpCreds, "partnerTenantId">) {
 
 export async function sendViaPartnerSmtp(creds: PartnerSmtpCreds, mail: {
   to: string; subject: string; text: string; html?: string;
+  headers?: Record<string, string>;
+  beforeSend?: () => Promise<void>;
+  requireAcceptance?: boolean;
   attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
 }) {
   const transport = await transportFor(creds);
-  await transport.sendMail({
+  await mail.beforeSend?.();
+  const result: unknown = await transport.sendMail({
     from: `${creds.fromName.replace(/[<>"]/g, "")} <${creds.fromEmail}>`,
-    to: mail.to, subject: mail.subject, text: mail.text, html: mail.html, attachments: mail.attachments,
+    to: mail.to, subject: mail.subject, text: mail.text, html: mail.html, headers: mail.headers, attachments: mail.attachments,
   });
+  if (mail.requireAcceptance) assertSmtpAcceptance(result, mail.to);
 }
 
 async function credsFromRow(row: Row): Promise<PartnerSmtpCreds | null> {

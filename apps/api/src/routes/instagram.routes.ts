@@ -5,6 +5,7 @@
 
 import { Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
+import { prisma } from "@nexaflow/db";
 import { Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
@@ -24,9 +25,13 @@ import {
   upsertAccount,
 } from "../services/instagram.service";
 import { COMMENT_PLATFORMS, handleCommentEvents, listCommentReplies, listRecentPosts, parseInstagramComments } from "../services/commentAutomation.service";
+import { getCommentAutomationSummary } from "../services/commentAutomationSummary.service";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import { verifyMetaSignature } from "../services/whatsappWebhook.service";
 import { getMetaAppCredentials } from "../services/platformSettings.service";
+import { COMMENT_CONTINUATION_TYPES, COMMENT_MODERATION_CAPABILITIES } from "../services/commentAutomationOptions";
+import { listCommentContinuationTargets, type CommentNativeTargetType } from "../services/commentContinuation.service";
+import { getEffectiveChannelAvailability } from "../services/channelAvailability.service";
 
 const router = Router();
 
@@ -93,14 +98,43 @@ const ruleSchema = z.object({
   platform: z.enum(COMMENT_PLATFORMS).optional(),
   postIds: z.array(z.string().trim().regex(/^[A-Za-z0-9_]{1,64}$/)).max(20).optional(),
   publicReply: z.string().trim().max(500).nullable().optional(),
+  publicReplyVariants: z.array(z.string().trim().min(1).max(500)).max(4).optional(),
+  oncePerSender: z.boolean().optional(),
   intent: z.string().trim().max(300).nullable().optional(),
   waNumberId: z.string().cuid().nullable().optional(),
   waText: z.string().trim().max(200).nullable().optional(),
+  continuationType: z.enum(COMMENT_CONTINUATION_TYPES).optional(),
+  continuationTargetId: z.string().cuid().nullable().optional(),
+  autoHide: z.boolean().optional(),
+  autoLike: z.boolean().optional(),
 });
 const ruleUpdateSchema = ruleSchema.partial();
 const testSchema = z.object({
   text: z.string().max(2000),
   trigger: z.enum(IG_TRIGGERS),
+});
+
+async function requireContinuationPermission(req: RequestWithAuth, res: Response, type: string | null | undefined): Promise<void> {
+  if (!type || type === "NONE") return;
+  await new Promise<void>((resolve, reject) => requirePermission(type === "AI_AGENT" ? Permissions.AI_AGENT_MANAGE : Permissions.FLOW_PUBLISH)(req, res, error => error ? reject(error) : resolve()));
+}
+
+router.get("/rules/capabilities", async (req: RequestWithAuth, res, next) => {
+  try {
+    const { channels } = await getEffectiveChannelAvailability(req.tenantId!);
+    res.json({ success: true, data: {
+      platforms: (["INSTAGRAM", "FACEBOOK"] as const).map(platform => ({ platform, available: channels[platform], ...COMMENT_MODERATION_CAPABILITIES[platform] })),
+      continuation: { requiresUserReply: true, replyWindowHours: 24, privateReplyMaxAgeDays: 7, types: COMMENT_CONTINUATION_TYPES },
+    } });
+  } catch (error) { next(error); }
+});
+
+router.get("/rules/continuation-targets", async (req: RequestWithAuth, res, next) => {
+  try {
+    const type = z.enum(["AI_AGENT", "VISUAL_FLOW"]).parse(req.query.type) as CommentNativeTargetType;
+    await requireContinuationPermission(req, res, type);
+    res.json({ success: true, data: await listCommentContinuationTargets(req.tenantId!, type) });
+  } catch (error) { next(error); }
 });
 
 router.get("/account", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
@@ -127,6 +161,15 @@ router.post("/account/disconnect", async (req: RequestWithAuth, res: Response, n
   }
 });
 
+router.get("/rules/summary", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const data = await getCommentAutomationSummary(req.tenantId!);
+    res.set("Cache-Control", "no-store").json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get("/rules", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     res.json({ success: true, data: await listRules(req.tenantId!) });
@@ -137,8 +180,10 @@ router.get("/rules", async (req: RequestWithAuth, res: Response, next: NextFunct
 
 router.post("/rules", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    const data = await createRule(req.tenantId!, ruleSchema.parse(req.body));
-    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "InstagramAutoReply", resourceId: data.id, ...extractRequestMeta(req), newValues: { trigger: data.trigger, matchType: data.matchType, platform: data.platform } });
+    const body = ruleSchema.parse(req.body);
+    await requireContinuationPermission(req, res, body.continuationType);
+    const data = await createRule(req.tenantId!, body);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "InstagramAutoReply", resourceId: data.id, ...extractRequestMeta(req), newValues: { trigger: data.trigger, matchType: data.matchType, platform: data.platform, continuationType: data.continuationType, continuationTargetId: data.continuationTargetId, autoHide: data.autoHide, autoLike: data.autoLike } });
     res.status(201).json({ success: true, data });
   } catch (err) {
     next(err);
@@ -147,8 +192,12 @@ router.post("/rules", async (req: RequestWithAuth, res: Response, next: NextFunc
 
 router.patch("/rules/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    const data = await updateRule(req.tenantId!, req.params.id, ruleUpdateSchema.parse(req.body));
-    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "InstagramAutoReply", resourceId: data.id, ...extractRequestMeta(req), newValues: { enabled: data.enabled, trigger: data.trigger, matchType: data.matchType } });
+    const body = ruleUpdateSchema.parse(req.body);
+    const current = await prisma.instagramAutoReply.findFirst({ where: { id: req.params.id, tenantId: req.tenantId! }, select: { continuationType: true } });
+    await requireContinuationPermission(req, res, current?.continuationType);
+    await requireContinuationPermission(req, res, body.continuationType);
+    const data = await updateRule(req.tenantId!, req.params.id, body);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "InstagramAutoReply", resourceId: data.id, ...extractRequestMeta(req), newValues: { enabled: data.enabled, trigger: data.trigger, matchType: data.matchType, continuationType: data.continuationType, continuationTargetId: data.continuationTargetId, autoHide: data.autoHide, autoLike: data.autoLike } });
     res.json({ success: true, data });
   } catch (err) {
     next(err);
@@ -157,9 +206,11 @@ router.patch("/rules/:id", async (req: RequestWithAuth, res: Response, next: Nex
 
 router.delete("/rules/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
+    const current = await prisma.instagramAutoReply.findFirst({ where: { id: req.params.id, tenantId: req.tenantId! }, select: { continuationType: true } });
+    await requireContinuationPermission(req, res, current?.continuationType);
     await deleteRule(req.tenantId!, req.params.id);
     await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "DELETE", resource: "InstagramAutoReply", resourceId: req.params.id, ...extractRequestMeta(req) });
-    res.json({ success: true });
+    res.json({ success: true, data: null });
   } catch (err) {
     next(err);
   }

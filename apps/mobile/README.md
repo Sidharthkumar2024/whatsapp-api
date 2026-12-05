@@ -8,10 +8,15 @@ JWT/RBAC boundary.
 
 - Secure email/password + TOTP sign-in, refresh-token rotation, iOS Keychain /
   Android Keystore storage and device-only sign-out.
-- Channel-aware Inbox with search, unread filtering and conversation timelines.
+- Channel-aware Inbox with debounced server search and unread filtering before
+  server pagination. Load more retrieves the next opaque cursor page and retains
+  loaded chats on failure. Counts describe loaded chats, not workspace totals.
+  Conversation timelines can load older history without replacing the unsent
+  draft; overlapping messages are deduplicated and visible position is retained.
   The picker reads tenant channel availability and keeps Agent assignment scope.
   WhatsApp, Instagram, Messenger and website chat are separate filters; unknown
-  or disabled channels do not expose reply tools. Telegram is not implemented.
+  or disabled channels do not expose reply tools. Telegram is not implemented;
+  its server availability no longer disables the supported native channels.
 - Agents and team leads can open **Tasks** from the Inbox to see their own assigned
   work, refresh the list, and update task status. Managers create and assign tasks
   in the web workspace.
@@ -24,6 +29,12 @@ JWT/RBAC boundary.
   held for explicit conversation review, retry or local cancellation.
 - Foreground message banners plus background/cold-start notification deep links.
 - Shared light/dark NexaFlow visual system with loading, empty and error states.
+- **Account menu → Web workspace & help** opens role-appropriate SMS marketing,
+  Email marketing, Instagram chatbot, YouTube, Learn Hub and developer-document
+  links in the browser. These are web tools, not native editors. Sign in
+  separately and check the workspace shown in the browser; no app credential,
+  tenant or session is appended to these links. Feature/permission/provider
+  readiness is verified by the web workspace.
 
 ## Run locally
 
@@ -47,11 +58,14 @@ development build with a loopback API or Android emulator API on port 3001 or
 `@react-native-firebase/messaging` requires a development build or store build;
 push does not run in Expo Go.
 
-Fresh local database note: the repository's historical migration chain cannot
-currently bootstrap an empty schema because its first migration assumes
-`Tenant` already exists. For an isolated disposable development database, use
-`prisma db push`; do not substitute that for production migrations. The
-migration-mode repair remains tracked in `TASKS.md`.
+For a local database, use the repository's canonical migration history and
+release rehearsal. Do not use `prisma db push` as a release or upgrade workflow.
+See the migration instructions in `docs/DEPLOY_VPS.md` from the repository root.
+
+For an Android emulator preview on web port 3032, set
+`EXPO_PUBLIC_WEB_URL=http://10.0.2.2:3032` alongside the emulator API URL.
+An explicit local web origin is development-only; release HTTP overrides are
+rejected. Verified partner portal branding takes precedence over an override.
 
 ## Quality and bundle checks
 
@@ -133,6 +147,9 @@ provisioning. The public [Nexa Flow mobile guide](https://whatsapp.nexadly.com/m
 also covers access through the iPhone Home Screen.
 
 ## Current release boundary
+
+The current internal Android candidate and verified source/build boundaries are
+recorded in [the 5 December mobile review](../../docs/MOBILE_COMPLETION_2026-12-05.md).
 
 TypeScript, ESLint, Jest, Expo Doctor and Metro export check the source and
 bundles. Run the focused production dependency audit before the store build

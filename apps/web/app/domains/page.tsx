@@ -1,6 +1,9 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Permissions, RolePermissions, type AuthUserPublic } from "@nexaflow/shared";
+import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
+import { useScopedUiSession } from "../../src/hooks/useScopedUiSession";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -71,10 +74,21 @@ function niceStatus(status: string) {
 }
 
 export default function DomainsPage() {
-  const { user, features, loading, signOut } = useAuth({
+  const { user, access, features, loading, signOut } = useAuth({
     required: true,
     roles: ["SUPER_ADMIN", "WHITE_LABEL_ADMIN"],
   });
+  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+  const canRead = RolePermissions[user.role].includes(Permissions.WHITELABEL_CONFIG) && (!access || access.permissions.includes(Permissions.WHITELABEL_CONFIG)) && (user.role !== "WHITE_LABEL_ADMIN" || !user.partnerRole || user.partnerRole === "OWNER");
+  const canEdit = canRead && (user.role !== "SUPER_ADMIN" || canEditPlatformOperations(user.platformRole));
+  return canRead ? <DomainsWorkspace key={platformActorUiKey(user, access?.permissions)} user={user} features={features} signOut={signOut} canEdit={canEdit} />
+    : <DashboardShell user={user} features={features} signOut={signOut}><p role="status">Domain management requires permission to manage branding and domains.</p></DashboardShell>;
+}
+
+function DomainsWorkspace({ user, features, signOut, canEdit }: { user: AuthUserPublic; features: ReturnType<typeof useAuth>["features"]; signOut: ReturnType<typeof useAuth>["signOut"]; canEdit: boolean }) {
+  const { isCurrent, invalidated } = useScopedUiSession();
+  const [loaded, setLoaded] = useState(false);
+  const readVersion = useRef(0);
   const [domains, setDomains] = useState<ConnectedDomain[]>([]);
   const [tenants, setTenants] = useState<TenantSummary[]>([]);
   const [tenantId, setTenantId] = useState("");
@@ -91,35 +105,36 @@ export default function DomainsPage() {
     [portalType],
   );
 
-  async function loadDomains() {
-    if (!user) return;
-    setErr(null);
+  const loadDomains = useCallback(async () => {
+    if (!isCurrent()) return;
+    const version = ++readVersion.current;
+    setErr(null); setLoaded(false);
     try {
       const query = isSuperAdmin && tenantId ? `?tenantId=${tenantId}` : "";
-      setDomains(await api.get<ConnectedDomain[]>(`/api/v1/domains${query}`));
+      const result = await api.get<ConnectedDomain[]>(`/api/v1/domains${query}`);
+      if (isCurrent() && version === readVersion.current) { setDomains(result); setLoaded(true); }
     } catch (error) {
-      setErr(error instanceof ApiClientError ? error.message : "Failed to load domains");
+      if (isCurrent() && version === readVersion.current) setErr(error instanceof ApiClientError ? error.message : "Failed to load domains");
     }
-  }
+  }, [isCurrent, isSuperAdmin, tenantId]);
 
-  async function loadTenants() {
-    if (!isSuperAdmin) return;
+  const loadTenants = useCallback(async () => {
+    if (!isSuperAdmin || !isCurrent()) return;
     try {
       const data = await api.get<TenantSummary[]>("/api/v1/tenants?limit=100");
-      setTenants(data);
+      if (isCurrent()) setTenants(data);
     } catch {
-      setTenants([]);
+      if (isCurrent()) setTenants([]);
     }
-  }
+  }, [isCurrent, isSuperAdmin]);
 
-  useEffect(() => {
-    if (!user) return;
-    void loadDomains();
-    void loadTenants();
-  }, [user, tenantId]);
+  useEffect(() => { void loadDomains(); }, [loadDomains]);
+  useEffect(() => { void loadTenants(); }, [loadTenants]);
+  const mayEdit = canEdit && loaded;
 
   async function createDomain(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!mayEdit || busy || !isCurrent()) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
@@ -130,57 +145,62 @@ export default function DomainsPage() {
         isPrimary,
         ...(isSuperAdmin && tenantId ? { tenantId } : {}),
       });
+      if (!isCurrent()) return;
       setDomains((current) => [created, ...current]);
       setDomain("");
       setIsPrimary(false);
       setNotice("Domain added. Add the DNS records below, then run verification.");
     } catch (error) {
-      setErr(error instanceof ApiClientError ? error.message : "Domain setup failed");
+      if (isCurrent()) setErr(error instanceof ApiClientError ? error.message : "Domain setup failed");
     } finally {
-      setBusy(false);
+      if (isCurrent()) setBusy(false);
     }
   }
 
   async function refreshDomain(id: string) {
+    if (!mayEdit || !isCurrent()) return;
     setErr(null);
     setNotice(null);
     try {
       const checked = await api.post<ConnectedDomain>(`/api/v1/domains/${id}/check`);
+      if (!isCurrent()) return;
       setDomains((items) => items.map((item) => (item.id === id ? checked : item)));
       setNotice("DNS verification checked.");
     } catch (error) {
-      setErr(error instanceof ApiClientError ? error.message : "Verification failed");
+      if (isCurrent()) setErr(error instanceof ApiClientError ? error.message : "Verification failed");
     }
   }
 
   async function patchDomain(id: string, body: Record<string, unknown>) {
+    if (!mayEdit || !isCurrent()) return;
     setErr(null);
     setNotice(null);
     try {
       const updated = await api.patch<ConnectedDomain>(`/api/v1/domains/${id}`, body);
+      if (!isCurrent()) return;
       setDomains((items) => items.map((item) => (item.id === id ? updated : item)));
       setNotice("Domain updated.");
     } catch (error) {
-      setErr(error instanceof ApiClientError ? error.message : "Update failed");
+      if (isCurrent()) setErr(error instanceof ApiClientError ? error.message : "Update failed");
     }
   }
 
   async function deleteDomain(id: string) {
-    if (!window.confirm("Remove this domain from NexaFlow?")) return;
+    if (!mayEdit || !isCurrent()) return;
+    if (!window.confirm("Remove this domain from NexaFlow?") || !isCurrent()) return;
     setErr(null);
     setNotice(null);
     try {
       await api.delete(`/api/v1/domains/${id}`);
+      if (!isCurrent()) return;
       setDomains((items) => items.filter((item) => item.id !== id));
       setNotice("Domain removed.");
     } catch (error) {
-      setErr(error instanceof ApiClientError ? error.message : "Delete failed");
+      if (isCurrent()) setErr(error instanceof ApiClientError ? error.message : "Delete failed");
     }
   }
 
-  if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
-  }
+  if (invalidated) return <p role="status" className="p-8 text-sm">The browser account changed. Reopen Domains to continue.</p>;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
@@ -202,6 +222,7 @@ export default function DomainsPage() {
         </div>
       )}
 
+      {!canEdit && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your platform role is read-only. DNS records remain visible; verification and domain changes require Owner or Operations.</p>}
       <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
         <form
           onSubmit={createDomain}
@@ -215,6 +236,7 @@ export default function DomainsPage() {
                 Tenant
               </span>
               <select
+                disabled={busy}
                 value={tenantId}
                 onChange={(event) => setTenantId(event.target.value)}
                 required
@@ -230,6 +252,7 @@ export default function DomainsPage() {
             </label>
           )}
 
+          <fieldset disabled={!mayEdit || busy}>
           <label className="mt-4 block text-sm">
             <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
               Portal type
@@ -281,6 +304,7 @@ export default function DomainsPage() {
           >
             {busy ? "Adding..." : "Generate DNS records"}
           </button>
+          </fieldset>
         </form>
 
         <section className="space-y-4">
@@ -313,7 +337,7 @@ export default function DomainsPage() {
                   </p>
                 </div>
 
-                <div className="flex flex-wrap gap-2">
+                {mayEdit && <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => void refreshDomain(item.id)}
@@ -346,7 +370,7 @@ export default function DomainsPage() {
                   >
                     Remove
                   </button>
-                </div>
+                </div>}
               </div>
 
               <div className="mt-5 overflow-hidden rounded-md border border-slate-200">

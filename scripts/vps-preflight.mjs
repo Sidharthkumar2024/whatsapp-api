@@ -2,9 +2,13 @@
 
 import { spawnSync } from 'node:child_process';
 
-const sshHost = process.env.NEXAFLOW_VPS_HOST || 'root@148.230.120.36';
+const sshHost = process.env.NEXAFLOW_VPS_HOST;
 const appDir = process.env.NEXAFLOW_VPS_APP_DIR || '/opt/whatsapp-api';
-const baseUrl = normalizeBaseUrl(process.env.NEXAFLOW_BASE_URL || 'http://148.230.120.36');
+if (!sshHost || !process.env.NEXAFLOW_BASE_URL) {
+  console.error('Set NEXAFLOW_VPS_HOST and NEXAFLOW_BASE_URL for the intended release. No remote check was started. See docs/DEPLOY_VPS.md.');
+  process.exit(1);
+}
+const baseUrl = normalizeBaseUrl(process.env.NEXAFLOW_BASE_URL);
 
 const checks = [];
 
@@ -82,7 +86,7 @@ async function runCheckAsync(name, fn) {
 }
 
 function ssh(command) {
-  return spawnSync('ssh', ['-o', 'ConnectTimeout=12', '-o', 'StrictHostKeyChecking=no', sshHost, command], { encoding: 'utf8' });
+  return spawnSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=12', '-o', 'StrictHostKeyChecking=yes', sshHost, command], { encoding: 'utf8', timeout: 30_000 });
 }
 
 function shellQuote(value) {

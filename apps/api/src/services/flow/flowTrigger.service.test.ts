@@ -92,7 +92,7 @@ describe("dispatchFlowTriggers", () => {
       initialVars: { leadId: "lead-1", previousStatus: "NEGOTIATION", leadStatus: "CLOSED_WON" },
     })));
     expect(mocks.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { tenantId: "t1", isActive: true, trigger: "lead_stage_changed" },
+      where: { tenantId: "t1", isActive: true, whatsappEnabled: true, trigger: "lead_stage_changed" },
     }));
   });
 
@@ -200,7 +200,7 @@ describe("dispatchInboundMessageFlows", () => {
 
     expect(mocks.findMany).toHaveBeenCalledTimes(1);
     expect(mocks.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { tenantId: "t1", isActive: true, trigger: "ad_referral" },
+      where: { tenantId: "t1", isActive: true, whatsappEnabled: true, trigger: "ad_referral" },
     }));
     expect(mocks.startFlowRun).toHaveBeenCalledWith(expect.objectContaining({ flowId: "ad-flow", initialVars: { adReferral } }));
     expect(mocks.maybeRunDefaultAgentReply).not.toHaveBeenCalled();

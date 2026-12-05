@@ -62,6 +62,7 @@ export async function dispatchFlowTriggers(args: {
       where: {
         tenantId: args.tenantId,
         isActive: true,
+        whatsappEnabled: true,
         trigger: args.trigger,
       },
       select: { id: true, triggerKeywords: true, ...(groupedInboundTriggers.has(args.trigger) ? { nodes: true } : {}) },

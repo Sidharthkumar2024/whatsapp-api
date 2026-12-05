@@ -16,7 +16,6 @@ interface QrCode {
   name: string;
   phoneNumber: string;
   prefilledMessage: string | null;
-  scanCount: number;
   waUrl: string;
   svg: string;
 }
@@ -269,7 +268,7 @@ export default function QrCodesPage() {
                   {[256, 512, 1024].map(size => <option key={size} value={size}>{size} × {size}</option>)}
                 </select>
               </label>
-              <button type="button" className="nx-workspace-button nx-workspace-button-primary min-h-10" onClick={() => void downloadPng({ ...form, id: "", scanCount: 0, waUrl: previewUrl, svg: draftQr.svg })}><Download size={16} aria-hidden="true" /> Download preview PNG</button>
+              <button type="button" className="nx-workspace-button nx-workspace-button-primary min-h-10" onClick={() => void downloadPng({ ...form, id: "", waUrl: previewUrl, svg: draftQr.svg })}><Download size={16} aria-hidden="true" /> Download preview PNG</button>
               </div>
             </div>}
           </section>}
@@ -288,7 +287,6 @@ export default function QrCodesPage() {
             {q.prefilledMessage && (
               <p className="mt-1 line-clamp-2 text-xs text-[var(--nx-muted)]">“{q.prefilledMessage}”</p>
             )}
-            <p className="mt-1 text-xs text-[var(--nx-muted)]">{q.scanCount} scans</p>
             <div className="mt-4 flex flex-wrap items-end gap-3 rounded-xl bg-[var(--nx-surface-raised)] p-3">
               <label className="grid gap-1 text-xs font-medium">PNG size
                 <select value={pngSize} onChange={(event) => setPngSize(Number(event.target.value))} className="nx-workspace-field nx-workspace-select min-h-10">

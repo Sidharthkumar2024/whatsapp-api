@@ -168,6 +168,9 @@ test("API reference copies a read-only key-check command", async ({ page, contex
   const keyCheck = page.locator("article").filter({ hasText: "Check API key" });
   const copy = keyCheck.getByRole("button", { name: "Copy", exact: true }).first();
   expect((await copy.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  for (const language of await keyCheck.getByRole("group", { name: "Example language" }).getByRole("button").all()) {
+    expect((await language.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
   await copy.click();
   await expect(keyCheck.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());

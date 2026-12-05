@@ -30,6 +30,8 @@ vi.mock("./secretVault.service", () => ({
   resolveSecretValue: mocks.resolveSecretValue,
 }));
 
+vi.mock("./planIntegrationAccess.service", () => ({ assertIntegrationDispatchAllowed: vi.fn(async () => undefined), assertOwnedIntegrationDispatchAllowed: vi.fn(async () => undefined) }));
+
 import { IntegrationProvider } from "@nexaflow/db";
 import {
   buildHubspotPayload,

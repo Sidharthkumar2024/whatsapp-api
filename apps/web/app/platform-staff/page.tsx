@@ -76,6 +76,9 @@ export default function PlatformStaffPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [staffSearch, setStaffSearch] = useState("");
+  const [staffStatus, setStaffStatus] = useState("ALL");
+  const [staffRole, setStaffRole] = useState("ALL");
 
   const load = useCallback(async () => {
     try {
@@ -193,6 +196,7 @@ export default function PlatformStaffPage() {
 
   const effectiveRole = user.platformRole ?? "OWNER";
   const canManage = effectiveRole === "OWNER";
+  const filteredStaff = roster?.staff.filter(staff => (staffRole === "ALL" || staff.platformRole === staffRole) && (staffStatus === "ALL" || staff.status === staffStatus) && `${staff.name} ${staff.email}`.toLowerCase().includes(staffSearch.trim().toLowerCase())) ?? [];
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
@@ -320,6 +324,13 @@ export default function PlatformStaffPage() {
           ))}
         </div>
 
+        <section aria-label="Platform staff filters" className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
+          <label className="grid gap-1 text-[var(--nx-text)]">Search staff<input type="search" className="nx-workspace-field min-h-11" value={staffSearch} onChange={event => setStaffSearch(event.target.value)} placeholder="Name or email" /></label>
+          <label className="grid gap-1 text-[var(--nx-text)]">Status<select aria-label="Filter staff status" className="nx-workspace-field nx-workspace-select min-h-11" value={staffStatus} onChange={event => setStaffStatus(event.target.value)}><option value="ALL">All statuses</option><option value="ACTIVE">Active</option><option value="SUSPENDED">Suspended</option><option value="PENDING_EMAIL_VERIFICATION">Invitation pending</option></select></label>
+          <label className="grid gap-1 text-[var(--nx-text)]">Role<select aria-label="Filter staff role" className="nx-workspace-field nx-workspace-select min-h-11" value={staffRole} onChange={event => setStaffRole(event.target.value)}><option value="ALL">All roles</option>{PLATFORM_ROLES.map(role => <option key={role.value} value={role.value}>{role.label}</option>)}</select></label>
+          <button type="button" className="nx-workspace-button min-h-11 self-end px-3" disabled={!staffSearch && staffStatus === "ALL" && staffRole === "ALL"} onClick={() => { setStaffSearch(""); setStaffStatus("ALL"); setStaffRole("ALL"); }}>Clear staff filters</button>
+          <p role="status" className="text-xs text-[var(--nx-muted)] sm:col-span-2 lg:col-span-4">{filteredStaff.length} of {roster?.staff.length ?? 0} staff shown</p>
+        </section>
         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
           <table className="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-800">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-900 dark:text-slate-400">
@@ -333,7 +344,7 @@ export default function PlatformStaffPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white dark:divide-slate-800/60 dark:bg-slate-900">
-              {roster?.staff.map((s) => {
+              {filteredStaff.map((s) => {
                 const pending = s.status === "PENDING_EMAIL_VERIFICATION";
                 const suspended = s.status === "SUSPENDED";
                 const self = s.id === user.id;
@@ -411,10 +422,10 @@ export default function PlatformStaffPage() {
                   </tr>
                 );
               })}
-              {roster && roster.staff.length === 0 && (
+              {roster && filteredStaff.length === 0 && (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
-                    No platform staff yet.
+                    {roster.staff.length ? "No staff match these filters." : "No platform staff yet."}
                   </td>
                 </tr>
               )}

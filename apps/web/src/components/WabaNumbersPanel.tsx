@@ -39,6 +39,12 @@ export type HealthCheck =
   | { state: "result"; data: NumberHealth }
   | { state: "error"; message: string };
 
+interface PrimaryHealthTarget {
+  connection: string;
+  wabaId: string;
+  phoneNumberId: string;
+}
+
 const emptyForm = { phoneNumberId: "", displayPhoneNumber: "", label: "", accessToken: "" };
 const numbersPath = "/api/v1/whatsapp/numbers";
 const buttonClass = "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
@@ -115,7 +121,10 @@ export function HealthResult({ check }: { check: HealthCheck }) {
   );
 }
 
-export function WabaNumbersPanel() {
+export function WabaNumbersPanel({ primaryHealthTarget, onPrimaryHealthChange }: {
+  primaryHealthTarget: PrimaryHealthTarget | null;
+  onPrimaryHealthChange: (connection: string, check: HealthCheck | undefined) => void;
+}) {
   const [numbers, setNumbers] = useState<WabaNumber[] | null>(null);
   const [capacity, setCapacity] = useState<NumberCapacity | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -225,20 +234,38 @@ export function WabaNumbersPanel() {
     }
   }
 
-  async function checkHealth(number: WabaNumber) {
-    const key = healthKey(number);
-    if (health[key]?.state === "checking") return;
+  const checkHealth = useCallback(async (id: string, key: string, signal?: AbortSignal) => {
     setHealth((current) => ({ ...current, [key]: { state: "checking" } }));
     try {
-      const data = await fetchNumberHealth(number.id);
-      setHealth((current) => ({ ...current, [key]: { state: "result", data } }));
+      const data = await fetchNumberHealth(id, signal);
+      if (!signal?.aborted) setHealth((current) => ({ ...current, [key]: { state: "result", data } }));
     } catch (err) {
+      if (signal?.aborted) return;
       setHealth((current) => ({
         ...current,
         [key]: { state: "error", message: errorMessage(err, "Unable to check Meta health.") },
       }));
     }
-  }
+  }, []);
+
+  const primaryNumber = primaryHealthTarget && numbers?.find((number) =>
+    number.isPrimary && number.status === "ACTIVE" &&
+    number.wabaId === primaryHealthTarget.wabaId && number.phoneNumberId === primaryHealthTarget.phoneNumberId);
+  const primaryId = primaryNumber?.id;
+  const primaryConnection = primaryHealthTarget?.connection;
+  const primaryKey = primaryNumber ? `${healthKey(primaryNumber)}:${primaryConnection}` : undefined;
+  const primaryCheck = primaryKey ? health[primaryKey] : undefined;
+
+  useEffect(() => {
+    if (!primaryId || !primaryKey) return;
+    const controller = new AbortController();
+    void checkHealth(primaryId, primaryKey, controller.signal);
+    return () => controller.abort();
+  }, [checkHealth, primaryId, primaryKey]);
+
+  useEffect(() => {
+    if (primaryConnection) onPrimaryHealthChange(primaryConnection, primaryCheck);
+  }, [onPrimaryHealthChange, primaryCheck, primaryConnection]);
 
   const query = search.trim().toLowerCase();
   const visibleNumbers = numbers?.filter((number) => !query || matchesNumber(number, query));
@@ -362,7 +389,8 @@ export function WabaNumbersPanel() {
       {visibleNumbers && visibleNumbers.length > 0 && (
         <ul className={`mt-4 grid gap-3 ${layout === "grid" ? "xl:grid-cols-2" : "grid-cols-1"}`}>
           {visibleNumbers.map((number) => {
-            const check = health[healthKey(number)];
+            const key = number.id === primaryId && primaryKey ? primaryKey : healthKey(number);
+            const check = health[key];
             const editingLabel = rename?.id === number.id;
             const active = number.status === "ACTIVE";
             const disabled = number.status === "DISABLED";
@@ -383,7 +411,7 @@ export function WabaNumbersPanel() {
                     <a href={platformAppHref(`/inbox?number=${encodeURIComponent(number.id)}`)} className={buttonClass}>
                       <Inbox aria-hidden="true" className="h-3.5 w-3.5" /> Open inbox
                     </a>
-                    <button type="button" onClick={() => void checkHealth(number)} disabled={busy || check?.state === "checking"} className={buttonClass}>
+                    <button type="button" onClick={() => void checkHealth(number.id, key)} disabled={busy || check?.state === "checking"} className={buttonClass}>
                       <Activity aria-hidden="true" className="h-3.5 w-3.5" /> {check?.state === "checking" ? "Checking…" : "Health check"}
                     </button>
                     <button type="button" onClick={() => { setRename({ id: number.id, label: number.label ?? "" }); setError(null); }}

@@ -183,6 +183,10 @@ const oauthStartSchema = z.object({
   label: z.string().trim().max(120).optional(),
   config: z.record(z.string(), z.unknown()).optional(),
   syncMode: z.enum(["IMPORT", "EXPORT", "BIDIRECTIONAL"]).default("BIDIRECTIONAL"),
+  purpose: z.literal("DISCOUNTS").optional(),
+  integrationId: z.string().cuid().optional(),
+}).superRefine((body, context) => {
+  if (body.purpose && (body.provider !== "SHOPIFY" || !body.integrationId)) context.addIssue({ code: "custom", message: "Discount authorization requires an existing Shopify connection." });
 });
 
 router.post(
@@ -200,6 +204,8 @@ router.post(
         label: body.label,
         config: body.config,
         syncMode: body.syncMode,
+        purpose: body.purpose,
+        integrationId: body.integrationId,
       });
       if (result.browserCookie) {
         const { state, browserNonce, secure } = result.browserCookie;

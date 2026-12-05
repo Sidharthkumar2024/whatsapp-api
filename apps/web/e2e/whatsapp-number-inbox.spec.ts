@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { holdReplacementAccount } from "./fixtures/heldReplacementAccount";
 
 async function controlAppearance(control: Locator) {
   return control.evaluate(element => {
@@ -57,7 +58,7 @@ const variableTemplate = {
   buttons: [{ type: "QUICK_REPLY", text: "Confirm pickup" }, { type: "QUICK_REPLY", text: "Ask for help" }],
 };
 
-type FixtureMessage = { id: string; content: string; status?: string; direction: "INBOUND" | "OUTBOUND"; createdAt: string };
+type FixtureMessage = { id: string; content: string; status?: string; aiGenerated?: boolean; inboxHumanReply?: boolean | null; failureReason?: string; direction: "INBOUND" | "OUTBOUND"; createdAt: string };
 type FixtureAssignee = { id: string; name: string };
 const activeAgent = { id: "agent-active", name: "Active agent", status: "ACTIVE" };
 
@@ -130,6 +131,15 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
     const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
     const missing = (message: string) => route.fulfill({ headers, status: 404, json: { success: false, error: { code: "NOT_FOUND", message } } });
 
+    const socialPause = socialConvos.find(chat => url.pathname === `/api/v1/conversations/${chat.id}/chatbot-pause`);
+    if (socialPause && request.method() === "PATCH") {
+      const update = request.postDataJSON();
+      chatbotPauses.push({ conversationId: socialPause.id, ...update });
+      socialPause.chatbotPaused = update.paused;
+      socialPause.chatbotPausedUntil = update.forMinutes ? new Date(Date.now() + update.forMinutes * 60_000).toISOString() : null;
+      return success({ id: socialPause.id, chatbotPaused: socialPause.chatbotPaused, chatbotPausedUntil: socialPause.chatbotPausedUntil });
+    }
+
     switch (url.pathname) {
       case "/api/v1/auth/me":
         return success({ user: { id: "operator", tenantId: "fixture", email: "operator@example.test", name: "Operator", role } });
@@ -175,11 +185,21 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         queries.push(query);
         const target = query.get("wabaNumberId");
         const channel = query.get("channel");
-        if (channel && channel !== "WHATSAPP") return success(socialConvos.filter(item => item.channel === channel));
+        const assignee = query.get("assignedAgentId");
+        const filtered = <T extends ReturnType<typeof conversation>>(chats: T[]) => chats.filter(chat => {
+          if (query.get("unreadOnly") === "true" && (chat.unreadCount ?? 0) === 0) return false;
+          const search = query.get("search")?.trim().toLowerCase();
+          if (!search) return true;
+          const phoneSearch = /^[+\d\s().-]+$/.test(search) ? search.replace(/\D/g, "") : search;
+          return chat.contact.name.toLowerCase().includes(search) || chat.contact.phoneNumber.includes(phoneSearch)
+            || chat.messages.some(message => message.content.toLowerCase().includes(search));
+        });
+        if (channel && channel !== "WHATSAPP") return success(filtered(socialConvos.filter(item => item.channel === channel)));
         if (target && target !== number.id) return missing("WhatsApp number not found.");
-        if (target) return success(query.get("unreadOnly") === "true" ? [numberConvo, resolvedConvo].filter((chat) => (chat.unreadCount ?? 0) > 0) : [numberConvo, resolvedConvo]);
-        if (query.get("assignedToMe") === "true") return success([assignedConvo]);
-        return success([conversation("all", "Other line contact")]);
+        if (assignee) return success(filtered(assignee === activeAgent.id ? [{ ...numberConvo, agent: activeAgent }] : []));
+        if (target) return success(filtered([numberConvo, resolvedConvo]));
+        if (query.get("assignedToMe") === "true") return success(filtered([assignedConvo]));
+        return success(filtered([conversation("all", "Other line contact")]));
       }
       case "/api/v1/conversations/instagram-thread":
       case "/api/v1/conversations/facebook-thread":
@@ -277,8 +297,132 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         return missing("Outside this fixture.");
     }
   });
-  return { queries, ticketWrites, markedRead, markedUnread, bulkReads, sends, locations, audioSends, audioUploads, socialSends, quickReplySends, openedConvo, templateSends, formSends, assignments, reactions, chatbotPauses, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
+  return { queries, ticketWrites, markedRead, markedUnread, bulkReads, sends, locations, audioSends, audioUploads, socialSends, quickReplySends, openedConvo, socialConvos, templateSends, formSends, assignments, reactions, chatbotPauses, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
 }
+
+test("Inbox AI draft preserves edits and requires an explicit append without sending", async ({ page, baseURL }) => {
+  const data = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", new Date().toISOString());
+  let finish = () => {};
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  const calls: string[] = [];
+  await page.route("**/api/v1/conversations/*/ai-reply-suggest", async route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: { "Access-Control-Allow-Origin": new URL(baseURL!).origin, "Access-Control-Allow-Headers": "Authorization, Content-Type" } });
+    calls.push(new URL(route.request().url()).pathname);
+    await gate;
+    await route.fulfill({ headers: { "Access-Control-Allow-Origin": new URL(baseURL!).origin }, json: { success: true, data: [{ id: "ai-1", text: "Suggested reply" }] } });
+  });
+  await page.goto(`/inbox?number=${number.id}`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
+  await composer.fill("Original reply");
+  const generate = page.getByRole("button", { name: "Draft a reply with AI", exact: true });
+  await generate.click();
+  await expect(generate).toBeDisabled();
+  await composer.fill("Keep my latest edits");
+  finish();
+  const preview = page.getByRole("region", { name: "AI reply draft", exact: true });
+  await expect(preview).toContainText("Suggested reply");
+  await expect(composer).toHaveValue("Keep my latest edits");
+  await preview.getByRole("button", { name: "Append AI draft", exact: true }).click();
+  await expect(composer).toHaveValue("Keep my latest edits\n\nSuggested reply");
+  await expect(composer).toBeFocused();
+  await expect(preview).toHaveCount(0);
+  expect(calls).toEqual(["/api/v1/conversations/number/ai-reply-suggest"]);
+  expect(data.sends).toEqual([]);
+});
+
+test("Inbox AI failure and empty result are accessible and retryable without replacing a draft", async ({ page, baseURL }) => {
+  const data = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", new Date().toISOString());
+  let calls = 0;
+  await page.route("**/api/v1/conversations/*/ai-reply-suggest", async route => {
+    const headers = { "Access-Control-Allow-Origin": new URL(baseURL!).origin, "Access-Control-Allow-Headers": "Authorization, Content-Type" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    calls++;
+    await route.fulfill(calls === 1 ? { status: 503, headers, json: { success: false, error: { message: "AI is temporarily unavailable" } } } : { headers, json: { success: true, data: calls === 2 ? [] : [{ id: "ai-retry", text: "Reviewed suggestion" }] } });
+  });
+  await page.goto(`/inbox?number=${number.id}`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
+  await composer.fill("Human reply");
+  await page.getByRole("button", { name: "Draft a reply with AI", exact: true }).click();
+  const error = page.getByRole("region", { name: "AI reply unavailable", exact: true });
+  await expect(error.getByRole("alert")).toHaveText("AI is temporarily unavailable");
+  await error.getByRole("button", { name: "Retry AI draft", exact: true }).click();
+  await expect(error.getByRole("alert")).toHaveText("AI did not return a reply. Try again.");
+  await error.getByRole("button", { name: "Retry AI draft", exact: true }).click();
+  await expect(page.getByRole("region", { name: "AI reply draft", exact: true })).toContainText("Reviewed suggestion");
+  await expect(composer).toHaveValue("Human reply");
+  await page.getByRole("button", { name: "Dismiss AI draft", exact: true }).click();
+  await expect(page.getByRole("region", { name: "AI reply draft", exact: true })).toHaveCount(0);
+  expect(calls).toBe(3);
+  expect(data.sends).toEqual([]);
+});
+
+test("Inbox ignores a late AI response after switching chats and keeps the new request active", async ({ page, baseURL }) => {
+  const data = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", new Date().toISOString());
+  const pending = new Map<string, () => void>();
+  await page.route("**/api/v1/conversations/*/ai-reply-suggest", async route => {
+    const headers = { "Access-Control-Allow-Origin": new URL(baseURL!).origin, "Access-Control-Allow-Headers": "Authorization, Content-Type" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const id = new URL(route.request().url()).pathname.split("/").at(-2)!;
+    await new Promise<void>(resolve => pending.set(id, resolve));
+    await route.fulfill({ headers, json: { success: true, data: [{ id: `ai-${id}`, text: `AI draft for ${id}` }] } }).catch(() => undefined);
+  });
+  await page.goto(`/inbox?number=${number.id}`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  const generate = page.getByRole("button", { name: "Draft a reply with AI", exact: true });
+  await generate.click();
+  await expect.poll(() => pending.has("number")).toBe(true);
+  await page.getByRole("button", { name: /Resolved contact/ }).click();
+  await expect(generate).toBeEnabled();
+  await generate.click();
+  await expect.poll(() => pending.has("resolved")).toBe(true);
+  pending.get("number")!();
+  await expect(generate).toBeDisabled();
+  await expect(page.getByRole("region", { name: "AI reply draft", exact: true })).toHaveCount(0);
+  pending.get("resolved")!();
+  const preview = page.getByRole("region", { name: "AI reply draft", exact: true });
+  await expect(preview).toContainText("AI draft for resolved");
+  await expect(preview).not.toContainText("AI draft for number");
+  await preview.getByRole("button", { name: "Insert AI draft", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("AI draft for resolved");
+  expect(data.sends).toEqual([]);
+});
+
+test("Inbox discards an AI response when the browser account changes", async ({ page, baseURL }) => {
+  const data = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", new Date().toISOString());
+  let finish = () => {};
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  let requested = false;
+  let finished = false;
+  await page.route("**/api/v1/conversations/*/ai-reply-suggest", async route => {
+    const headers = { "Access-Control-Allow-Origin": new URL(baseURL!).origin, "Access-Control-Allow-Headers": "Authorization, Content-Type" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    requested = true;
+    await gate;
+    await route.fulfill({ headers, json: { success: true, data: [{ id: "old-account", text: "Old account draft" }] } }).catch(() => undefined);
+    finished = true;
+  });
+  const replacement = await holdReplacementAccount(page, baseURL!);
+  await page.goto(`/inbox?number=${number.id}`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
+  await composer.fill("Keep this reply");
+  await page.getByRole("button", { name: "Draft a reply with AI", exact: true }).click();
+  await expect.poll(() => requested).toBe(true);
+  await page.evaluate(token => { localStorage.setItem("nx_access", token); window.dispatchEvent(new Event("nexaflow:auth-token-changed")); }, replacement.token);
+  await expect.poll(() => replacement.state.identityReads).toBeGreaterThanOrEqual(1);
+  finish();
+  await expect.poll(() => finished).toBe(true);
+  await expect(page.getByRole("button", { name: "Draft a reply with AI", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "AI reply draft", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "AI reply unavailable", exact: true })).toHaveCount(0);
+  await expect(composer).toHaveCount(0);
+  await expect(page.getByText("Old account draft", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Support line contact/ })).toHaveCount(0);
+  expect(replacement.state.resourceRequests).toEqual([]);
+  expect(data.sends).toEqual([]);
+});
 
 test("Inbox reaction and timed chatbot pause use the open thread", async ({ page, baseURL }) => {
   const now = new Date().toISOString();
@@ -297,6 +441,46 @@ test("Inbox reaction and timed chatbot pause use the open thread", async ({ page
   await expect(page.getByRole("button", { name: "Pause bot 2 h", exact: true })).toBeEnabled();
   expect(chatbotPauses).toEqual([{ paused: true, forMinutes: 120 }, { paused: false }]);
 });
+
+for (const [channel, name, conversationId] of [
+  ["INSTAGRAM", "Instagram customer", "instagram-thread"],
+  ["FACEBOOK", "Messenger customer", "facebook-thread"],
+  ["WEBCHAT", "Website visitor", "website-thread"],
+] as const) {
+  test(`${channel} AI pause and resume target the selected native thread`, async ({ page, baseURL }) => {
+    const { chatbotPauses } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", new Date().toISOString());
+    await page.goto(`/inbox?channel=${channel}`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: new RegExp(name) }).click();
+    await page.getByRole("button", { name: "Contact details", exact: true }).click();
+    const pause = page.getByRole("button", { name: "Pause bot 2 h", exact: true });
+    await expect(pause).toHaveAttribute("title", "Pause AI auto-replies for 2 hours, then resume on their own.");
+    await pause.click();
+    await page.getByRole("button", { name: /Resume chatbot/ }).click();
+    await expect(pause).toBeEnabled();
+    expect(chatbotPauses).toEqual([{ conversationId, paused: true, forMinutes: 120 }, { conversationId, paused: false }]);
+    await expect(page.getByRole("button", { name: "Send form", exact: true })).toHaveCount(0);
+  });
+}
+
+for (const theme of ["light", "dark"] as const) {
+  for (const automation of ["AI", "visual flow"] as const) {
+  test(`uncertain native ${automation} delivery shows a readable provider-check warning in ${theme}`, async ({ page, baseURL }) => {
+    const now = new Date().toISOString();
+    const { socialConvos, socialSends } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", now);
+    socialConvos[0].messages.push({ id: "uncertain-native-reply", content: "Please let our team check this.", direction: "OUTBOUND", status: "FAILED", aiGenerated: automation === "AI", inboxHumanReply: false,
+      failureReason: "Internal provider details should not be shown", createdAt: now });
+    await page.addInitScript(value => localStorage.setItem("nx-theme", value), theme);
+    await page.goto("/inbox?channel=INSTAGRAM", { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /Instagram customer/ }).click();
+    const warning = page.getByRole("alert").filter({ hasText: "Automatic delivery is unconfirmed." });
+    await expect(warning).toContainText("Check the conversation in the connected channel before sending again.");
+    await expect(page.getByRole("img", { name: "Delivery unconfirmed", exact: true })).toBeVisible();
+    await expect(page.getByText("Internal provider details should not be shown", { exact: true })).toHaveCount(0);
+    expect((await controlAppearance(warning)).contrast).toBeGreaterThanOrEqual(4.5);
+    expect(socialSends).toEqual([]);
+  });
+  }
+}
 
 test("Number health refresh skips disabled numbers and the number detail keeps the link scoped", async ({ page, context, baseURL }) => {
   await mockInbox(page, baseURL!);
@@ -503,6 +687,12 @@ test("Owner can switch Inbox numbers and open contact details on mobile", async 
   await page.goto("/inbox");
   const picker = page.getByRole("complementary", { name: "Chat list" }).getByRole("combobox", { name: "WhatsApp number" });
   await expect(picker).toHaveValue("");
+  for (const select of [page.getByRole("combobox", { name: "Inbox channel", exact: true }), picker]) {
+    await expect(select).toHaveCSS("background-repeat", "no-repeat");
+    const box = await select.boundingBox();
+    expect(box?.height).toBeGreaterThanOrEqual(44);
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+  }
   await picker.selectOption(number.id);
   await expect(page).toHaveURL(new URL(`/inbox?number=${number.id}&channel=WHATSAPP`, baseURL).toString());
   await expect(picker).toHaveValue(number.id);
@@ -568,7 +758,7 @@ test("Open inbox scopes the list to the number row, and All chats clears the sco
   expect(queries.every((query) => query.get("wabaNumberId") === number.id && query.get("includePrimaryFallback") === "true")).toBe(true);
 
   await page.getByRole("link", { name: "All chats", exact: true }).click();
-  await expect(page).toHaveURL(new URL("/inbox", baseURL).toString());
+  await expect(page).toHaveURL(new URL("/inbox?channel=ALL", baseURL).toString());
   await expect(page.getByText("Other line contact", { exact: true })).toBeVisible();
   await expect(page.getByText("Chats for this WhatsApp number")).toBeHidden();
   expect(queries.at(-1)?.has("wabaNumberId")).toBe(false);
@@ -598,6 +788,53 @@ test("Inbox channel selection clears a saved WhatsApp number and retains separat
   await expect(page).toHaveURL(/\/inbox\?channel=ALL$/);
   expect(queries.at(-1)?.has("wabaNumberId")).toBe(false);
   expect(bulkReads).toEqual([]);
+});
+
+test("Changing number or returning to All chats protects an unsent reply", async ({ page, baseURL }) => {
+  const { queries, sends } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", new Date().toISOString());
+  await page.addInitScript(id => localStorage.setItem("nx-inbox-default-number:fixture:operator", id), number.id);
+  await page.goto(`/inbox?number=${number.id}`);
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  const draft = page.getByRole("textbox", { name: "Message", exact: true });
+  await draft.fill("Keep the reply draft");
+
+  const picker = page.getByRole("combobox", { name: "WhatsApp number", exact: true });
+  page.once("dialog", dialog => dialog.dismiss());
+  await picker.selectOption("");
+  await expect(picker).toHaveValue(number.id);
+  await expect(draft).toHaveValue("Keep the reply draft");
+
+  const allChats = page.getByRole("link", { name: "All chats", exact: true });
+  page.once("dialog", dialog => dialog.dismiss());
+  await allChats.click();
+  await expect(draft).toHaveValue("Keep the reply draft");
+  page.once("dialog", dialog => dialog.accept());
+  await allChats.click();
+  await expect(page).toHaveURL(/\/inbox\?channel=ALL$/);
+  await expect(picker).toHaveValue("");
+  await expect(page.getByText("Other line contact", { exact: true })).toBeVisible();
+  expect(queries.at(-1)?.has("wabaNumberId")).toBe(false);
+  expect(sends).toEqual([]);
+});
+
+test("Inbox Assigned filter narrows to a named team member and preserves the WhatsApp number", async ({ page, baseURL }) => {
+  const { queries, assignments } = await mockInbox(page, baseURL!);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/inbox?number=${number.id}`);
+  const filters = page.getByRole("group", { name: "Assignment filters" });
+  await filters.getByRole("button", { name: "Assigned", exact: true }).click();
+  const member = page.getByRole("combobox", { name: "Assigned to", exact: true });
+  await expect(member).toBeEnabled();
+  await expect(member).toHaveCSS("background-repeat", "no-repeat");
+  await expect(member.getByRole("option", { name: "Pending agent" })).toHaveCount(0);
+  await member.selectOption(activeAgent.id);
+  await expect.poll(() => queries.at(-1)?.get("assignedAgentId")).toBe(activeAgent.id);
+  expect(queries.at(-1)?.get("wabaNumberId")).toBe(number.id);
+  await expect(page.getByText("Support line contact", { exact: true })).toBeVisible();
+  await filters.getByRole("button", { name: "All", exact: true }).click();
+  await expect(member).toHaveCount(0);
+  await expect.poll(() => queries.at(-1)?.has("assignedAgentId")).toBe(false);
+  expect(assignments).toEqual([]);
 });
 
 test("Agent social channels retain assignment restrictions and a channel switch confirms unsent text", async ({ page, baseURL }) => {
@@ -679,8 +916,12 @@ test("Unread uses the number-scoped list, combines with search and clears after 
 
   const search = page.getByRole("searchbox", { name: "Search chats" });
   await search.fill("Resolved");
+  await expect.poll(() => queries.at(-1)?.get("search")).toBe("Resolved");
+  expect(queries.at(-1)?.get("unreadOnly")).toBe("true");
   await expect(page.getByText("No unread chats match your search.")).toBeVisible();
   await search.fill("Support");
+  await expect.poll(() => queries.at(-1)?.get("search")).toBe("Support");
+  expect(queries.at(-1)?.get("unreadOnly")).toBe("true");
   await unreadChat.press("Enter");
   await expect.poll(() => markedRead).toEqual(["number"]);
   await expect(page.getByText("No unread chats match your search.")).toBeVisible();
@@ -697,6 +938,12 @@ test("Inbox assignment filters stay distinct and toolbar icons remain readable i
   await page.setViewportSize({ width: 320, height: 720 });
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   const { queries } = await mockInbox(page, baseURL!);
+  const countQueries: URLSearchParams[] = [];
+  await page.route("**/api/v1/conversations/counts?*", async route => {
+    const query = new URL(route.request().url()).searchParams;
+    countQueries.push(query);
+    return route.fulfill({ headers: { "Access-Control-Allow-Origin": new URL(baseURL!).origin }, json: { success: true, data: { all: 2, mine: 0, unassigned: 2, assigned: 0, unread: 1 } } });
+  });
   await page.goto(`/inbox?number=${number.id}`);
   await expect(page.getByRole("button", { name: /Support line contact/ })).toBeVisible();
   const chatList = page.getByRole("complementary", { name: "Chat list" });
@@ -706,13 +953,19 @@ test("Inbox assignment filters stay distinct and toolbar icons remain readable i
   const theme = chatList.getByRole("button", { name: "Toggle theme" });
   const backgrounds = () => buttons.evaluateAll((items) => items.map((item) => getComputedStyle(item).backgroundColor));
 
-  await expect(buttons).toHaveText(["All", "Mine", "Unassigned", "Assigned"]);
+  await expect(buttons).toHaveText([/^All\s*2$/, /^Mine\s*0$/, /^Unassigned\s*2$/, /^Assigned\s*0$/]);
+  for (const [label, count] of [["All", 2], ["Mine", 0], ["Unassigned", 2], ["Assigned", 0]] as const) {
+    const button = assignments.getByRole("button", { name: label, exact: true });
+    await expect(button).toHaveAccessibleDescription(`${count} WhatsApp chats across statuses`);
+    await expect(button.locator('[aria-hidden="true"]')).toHaveText(String(count));
+  }
   await expect(assignments.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(assignments).toBeInViewport();
   expect(await assignments.evaluate((item) => item.scrollWidth <= item.clientWidth)).toBe(true);
   const light = await backgrounds();
   expect(new Set(light).size).toBe(4);
   await expectReadablePalette(theme, "surface", "muted");
+  const lightToolbarBackground = (await controlAppearance(theme)).background;
   await theme.hover(); await expectReadablePalette(theme, "hover", "text");
   await page.mouse.move(0, 0); await expectKeyboardFocus(theme);
   await mine.press("Enter");
@@ -722,8 +975,15 @@ test("Inbox assignment filters stay distinct and toolbar icons remain readable i
   await theme.click();
   await page.mouse.move(0, 0);
   await expect(theme).toHaveAttribute("title", "Switch to light mode");
-  await expectReadablePalette(theme, "surface", "muted");
-  await theme.hover(); await expectReadablePalette(theme, "hover", "text");
+  // The dark WhatsApp toolbar deliberately has its own surface palette.
+  // Verify its actual contrast and state changes rather than a global token.
+  const darkToolbar = await controlAppearance(theme);
+  expect(darkToolbar.background).not.toBe(lightToolbarBackground);
+  expect(darkToolbar.background).not.toBe("rgba(0, 0, 0, 0)");
+  expect(darkToolbar.contrast).toBeGreaterThanOrEqual(4.5);
+  await theme.hover();
+  await expect.poll(async () => (await controlAppearance(theme)).background).not.toBe(darkToolbar.background);
+  expect((await controlAppearance(theme)).contrast).toBeGreaterThanOrEqual(4.5);
   await page.mouse.move(0, 0); await expectKeyboardFocus(theme);
   const dark = await backgrounds();
   expect(new Set(dark).size).toBe(4);
@@ -740,6 +1000,9 @@ test("Inbox assignment filters stay distinct and toolbar icons remain readable i
   await expect(theme).toHaveAttribute("title", "Switch to dark mode");
   expect(await backgrounds()).toEqual(light);
   await expectReadablePalette(theme, "surface", "muted");
+  expect(countQueries.length).toBeGreaterThan(0);
+  expect(countQueries.every(query => query.get("inbox") === "1" && query.get("wabaNumberId") === number.id)).toBe(true);
+  expect(queries.every(query => query.get("wabaNumberId") === number.id && query.get("includePrimaryFallback") === "true")).toBe(true);
 });
 
 test("Inbox keeps the latest server filter when an older request is delayed", async ({ page, baseURL }) => {

@@ -18,6 +18,9 @@ import { listNodeTypes } from "../services/flow/nodes";
 import { generateFlowFromPrompt } from "../services/flow/flowGenerator.service";
 import { requireFeature } from "../services/features.service";
 import { summarizeFlowRuns } from "../services/flowAnalytics.service";
+import { listNativeChannelOptions, NATIVE_AI_CHANNELS } from "../services/aiAgentChannelBinding.service";
+import { nativeFlowCapabilities } from "../services/flow/nativeFlowCapabilities";
+import { listNativeFlowBindings, replaceNativeFlowBindings } from "../services/flow/nativeFlowBinding.service";
 import { createFlowSchema, flowDefinitionSchema, validateConfiguredRoutes, validateFlowDefinition, validateIncomingTrigger } from "../services/flow/flowValidation";
 import {
   draftContent, flowContent, flowNotFound, publishFlow, recordRuntimeVersion, requireVersion,
@@ -30,12 +33,33 @@ import {
 const router = Router();
 router.use(requireAuth, requireTenantScope, requireFeature("flows"));
 
+router.get("/channel-options", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try { res.json({ success: true, data: await listNativeChannelOptions(req.tenantId!, "flows", { tenantId: req.tenantId!, userId: req.userId!, authSessionVersion: req.authSessionVersion, platformSessionId: req.platformSessionId, impersonating: req.impersonating || Boolean(req.actorUserId) }) }); } catch (error) { next(error); }
+});
+router.get("/channel-capabilities", requirePermission(Permissions.FLOW_PUBLISH), (_req, res) => res.json({ success: true, data: nativeFlowCapabilities() }));
+router.get("/:id/channel-bindings", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try { res.json({ success: true, data: await listNativeFlowBindings(req.tenantId!, req.params.id, { tenantId: req.tenantId!, userId: req.userId!, authSessionVersion: req.authSessionVersion, platformSessionId: req.platformSessionId, impersonating: req.impersonating || Boolean(req.actorUserId) }) }); } catch (error) { next(error); }
+});
+const nativeBindingsSchema = z.object({ bindings: z.array(z.object({
+  channel: z.enum(NATIVE_AI_CHANNELS), accountId: z.string().trim().min(1).max(128), enabled: z.boolean().default(false), priority: z.number().int().min(0).max(1000).default(100),
+})).max(50), whatsappEnabled: z.boolean().optional(), expectedRevision: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict();
+router.put("/:id/channel-bindings", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const body = nativeBindingsSchema.parse(req.body);
+    const data = await replaceNativeFlowBindings(req.tenantId!, req.params.id, body.bindings, body.whatsappEnabled, body.expectedRevision, { tenantId: req.tenantId!, userId: req.userId!, authSessionVersion: req.authSessionVersion, platformSessionId: req.platformSessionId, impersonating: req.impersonating || Boolean(req.actorUserId) });
+    await logAudit({ tenantId: req.tenantId!, userId: req.actorUserId ?? req.userId!, action: "UPDATE", resource: "NativeFlowBinding", resourceId: req.params.id,
+      newValues: data, ...extractRequestMeta(req) });
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+});
+
 const expectedRevisionSchema = z.number().int().nonnegative().optional();
 // Updates must preserve omitted settings. Zod 4 otherwise applies create defaults through .partial().
 const updateFlowSchema = createFlowSchema.extend({
   trigger: createFlowSchema.shape.trigger.removeDefault(),
   triggerKeywords: createFlowSchema.shape.triggerKeywords.removeDefault(),
   isActive: createFlowSchema.shape.isActive.removeDefault(),
+  whatsappEnabled: createFlowSchema.shape.whatsappEnabled.removeDefault(),
   isPublished: createFlowSchema.shape.isPublished.removeDefault(),
   timeoutMinutes: createFlowSchema.shape.timeoutMinutes.removeDefault(),
 }).partial().extend({ expectedRevision: expectedRevisionSchema });
@@ -95,6 +119,8 @@ router.get("/", requirePermission(Permissions.FLOW_PUBLISH), async (req: Request
         name: true,
         description: true,
         isActive: true,
+        whatsappEnabled: true,
+        nativeBindings: { where: { enabled: true }, select: { channel: true } },
         isPublished: true,
         timeoutMinutes: true,
         runLimits: true,
@@ -234,6 +260,7 @@ router.post(
           name: body.name,
           description: body.description,
           isActive: body.isActive,
+          whatsappEnabled: body.whatsappEnabled,
           isPublished: body.isPublished,
           timeoutMinutes: body.timeoutMinutes,
           fallbackMessage: body.fallbackMessage,
@@ -294,6 +321,7 @@ router.patch(
             name: body.name,
             description: body.description,
             isActive: body.isActive,
+            whatsappEnabled: body.whatsappEnabled,
             isPublished: body.isPublished,
             timeoutMinutes: body.timeoutMinutes,
             fallbackMessage: body.fallbackMessage,

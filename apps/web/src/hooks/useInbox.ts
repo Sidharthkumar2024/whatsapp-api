@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
-import { api, ApiClientError, getBrowserAccessToken, tokenStore } from "../lib/api";
+import { api, ApiClientError, AUTH_TOKEN_CHANGED_EVENT, browserSessionIsCurrent, captureBrowserSession, getBrowserAccessToken, tokenStore } from "../lib/api";
 import { resolveApiBase } from "../lib/apiBase";
 import { isPlatformSessionOrigin } from "../lib/platformOrigins";
 
@@ -23,6 +23,7 @@ const WS_PATH = "/realtime";
 interface UseInboxOptions<T> {
   endpoint: string;
   enabled?: boolean;
+  scopeKey?: string;
 }
 
 interface UseInboxResult<T> {
@@ -31,6 +32,7 @@ interface UseInboxResult<T> {
   error: string | null;
   refresh: () => Promise<void>;
   realtimeConnected: boolean;
+  sessionChanged: boolean;
 }
 
 function getApiBase(): string {
@@ -40,16 +42,23 @@ function getApiBase(): string {
 export function useInbox<T>({
   endpoint,
   enabled = true,
+  scopeKey = "",
 }: UseInboxOptions<T>): UseInboxResult<T> {
   const [data, setData] = useState<T[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dataScope, setDataScope] = useState<string | null>(null);
+  const [errorScope, setErrorScope] = useState<string | null>(null);
+  const resultScope = `${scopeKey}:${endpoint}`;
+  const [session] = useState(captureBrowserSession);
+  const [invalidated, setInvalidated] = useState(false);
   const [realtimeConnected, setRealtimeConnected] = useState(false);
   const socketRef = useRef<Socket | null>(null);
   const pendingRequest = useRef<AbortController | null>(null);
 
   const refresh = useCallback(async () => {
-    if (!enabled) return;
+    if (!enabled || invalidated) return;
+    if (!browserSessionIsCurrent(session)) { setInvalidated(true); return; }
     pendingRequest.current?.abort();
     const request = new AbortController();
     pendingRequest.current = request;
@@ -58,33 +67,49 @@ export function useInbox<T>({
       const list = await api.get<T[]>(endpoint, { signal: request.signal });
       if (request.signal.aborted) return;
       setData(list);
+      setDataScope(resultScope);
       setError(null);
+      setErrorScope(null);
     } catch (e) {
       if (request.signal.aborted) return;
       setError(e instanceof ApiClientError ? e.message : "Failed to load");
+      setErrorScope(resultScope);
     } finally {
       if (pendingRequest.current === request) {
         pendingRequest.current = null;
         setLoading(false);
       }
     }
-  }, [endpoint, enabled]);
+  }, [endpoint, enabled, invalidated, resultScope, session]);
+
+  useEffect(() => {
+    const changed = () => {
+      if (browserSessionIsCurrent(session)) return;
+      pendingRequest.current?.abort();
+      setInvalidated(true);
+      setData([]);
+      setDataScope(null);
+    };
+    window.addEventListener(AUTH_TOKEN_CHANGED_EVENT, changed);
+    window.addEventListener("storage", changed);
+    return () => { window.removeEventListener(AUTH_TOKEN_CHANGED_EVENT, changed); window.removeEventListener("storage", changed); };
+  }, [session]);
 
   // Initial fetch + manual triggers (re-runs when endpoint changes).
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || invalidated) return;
     void refresh();
     return () => {
       pendingRequest.current?.abort();
       pendingRequest.current = null;
     };
-  }, [refresh, enabled]);
+  }, [refresh, enabled, invalidated]);
 
   // WS subscription. Connects with the current access token; the server
   // re-validates against the T-090 auth cache, so a logged-out token
   // can't keep a socket open.
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || invalidated) return;
     const token = tokenStore.getAccess();
     if (!token) return;
 
@@ -132,16 +157,19 @@ export function useInbox<T>({
       socketRef.current = null;
       setRealtimeConnected(false);
     };
-  }, [refresh, enabled]);
+  }, [refresh, enabled, invalidated]);
 
   // Polling fallback — only while WS is NOT connected. The dependency
   // on realtimeConnected reschedules the interval at the right times.
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || invalidated) return;
     if (realtimeConnected) return;
     const id = setInterval(() => void refresh(), POLL_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [refresh, enabled, realtimeConnected]);
+  }, [refresh, enabled, realtimeConnected, invalidated]);
 
-  return { data, loading: enabled && loading, error, refresh, realtimeConnected };
+  const currentData = dataScope === resultScope;
+  const currentError = errorScope === resultScope;
+  return { data: currentData && !invalidated ? data : [], loading: enabled && !invalidated && (loading || (!currentData && !currentError)), error: currentError ? error : null, refresh, realtimeConnected,
+    sessionChanged: invalidated || !browserSessionIsCurrent(session) };
 }

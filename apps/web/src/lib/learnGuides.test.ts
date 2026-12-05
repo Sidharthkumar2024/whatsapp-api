@@ -21,11 +21,54 @@ describe("Learn content integrity", () => {
     }
   });
 
+  it("keeps new channel guides linked to real workspace pages and searchable categories", () => {
+    const channelIds = ["sms-marketing", "email-marketing", "instagram-dm-chatbots", "social-publishing", "youtube-publishing", "youtube-comment-replies", "youtube-live-chat"];
+    for (const id of channelIds) {
+      const guide = LEARN_GUIDES.find(item => item.id === id)!;
+      expect(guide, id).toBeDefined();
+      expect(guide.tutorial, id).toBe(true);
+      expect(LEARN_CATEGORIES.some(category => category.guideIds.some(guideId => guideId === id)), id).toBe(true);
+      expect(guide.details?.availability, id).toBeDefined();
+      for (const link of guide.links) {
+        const pathname = new URL(link.href, "https://workspace.example.test").pathname;
+        expect(existsSync(fileURLToPath(new URL(`../../app${pathname}/page.tsx`, import.meta.url))), `${id}: ${link.href}`).toBe(true);
+      }
+    }
+  });
+
+  it("keeps provider activation, public posts and uncertain results distinct across new workflows", () => {
+    const content = (id: string) => { const guide = LEARN_GUIDES.find(item => item.id === id)!; return [guide.steps.join(" "), guide.details?.availability?.description].join(" "); };
+    expect(content("sms-marketing")).toMatch(/SENT means gateway acceptance/);
+    expect(content("sms-marketing")).toContain("UNKNOWN");
+    expect(content("sms-marketing")).toContain("Twilio native");
+    expect(content("sms-marketing")).toContain("Twilio Account SID");
+    expect(content("sms-marketing")).toContain("proxy behavior");
+    expect(content("sms-marketing")).toContain("not automatically converted");
+    expect(content("sms-marketing")).toContain("credentials stay masked");
+    expect(content("sms-marketing")).toContain("GSM-7 extension");
+    expect(content("email-marketing")).toContain("email-only unsubscribe");
+    expect(content("email-marketing")).toContain("campaign draft remains possible");
+    expect(content("email-marketing")).toContain("not inbox delivery");
+    expect(content("instagram-dm-chatbots")).toContain("inactive, unpublished");
+    expect(content("instagram-dm-chatbots")).toContain("24-hour");
+    expect(content("instagram-dm-chatbots")).toContain("All workspace chatbots");
+    expect(content("youtube-publishing")).toContain("16 MB");
+    expect(content("youtube-publishing")).toContain("no separate Shorts upload endpoint");
+    expect(content("youtube-comment-replies")).toContain("YOUTUBE_COMMENT_REPLIES_ENABLED");
+    expect(content("youtube-live-chat")).toContain("YOUTUBE_LIVE_CHAT_ENABLED");
+    for (const id of ["youtube-comment-replies", "youtube-live-chat"]) {
+      expect(content(id), id).toContain("off by default");
+      expect(content(id), id).toContain("Social Publishing");
+      expect(content(id), id).toContain("UNKNOWN");
+      expect(content(id), id).toMatch(/not.*AI|no AI/i);
+    }
+  });
+
   it("distinguishes activated browser and Android foreground calling from simulated or unverified delivery", () => {
     const guide = LEARN_GUIDES.find((item) => item.id === "whatsapp-calling")!;
     const availability = guide.details?.availability?.description ?? "";
     expect(availability).toContain("off by default");
-    expect(availability).toContain("native Android 0.2.1 foreground preview");
+    expect(availability).toContain("native Android foreground preview");
     expect(availability).toContain("Live Meta call delivery and audio have not been verified");
     expect(availability).toContain("physical-device Android acceptance is still required");
     expect(availability).toContain("background, locked-phone and killed-app calling are not supported");

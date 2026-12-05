@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { CreditCard, Package, ShoppingBag } from "lucide-react";
+import { CreditCard, Package, ShoppingBag, Store } from "lucide-react";
 
 const sections = [
+  { id: "stores", href: "/commerce/stores", label: "Stores", icon: Store },
   { id: "orders", href: "/commerce/orders", label: "Orders", icon: Package },
   { id: "catalog", href: "/commerce", label: "Meta Catalog", icon: ShoppingBag },
   { id: "payments", href: "/commerce/payments", label: "Payments", icon: CreditCard },
@@ -9,7 +10,7 @@ const sections = [
 
 export function CommerceTabs({ current }: { current: (typeof sections)[number]["id"] }) {
   return (
-    <nav aria-label="Commerce sections" className="mb-5 grid w-full grid-cols-3 gap-1 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 sm:flex sm:w-fit">
+    <nav aria-label="Commerce sections" className="mb-5 grid w-full grid-cols-2 gap-1 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 sm:flex sm:w-fit">
       {sections.map(({ id, href, label, icon: Icon }) => (
         <Link
           key={id}

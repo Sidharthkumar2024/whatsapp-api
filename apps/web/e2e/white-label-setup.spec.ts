@@ -45,7 +45,9 @@ test("partner owner prepares a branded portal, copies DNS and rechecks before op
   await page.setViewportSize({ width: 390, height: 840 });
   await page.goto("/partner/whitelabel");
   const panel = page.getByRole("region", { name: "Set up your branded customer portal" });
-  await expect(panel.getByRole("heading")).toHaveCSS("color", "rgb(232, 241, 236)");
+  await expect(page.locator(".nx-partner-shell")).toHaveAttribute("data-portal-appearance", "dark");
+  await expect(panel.getByRole("heading")).toHaveCSS("color", "rgb(244, 244, 245)");
+  await expect(panel).toHaveCSS("background-color", "rgb(20, 20, 22)");
   await panel.getByRole("textbox", { name: "Brand name" }).fill("Brand Co");
   await panel.getByRole("textbox", { name: "Customer portal domain" }).fill(host);
   await panel.getByRole("checkbox", { name: "Add DNS records through my connected Cloudflare zone" }).check();
@@ -61,4 +63,5 @@ test("partner owner prepares a branded portal, copies DNS and rechecks before op
     expect.objectContaining({ domain: host, branding: expect.objectContaining({ brandName: "Brand Co" }), applyDns: true }),
     { domain: host },
   ]);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

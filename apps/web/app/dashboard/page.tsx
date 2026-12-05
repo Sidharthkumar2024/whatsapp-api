@@ -29,6 +29,7 @@ import {
   CreditCard,
   HeartPulse,
   LifeBuoy,
+  RefreshCw,
   Workflow,
   Smartphone,
   ArrowRight,
@@ -794,12 +795,18 @@ function HomeWorkspaceAnalytics({ report, retry, numberId, campaignsEnabled }: {
 
   return (
     <section aria-labelledby="home-whatsapp-heading" aria-busy={!report} className="mt-6 space-y-4">
-      <div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
         <h2 id="home-whatsapp-heading" className="text-lg font-semibold text-[var(--nx-text)]">WhatsApp activity</h2>
         <p className="mt-1 break-words text-sm text-[var(--nx-muted)]">
           {scopeLabel} · Last 14 calendar days
           {data && ` · ${formatHomeDate(data.period.from)} – ${formatHomeDate(data.period.through)} (${data.period.timeZone})`}
         </p>
+        </div>
+        <button type="button" aria-label="Refresh WhatsApp activity" onClick={retry} disabled={!report} className="nx-workspace-button min-h-10 gap-2 disabled:opacity-60">
+          <RefreshCw aria-hidden="true" className={`size-4 ${!report ? "motion-safe:animate-spin" : ""}`} />
+          {!report ? "Refreshing…" : "Refresh"}
+        </button>
       </div>
       {error && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm">
@@ -949,7 +956,7 @@ function HomeMessageChart({ days, selectedNumber }: { days: HomeDay[]; selectedN
 
 function HomeCampaigns({ campaigns }: { campaigns: NonNullable<HomeAnalytics["recentCampaigns"]> }) {
   return (
-    <section aria-labelledby="home-campaigns-heading" className="nx-card p-4 sm:p-5">
+    <section aria-labelledby="home-campaigns-heading" className="nx-card min-w-0 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 id="home-campaigns-heading" className="font-semibold text-slate-950">Recent campaigns</h3>

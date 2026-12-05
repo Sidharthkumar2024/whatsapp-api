@@ -11,9 +11,9 @@ async function fixture(page: Page, baseURL: string, options: { permissions?: str
   await page.route("**/*", async route => {
     const request = route.request(); const url = new URL(request.url()); const path = url.pathname;
     if (!path.startsWith("/api/v1/")) return url.origin === origin ? route.continue() : route.abort();
-    const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS" };
+    const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Nexa-Creative-Brief", "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS" };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
-    if (request.method() !== "GET") writes.push({ path, method: request.method(), body: request.postDataJSON() });
+    if (request.method() !== "GET" && !["/api/v1/media/ad-creative-upload", "/api/v1/ad-creative/variants"].includes(path)) writes.push({ path, method: request.method(), body: request.postDataJSON() });
     else reads.push(path);
     if (await options.handle?.(route, path)) return;
     const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
@@ -31,11 +31,40 @@ async function fixture(page: Page, baseURL: string, options: { permissions?: str
         return success(next);
       }
     }
+    if (path === "/api/v1/ai/copy/capabilities") return success({ available: true, reason: "Uses the fixture workspace own provider." });
     if (path === "/api/v1/ai/copy") return success({ variants: [{ text: "A new season of style" }] });
     return route.fulfill({ status: 404, headers, json: { success: false, error: { code: "NOT_FOUND", message: "Outside this local fixture." } } });
   });
   return { writes, reads, setSaved: (items: Ad[]) => { saved = items; } };
 }
+
+test("ad accounts distinguish unknown status from a confirmed disconnection in both themes", async ({ page, baseURL }) => {
+  let loads = 0;
+  await fixture(page, baseURL!, { handle: async (route, path) => {
+    if (path !== "/api/v1/google-ads/connection") return false;
+    loads += 1;
+    await route.fulfill({
+      status: loads === 1 ? 503 : 200,
+      headers: { "Access-Control-Allow-Origin": new URL(baseURL!).origin },
+      json: loads === 1
+        ? { success: false, error: { code: "TEMPORARY", message: "Connection status is temporarily unavailable." } }
+        : { success: true, data: null },
+    });
+    return true;
+  } });
+  await page.goto("/google-ads");
+  const warning = page.getByRole("alert").filter({ hasText: "Connection status is temporarily unavailable." });
+  await expect(warning).toBeVisible();
+  const disconnected = page.getByRole("heading", { name: "Google Ads account is not connected", exact: true });
+  await expect(disconnected).toHaveCount(0);
+  await warning.getByRole("button", { name: "Retry connection check" }).click();
+  await expect(disconnected).toHaveCSS("color", "rgb(252, 165, 165)");
+  await page.getByRole("button", { name: "Appearance", exact: true }).click();
+  await page.getByRole("button", { name: "Light", exact: true }).click();
+  await expect(disconnected).toHaveCSS("color", "rgb(185, 28, 28)");
+  await page.getByRole("link", { name: "Plan an ad", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Google Ads", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
 
 test("a saved plan round-trips exact money and separates review from provider publication", async ({ page, baseURL }) => {
   const { writes } = await fixture(page, baseURL!);
@@ -62,6 +91,136 @@ test("a saved plan round-trips exact money and separates review from provider pu
   await page.reload();
   await page.getByLabel("Saved plan", { exact: true }).selectOption("cmtestadplan00000000000001");
   await expect(page.getByLabel("Plan name", { exact: true })).toHaveValue("Summer launch");
+});
+
+test("Meta creative accepts a file, previews it and keeps it with the saved draft", async ({ page, baseURL }) => {
+  const asset = "/api/v1/media/file/preview/ad-image-fixture.jpg";
+  const uploadPath = "/api/v1/media/ad-creative-upload";
+  let uploads = 0;
+  const { writes } = await fixture(page, baseURL!, { handle: async (route, path) => {
+    if (path === asset) {
+      await route.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7aUAAAAASUVORK5CYII=", "base64") });
+      return true;
+    }
+    if (path !== uploadPath) return false;
+    uploads += 1;
+    expect(route.request().headers()["content-type"]).toBe("image/png");
+    await route.fulfill({
+      status: 201,
+      headers: { "Access-Control-Allow-Origin": new URL(baseURL!).origin },
+      json: { success: true, data: { url: asset, mimeType: "image/jpeg" } },
+    });
+    return true;
+  } });
+  await page.goto("/ads-planner");
+  const platform = page.getByRole("group", { name: "Advertising platform" });
+  await expect(platform.getByRole("button", { name: "Meta Ads", exact: true }).locator("img")).toBeVisible();
+  await expect(platform.getByRole("button", { name: "Google Ads", exact: true }).locator("img")).toBeVisible();
+  await page.getByRole("button", { name: "3. Creative", exact: true }).click();
+  const file = page.getByLabel("Upload image", { exact: true });
+  await file.setInputFiles({ name: "offer.gif", mimeType: "image/gif", buffer: Buffer.from("GIF") });
+  await expect(page.getByRole("alert").filter({ hasText: "Choose a JPEG or PNG" })).toBeVisible();
+  expect(uploads).toBe(0);
+  await file.setInputFiles({ name: "offer.png", mimeType: "image/png", buffer: Buffer.from("fixture image") });
+  await expect(page.getByRole("img", { name: "Ad image preview" })).toHaveAttribute("src", new RegExp(`${asset}$`));
+  await page.getByLabel("Primary ad text", { exact: true }).fill("Customer reviews are open");
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page.getByText("Draft saved. No ad has been published.", { exact: true })).toBeVisible();
+  expect(writes.at(-1)?.body).toMatchObject({ creative: { imageUrl: asset, primaryText: "Customer reviews are open" } });
+  await page.reload();
+  await page.getByLabel("Saved plan", { exact: true }).selectOption("cmtestadplan00000000000001");
+  await page.getByRole("button", { name: "3. Creative", exact: true }).click();
+  await page.getByRole("button", { name: "Remove image", exact: true }).click();
+  await expect(page.getByRole("img", { name: "Ad image preview" })).toHaveCount(0);
+  expect(uploads).toBe(1);
+});
+
+test("Meta lead and audience choices save with an explicitly selected AI image", async ({ page, baseURL }) => {
+  const asset = "/api/v1/media/file/preview/input.jpg";
+  const variant = "/api/v1/media/file/preview/output.jpg";
+  let variantRequests = 0;
+  const { writes } = await fixture(page, baseURL!, { handle: async (route, path) => {
+    const headers = { "Access-Control-Allow-Origin": new URL(baseURL!).origin };
+    const success = async (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
+    if (path === "/api/v1/ad-creative/capabilities") {
+      await success({ available: true, model: "gpt-image-1.5", reason: null });
+      return true;
+    }
+    if (path === "/api/v1/media/ad-creative-upload") {
+      await success({ url: asset, mimeType: "image/jpeg" });
+      return true;
+    }
+    if (path === "/api/v1/ad-creative/variants") {
+      expect(new URL(route.request().url()).search).toBe("?format=STORY");
+      expect(decodeURIComponent(route.request().headers()["x-nexa-creative-brief"])).toBe("Use a plain paper background");
+      variantRequests += 1;
+      await success({ model: "gpt-image-1.5", format: "STORY", variants: [{ id: "variant", url: variant, width: 1440, height: 2560 }] });
+      return true;
+    }
+    return false;
+  } });
+  await page.goto("/ads-planner");
+  await page.getByLabel("Objective", { exact: true }).selectOption("LEAD_GENERATION");
+  await page.getByRole("combobox", { name: "Conversion location", exact: true }).selectOption("INSTANT_FORM");
+  await page.getByLabel("Meta instant form name or ID", { exact: true }).fill("Consultation form");
+  await page.getByRole("textbox", { name: /^Lead follow-up/ }).fill("Assign new requests to the booking team");
+  await page.getByRole("button", { name: "2. Audience & budget", exact: true }).click();
+  await page.getByRole("combobox", { name: /Audience approach/ }).selectOption("ADVANTAGE_PLUS");
+  await page.getByRole("textbox", { name: /Locations within selected countries/ }).fill("Mumbai");
+  await page.getByRole("spinbutton", { name: "Age range from" }).fill("24");
+  await page.getByRole("textbox", { name: /Interest notes/ }).fill("Skin care");
+  await page.getByRole("button", { name: "3. Creative", exact: true }).click();
+  await page.getByRole("combobox", { name: "Preview placement", exact: true }).selectOption("STORY");
+  await page.getByLabel("Upload image", { exact: true }).setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from("fixture image") });
+  const imageAssistant = page.getByRole("region", { name: "AI image variations" });
+  await imageAssistant.getByRole("textbox", { name: "Variation brief" }).fill("Use a plain paper background");
+  await imageAssistant.getByRole("button", { name: "Generate image variations" }).click();
+  await expect(imageAssistant.getByRole("img", { name: "Image variation 1" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Ad image preview" })).toHaveAttribute("src", new RegExp(`${asset}$`));
+  await imageAssistant.getByRole("button", { name: "Use variation 1" }).click();
+  await expect(page.getByRole("img", { name: "Ad image preview" })).toHaveAttribute("src", new RegExp(`${variant}$`));
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page.getByText("Draft saved. No ad has been published.", { exact: true })).toBeVisible();
+  expect(writes.at(-1)?.body).toMatchObject({
+    objective: "LEAD_GENERATION",
+    creative: { imageUrl: variant, meta: {
+      conversionLocation: "INSTANT_FORM", assetReference: "Consultation form", audienceMode: "ADVANTAGE_PLUS",
+      location: "Mumbai", ageMin: 24, interests: "Skin care", placement: "STORY",
+    } },
+  });
+  expect(variantRequests).toBe(1);
+});
+
+test("audience search saves the returned Meta targeting ID and selection is invalidated by category changes", async ({ page, baseURL }) => {
+  const { writes } = await fixture(page, baseURL!, { handle: async (route, path) => {
+    if (path !== "/api/v1/meta-ads/targeting-search") return false;
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get("q")).toBe("skin");
+    expect(params.get("kind")).toBe("INTEREST");
+    await route.fulfill({
+      headers: { "Access-Control-Allow-Origin": new URL(baseURL!).origin },
+      json: { success: true, data: { accountId: "act_12345", choices: [{ name: "Skin care", id: "9000001", kind: "INTEREST" }] } },
+    });
+    return true;
+  } });
+  await page.goto("/ads-planner");
+  await page.getByRole("button", { name: "2. Audience & budget", exact: true }).click();
+  const picker = page.getByRole("region", { name: "Meta targeting search" });
+  await picker.getByRole("searchbox", { name: "Search Meta", exact: true }).fill("skin");
+  await picker.getByRole("button", { name: "Search", exact: true }).click();
+  await picker.getByRole("combobox", { name: "Meta search results", exact: true }).selectOption("9000001");
+  await picker.getByRole("button", { name: "Add option", exact: true }).click();
+  await expect(picker.getByRole("list", { name: "Selected Meta options" })).toContainText("Skin care");
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page.getByText("Draft saved. No ad has been published.", { exact: true })).toBeVisible();
+  expect(writes.at(-1)?.body).toMatchObject({ creative: { meta: {
+    targetingAccountId: "act_12345", targetingSelections: [{ name: "Skin care", id: "9000001", kind: "INTEREST" }],
+  } } });
+  await page.getByRole("button", { name: "1. Goal", exact: true }).click();
+  await page.getByRole("combobox", { name: "Special Ad Category", exact: true }).selectOption("HOUSING");
+  await page.getByRole("button", { name: "2. Audience & budget", exact: true }).click();
+  await expect(picker.getByRole("list", { name: "Selected Meta options" })).toHaveCount(0);
+  await expect(picker.getByRole("combobox", { name: "Targeting category" })).toHaveCount(0);
 });
 
 test("a stale save preserves edits and requires reloading the newer revision", async ({ page, baseURL }) => {

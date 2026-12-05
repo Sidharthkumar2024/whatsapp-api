@@ -3,24 +3,16 @@
 // Commerce orders: manual entry, carts customers send from the WhatsApp catalog
 // (ADR-074), and a status pipeline that can message the customer on each change.
 
-import { Plus, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Eye, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Permissions, RolePermissions, type Permission } from "@nexaflow/shared";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
-import { api, ApiClientError } from "../../../src/lib/api";
+import { ApiClientError } from "../../../src/lib/api";
+import { useScopedPlatformApi } from "../../../src/hooks/useScopedPlatformApi";
+import { platformActorUiKey } from "../../../src/lib/platformNavigation";
 import { CommerceTabs } from "../CommerceTabs";
-
-interface Order {
-  id: string;
-  status: string;
-  currency: string;
-  subtotal: number;
-  total: number;
-  itemCount: number;
-  source: string;
-  notifiedStatus: string | null;
-  createdAt: string;
-}
+import { OrderDetailsDialog, ORDER_STATUS_LABELS as STATUS_LABEL, orderMoney as money, orderReference as ref, orderSource, type OrderSummary as Order } from "./OrderDetails";
 
 interface Notification {
   sent: boolean;
@@ -41,9 +33,6 @@ interface OrderContact {
 }
 
 const STATUSES = ["PLACED", "CONFIRMED", "PAID", "PACKED", "SHIPPED", "DELIVERED", "CANCELLED"] as const;
-const STATUS_LABEL: Record<string, string> = {
-  PLACED: "New", CONFIRMED: "Confirmed", PAID: "Paid", PACKED: "Packed", SHIPPED: "Shipped", DELIVERED: "Delivered", CANCELLED: "Cancelled",
-};
 // Mirrors the server's allowed moves so the picker only offers valid next steps.
 const NEXT: Record<string, string[]> = {
   PLACED: ["CONFIRMED", "PAID", "CANCELLED"],
@@ -65,15 +54,28 @@ const NOT_SENT: Record<string, string> = {
 const field = "nx-workspace-field min-h-11 w-full";
 const button = "nx-workspace-button min-h-11 px-4";
 const label = "grid min-w-0 gap-1.5 text-sm font-medium text-[var(--nx-text)]";
-const ref = (id: string) => `#${id.slice(-6).toUpperCase()}`;
-const money = (minor: number, currency: string) => `${(minor / 100).toFixed(2)} ${currency}`;
 
 export default function OrdersPage() {
-  const { user, features, loading, signOut } = useAuth({
+  const auth = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN"],
   });
+  if (auth.loading || !auth.user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  const { user, features, products, access, signOut } = auth;
+  const can = (permission: Permission) => RolePermissions[user.role].includes(permission) && (!access || access.permissions.includes(permission));
+  const canCommerce = products?.commerce !== false && can(Permissions.COMMERCE_MANAGE);
+  return <DashboardShell user={user} features={features} products={products} signOut={signOut}>
+    {canCommerce ? <OrdersWorkspace key={platformActorUiKey(user, access?.permissions)} canReadContacts={can(Permissions.CONTACT_READ)} /> : <p role="status" className="p-4 text-sm text-[var(--nx-muted)]">{products?.commerce === false ? "Commerce is not enabled for this workspace." : "Your role does not have permission to manage orders."}</p>}
+  </DashboardShell>;
+}
+
+function OrdersWorkspace({ canReadContacts }: { canReadContacts: boolean }) {
+  const { api, isCurrent, invalidated } = useScopedPlatformApi();
   const [orders, setOrders] = useState<Order[]>([]);
+  const [listState, setListState] = useState<"loading" | "ready" | "error">("loading");
+  const [listError, setListError] = useState<string | null>(null);
+  const listRequest = useRef<AbortController | null>(null);
+  const mutating = useRef(false);
   const [err, setErr] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [note, setNote] = useState("");
@@ -85,25 +87,34 @@ export default function OrdersPage() {
   const [lines, setLines] = useState<Line[]>([{ title: "", priceMajor: "", qty: "1" }]);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<string>("ALL");
+  const [source, setSource] = useState("ALL");
+  const [query, setQuery] = useState("");
+  const [detailsId, setDetailsId] = useState<string | null>(null);
   const [notify, setNotify] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
-  const visibleOrders = orders.filter((order) => filter === "ALL" || order.status === filter);
+  const sources = [...new Set(orders.map(order => order.source || "UNRECORDED"))];
+  const visibleOrders = orders.filter(order => (filter === "ALL" || order.status === filter) && (source === "ALL" || (order.source || "UNRECORDED") === source) &&
+    [order.id, ref(order.id), order.contactId, order.note, order.paymentRef, orderSource(order.source)].some(value => value?.toLowerCase().includes(query.trim().toLowerCase())));
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
+    listRequest.current?.abort();
+    const controller = new AbortController(); listRequest.current = controller;
+    setListState("loading"); setListError(null);
     try {
-      setErr(null);
-      setOrders(await api.get<Order[]>("/api/v1/commerce/orders"));
+      const rows = await api.get<Order[]>("/api/v1/commerce/orders", { signal: controller.signal });
+      if (!controller.signal.aborted && isCurrent()) { setOrders(rows); setListState("ready"); }
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to load orders.");
+      if (!controller.signal.aborted && isCurrent()) { setListError(e instanceof ApiClientError ? e.message : "Unable to load orders."); setListState("error"); }
     }
-  }
+  }, [api, isCurrent]);
   useEffect(() => {
-    if (user) void refresh();
-  }, [user]);
+    void refresh();
+    return () => listRequest.current?.abort();
+  }, [refresh]);
 
   useEffect(() => {
     const query = contactQuery.trim();
-    if (!user || !creating || contact || !query) return;
+    if (!canReadContacts || !creating || contact || !query) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
@@ -111,20 +122,20 @@ export default function OrdersPage() {
           `/api/v1/contacts?limit=20&search=${encodeURIComponent(query)}`,
           { signal: controller.signal },
         );
-        if (!controller.signal.aborted) setContactResults(matches);
+        if (!controller.signal.aborted && isCurrent()) setContactResults(matches);
       } catch (error) {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && isCurrent()) {
           setContactSearchError(error instanceof ApiClientError ? error.message : "Unable to search contacts.");
         }
       } finally {
-        if (!controller.signal.aborted) setSearchingContacts(false);
+        if (!controller.signal.aborted && isCurrent()) setSearchingContacts(false);
       }
     }, 250);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [contact, contactQuery, creating, user]);
+  }, [api, isCurrent, contact, contactQuery, creating, canReadContacts]);
 
   function setContactSearch(query: string) {
     setContactQuery(query);
@@ -151,7 +162,7 @@ export default function OrdersPage() {
   }
 
   async function createOrder() {
-    if (busy) return;
+    if (mutating.current || listState !== "ready" || !isCurrent()) return;
     if (!contact && contactQuery.trim()) {
       setErr("Choose a contact from the results or clear the search to continue.");
       return;
@@ -167,7 +178,7 @@ export default function OrdersPage() {
       setErr("Add at least one line item with a title.");
       return;
     }
-    setBusy(true);
+    mutating.current = true; setBusy(true);
     setErr(null);
     try {
       await api.post("/api/v1/commerce/orders", {
@@ -175,56 +186,60 @@ export default function OrdersPage() {
         note: note.trim() || undefined,
         items,
       });
+      if (!isCurrent()) return;
       resetForm();
       await refresh();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to create order.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Unable to create order.");
     } finally {
-      setBusy(false);
+      mutating.current = false; if (isCurrent()) setBusy(false);
     }
   }
 
   async function setStatus(id: string, status: string) {
-    if (busy) return;
-    setBusy(true);
+    if (mutating.current || listState !== "ready" || !isCurrent()) return;
+    mutating.current = true; setBusy(true);
     setErr(null);
     setNotice(null);
     try {
-      const updated = await api.patch<Order & { notification?: Notification }>(`/api/v1/commerce/orders/${id}`, { status, notifyCustomer: notify });
+      const updated = await api.patch<Order & { notification?: Notification }>(`/api/v1/commerce/orders/${encodeURIComponent(id)}`, { status, notifyCustomer: notify });
+      if (!isCurrent()) return;
       const n = updated.notification;
       setNotice(`Order ${ref(id)} is now ${STATUS_LABEL[status].toLowerCase()}.${n ? (n.sent ? " The customer was told on WhatsApp." : ` The customer wasn't messaged: ${NOT_SENT[n.reason ?? ""] ?? "unknown reason"}${n.detail ? ` (${n.detail})` : ""}.`) : ""}`);
       await refresh();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to update order.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Unable to update order.");
     } finally {
-      setBusy(false);
+      mutating.current = false; if (isCurrent()) setBusy(false);
     }
   }
 
   async function remove(id: string) {
-    if (busy || !confirm("Delete this order?")) return;
-    setBusy(true);
+    if (mutating.current || listState !== "ready" || !isCurrent() || !confirm("Delete this order?")) return;
+    mutating.current = true; setBusy(true);
     setErr(null);
     try {
-      await api.delete(`/api/v1/commerce/orders/${id}`);
+      await api.delete(`/api/v1/commerce/orders/${encodeURIComponent(id)}`);
+      if (!isCurrent()) return;
       await refresh();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to delete order.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Unable to delete order.");
     } finally {
-      setBusy(false);
+      mutating.current = false; if (isCurrent()) setBusy(false);
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (invalidated) return <p role="status" className="nx-surface p-4 text-sm text-[var(--nx-muted)]">The browser account changed. Reopen Orders to load the current workspace.</p>;
 
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
+    <>
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Orders</h1>
         {!creating && (
           <button
             onClick={() => setCreating(true)}
             type="button"
+            disabled={busy || listState !== "ready"}
             className={`${button} nx-workspace-button-primary`}
           >
             <Plus size={17} aria-hidden="true" />
@@ -269,9 +284,10 @@ export default function OrdersPage() {
                     onChange={(event) => setContactSearch(event.target.value)}
                     placeholder="Search by name, phone or email"
                     className={field}
-                    disabled={busy}
+                    disabled={busy || !canReadContacts}
                   />
                 </label>
+                {!canReadContacts && <p className="mt-1 text-xs text-[var(--nx-muted)]">Linking a contact requires contact-read access. You can create an order without a linked contact.</p>}
                 {contactSearchError && <p className="mt-1 text-sm text-red-700 dark:text-red-300" role="alert">{contactSearchError}</p>}
                 {searchingContacts && <p className="mt-1 text-sm text-[var(--nx-muted)]" role="status">Searching contacts…</p>}
                 {!searchingContacts && !contactSearchError && contactQuery.trim() && contactResults.length === 0 && (
@@ -335,7 +351,7 @@ export default function OrdersPage() {
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || listState !== "ready"}
               className={`${button} nx-workspace-button-primary`}
             >
               {busy ? "Creating…" : "Create order"}
@@ -347,81 +363,62 @@ export default function OrdersPage() {
         </form>
       )}
 
-      <div className="nx-surface mb-3 flex flex-wrap items-end justify-between gap-4 border-[var(--nx-border)] p-4">
-        <label className={`${label} w-full sm:w-48`}>
-          Filter by status
-          <select value={filter} onChange={(event) => setFilter(event.target.value)} className={`${field} nx-workspace-select`}>
-            <option value="ALL">All orders ({orders.length})</option>
-            {STATUSES.map((status) => <option key={status} value={status}>{STATUS_LABEL[status]} ({orders.filter((order) => order.status === status).length})</option>)}
-          </select>
-        </label>
+      <section aria-label="Order filters" className="nx-surface mb-4 space-y-4 p-4 sm:p-5">
+        <div className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_11rem_11rem_auto]">
+          <label className={label}>Search orders
+            <span className="relative"><Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 text-[var(--nx-muted)]" /><input type="search" className={`${field} pl-9`} placeholder="Search order, contact ID or note" value={query} onChange={event => setQuery(event.target.value)} /></span>
+          </label>
+          <label className={label}>Filter by status
+            <select value={filter} onChange={event => setFilter(event.target.value)} className={`${field} nx-workspace-select`}>
+              <option value="ALL">All orders ({orders.length})</option>
+              {STATUSES.map(status => <option key={status} value={status}>{STATUS_LABEL[status]} ({orders.filter(order => order.status === status).length})</option>)}
+            </select>
+          </label>
+          <label className={label}>Filter by source
+            <select value={source} onChange={event => setSource(event.target.value)} className={`${field} nx-workspace-select`}>
+              <option value="ALL">All sources</option>
+              {source !== "ALL" && !sources.includes(source) && <option value={source}>{source === "UNRECORDED" ? "Not recorded" : orderSource(source)} (0)</option>}
+              {sources.map(value => <option key={value} value={value}>{value === "UNRECORDED" ? "Not recorded" : orderSource(value)}</option>)}
+            </select>
+          </label>
+          <button type="button" className={button} disabled={busy || listState === "loading"} onClick={() => void refresh()}><RefreshCw size={16} aria-hidden="true" />{listState === "loading" ? "Loading orders…" : "Refresh orders"}</button>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--nx-border)] pt-3">
+          <p role="status" className="text-sm text-[var(--nx-muted)]">{listState === "ready" ? `${visibleOrders.length} of ${orders.length} orders` : listState === "error" ? "Order list could not refresh." : "Loading saved orders…"}</p>
+          {(query || filter !== "ALL" || source !== "ALL") && <button type="button" className={button} onClick={() => { setQuery(""); setFilter("ALL"); setSource("ALL"); }}>Clear filters</button>}
+        </div>
         <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-[var(--nx-text)]">
-          <input type="checkbox" role="switch" className="peer sr-only" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+          <input type="checkbox" role="switch" className="peer sr-only" checked={notify} disabled={busy} onChange={event => setNotify(event.target.checked)} />
           <span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface-raised)] after:absolute after:start-0.5 after:top-0.5 after:size-[18px] after:rounded-full after:bg-[var(--nx-muted)] peer-checked:bg-emerald-700 peer-checked:after:start-5 peer-checked:after:bg-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2" />
           Message the customer on WhatsApp when I change a status
         </label>
+      </section>
+      <p id="orders-table-help" className="mb-4 text-sm leading-6 text-[var(--nx-muted)]">WhatsApp catalog carts and saved manual orders appear here. Search covers the loaded order reference, contact ID, source, note and payment reference. Status changes do not take a payment or create a shipment. Status messages require a WhatsApp message from the customer in the last 24 hours.</p>
+      {listError && <div className="nx-status-danger mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"><p role="alert" className="text-sm">{listError} Saved orders have not been deleted; refresh to try again.</p><button type="button" className={button} onClick={() => void refresh()}>Retry orders</button></div>}
+      <div className="nx-surface min-w-0 overflow-hidden">
+        <div role="region" aria-label="Orders table" aria-describedby="orders-table-help" tabIndex={0} className="relative overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--nx-brand)]">
+          <table aria-label="Orders" aria-busy={listState === "loading"} className="w-full min-w-[68rem] text-left text-sm">
+            <caption className="sr-only">Saved workspace orders</caption>
+            <thead className="border-b border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-xs uppercase tracking-wide text-[var(--nx-muted)]"><tr>
+              {["Order", "Contact", "Source", "Items", "Total", "Order status", "Created", "Actions"].map(heading => <th key={heading} scope="col" className="px-4 py-3 font-semibold">{heading}</th>)}
+            </tr></thead>
+            <tbody className="divide-y divide-[var(--nx-border)]">
+              {visibleOrders.map(order => <tr key={order.id} className="align-top">
+                <td className="min-w-36 max-w-56 px-4 py-4"><span className="font-semibold text-[var(--nx-text)]">{ref(order.id)}</span>{order.note && <p className="mt-1 line-clamp-2 break-words text-xs leading-5 text-[var(--nx-muted)]">{order.note}</p>}{order.notifiedStatus && <p className="mt-1 text-xs text-[var(--nx-muted)]">Customer told {STATUS_LABEL[order.notifiedStatus]?.toLowerCase() ?? order.notifiedStatus}</p>}</td>
+                <td className="max-w-48 px-4 py-4 text-[var(--nx-muted)]">{order.contactId ? <><span className="block text-xs">Linked contact</span><span className="mt-1 block break-all font-mono text-xs text-[var(--nx-text)]">{order.contactId}</span></> : "No contact linked"}</td>
+                <td className="min-w-32 px-4 py-4 text-[var(--nx-text)]">{orderSource(order.source)}</td>
+                <td className="px-4 py-4 tabular-nums text-[var(--nx-muted)]">{order.itemCount}</td>
+                <td className="whitespace-nowrap px-4 py-4 font-semibold tabular-nums text-[var(--nx-text)]">{money(order.total, order.currency)}</td>
+                <td className="min-w-44 px-4 py-4"><select aria-label={`Status for order ${ref(order.id)}`} value={order.status} disabled={busy || listState !== "ready"} onChange={event => void setStatus(order.id, event.target.value)} className={`${field} nx-workspace-select font-medium`}>{[order.status, ...(NEXT[order.status] ?? [])].map(status => <option key={status} value={status}>{STATUS_LABEL[status] ?? status}</option>)}</select></td>
+                <td className="min-w-36 px-4 py-4 text-xs leading-5 text-[var(--nx-muted)]"><time dateTime={order.createdAt}>{new Date(order.createdAt).toLocaleDateString()}<span className="block">{new Date(order.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></time></td>
+                <td className="px-4 py-4"><div className="flex gap-2"><button type="button" aria-label={`View order ${ref(order.id)}`} onClick={() => setDetailsId(order.id)} disabled={busy || listState !== "ready"} className={button}><Eye size={16} aria-hidden="true" />View</button><button type="button" onClick={() => void remove(order.id)} disabled={busy || listState !== "ready"} className="nx-workspace-button nx-action-danger min-h-11 px-3"><Trash2 size={16} aria-hidden="true" />Delete</button></div></td>
+              </tr>)}
+              {!visibleOrders.length && <tr><td colSpan={8} className="px-4 py-10 text-center text-sm text-[var(--nx-muted)]">{listState === "loading" ? "Loading saved orders…" : listState === "error" ? "Order list unavailable. Retry the request above." : !orders.length ? "No orders yet." : query || source !== "ALL" ? "No orders match these filters." : "No orders match this status."}</td></tr>}
+            </tbody>
+          </table>
+        </div>
       </div>
-      <p className="mb-3 text-sm text-[var(--nx-muted)]">Carts customers send from your WhatsApp catalog appear here as new orders. Status messages require a WhatsApp message from the customer in the last 24 hours.</p>
-
-      <div className="nx-surface min-w-0 border-[var(--nx-border)]">
-        <table role="table" aria-label="Orders" className="block w-full text-sm xl:table">
-          <thead className="hidden xl:table-header-group">
-            <tr className="text-left text-sm text-[var(--nx-muted)]">
-              <th scope="col" className="px-4 py-3 font-medium">Order</th>
-              <th scope="col" className="px-4 py-3 font-medium">Items</th>
-              <th scope="col" className="px-4 py-3 text-right font-medium">Total</th>
-              <th scope="col" className="px-4 py-3 font-medium">Status</th>
-              <th scope="col" className="px-4 py-3 font-medium">Created</th>
-              <th scope="col" className="px-4 py-3"><span className="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody role="rowgroup" className="block divide-y divide-[var(--nx-border)] xl:table-row-group">
-            {visibleOrders.map((o) => (
-              <tr role="row" key={o.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 p-4 xl:table-row xl:border-t xl:border-[var(--nx-border)] xl:p-0">
-                <td role="cell" className="min-w-0 xl:px-4 xl:py-3">
-                  <span className="font-semibold text-[var(--nx-text)]">{ref(o.id)}</span>
-                  {o.source === "WHATSAPP_CART" && <span className="mt-1 block text-xs font-medium text-[var(--ag-green-strong)]">WhatsApp cart</span>}
-                  {o.notifiedStatus && <span className="mt-1 block text-xs text-[var(--nx-muted)]">Customer told {STATUS_LABEL[o.notifiedStatus]?.toLowerCase() ?? o.notifiedStatus}</span>}
-                </td>
-                <td role="cell" className="row-start-2 text-[var(--nx-muted)] xl:px-4 xl:py-3">{o.itemCount}<span className="xl:hidden"> {o.itemCount === 1 ? "item" : "items"}</span></td>
-                <td role="cell" className="col-start-2 row-start-1 text-right font-semibold tabular-nums text-[var(--nx-text)] xl:px-4 xl:py-3">
-                  {money(o.total, o.currency)}
-                </td>
-                <td role="cell" className="row-start-3 min-w-0 xl:px-4 xl:py-3">
-                  <select
-                    aria-label={`Status for order ${ref(o.id)}`}
-                    value={o.status}
-                    disabled={busy}
-                    onChange={(e) => setStatus(o.id, e.target.value)}
-                    className={`${field} nx-workspace-select font-medium`}
-                  >
-                    {[o.status, ...(NEXT[o.status] ?? [])].map((s) => (
-                      <option key={s} value={s}>
-                        {STATUS_LABEL[s] ?? s}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td role="cell" className="col-start-2 row-start-2 text-right text-sm text-[var(--nx-muted)] xl:px-4 xl:py-3 xl:text-left">
-                  {new Date(o.createdAt).toLocaleDateString()}
-                </td>
-                <td role="cell" className="col-start-2 row-start-3 justify-self-end text-right xl:px-4 xl:py-3">
-                  <button type="button" onClick={() => remove(o.id)} disabled={busy} className="nx-workspace-button nx-action-danger min-h-11">
-                    <Trash2 size={16} aria-hidden="true" /> Delete
-                  </button>
-                </td>
-              </tr>
-            ))}
-            {visibleOrders.length === 0 && (
-              <tr role="row" className="block xl:table-row">
-                <td role="cell" colSpan={6} className="block px-4 py-8 text-center text-sm text-[var(--nx-muted)] xl:table-cell">
-                  {orders.length === 0 ? "No orders yet." : "No orders match this status."}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </DashboardShell>
+      {detailsId && <OrderDetailsDialog key={detailsId} orderId={detailsId} canReadContacts={canReadContacts} close={() => setDetailsId(null)} />}
+    </>
   );
 }

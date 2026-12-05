@@ -3,16 +3,17 @@ import {
   CampaignType,
   MessageDirection,
   MessageStatus,
-  ProviderOwnership,
   Prisma,
   TemplateStatus,
   prisma,
 } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
+import { parseVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
+import { META_GRAPH_BASE } from "../lib/metaGraph";
 import { normalizeRecipientNumbers } from "./broadcastRecipients.service";
-import { resolveMessageCostCredits } from "./billing.service";
 import { getPlatformReviewRequestConfig } from "./platformSettings.service";
+import { isChannelAvailable } from "./channelAvailability.service";
 
 export const REVIEW_REQUEST_DESCRIPTION_PREFIX = "[review-request]";
 
@@ -108,53 +109,89 @@ export function rollupReviewStatuses(statuses: Partial<Record<MessageStatus, num
 }
 
 export async function resolveReviewSendConfig(tenantId: string) {
+  if (!await isChannelAvailable("WHATSAPP", tenantId)) {
+    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "WhatsApp is unavailable in this workspace.");
+  }
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
     select: {
       id: true,
       name: true,
-      providerOwnership: true,
+      wabaId: true,
+      metaBusinessId: true,
       wabaPhoneNumber: true,
+      wabaDisplayPhoneNumber: true,
       wabaAccessToken: true,
+      wabaTokenExpiresAt: true,
     },
   });
   if (!tenant) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Account not found.");
 
-  if (tenant.providerOwnership === ProviderOwnership.NEXAFLOW_OWNED) {
-    const platform = await getPlatformReviewRequestConfig();
-    if (!platform.enabled || !platform.phoneNumberId || !platform.accessToken) {
-      throw new ApiError(
-        ErrorCodes.BAD_REQUEST,
-        400,
-        "The platform Ask for Reviews sender is not fully configured by SuperAdmin.",
-      );
-    }
-    return {
-      tenant,
-      phoneNumberId: platform.phoneNumberId,
-      accessToken: platform.accessToken,
-      allowedTemplateIds: platform.templateIds,
-      ownership: ProviderOwnership.NEXAFLOW_OWNED,
-    };
-  }
-
   const accessToken = tenant.wabaAccessToken
     ? decryptTokenIfNeeded(tenant.wabaAccessToken)
     : null;
-  if (!tenant.wabaPhoneNumber || !accessToken) {
+  if (!tenant.wabaId || !parseVerifiedMetaBusinessId(tenant.metaBusinessId) || !tenant.wabaPhoneNumber || !accessToken) {
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
       400,
-      "Connect the WhatsApp Business account before sending review requests.",
+      "Connect your own WhatsApp Business account in WhatsApp settings. Meta bills that account directly.",
     );
   }
+  if (tenant.wabaTokenExpiresAt && tenant.wabaTokenExpiresAt.getTime() <= Date.now()) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Reconnect your WhatsApp Business account to refresh its expired Meta access.");
+  }
   return {
-    tenant,
+    wabaId: tenant.wabaId,
     phoneNumberId: tenant.wabaPhoneNumber,
+    displayPhoneNumber: tenant.wabaDisplayPhoneNumber,
     accessToken,
-    allowedTemplateIds: null,
-    ownership: tenant.providerOwnership,
+    billing: "META_DIRECT" as const,
   };
+}
+
+type ReviewSender = Awaited<ReturnType<typeof resolveReviewSendConfig>>;
+
+export function reviewSenderBinding(sender: Pick<ReviewSender, "wabaId" | "phoneNumberId">) {
+  return { wabaId: sender.wabaId, phoneNumberId: sender.phoneNumberId };
+}
+
+export function readReviewSenderBinding(description: string | null): { wabaId: string; phoneNumberId: string } | null {
+  if (!description?.startsWith(REVIEW_REQUEST_DESCRIPTION_PREFIX)) return null;
+  try {
+    const bound = JSON.parse(description.slice(REVIEW_REQUEST_DESCRIPTION_PREFIX.length))?.reviewSender;
+    if (typeof bound?.wabaId === "string" && typeof bound.phoneNumberId === "string") {
+      return reviewSenderBinding(bound);
+    }
+  } catch {
+    // Older requests did not store a customer-owned sender.
+  }
+  return null;
+}
+
+export function assertReviewSenderBinding(description: string | null, sender: ReviewSender): void {
+  const bound = readReviewSenderBinding(description);
+  if (bound?.wabaId !== sender.wabaId || bound?.phoneNumberId !== sender.phoneNumberId) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "Create a new review request for the currently connected WhatsApp number.");
+  }
+}
+
+export async function verifyReviewTemplateOnMeta(
+  sender: ReviewSender,
+  template: { metaTemplateId: string | null; name: string; language: string },
+): Promise<void> {
+  const query = new URLSearchParams({ name: template.name, fields: "id,name,language,status", limit: "100" });
+  const response = await fetch(`${META_GRAPH_BASE}/${encodeURIComponent(sender.wabaId)}/message_templates?${query}`, {
+    headers: { Authorization: `Bearer ${sender.accessToken}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  const result = await response.json().catch(() => null) as { data?: Record<string, unknown>[] } | null;
+  if (!response.ok || !template.metaTemplateId ||
+    !Array.isArray(result?.data) || !result.data.some(item =>
+      item?.id === template.metaTemplateId && item.name === template.name &&
+      item.language === template.language && item.status === "APPROVED")) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Sync Templates and select a review template approved on the connected Meta account.");
+  }
 }
 
 export async function testPlatformReviewConnection() {
@@ -205,24 +242,23 @@ export async function testPlatformReviewConnection() {
   };
 }
 
-export async function listAvailableReviewTemplates(tenantId: string) {
-  const config = await resolveReviewSendConfig(tenantId);
-  const tenantIds =
-    config.ownership === ProviderOwnership.NEXAFLOW_OWNED
-      ? config.allowedTemplateIds
-      : null;
-  if (tenantIds && tenantIds.length === 0) return [];
-  return prisma.whatsAppTemplate.findMany({
+export async function listAvailableReviewTemplates(tenantId: string, sender?: ReviewSender) {
+  if (!sender) await resolveReviewSendConfig(tenantId);
+  const templates = await prisma.whatsAppTemplate.findMany({
     where: {
-      id: tenantIds ? { in: tenantIds } : undefined,
-      tenantId:
-        config.ownership === ProviderOwnership.NEXAFLOW_OWNED
-          ? undefined
-          : tenantId,
+      tenantId,
       status: TemplateStatus.APPROVED,
+      metaTemplateId: { not: null },
+      bodyText: { contains: "{{2}}" },
+      category: { not: "AUTHENTICATION" },
+      AND: [
+        { OR: [{ headerType: null }, { headerType: "NONE" }] },
+        { OR: [{ templateType: null }, { templateType: "CUSTOM" }] },
+      ],
     },
     select: {
       id: true,
+      metaTemplateId: true,
       name: true,
       language: true,
       category: true,
@@ -232,12 +268,22 @@ export async function listAvailableReviewTemplates(tenantId: string) {
       samples: true,
     },
     orderBy: { name: "asc" },
-    take: 4,
+    take: 100,
+  });
+  return templates.filter(template => {
+    const variables = [...new Set(Array.from(template.bodyText.matchAll(/\{\{(\d+)\}\}/g), match => Number(match[1])))].sort((a, b) => a - b);
+    const buttons = Array.isArray(template.buttons) ? template.buttons : [];
+    return variables.length >= 2 && variables.length <= 10 &&
+      variables.every((number, index) => number === index + 1) &&
+      buttons.every(button => {
+        if (!button || typeof button !== "object" || Array.isArray(button)) return false;
+        return button.type !== "COPY_CODE" && !(typeof button.url === "string" && button.url.includes("{{"));
+      });
   });
 }
 
-export async function assertReviewTemplateAllowed(tenantId: string, templateId: string) {
-  const templates = await listAvailableReviewTemplates(tenantId);
+export async function assertReviewTemplateAllowed(tenantId: string, templateId: string, sender?: ReviewSender) {
+  const templates = await listAvailableReviewTemplates(tenantId, sender);
   const template = templates.find((item) => item.id === templateId);
   if (!template) {
     throw new ApiError(
@@ -249,12 +295,22 @@ export async function assertReviewTemplateAllowed(tenantId: string, templateId: 
   return template;
 }
 
+export async function resolveReviewCampaignSender(campaign: {
+  tenantId: string; description: string | null; templateId: string;
+}) {
+  const sender = await resolveReviewSendConfig(campaign.tenantId);
+  assertReviewSenderBinding(campaign.description, sender);
+  const template = await assertReviewTemplateAllowed(campaign.tenantId, campaign.templateId, sender);
+  await verifyReviewTemplateOnMeta(sender, template);
+  return sender;
+}
+
 export async function getReviewRequestSummary(tenantId?: string | null) {
   const campaignWhere = {
     ...(tenantId ? { tenantId } : {}),
     type: CampaignType.REVIEW_REQUEST,
   } as const;
-  const [campaigns, campaignTotals, scheduled, grouped, costPerMessage, refund] = await Promise.all([
+  const [campaigns, campaignTotals, scheduled, grouped] = await Promise.all([
     prisma.campaign.findMany({
       where: campaignWhere,
       include: { template: { select: { id: true, name: true, language: true } } },
@@ -270,14 +326,6 @@ export async function getReviewRequestSummary(tenantId?: string | null) {
       where: { ...campaignWhere, status: CampaignStatus.SCHEDULED },
     }),
     getReviewStatusCountsByTenant(tenantId ? [tenantId] : undefined),
-    resolveMessageCostCredits(),
-    prisma.walletTransaction.aggregate({
-      where: {
-        ...(tenantId ? { tenantId } : {}),
-        referenceType: "ReviewMessageCompensation",
-      },
-      _sum: { amountCredits: true },
-    }),
   ]);
   const campaignStatusCounts = await getReviewStatusCountsByCampaign(
     campaigns.map((campaign) => campaign.id),
@@ -300,10 +348,8 @@ export async function getReviewRequestSummary(tenantId?: string | null) {
       batches: campaignTotals._count._all,
       recipients: campaignTotals._sum.totalContacts ?? 0,
       ...rollup,
-      refundedCredits: refund._sum.amountCredits ?? 0,
       scheduled,
     },
-    costPerMessage,
   };
 }
 
@@ -311,11 +357,6 @@ export interface ReviewTenantStatusCount {
   tenantId: string;
   status: MessageStatus;
   count: number;
-}
-
-export interface ReviewTenantRefundTotal {
-  tenantId: string;
-  amountCredits: number;
 }
 
 export interface ReviewCampaignStatusCount {
@@ -367,20 +408,6 @@ export async function getReviewStatusCountsByCampaign(
   `);
 }
 
-/** Batched wallet reversal totals for admin/partner tables. */
-export async function getReviewRefundTotalsByTenant(
-  tenantIds?: string[],
-): Promise<ReviewTenantRefundTotal[]> {
-  if (tenantIds && tenantIds.length === 0) return [];
-  return prisma.$queryRaw<ReviewTenantRefundTotal[]>(Prisma.sql`
-    SELECT wt."tenantId" AS "tenantId", COALESCE(SUM(wt."amountCredits"), 0)::double precision AS "amountCredits"
-    FROM "WalletTransaction" wt
-    WHERE wt."referenceType" = 'ReviewMessageCompensation'
-      ${tenantIds ? Prisma.sql`AND wt."tenantId" IN (${Prisma.join(tenantIds)})` : Prisma.empty}
-    GROUP BY wt."tenantId"
-  `);
-}
-
 export async function getReviewRequestDetail(
   tenantId: string,
   campaignId: string,
@@ -406,16 +433,6 @@ export async function getReviewRequestDetail(
     },
   });
   if (!campaign) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Review request not found.");
-  const messageIds = campaign.messages.flatMap((message) => message.metaMessageId ? [message.metaMessageId] : []);
-  const refunds = messageIds.length ? await prisma.walletTransaction.findMany({
-    where: {
-      tenantId,
-      referenceType: "ReviewMessageCompensation",
-      referenceId: { in: messageIds },
-    },
-    select: { referenceId: true, amountCredits: true, createdAt: true },
-  }) : [];
-  const refundByMessageId = new Map(refunds.map((item) => [item.referenceId, item]));
   return {
     ...campaign,
     pagination: {
@@ -424,9 +441,5 @@ export async function getReviewRequestDetail(
       total: campaign._count.messages,
       totalPages: Math.max(1, Math.ceil(campaign._count.messages / pageSize)),
     },
-    messages: campaign.messages.map((message) => {
-      const refund = message.metaMessageId ? refundByMessageId.get(message.metaMessageId) : null;
-      return { ...message, refundCredits: refund?.amountCredits ?? 0, refundedAt: refund?.createdAt ?? null };
-    }),
   };
 }

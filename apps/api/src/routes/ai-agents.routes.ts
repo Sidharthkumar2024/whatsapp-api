@@ -23,6 +23,7 @@ import {
   updateAgent,
 } from "../services/aiAgent.service";
 import { runAgent } from "../services/aiAgentRunner.service";
+import { listNativeChannelOptions, listNativeChannelBindings, replaceNativeChannelBindings, NATIVE_AI_CHANNELS } from "../services/aiAgentChannelBinding.service";
 
 // T-052 slice 1: CRUD + lifecycle endpoints for the AI Agent Builder.
 // Slice 2 owns the runtime (agent run loop with KB grounding + tool
@@ -65,6 +66,29 @@ const createSchema = z.object({
 });
 
 const updateSchema = createSchema.partial();
+
+router.get("/channel-options", async (req: RequestWithAuth, res, next) => {
+  try { res.json({ success: true, data: await listNativeChannelOptions(req.tenantId!, "aiAgents", { tenantId: req.tenantId!, userId: req.userId!, authSessionVersion: req.authSessionVersion, platformSessionId: req.platformSessionId, impersonating: req.impersonating || Boolean(req.actorUserId) }) }); }
+  catch (error) { next(error); }
+});
+
+router.get("/:id/channel-bindings", async (req: RequestWithAuth, res, next) => {
+  try { res.json({ success: true, data: await listNativeChannelBindings(req.tenantId!, req.params.id, { tenantId: req.tenantId!, userId: req.userId!, authSessionVersion: req.authSessionVersion, platformSessionId: req.platformSessionId, impersonating: req.impersonating || Boolean(req.actorUserId) }) }); }
+  catch (error) { next(error); }
+});
+
+const bindingsSchema = z.object({ bindings: z.array(z.object({
+  channel: z.enum(NATIVE_AI_CHANNELS), accountId: z.string().trim().min(1).max(128), enabled: z.boolean().default(false),
+})).max(50) }).strict();
+router.put("/:id/channel-bindings", async (req: RequestWithAuth, res, next) => {
+  try {
+    const body = bindingsSchema.parse(req.body);
+    const data = await replaceNativeChannelBindings(req.tenantId!, req.params.id, body.bindings, { tenantId: req.tenantId!, userId: req.userId!, authSessionVersion: req.authSessionVersion, platformSessionId: req.platformSessionId, impersonating: req.impersonating || Boolean(req.actorUserId) });
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "AiAgentChannelBinding", resourceId: req.params.id,
+      newValues: { bindings: data.bindings }, ...extractRequestMeta(req) });
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+});
 
 // GET /api/v1/ai-agents/settings — tenant-level AI agent settings.
 // Currently just the master auto-reply switch; future settings (per-

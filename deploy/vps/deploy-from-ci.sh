@@ -7,12 +7,13 @@ cd "$source_dir"
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 
-host=${VPS_HOST:-129.121.171.118}
+host=${VPS_HOST:-}
+[[ -n "$host" ]] || fail 'Configure an explicit VPS_HOST before deployment.'
 port=${VPS_SSH_PORT:-22}
 [[ "$host" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || fail 'VPS_HOST must be an IPv4 address or DNS hostname.'
 [[ "$port" =~ ^[0-9]{1,5}$ ]] && (( 10#$port > 0 && 10#$port <= 65535 )) || fail 'VPS_SSH_PORT must be between 1 and 65535.'
 [[ -n ${VPS_SSH_PRIVATE_KEY:-} ]] || fail 'Configure the production VPS_SSH_PRIVATE_KEY secret.'
-# The checked-in pin is the previously verified public key for this one host.
+# The checked-in pin applies only after explicitly selecting the old host.
 # Custom hosts/ports and host-key rotations still require an explicit trusted value.
 if [[ -n ${VPS_SSH_KNOWN_HOSTS:-} ]]; then
   known_hosts_source=secret

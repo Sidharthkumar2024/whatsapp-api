@@ -18,6 +18,7 @@ import { signInDestination } from "../../../src/hooks/useAuth";
 import { navigatePlatform } from "../../../src/lib/platformOrigins";
 import { useI18n } from "../../../src/i18n/I18nProvider";
 import type { BillingIntent } from "../../../src/lib/billingIntent";
+import { AuthEntryHeader } from "../AuthEntryHeader";
 import { GoogleAuthIcon } from "../GoogleAuthIcon";
 import { PasskeyLogin } from "./PasskeyLogin";
 import { PasswordInput } from "../PasswordInput";
@@ -162,16 +163,15 @@ export function LoginForm({
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">{t("auth.login.title")}</h1>
-        <Link
-          href={createAccountHref}
-          className="inline-flex min-h-10 items-center rounded-lg border border-[#ccd9c5] px-3 text-sm font-semibold text-[#34571b] hover:bg-[#f5f8ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]"
-        >
-          {t("auth.login.createAccount")}
-        </Link>
-      </div>
-      <div role="group" aria-label="Sign-in mode" className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-[#edf2e8] p-1">
+      <AuthEntryHeader
+        title={t("auth.login.title")}
+        description={signInMode === "agent"
+          ? "Use the account your administrator gave you to open the team inbox."
+          : t("auth.login.subtitle")}
+        actionLabel={t("auth.login.createAccount")}
+        actionHref={createAccountHref}
+      />
+      <div role="group" aria-label="Sign-in mode" className="mt-4 grid grid-cols-2 gap-2">
         {(["workspace", "agent"] as const).map((mode) => (
           <button
             key={mode}
@@ -179,19 +179,16 @@ export function LoginForm({
             aria-pressed={signInMode === mode}
             disabled={formBusy}
             onClick={() => setSignInMode(mode)}
-            className={`min-h-10 rounded-lg px-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-[#34571b] ${
-              signInMode === mode ? "bg-white text-[#2e4b1d] shadow-sm" : "text-[#526053] hover:bg-white/60"
+            className={`min-h-11 rounded-lg border px-3 text-sm font-semibold ${
+              signInMode === mode
+                ? "border-[#63824f] bg-[#edf4e6] text-[#254019] ring-1 ring-inset ring-[#63824f]"
+                : "border-[#d4ded0] bg-white text-[#526053] hover:bg-[#f5f8ef]"
             }`}
           >
             {mode === "workspace" ? "Account owner" : "Agent"}
           </button>
         ))}
       </div>
-      <p className="mt-2 text-sm leading-6 text-[#526053]">
-        {signInMode === "agent"
-          ? "Use the account your administrator gave you to open the team inbox."
-          : t("auth.login.subtitle")}
-      </p>
       {billingIntent.billing && (
         <div className="mt-4 rounded-xl border border-[#dce7d5] bg-[#f5f8ef] p-3 text-sm text-[#34571b]">
           {billingIntent.plan && <p className="break-words font-semibold">Selected plan: {billingIntent.plan}</p>}

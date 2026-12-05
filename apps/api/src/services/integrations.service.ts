@@ -1,5 +1,7 @@
 import { prisma, IntegrationProvider, IntegrationStatus } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { assertIntegrationConnectionCapacity } from "./planConnectionLimits.service";
+import { lockPlanConnectionTenant } from "./planEntitlements.service";
 
 // =====================================================================
 // Integrations Hub service (Complete Planning PDF §2.22, Phase 11).
@@ -8,47 +10,9 @@ import { ApiError, ErrorCodes } from "@nexaflow/shared";
 // in the encrypted Secret Vault. Per-connector data sync lands later.
 // =====================================================================
 
-export type ConnectorAuth = "apikey" | "oauth" | "webhook";
-export type ConnectorCategory =
-  | "ecommerce"
-  | "productivity"
-  | "automation"
-  | "payments"
-  | "crm"
-  | "custom";
-
-export interface Connector {
-  provider: IntegrationProvider;
-  name: string;
-  category: ConnectorCategory;
-  authType: ConnectorAuth;
-  description: string;
-  supportedDirections: Array<"IMPORT" | "EXPORT">;
-  codeComplete: boolean;
-}
-
-/** Static catalog of available integrations (pure). */
-export const CONNECTOR_CATALOG: Connector[] = [
-  { provider: IntegrationProvider.SHOPIFY, name: "Shopify", category: "ecommerce", authType: "oauth", description: "OAuth connection with signed order and customer event imports.", supportedDirections: ["IMPORT"], codeComplete: true },
-  { provider: IntegrationProvider.WOOCOMMERCE, name: "WooCommerce", category: "ecommerce", authType: "apikey", description: "Signed order and customer event imports.", supportedDirections: ["IMPORT"], codeComplete: true },
-  { provider: IntegrationProvider.SHIPROCKET, name: "Shiprocket", category: "ecommerce", authType: "webhook", description: "Receive signed shipment tracking updates from Shiprocket.", supportedDirections: ["IMPORT"], codeComplete: true },
-  { provider: IntegrationProvider.GOOGLE_SHEETS, name: "Google Sheets", category: "productivity", authType: "oauth", description: "OAuth-backed bidirectional contact sync.", supportedDirections: ["IMPORT", "EXPORT"], codeComplete: true },
-  { provider: IntegrationProvider.GOOGLE_CALENDAR, name: "Google Calendar", category: "productivity", authType: "oauth", description: "OAuth-backed appointment event export and linked-event refresh.", supportedDirections: ["IMPORT", "EXPORT"], codeComplete: true },
-  { provider: IntegrationProvider.ZAPIER, name: "Zapier", category: "automation", authType: "webhook", description: "Trigger Zaps from NexaFlow events.", supportedDirections: ["EXPORT"], codeComplete: true },
-  { provider: IntegrationProvider.MAKE, name: "Make", category: "automation", authType: "webhook", description: "Trigger Make scenarios from events.", supportedDirections: ["EXPORT"], codeComplete: true },
-  { provider: IntegrationProvider.N8N, name: "n8n", category: "automation", authType: "webhook", description: "Trigger n8n workflows from events.", supportedDirections: ["EXPORT"], codeComplete: true },
-  { provider: IntegrationProvider.HUBSPOT, name: "HubSpot", category: "crm", authType: "oauth", description: "OAuth-backed bidirectional contact sync.", supportedDirections: ["IMPORT", "EXPORT"], codeComplete: true },
-  { provider: IntegrationProvider.ZOHO_CRM, name: "Zoho CRM", category: "crm", authType: "oauth", description: "OAuth-backed bidirectional contact sync with refresh.", supportedDirections: ["IMPORT", "EXPORT"], codeComplete: true },
-  { provider: IntegrationProvider.CUSTOM_WEBHOOK, name: "Custom Webhook", category: "custom", authType: "webhook", description: "Send events to any HTTPS endpoint.", supportedDirections: ["EXPORT"], codeComplete: true },
-];
-
-export function getConnectorCatalog(): Connector[] {
-  return CONNECTOR_CATALOG;
-}
-
-export function getConnector(provider: IntegrationProvider): Connector | undefined {
-  return CONNECTOR_CATALOG.find((c) => c.provider === provider);
-}
+import { getConnector } from "./integrationCatalog";
+export { CONNECTOR_CATALOG, getConnectorCatalog, getConnector } from "./integrationCatalog";
+export type { Connector, ConnectorAuth, ConnectorCategory } from "./integrationCatalog";
 
 interface IntegrationRow {
   id: string;
@@ -139,7 +103,9 @@ export async function connectIntegration(tenantId: string, input: ConnectInput) 
   }
   await assertSecretOwned(tenantId, input.secretId);
 
-  const row = await prisma.integration.create({
+  const row = await prisma.$transaction(async tx => {
+    await assertIntegrationConnectionCapacity(tx, tenantId, input.provider);
+    return tx.integration.create({
     data: {
       tenantId,
       provider: input.provider,
@@ -155,6 +121,7 @@ export async function connectIntegration(tenantId: string, input: ConnectInput) 
           ? "BIDIRECTIONAL"
           : connector.supportedDirections[0] ?? "CONFIG_ONLY"),
     },
+  });
   });
   return toSafeIntegration(row);
 }
@@ -198,7 +165,12 @@ export async function updateIntegration(
     if (!secret) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Reconnect this integration to activate it.");
   }
   if (input.secretId !== undefined) await assertSecretOwned(tenantId, input.secretId);
-  const row = await prisma.integration.update({
+  const row = await prisma.$transaction(async tx => {
+    await lockPlanConnectionTenant(tx, tenantId);
+    const current = await tx.integration.findFirst({ where: { id, tenantId }, select: { status: true, provider: true } });
+    if (!current) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Integration not found.");
+    if (getConnector(current.provider) && (input.status ?? current.status) !== "DISABLED") await assertIntegrationConnectionCapacity(tx, tenantId, current.provider, id);
+    return tx.integration.update({
     where: { id, tenantId },
     data: {
       ...(input.label !== undefined ? { label: input.label.trim() } : {}),
@@ -210,6 +182,7 @@ export async function updateIntegration(
       ...(input.status !== undefined ? { status: input.status } : {}),
       ...(input.syncMode !== undefined ? { syncMode: input.syncMode } : {}),
     },
+  });
   });
   return toSafeIntegration(row);
 }

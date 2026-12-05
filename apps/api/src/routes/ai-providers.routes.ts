@@ -5,7 +5,7 @@ import { AiProviderKey, AiProviderKind, AiProviderStatus } from "@nexaflow/db";
 import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import { CUSTOMER_AI_MODULES, type CustomerAiModule } from "../lib/aiProviderModules";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import { requirePermission, requirePlatformRequestPolicy } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   createProvider,
@@ -27,7 +27,7 @@ import { chatViaHub, listProviderModels, testProviderConnection } from "../servi
 // and the vault pointer id.
 
 const router = Router();
-router.use(requireAuth, requirePermission(Permissions.AI_PROVIDER_MANAGE));
+router.use(requireAuth, requirePlatformRequestPolicy, requirePermission(Permissions.AI_PROVIDER_MANAGE));
 
 function contextFor(req: RequestWithAuth) {
   return deriveProviderContext(req.userRole, req.tenantId ?? null);

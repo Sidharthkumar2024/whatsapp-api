@@ -82,6 +82,7 @@ function bindContext(
     sendList: (args) => adapter.sendList(args, ctx),
     sendCtaUrl: (args) => adapter.sendCtaUrl(args, ctx),
     sendCatalog: (args) => adapter.sendCatalog(args, ctx),
+    ...(adapter.sendProduct ? { sendProduct: (args: import("./types").SendProductArgs) => adapter.sendProduct!(args, ctx) } : {}),
     sendMpm: (args) => adapter.sendMpm(args, ctx),
     sendOrderDetails: (args) => adapter.sendOrderDetails(args, ctx),
     sendFlow: (args) => adapter.sendFlow(args, ctx),

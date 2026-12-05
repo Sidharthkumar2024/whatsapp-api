@@ -1,6 +1,8 @@
 // Phase 3: e-commerce event handling — HMAC verification, topic → tag
 // mapping, contact upsert + one-shot flow trigger.
 
+vi.mock("./planIntegrationAccess.service", () => ({ assertIntegrationDispatchAllowed: vi.fn(async () => undefined), assertOwnedIntegrationDispatchAllowed: vi.fn(async () => undefined) }));
+
 import crypto from "node:crypto";
 import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import { shopifyBindingProof } from "../lib/shopifyDomain";
@@ -66,7 +68,9 @@ import {
   resolveIntegrationForEvent,
   verifyWebhookToken,
   verifyShopifyCheckoutRecovery,
+  shopifyAdminQuery,
 } from "./integrationEvents.service";
+import { assertOwnedIntegrationDispatchAllowed } from "./planIntegrationAccess.service";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -96,6 +100,32 @@ const checkout = {
   customer: { phone: "+91 99999-88888" },
 };
 const checkoutHash = crypto.createHash("sha256").update(checkout.token).digest("hex");
+
+describe("Shopify final request boundary", () => {
+  const oauth = { tenantId: "tenant-a", integrationId: "shopify-a", domain: "own-store.myshopify.com", accessToken: "fixture-only" };
+  it("rejects a current plan/ownership denial before the caller marks submission or fetch writes", async () => {
+    const denied = Object.assign(new Error("Connection unavailable"), { statusCode: 403 });
+    vi.mocked(assertOwnedIntegrationDispatchAllowed).mockRejectedValueOnce(denied);
+    const beforeRequest = vi.fn(async () => undefined); const provider = vi.fn(); vi.stubGlobal("fetch", provider);
+    await expect(shopifyAdminQuery(oauth, "mutation Test", {}, AbortSignal.timeout(1000), beforeRequest)).rejects.toBe(denied);
+    expect(beforeRequest).not.toHaveBeenCalled(); expect(provider).not.toHaveBeenCalled();
+  });
+  it("does not contact Shopify when the caller's final permissions or OAuth generation changed", async () => {
+    const denied = new Error("Original operator or store generation changed");
+    const beforeRequest = vi.fn(async () => { throw denied; }); const provider = vi.fn(); vi.stubGlobal("fetch", provider);
+    await expect(shopifyAdminQuery(oauth, "mutation Test", {}, AbortSignal.timeout(1000), beforeRequest)).rejects.toBe(denied);
+    expect(beforeRequest).toHaveBeenCalledOnce(); expect(provider).not.toHaveBeenCalled();
+  });
+  it("runs the final callback before the provider boundary and retains an uncertain network failure", async () => {
+    const events: string[] = [];
+    const beforeRequest = vi.fn(async () => { events.push("submitted"); });
+    const network = new Error("Connection interrupted after request");
+    vi.stubGlobal("fetch", vi.fn(async () => { events.push("provider"); throw network; }));
+    await expect(shopifyAdminQuery(oauth, "mutation Test", {}, AbortSignal.timeout(1000), beforeRequest)).rejects.toBe(network);
+    expect(events).toEqual(["submitted", "provider"]);
+    expect(assertOwnedIntegrationDispatchAllowed).toHaveBeenCalledWith("tenant-a", "shopify-a", "SHOPIFY");
+  });
+});
 
 describe("verifyBase64Hmac", () => {
   const secret = "shpss_test_secret";

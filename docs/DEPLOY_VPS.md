@@ -2,6 +2,16 @@
 
 Docker Compose runs the web app, API, worker, PostgreSQL, Redis and Caddy on one host. Caddy publishes ports 80 and 443. The API, database and Redis stay on the Docker network. The web image is built with the deployment's API URL so the browser reaches the correct host.
 
+The 5 December preparation checks are complete for the recorded local scope.
+The user subsequently authorized deployment and corporate website migration to
+the new VPS. Follow [the migration record](VPS_MIGRATION_2026-12-05.md) for the
+confirmed source/destination and data/cutover gates. Old root
+`DEPLOYMENT_READINESS_FINAL.md` is a historical June record, not permission to
+bootstrap its host/branch. Legacy PM2 deploy/redeploy commands are retired and
+stop before any remote action. Diagnostic `scripts/vps-*` commands require an
+explicit target/base URL; the Compose release
+procedure below is the supported path. Preparation does not enable providers.
+
 ## Prepare the host and release
 
 Use a supported Ubuntu or Debian systemd VPS with SSH access and a reviewed Git commit. Confirm the host fingerprint before the first connection. Allow the configured SSH port and inbound TCP 80 and 443 in the provider firewall. UDP 443 is optional for HTTP/3. The host installer uses Docker's signed apt repository. [Ubuntu installation](https://docs.docker.com/engine/install/ubuntu/) · [Debian installation](https://docs.docker.com/engine/install/debian/)
@@ -19,9 +29,14 @@ For a checkout already on the server, pass `--checkout /path/to/clean-checkout` 
 
 ## Automatic GitHub deployments
 
-The `Deploy Nexa Flow to VPS` workflow verifies pushes to `main` and deploys the exact commit to `129.121.171.118`. It also supports a manual run from Actions; only `main` can deploy. Verification includes the API tests, fresh production migrations, schema drift, API types and the production Web build. A shared concurrency group lets an active deployment finish before the next one starts. The legacy `Deploy to Vercel and Docker` workflow keeps Vercel deployment manual, so a push cannot invoke that Vercel job.
+The `Deploy Nexa Flow to VPS` workflow verifies pushes to `main` and deploys the exact commit to the explicitly configured production `VPS_HOST`.
+A missing target fails before deployment credentials or SSH are used. It also supports a manual run from Actions; only `main` can deploy. Verification includes the API tests, fresh production migrations, schema drift, API types and the production Web build. A shared concurrency group lets an active deployment finish before the next one starts. The legacy `Deploy to Vercel and Docker` workflow keeps Vercel deployment manual, so a push cannot invoke that Vercel job.
 
-Configure these secrets in the repository's `production` environment. `VPS_SSH_PRIVATE_KEY` holds the dedicated deployment private key whose public key is authorized for root on the VPS. `VPS_SSH_KNOWN_HOSTS` holds the trusted complete SSH host-key entry, verified through the hosting console. For a custom SSH port, the entry uses `[129.121.171.118]:PORT`. The optional environment variables `VPS_HOST` and `VPS_SSH_PORT` override the default host and port 22.
+Configure these secrets in the repository's `production` environment. `VPS_SSH_PRIVATE_KEY` holds the dedicated deployment private key whose public key is authorized for root on the VPS. `VPS_SSH_KNOWN_HOSTS` holds the trusted complete SSH host-key entry, verified through the hosting console. For a custom SSH port, the entry uses `[129.121.171.118]:PORT`. The environment variable `VPS_HOST` is required; `VPS_SSH_PORT` defaults to 22.
+After the migration, configure the confirmed new target `129.121.186.160` and
+its independently verified host pin. The checked-in pin for the old server is
+used only when the operator explicitly selects that old host and port 22; it
+is not trust evidence for the new VPS.
 
 The SSH runner uploads a Git archive and verifies its commit and checksum with `prepare-host.sh`, then calls the existing release runner. The VPS must already have `/etc/nexaflow/production.env` and its existing database, media and queue state. Deployment uses that private configuration. Keep the encryption key with the database when moving hosts.
 
@@ -37,6 +52,7 @@ Use `no-www` for a generic web/API pair. `legacy-www` also needs the `www` alias
 | `login` | Sign-in and password reset |
 | `signup` | Signup and email verification |
 | `inbox` | WhatsApp Inbox, including the Agent variant |
+| `partner` | Partner workspace entry point |
 | `api` | Express, realtime, provider callbacks and the browser session |
 | `@` | Nexadly corporate static website |
 | `www` | Redirect to the Nexadly corporate website |
@@ -66,6 +82,63 @@ sudo bash deploy/vps/deploy-release.sh verify /etc/nexaflow/production.env
 ```
 
 Sign in as the new owner. Configure SMTP under Super Admin and verify signup and password recovery with a test mailbox. Confirm the worker consumes a harmless test job. When Google login is enabled, register `https://<api-host>/api/v1/auth/google/callback` in Google Cloud and use the configured login origin. Verify signed Meta webhook delivery with a test number when Meta setup resumes.
+
+### Configure Meta Tech Provider onboarding
+
+Follow [Tech Provider readiness](TECH_PROVIDER_READINESS.md) for the exact
+Embedded Signup launch URL, signed callback, v4 configuration and webhook
+subscriptions. The customer pays Meta directly for the verified primary
+number. Apply the additive account-event migration before enabling the new
+webhook handler; lifecycle warnings retain credentials and billing ownership.
+Local configuration readiness is separate from Meta approval and live delivery.
+
+### Optional YouTube replies and Telegram
+
+Apply the reviewed production migrations listed in [Migrations](../MIGRATIONS.md)
+before serving the new channel routes or workers. YouTube public replies remain
+off unless `YOUTUBE_COMMENT_REPLIES_ENABLED=true`, the existing Social Scheduling
+product is available to that workspace, the exact channel grants comment access
+through OAuth, and an operator separately consents and enables saved rules.
+Upload scheduling does not grant or enable comment replies. The local preview
+currently lacks that product catalog entry and correctly refuses access; the
+verification work did not seed a grant to bypass the product policy.
+
+Live-stream chat replies are a separate opt-in:
+`YOUTUBE_LIVE_CHAT_ENABLED=true`. Apply `20261205010000_youtube_live_chat`
+before serving that worker. Both YouTube clients use
+`YOUTUBE_OAUTH_CLIENT_ID`/`YOUTUBE_OAUTH_CLIENT_SECRET` and the callback
+`https://<api-host>/api/v1/social/youtube/oauth/callback`; save this exact callback
+in the provider console. Each owned channel needs the corresponding explicit
+comment or live-chat consent; reconnecting does not enable rules. Approved
+keyword replies require an owned active live room. They do not start streams.
+
+Compose forwards these policy switches, the YouTube/LinkedIn OAuth clients,
+`CAMPAIGN_RECURRENCE_ENABLED` and `META_NATIVE_GIF_ENABLED` to API and worker
+together. Optional effect switches default false. Forwarding settings is not
+proof of a grant or delivery. Validate configuration without starting services:
+`node --test scripts/tests/deployment-config.test.mjs` uses synthetic values
+and an explicit empty env file, renders Compose configuration only, and never
+contacts a host/provider. Never paste `docker compose config` output containing
+real production secrets into tickets or logs.
+
+API and worker mount the same `media_data` volume at `/tmp/nexaflow-media`.
+Scheduled YouTube/LinkedIn posts must read the private media the API accepted;
+flow workers can also persist generated media. Separate empty container-local
+directories cannot serve that workflow. Preserve this named volume across
+releases and rollbacks; an HTTP API readiness response alone does not prove
+that the worker can access uploaded files or consume jobs.
+
+Telegram has no implicit legacy enablement. Its platform channel switch and
+workspace plan/channel entitlement must both be explicitly enabled. Configure a
+public HTTPS `API_URL` before installing a verified bot's webhook. Setup, an
+observed private-chat destination and a saved AI/flow binding are separate
+actions. Initial transport supports private plain text and application-managed
+scheduling; groups, media and delivery/read receipts are not advertised. Review
+[backend acceptance](TELEGRAM_ACCEPTANCE_2026-12-04.md) and
+[UI acceptance](TELEGRAM_UI_ACCEPTANCE_2026-12-04.md). Local fixtures and migration
+rehearsals do not verify a real bot, webhook or provider send. Disabling a
+channel leaves authorized local cancellation/disconnection available without
+pretending remote webhook cleanup was confirmed.
 
 ### Enable Google signup
 

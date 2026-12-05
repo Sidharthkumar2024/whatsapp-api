@@ -19,6 +19,7 @@ import {
   PartnerCapabilities,
   requirePartnerCapability,
   requirePermission,
+  requirePlatformRequestPolicy,
 } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
@@ -57,6 +58,7 @@ const updateSchema = z.object({
 
 router.use(
   requireAuth,
+  requirePlatformRequestPolicy,
   requirePermission(Permissions.WHITELABEL_CONFIG),
   requirePartnerCapability(PartnerCapabilities.BRANDING_MANAGE),
   requirePartnerFirstTermPaid,

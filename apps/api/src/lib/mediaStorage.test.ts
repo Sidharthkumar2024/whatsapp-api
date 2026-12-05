@@ -43,6 +43,16 @@ describe("contentTypeForExt", () => {
 });
 
 describe("storeMedia / readMedia", () => {
+  it("separates private Social uploads from public and YouTube files", async () => {
+    const buffer = Buffer.from("private-social-image");
+    const stored = await storeMedia({ tenantId: "t1", ext: "jpg", buffer, privateSocial: true });
+    expect(stored.url).toBe(`nexaflow-social://t1/${stored.fileName}`);
+    await expect(readMedia({ tenantId: "t1", fileName: stored.fileName })).rejects.toThrow();
+    await expect(readMedia({ tenantId: "t1", fileName: stored.fileName, privateVideo: true })).rejects.toThrow();
+    await expect(readMedia({ tenantId: "t2", fileName: stored.fileName, privateSocial: true })).rejects.toThrow();
+    expect(await readMedia({ tenantId: "t1", fileName: stored.fileName, privateSocial: true, maxBytes: buffer.length })).toEqual(buffer);
+    await expect(readMedia({ tenantId: "t1", fileName: stored.fileName, privateSocial: true, maxBytes: buffer.length - 1 })).rejects.toThrow(/size limit/);
+  });
   it("rejects a path-traversal tenantId", async () => {
     await expect(
       storeMedia({ tenantId: "../etc", ext: "png", buffer: Buffer.from("x") }),

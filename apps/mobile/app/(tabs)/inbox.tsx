@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import {
@@ -79,7 +79,13 @@ function AccountInbox({ user }: { user: AuthUser }) {
   const router = useRouter();
   const signOut = useAuth((state) => state.signOut);
   const [items, setItems] = useState<Conversation[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const listRevision = useRef(0);
+  const pageRequest = useRef<symbol | null>(null);
   const [query, setQuery] = useState("");
+  const [serverQuery, setServerQuery] = useState("");
   const [filter, setFilter] = useState<InboxFilter>("ALL");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -93,11 +99,17 @@ function AccountInbox({ user }: { user: AuthUser }) {
     return current ? JSON.stringify([authSession.generation(), current.tenantId, current.id]) : null;
   }));
   const available = availableInboxChannels(availability);
+  const searchPending = query.trim().slice(0, 200) !== serverQuery;
+  useEffect(() => {
+    const timer = setTimeout(() => setServerQuery(query.trim().slice(0, 200)), query.trim() ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [query]);
 
   const load = useCallback(async () => {
     const current = requests.current.start();
     if (!current()) return;
-    setError(null);
+    listRevision.current += 1; pageRequest.current = null;
+    setError(null); setPageError(null); setLoadingMore(false); setNextCursor(null);
     try {
       const readiness = parseChannelAvailability(await api.get<unknown>("/api/v1/channel-availability"));
       if (!current()) return;
@@ -106,18 +118,19 @@ function AccountInbox({ user }: { user: AuthUser }) {
       setAvailability(readiness);
       if (channel !== "ALL" && !permitted.some(item => item.key === channel)) { setItems([]); setChannel("ALL"); return; }
       if (!permitted.length) { setItems([]); return; }
-      const rows = await api.get<Conversation[]>(inboxEndpoint(channel, user.role));
+      const page = await api.getPage<Conversation>(inboxEndpoint(channel, user.role, { search: serverQuery, unread: filter === "UNREAD" }));
       if (!current()) return;
-      setItems(enabledInboxRows(rows, readiness, channel));
+      setNextCursor(page.nextCursor);
+      setItems(enabledInboxRows(page.data, readiness, channel));
     } catch (caught) {
       if (current()) { setError(errorMessage(caught)); setItems([]); setAvailability(null); setChannelMenu(false); }
     } finally {
       if (current()) { setLoading(false); setRefreshing(false); }
     }
-  }, [channel, user.role]);
+  }, [channel, filter, serverQuery, user.role]);
 
   useFocusEffect(useCallback(() => {
-    requests.current.focus(); setItems([]); setAvailability(null); setChannelMenu(false); setLoading(true); void load();
+    requests.current.focus(); setItems([]); setNextCursor(null); setAvailability(null); setChannelMenu(false); setLoading(true); void load();
     const refresh = () => void load();
     const unsubscribeReceived = subscribe("message:received", refresh);
     const unsubscribeSent = subscribe("message:sent", refresh);
@@ -130,20 +143,35 @@ function AccountInbox({ user }: { user: AuthUser }) {
     };
   }, [load]));
 
-  const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return items.filter((item) => {
-      if (filter === "UNREAD" && (item.unreadCount ?? 0) === 0) return false;
-      if (!needle) return true;
-      const message = lastMessage(item);
-      return [item.contact.name, item.contact.phoneNumber, message?.content ?? "", ...item.labels]
-        .join(" ")
-        .toLowerCase()
-        .includes(needle);
-    });
-  }, [filter, items, query]);
+  async function loadMore() {
+    if (!nextCursor || pageRequest.current || loading || refreshing || searchPending || !availability) return;
+    const current = requests.current.capture();
+    const revision = listRevision.current;
+    const cursor = nextCursor;
+    const request = Symbol("inbox-page"); pageRequest.current = request;
+    const stillHere = () => current() && listRevision.current === revision && pageRequest.current === request;
+    if (!stillHere()) return;
+    setLoadingMore(true); setPageError(null);
+    try {
+      const page = await api.getPage<Conversation>(inboxEndpoint(channel, user.role, { search: serverQuery, unread: filter === "UNREAD", cursor }));
+      if (!stillHere()) return;
+      if (page.nextCursor === cursor) throw new ApiClientError("INVALID_PAGE", 502, "The next chat page did not advance. Refresh before trying again.");
+      const rows = enabledInboxRows(page.data, availability, channel);
+      setItems(previous => {
+        const seen = new Set(previous.map(item => item.id));
+        return [...previous, ...rows.filter(item => { if (seen.has(item.id)) return false; seen.add(item.id); return true; })];
+      });
+      setNextCursor(page.nextCursor);
+    } catch (caught) { if (stillHere()) setPageError(errorMessage(caught)); }
+    finally { if (stillHere()) { pageRequest.current = null; setLoadingMore(false); } }
+  }
 
-  const unread = items.reduce((total, item) => total + (item.unreadCount ?? 0), 0);
+  const filtered = useMemo(() => {
+    if (searchPending) return [];
+    return filter === "UNREAD" ? items.filter(item => (item.unreadCount ?? 0) > 0) : items;
+  }, [filter, items, searchPending]);
+
+  const unread = items.filter(item => (item.unreadCount ?? 0) > 0).length;
 
   function confirmSignOut() {
     setMenuOpen(false);
@@ -204,6 +232,7 @@ function AccountInbox({ user }: { user: AuthUser }) {
           autoCapitalize="none"
           onChangeText={setQuery}
           placeholder="Search chats"
+          maxLength={200}
           placeholderTextColor={colors.textMuted}
           returnKeyType="search"
           style={[styles.searchInput, { color: colors.text }]}
@@ -227,6 +256,8 @@ function AccountInbox({ user }: { user: AuthUser }) {
             <Pressable
               key={value}
               accessibilityRole="button"
+              accessibilityLabel={value === "ALL" ? "Show all chats" : "Show unread chats"}
+              accessibilityState={{ selected: active }}
               onPress={() => setFilter(value)}
               style={[
                 styles.filter,
@@ -241,6 +272,7 @@ function AccountInbox({ user }: { user: AuthUser }) {
           );
         })}
       </View>
+      {!loading && !searchPending && !error && <Text style={{ color: colors.textMuted, fontSize: 12, paddingHorizontal: 16, paddingBottom: 6 }}>Loaded {filtered.length} chats{nextCursor ? " · More chats available below." : ". Unread count covers this loaded list."}</Text>}
 
       {error ? (
         <Pressable onPress={() => void load()} style={[styles.error, { backgroundColor: colors.dangerSoft }]}>
@@ -254,6 +286,12 @@ function AccountInbox({ user }: { user: AuthUser }) {
         data={filtered}
         keyExtractor={(item) => item.id}
         keyboardShouldPersistTaps="handled"
+        ListFooterComponent={!loading && !searchPending && !error && (nextCursor || pageError) ? <View style={{ padding: 16, gap: 8 }}>
+          {pageError ? <Text accessibilityRole="alert" style={{ color: colors.danger }}>{pageError}</Text> : null}
+          <Pressable accessibilityRole="button" accessibilityLabel={pageError ? "Retry loading more chats" : "Load more chats"} disabled={loadingMore} onPress={() => void loadMore()} style={{ padding: 12, alignItems: "center", backgroundColor: colors.primarySoft, borderRadius: 10 }}>
+            {loadingMore ? <ActivityIndicator color={colors.primary} /> : <Text style={{ color: colors.primaryStrong }}>{pageError ? "Retry loading more chats" : "Load more chats"}</Text>}
+          </Pressable>
+        </View> : null}
         refreshControl={
           <RefreshControl
             onRefresh={() => {
@@ -309,7 +347,7 @@ function AccountInbox({ user }: { user: AuthUser }) {
         }}
         ListEmptyComponent={
           <View style={styles.emptyState}>
-            {loading ? (
+            {loading || searchPending ? (
               <ActivityIndicator color={colors.primary} size="small" />
             ) : (
               <View style={[styles.emptyIcon, { backgroundColor: colors.primarySoft }]}>
@@ -317,9 +355,9 @@ function AccountInbox({ user }: { user: AuthUser }) {
               </View>
             )}
             <Text style={[styles.emptyTitle, { color: colors.text }]}>
-              {loading ? "Syncing chats…" : query || filter === "UNREAD" ? "No matching chats" : "Your inbox is clear"}
+              {error ? "Chats could not load" : loading || searchPending ? searchPending ? "Searching chats…" : "Syncing chats…" : nextCursor ? "More chats are available" : query || filter === "UNREAD" ? "No matching chats" : "Your inbox is clear"}
             </Text>
-            {!loading ? (
+            {!loading && !searchPending && !error ? (
               <Text style={[styles.emptyBody, { color: colors.textMuted }]}>{availability && !available.length ? "Channels are disabled for this account. Contact your administrator." : "Incoming conversations from enabled channels will appear here."}</Text>
             ) : null}
           </View>
@@ -355,6 +393,10 @@ function AccountInbox({ user }: { user: AuthUser }) {
             >
               <Ionicons color={colors.primary} name="notifications-outline" size={21} />
               <Text style={[styles.accountActionText, { color: colors.text }]}>Notification settings</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Open web workspace and help" onPress={() => { setMenuOpen(false); router.push("/(tabs)/workspace"); }} style={styles.accountAction}>
+              <Ionicons color={colors.primary} name="grid-outline" size={21} />
+              <Text style={[styles.accountActionText, { color: colors.text }]}>Web workspace & help</Text>
             </Pressable>
             <Pressable accessibilityRole="button" onPress={confirmSignOut} style={styles.accountAction}>
               <Ionicons color={colors.danger} name="log-out-outline" size={21} />

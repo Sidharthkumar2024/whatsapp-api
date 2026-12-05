@@ -1,6 +1,14 @@
-# NexaFlow AI - Multi-Tenant WhatsApp Marketing & Automation Platform
+# Nexa Flow by Nexadly
 
-A comprehensive, AI-powered marketing automation and WhatsApp communication platform built as a full-stack SaaS with multi-tenant support, white-label capabilities, and mobile access.
+An AI-powered customer automation platform with a WhatsApp core, shared Inbox,
+CRM, workflows, connected social channels, marketing tools and partner branding.
+Operated by Nexadly Technologies Private Limited.
+
+The product name stays Nexa Flow. Added modules expand its product description;
+they do not rename the legal entity or override partner branding. See the
+[current product scope and verification status](docs/PRODUCT_SCOPE_2026-12-04.md)
+before treating a source feature as a production capability. Older roadmap and
+release sections below describe their dated scope.
 
 ## 🎯 Project Vision
 

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import Link from "next/link";
 import { ArrowUpRight, Copy, Globe2, Mail, Mic, MicOff, Pencil, Phone, PhoneOff, RefreshCw, ShieldCheck } from "lucide-react";
 import { useParams } from "next/navigation";
+import { Permissions } from "@nexaflow/shared";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError, API_BASE, tokenStore } from "../../../src/lib/api";
@@ -102,14 +103,18 @@ export default function WhatsAppNumberPage() {
 }
 
 function WhatsAppNumberDetail({ id }: { id: string }) {
-  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN"] });
+  const { user, access, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN"] });
   const [tab, setTab] = useState<Tab>("overview");
   const [demoCall, setDemoCall] = useState<"idle" | "incoming" | "active" | "ended">("idle");
   const [demoMuted, setDemoMuted] = useState(false);
   const [calling, setCalling] = useState<boolean | null>(null);
   const [browserCalling,setBrowserCalling] = useState<boolean|null>(null);
-  useEffect(()=>{if(!user||tab!=="calling")return;let cancelled=false;void api.get<{enabled:boolean}>("/api/v1/whatsapp-calls/discovery").then(result=>{if(!cancelled)setBrowserCalling(result.enabled);}).catch(()=>{if(!cancelled)setBrowserCalling(false);});return()=>{cancelled=true;};},[user,tab]);
+  const [browserCallingError, setBrowserCallingError] = useState(false);
+  const [callingCheckedAt, setCallingCheckedAt] = useState<string | null>(null);
+  const canConfigureCalling = user?.role === "BUSINESS_ADMIN" && (!access || [Permissions.WABA_CONFIGURE, Permissions.WHATSAPP_CALL_ANSWER, Permissions.CONVERSATION_READ, Permissions.CONVERSATION_REPLY].every(permission => access.permissions.includes(permission)));
+  useEffect(()=>{if(!user||tab!=="calling")return;let cancelled=false;setBrowserCalling(null);setBrowserCallingError(false);void api.get<{enabled:boolean}>("/api/v1/whatsapp-calls/discovery").then(result=>{if(!cancelled)setBrowserCalling(result.enabled);}).catch(()=>{if(!cancelled)setBrowserCallingError(true);});return()=>{cancelled=true;};},[user,tab]);
   async function loadCalling(enabled?: boolean) {
+    if (!canConfigureCalling) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
@@ -117,6 +122,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
     try {
       const result = enabled === undefined ? await api.get<{ enabled: boolean }>(path) : await api.put<{ enabled: boolean }>(path, { enabled });
       setCalling(result.enabled);
+      setCallingCheckedAt(new Date().toISOString());
       if (enabled !== undefined) setNotice(result.enabled === enabled ? "Meta confirmed the calling settings." : "Meta returned a different calling status.");
     } catch (error) {
       setCalling(null);
@@ -842,21 +848,16 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
         </div>
       )}
 
-      {tab === "calling" && <section className="nx-surface max-w-2xl p-5">
-        <h2 className="text-lg font-semibold">WhatsApp Calling · Beta</h2>
-        <p className="mt-2 text-sm text-[var(--nx-muted)]">Manage Meta calling settings for this number.</p>
-        <p className="mt-2 text-sm text-[var(--nx-muted)]">{browserCalling===null?"Checking portal answering availability…":browserCalling?"Browser answering is activated for eligible numbers and permitted members. Meta number status remains separate.":"Browser answering is not activated for this portal. These controls change Meta settings only; confirm your calling setup before enabling."}</p>
-        {browserCalling&&<button type="button" className="nx-workspace-button mt-3 min-h-12" onClick={()=>window.dispatchEvent(new CustomEvent("nexaflow:open-calling-settings",{detail:{numberId:id}}))}>Hours, routing and call button</button>}
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button type="button" disabled={busy} className="nx-workspace-button min-h-11" onClick={() => void loadCalling()}>Check calling status</button>
-          {calling !== null && <>
-            <span role="status">{calling ? "Enabled" : "Disabled"}</span>
-            <button type="button" disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-11" onClick={() => void loadCalling(!calling)}>
-              {calling ? "Disable calling" : "Enable calling"}
-            </button>
-          </>}
-        </div>
-        {managerUrl && <a href={managerUrl} target="_blank" rel="noreferrer" className="nx-workspace-button mt-4 min-h-11">Open WhatsApp Manager <ArrowUpRight size={16} aria-hidden="true" /></a>}
+      {tab === "calling" && <section className="nx-surface max-w-2xl space-y-4 p-5" aria-labelledby="whatsapp-calling-readiness-title">
+        <div className="flex items-start gap-3"><span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]"><Phone size={20} aria-hidden="true" /></span><div><h2 id="whatsapp-calling-readiness-title" className="text-lg font-semibold">WhatsApp Calling · Beta</h2><p className="mt-1 text-sm text-[var(--nx-muted)]">Incoming WhatsApp audio is separate from your Twilio voice setup.</p></div></div>
+        <dl className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4"><dt className="text-xs font-medium text-[var(--nx-muted)]">Browser answering</dt><dd className="mt-2 font-semibold">{browserCallingError?"Availability unavailable":browserCalling===null?"Checking availability…":browserCalling?"Available for permitted members":"Not activated for this session"}</dd><p className="mt-2 text-xs text-[var(--nx-muted)]">Portal activation, member permissions and number eligibility all apply.</p></div>
+          <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4"><dt className="text-xs font-medium text-[var(--nx-muted)]">Meta number status</dt><dd className="mt-2"><span className={`inline-flex rounded-full border px-2 py-1 text-sm ${calling===null?"nx-status-neutral":calling?"nx-status-success":"nx-status-neutral"}`}>{calling===null?"Not checked":calling?"Enabled":"Disabled"}</span></dd><p className="mt-2 text-xs text-[var(--nx-muted)]">{callingCheckedAt&&calling!==null?`Checked ${new Date(callingCheckedAt).toLocaleString()}`:"Use Check calling status to read Meta’s current number setting."}</p></div>
+        </dl>
+        {canConfigureCalling?<><p className="text-sm text-[var(--nx-muted)]">First check the number at Meta. Enabling its call button does not activate browser answering or change your hours and routing.</p><div className="flex flex-wrap gap-3"><button type="button" disabled={busy} className="nx-workspace-button min-h-12 gap-2" onClick={() => void loadCalling()}><RefreshCw size={16} aria-hidden="true" />{busy?"Checking…":"Check calling status"}</button>{calling!==null&&<button type="button" disabled={busy} className={`nx-workspace-button min-h-12 ${calling?"nx-button-danger":"nx-workspace-button-primary"}`} onClick={() => void loadCalling(!calling)}>{calling?"Disable calling":"Enable calling"}</button>}{browserCalling&&<button type="button" className="nx-workspace-button min-h-12" onClick={()=>window.dispatchEvent(new CustomEvent("nexaflow:open-calling-settings",{detail:{numberId:id}}))}>Hours, routing and call button</button>}</div></>:<p className="nx-status-info rounded-xl border p-3 text-sm">Your role can view this number. Changing calling settings requires WhatsApp configuration and call access permissions.</p>}
+        {browserCalling&&<button type="button" className="nx-workspace-button min-h-12 gap-2" onClick={()=>window.dispatchEvent(new Event("nexaflow:open-whatsapp-calls"))}><Phone size={16} aria-hidden="true" />Open live calls panel</button>}
+        {browserCallingError&&<p className="nx-status-warning rounded-xl border p-3 text-sm">Browser availability could not be checked. Reopen this tab to retry; no calling settings were changed.</p>}
+        {managerUrl&&<a href={managerUrl} target="_blank" rel="noreferrer" className="nx-workspace-button min-h-12 gap-2">Open WhatsApp Manager <ArrowUpRight size={16} aria-hidden="true" /></a>}
       </section>}
 
       {tab === "calling" && <section aria-labelledby="calling-demo-title" className="nx-surface mt-4 max-w-2xl p-5">

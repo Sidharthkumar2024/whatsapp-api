@@ -4,7 +4,8 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Activity, ArrowDown, ChevronDown, CreditCard, ExternalLink, MessageCircle, Settings2, ShieldCheck, Smartphone } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import { WabaNumbersPanel } from "../../src/components/WabaNumbersPanel";
+import { WabaNumbersPanel, type HealthCheck } from "../../src/components/WabaNumbersPanel";
+import { ActionRequiredNotice } from "../../src/components/ActionRequiredNotice";
 import { api, ApiClientError } from "../../src/lib/api";
 import {
   type EmbeddedSignupConfig,
@@ -121,7 +122,8 @@ export default function WhatsAppSettingsPage() {
   const [connectionRevision, setConnectionRevision] = useState(0);
   const [registrationPin, setRegistrationPin] = useState("");
   const [registering, setRegistering] = useState(false);
-  const [registeredPhone, setRegisteredPhone] = useState<string | null>(null);
+  const [registeredConnection, setRegisteredConnection] = useState<string | null>(null);
+  const [primaryHealth, setPrimaryHealth] = useState<{ connection: string; check: HealthCheck | undefined } | null>(null);
   const [billingCheck, setBillingCheck] = useState<(MetaBillingResult & { connection: string }) | null>(null);
   const [checkingBilling, setCheckingBilling] = useState(false);
   const billingRequest = useRef<AbortController | null>(null);
@@ -211,7 +213,7 @@ export default function WhatsAppSettingsPage() {
           : "Primary WhatsApp credentials refreshed. Use Re-subscribe webhook to retry incoming message setup.");
       } else {
         setSignupPhone(authorization.phoneNumberId);
-        setRegisteredPhone(null);
+        setRegisteredConnection(null);
         setRegistrationPin("");
         setBillingCheck(null);
         setNotice(saved.webhookSubscribed
@@ -233,7 +235,7 @@ export default function WhatsAppSettingsPage() {
 
   async function registerPhone(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!config?.phoneNumberId || !/^\d{6}$/.test(registrationPin)) return;
+    if (!config?.phoneNumberId || !registrationConnection || registering || !/^\d{6}$/.test(registrationPin)) return;
     const phoneNumberId = config.phoneNumberId;
     setRegistering(true);
     setErr(null);
@@ -243,7 +245,7 @@ export default function WhatsAppSettingsPage() {
         phoneNumberId,
         pin: registrationPin,
       });
-      setRegisteredPhone(phoneNumberId);
+      setRegisteredConnection(registrationConnection);
       await loadConfig();
     } catch (error) {
       setErr(error instanceof Error ? error.message : "Phone registration failed.");
@@ -276,6 +278,10 @@ export default function WhatsAppSettingsPage() {
   const directConnection = config?.metaBillingDirect && config.hasAccessToken && config.wabaId && config.phoneNumberId
     ? `${config.wabaId}:${config.phoneNumberId}:${connectionRevision}`
     : null;
+  const registrationConnection = config?.tokenExpiryWarning === "expired" ? null : directConnection;
+  const onPrimaryHealthChange = useCallback((connection: string, check: HealthCheck | undefined) => {
+    setPrimaryHealth({ connection, check });
+  }, []);
   useEffect(() => {
     if (!directConnection) return;
     void recheckMetaBilling(directConnection);
@@ -400,6 +406,9 @@ export default function WhatsAppSettingsPage() {
   }
 
   const billingStatus = billingCheck?.connection === directConnection ? billingCheck : null;
+  const primaryCheck = primaryHealth?.connection === registrationConnection ? primaryHealth.check : undefined;
+  const metaPhoneStatus = primaryCheck?.state === "result" && primaryCheck.data.status === "available"
+    ? primaryCheck.data.phoneStatus : null;
   const tokenWarning = config?.tokenExpiryWarning;
   const reconnectNeeded = Boolean(savedPrimary && (!connected || tokenWarning === "expired"));
   const webhookNeedsAttention = Boolean(config?.lastSyncError?.startsWith("Webhook subscription needs attention."));
@@ -456,7 +465,7 @@ export default function WhatsAppSettingsPage() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 id="primary-connection-heading" className="text-lg font-semibold text-[var(--nx-text)]">Primary WhatsApp number</h2>
-                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${connected && !reconnectNeeded ? "bg-emerald-100 text-emerald-800" : reconnectNeeded ? "bg-amber-100 text-amber-900" : "bg-white text-slate-700"}`}>{connectionStatus}</span>
+                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${connected && !reconnectNeeded ? "bg-emerald-100 text-emerald-800" : config ? "nx-status-danger" : "bg-white text-slate-700"}`}>{connectionStatus}</span>
               </div>
               {config?.displayPhoneNumber && <p className="mt-1 break-words text-base font-semibold text-[var(--nx-text)]">{config.displayPhoneNumber}</p>}
               <p className="mt-1 text-sm leading-relaxed text-[var(--nx-muted)]">
@@ -484,9 +493,22 @@ export default function WhatsAppSettingsPage() {
             )}
           </div>
         </div>
-        {tokenWarning && tokenWarning !== "ok" && (
+        {config && !connected && (
+          <ActionRequiredNotice title="WhatsApp account is not connected" className="mt-4">
+            <p>{savedPrimary
+              ? "Reconnect your saved business account and primary number to restore Meta access before sending messages."
+              : "Connect a WhatsApp Business account and number before sending messages."}</p>
+            {!savedPrimary && <a href="#number-setup-options" className="mt-1 inline-flex min-h-10 items-center font-semibold underline underline-offset-4">Choose how to connect</a>}
+          </ActionRequiredNotice>
+        )}
+        {connected && tokenWarning === "expired" && (
+          <ActionRequiredNotice title="Meta access has expired" className="mt-4">
+            <p>Reconnect the primary number to refresh Meta access before sending messages.</p>
+          </ActionRequiredNotice>
+        )}
+        {tokenWarning && tokenWarning !== "ok" && tokenWarning !== "expired" && (
           <div className={`mt-4 rounded-lg border px-3 py-2 text-sm ${expiryClass(tokenWarning)}`}>
-            <strong>{tokenWarning === "expired" ? "Access token has expired." : tokenWarning === "critical" ? "Access token expires soon." : "Access token expires within 14 days."}</strong>
+            <strong>{tokenWarning === "critical" ? "Access token expires soon." : "Access token expires within 14 days."}</strong>
             {" "}Reconnect the primary number to refresh Meta access.
           </div>
         )}
@@ -539,48 +561,59 @@ export default function WhatsAppSettingsPage() {
         <div className="mb-5 grid gap-4 lg:grid-cols-2">
           <section id="number-registration" className={`${disclosureClass} scroll-mt-20`}>
             <h2 className="flex items-center gap-2 font-semibold text-slate-950"><ShieldCheck aria-hidden="true" className="h-4 w-4 text-[#34571b]" /> Register your number</h2>
-            {registeredPhone === config.phoneNumberId ? (
+            {registrationConnection && registeredConnection === registrationConnection ? (
               <p role="status" className="mt-2 text-xs font-semibold text-emerald-800">Meta confirmed phone registration.</p>
+            ) : metaPhoneStatus === "CONNECTED" ? (
+              <p role="status" className="mt-2 text-xs font-semibold text-emerald-800">Meta reports this number is connected to Cloud API.</p>
+            ) : !registrationConnection ? (
+              <p className="mt-2 text-xs text-slate-700">Reconnect the primary number before checking registration.</p>
             ) : (
-              <details className="mt-2" open={signupPhone === config.phoneNumberId}>
-                <summary className="cursor-pointer text-xs font-medium text-slate-700">Set up or retry registration</summary>
-                <form className="mt-2 space-y-3" onSubmit={registerPhone}>
-                  <p className="text-xs leading-relaxed text-slate-600">
-                    Register the verified number for Cloud API. Enter a six-digit two-step verification PIN.
-                    If this number already has a PIN, use the existing one.
-                  </p>
-                  <div className="flex flex-wrap items-end gap-2">
-                    <label className="block text-xs font-medium text-slate-700">
-                      Six-digit PIN
-                      <input
-                        type="password"
-                        inputMode="numeric"
-                        autoComplete="off"
-                        maxLength={6}
-                        pattern="[0-9]{6}"
-                        required
-                        value={registrationPin}
-                        onChange={(event) => setRegistrationPin(event.target.value.replace(/\D/g, ""))}
-                        className="mt-1 block w-32 rounded-md border border-slate-300 px-3 py-2 text-sm"
-                      />
-                    </label>
-                    <button className={actionButton} disabled={registering || registrationPin.length !== 6}>
-                      {registering ? "Registering…" : "Register number"}
-                    </button>
-                  </div>
-                </form>
-              </details>
+              <>
+                {primaryCheck?.state === "checking" ? (
+                  <p role="status" className="mt-2 text-xs text-slate-700">Checking Meta phone status…</p>
+                ) : metaPhoneStatus === null && (
+                  <p className="mt-2 text-xs text-slate-700">Meta has not confirmed the phone status. <a className="font-semibold underline underline-offset-2" href="#whatsapp-numbers">Check Meta health under WhatsApp numbers</a> or register below.</p>
+                )}
+                <details className="mt-2" open={signupPhone === config.phoneNumberId}>
+                  <summary className="cursor-pointer text-xs font-medium text-slate-700">Set up or retry registration</summary>
+                  <form className="mt-2 space-y-3" onSubmit={registerPhone}>
+                    <p className="text-xs leading-relaxed text-slate-600">
+                      Register the verified number for Cloud API. Enter a six-digit two-step verification PIN.
+                      If this number already has a PIN, use the existing one.
+                    </p>
+                    <div className="flex flex-wrap items-end gap-2">
+                      <label className="block text-xs font-medium text-slate-700">
+                        Six-digit PIN
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          autoComplete="off"
+                          maxLength={6}
+                          pattern="[0-9]{6}"
+                          required
+                          value={registrationPin}
+                          onChange={(event) => setRegistrationPin(event.target.value.replace(/\D/g, ""))}
+                          className="mt-1 block w-32 rounded-md border border-slate-300 px-3 py-2 text-sm"
+                        />
+                      </label>
+                      <button className={actionButton} disabled={registering || registrationPin.length !== 6}>
+                        {registering ? "Registering…" : "Register number"}
+                      </button>
+                    </div>
+                  </form>
+                </details>
+              </>
             )}
           </section>
 
-          <section id="meta-payment" className={`${panelClass} scroll-mt-20 ${billingStatus?.status === "action_required" ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-white"}`}>
+          <section id="meta-payment" className={`${panelClass} scroll-mt-20 border-slate-200 bg-white`}>
             <h2 className="font-semibold text-slate-950">Meta payment setup</h2>
             <p className="mt-2 text-sm leading-relaxed text-slate-600">Meta bills your business directly for WhatsApp messages. Add or update your payment method in <strong>Payment settings</strong> in WhatsApp Manager.</p>
             <div aria-live="polite" className="mt-2 text-xs">
               {billingStatus?.status === "action_required" ? (
-                <p className="font-semibold text-amber-800">
-                  Meta reports a billing issue{billingStatus.errorCode ? ` (${billingStatus.errorCode})` : ""}. Meta may block business-initiated messages until you fix the payment method.
-                </p>
+                <ActionRequiredNotice title="Meta payment needs attention">
+                  <p>Meta reports a billing issue{billingStatus.errorCode ? ` (${billingStatus.errorCode})` : ""}. Meta may block business-initiated messages until you fix the payment method.</p>
+                </ActionRequiredNotice>
               ) : billingStatus?.status === "available" ? (
                 <p className="font-semibold text-emerald-800">Meta reports messaging is available for this account.</p>
               ) : (
@@ -599,7 +632,11 @@ export default function WhatsAppSettingsPage() {
         </div>
       )}
 
-      <WabaNumbersPanel key={connectionRevision} />
+      <WabaNumbersPanel
+        key={connectionRevision}
+        primaryHealthTarget={registrationConnection && savedPrimary ? { ...savedPrimary, connection: registrationConnection } : null}
+        onPrimaryHealthChange={onPrimaryHealthChange}
+      />
 
       <section aria-labelledby="advanced-whatsapp-heading" className="mt-6 space-y-3">
         <h2 id="advanced-whatsapp-heading" className="scroll-mt-20 text-lg font-semibold text-slate-950">Advanced settings</h2>

@@ -4,7 +4,8 @@ import { z } from "zod";
 import { logAudit } from "./audit.service";
 
 export const AD_PLAN_PLATFORMS = ["META", "GOOGLE"] as const;
-export const AD_PLAN_OBJECTIVES = ["WHATSAPP_MESSAGES", "WEBSITE_TRAFFIC", "LEAD_GENERATION", "SALES"] as const;
+const GOOGLE_OBJECTIVES = ["WEBSITE_TRAFFIC", "LEAD_GENERATION", "SALES"] as const;
+export const AD_PLAN_OBJECTIVES = ["WHATSAPP_MESSAGES", ...GOOGLE_OBJECTIVES, "AWARENESS", "ENGAGEMENT", "APP_PROMOTION"] as const;
 export const AD_PLAN_STATUSES = ["DRAFT", "READY_FOR_REVIEW"] as const;
 const CALLS_TO_ACTION = ["LEARN_MORE", "SHOP_NOW", "SEND_MESSAGE", "SIGN_UP"] as const;
 type Platform = typeof AD_PLAN_PLATFORMS[number];
@@ -13,15 +14,47 @@ type Db = Pick<Prisma.TransactionClient, "adPlan" | "user">;
 
 const ISO_COUNTRIES = new Set("AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW".split(" "));
 const httpsUrl = z.string().trim().max(2048).url().refine(value => {
-  const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password;
+  try {
+    const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password;
+  } catch { return false; }
 }, "Use an HTTPS URL without embedded credentials.");
+const hostedCreativePath = /^\/api\/v1\/media\/file\/([a-zA-Z0-9_-]+)\/[a-zA-Z0-9_-]+\.jpg$/;
 const currency = z.string().trim().transform(value => value.toUpperCase()).pipe(z.string().regex(/^[A-Z]{3}$/)).refine(value => {
   const supported = (Intl as typeof Intl & { supportedValuesOf(key: "currency"): string[] }).supportedValuesOf("currency");
   return supported.includes(value) && new Intl.NumberFormat("en", { style: "currency", currency: value }).resolvedOptions().maximumFractionDigits === 2;
 }, "Choose a supported currency with two decimal places.");
+const metaSetupSchema = z.object({
+  conversionLocation: z.enum(["WEBSITE", "INSTANT_FORM", "WHATSAPP", "MESSENGER", "INSTAGRAM", "APP", "CATALOG"]).nullable(),
+  audienceMode: z.enum(["ADVANTAGE_PLUS", "MANUAL"]),
+  placementMode: z.enum(["ADVANTAGE_PLUS", "MANUAL"]),
+  startDate: z.string().date().nullable(),
+  placement: z.enum(["FEED", "STORY", "REELS"]),
+  format: z.enum(["IMAGE", "VIDEO", "CAROUSEL", "COLLECTION"]),
+  ageMin: z.number().int().min(18).max(65).nullable(),
+  ageMax: z.number().int().min(18).max(65).nullable(),
+  gender: z.enum(["ALL", "WOMEN", "MEN"]),
+  interests: z.string().trim().max(300),
+  location: z.string().trim().max(200),
+  specialCategory: z.enum(["NONE", "HOUSING", "EMPLOYMENT", "FINANCIAL_PRODUCTS_SERVICES", "ISSUES_ELECTIONS_POLITICS", "ONLINE_GAMBLING_AND_GAMING"]),
+  conversionEvent: z.string().trim().max(80),
+  assetReference: z.string().trim().max(160),
+  followUp: z.string().trim().max(300),
+  targetingAccountId: z.string().regex(/^(?:act_)?[0-9]{1,30}$/).optional(),
+  targetingSelections: z.array(z.object({
+    id: z.string().min(1).max(60),
+    name: z.string().trim().min(1).max(180),
+    kind: z.enum(["LOCATION", "INTEREST", "DEMOGRAPHIC"]),
+    countryCode: z.string().regex(/^[A-Z]{2}$/).optional(),
+    category: z.string().trim().max(100).optional(),
+  }).strict()).max(12).refine(items => new Set(items.map(item => `${item.kind}:${item.id}`)).size === items.length,
+    "Use each targeting option only once.").optional(),
+}).strict();
+
 export const adPlanCreativeSchema = z.object({
   headline: z.string().trim().max(200), primaryText: z.string().trim().max(2000), description: z.string().trim().max(200),
-  callToAction: z.enum(CALLS_TO_ACTION), imageUrl: httpsUrl.nullable(),
+  callToAction: z.enum(CALLS_TO_ACTION),
+  imageUrl: z.union([httpsUrl, z.string().regex(hostedCreativePath)]).nullable(),
+  meta: metaSetupSchema.optional(),
 }).strict();
 const fields = {
   name: z.string().trim().max(120), objective: z.enum(AD_PLAN_OBJECTIVES), businessName: z.string().trim().max(80),
@@ -65,13 +98,59 @@ export function adPlanReadiness(platform: Platform, data: ReturnType<typeof cano
     if (!data.keywords.length) issues.push("Add at least one Google search keyword.");
   } else {
     if (!data.creative.primaryText) issues.push("Add the primary ad text.");
-    if (data.objective !== "WHATSAPP_MESSAGES" && !data.destinationUrl) issues.push("Add an HTTPS destination for this objective.");
+    const meta = data.creative.meta;
+    if (!meta) {
+      if (!["WHATSAPP_MESSAGES", "AWARENESS", "ENGAGEMENT"].includes(data.objective) && !data.destinationUrl) issues.push("Add an HTTPS destination for this objective.");
+      return issues;
+    }
+    if (meta.conversionLocation === "WEBSITE" && !data.destinationUrl) issues.push("Add the destination website.");
+    if (data.objective === "LEAD_GENERATION" && !meta.conversionLocation) issues.push("Choose where leads will be collected.");
+    if (data.objective === "LEAD_GENERATION" && meta.conversionLocation === "INSTANT_FORM" && !meta.assetReference) issues.push("Record the selected Meta instant form.");
+    if (data.objective === "SALES" && !meta.conversionLocation) issues.push("Choose where the sale will happen.");
+    if (data.objective === "SALES" && meta.conversionLocation === "WEBSITE" && (!meta.assetReference || !meta.conversionEvent)) issues.push("Record the Meta dataset and conversion event for website sales.");
+    if (meta.conversionLocation === "CATALOG" && !meta.assetReference) issues.push("Record the Meta product catalog.");
+    if (data.objective === "APP_PROMOTION" && !meta.assetReference) issues.push("Record the Meta app to promote.");
   }
   return issues;
 }
 
 function checkObjective(platform: Platform, objective: string) {
-  if (platform === "GOOGLE" && objective === "WHATSAPP_MESSAGES") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a website, lead or sales objective for Google Ads.");
+  if (platform === "GOOGLE" && !GOOGLE_OBJECTIVES.some(value => value === objective)) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a website, lead or sales objective for Google Search.");
+  }
+}
+const conversionLocations: Partial<Record<typeof AD_PLAN_OBJECTIVES[number], string[]>> = {
+  WHATSAPP_MESSAGES: ["WHATSAPP"],
+  WEBSITE_TRAFFIC: ["WEBSITE"],
+  LEAD_GENERATION: ["WEBSITE", "INSTANT_FORM", "WHATSAPP", "MESSENGER", "INSTAGRAM"],
+  SALES: ["WEBSITE", "WHATSAPP", "CATALOG"],
+  AWARENESS: ["WEBSITE"],
+  ENGAGEMENT: ["WEBSITE", "WHATSAPP", "MESSENGER", "INSTAGRAM"],
+  APP_PROMOTION: ["APP"],
+};
+function checkMetaSetup(platform: Platform, data: ReturnType<typeof canonical>) {
+  const meta = data.creative.meta;
+  if (!meta) return;
+  if (platform !== "META") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Meta campaign settings require a Meta Ads draft.");
+  if (meta.conversionLocation && !conversionLocations[data.objective]?.includes(meta.conversionLocation)) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a conversion location that matches the campaign objective.");
+  }
+  if (meta.ageMin !== null && meta.ageMax !== null && meta.ageMin > meta.ageMax) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Minimum age must be at most the maximum age.");
+  }
+  if (meta.targetingSelections?.length && !meta.targetingAccountId) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Select targeting options under a connected Meta account.");
+  }
+  if (meta.specialCategory !== "NONE" && (meta.ageMin !== null || meta.ageMax !== null || meta.gender !== "ALL" || meta.interests ||
+    meta.targetingSelections?.some(item => item.kind !== "LOCATION"))) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Leave demographic and interest restrictions blank for special-category drafts. Confirm account-level controls in Meta Ads Manager.");
+  }
+}
+function checkCreativeWorkspace(imageUrl: string | null, tenantId: string) {
+  const storePath = imageUrl?.match(hostedCreativePath);
+  if (storePath && storePath[1] !== tenantId) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose an image uploaded in this workspace.");
+  }
 }
 const permission = (platform: Platform, write = false) => platform === "META"
   ? write ? Permissions.META_ADS_MANAGE : Permissions.META_ADS_VIEW
@@ -117,6 +196,8 @@ export async function createAdPlan(actor: AdPlanActor, raw: unknown) {
   const input = createAdPlanSchema.parse(raw);
   const data = canonical(input.platform, input);
   checkObjective(input.platform, data.objective);
+  checkMetaSetup(input.platform, data);
+  checkCreativeWorkspace(data.creative.imageUrl, actor.tenantId);
   return prisma.$transaction(async tx => {
     await authorize(tx, actor, input.platform, true);
     const row = await tx.adPlan.create({ data: { ...data, platform: input.platform, tenantId: actor.tenantId, createdByUserId: actor.userId } });
@@ -133,6 +214,8 @@ export async function updateAdPlan(actor: AdPlanActor, id: string, raw: unknown)
     if (input.platform && input.platform !== before.platform) throw new ApiError(ErrorCodes.CONFLICT, 409, "Create a new plan when switching advertising platforms.");
     const data = canonical(before.platform, input, before);
     checkObjective(before.platform, data.objective);
+    checkMetaSetup(before.platform, data);
+    checkCreativeWorkspace(data.creative.imageUrl, actor.tenantId);
     const status = input.status ?? before.status;
     const issues = adPlanReadiness(before.platform, data);
     if (status === "READY_FOR_REVIEW" && issues.length) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, issues.join(" "));

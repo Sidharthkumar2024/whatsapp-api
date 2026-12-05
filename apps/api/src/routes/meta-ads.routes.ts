@@ -1,6 +1,5 @@
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { prisma } from "@nexaflow/db";
 import { Permissions } from "@nexaflow/shared";
 import {
   requireAuth,
@@ -9,7 +8,9 @@ import {
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
-import { conversationAssignmentScope } from "../services/conversationAccess";
+import { getLegacyCtwaReport } from "../services/whatsappAdsReport.service";
+import { requireFeature } from "../services/features.service";
+import { assertCustomerTextAiActor, customerTextAiCapability } from "../services/customerTextAi.service";
 import {
   createClickToWhatsAppDraft,
   deleteMetaAdsConnection,
@@ -17,6 +18,7 @@ import {
   discoverLeadForms,
   exportMetaAudience,
   getAccountInsightsByCampaign,
+  getAccountDailyInsights,
   getCampaignInsights,
   getMetaAdsConnection,
   listCampaigns,
@@ -27,6 +29,7 @@ import {
   refreshMetaAudience,
   runMetaCampaignOptimizer,
   saveMetaAdsConnection,
+  searchMetaTargeting,
   subscribeLeadForm,
   unsubscribeLeadForm,
   type MetaCampaignInsights,
@@ -35,6 +38,15 @@ import {
 const router = Router();
 
 router.use(requireAuth, requireTenantScope);
+
+const targetingSearchSchema = z.object({ kind: z.enum(["LOCATION", "INTEREST", "DEMOGRAPHIC"]), q: z.string().trim().min(2).max(100) }).strict();
+router.get("/targeting-search", requirePermission(Permissions.META_ADS_VIEW), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { kind, q } = targetingSearchSchema.parse(req.query);
+    const result = await searchMetaTargeting({ tenantId: req.tenantId!, kind, q });
+    res.set("Cache-Control", "private, no-store").json({ success: true, data: result });
+  } catch (error) { next(error); }
+});
 
 // ----------------------------------------------------------------------------
 // Connection
@@ -150,6 +162,14 @@ router.delete(
 const datePresetSchema = z
   .enum(["today", "yesterday", "last_7d", "last_28d", "this_month"])
   .default("last_7d");
+
+router.get("/analytics/daily", requirePermission(Permissions.META_ADS_VIEW), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { datePreset } = z.object({ datePreset: datePresetSchema }).strict().parse(req.query);
+    const result = await getAccountDailyInsights({ tenantId: req.tenantId!, datePreset });
+    res.set("Cache-Control", "private, no-store").json({ success: true, data: result });
+  } catch (error) { next(error); }
+});
 
 router.get(
   "/campaigns",
@@ -454,14 +474,25 @@ const optimizerSchema = z.object({
     .default("last_7d"),
 });
 
+router.get("/optimizer/capabilities", requireFeature("adsIntegration"), requireFeature("aiStudio"), requirePermission(Permissions.META_ADS_VIEW), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    assertCustomerTextAiActor(req.userRole, req.actorUserId, req.impersonating);
+    res.set("Cache-Control", "private, no-store").json({ success: true, data: await customerTextAiCapability(req.tenantId!, "ADS_OPTIMIZER") });
+  } catch (error) { next(error); }
+});
+
 router.post(
   "/optimizer",
+  requireFeature("adsIntegration"),
+  requireFeature("aiStudio"),
   requirePermission(Permissions.META_ADS_VIEW),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      assertCustomerTextAiActor(req.userRole, req.actorUserId, req.impersonating);
       const body = optimizerSchema.parse(req.body ?? {});
       const result = await runMetaCampaignOptimizer({
         tenantId: req.tenantId!,
+        userId: req.userId,
         datePreset: body.datePreset,
       });
       res.json({ success: true, data: result });
@@ -521,90 +552,10 @@ router.get(
   requirePermission(Permissions.META_ADS_VIEW),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      const q = ctwaReportQuerySchema.parse(req.query);
-      const since = new Date(Date.now() - q.sinceDays * 24 * 60 * 60 * 1000);
-
-      const conversations = await prisma.conversation.findMany({
-        where: {
-          tenantId: req.tenantId!,
-          channel: "WHATSAPP",
-          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole),
-          createdAt: { gte: since },
-          OR: [{ adSourceId: { not: null } }, { ctwaClid: { not: null } }],
-        },
-        select: {
-          adSourceId: true,
-          adSourceType: true,
-          adSourceUrl: true,
-          adHeadline: true,
-          contactId: true,
-          createdAt: true,
-          lastOutboundAt: true,
-        },
-      });
-
-      interface AdBucket {
-        adSourceId: string;
-        adSourceType: string | null;
-        adSourceUrl: string | null;
-        adHeadline: string | null;
-        conversations: number;
-        contacts: Set<string>;
-        engaged: number; // conversations where an agent/bot replied
-        firstSeen: Date;
-        lastSeen: Date;
-      }
-      const byAd = new Map<string, AdBucket>();
-      for (const c of conversations) {
-        const key = c.adSourceId ?? "unknown";
-        let bucket = byAd.get(key);
-        if (!bucket) {
-          bucket = {
-            adSourceId: key,
-            adSourceType: c.adSourceType,
-            adSourceUrl: c.adSourceUrl,
-            adHeadline: c.adHeadline,
-            conversations: 0,
-            contacts: new Set(),
-            engaged: 0,
-            firstSeen: c.createdAt,
-            lastSeen: c.createdAt,
-          };
-          byAd.set(key, bucket);
-        }
-        bucket.conversations += 1;
-        bucket.contacts.add(c.contactId);
-        if (c.lastOutboundAt) bucket.engaged += 1;
-        if (c.createdAt < bucket.firstSeen) bucket.firstSeen = c.createdAt;
-        if (c.createdAt > bucket.lastSeen) bucket.lastSeen = c.createdAt;
-      }
-
-      const ads = [...byAd.values()]
-        .map((b) => ({
-          adSourceId: b.adSourceId,
-          adSourceType: b.adSourceType,
-          adSourceUrl: b.adSourceUrl,
-          adHeadline: b.adHeadline,
-          conversations: b.conversations,
-          uniqueContacts: b.contacts.size,
-          engaged: b.engaged,
-          firstSeen: b.firstSeen,
-          lastSeen: b.lastSeen,
-        }))
-        .sort((a, b) => b.conversations - a.conversations);
-
-      res.json({
-        success: true,
-        data: {
-          sinceDays: q.sinceDays,
-          totalConversations: conversations.length,
-          totalAds: ads.length,
-          ads,
-        },
-      });
-    } catch (err) {
-      next(err);
-    }
+      const query = ctwaReportQuerySchema.parse(req.query);
+      const data = await getLegacyCtwaReport({ tenantId: req.tenantId!, userId: req.userId! }, query.sinceDays);
+      res.set("Cache-Control", "private, no-store").json({ success: true, data });
+    } catch (error) { next(error); }
   },
 );
 

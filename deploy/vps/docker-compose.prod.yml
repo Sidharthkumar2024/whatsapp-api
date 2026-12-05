@@ -32,6 +32,18 @@ x-production-email: &production-email
   SMTP_FROM: ${SMTP_FROM:-${SMTP_USER:-}}
   RESEND_API_KEY: ${RESEND_API_KEY:-}
 
+# API consent/settings and worker execution must use the same installation
+# policy and OAuth client. Forwarding is separate from explicitly enabling it.
+x-channel-runtime: &channel-runtime
+  YOUTUBE_OAUTH_CLIENT_ID: ${YOUTUBE_OAUTH_CLIENT_ID:-}
+  YOUTUBE_OAUTH_CLIENT_SECRET: ${YOUTUBE_OAUTH_CLIENT_SECRET:-}
+  LINKEDIN_OAUTH_CLIENT_ID: ${LINKEDIN_OAUTH_CLIENT_ID:-}
+  LINKEDIN_OAUTH_CLIENT_SECRET: ${LINKEDIN_OAUTH_CLIENT_SECRET:-}
+  YOUTUBE_COMMENT_REPLIES_ENABLED: ${YOUTUBE_COMMENT_REPLIES_ENABLED:-false}
+  YOUTUBE_LIVE_CHAT_ENABLED: ${YOUTUBE_LIVE_CHAT_ENABLED:-false}
+  CAMPAIGN_RECURRENCE_ENABLED: ${CAMPAIGN_RECURRENCE_ENABLED:-false}
+  META_NATIVE_GIF_ENABLED: ${META_NATIVE_GIF_ENABLED:-false}
+
 services:
   caddy:
     image: caddy:2-alpine
@@ -69,7 +81,7 @@ services:
     image: nexaflow-api:local
     restart: unless-stopped
     environment:
-      <<: *production-email
+      <<: [*production-email, *channel-runtime]
       # Boot mode
       NODE_ENV: production
       APP_MODE: api
@@ -151,7 +163,6 @@ services:
       AI_CALL_VOICE_PREVIEW_TENANT_IDS: ${AI_CALL_VOICE_PREVIEW_TENANT_IDS:-}
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
       WHATSAPP_TEMPLATE_PLATFORM_FEE_ENABLED: ${WHATSAPP_TEMPLATE_PLATFORM_FEE_ENABLED:-false}
-      CAMPAIGN_RECURRENCE_ENABLED: ${CAMPAIGN_RECURRENCE_ENABLED:-false}
       SERVER_STORAGE_PATH: ${SERVER_STORAGE_PATH:-/}
     volumes:
       - media_data:/tmp/nexaflow-media
@@ -205,7 +216,7 @@ services:
     healthcheck:
       disable: true
     environment:
-      <<: *production-email
+      <<: [*production-email, *channel-runtime]
       # All BullMQ queues are consumed by this process.
       NODE_ENV: production
       APP_MODE: worker
@@ -256,6 +267,9 @@ services:
       WHATSAPP_CALL_ICE_SERVERS_JSON: ${WHATSAPP_CALL_ICE_SERVERS_JSON:-[]}
       WHATSAPP_TEMPLATE_PLATFORM_FEE_ENABLED: ${WHATSAPP_TEMPLATE_PLATFORM_FEE_ENABLED:-false}
     volumes:
+      # Scheduled video/media and flow jobs use the same private files uploaded
+      # by the API. Workers can also persist generated flow media.
+      - media_data:/tmp/nexaflow-media
       - partner_apk_data:/var/lib/nexaflow/partner-apks
     depends_on:
       postgres:

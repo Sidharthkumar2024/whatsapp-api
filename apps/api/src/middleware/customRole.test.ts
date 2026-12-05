@@ -82,8 +82,18 @@ describe("chat scope", () => {
   it("limits chats to the role's numbers, with no-number chats on the primary", () => {
     expect(conversationAssignmentScope(UserRole.AGENT, "u1", { chatScope: "assigned", numberIds: ["n1"] })).toEqual({ AND: [
       { agentId: "u1" },
-      { OR: [{ wabaNumberId: { in: ["n1"] } }, { wabaNumberId: null, tenant: { wabaNumbers: { some: { id: { in: ["n1"] }, isPrimary: true } } } }] },
+      { channel: { not: "TELEGRAM" }, OR: [{ wabaNumberId: { in: ["n1"] } }, { wabaNumberId: null, tenant: { wabaNumbers: { some: { id: { in: ["n1"] }, isPrimary: true } } } }] },
     ] });
+  });
+  it.each([UserRole.AGENT, UserRole.TEAM_LEAD])("does not lend a primary WhatsApp number’s access to an assigned Telegram chat (%s)", (role) => {
+    const member = { id: "u1", role, access: { chatScope: "assigned" as const, numberIds: ["n1"] } };
+    const chat = { agentId: "u1", teamId: "team-1", wabaNumberId: null, channel: "TELEGRAM" };
+    expect(canSeeConversation(member, chat, "n1")).toBe(false);
+    expect(canSeeConversation(member, { ...chat, wabaNumberId: "n1" }, "n1")).toBe(false);
+    expect(canSeeConversation(member, { ...chat, channel: "WHATSAPP" }, "n1")).toBe(true);
+    const withoutNumberLimit = { ...member, access: { chatScope: "assigned" as const, numberIds: [] } };
+    expect(canSeeConversation(withoutNumberLimit, chat, "n1")).toBe(true);
+    expect(canSeeConversation(withoutNumberLimit, { ...chat, agentId: "someone-else" }, "n1")).toBe(false);
   });
   it("marks who sees only part of the inbox", () => {
     expect(isChatRestricted(UserRole.TEAM_LEAD, null)).toBe(false);

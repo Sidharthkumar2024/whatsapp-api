@@ -13,9 +13,16 @@ import { PRODUCT_NAME } from "../../src/lib/brand";
 import { customerPortalHref, partnerPortalHref } from "../../src/lib/portalLinks";
 import { publicPageMetadata } from "../../src/lib/publicSeo";
 
-export const metadata = publicPageMetadata("/docs", "Nexa Flow Setup & Developer Documentation", "Learn how to connect WhatsApp, set up your business account, use scoped APIs and signed webhooks, and prepare customer automation in Nexa Flow by Nexadly.");
+export const metadata = publicPageMetadata("/docs", "Nexa Flow Setup & Developer Documentation", "Set up WhatsApp, SMS, email, Instagram chatbots and YouTube workflows, with scoped public APIs and signed webhooks in Nexa Flow by Nexadly.");
 
 const workflowGuides = [
+  { title: "SMS marketing", text: "Save an enabled customer gateway, reuse text templates, schedule a recipient or segment and interpret unconfirmed gateway results.", href: "/learn/guide/sms-marketing" },
+  { title: "Email campaigns & designer", text: "Compose plain text or visual blocks, save reusable templates and campaign snapshots, then explicitly send or schedule with email-only unsubscribe.", href: "/learn/guide/email-marketing" },
+  { title: "Instagram DM chatbots", text: "Create an inactive visual draft or bind a published AI agent. Review every saved reply channel and the receiving account’s messaging window.", href: "/learn/guide/instagram-dm-chatbots" },
+  { title: "Social Publishing", text: "Choose destination-specific text, photo, video and Reel formats. A saved draft, a schedule and a live provider result are separate.", href: "/learn/guide/social-publishing" },
+  { title: "YouTube videos & Shorts", text: "Authorize an owned channel and prepare an MP4 in the video composer. YouTube decides Shorts eligibility; publishing does not enable reply bots.", href: "/learn/guide/youtube-publishing" },
+  { title: "YouTube comment chatbot", text: "Review operator activation, exact-channel consent and approved keyword public replies. Preview matching without posting.", href: "/learn/guide/youtube-comment-replies" },
+  { title: "YouTube live-chat chatbot", text: "Prepare one owned active broadcast, approved keyword replies, explicit consent and enablement. No stream creation or automatic broadcast switching.", href: "/learn/guide/youtube-live-chat" },
   { title: "Connected channels & Inbox", text: "Choose the intended channel, receiving number and team access, then verify a controlled incoming message and reply.", href: "/learn/guide/connected-channels" },
   { title: "Shopify events & catalog import", text: "Check store readiness, explicitly set up supported webhooks and import variants into a selected catalog. Message workflows are activated separately.", href: "/learn/guide/shopify-commerce" },
   { title: "Instagram & Facebook Comment to DM", text: "Choose posts, keyword or AI intent matching and an optional same-account WhatsApp continuation. Review sandbox limits and provider results.", href: "/learn/guide/comment-to-dm" },
@@ -93,11 +100,11 @@ export default function DocumentationPage() {
             <BookOpen className="h-3.5 w-3.5" /> {PRODUCT_NAME} documentation
           </span>
           <h1 className="nx-display mt-6 max-w-4xl text-5xl leading-[1.02] text-[#17171f] md:text-6xl">
-            From a new account to the first WhatsApp conversation.
+            Set up messaging, campaigns and channel automation.
           </h1>
           <p className="mt-5 max-w-3xl text-lg leading-8 text-[#63636f]">
-            A practical quickstart for customer onboarding, Meta connection,
-            team setup, API access, and production safety.
+            Find the right workflow for WhatsApp, SMS, email, Instagram and YouTube,
+            then review account access, provider setup and actual delivery separately.
           </p>
         </div>
       </section>
@@ -124,7 +131,7 @@ export default function DocumentationPage() {
         </div>
       </section>
 
-      <section aria-labelledby="workflow-guides" className="border-t border-[#e4e4eb] bg-[#f7f7fa] px-4 py-14 sm:px-6 lg:px-8">
+      <section id="channel-workflows" aria-labelledby="workflow-guides" className="border-t border-[#e4e4eb] bg-[#f7f7fa] px-4 py-14 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-6xl">
           <h2 id="workflow-guides" className="text-3xl font-semibold text-[#17171f]">Set up a real customer workflow.</h2>
           <p className="mt-3 max-w-3xl text-sm leading-7 text-[#63636f]">These guides describe the available controls and the provider checks that follow. A configured connection or local preview does not confirm live delivery.</p>
@@ -132,6 +139,17 @@ export default function DocumentationPage() {
             <h3 className="font-semibold text-[#17171f]">{guide.title}</h3><p className="mt-2 flex-1 text-sm leading-6 text-[#63636f]">{guide.text}</p><Link href={guide.href} className="mt-4 inline-flex min-h-11 items-center gap-2 self-start rounded-lg text-sm font-semibold text-[#166534] focus-visible:outline-2 focus-visible:outline-offset-2">Read the guide<ArrowRight size={15} aria-hidden="true" /></Link>
           </article>)}</div>
           <Link href="/learn" className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold text-[#166534] focus-visible:outline-2 focus-visible:outline-offset-2">Browse all Nexa Flow guides<ArrowRight size={15} aria-hidden="true" /></Link>
+        </div>
+      </section>
+
+      <section id="automation-api-scope" aria-labelledby="automation-api-scope-heading" className="scroll-mt-20 border-t border-[#e4e4eb] bg-white px-4 py-14 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-6xl">
+          <h2 id="automation-api-scope-heading" className="text-3xl font-semibold text-[#17171f]">Choose the right API and setup workflow.</h2>
+          <div className="mt-5 grid gap-4 lg:grid-cols-2">
+            <article className="min-w-0 rounded-2xl border border-[#e4e4eb] p-5"><h3 className="font-semibold text-[#17171f]">Workspace API keys: public integration endpoints</h3><p className="mt-2 text-sm leading-7 text-[#63636f]">Use <code className="break-all">/api/public/v1</code> with a workspace API key for the documented contacts, leads, conversations, WhatsApp messages and automation endpoints. The incoming flow webhook below accepts an existing contact and stable event ID. It does not configure a new Instagram bot, schedule an email campaign or post a YouTube reply.</p><Link href={customerPortalHref("/api-docs")} className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-[#166534] underline">Review documented public API operations</Link></article>
+            <article className="min-w-0 rounded-2xl border border-[#e4e4eb] p-5"><h3 className="font-semibold text-[#17171f]">Signed-in dashboard workflows</h3><p className="mt-2 text-sm leading-7 text-[#63636f]">SMS, email campaigns, Instagram account bindings and YouTube publishing or replies use the signed-in dashboard and its role, product and provider checks. Internal <code className="break-all">/api/v1</code> routes are not workspace-key public APIs. Follow the guides above; do not put dashboard tokens into a public widget.</p><p className="mt-3 text-sm leading-7 text-[#63636f]">YouTube publishing and both reply workspaces share Social Publishing access. Comment and live-chat automation are off by default and need separate operator activation, exact-channel OAuth consent and explicit customer enablement. No AI connection or account sign-in enables them automatically.</p></article>
+          </div>
+          <p className="mt-5 text-sm leading-7 text-[#63636f]">Use placeholders and a server-side secret store for API examples. A key scoped to one WhatsApp number cannot call workspace automation endpoints. Public API keys do not grant provider OAuth access or expand a teammate’s permissions.</p>
         </div>
       </section>
 
@@ -170,7 +188,7 @@ export default function DocumentationPage() {
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
             <div className="min-w-0">
               <ol className="list-decimal space-y-3 pl-5 text-sm leading-6 text-[#63636f]">
-                <li>In <Link href={customerPortalHref("/flows")} className="font-semibold text-[#5147c3] underline">Flows</Link>, choose <strong>Incoming webhook</strong>, save a unique webhook name such as <code>new_booking</code>, and activate the flow.</li>
+                <li>In <Link href={customerPortalHref("/chatbot")} className="font-semibold text-[#5147c3] underline">Chatbots</Link>, open the visual editor, choose <strong>Incoming webhook</strong> and save a unique webhook name such as <code>new_booking</code>. Test the draft, then separately publish and activate the reviewed flow.</li>
                 <li>Use an existing contact&apos;s <code>id</code> from <code>GET /api/public/v1/contacts</code>. Use the exact webhook name or replace <code>triggerName</code> with an active <code>flowId</code>.</li>
                 <li>Use a stable <code>eventId</code> from the source system. On retries, keep the event ID, target, and contact ID the same. The original variables are kept while the run exists.</li>
               </ol>

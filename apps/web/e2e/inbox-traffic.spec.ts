@@ -49,6 +49,6 @@ test.describe("hourly traffic on touch devices", () => {
     await tuesday.tap();
     await expect(details).toContainText("Tuesday · 09:00 Asia/Kolkata");
     await expect(details).toContainText("1 message");
-    await expect(details).toHaveCSS("background-color", "rgb(36, 53, 45)");
+    await expect(details).toHaveCSS("background-color", "rgb(27, 27, 31)");
   });
 });

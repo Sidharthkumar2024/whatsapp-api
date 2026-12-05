@@ -58,6 +58,37 @@ test("Customer Settings reflects the current role and blocks owner-only integrat
   expect(blockedReads).toEqual([]);
 });
 
+test("Contact groups search the full tenant directory before adding a member", async ({ page, baseURL }) => {
+  const recent = { id: "recent", name: "Recent contact", phoneNumber: "+15550000001" };
+  const older = { id: "older", name: "Older contact", phoneNumber: "+15550000002" };
+  const writes: unknown[] = [];
+  await workspaceFixture(page, baseURL, "BUSINESS_ADMIN", (request, url, reply) => {
+    if (url.pathname === "/api/v1/contact-groups") {
+      return reply([{ id: "example", name: "Example group", color: "#64748b", memberCount: writes.length }]);
+    }
+    if (url.pathname === "/api/v1/contacts") {
+      return reply(url.searchParams.get("search") === "Older contact" ? [older] : [recent]);
+    }
+    if (url.pathname === "/api/v1/contact-groups/example/members") {
+      if (request.method() === "POST") {
+        writes.push(request.postDataJSON());
+        return reply(null);
+      }
+      return reply(writes.length ? [{ ...older, contactId: older.id }] : []);
+    }
+  });
+  await page.goto("/contact-groups");
+  await page.getByRole("button", { name: "Members", exact: true }).click();
+  await expect(page.getByText("Recent contact", { exact: false })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search contacts to add" }).fill("Older contact");
+  const olderContact = page.getByRole("checkbox", { name: /Older contact/ });
+  await olderContact.check();
+  await page.getByRole("button", { name: "Add 1 selected", exact: true }).click();
+  await expect(olderContact).toHaveCount(0);
+  await expect(page.getByText("Current (1)")).toBeVisible();
+  expect(writes).toEqual([{ contactIds: [older.id] }]);
+});
+
 test("The business owner keeps the account, integration, and support access controls", async ({ page, baseURL }) => {
   await workspaceFixture(page, baseURL, "BUSINESS_ADMIN", (_request, { pathname }, reply) => {
     if (pathname === "/api/v1/call-assistants") return reply([{ id: "example", name: "Example assistant", role: null, voiceProvider: "ELEVENLABS", voiceId: null, tools: [], status: "LIVE" }]);
@@ -69,7 +100,7 @@ test("The business owner keeps the account, integration, and support access cont
   await expect(nav.getByRole("link", { name: "Billing", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Integrations", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Support access", exact: true })).toBeVisible();
-  await nav.getByRole("link", { name: "AI Call Assistants", exact: true }).click();
+  await nav.getByRole("link", { name: "AI call assistants", exact: true }).click();
   await expect(page).toHaveURL(/\/call-assistants$/);
   await expect(page.getByRole("heading", { name: "AI Call Assistants", exact: true })).toBeVisible();
   await expect(page.getByText("Live AI calling and recording are currently unavailable.", { exact: false })).toBeVisible();
@@ -109,7 +140,7 @@ test("Shopify setup shows supported order triggers and opens a credential-free O
   await expect(shopifyAutomation).toHaveAttribute("href", "/chatbot");
   await expect(woocommerce.getByRole("link", { name: "Chatbot library", exact: true })).toHaveAttribute("href", "/chatbot");
   await shopify.getByText("Setup instructions", { exact: true }).click();
-  await expect(shopify.getByText(/Copy the signed webhook URL/)).toBeVisible();
+  await expect(shopify.getByText(/The signed webhook URL below remains available for manual setup/)).toBeVisible();
   await expect(page).toHaveURL(/\/dashboard\/integrations$/);
   const connect = shopify.getByRole("button", { name: "Connect", exact: true });
   await connect.click();
@@ -366,14 +397,14 @@ test("Quick replies keep scoped numbers and the location request usable in a mob
   const opener = page.getByRole("button", { name: "New quick reply" });
   await opener.click();
   const dialog = page.getByRole("dialog", { name: "New quick reply" });
-  await expect(dialog).toHaveCSS("background-color", "rgb(27, 41, 35)");
+  await expect(dialog).toHaveCSS("background-color", "rgb(20, 20, 22)");
   const bounds = await dialog.boundingBox();
   expect(bounds).not.toBeNull();
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
   expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(760);
   await expect(dialog.getByRole("radio", { name: "All numbers" })).toBeDisabled();
   await expect(dialog.getByRole("radio", { name: "Choose numbers" })).toBeChecked();
-  await expect(dialog.getByText("Choose numbers", { exact: true })).toHaveCSS("background-color", "rgb(32, 70, 55)");
+  await expect(dialog.getByText("Choose numbers", { exact: true })).toHaveCSS("background-color", "rgb(22, 48, 31)");
   await dialog.getByLabel("Shortcut", { exact: true }).fill("location");
   await dialog.getByLabel("Name", { exact: true }).fill("Get customer location");
   await dialog.getByRole("combobox", { name: "Message 1 format" }).selectOption({ label: "Ask for location" });
@@ -514,7 +545,15 @@ test("Platform WhatsApp Setup blocks blank writes after a read failure and repor
   await page.getByLabel("Web URL (frontend)").fill("https://updated.example.test");
   await save.click();
   await expect(page.getByText("WhatsApp API settings saved. Refresh to reload the connection overview.", { exact: true })).toBeVisible();
-  expect(writes).toEqual([expect.objectContaining({ webUrl: "https://updated.example.test", metaAppId: "existing-app", reviewRequestEnabled: true })]);
+  expect(writes).toEqual([expect.objectContaining({
+    webUrl: "https://updated.example.test", apiUrl: settings.apiUrl,
+    metaAppId: "existing-app", metaConfigId: "existing-signup", whatsappNotificationsEnabled: false,
+  })]);
+  // Reviews owns its sender settings separately; saving Meta app setup must not overwrite them or blank saved secrets.
+  expect(Object.keys(writes[0] as Record<string, unknown>)).not.toContain("reviewRequestEnabled");
+  expect(Object.keys(writes[0] as Record<string, unknown>).some(key => key.startsWith("reviewRequest"))).toBe(false);
+  expect(writes[0]).not.toHaveProperty("metaAppSecret");
+  expect(writes[0]).not.toHaveProperty("metaWebhookVerifyToken");
 });
 
 test("A platform auditor can read Google and email configuration without edit controls", async ({ page, baseURL }) => {

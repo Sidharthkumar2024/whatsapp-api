@@ -13,9 +13,15 @@ import { pingRedis } from "../lib/redis";
 import {
   getAppointmentQueue,
   getCampaignQueue,
+  getCommentAutomationQueue,
+  getSocialCommentAutomationQueue,
+  getTelegramWorkQueue,
   getFlowQueue,
   getLeadFollowUpQueue,
   getKnowledgeBaseEmbeddingQueue,
+  getNativeAiReplyQueue,
+  getSmsScheduleQueue,
+  getEmailMarketingQueue,
   getSlaQueue,
   getWabaTokenExpiryQueue,
   getWalletReconciliationQueue,
@@ -142,6 +148,9 @@ const queueFailedQuerySchema = z.object({
 function getManagedQueues() {
   return [
     getCampaignQueue(),
+    getCommentAutomationQueue(),
+    getSocialCommentAutomationQueue(),
+    getTelegramWorkQueue(),
     getAppointmentQueue(),
     getFlowQueue(),
     getSlaQueue(),
@@ -149,6 +158,9 @@ function getManagedQueues() {
     getLeadFollowUpQueue(),
     getWabaTokenExpiryQueue(),
     getKnowledgeBaseEmbeddingQueue(),
+    getNativeAiReplyQueue(),
+    getSmsScheduleQueue(),
+    getEmailMarketingQueue(),
     getWalletReconciliationQueue(),
   ];
 }

@@ -30,6 +30,7 @@ describe("getInboxReport", () => {
         { channel: "WHATSAPP", wabaNumberId: null, _count: { _all: 1, firstResponseSeconds: 1 }, _sum: { firstResponseSeconds: 90 } },
         { channel: "WHATSAPP", wabaNumberId: "secondary", _count: { _all: 1, firstResponseSeconds: 0 }, _sum: { firstResponseSeconds: null } },
         { channel: "INSTAGRAM", wabaNumberId: null, _count: { _all: 3, firstResponseSeconds: 1 }, _sum: { firstResponseSeconds: 5 } },
+        { channel: "TELEGRAM", wabaNumberId: null, _count: { _all: 2, firstResponseSeconds: 1 }, _sum: { firstResponseSeconds: 8 } },
       ])
       .mockResolvedValueOnce([
         { channel: "WHATSAPP", wabaNumberId: null, _count: { _all: 2 } },
@@ -42,6 +43,7 @@ describe("getInboxReport", () => {
       { inboxId: "WHATSAPP:secondary", wabaNumberId: "secondary", inboxName: "Sales · +15550000002", conversations: 1, avgFirstResponseSeconds: null, resolutionCount: 0 },
       { inboxId: "WHATSAPP:disabled", wabaNumberId: "disabled", inboxName: "Archive", conversations: 0, avgFirstResponseSeconds: null, resolutionCount: 1 },
       { inboxId: "INSTAGRAM", inboxName: "Instagram Inbox", conversations: 3, avgFirstResponseSeconds: 5, resolutionCount: 0 },
+      { inboxId: "TELEGRAM", inboxName: "Telegram Inbox", conversations: 2, avgFirstResponseSeconds: 8, resolutionCount: 0 },
     ]);
     expect(mocks.findNumbers).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId } }));
     expect(mocks.group).toHaveBeenNthCalledWith(1, expect.objectContaining({ where: { tenantId, createdAt: { gte: since, lt: through } } }));
@@ -108,6 +110,8 @@ describe("getInboxReport", () => {
       text: expect.stringContaining('c."agentId" = $3 OR c."teamId" = $4'),
       values: [tenantId, primary.id, "owner", "support-team", primary.id, tenantId, primary.id],
     }), since, through);
+    expect(mocks.group.mock.calls[0][0].where.AND).toContainEqual(expect.objectContaining({ channel: { not: "TELEGRAM" } }));
+    expect(mocks.query.mock.calls[0][1].text).toContain('c."channel" <> \'TELEGRAM\'');
     await expect(getInboxReport(tenantId, since, secondary.id, options)).rejects.toMatchObject({ statusCode: 404 });
     expect(mocks.query).toHaveBeenCalledTimes(1);
   });

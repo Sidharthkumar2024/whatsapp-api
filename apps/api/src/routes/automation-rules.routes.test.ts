@@ -48,7 +48,7 @@ afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
 const scope = { AND: [
   { agentId: "owner" },
-  { OR: [
+  { channel: { not: "TELEGRAM" }, OR: [
     { wabaNumberId: { in: ["number-a"] } },
     { wabaNumberId: null, tenant: { wabaNumbers: { some: { id: { in: ["number-a"] }, isPrimary: true } } } },
   ] },
@@ -61,6 +61,7 @@ beforeEach(() => {
   ] });
   mocks.findConversation.mockImplementation(async ({ where }) => {
     if (where.tenantId !== "tenant-a" || where.id === "foreign-tenant") return null;
+    if (where.id === "telegram-primary" && where.AND?.some((condition: { channel?: { not?: string } }) => condition.channel?.not === "TELEGRAM")) return null;
     const restricted = where.id === "wrong-number" || where.id === "wrong-assignment";
     if (restricted && where.AND) return null;
     return { id: where.id, labels: [], agentId: "owner", teamId: null, contactId: "contact-a", isActive: true };
@@ -76,7 +77,7 @@ function testRule(conversationId: string, apply?: boolean, access = "scoped") {
 }
 
 describe("automation rule test conversation permissions", () => {
-  it.each(["wrong-number", "wrong-assignment", "foreign-tenant"])("conceals a restricted %s conversation for preview and apply", async (id) => {
+  it.each(["wrong-number", "wrong-assignment", "foreign-tenant", "telegram-primary"])("conceals a restricted %s conversation for preview and apply", async (id) => {
     for (const apply of [false, true]) {
       const response = await testRule(id, apply);
       expect(response.status).toBe(404);

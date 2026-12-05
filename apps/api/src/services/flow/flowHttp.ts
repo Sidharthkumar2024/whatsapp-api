@@ -38,6 +38,8 @@ interface PublicRequestOptions {
   maxResponseBytes?: number;
   redirect?: "manual";
   httpsOnly?: boolean;
+  /** Recheck a durable claim after DNS validation, immediately before opening the request. */
+  beforeRequest?: () => Promise<void>;
 }
 
 export async function requestPublicBytes(url: string, options: PublicRequestOptions): Promise<{ status: number; contentType: string; body: Buffer | null; location?: string }> {
@@ -46,6 +48,8 @@ export async function requestPublicBytes(url: string, options: PublicRequestOpti
   if (body !== undefined && ["GET", "HEAD"].includes(method.toUpperCase())) throw new Error("This HTTP method cannot have a body.");
   signal.throwIfAborted();
   const destination = await resolvePublicWebhookDestination(url, { allowHttp: !httpsOnly, signal });
+  signal.throwIfAborted();
+  await options.beforeRequest?.();
   signal.throwIfAborted();
 
   const headers = new Headers(options.headers);

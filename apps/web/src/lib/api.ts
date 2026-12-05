@@ -168,6 +168,27 @@ export class ApiClientError extends Error {
   }
 }
 
+const AUTH_CHECK_TIMEOUT_MS = 15_000;
+const MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60;
+function retryAfterSeconds(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds > 0) return Math.min(MAX_RETRY_AFTER_SECONDS, Math.ceil(seconds));
+  const instant = Date.parse(value);
+  const remaining = Math.ceil((instant - Date.now()) / 1000);
+  return Number.isFinite(remaining) && remaining > 0 ? Math.min(MAX_RETRY_AFTER_SECONDS, remaining) : undefined;
+}
+function confirmedAuthRejection(error: unknown): boolean {
+  return error instanceof ApiClientError && (error.status === 401 || error.status === 403);
+}
+function unavailableAuthCheck(error: unknown): ApiClientError {
+  return new ApiClientError("AUTH_UNAVAILABLE", error instanceof ApiClientError ? error.status : 0,
+    error instanceof ApiClientError && error.status === 429
+      ? "Too many session checks. Wait briefly, then retry."
+      : "Session verification is temporarily unavailable. Please retry.",
+    error instanceof ApiClientError ? error.retryAfterSeconds : undefined);
+}
+
 interface FetchOpts extends RequestInit {
   auth?: boolean;
   json?: unknown;
@@ -193,7 +214,11 @@ async function request<T>(path: string, opts: FetchOpts = {}, retried = false, s
 
   const text = await res.text();
   assertBrowserSessionCurrent(session);
-  const parsed = text ? (JSON.parse(text) as ApiResponse<T>) : null;
+  let parsed: ApiResponse<T> | null = null;
+  try { parsed = text ? JSON.parse(text) as ApiResponse<T> : null; }
+  catch {
+    if (res.ok) throw new ApiClientError("INVALID_RESPONSE", res.status, "The server returned an unreadable response. Please retry.");
+  }
 
   const hasData = parsed !== null && Object.prototype.hasOwnProperty.call(parsed, "data");
   // An access token can expire between the freshness check and the server.
@@ -206,8 +231,7 @@ async function request<T>(path: string, opts: FetchOpts = {}, retried = false, s
   if (!res.ok || !parsed?.success || !hasData) {
     const code = parsed?.error?.code ?? "UNKNOWN";
     const message = parsed?.error?.message ?? `Request failed (${res.status})`;
-    const retryAfter = Number(res.headers.get("Retry-After"));
-    throw new ApiClientError(code, res.status, message, retryAfter > 0 ? retryAfter : undefined);
+    throw new ApiClientError(code, res.status, message, retryAfterSeconds(res.headers.get("Retry-After")));
   }
   return parsed!.data as T;
 }
@@ -229,6 +253,7 @@ type PendingAccess = {
   session: BrowserSessionSnapshot;
   bootstrap?: BrowserSessionSnapshot;
   cleared?: BrowserSessionSnapshot;
+  temporaryError?: ApiClientError;
   promise: Promise<string | null>;
 };
 let browserAccessRequest: PendingAccess | undefined;
@@ -263,18 +288,22 @@ let localRefreshRequest: PendingAccess | undefined;
  * and a failure after another tab already rotated the pair reuses that tab's
  * tokens. Returns the new access token or null.
  */
-export async function refreshLocalAccessToken(): Promise<string | null> {
+export async function refreshLocalAccessToken(options: { reportTemporaryFailures?: boolean } = {}): Promise<string | null> {
   const session = captureBrowserSession(), refreshToken = session.refresh;
   if (!refreshToken) return null;
-  if (localRefreshRequest && sessionMatchesExactly(localRefreshRequest.session)) return localRefreshRequest.promise;
+  if (localRefreshRequest && sessionMatchesExactly(localRefreshRequest.session)) return finishLocalAccess(localRefreshRequest, options.reportTemporaryFailures);
   const request: PendingAccess = { session, promise: Promise.resolve(null) };
   request.promise = fetch(`${API_BASE}/api/v1/auth/refresh`, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refreshToken }), cache: "no-store",
+    body: JSON.stringify({ refreshToken }), cache: "no-store", signal: AbortSignal.timeout(AUTH_CHECK_TIMEOUT_MS),
   }).then(async res => {
     const body = (await res.json().catch(() => null)) as ApiResponse<AuthTokens> | null;
     if (!browserSessionIsCurrent(session)) return null;
     const validTokens = res.ok && body?.success && typeof body.data?.accessToken === "string" && typeof body.data.refreshToken === "string" && Boolean(body.data.accessToken && body.data.refreshToken);
+    if (!validTokens && res.status !== 401 && res.status !== 403 && sessionMatchesExactly(session)) {
+      request.temporaryError = unavailableAuthCheck(new ApiClientError("AUTH_UNAVAILABLE", res.status,
+        "Session renewal could not be confirmed.", retryAfterSeconds(res.headers.get("Retry-After"))));
+    }
     if (validTokens && sessionMatchesExactly(session)) {
       if (tokenIdentity(body!.data!.accessToken) !== session.identity && !restoreMatchingOperator(session, body!.data!.accessToken)) return null;
       tokenStore.set(body!.data!);
@@ -282,15 +311,24 @@ export async function refreshLocalAccessToken(): Promise<string | null> {
     if (!browserSessionIsCurrent(session)) return null;
     // A same-account rotation in another tab may already have replaced this pair.
     return tokenStore.getRefresh() !== refreshToken || validTokens ? tokenStore.getAccess() : null;
-  }).catch(() => null).finally(() => { if (localRefreshRequest === request) localRefreshRequest = undefined; });
+  }).catch(error => {
+    if (sessionMatchesExactly(session)) request.temporaryError = unavailableAuthCheck(error);
+    return null;
+  }).finally(() => { if (localRefreshRequest === request) localRefreshRequest = undefined; });
   localRefreshRequest = request;
-  return request.promise;
+  return finishLocalAccess(request, options.reportTemporaryFailures);
+}
+
+async function finishLocalAccess(request: PendingAccess, reportTemporaryFailures?: boolean): Promise<string | null> {
+  const token = await request.promise;
+  if (reportTemporaryFailures && request.temporaryError && browserSessionIsCurrent(request.session)) throw request.temporaryError;
+  return token;
 }
 
 export async function getBrowserAccessToken(
   force = false,
   origin?: BrowserSessionSnapshot,
-  options: { acceptSessionClear?: boolean } = {},
+  options: { acceptSessionClear?: boolean; reportTemporaryFailures?: boolean } = {},
 ): Promise<string | null> {
   const session = captureBrowserSession(), local = session.access;
   if (origin && !sameBrowserSession(origin, session)) return null;
@@ -298,21 +336,24 @@ export async function getBrowserAccessToken(
     if (!local) return null;
     const left = secondsLeft(local);
     if ((force || (left !== null && left < 30)) && session.refresh) {
-      const renewed = await refreshLocalAccessToken();
+      const renewed = await refreshLocalAccessToken(options);
       return browserSessionIsCurrent(session) ? renewed ?? tokenStore.getAccess() : null;
     }
     return local;
   }
   if (!force && local && (accessTokenIsFresh(local) || (isImpersonating(local) && (secondsLeft(local) ?? 0) > 10))) return local;
   if (browserAccessRequest && sessionMatchesExactly(browserAccessRequest.session)) {
-    return finishBrowserAccess(browserAccessRequest, origin, options.acceptSessionClear);
+    return finishBrowserAccess(browserAccessRequest, origin, options.acceptSessionClear, options.reportTemporaryFailures);
   }
   const request: PendingAccess = { session, promise: Promise.resolve(null) };
   request.promise = api.post<{ accessToken: string }>("/api/v1/auth/platform-session/access", {}, {
-    auth: false, credentials: "include", cache: "no-store",
+    auth: false, credentials: "include", cache: "no-store", signal: AbortSignal.timeout(AUTH_CHECK_TIMEOUT_MS),
   }).then(({ accessToken }) => {
     if (!browserSessionIsCurrent(session)) return null;
-    if (typeof accessToken !== "string" || !accessToken) return null;
+    if (typeof accessToken !== "string" || !accessToken) {
+      if (sessionMatchesExactly(session)) request.temporaryError = unavailableAuthCheck(null);
+      return null;
+    }
     if (sessionMatchesExactly(session)) {
       const bootstrap = session.access === null && session.refresh === null;
       if (!bootstrap && tokenIdentity(accessToken) !== session.identity) {
@@ -326,25 +367,29 @@ export async function getBrowserAccessToken(
       if (bootstrap) request.bootstrap = { generation: session.generation, access: accessToken, refresh: null, identity: tokenIdentity(accessToken) };
     }
     return browserSessionIsCurrent(request.bootstrap ?? session) ? tokenStore.getAccess() : null;
-  }).catch(() => {
-    if (sessionMatchesExactly(session) && (session.access !== null || session.refresh !== null)) {
+  }).catch(error => {
+    if (confirmedAuthRejection(error) && sessionMatchesExactly(session) && (session.access !== null || session.refresh !== null)) {
       // Keep proof of this request's own clear, without adopting a different
       // clear or account replacement triggered by the storage event handlers.
       request.cleared = { generation: session.generation + 1, access: null, refresh: null, identity: null };
       tokenStore.clear();
+    } else if (!confirmedAuthRejection(error) && sessionMatchesExactly(session)) {
+      request.temporaryError = unavailableAuthCheck(error);
     }
     return browserSessionIsCurrent(session) ? tokenStore.getAccess() : null;
   }).finally(() => { if (browserAccessRequest === request) browserAccessRequest = undefined; });
   browserAccessRequest = request;
-  return finishBrowserAccess(request, origin, options.acceptSessionClear);
+  return finishBrowserAccess(request, origin, options.acceptSessionClear, options.reportTemporaryFailures);
 }
 
 async function finishBrowserAccess(
   request: PendingAccess,
   origin?: BrowserSessionSnapshot,
   acceptSessionClear?: boolean,
+  reportTemporaryFailures?: boolean,
 ): Promise<string | null> {
   const token = await request.promise;
+  if (reportTemporaryFailures && request.temporaryError && browserSessionIsCurrent(request.session)) throw request.temporaryError;
   if (!origin || browserSessionIsCurrent(origin)) return token;
   if (!sameBrowserSession(origin, request.session)) return null;
   if (token && request.bootstrap && browserSessionIsCurrent(request.bootstrap) && tokenIdentity(token) === request.bootstrap.identity) {
@@ -396,6 +441,78 @@ export async function uploadCatalogImage(file: File) {
   return uploadWhatsAppMedia(file, "image", "catalog-upload");
 }
 
+export async function uploadEmailImage(file: File) {
+  return uploadWhatsAppMedia(file, "image", "email-upload", false);
+}
+
+export async function uploadSocialPostImage(file: File, target?: "linkedin") {
+  return uploadWhatsAppMedia(file, "image", "social-upload", true, target);
+}
+
+export async function uploadSocialPostVideo(file: File, target: boolean | "linkedin" = false) {
+  return uploadWhatsAppMedia(file, "video", "social-video-upload", true, target === "linkedin" ? target : target ? "youtube" : undefined);
+}
+
+export async function loadSocialPostImage(reference: string, signal: AbortSignal): Promise<Blob> {
+  const match = /^nexaflow-social:\/\/([a-z\d_-]+)\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}\.jpg)$/i.exec(reference);
+  if (!match) throw new Error("Private image reference is invalid.");
+  const session = captureBrowserSession();
+  const token = await getBrowserAccessToken(false, session);
+  assertBrowserSessionCurrent(session);
+  const response = await fetch(`${API_BASE}/api/v1/media/social-private/${encodeURIComponent(match[1])}/${encodeURIComponent(match[2])}`,
+    { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal, cache: "no-store" });
+  assertBrowserSessionCurrent(session);
+  if (!response.ok || response.headers.get("content-type")?.split(";")[0] !== "image/jpeg") throw new Error("Private image is unavailable.");
+  const blob = await response.blob();
+  assertBrowserSessionCurrent(session);
+  if (blob.size > 5 * 1024 * 1024) throw new Error("Image preview exceeds the size limit.");
+  return blob;
+}
+
+export async function uploadAdCreativeImage(file: File) {
+  return uploadWhatsAppMedia(file, "image", "ad-creative-upload", false);
+}
+
+export type AdImageVariantFormat = "FEED" | "STORY" | "SQUARE";
+
+export interface AdImageVariant {
+  id: string;
+  url: string;
+  mimeType: string;
+  width: number;
+  height: number;
+}
+
+export async function generateAdImageVariants(
+  file: File, format: AdImageVariantFormat, brief: string, signal: AbortSignal,
+): Promise<{ model: string; format: AdImageVariantFormat; variants: AdImageVariant[] }> {
+  const session = captureBrowserSession();
+  const token = await getBrowserAccessToken(false, session);
+  assertBrowserSessionCurrent(session);
+  const response = await fetch(`${API_BASE}/api/v1/ad-creative/variants?format=${format}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": file.type,
+      "X-Nexa-Creative-Brief": encodeURIComponent(brief),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: file,
+    signal,
+  });
+  const payload = await response.json().catch(() => null) as ApiResponse<{
+    model: string; format: AdImageVariantFormat; variants: AdImageVariant[];
+  }> | null;
+  assertBrowserSessionCurrent(session);
+  if (!response.ok || !payload?.success || !payload.data) {
+    throw new ApiClientError(
+      payload?.error?.code ?? "UNKNOWN",
+      response.status,
+      payload?.error?.message ?? "Image variants could not be generated.",
+    );
+  }
+  return payload.data;
+}
+
 export async function uploadFlowMedia(file: File, kind: "image" | "video" | "audio" | "document" | "sticker") {
   return uploadWhatsAppMedia(file, kind, "flow-upload");
 }
@@ -419,12 +536,14 @@ export async function uploadCampaignGif(file: File) {
 async function uploadWhatsAppMedia(
   file: File,
   kind: "image" | "video" | "audio" | "document" | "sticker" | "gif",
-  path: "upload" | "flow-upload" | "campaign-upload" | "catalog-upload",
+  path: "upload" | "flow-upload" | "campaign-upload" | "catalog-upload" | "email-upload" | "social-upload" | "social-video-upload" | "ad-creative-upload",
+  absoluteUrl = true,
+  target?: "youtube" | "linkedin",
 ): Promise<{ url: string; mimeType: string }> {
   const session = captureBrowserSession();
   const token = await getBrowserAccessToken(false, session);
   assertBrowserSessionCurrent(session);
-  const qs = `?kind=${kind}&fileName=${encodeURIComponent(file.name || "file")}`;
+  const qs = `?kind=${kind}&fileName=${encodeURIComponent(file.name || "file")}${target ? `&target=${target}` : ""}`;
   const res = await fetch(`${API_BASE}/api/v1/media/${path}${qs}`, {
     method: "POST",
     headers: {
@@ -444,12 +563,12 @@ async function uploadWhatsAppMedia(
   }
   // storeMedia returns a relative /api/v1/media/file/... path; absolutize it.
   return {
-    url: resolveMediaUrl(parsed.data.url),
+    url: absoluteUrl ? resolveMediaUrl(parsed.data.url) : parsed.data.url,
     mimeType: parsed.data.mimeType,
   };
 }
 
-function resolveMediaUrl(url: string) {
+export function resolveMediaUrl(url: string) {
   return url.startsWith("/") ? `${API_BASE}${url}` : url;
 }
 
@@ -623,21 +742,20 @@ export interface CustomerProductAccessResponse {
 }
 
 export async function fetchMe(): Promise<AuthUserPublic | null> {
-  try {
-    const { user } = await api.get<MeResponse>("/api/v1/auth/me");
-    return user;
-  } catch {
-    return null;
-  }
+  return (await fetchMeFull())?.user ?? null;
 }
 
 export async function fetchMeFull(platformAccess?: { token: string; session: BrowserSessionSnapshot }): Promise<MeResponse | null> {
   try {
     const me = platformAccess
       ? await request<MeResponse>("/api/v1/auth/me", {
-        method: "GET", auth: false, headers: { Authorization: `Bearer ${platformAccess.token}` },
+        method: "GET", auth: false, headers: { Authorization: `Bearer ${platformAccess.token}` }, signal: AbortSignal.timeout(AUTH_CHECK_TIMEOUT_MS),
       }, false, platformAccess.session)
-      : await api.get<MeResponse>("/api/v1/auth/me");
+      : await api.get<MeResponse>("/api/v1/auth/me", { signal: AbortSignal.timeout(AUTH_CHECK_TIMEOUT_MS) });
+    if (!me?.user || typeof me.user.id !== "string" || !me.user.id ||
+        !["SUPER_ADMIN", "WHITE_LABEL_ADMIN", "BUSINESS_ADMIN", "TEAM_LEAD", "AGENT"].includes(me.user.role)) {
+      throw new ApiClientError("INVALID_RESPONSE", 502, "Session details could not be verified.");
+    }
     try {
       if (me.readOnlyReason) window.sessionStorage.setItem(READ_ONLY_REASON_KEY, me.readOnlyReason);
       else window.sessionStorage.removeItem(READ_ONLY_REASON_KEY);
@@ -645,8 +763,10 @@ export async function fetchMeFull(platformAccess?: { token: string; session: Bro
       // Storage can be unavailable; the API still refuses changes.
     }
     return me;
-  } catch {
-    return null;
+  } catch (error) {
+    if (confirmedAuthRejection(error)) return null;
+    if (error instanceof ApiClientError && error.code === "SESSION_CHANGED") throw error;
+    throw unavailableAuthCheck(error);
   }
 }
 

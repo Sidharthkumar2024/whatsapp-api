@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { ChevronDown } from "lucide-react";
 import { api } from "../lib/api";
 
 type Assignee = { id: string; name: string };
@@ -15,6 +16,7 @@ export function InboxAssignment({ conversationId, assignee, onSaved }: {
   const [members, setMembers] = useState<Assignee[] | null>(null);
   const [choice, setChoice] = useState<string | null>(null);
   const [loadingError, setLoadingError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const assignedId = assignee?.id ?? "";
@@ -23,20 +25,25 @@ export function InboxAssignment({ conversationId, assignee, onSaved }: {
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
-    setLoadingError(null);
     void api.get<{ members: TeamMember[] }>("/api/v1/teams/members", { signal: controller.signal })
       .then(({ members }) => {
         if (!controller.signal.aborted) setMembers(members.filter(({ status }) => status === "ACTIVE"));
       })
       .catch(() => {
-        if (!controller.signal.aborted) setLoadingError("Could not load the team. Close and reopen to retry.");
+        if (!controller.signal.aborted) setLoadingError("Could not load team members.");
       });
     return () => controller.abort();
-  }, [open]);
+  }, [open, attempt]);
+
+  function retryMembers() {
+    setLoadingError(null);
+    setMembers(null);
+    setAttempt(current => current + 1);
+  }
 
   async function assign(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || !members || loadingError || selectedId === assignedId) return;
+    if (saving || !members || loadingError || selectedId === assignedId || (selectedId && !members.some(member => member.id === selectedId))) return;
     setSaving(true);
     setSaveError(null);
     try {
@@ -51,20 +58,28 @@ export function InboxAssignment({ conversationId, assignee, onSaved }: {
   }
 
   return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)} className="border-b border-[#e9edef] p-4 text-xs dark:border-[#2a3942]">
-      <summary className="cursor-pointer font-semibold">Chat assignment</summary>
-      {loadingError ? <p role="alert" className="mt-3 text-red-600 dark:text-red-300">{loadingError}</p> : members ? (
+    <details onToggle={(event) => {
+      const expanded = event.currentTarget.open;
+      if (expanded) retryMembers();
+      setOpen(expanded);
+    }} className="group border-b border-[var(--nx-border)] px-4 py-2 text-xs">
+      <summary className="nx-home-disclosure justify-between !px-0">Chat assignment<ChevronDown aria-hidden="true" className="nx-home-chevron group-open:rotate-180" /></summary>
+      {loadingError ? <div className="space-y-2 pb-3">
+        <p role="alert" className="text-[var(--nx-danger-text)]">{loadingError}</p>
+        <button type="button" onClick={retryMembers} className="nx-workspace-button min-h-10">Retry</button>
+      </div> : members ? (
         <form onSubmit={(event) => void assign(event)} className="mt-3 space-y-2">
           <label className="block space-y-1">
-            <span>Assigned team member</span>
-            <select value={selectedId} onChange={(event) => setChoice(event.target.value)} disabled={saving} className="w-full rounded-md border border-[#e9edef] bg-transparent p-2 dark:border-[#2a3942]">
+            <span className="font-semibold text-[var(--nx-muted)]">Assigned team member</span>
+            <select aria-label="Assigned team member" value={selectedId} onChange={(event) => { setChoice(event.target.value); setSaveError(null); }} disabled={saving} className="nx-workspace-field !min-h-11 w-full truncate">
               <option value="">Unassigned</option>
               {assignee && !members.some(({ id }) => id === assignedId) && <option value={assignedId} disabled>{assignee.name} (current)</option>}
               {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
             </select>
           </label>
-          {saveError && <p role="alert" className="text-red-600 dark:text-red-300">{saveError}</p>}
-          <button type="submit" disabled={saving || selectedId === assignedId} className="rounded-md border border-[#e9edef] px-3 py-1.5 font-medium disabled:opacity-50 dark:border-[#2a3942]">
+          {members.length === 0 && <p className="text-[var(--nx-muted)]">No active team members are available.</p>}
+          {saveError && <p role="alert" className="text-[var(--nx-danger-text)]">{saveError}</p>}
+          <button type="submit" disabled={saving || selectedId === assignedId || Boolean(selectedId && !members.some(member => member.id === selectedId))} className="nx-workspace-button min-h-10">
             {saving ? "Saving…" : "Save assignment"}
           </button>
         </form>

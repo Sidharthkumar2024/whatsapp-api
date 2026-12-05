@@ -13,8 +13,10 @@ import { ModernAlert } from "../../src/components/ui/ModernUI";
 import { AiDeleteButton } from "../../src/components/AiDeleteButton";
 import { AiKnowledgeNav } from "../../src/components/AiKnowledgeNav";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { useScopedUiSession } from "../../src/hooks/useScopedUiSession";
+import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
 import { useAuth } from "../../src/hooks/useAuth";
-import { api, ApiClientError, AUTH_TOKEN_CHANGED_EVENT, browserSessionIsCurrent, captureBrowserSession } from "../../src/lib/api";
+import { api, ApiClientError, AUTH_TOKEN_CHANGED_EVENT } from "../../src/lib/api";
 import { isImpersonating } from "../../src/lib/jwtDecode";
 
 const PROVIDERS = ["OPENAI", "ANTHROPIC", "GEMINI", "DEEPSEEK", "GROK", "GROQ", "MISTRAL", "OPENROUTER", "AZURE_OPENAI", "REPLICATE", "CUSTOM"] as const;
@@ -32,6 +34,8 @@ const VOICE_PREVIEW_PROVIDERS = new Set(["OPENAI", "ANTHROPIC", "GEMINI"]);
 const CUSTOMER_MODULES = [
   { id: "AI_AGENTS", label: "AI Agents", description: "AI bot replies, playground runs and AI Agent steps in chatbot flows." },
   { id: "VOICE_PREVIEW", label: "Voice Preview", description: "Choose this model for a browser voice preview when your workspace has Voice Preview enabled." },
+  { id: "COPYWRITING", label: "Copywriting", description: "Generate reviewed text drafts in AI Studio and Ads planner using your own provider account." },
+  { id: "ADS_OPTIMIZER", label: "Ads optimizer", description: "Analyze connected Meta ad performance. Suggestions never change your live ads." },
 ] as const;
 type CustomerModule = typeof CUSTOMER_MODULES[number]["id"];
 const providerField = "nx-workspace-field mt-1 min-h-11 w-full rounded-lg";
@@ -79,10 +83,15 @@ function supportsVoicePreview(provider: string, baseUrl?: string | null) {
   return VOICE_PREVIEW_PROVIDERS.has(provider) && !baseUrl?.trim();
 }
 
+function supportsModule(module: CustomerModule, provider: string, baseUrl?: string | null) {
+  if (module === "VOICE_PREVIEW") return supportsVoicePreview(provider, baseUrl);
+  return module === "AI_AGENTS" || provider !== "REPLICATE";
+}
+
 function effectiveModules(provider: string, baseUrl: string | null, modules?: CustomerModule[] | null) {
   return CUSTOMER_MODULES.filter(({ id }) =>
-    (id === "AI_AGENTS" || supportsVoicePreview(provider, baseUrl)) &&
-    (modules == null || modules.includes(id)),
+    supportsModule(id, provider, baseUrl) &&
+    (modules == null ? id === "AI_AGENTS" || id === "VOICE_PREVIEW" : modules.includes(id)),
   );
 }
 
@@ -94,27 +103,28 @@ export default function AiProvidersPage() {
   const { user, access, features, loading, signOut } = useAuth({ required: true });
   if (loading || !user) return <p className="p-8 text-sm text-[var(--nx-muted)]">Loading…</p>;
 
-  const canManage = RolePermissions[user.role].includes(Permissions.AI_PROVIDER_MANAGE) &&
+  const canRead = RolePermissions[user.role].includes(Permissions.AI_PROVIDER_MANAGE) &&
     (!access || access.permissions.includes(Permissions.AI_PROVIDER_MANAGE));
+  const canEdit = canRead && (user.role !== "SUPER_ADMIN" || canEditPlatformOperations(user.platformRole));
   const customerWorkspace = user.role === "BUSINESS_ADMIN" && Boolean(user.tenantId);
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
       <AiKnowledgeNav current="/ai-providers" role={user.role} permissions={access?.permissions} knowledge={features?.knowledgeBase} agents={features?.aiAgents} />
-      {canManage ? (
+      {canRead ? (
         <Suspense fallback={<p className="text-sm text-[var(--nx-muted)]">Loading AI providers…</p>}>
-          <ProviderSetup key={`${user.tenantId}:${user.id}`} customerWorkspace={customerWorkspace} />
+          <ProviderSetup key={platformActorUiKey(user, access?.permissions)} customerWorkspace={customerWorkspace} canEdit={canEdit} />
         </Suspense>
       ) : <p role="status" className="text-sm text-[var(--nx-muted)]">AI provider setup requires permission to manage AI providers.</p>}
     </DashboardShell>
   );
 }
 
-function ProviderSetup({ customerWorkspace }: { customerWorkspace: boolean }) {
+function ProviderSetup({ customerWorkspace, canEdit }: { customerWorkspace: boolean; canEdit: boolean }) {
   const requestedProvider = useSearchParams()?.get("provider");
   const handledProvider = useRef<string | null>(null);
-  const [session] = useState(captureBrowserSession);
+  const { session, isCurrent, invalidated } = useScopedUiSession();
   const [sessionChanged, setSessionChanged] = useState(false);
-  const canManageCustomerModules = customerWorkspace && !isImpersonating(session.access);
+  const canManageCustomerModules = canEdit && customerWorkspace && !isImpersonating(session.access);
   const [items, setItems] = useState<ProviderConfig[] | null>(null);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [provider, setProvider] = useState<string>("OPENAI");
@@ -148,35 +158,35 @@ function ProviderSetup({ customerWorkspace }: { customerWorkspace: boolean }) {
   const selectedModules = effectiveModules(provider, baseUrl, modules);
 
   const loadActivity = useCallback(async (config: ProviderConfig | null) => {
-    if (!browserSessionIsCurrent(session)) return;
+    if (!isCurrent()) return;
     setActivityFor(config);
     try {
       const events = await api.get<KeyEvent[]>(config ? `/api/v1/ai-providers/${config.id}/activity?limit=100` : "/api/v1/ai-providers/activity?limit=100");
-      if (browserSessionIsCurrent(session)) setActivity(events);
+      if (isCurrent()) setActivity(events);
     } catch {
-      if (browserSessionIsCurrent(session)) setActivity(null);
+      if (isCurrent()) setActivity(null);
     }
-  }, [session]);
+  }, [isCurrent]);
 
   const refresh = useCallback(async (config: ProviderConfig | null) => {
-    if (!browserSessionIsCurrent(session)) return;
+    if (!isCurrent()) return;
     try {
       setErr(null);
       const providers = await api.get<ProviderConfig[]>("/api/v1/ai-providers?includeDisabled=true");
-      if (!browserSessionIsCurrent(session)) return;
+      if (!isCurrent()) return;
       setItems(providers);
       const summary = await api.get<UsageSummary>("/api/v1/ai-providers/usage?days=30");
-      if (!browserSessionIsCurrent(session)) return;
+      if (!isCurrent()) return;
       setUsage(summary);
       await loadActivity(config);
     } catch (e) {
-      if (browserSessionIsCurrent(session)) setErr(e instanceof ApiClientError ? e.message : "Unable to load AI providers.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Unable to load AI providers.");
     }
-  }, [loadActivity, session]);
+  }, [loadActivity, isCurrent]);
 
   useEffect(() => {
     const sessionChange = () => {
-      if (browserSessionIsCurrent(session)) return;
+      if (isCurrent()) return;
       setApiKey("");
       setSetupOpen(false);
       setSessionChanged(true);
@@ -189,7 +199,7 @@ function ProviderSetup({ customerWorkspace }: { customerWorkspace: boolean }) {
       window.removeEventListener(AUTH_TOKEN_CHANGED_EVENT, sessionChange);
       window.removeEventListener("storage", sessionChange);
     };
-  }, [refresh, session]);
+  }, [refresh, isCurrent]);
 
   useEffect(() => {
     const dialog = setupDialog.current;
@@ -198,7 +208,7 @@ function ProviderSetup({ customerWorkspace }: { customerWorkspace: boolean }) {
   }, [setupOpen]);
 
   const openSetup = useCallback((key: string, config: ProviderConfig | null = null) => {
-    if (!browserSessionIsCurrent(session)) return;
+    if (!canEdit || !isCurrent()) return;
     setProvider(key);
     setEditing(config);
     setKind(config?.kind ?? "TEXT");
@@ -213,17 +223,17 @@ function ProviderSetup({ customerWorkspace }: { customerWorkspace: boolean }) {
     setApiKey("");
     setSetupError(null);
     setSetupOpen(true);
-  }, [session]);
+  }, [canEdit, isCurrent]);
 
   useEffect(() => {
     if (!requestedProvider || !VOICE_PREVIEW_PROVIDERS.has(requestedProvider)) {
       handledProvider.current = null;
       return;
     }
-    if (!canManageCustomerModules || !items || setupOpen || handledProvider.current === requestedProvider || !browserSessionIsCurrent(session)) return;
+    if (!canManageCustomerModules || !items || setupOpen || handledProvider.current === requestedProvider || !isCurrent()) return;
     handledProvider.current = requestedProvider;
     openSetup(requestedProvider, textConnection(items, requestedProvider));
-  }, [canManageCustomerModules, items, openSetup, requestedProvider, session, setupOpen]);
+  }, [canManageCustomerModules, items, openSetup, requestedProvider, isCurrent, setupOpen]);
 
   function toggleModule(id: CustomerModule) {
     const current = selectedModules.map((option) => option.id);
@@ -231,18 +241,18 @@ function ProviderSetup({ customerWorkspace }: { customerWorkspace: boolean }) {
   }
 
   async function loadModels() {
-    if (!browserSessionIsCurrent(session)) return;
+    if (!canEdit || !isCurrent()) return;
     setLoadingModels(true);
     setSetupError(null);
     try {
       const results = await api.post<string[]>("/api/v1/ai-providers/models", {
         provider, apiKey: apiKey.trim() || undefined, configId: editing?.id,
       });
-      if (!browserSessionIsCurrent(session)) return;
+      if (!isCurrent()) return;
       setModels(results);
       if (!results.length) setSetupError("This provider returned no models for this key.");
     } catch (error) {
-      if (browserSessionIsCurrent(session)) setSetupError(error instanceof ApiClientError ? error.message : "Unable to load models.");
+      if (isCurrent()) setSetupError(error instanceof ApiClientError ? error.message : "Unable to load models.");
     } finally {
       setLoadingModels(false);
     }
@@ -250,7 +260,7 @@ function ProviderSetup({ customerWorkspace }: { customerWorkspace: boolean }) {
 
   async function addProvider(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy || !browserSessionIsCurrent(session)) return;
+    if (!canEdit || busy || !isCurrent()) return;
     setBusy(true);
     setSetupError(null);
     setNotice(null);
@@ -262,7 +272,7 @@ function ProviderSetup({ customerWorkspace }: { customerWorkspace: boolean }) {
           label: `${PROVIDER_LABEL[provider]} · ${crypto.randomUUID()}`,
           value: apiKey.trim(),
         });
-        if (!browserSessionIsCurrent(session)) return;
+        if (!isCurrent()) return;
         unlinkedSecret = secret.id;
         setApiKey("");
       }
@@ -279,67 +289,67 @@ function ProviderSetup({ customerWorkspace }: { customerWorkspace: boolean }) {
         ? await api.patch<ProviderConfig>(`/api/v1/ai-providers/${editing.id}`, { ...settings, status })
         : await api.post<ProviderConfig>("/api/v1/ai-providers", { ...settings, provider, kind, status });
       unlinkedSecret = undefined;
-      if (!browserSessionIsCurrent(session)) return;
+      if (!isCurrent()) return;
       if (enabled) {
         try {
           const result = await api.post<TestResult>(`/api/v1/ai-providers/${saved.id}/test`, {});
-          if (browserSessionIsCurrent(session)) setNotice(result.ok ? "Provider saved. Connection test passed." : `Provider saved. Test failed: ${result.message}`);
+          if (isCurrent()) setNotice(result.ok ? "Provider saved. Connection test passed." : `Provider saved. Test failed: ${result.message}`);
         } catch {
-          if (browserSessionIsCurrent(session)) setNotice("Provider saved. The connection test could not complete.");
+          if (isCurrent()) setNotice("Provider saved. The connection test could not complete.");
         }
       } else setNotice("Provider saved and disabled.");
-      if (!browserSessionIsCurrent(session)) return;
+      if (!isCurrent()) return;
       setSetupOpen(false);
       await refresh(activityFor);
     } catch (e) {
-      if (!browserSessionIsCurrent(session)) return;
+      if (!isCurrent()) return;
       if (unlinkedSecret && e instanceof ApiClientError && e.status >= 400 && e.status < 500) {
         await api.delete(`/api/v1/secret-vault/${unlinkedSecret}`).catch(() => {});
       }
-      if (browserSessionIsCurrent(session)) setSetupError(e instanceof ApiClientError ? e.message : "Unable to save provider.");
+      if (isCurrent()) setSetupError(e instanceof ApiClientError ? e.message : "Unable to save provider.");
     } finally {
       setBusy(false);
     }
   }
 
   async function testProvider(id: string) {
-    if (!browserSessionIsCurrent(session)) return;
+    if (!canEdit || !isCurrent()) return;
     setErr(null);
     setNotice(null);
     try {
       const r = await api.post<TestResult>(`/api/v1/ai-providers/${id}/test`, {});
-      if (!browserSessionIsCurrent(session)) return;
+      if (!isCurrent()) return;
       setNotice(`${r.ok ? "OK" : "Failed"}: ${r.message}`);
       await loadActivity(activityFor);
     } catch (e) {
-      if (browserSessionIsCurrent(session)) setErr(e instanceof ApiClientError ? e.message : "Test failed.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Test failed.");
     }
   }
 
   async function setDefault(id: string) {
-    if (!browserSessionIsCurrent(session)) return;
+    if (!canEdit || !isCurrent()) return;
     try {
       await api.post(`/api/v1/ai-providers/${id}/set-default`, {});
       await refresh(activityFor);
     } catch (e) {
-      if (browserSessionIsCurrent(session)) setErr(e instanceof ApiClientError ? e.message : "Unable to set default.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Unable to set default.");
     }
   }
 
   async function remove(id: string) {
-    if (busy || !browserSessionIsCurrent(session)) return;
+    if (!canEdit || busy || !isCurrent()) return;
     setBusy(true);
     try {
       await api.delete(`/api/v1/ai-providers/${id}`);
       await refresh(activityFor?.id === id ? null : activityFor);
     } catch (e) {
-      if (browserSessionIsCurrent(session)) setErr(e instanceof ApiClientError ? e.message : "Unable to delete.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Unable to delete.");
     } finally {
       setBusy(false);
     }
   }
 
-  if (sessionChanged) return <p role="status" className="text-sm text-[var(--nx-muted)]">The browser account changed. Reopen AI providers to continue.</p>;
+  if (sessionChanged || invalidated) return <p role="status" className="text-sm text-[var(--nx-muted)]">The browser account changed. Reopen AI providers to continue.</p>;
 
   return (
     <>
@@ -351,8 +361,10 @@ function ProviderSetup({ customerWorkspace }: { customerWorkspace: boolean }) {
           then the rest by ascending priority. Keys live in the Secret Vault.
           {customerWorkspace && " Your AI bots use these keys first; replies on your own keys don't use NexaFlow AI credits but count toward your monthly AI limit."}
         </p>
+        {customerWorkspace && <p className="mt-2 max-w-2xl text-sm text-[var(--nx-muted)]">Enable Copywriting for AI Studio and Ads planner text, or Ads optimizer for Meta campaign analysis. These two tools require your own selected connection and never fall back to a platform key or debit a Nexa Flow wallet. Ad image variations separately require a successfully tested OpenAI key. Provider bills are authoritative; recorded usage amounts can omit unknown provider costs.</p>}
       </div>
 
+      {!canEdit && <p role="status" className="nx-surface mb-4 p-3 text-sm text-[var(--nx-muted)]">Your platform role is read-only. Provider configuration and activity remain visible; connection changes and tests require Owner or Operations.</p>}
       {err && (
         <ModernAlert type="error" title="AI provider request failed" message={err} onDismiss={() => setErr(null)} dismissLabel="Dismiss provider error" className="mb-4" />
       )}
@@ -375,18 +387,18 @@ function ProviderSetup({ customerWorkspace }: { customerWorkspace: boolean }) {
         {PROVIDERS.filter(key => key !== "REPLICATE").map(key => {
           const config = textConnection(items ?? [], key);
           const icon = PROVIDER_ICONS[key];
-          return <button type="button" key={key} aria-haspopup="dialog" onClick={() => openSetup(key, config)}
+          return <button type="button" key={key} disabled={!canEdit} aria-haspopup={canEdit ? "dialog" : undefined} onClick={() => openSetup(key, config)}
             className="flex min-h-24 items-start gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-left hover:border-[var(--nx-control-selected-border)] hover:bg-[var(--nx-surface-raised)]">
             <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-white text-slate-800">
               {icon ? <img src={`/ai-providers/${icon}.svg`} alt="" className="size-6" /> : <Plug size={22} aria-hidden="true" />}
             </span>
             <span className="min-w-0"><span className="block font-semibold text-[var(--nx-text)]">{PROVIDER_LABEL[key]}</span>
-              <span className="mt-1 block text-xs text-[var(--nx-muted)]">{config?.hasKey ? config.status === "DISABLED" ? "Disabled" : config.defaultModel || "Key saved" : "Not connected · Add API key"}</span>
+              <span className="mt-1 block text-xs text-[var(--nx-muted)]">{config?.hasKey ? config.status === "DISABLED" ? "Disabled" : config.defaultModel || "Key saved" : canEdit ? "Not connected · Add API key" : "Not connected"}</span>
             </span>
           </button>;
         })}
       </section>
-      <dialog ref={setupDialog} aria-labelledby="provider-setup-title" onCancel={event => { event.preventDefault(); if (!busy && !loadingModels) { setApiKey(""); setSetupOpen(false); } }}
+      {canEdit && <dialog ref={setupDialog} aria-labelledby="provider-setup-title" onCancel={event => { event.preventDefault(); if (!busy && !loadingModels) { setApiKey(""); setSetupOpen(false); } }}
         className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55">
         <form onSubmit={addProvider} className="space-y-4">
           <header className="flex items-center justify-between gap-3">
@@ -426,7 +438,7 @@ function ProviderSetup({ customerWorkspace }: { customerWorkspace: boolean }) {
             <fieldset className="space-y-2 rounded-lg border border-[var(--nx-border)] p-3" disabled={busy}>
               <legend className="px-1 text-sm font-semibold">Modules</legend>
               {CUSTOMER_MODULES.map(({ id, label: moduleLabel, description }) => {
-                const available = id === "AI_AGENTS" || supportsVoicePreview(provider, baseUrl);
+                const available = supportsModule(id, provider, baseUrl);
                 return (
                   <label key={id} className="flex min-h-11 items-center gap-3 rounded-lg bg-[var(--nx-surface-raised)] px-3 py-2">
                     <input
@@ -441,7 +453,7 @@ function ProviderSetup({ customerWorkspace }: { customerWorkspace: boolean }) {
                     <span>
                       <span className="block text-sm font-medium">{moduleLabel}</span>
                       <span id={`provider-module-${id}`} className="block text-xs text-[var(--nx-muted)]">
-                        {available ? description : "Voice Preview uses official OpenAI, Claude and Gemini text connections."}
+                        {available ? description : id === "VOICE_PREVIEW" ? "Voice Preview uses official OpenAI, Claude and Gemini text connections." : "Choose a supported text AI provider for this module. Replicate is for images."}
                       </span>
                     </span>
                   </label>
@@ -461,7 +473,7 @@ function ProviderSetup({ customerWorkspace }: { customerWorkspace: boolean }) {
             <button type="submit" disabled={busy || loadingModels || (!apiKey.trim() && !editing?.hasKey)} className="nx-workspace-button nx-workspace-button-primary rounded-lg">{busy ? "Saving…" : enabled ? "Save & test" : "Save"}</button>
           </div>
         </form>
-      </dialog>
+      </dialog>}
 
       <div>
         <section className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
@@ -498,13 +510,13 @@ function ProviderSetup({ customerWorkspace }: { customerWorkspace: boolean }) {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <button onClick={() => openSetup(it.provider, it)} className="nx-workspace-button mr-2 rounded-lg px-2.5 text-xs">Edit</button>
+                        {canEdit && <><button onClick={() => openSetup(it.provider, it)} className="nx-workspace-button mr-2 rounded-lg px-2.5 text-xs">Edit</button>
                         <button onClick={() => void testProvider(it.id)} className="mr-2 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Test</button>
-                        <button onClick={() => void loadActivity(it)} className="mr-2 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Activity</button>
-                        {!it.isDefault && (
+                        </>}<button onClick={() => void loadActivity(it)} className="mr-2 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Activity</button>
+                        {canEdit && !it.isDefault && (
                           <button onClick={() => void setDefault(it.id)} className="mr-2 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Set default</button>
                         )}
-                        <AiDeleteButton name={it.label} disabled={busy} onDelete={() => remove(it.id)} />
+                        {canEdit && <AiDeleteButton name={it.label} disabled={busy} onDelete={() => remove(it.id)} />}
                       </td>
                     </tr>
                   ))}

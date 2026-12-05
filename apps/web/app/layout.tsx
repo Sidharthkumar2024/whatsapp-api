@@ -1,4 +1,5 @@
 import { WhatsAppCalling } from "../src/components/WhatsAppCalling";
+import { AuthRecoveryProvider } from "../src/components/AuthRecoveryProvider";
 import type { Metadata } from "next";
 import "../src/globals.css";
 import { I18nProvider } from "../src/i18n/I18nProvider";
@@ -63,7 +64,7 @@ export default function RootLayout({
         />
       </head>
       <body className="h-full antialiased">
-        <I18nProvider>{children}<WhatsAppCalling /></I18nProvider>
+        <I18nProvider><AuthRecoveryProvider>{children}<WhatsAppCalling /></AuthRecoveryProvider></I18nProvider>
       </body>
     </html>
   );

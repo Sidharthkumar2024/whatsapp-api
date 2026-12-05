@@ -4,13 +4,14 @@
 //
 // All write paths go through routes shipped in slices 1-4.
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, FlaskConical, Plus, Settings2, X } from "lucide-react";
+import { FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Bot, FlaskConical, Plus, RefreshCw, Search, Settings2, X } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { AiDeleteButton } from "../../src/components/AiDeleteButton";
-import { AiKnowledgeNav } from "../../src/components/AiKnowledgeNav";
+import { AutomationChannelsNav } from "../../src/components/AutomationChannelsNav";
+import { AiAgentChannelBindings } from "../../src/components/AiAgentChannelBindings";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import { api, ApiClientError } from "../../src/lib/api";
+import { api, ApiClientError, browserSessionIsCurrent, captureBrowserSession, type BrowserSessionSnapshot } from "../../src/lib/api";
 
 type AgentStatus = "DRAFT" | "ACTIVE" | "DISABLED" | "ARCHIVED";
 type Provider = "openai" | "anthropic";
@@ -114,8 +115,22 @@ const TOOL_HELP: Record<(typeof ALLOWED_TOOLS)[number], string> = {
   TRANSFER_TO_HUMAN: "Escalates to the routing queue.",
   SEND_TEMPLATE: "Resolves a template for a downstream send node.",
   LOOKUP_CONTACT: "Reads the current contact profile.",
-  LOOKUP_ORDER: "Reserved for commerce integrations.",
+  LOOKUP_ORDER: "Looks up orders already linked to this workspace and customer.",
 };
+const PERSONA_STARTERS = [
+  { name: "Customer support", prompt: "You are a helpful customer support assistant. Answer clearly using the business knowledge available to you. Ask a short clarifying question when needed. Never invent policies, prices or promises; hand off to the team when you cannot verify an answer." },
+  { name: "Sales enquiries", prompt: "You help customers understand the business's published products and services. Ask what they need, explain relevant information from the knowledge base, and offer an appropriate next step. Do not invent availability, discounts or checkout links." },
+  { name: "Lead qualification", prompt: "You help the team understand new enquiries. Ask concise questions about the customer's needs and preferred next step. Use only the actions explicitly allowed for this bot, and hand off when the customer requests a person." },
+  { name: "Appointment assistant", prompt: "You help customers with appointment enquiries. Ask which service and time they prefer. Use the available booking actions when permitted, and never confirm a booking until the action confirms it. Hand off if the requested slot cannot be verified." },
+  { name: "FAQ and policies", prompt: "You answer frequently asked questions using the attached business knowledge. Keep answers short and accurate, distinguish confirmed policies from unknown details, and ask the team to help when the sources do not answer the question." },
+] as const;
+
+function AgentEditorSection({ id, title, description, children }: { id: string; title: string; description: string; children: ReactNode }) {
+  return <section aria-labelledby={id} className="grid min-w-0 gap-4 border-b border-[var(--nx-border)] py-6 last:border-b-0 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-8">
+    <div className="min-w-0"><h3 id={id} className="text-sm font-semibold text-[var(--nx-text)]">{title}</h3><p className="mt-2 text-sm leading-6 text-[var(--nx-muted)]">{description}</p></div>
+    <div className="min-w-0 space-y-4">{children}</div>
+  </section>;
+}
 const FALLBACKS: Fallback[] = ["ESCALATE_TO_HUMAN", "SEND_TEMPLATE", "SILENT"];
 const FALLBACK_LABEL: Record<Fallback, string> = {
   ESCALATE_TO_HUMAN: "Hand off to a person",
@@ -176,16 +191,23 @@ function parseDraftNumber(value: number, fallback: number): number {
 }
 
 export default function AiAgentsPage() {
-  const { user, access, features, loading, signOut } = useAuth({
+  const { user, access, features, products, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
-  const [knowledgeBases, setKnowledgeBases] = useState<Array<{ id: string; name: string }>>([]);
+  const [knowledgeBases, setKnowledgeBases] = useState<Array<{ id: string; name: string; _count?: { entries: number } }>>([]);
   const [knowledgeBasesError, setKnowledgeBasesError] = useState(false);
   const [agents, setAgents] = useState<Agent[]>([]);
   const playgroundDialog = useRef<HTMLDialogElement>(null);
   const botDialog = useRef<HTMLDialogElement>(null);
   const agentListRequest = useRef(0);
+  const agentListAbort = useRef<AbortController | null>(null);
+  const agentListSession = useRef<BrowserSessionSnapshot | null>(null);
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [listState, setListState] = useState<"loading" | "ready" | "error">("loading");
+  const [listError, setListError] = useState<string | null>(null);
+  const [listTotal, setListTotal] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editorAgent, setEditorAgent] = useState<Agent | null>(null);
   const [draft, setDraft] = useState(emptyDraft);
@@ -211,27 +233,47 @@ export default function AiAgentsPage() {
     [draft.model, draft.provider],
   );
 
-  async function refreshAgents(nextSelectedId = selectedId, filter = statusFilter) {
+  const selectedKnowledgeBase = knowledgeBases.find(base => base.id === draft.knowledgeBaseId);
+
+  async function refreshAgents(nextSelectedId = selectedId, filter = statusFilter, query = search) {
     const requestId = ++agentListRequest.current;
+    agentListAbort.current?.abort();
+    const session = agentListSession.current ??= captureBrowserSession();
+    if (!browserSessionIsCurrent(session)) {
+      setAgents([]); setSelectedId(null); setKnownDefault(undefined);
+      setListError("The browser account changed. Reopen Bots & playground to load the current workspace.");
+      setListState("error");
+      return;
+    }
+    const controller = new AbortController();
+    agentListAbort.current = controller;
+    setListState("loading");
+    setListError(null);
     try {
       const params = new URLSearchParams();
       params.set("limit", "100");
       if (filter !== "ALL") params.set("status", filter);
+      if (query.trim()) params.set("search", query.trim());
       const data = await api.get<AgentListResponse>(
         `/api/v1/ai-agents?${params.toString()}`,
+        { signal: controller.signal },
       );
-      if (requestId !== agentListRequest.current) return;
+      if (requestId !== agentListRequest.current || controller.signal.aborted || !browserSessionIsCurrent(session)) return;
       setAgents(data.agents);
+      setListTotal(data.pagination.total);
+      setListState("ready");
       const defaultBot = data.agents.find((agent) => agent.isDefault);
       if (defaultBot) setKnownDefault(defaultBot);
-      else if (filter === "ALL") setKnownDefault(data.pagination.total <= data.agents.length ? null : undefined);
+      else if (filter === "ALL" && !query.trim()) setKnownDefault(data.pagination.total <= data.agents.length ? null : undefined);
       setSelectedId((selection) => {
         const wanted = nextSelectedId ?? selection;
         return data.agents.find(({ id }) => id === wanted)?.id ?? data.agents[0]?.id ?? null;
       });
     } catch (e) {
-      if (requestId !== agentListRequest.current) return;
-      setErr(e instanceof ApiClientError ? e.message : "Agent list load failed.");
+      if (requestId !== agentListRequest.current || controller.signal.aborted) return;
+      if (!browserSessionIsCurrent(session) || e instanceof ApiClientError && [401, 403].includes(e.status)) { setAgents([]); setSelectedId(null); setKnownDefault(undefined); }
+      setListError(e instanceof ApiClientError ? e.message : "Agent list load failed.");
+      setListState("error");
     }
   }
 
@@ -250,16 +292,18 @@ export default function AiAgentsPage() {
 
   useEffect(() => {
     if (user) {
+      agentListSession.current = captureBrowserSession();
       void refreshAgents();
       void refreshSettings();
     }
+    return () => { agentListRequest.current += 1; agentListAbort.current?.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
   useEffect(() => {
     if (!user || features?.knowledgeBase === false) return;
     let cancelled = false;
-    api.get<Array<{ id: string; name: string }>>("/api/v1/knowledge-base/collections")
+    api.get<Array<{ id: string; name: string; _count?: { entries: number } }>>("/api/v1/knowledge-base/collections")
       .then((bases) => { if (!cancelled) setKnowledgeBases(bases); })
       .catch(() => { if (!cancelled) setKnowledgeBasesError(true); });
     return () => { cancelled = true; };
@@ -329,6 +373,11 @@ export default function AiAgentsPage() {
     };
   }
 
+  function applyPersonaStarter(prompt: string) {
+    if (draft.persona.trim() && draft.persona !== prompt && !window.confirm("Replace the current persona instructions with this starter? Your other bot settings will stay as they are.")) return;
+    setDraft(current => ({ ...current, persona: prompt }));
+  }
+
   function validateDraft(): string | null {
     const body = payloadFromDraft();
     if (!body.name) return "Agent name is required.";
@@ -387,7 +436,8 @@ export default function AiAgentsPage() {
         const created = await api.post<Agent>("/api/v1/ai-agents", body);
         setNotice("Bot saved as a draft. Publish it when it’s ready for customers.");
         setStatusFilter("ALL");
-        await refreshAgents(created.id, "ALL");
+        setSearch(""); setSearchInput("");
+        await refreshAgents(created.id, "ALL", "");
         botDialog.current?.close();
       }
     } catch (e) {
@@ -457,8 +507,8 @@ export default function AiAgentsPage() {
       setAutoReply(next);
       setNotice(
         next
-          ? "Auto-reply enabled. The default agent will answer un-routed inbound DMs."
-          : "Auto-reply disabled. Inbound DMs without a flow trigger go unanswered.",
+          ? "WhatsApp auto-reply enabled. The default bot will answer WhatsApp messages that match no flow."
+          : "WhatsApp auto-reply disabled. Messages still reach your Inbox.",
       );
     } catch (e) {
       setErr(
@@ -503,8 +553,8 @@ export default function AiAgentsPage() {
   const inactiveDefault = knownDefault && knownDefault.status !== "ACTIVE" ? knownDefault : null;
 
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
-      <AiKnowledgeNav current="/ai-agents" role={user.role} permissions={access?.permissions} knowledge={features?.knowledgeBase} agents={features?.aiAgents} />
+    <DashboardShell user={user} features={features} products={products} signOut={signOut}>
+      <AutomationChannelsNav current="/ai-agents" role={user.role} permissions={access?.permissions} features={features} products={products} />
       <header className="mb-5 flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Bots &amp; playground</h1>
@@ -576,9 +626,17 @@ export default function AiAgentsPage() {
 
       <div className="min-w-0 space-y-4">
         <section aria-label="Bot list" className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
-          <label className="flex flex-wrap items-center gap-3 text-sm font-medium">
-            Status
-            <select className="nx-workspace-field nx-workspace-select min-h-11 min-w-[10rem]"
+          <form className="flex flex-wrap items-end gap-3" onSubmit={event => {
+            event.preventDefault();
+            const query = searchInput.trim(); setSearch(query);
+            void refreshAgents(selectedId, statusFilter, query);
+          }}>
+            <div className="min-w-0 flex-1 sm:min-w-48"><label htmlFor="bot-list-search" className="text-sm font-medium">Search bots</label>
+              <input id="bot-list-search" type="search" maxLength={200} value={searchInput} onChange={event => setSearchInput(event.target.value)} disabled={busy} placeholder="Name or description" className="nx-workspace-field mt-1 min-h-11 w-full" />
+            </div>
+            <button type="submit" disabled={busy} className="nx-workspace-button min-h-11 gap-2"><Search size={16} aria-hidden="true" />Search</button>
+            <div><label htmlFor="bot-list-status" className="text-sm font-medium">Status</label>
+            <select id="bot-list-status" className="nx-workspace-field nx-workspace-select mt-1 min-h-11 min-w-[10rem]"
               value={statusFilter} disabled={busy}
               onChange={event => {
                 const status = event.target.value as typeof statusFilter;
@@ -589,11 +647,17 @@ export default function AiAgentsPage() {
                 {status === "ALL" ? "All statuses" : AGENT_STATUS_LABELS[status]}
               </option>)}
             </select>
-          </label>
-          <ul className="mt-3 flex max-h-52 flex-wrap gap-2 overflow-y-auto">
-            {agents.length === 0 && (
+            </div>
+            <button type="button" disabled={busy || listState === "loading"} onClick={() => void refreshAgents()} className="nx-workspace-button min-h-11 gap-2"><RefreshCw size={16} aria-hidden="true" className={listState === "loading" ? "animate-spin" : ""} />Refresh bots</button>
+            {search && <button type="button" disabled={busy} className="nx-workspace-button min-h-11" onClick={() => { setSearch(""); setSearchInput(""); void refreshAgents(selectedId, statusFilter, ""); }}>Clear search</button>}
+          </form>
+          {listState === "loading" && <p role="status" className="mt-3 text-sm text-[var(--nx-muted)]">Loading bots…</p>}
+          {listState === "error" && <div role="alert" className="nx-status-danger mt-3 rounded-lg border p-3 text-sm"><p>{listError}</p>{agents.length > 0 && <p className="mt-1">The previous list is still shown.</p>}<button type="button" disabled={busy} onClick={() => void refreshAgents()} className="nx-workspace-button mt-2 min-h-10">Retry loading bots</button></div>}
+          {listState === "ready" && <p className="mt-3 text-xs text-[var(--nx-muted)]">{agents.length < listTotal ? `Showing ${agents.length} of ${listTotal} matching bots. Refine the search to find a bot.` : `${listTotal} ${listTotal === 1 ? "bot" : "bots"}${search || statusFilter !== "ALL" ? " match these filters" : ""}.`}</p>}
+          <ul aria-busy={listState === "loading"} className="mt-3 flex max-h-52 flex-wrap gap-2 overflow-y-auto">
+            {agents.length === 0 && listState === "ready" && (
               <li className="py-2 text-sm text-[var(--nx-muted)]">
-                {statusFilter === "ALL" ? "No bots yet. Create a bot to get started." : "No bots match this status."}
+                {search ? "No bots match this search and status. Try another name or description." : statusFilter === "ALL" ? "No bots yet. Create a bot to get started." : "No bots match this status."}
               </li>
             )}
             {agents.map((a) => (
@@ -601,7 +665,7 @@ export default function AiAgentsPage() {
                 <button
                   type="button"
                   onClick={() => setSelectedId(a.id)}
-                  disabled={busy}
+                  disabled={busy || listState === "loading"}
                   aria-pressed={selectedId === a.id}
                   className={`nx-workspace-button min-h-11 max-w-full gap-2 rounded-full px-3 ${selectedId === a.id ? "nx-workspace-button-primary" : ""}`}
                 >
@@ -630,14 +694,16 @@ export default function AiAgentsPage() {
             <AiDeleteButton name={selected.name} disabled={busy} onDelete={removeSelected} />
           </div>
         </section>}
+        {selected && <AiAgentChannelBindings key={selected.id} agentId={selected.id} agentName={selected.name} status={selected.status} />}
         <dialog ref={botDialog} aria-labelledby="bot-setup-heading" onCancel={event => { if (busy) event.preventDefault(); }}
-          className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] backdrop:bg-slate-950/55">
+          className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-6xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] backdrop:bg-slate-950/55">
           <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-3 sm:px-6">
             <h2 id="bot-setup-heading" className="text-lg font-semibold">{editorAgent ? "Edit AI bot" : "New AI bot"}</h2>
             <button type="button" className="nx-workspace-button min-h-11 min-w-11" aria-label="Close" disabled={busy} onClick={() => botDialog.current?.close()}><X size={18} aria-hidden="true" /></button>
           </div>
           <form onSubmit={save}>
-            <div className="space-y-5 p-4 sm:p-6">
+            <div className="min-w-0 px-4 sm:px-6">
+            <AgentEditorSection id="ai-bot-basics" title="Basic settings" description="Name this bot and describe its purpose for your team. New bots start as drafts; publishing is a separate action.">
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
                 Name
@@ -666,6 +732,10 @@ export default function AiAgentsPage() {
               </label>
             </div>
 
+            <p className="text-xs text-[var(--nx-muted)]">Current status: <span className="font-semibold">{editorAgent ? AGENT_STATUS_LABELS[editorAgent.status] : "Draft"}</span>. Saving does not enable reply channels.</p>
+            </AgentEditorSection>
+            <AgentEditorSection id="ai-bot-persona" title="Persona & instructions" description="Set the bot's tone, boundaries and response guidance. Prompt starters replace only these instructions after your confirmation.">
+            <div role="group" aria-label="Persona prompt starters" className="flex flex-wrap gap-2">{PERSONA_STARTERS.map(starter => <button key={starter.name} type="button" disabled={busy} className="nx-workspace-button min-h-11 px-3 text-sm" onClick={() => applyPersonaStarter(starter.prompt)}>Use {starter.name} prompt</button>)}</div>
             <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
               Persona (system prompt)
               <textarea
@@ -682,6 +752,9 @@ export default function AiAgentsPage() {
               <span className="mt-1 block text-right text-xs text-[var(--nx-muted)]">{draft.persona.length.toLocaleString()} / 8,000</span>
             </label>
 
+            </AgentEditorSection>
+            <AgentEditorSection id="ai-bot-model" title="Model & response settings" description="Keep the configured provider and model, or adjust generation settings for this bot. These settings are saved with the bot.">
+            <details className="rounded-xl border border-[var(--nx-border)] p-4"><summary className="cursor-pointer text-sm font-semibold">Advanced model settings</summary><div className="mt-4 space-y-4">
             {/* Model + tuning */}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
@@ -782,6 +855,9 @@ export default function AiAgentsPage() {
               ))}
             </div>
 
+            </div></details>
+            </AgentEditorSection>
+            <AgentEditorSection id="ai-bot-knowledge" title="Knowledge base (RAG)" description="Choose the saved business information this bot can use. Refine the sources with categories, tags and retrieval count.">
             {/* Knowledge scope */}
             <fieldset className="min-w-0 rounded-xl border border-[var(--nx-border)] p-4">
               <legend className="px-1 text-sm font-semibold text-[var(--nx-text)]">
@@ -790,7 +866,7 @@ export default function AiAgentsPage() {
               {(features?.knowledgeBase !== false || draft.knowledgeBaseId) && (
                 <label className="mt-2 block text-sm font-medium text-[var(--nx-text)]">
                   Knowledge base
-                  <select
+                  <select aria-label="Knowledge base"
                     className="nx-workspace-field nx-workspace-select mt-2 block min-h-11 w-full rounded-lg"
                     value={draft.knowledgeBaseId}
                     disabled={knowledgeBasesError}
@@ -802,6 +878,7 @@ export default function AiAgentsPage() {
                     )}
                     {knowledgeBases.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
                   </select>
+                  {typeof selectedKnowledgeBase?._count?.entries === "number" && <span className="mt-2 block text-xs text-[var(--nx-muted)]">{selectedKnowledgeBase!._count!.entries.toLocaleString()} saved entries in this knowledge base.</span>}
                   {knowledgeBasesError && <span className="mt-1 block text-xs text-[var(--nx-muted)]">Knowledge bases could not load.</span>}
                 </label>
               )}
@@ -873,6 +950,8 @@ export default function AiAgentsPage() {
               </div>
             </fieldset>
 
+            </AgentEditorSection>
+            <AgentEditorSection id="ai-bot-tools" title="Allowed actions" description="Select only the actions this bot may propose. Each action still follows the workspace's existing permissions and safeguards.">
             {/* Tools */}
             <fieldset className="min-w-0 rounded-xl border border-[var(--nx-border)] p-4">
               <legend className="px-1 text-sm font-semibold text-[var(--nx-text)]">
@@ -919,6 +998,11 @@ export default function AiAgentsPage() {
               </span>
             </fieldset>
 
+            </AgentEditorSection>
+            <AgentEditorSection id="ai-bot-channels" title="Reply channel setup" description="Channel assignments are managed separately for saved bots.">
+              <p className="text-sm text-[var(--nx-muted)]">{editorAgent ? "Use Reply channels on the bot page to review its available connections after saving or cancelling this editor." : "Create this draft first, then choose its available connections in Reply channels on the bot page."} Saving this form does not turn on automatic replies.</p>
+            </AgentEditorSection>
+            <AgentEditorSection id="ai-bot-fallback" title="Fallback & safeguards" description="Choose what should happen when the bot cannot answer safely. A saved WhatsApp template is separate from a generated reply.">
             {/* Fallback */}
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
@@ -962,8 +1046,9 @@ export default function AiAgentsPage() {
               )}
             </div>
 
+            </AgentEditorSection>
             {editorAgent && (
-              <div className="flex flex-wrap items-center gap-2 border-t border-[var(--nx-border)] pt-4">
+              <div className="flex flex-wrap items-center gap-2 py-5"><p className="w-full text-xs text-[var(--nx-muted)]">Publishing uses the saved bot. Save changes first to include your edits.</p>
                 <>
                   {editorAgent.status !== "ACTIVE" && editorAgent.status !== "ARCHIVED" && (
                     <button

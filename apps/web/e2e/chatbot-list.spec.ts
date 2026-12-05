@@ -6,6 +6,7 @@ test("Chatbots opens authorized tools and filters, edits and activates saved bot
   let simple = { ...base, id: "pricing", name: "Pricing bot" };
   const advanced = { ...base, id: "branching", name: "Branching bot", isPublished: true, trigger: "first_message", triggerKeywords: [], isSimple: false, nodeCount: 5 };
   const mutations: Array<Record<string, unknown>> = [];
+  let listReads = 0;
 
   await page.addInitScript(() => {
     localStorage.setItem("nx_access", "chatbot-list-fixture");
@@ -18,7 +19,10 @@ test("Chatbots opens authorized tools and filters, edits and activates saved bot
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     const ok = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
     if (path === "/api/v1/auth/me") return ok({ user: { id: "owner", tenantId: "workspace", name: "Owner", email: "owner@example.test", role: "BUSINESS_ADMIN" }, features: { knowledgeBase: false } });
-    if (path === "/api/v1/chatbot") return ok([simple, advanced]);
+    if (path === "/api/v1/chatbot") {
+      listReads += 1;
+      return ok([simple, advanced]);
+    }
     if (path === "/api/v1/chatbot/pricing" && request.method() === "PATCH") {
       const payload = request.postDataJSON();
       mutations.push(payload);
@@ -39,6 +43,17 @@ test("Chatbots opens authorized tools and filters, edits and activates saved bot
   await expect(tools.getByRole("link", { name: "AI & Knowledge" })).toHaveCount(0);
   const list = page.getByRole("region", { name: "Saved chatbots" });
   const statuses = list.getByRole("group", { name: "Chatbot status" });
+  const triggerFilter = list.getByRole("combobox", { name: "Trigger", exact: true });
+  await expect(triggerFilter.getByRole("option", { name: "First message" })).toHaveCount(1);
+  await triggerFilter.selectOption("first_message");
+  await expect(list.getByRole("heading", { name: "Branching bot" })).toBeVisible();
+  await expect(list.getByRole("heading", { name: "Pricing bot" })).toHaveCount(0);
+  const beforeRefresh = listReads;
+  await list.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect.poll(() => listReads).toBeGreaterThan(beforeRefresh);
+  await expect(triggerFilter).toHaveValue("first_message");
+  await expect(list.getByRole("heading", { name: "Pricing bot" })).toHaveCount(0);
+  await triggerFilter.selectOption("");
   await statuses.getByRole("button", { name: "Published" }).click();
   await expect(list.getByRole("link", { name: "Open builder" })).toHaveAttribute("href", "/flows/branching/edit");
   await expect(list.getByRole("heading", { name: "Pricing bot" })).toHaveCount(0);
