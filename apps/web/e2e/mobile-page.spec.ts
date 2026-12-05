@@ -4,15 +4,15 @@ test("mobile page gives Android and iPhone their own install paths", async ({ pa
   await page.goto("/mobile");
   await expect(page.getByRole("heading", { level: 1, name: "Your team inbox. Ready to go." })).toBeVisible();
   const download = page.getByRole("link", { name: "Download Android preview", exact: true });
-  await expect(download).toHaveAttribute("href", "https://whatsapp.nexadly.com/downloads/Nexa-Flow-Inbox-Preview-0.2.4.apk");
+  await expect(download).toHaveAttribute("href", "https://whatsapp.nexadly.com/downloads/Nexa-Flow-Preview-0.2.6.apk");
   expect((await download.boundingBox())?.height).toBeGreaterThanOrEqual(48);
 
   const apps = page.getByRole("region", { name: "Choose your device" });
   const android = apps.getByRole("article", { name: "Android" });
   const iphone = apps.getByRole("article", { name: "iPhone" });
   const apk = android.getByRole("link", { name: "Download Android APK", exact: true });
-  await expect(apk).toHaveAttribute("href", "https://whatsapp.nexadly.com/downloads/Nexa-Flow-Inbox-Preview-0.2.4.apk");
-  await expect(android).toContainText("Preview 0.2.4");
+  await expect(apk).toHaveAttribute("href", "https://whatsapp.nexadly.com/downloads/Nexa-Flow-Preview-0.2.6.apk");
+  await expect(android).toContainText("Preview 0.2.6");
   await expect(android).toContainText("Swipe between the Welcome screens");
   await expect(android).toContainText("Notification settings");
   await expect(android).toContainText("Set up alerts");
