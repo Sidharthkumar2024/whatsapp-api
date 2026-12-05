@@ -86,6 +86,7 @@ RUN addgroup --system --gid 1001 nodejs \
 # test runners are intentionally absent from the live API image.
 COPY --from=prod-deps --chown=nexaflow:nodejs /app/node_modules ./node_modules
 COPY --from=prod-deps --chown=nexaflow:nodejs /app/apps/api/node_modules ./apps/api/node_modules
+COPY --from=prod-deps --chown=nexaflow:nodejs /app/packages/shared/node_modules ./packages/shared/node_modules
 COPY --from=build --chown=nexaflow:nodejs /app/package.json ./package.json
 COPY --from=build --chown=nexaflow:nodejs /app/packages/db/package.json ./packages/db/package.json
 COPY --from=build --chown=nexaflow:nodejs /app/packages/db/dist ./packages/db/dist
@@ -97,6 +98,9 @@ COPY --from=build --chown=nexaflow:nodejs /app/apps/api/tsconfig.json ./apps/api
 COPY --from=build --chown=nexaflow:nodejs /app/apps/api/dist ./apps/api/dist
 COPY --from=build --chown=nexaflow:nodejs /app/apps/api/package.json ./apps/api/package.json
 COPY --from=build --chown=nexaflow:nodejs /app/apps/api/docker-entrypoint.sh ./apps/api/docker-entrypoint.sh
+
+# Check imports against the actual production tree before shipping the image.
+RUN node --import tsx --input-type=module -e 'await import("@nexaflow/shared")'
 
 USER nexaflow
 

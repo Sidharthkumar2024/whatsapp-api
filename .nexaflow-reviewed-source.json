@@ -197,8 +197,8 @@
       "bytes": 10455
     },
     "apps/api/Dockerfile": {
-      "sha256": "118bfbc70150312bc13f7cd75232f8ae28d86875159cd36a829d00b97e36b0c0",
-      "bytes": 5257
+      "sha256": "2b881100d4e61d9049ec36bb65f7da5d606afc20b04e51dd508d218015bc99a5",
+      "bytes": 5527
     },
     "apps/api/docker-entrypoint.sh": {
       "sha256": "b8f8e7d75641ddff989644530c44b3ebb06c1cf955da2d53387124a91bd51535",
@@ -8413,8 +8413,8 @@
       "bytes": 5446
     },
     "deploy/vps/Caddyfile": {
-      "sha256": "7c0e8ca3c49f3add80ecf64e163f056de6c46c8b1818c4cc43e5b86912e59c1e",
-      "bytes": 4308
+      "sha256": "ac38d94fac776e7a24983d06596e050caea49a521a59f04c6d9a9963a38f5028",
+      "bytes": 4601
     },
     "deploy/vps/bootstrap.sh": {
       "sha256": "fe9b39e8f790ced3cf206d033b19b094306bfdd031968d7e8e0d58cdce00ba3a",
@@ -10352,5 +10352,19 @@
     "generated build/cache directories",
     "private environment/key artifacts"
   ],
-  "productionDeployed": false
+  "productionDeployed": false,
+  "runtimePackagingDelta": [
+    {
+      "file": "apps/api/Dockerfile",
+      "previousSha256": "118bfbc70150312bc13f7cd75232f8ae28d86875159cd36a829d00b97e36b0c0",
+      "sha256": "2b881100d4e61d9049ec36bb65f7da5d606afc20b04e51dd508d218015bc99a5",
+      "bytes": 5527
+    },
+    {
+      "file": "deploy/vps/Caddyfile",
+      "previousSha256": "7c0e8ca3c49f3add80ecf64e163f056de6c46c8b1818c4cc43e5b86912e59c1e",
+      "sha256": "ac38d94fac776e7a24983d06596e050caea49a521a59f04c6d9a9963a38f5028",
+      "bytes": 4601
+    }
+  ]
 }
