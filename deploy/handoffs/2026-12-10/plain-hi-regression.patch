@@ -1,0 +1,26 @@
+--- a/apps/api/src/routes/whatsappInboundMedia.routes.test.ts
++++ b/apps/api/src/routes/whatsappInboundMedia.routes.test.ts
+@@ -123,6 +123,23 @@
+   expect(await response.text()).toBe("EVENT_RECEIVED");
+ }
+ 
++it.each(["primary-phone", "secondary-phone"])("accepts signed plain Hi for the exact receiving number %s and ignores a replay", async phoneNumberId => {
++  mocks.findIdentity.mockResolvedValue({ phoneNumberId, accessToken: "receiving-number-credential" });
++  const message = { from: "12025550101", id: "plain-hi-message", timestamp, type: "text", text: { body: "Hi" } };
++  await postMessages(phoneNumberId, [message]);
++  await vi.waitFor(() => expect(mocks.emitWebhook).toHaveBeenCalledWith(tenant.id, "MESSAGE_RECEIVED", expect.objectContaining({ messageId: message.id })));
++  expect(mocks.findNumber).toHaveBeenCalledWith(phoneNumberId);
++  expect(mocks.createMessage).toHaveBeenCalledWith(expect.objectContaining({
++    content: "Hi", metaMessageId: message.id, conversationId: conversation.id,
++    whatsappScope: { tenantId: tenant.id, contactId: "contact-a", phoneNumberId },
++  }));
++  expect(mocks.download).not.toHaveBeenCalled();
++  mocks.hasProcessed.mockResolvedValue(true);
++  await postMessages(phoneNumberId, [message]);
++  expect(mocks.createMessage).toHaveBeenCalledTimes(1);
++  expect(mocks.emitWebhook).toHaveBeenCalledTimes(1);
++});
++
+ it("only sends an arrival read receipt for a newly saved message on the opted-in receiving number", async () => {
+   const inbound = { from: "12025550101", id: "arrival-message", timestamp, type: "text", text: { body: "Hello" } };
+   mocks.findReceiptMode.mockResolvedValue({ readReceiptsOnArrival: true });

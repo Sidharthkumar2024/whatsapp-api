@@ -28,3 +28,7 @@ Checked on the new Nexa Flow VPS on 10 December 2026. These are observations, no
 - Deployment completed. Receipt reports API and web healthy, worker and environment unchanged. API image: sha256:69fb773425bd1dd337e3df14a88d3b932e24e89388938ee24d0e0aaab991f00f. Web image: sha256:e811bb436bc1589aff40b4ce37a3adb7fa7ec469da73269f3714e22e5fe97cf3.
 - Authenticated Safari Cutz & Bangs Needs attention page visibly shows two detected issues for one active number: blocked/expired connection and Meta payment error 141006. It distinguishes these from the saved-state number card and does not attribute absent incoming messages to billing.
 - Worker, environment, database, APK and credentials were unchanged. Actual fresh inbound test remains pending.
+
+## Additional Inbox checks
+
+Nine targeted API/service suites passed (87 tests). Added and passed two signed plain-text Hi route regressions for primary and secondary receiving numbers, including duplicate-delivery suppression. The combined covered set is 89 tests; external Meta delivery remains unproven. The latest Chrome hosting console shows the correct Nexa Flow host, but the attempted fresh read-only query has not produced output, so no new production inbound count is claimed.
