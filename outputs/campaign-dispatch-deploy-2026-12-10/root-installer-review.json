@@ -1,0 +1,15 @@
+{
+  "status": "APPROVED_FOR_READ_ONLY_PREFLIGHT",
+  "rootReviewedInstaller": true,
+  "executionPerformed": false,
+  "reviewNotes": [
+    "Read complete installer and builder, source independently approved earlier. Found auth receipt schema error; corrected candidate now uses exact unchangedApi/unchangedWorker predecessor fields and authentic-schema regression. Reran32 local guards. UI-first release is now live; campaign live preflight and provider acceptance remain separate."
+  ],
+  "artifacts": {
+    "deploy-campaign-dispatch.py": "46256c30d159efb67a58ac99ea3ea6c50b350f3afec8ef6fad67240f4c73c182",
+    "deploy-campaign-dispatch-20261210.py": "149c806f27960055c093853d985ff47b91ad05cafd3cda2fb1a14845d568e997",
+    "prepare-bundle.py": "6b5fcf193de8cdbbb0dd8fcb1febb15c11375b87ba80bd9ce257a325e4f352a0",
+    "check-installer-guards.py": "efe9a06a786243d87d25d04067906253a35fb8c5ecae400c9b07c5afbca8e678"
+  },
+  "payloadSha256": "6071febf023fbce0c108278bd9c11c7334c16404cf56602c4b3e0d817a0dcd75"
+}
