@@ -1,0 +1,166 @@
+--- a/apps/api/src/services/needsAttention.service.ts
++++ b/apps/api/src/services/needsAttention.service.ts
+@@ -4,6 +4,9 @@
+ import { conversationScopeConditions, isChatRestricted } from "./conversationAccess";
+ import { getConversationHistoryChannelAvailability } from "./channelAvailability.service";
+ import { getUserFeatures } from "./features.service";
++
++import { checkNumberHealth } from "./wabaNumber.service";
++import { recheckTenantMetaBilling } from "./metaSignup.service";
+ 
+ const DAY = 86_400_000;
+ const LIMIT = 5;
+@@ -87,25 +90,64 @@
+   const numberIds = actor.customRole?.numberIds ?? [];
+   const scope: Prisma.WabaNumberWhereInput = { tenantId: actor.tenantId, ...(numberIds.length ? { id: { in: numberIds } } : {}) };
+   const where: Prisma.WabaNumberWhereInput = { ...scope, OR: [{ status: { not: "ACTIVE" } }, { qualityRating: { equals: "RED", mode: "insensitive" } },
+-    { accountStatus: { in: ["PENDING", "FLAGGED", "RESTRICTED", "DISCONNECTED", "BANNED"], mode: "insensitive" } }] };
++    { accountStatus: { in: ["PENDING", "FLAGGED", "RESTRICTED", "DISCONNECTED", "BANNED", "BLOCKED"], mode: "insensitive" } }] };
+   const [count, total, unknown, saved] = await Promise.all([
+     prisma.wabaNumber.count({ where }), prisma.wabaNumber.count({ where: scope }),
+     prisma.wabaNumber.count({ where: { ...scope, qualityRating: null, accountStatus: null } }),
+     prisma.wabaNumber.findMany({ where, orderBy: [{ updatedAt: "desc" }, { id: "asc" }], take: LIMIT, select: { label: true, status: true, qualityRating: true, accountStatus: true } }),
+   ]);
+   return { status: "ready", count, note: `${total} saved numbers; ${unknown} have no saved health result. This is saved state, not a live Meta check. Showing up to five requiring action.`, href: total ? "/whatsapp-numbers" : "/whatsapp-settings",
+-    items: saved.map(number => ({ label: number.label || "WhatsApp number", detail: [number.status !== "ACTIVE" ? "Number disabled" : "", number.qualityRating?.toUpperCase() === "RED" ? "Low quality rating" : "", ["PENDING", "FLAGGED", "RESTRICTED", "DISCONNECTED", "BANNED"].includes(number.accountStatus?.toUpperCase() ?? "") ? `Saved account status: ${number.accountStatus!.toLowerCase()}` : ""].filter(Boolean).join(" · "), href: "/whatsapp-numbers" })) };
++    items: saved.map(number => ({ label: number.label || "WhatsApp number", detail: [number.status !== "ACTIVE" ? "Number disabled" : "", number.qualityRating?.toUpperCase() === "RED" ? "Low quality rating" : "", ["PENDING", "FLAGGED", "RESTRICTED", "DISCONNECTED", "BANNED", "BLOCKED"].includes(number.accountStatus?.toUpperCase() ?? "") ? `Saved account status: ${number.accountStatus!.toLowerCase()}` : ""].filter(Boolean).join(" · "), href: "/whatsapp-numbers" })) };
++}
++
++// Bound provider traffic independently of workspace size; never infer healthy from an unknown check.
++async function connectionChecks(actor: AttentionActor): Promise<AttentionSection> {
++  if (!can(actor, Permissions.WABA_CONFIGURE)) return unavailable("Your role cannot manage WhatsApp connections.");
++  if (!(await getConversationHistoryChannelAvailability(actor.tenantId)).channels.WHATSAPP) return unavailable("WhatsApp is unavailable for this workspace.");
++  const numberIds = actor.customRole?.numberIds ?? [];
++  const scope: Prisma.WabaNumberWhereInput = { tenantId: actor.tenantId, status: "ACTIVE", ...(numberIds.length ? { id: { in: numberIds } } : {}) };
++  const visible = await prisma.wabaNumber.findMany({ where: scope, orderBy: [{ isPrimary: "desc" }, { id: "asc" }], take: LIMIT + 1, select: { id: true, label: true, isPrimary: true } });
++  const targets = visible.slice(0, LIMIT);
++  if (!targets.length) return { status: "ready", count: 0, note: "No active numbers are available to check. Connect a number in WhatsApp Settings.", href: "/whatsapp-settings", items: [] };
++  const items: AttentionItem[] = [];
++  let unknown = 0;
++  for (let offset = 0; offset < targets.length; offset += 3) {
++    const results = await Promise.allSettled(targets.slice(offset, offset + 3).map(async number => {
++      const health = await checkNumberHealth(actor.tenantId, number.id);
++      if (health.status !== "available") return null;
++      const reasons = [
++        health.messagingStatus === "BLOCKED" ? "Meta reports messaging blocked" : health.messagingStatus === "LIMITED" ? "Meta reports messaging limited" : "",
++        health.verificationStatus === "EXPIRED" ? "Phone code verification expired; review the number in WhatsApp Manager" : "",
++        ...(health.entities ?? []).filter(entity => entity.messagingStatus !== "AVAILABLE").map(entity => `${entity.type === "WABA" ? "WhatsApp account" : entity.type === "BUSINESS" ? "Business portfolio" : entity.type === "APP" ? "Meta app" : "Phone number"}: ${entity.messagingStatus.toLowerCase()}`),
++      ].filter(Boolean);
++      return { unknown: health.messagingStatus == null, item: reasons.length ? { label: number.label || "WhatsApp number", detail: reasons.join(" · "), href: "/whatsapp-numbers" } : undefined };
++    }));
++    for (const result of results) {
++      if (result.status === "rejected" || result.value === null) unknown++;
++      else {
++        if (result.value.unknown) unknown++;
++        if (result.value.item) items.push(result.value.item);
++      }
++    }
++  }
++  // Tenant billing describes only the primary connection: never reveal it to a role limited to secondary numbers.
++  if (targets.some(number => number.isPrimary)) {
++    const billing = await recheckTenantMetaBilling(actor.tenantId).catch(() => ({ status: "unknown" as const }));
++    if (billing.status === "action_required") items.push({ label: "Meta payment needs attention", detail: `Meta reports payment error ${billing.errorCode}. Review your payment method in WhatsApp Settings. This can block business-initiated messages; it does not establish why an incoming message is missing.`, href: "/whatsapp-settings" });
++    else if (billing.status === "unknown") unknown++;
++  }
++  return { status: unknown && !items.length ? "error" : "ready", ...(unknown && !items.length ? {} : { count: items.length }), items, href: "/whatsapp-numbers", note: `Live Meta checks for ${targets.length} active numbers. ${unknown} checks could not confirm current status.${visible.length > LIMIT ? " More numbers remain unchecked; use WhatsApp Numbers to check all." : ""} The count is detected issues, not a count of all connected numbers. Phone code verification is separate from Cloud API registration. These checks are read-only.` };
+ }
+ 
+ export async function getNeedsAttention(request: RequestWithAuth, now = new Date()) {
+   const actor = await currentAttentionActor(request);
+   const since = new Date(now.getTime() - 30 * DAY);
+-  const tasks = [unread(actor, now), failedCampaigns(actor, since, now), subscription(actor, now), numbers(actor)];
++  const tasks = [unread(actor, now), failedCampaigns(actor, since, now), subscription(actor, now), numbers(actor), connectionChecks(actor)];
+   const sections = await Promise.allSettled(tasks);
+   // A role/number/assignment revocation during aggregation must discard the response.
+   const latest = await currentAttentionActor(request);
+   if (JSON.stringify(actor) !== JSON.stringify(latest)) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Workspace access changed. Refresh your session.");
+   const result = (index: number): AttentionSection => sections[index].status === "fulfilled" ? sections[index].value : { status: "error", note: "This section could not be loaded. Refresh to try again.", items: [] };
+   return { generatedAt: now.toISOString(), campaignPeriod: { from: since.toISOString(), through: now.toISOString() },
+-    unread: result(0), campaigns: result(1), subscription: result(2), numbers: result(3) };
++    unread: result(0), campaigns: result(1), subscription: result(2), numbers: result(3), connection: result(4) };
+ }
+--- a/apps/web/app/needs-attention/page.tsx
++++ b/apps/web/app/needs-attention/page.tsx
+@@ -23,8 +23,10 @@
+   campaigns: Section;
+   subscription: Section;
+   numbers: Section;
++  connection?: Section;
+ }
+ const cards = [
++  { key: "connection", title: "Live WhatsApp connection checks", action: "Review WhatsApp numbers" },
+   { key: "unread", title: "Unread WhatsApp chats", action: "Open WhatsApp Inbox" },
+   { key: "campaigns", title: "Failed campaign attempts", action: "Open Campaigns" },
+   { key: "subscription", title: "Software plan expiry", action: "Open Billing" },
+@@ -60,13 +62,14 @@
+         <div><h1 className="text-2xl font-semibold tracking-tight">Needs attention</h1><p className="mt-2 max-w-2xl text-sm text-[var(--nx-muted)]">Review saved activity and account warnings available to your role. Each category keeps its own count.</p></div>
+         <button type="button" onClick={() => setAttempt(value => value + 1)} disabled={busy} className="nx-workspace-button inline-flex min-h-11 items-center gap-2 px-4 disabled:opacity-60"><RefreshCw aria-hidden="true" className={`size-4 ${busy ? "animate-spin motion-reduce:animate-none" : ""}`} />Refresh</button>
+       </header>
+-      {busy && <p role="status" className="text-sm text-[var(--nx-muted)]">Checking saved activity…</p>}
++      {busy && <p role="status" className="text-sm text-[var(--nx-muted)]">Checking activity and WhatsApp health…</p>}
+       {current?.error && <div role="alert" className="nx-surface space-y-3 border border-[var(--nx-danger-border)] p-5"><p>{current.error}</p><button type="button" className="nx-workspace-button min-h-11 px-4" onClick={() => setAttempt(value => value + 1)}>Retry</button></div>}
+       {current?.data && <>
+         <p className="text-xs text-[var(--nx-muted)]">Updated {new Date(current.data.generatedAt).toLocaleString()}. Campaign attempt period: {new Date(current.data.campaignPeriod.from).toLocaleDateString()} – {new Date(current.data.campaignPeriod.through).toLocaleDateString()}.</p>
+         <div className="grid gap-4 md:grid-cols-2" aria-busy={busy}>
+           {cards.map(card => {
+             const section = current.data![card.key];
++            if (!section) return null;
+             const ready = section.status === "ready";
+             return <section key={card.key} aria-labelledby={`attention-${card.key}`} className="nx-surface min-w-0 space-y-4 rounded-2xl p-5">
+               <div className="flex items-start justify-between gap-3"><h2 id={`attention-${card.key}`} className="text-base font-semibold">{card.title}</h2>{ready && (section.count ?? 0) > 0 && <AlertCircle aria-label="Requires review" className="size-5 shrink-0 text-[var(--nx-danger-text)]" />}</div>
+--- a/apps/api/src/routes/needs-attention.routes.test.ts
++++ b/apps/api/src/routes/needs-attention.routes.test.ts
+@@ -5,13 +5,15 @@
+ import needsAttention from "./needs-attention.routes";
+ 
+ vi.hoisted(() => { process.env.JWT_SECRET ??= "attention-fixture-signing-key-only"; });
+-const mocks = vi.hoisted(() => ({ actor: vi.fn(), chats: vi.fn(), attempts: vi.fn(), campaigns: vi.fn(), groups: vi.fn(), campaignNames: vi.fn(), subscription: vi.fn(), numbers: vi.fn(), numberRows: vi.fn(), history: vi.fn(), features: vi.fn() }));
++const mocks = vi.hoisted(() => ({ actor: vi.fn(), chats: vi.fn(), attempts: vi.fn(), campaigns: vi.fn(), groups: vi.fn(), campaignNames: vi.fn(), subscription: vi.fn(), numbers: vi.fn(), numberRows: vi.fn(), history: vi.fn(), features: vi.fn(), health: vi.fn(), billing: vi.fn() }));
+ vi.mock("@nexaflow/db", async original => ({ ...await original<typeof import("@nexaflow/db")>(), prisma: {
+   user: { findFirst: mocks.actor }, conversation: { count: mocks.chats }, message: { count: mocks.attempts, groupBy: mocks.groups },
+   campaign: { count: mocks.campaigns, findMany: mocks.campaignNames }, subscription: { findFirst: mocks.subscription },
+   wabaNumber: { count: mocks.numbers, findMany: mocks.numberRows },
+ } }));
+ vi.mock("../services/channelAvailability.service", () => ({ getConversationHistoryChannelAvailability: mocks.history }));
++vi.mock("../services/wabaNumber.service", () => ({ checkNumberHealth: mocks.health }));
++vi.mock("../services/metaSignup.service", () => ({ recheckTenantMetaBilling: mocks.billing }));
+ vi.mock("../services/features.service", () => ({ getUserFeatures: mocks.features }));
+ vi.mock("../middleware/auth", async original => ({ ...await original<typeof import("../middleware/auth")>(),
+   requireAuth: (req: Request, _res: Response, next: NextFunction) => req.get("x-fixture-auth") === "yes" ? next() : next(new ApiError("UNAUTHORIZED", 401, "Authentication required.")),
+@@ -37,10 +39,36 @@
+   mocks.groups.mockResolvedValue([{ campaignId: "campaign-a", _count: { _all: 7 } }]); mocks.campaignNames.mockResolvedValue([{ id: "campaign-a", name: "Past campaign" }]);
+   mocks.subscription.mockResolvedValue({ status: "ACTIVE", isTrial: false, trialEndsAt: null, currentPeriodEnd: new Date(Date.now() + 2 * 86_400_000), plan: { priceInPaisa: 100 } });
+   mocks.numbers.mockResolvedValue(1); mocks.numberRows.mockResolvedValue([{ label: "Support", status: "ACTIVE", qualityRating: "RED", accountStatus: null }]);
++  mocks.health.mockResolvedValue({ status: "available", messagingStatus: "AVAILABLE", verificationStatus: "VERIFIED" }); mocks.billing.mockResolvedValue({ status: "available" });
+   mocks.history.mockResolvedValue({ channels: { WHATSAPP: true } }); mocks.features.mockResolvedValue({ campaigns: true });
+ });
+ 
+ describe("read-only Needs attention", () => {
++  it("surfaces blocked messaging, expired verification and confirmed billing without treating them as missing inbound proof", async () => {
++    mocks.numberRows.mockImplementation(({ select }) => Promise.resolve(select.id ? [{ id: "number-a", label: "Salon", isPrimary: true }] : []));
++    mocks.health.mockResolvedValue({ status: "available", messagingStatus: "BLOCKED", verificationStatus: "EXPIRED", entities: [{ type: "WABA", messagingStatus: "BLOCKED" }] });
++    mocks.billing.mockResolvedValue({ status: "action_required", errorCode: "141006" });
++    const section = (await request()).body.data.connection;
++    expect(section.count).toBe(2);
++    expect(section.items[0].detail).toContain("Phone code verification expired");
++    expect(section.items[0].detail).toContain("messaging blocked");
++    expect(section.items[1]).toMatchObject({ label: "Meta payment needs attention", href: "/whatsapp-settings" });
++    expect(section.items[1].detail).toContain("does not establish why an incoming message is missing");
++    expect(mocks.health).toHaveBeenCalledWith("tenant-a", "number-a");
++  });
++  it("preserves unknown provider results and bounds checks to five numbers", async () => {
++    mocks.numberRows.mockImplementation(({ select }) => Promise.resolve(select.id ? Array.from({ length: 6 }, (_, i) => ({ id: `number-${i}`, label: "Number", isPrimary: i === 0 })) : []));
++    mocks.health.mockRejectedValue(new Error("Provider unavailable")); mocks.billing.mockResolvedValue({ status: "unknown" });
++    const section = (await request()).body.data.connection;
++    expect(section.status).toBe("error"); expect(section).not.toHaveProperty("count"); expect(section.note).toContain("6 checks could not confirm");
++    expect(section.note).toContain("More numbers remain unchecked"); expect(mocks.health).toHaveBeenCalledTimes(5);
++  });
++  it("does not expose connection or billing checks to a number-scoped Team Lead", async () => {
++    mocks.actor.mockResolvedValue(actor("TEAM_LEAD", custom([...RolePermissions[UserRole.TEAM_LEAD], Permissions.WABA_CONFIGURE])));
++    const section = (await request("TEAM_LEAD")).body.data.connection;
++    expect(section.status).toBe("unavailable"); expect(section).not.toHaveProperty("count");
++    expect(mocks.billing).not.toHaveBeenCalled(); expect(mocks.health).not.toHaveBeenCalled();
++  });
+   it("returns separate exact counts, existing report links and no-store metadata", async () => {
+     const result = await request(); expect(result.status).toBe(200); expect(result.cache).toBe("private, no-store");
+     expect(result.body.data).toMatchObject({ unread: { count: 3 }, campaigns: { count: 7, relatedCount: 2, items: [{ href: "/campaigns/campaign-a/report" }] }, subscription: { count: 1 }, numbers: { count: 1, items: [{ label: "Support", detail: "Low quality rating" }] } });
