@@ -1,0 +1,11 @@
+# Meta SDK real-readiness correction
+
+One runtime file only: apps/web/src/lib/metaEmbeddedSignup.ts. Current deployed baseline SHA256 c15cc392b7716add1a98a483092596315af194bd010acf67ee5a420439a80150; candidate f1834328419786cf6d2fd544fcfcbe827a18be304bccf669411e7de43a616fb4. Runtime patch SHA256 03d0b1ad40de96a007fcb012614494cbf826bd00f67150ebb31cf2defb55ca9a. Source only; root owns deployment.
+
+Current Facebook sdk.js is a bootstrap that installs an FB object with __buffer and loads a second real SDK bundle asynchronously. The old onload readiness check could return that bootstrap object into setup.sdk. Replacing window.FB later does not replace that captured reference; clicking could keep queueing login against a stale stub. This was reproduced with the actual public bootstrap in an isolated VM with a networkless fake document and in a controlled browser with delayed inner bundle.
+
+The loader now waits for documented fbAsyncInit and rejects buffered stubs. It coalesces concurrent loads, initializes the same real SDK/app once, requires reload on conflicting app initialization and cleans up the ready callback on failure. The 15-second failure timeout/retry remains; stale bootstrap state is cleared after timeout so retry can load anew. An already-real SDK and real-SDK test mocks remain supported. No signup options, origins, provider scopes, registration, billing or credit-line behavior changed. The optional read-only diagnostic artifact was not embedded or deployed.
+
+Checks: eight SDK readiness units plus seven existing launcher units passed. Sixteen Home/primary/secondary browser cases passed; an additional two-stage-bootstrap browser regression passed separately. Web TypeScript and scoped ESLint passed. Independent review passed with 15/15 units and 10/10 Home browser cases, including the delayed real SDK regression; exact runtime after hash and patch identity verified.
+
+Official reference: https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/implementation documents fbAsyncInit initialization. Public bootstrap inspected at https://connect.facebook.net/en_US/sdk.js (SHA256 da4fe4a580c474ff62f5089e997373badb88ced95599a74c243e1a55c17c16c7). No real Meta consent, WABA connection, phone registration or message send was performed by this agent.

@@ -1,0 +1,10 @@
+{
+  "files": [
+    {
+      "path": "apps/web/src/lib/metaEmbeddedSignup.ts",
+      "beforeSha256": "c15cc392b7716add1a98a483092596315af194bd010acf67ee5a420439a80150",
+      "afterSha256": "f1834328419786cf6d2fd544fcfcbe827a18be304bccf669411e7de43a616fb4",
+      "bytes": 6958
+    }
+  ]
+}
