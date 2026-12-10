@@ -1,0 +1,381 @@
+"""Guarded customer bug release: API+web only; no worker/env/Caddy/APK/schema changes."""
+import fcntl
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+SERVICES = ("api", "web")
+R = Path("/opt/nexaflow/releases") / P["base"]
+E = Path("/etc/nexaflow/production.env")
+M = R / ".nexaflow-reviewed-source.json"
+D = Path("/root/nexaflow-migration/customer-bugs-20261211")
+WEB_LABEL = "com.nexaflow.customer-bugs.web-source"
+API_LABEL = "com.nexaflow.customer-bugs.api-source"
+CONTEXT_LABEL = "com.nexaflow.customer-bugs.build-context"
+ALLOWED = set(['apps/api/src/routes/public-webchat.routes.ts', 'apps/api/src/services/numberManagement.service.ts', 'apps/api/src/services/wabaNumber.service.ts', 'apps/api/src/services/webchatWidget.service.ts', 'apps/web/app/channels/page.tsx', 'apps/web/app/instagram/chatbots/page.tsx', 'apps/web/app/instagram/page.tsx', 'apps/web/app/meta-ads/page.tsx', 'apps/web/app/social/page.tsx', 'apps/web/app/webchat/page.tsx', 'apps/web/app/whatsapp-numbers/[id]/page.tsx', 'apps/web/app/whatsapp-numbers/page.tsx', 'apps/web/src/components/HomeWhatsAppConnect.tsx', 'apps/web/src/components/WabaNumbersPanel.tsx', 'apps/web/src/components/numbers/SecondaryNumberSignup.tsx', 'apps/web/src/hooks/useInbox.ts', 'apps/web/src/lib/metaAdsPopup.ts'])
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+
+def run(args):
+    return subprocess.check_output(args, stderr=subprocess.STDOUT).decode().strip()
+
+def regular(path):
+    require(path.is_file() and not any(item.is_symlink() for item in [path, *path.parents]), "Unexpected protected path")
+    return path.read_bytes()
+
+def source_path(name):
+    path = Path(name)
+    require(not path.is_absolute() and ".." not in path.parts, "Invalid source path")
+    return R / path
+
+def write(path, data, mode=0o600, uid=None, gid=None):
+    require(not path.is_symlink(), "Symlink refused")
+    temporary = path.with_name(path.name + ".customer-bugs-tmp")
+    require(not temporary.exists(), "Temporary file already exists")
+    with open(temporary, "xb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.chmod(temporary, mode)
+    if uid is not None:
+        os.chown(temporary, uid, gid)
+    os.replace(temporary, path)
+
+def inspect(service, missing=False):
+    result = subprocess.run(["docker", "inspect", "nexaflow-" + service + "-1"], capture_output=True)
+    if result.returncode:
+        require(missing, "Required container unavailable: " + service)
+        return None
+    return json.loads(result.stdout)[0]
+
+def identity(service, missing=False):
+    value = inspect(service, missing)
+    if value is None:
+        return None
+    return {"id": value["Id"], "image": value["Image"], "startedAt": value["State"]["StartedAt"],
+            "configSha256": digest(canonical({key: value[key] for key in ["Config", "HostConfig", "Mounts"]}))}
+
+def service_contract(value):
+    # Image, generated hostname and Compose labels change on recreation. The
+    # environment, process contract, mounts and network mode must not change.
+    return digest(canonical({
+        "config": {key: value["Config"].get(key) for key in ["Env", "Entrypoint", "Cmd", "User", "WorkingDir", "Healthcheck", "ExposedPorts"]},
+        "mounts": value["Mounts"], "networkMode": value["HostConfig"].get("NetworkMode"),
+        "binds": value["HostConfig"].get("Binds"), "portBindings": value["HostConfig"].get("PortBindings"),
+    }))
+
+def healthy(service):
+    state = inspect(service)["State"]
+    return state["Running"] and state.get("Health", {}).get("Status", "healthy") == "healthy"
+
+def image_id(tag):
+    result = subprocess.run(["docker", "image", "inspect", tag, "--format", "{{.Id}}"], capture_output=True)
+    return result.stdout.decode().strip() if result.returncode == 0 else None
+
+def compose(override, *args):
+    subprocess.run(["docker", "compose", "--project-name", "nexaflow", "--env-file", str(E),
+                    "-f", str(R / "deploy/vps/docker-compose.prod.yml"), "-f", str(override), *args], cwd=R, check=True)
+
+def file_metadata(path):
+    state = path.stat()
+    return {"mode": state.st_mode & 0o777, "uid": state.st_uid, "gid": state.st_gid}
+
+def runtime_mode():
+    # Evaluate privately; never print the resolved Compose environment.
+    config = json.loads(run(["docker", "compose", "--project-name", "nexaflow", "--env-file", str(E),
+                            "-f", str(R / "deploy/vps/docker-compose.prod.yml"), "config", "--format", "json"]))
+    env = config["services"]["api"].get("environment", {})
+    require(env.get("NEXAFLOW_SCHEMA_MODE") == "external" and env.get("APP_MODE") == "api", "Externally managed API schema mode required")
+    run(["docker", "exec", "nexaflow-api-1", "node", "-e", 'if(process.env.NEXAFLOW_SCHEMA_MODE!=="external"||process.env.APP_MODE!=="api")process.exit(2)'])
+
+def wait_services(expected):
+    for _ in range(60):
+        ready = True
+        for service in SERVICES:
+            value = inspect(service, missing=True)
+            if value is None:
+                ready = False
+                continue
+            state = value["State"]
+            require(state["Status"] not in ["exited", "dead", "restarting"] and state.get("Health", {}).get("Status") != "unhealthy", "Service startup failed: " + service)
+            if value["Image"] != expected[service] or not healthy(service):
+                ready = False
+        if ready:
+            return
+        time.sleep(2)
+    raise RuntimeError("API/web health failed")
+
+
+def source_hash(path):
+    require(not any(item.is_symlink() for item in [path, *path.parents]), "Source symlink refused")
+    return digest(regular(path)) if path.exists() else None
+
+
+def sources(phase):
+    for row in P["files"]:
+        require(source_hash(source_path(row["path"])) == row[phase], "Selected source drift: " + row["path"])
+
+
+def preserved_guard():
+    require(Path("/opt/nexaflow/current").resolve() == R, "Release drift")
+    require(digest(regular(E)) == P["baseline"]["environmentSha256"], "Environment drift")
+    for name, expected in P["receiptHashes"].items():
+        require(digest(regular(Path(name))) == expected, "Predecessor receipt drift: " + name)
+    for service in ["worker", "caddy"]:
+        require(identity(service) == P["baseline"]["containers"][service], "Preserved service drift: " + service)
+    for tag, expected in P["baseline"]["localTags"].items():
+        require(image_id(tag) == expected, "Default image tag drift")
+    for name, expected in P["dependencies"].items():
+        require(source_hash(source_path(name)) == expected, "Unselected source drift: " + name)
+    active = json.loads(run(["docker", "exec", "nexaflow-caddy-1", "wget", "-qO-", "http://127.0.0.1:2019/config/"]))
+    require(digest(canonical(active)) == P["baseline"]["activeCaddyConfigSha256"], "Active Caddy configuration drift")
+    for name, expected in P["baseline"]["apks"].items():
+        path = Path(name)
+        require(path.is_file() and not any(item.is_symlink() for item in [path, *path.parents]), "APK path drift")
+        hasher = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                hasher.update(chunk)
+        require(path.stat().st_size == expected["bytes"] and hasher.hexdigest() == expected["sha256"], "Published APK drift")
+
+
+def predecessor_guard():
+    ui = json.loads(regular(Path(P["uiReceipt"])))
+    auth = json.loads(regular(Path(P["authReceipt"])))
+    combined = json.loads(regular(Path(P["combinedReceipt"])))
+    apk = json.loads(regular(Path(P["apkReceipt"])))
+    baseline = P["baseline"]["containers"]
+    require(ui.get("status") == auth.get("status") == combined.get("status") == "deployed", "Completed predecessor deployments required")
+    require(apk.get("status") == "published", "Completed APK publication required")
+    require(ui.get("payloadSha256") == P["priorPayloadSha256"] and ui.get("reviewSha256") == P["priorReviewSha256"], "UI receipt identity mismatch")
+    require(ui.get("apiUnchanged") is True and ui.get("workerUnchanged") is True and ui.get("environmentUnchanged") is True, "UI preservation receipt incomplete")
+    require(ui.get("unchangedApi") == auth.get("unchangedApi") == combined.get("api") == baseline["api"], "API predecessor identity mismatch")
+    require(ui.get("unchangedWorker") == auth.get("unchangedWorker") == baseline["worker"], "Worker predecessor identity mismatch")
+    require(ui.get("web") == baseline["web"] and apk.get("unchangedContainers") == baseline, "UI/APK runtime identity mismatch")
+    require(apk.get("manifestAfterSha256") == P["manifestBeforeSha256"], "APK source manifest predecessor mismatch")
+
+
+def patched_manifest(raw):
+    require(digest(raw) == P["manifestBeforeSha256"], "Reviewed source manifest preimage drift")
+    value = json.loads(raw)
+    require("customerBugBatchPatch" not in value, "Unexpected existing customer bug patch")
+    require(value.get("androidPreview027Publication") == P["androidPublication"], "APK publication metadata drift")
+    for row in P["files"]:
+        old = value.get("files", {}).get(row["path"])
+        require((old.get("sha256") if old else None) == row["before"], "Manifest selected preimage mismatch")
+        value["files"][row["path"]] = {"sha256": row["after"], "bytes": len(row["content"].encode())}
+    value["customerBugBatchPatch"] = {"payloadSha256": P["payloadSha256"], "reviewSha256": P["reviewSha256"], "files": {row["path"]: row["after"] for row in P["files"]}}
+    return (json.dumps(value, indent=2) + "\n").encode()
+
+
+def metadata_guard():
+    for name, expected in saved["sourceStates"].items():
+        path = source_path(name)
+        if path.exists():
+            require(file_metadata(path) == expected, "Selected source ownership/mode drift")
+        else:
+            require(next(row for row in P["files"] if row["path"] == name)["before"] is None, "Selected source unexpectedly missing")
+    require(file_metadata(M) == saved["manifestState"], "Manifest ownership/mode drift")
+
+
+def context_guard():
+    preserved_guard()
+    metadata_guard()
+    sources("after")
+    require(regular(M) == patched, "Patched manifest drift")
+    require(digest(canonical({**P["dependencies"], **{row["path"]: row["after"] for row in P["files"]}})) == P["buildContextSha256"], "Build context declaration mismatch")
+
+
+def proof(service, image, phase):
+    require(service in ["api", "web", "worker"], "Unexpected proof service")
+    if phase == "before":
+        require(image == P["baseline"]["containers"][service]["image"], "Wrong predecessor image")
+    labels = json.loads(run(["docker", "image", "inspect", image, "--format", "{{json .Config.Labels}}"])) or {}
+    if service == "web":
+        label = "com.nexaflow.home-token.web-source" if phase == "before" else WEB_LABEL
+        context = "com.nexaflow.home-token.build-context" if phase == "before" else CONTEXT_LABEL
+        require(labels.get(label) == P["priorWebSourceSha256" if phase == "before" else "webSourceSha256"] and labels.get(context) == P["priorBuildContextSha256" if phase == "before" else "buildContextSha256"], "Web image provenance mismatch")
+        return
+    if phase == "after":
+        require(service == "api" and labels.get(API_LABEL) == P["apiSourceSha256"] and labels.get(CONTEXT_LABEL) == P["buildContextSha256"], "API image provenance mismatch")
+    files = P["workerProofFiles"] if service == "worker" else P["apiBeforeProofFiles" if phase == "before" else "apiAfterProofFiles"]
+    code = 'const fs=require("node:fs"),c=require("node:crypto");const files=' + json.dumps(files) + ';for(const[p,h]of Object.entries(files)){if(c.createHash("sha256").update(fs.readFileSync("/app/"+p)).digest("hex")!==h)process.exit(2)}'
+    run(["docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--entrypoint", "node", image, "-e", code])
+
+
+def restore(candidates, restarted):
+    preserved_guard()
+    metadata_guard()
+    require(regular(M) in [old_manifest, patched], "Concurrent manifest drift; restore refused")
+    for row in P["files"]:
+        require(source_hash(source_path(row["path"])) in [row["before"], row["after"]], "Concurrent selected source drift; restore refused")
+        if row["before"] is not None:
+            require(digest(regular(D / "sources" / row["path"])) == row["before"], "Rollback source damaged")
+    require(regular(D / "manifest.before.json") == old_manifest, "Rollback manifest damaged")
+    for service in SERVICES:
+        current = identity(service, missing=True)
+        original = saved["containers"][service]
+        require(current == original or (restarted and (current is None or current["image"] in [original["image"], candidates.get(service)])), "Concurrent runtime drift; restore refused")
+        if current is not None:
+            require(service_contract(inspect(service)) == saved["contracts"][service], "Runtime contract drift; restore refused")
+    for row in P["files"]:
+        path = source_path(row["path"])
+        if row["before"] is None:
+            if path.exists():
+                path.unlink()
+        else:
+            state = saved["sourceStates"][row["path"]]
+            write(path, regular(D / "sources" / row["path"]), state["mode"], state["uid"], state["gid"])
+    state = saved["manifestState"]
+    write(M, old_manifest, state["mode"], state["uid"], state["gid"])
+    if restarted and any((identity(service, missing=True) or {}).get("image") != saved["containers"][service]["image"] for service in SERVICES):
+        compose(D / "rollback.json", "up", "-d", "--no-deps", "--no-build", "--pull", "never", *SERVICES)
+        wait_services({service: saved["containers"][service]["image"] for service in SERVICES})
+    sources("before")
+    require(regular(M) == old_manifest, "Source manifest restore failed")
+    preserved_guard()
+    for service in SERVICES:
+        require(service_contract(inspect(service)) == saved["contracts"][service], "Restored service contract drift")
+        proof(service, saved["containers"][service]["image"], "before")
+    write(D / "result.json", json.dumps({"status": "rolled_back", "payloadSha256": P["payloadSha256"], "baselineSha256": digest(regular(D / "baseline.json")), "workerUnchanged": True, "caddyUnchanged": True, "environmentUnchanged": True, "apkUnchanged": True}).encode())
+    print("CUSTOMER_BUGS_ROLLED_BACK", flush=True)
+
+
+def complete_guard(receipt):
+    require(receipt.get("status") == "deployed" and receipt.get("payloadSha256") == P["payloadSha256"], "Foreign or incomplete deployment receipt")
+    context_guard()
+    for service in SERVICES:
+        require(identity(service) == receipt[service] and service_contract(inspect(service)) == saved["contracts"][service], "Completed runtime drift")
+        proof(service, receipt[service]["image"], "after")
+    proof("worker", P["baseline"]["containers"]["worker"]["image"], "before")
+    runtime_mode()
+
+
+def main():
+    global saved, old_manifest, patched
+    require(sys.argv[1:] in [[], ["--preflight"], ["--rollback"]], "Unknown arguments")
+    preflight, manual_rollback = sys.argv[1:] == ["--preflight"], sys.argv[1:] == ["--rollback"]
+    require(os.geteuid() == 0 and "129.121.186.160" in run(["hostname", "-I"]).split(), "Correct root VPS required")
+    require(P["base"] == "76891c3cf2359679c8bb612d543284f7507f9c25", "Wrong base release")
+    require(digest(canonical({k: v for k, v in P.items() if k != "payloadSha256"})) == P["payloadSha256"], "Payload integrity mismatch")
+    require(len(P["files"]) == 17 and {row["path"] for row in P["files"]} == ALLOWED, "Exactly17 reviewed runtime sources required")
+    require(len({row["path"] for row in P["files"]}) == len(P["files"]) and not ALLOWED.intersection(P["dependencies"]), "Duplicate selected/dependency source")
+    for row in P["files"]:
+        require(digest(row["content"].encode()) == row["after"] and row["before"] != row["after"], "Payload source content mismatch")
+    for family in ["api", "web"]:
+        require(digest(canonical({row["path"]: row["after"] for row in P["files"] if row["path"].startswith("apps/" + family + "/")})) == P[family + "SourceSha256"], "Selected runtime provenance mismatch")
+    preserved_guard()
+    predecessor_guard()
+    require(all(healthy(service) for service in ["api", "web", "worker", "caddy"]), "Unhealthy baseline")
+    runtime_mode()
+    if D.exists():
+        require(not D.is_symlink(), "Deployment directory symlink refused")
+        baseline_raw = regular(D / "baseline.json")
+        saved = json.loads(baseline_raw)
+        old_manifest = regular(D / "manifest.before.json")
+        patched = patched_manifest(old_manifest)
+        receipt = json.loads(regular(D / "result.json"))
+        require(receipt.get("payloadSha256") == P["payloadSha256"] and receipt.get("baselineSha256") == digest(baseline_raw), "Deployment receipt/baseline integrity mismatch")
+        require(all(saved.get(key) == value for key, value in P["baseline"].items()), "Saved predecessor facts changed")
+        if receipt.get("status") == "rolled_back" and manual_rollback:
+            sources("before")
+            require(regular(M) == old_manifest, "Rolled-back manifest drift")
+            print("CUSTOMER_BUGS_ALREADY_ROLLED_BACK")
+            return
+        complete_guard(receipt)
+        if not manual_rollback:
+            print("CUSTOMER_BUGS_ALREADY_DEPLOYED")
+            return
+        require(P["rootReview"] == "approved", "Explicit root review required")
+        lock = open("/run/nexaflow-customer-bugs-deploy.lock", "w")
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        restore({service: receipt[service]["image"] for service in SERVICES}, True)
+        return
+    require(not manual_rollback, "No completed deployment to roll back")
+    for service in ["api", "web"]:
+        require(identity(service) == P["baseline"]["containers"][service] and service_contract(inspect(service)) == P["baseline"]["contracts"][service], "Baseline service drift")
+        proof(service, P["baseline"]["containers"][service]["image"], "before")
+    proof("worker", P["baseline"]["containers"]["worker"]["image"], "before")
+    sources("before")
+    old_manifest = regular(M)
+    patched = patched_manifest(old_manifest)
+    saved = {**P["baseline"], "manifestState": file_metadata(M), "sourceStates": {}}
+    for row in P["files"]:
+        path = source_path(row["path"])
+        state = file_metadata(path) if path.exists() else {"mode": 0o644, "uid": path.parent.stat().st_uid, "gid": path.parent.stat().st_gid}
+        saved["sourceStates"][row["path"]] = state
+    metadata_guard()
+    if preflight:
+        print(json.dumps({"status": "read_only_preflight_passed", "payloadSha256": P["payloadSha256"], "rootReview": P["rootReview"], "runtimeCount": len(P["files"]), "workerUnchanged": True, "caddyUnchanged": True, "apkUnchanged": True}))
+        return
+    require(P["rootReview"] == "approved", "Candidate only: explicit root review required before mutation")
+    lock = open("/run/nexaflow-customer-bugs-deploy.lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    preserved_guard()
+    sources("before")
+    require(regular(M) == old_manifest and all(identity(service) == saved["containers"][service] for service in SERVICES), "Concurrent pre-write drift")
+    tags = {service: "nexaflow-" + service + ":customer-bugs-" + P["payloadSha256"][:16] for service in SERVICES}
+    require(all(image_id(tag) is None for tag in tags.values()), "Candidate image tag exists")
+    D.mkdir(mode=0o700)
+    write(D / "baseline.json", json.dumps(saved).encode())
+    write(D / "manifest.before.json", old_manifest)
+    for row in P["files"]:
+        if row["before"] is not None:
+            backup = D / "sources" / row["path"]
+            backup.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            write(backup, regular(source_path(row["path"])))
+    build = {service: {"image": tag, "pull_policy": "never", "build": {"labels": {WEB_LABEL if service == "web" else API_LABEL: P[service + "SourceSha256"], CONTEXT_LABEL: P["buildContextSha256"]}}} for service, tag in tags.items()}
+    write(D / "build.json", json.dumps({"services": build}).encode())
+    write(D / "rollback.json", json.dumps({"services": {service: {"image": saved["containers"][service]["image"], "pull_policy": "never"} for service in SERVICES}}).encode())
+    candidates, restarted = {}, False
+    try:
+        preserved_guard()
+        metadata_guard()
+        sources("before")
+        require(regular(M) == old_manifest and all(identity(service) == saved["containers"][service] for service in SERVICES), "Concurrent source/image drift")
+        for row in P["files"]:
+            state = saved["sourceStates"][row["path"]]
+            write(source_path(row["path"]), row["content"].encode(), state["mode"], state["uid"], state["gid"])
+        state = saved["manifestState"]
+        write(M, patched, state["mode"], state["uid"], state["gid"])
+        context_guard()
+        compose(D / "build.json", "build", *SERVICES)
+        for service in SERVICES:
+            candidates[service] = image_id(tags[service])
+            require(candidates[service], "Candidate build missing")
+            proof(service, candidates[service], "after")
+        context_guard()
+        require(all(identity(service) == saved["containers"][service] for service in SERVICES), "Concurrent pre-restart drift")
+        runtime_mode()
+        write(D / "run.json", json.dumps({"services": {service: {"image": image, "pull_policy": "never"} for service, image in candidates.items()}}).encode())
+        restarted = True
+        compose(D / "run.json", "up", "-d", "--no-deps", "--no-build", "--pull", "never", *SERVICES)
+        wait_services(candidates)
+        for service in SERVICES:
+            require(service_contract(inspect(service)) == saved["contracts"][service], "Service contract changed")
+            proof(service, candidates[service], "after")
+        context_guard()
+        runtime_mode()
+        result = {"status": "deployed", "payloadSha256": P["payloadSha256"], "reviewSha256": P["reviewSha256"], "baselineSha256": digest(regular(D / "baseline.json")), "api": identity("api"), "web": identity("web"), "images": candidates, "unchangedWorker": identity("worker"), "unchangedCaddy": identity("caddy"), "workerUnchanged": True, "caddyUnchanged": True, "environmentUnchanged": True, "apkUnchanged": True, "files": {row["path"]: row["after"] for row in P["files"]}, "webSourceSha256": P["webSourceSha256"], "apiSourceSha256": P["apiSourceSha256"], "buildContextSha256": P["buildContextSha256"], "priorPayloadSha256": P["priorPayloadSha256"], "androidPublication": P["androidPublication"]}
+        write(D / "result.json", json.dumps(result).encode())
+        print("CUSTOMER_BUGS_DEPLOYED", flush=True)
+    except BaseException:
+        restore(candidates, restarted)
+        raise
+
+
+if __name__ == "__main__":
+    main()
+

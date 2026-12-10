@@ -1,0 +1,104 @@
+[
+  {
+    "path": "apps/api/src/services/webchatWidget.service.ts",
+    "beforeSha256": "68a45549c443b8bf07a82733e4316ee5ab0f6863fbd3f50a9d7c92a972540235",
+    "afterSha256": "64143b824fa2367124f1cd43a1b2a732e8bfc28df1922d634efa06ccc7b482c4",
+    "beforeSnapshot": "outputs/customer-bug-batch-2026-12-11/before/apps/api/src/services/webchatWidget.service.ts"
+  },
+  {
+    "path": "apps/api/src/routes/public-webchat.routes.ts",
+    "beforeSha256": "e8831c0ffa0d794b307d908496141d7b5f2d5ce106c4ae3f18e2d9a77e0824c3",
+    "afterSha256": "d6feb2e0ebe7745ce6a8838d7b49bd6caa8b0ed8a375427eb4dbef5a97e09b7d",
+    "beforeSnapshot": "outputs/customer-bug-batch-2026-12-11/before/apps/api/src/routes/public-webchat.routes.ts"
+  },
+  {
+    "path": "apps/web/app/webchat/page.tsx",
+    "beforeSha256": "9fbc839b21e1b2bab03babcece6670ad11c5908fcd38f13b7b33b3350f4f594b",
+    "afterSha256": "2c6886732c498e741616fd546f23d0560c7bb861592e0ad3ca63733863bc5ab0",
+    "beforeSnapshot": "outputs/customer-bug-batch-2026-12-11/before/apps/web/app/webchat/page.tsx"
+  },
+  {
+    "path": "apps/api/src/services/wabaNumber.service.ts",
+    "beforeSha256": "4db56bfae5883bfb1cc75ae01f17ffff595154fe8350f54a0ee412d5318c26e1",
+    "afterSha256": "c26e1675ae6c84593e70cb3587d43b55dd81669a9678b60815d497cef896bd93",
+    "beforeSnapshot": "outputs/customer-bug-batch-2026-12-11/before/apps/api/src/services/wabaNumber.service.ts"
+  },
+  {
+    "path": "apps/api/src/services/numberManagement.service.ts",
+    "beforeSha256": "86441ea9420440d05373ab96f205e021e41903b25268de1d25d62bb453dbb30a",
+    "afterSha256": "7600735083df85c9857a831210b78e48979473914820224bcff29c9b2b59735d",
+    "beforeSnapshot": "outputs/customer-bug-batch-2026-12-11/before/apps/api/src/services/numberManagement.service.ts"
+  },
+  {
+    "path": "apps/web/app/whatsapp-numbers/[id]/page.tsx",
+    "beforeSha256": "9749a9c2ffa7455e963d1f4b4dd1cbb8208603653eae8bd7e3e247cc03aacc1e",
+    "afterSha256": "2e5a1efed96313e0bdb1094de1b1f067b949fd87446599ac7957260f8d8f8bfc",
+    "beforeSnapshot": "outputs/customer-bug-batch-2026-12-11/before/apps/web/app/whatsapp-numbers/[id]/page.tsx"
+  },
+  {
+    "path": "apps/web/src/components/HomeWhatsAppConnect.tsx",
+    "beforeSha256": "487aa41c69425cbc8e18b23a3992b59de937a406a378292a198b3d635426d969",
+    "afterSha256": "e8a52ff74e519e507ec49ba938c76e9a93f329b5ac1a7e971c32a927d5401830",
+    "beforeSnapshot": "outputs/connection-discovery-2026-12-11/before/apps/web/src/components/HomeWhatsAppConnect.tsx"
+  },
+  {
+    "path": "apps/web/src/components/numbers/SecondaryNumberSignup.tsx",
+    "beforeSha256": "55e2209ab97f6a2933224f91eeb07df755498317347e5db935612334143051b2",
+    "afterSha256": "384da8cd476b837f52365ef7cbb8c468a3f5089b9a5e73767c5373152280e7b3",
+    "beforeSnapshot": "outputs/connection-discovery-2026-12-11/before/apps/web/src/components/numbers/SecondaryNumberSignup.tsx"
+  },
+  {
+    "path": "apps/web/app/whatsapp-numbers/page.tsx",
+    "beforeSha256": "660195f59bd0d327997358bc9ff203c9a483f43801d730e45bd38eff68e245c4",
+    "afterSha256": "132015be88c422d1018ec58e65c3315e57412b4a8e21e6db21d71ca59dd0576d",
+    "beforeSnapshot": "outputs/connection-discovery-2026-12-11/before/apps/web/app/whatsapp-numbers/page.tsx"
+  },
+  {
+    "path": "apps/web/app/social/page.tsx",
+    "beforeSha256": "894d3f1c8d704a4a49cf6bdc1c3de086843179b8e79ac78fcc617427b6991079",
+    "afterSha256": "0b3a3f8871e60475eb6b618705b6a502958ff1483c3fe5834911d4093f13f6b6",
+    "beforeSnapshot": "outputs/connection-discovery-2026-12-11/before/apps/web/app/social/page.tsx"
+  },
+  {
+    "path": "apps/web/app/channels/page.tsx",
+    "beforeSha256": "deb025113a6afa6ee8a90ef938b30ff53e8098cf39bada760ac932e9baed55aa",
+    "afterSha256": "611479b7c9fc44e8826c8632b66037edd613c6a8cd9c58281bf74fab4a9826ca",
+    "beforeSnapshot": "outputs/connection-discovery-2026-12-11/before/apps/web/app/channels/page.tsx"
+  },
+  {
+    "path": "apps/web/app/instagram/page.tsx",
+    "beforeSha256": "434ffdbb3d30d707659ade612de75f15385336a8087cbb6ebdf0357722761478",
+    "afterSha256": "e054b7577046550358d8de6e19acc51084b50296340c5a38ba0ddd99221f6fb5",
+    "beforeSnapshot": "outputs/connection-discovery-2026-12-11/before/apps/web/app/instagram/page.tsx"
+  },
+  {
+    "path": "apps/web/app/meta-ads/page.tsx",
+    "beforeSha256": "07c046f3cfe964bebe64d59321304665d25c83971528bf9babe15db9651b5e93",
+    "afterSha256": "1a642dbcc6695f327b79daa4c1ff55127101d4edb31dc31937a306fc63894137",
+    "beforeSnapshot": "outputs/connection-discovery-2026-12-11/before/apps/web/app/meta-ads/page.tsx"
+  },
+  {
+    "path": "apps/web/src/components/WabaNumbersPanel.tsx",
+    "beforeSha256": "0782f15f9e9be139a1106428bfb9b306d244e91544be1fc19113980abb79bb78",
+    "afterSha256": "d4aa37009606d5e5098abc7e97348ba8735cb83bd089f22488326f4f4bf62683",
+    "beforeSnapshot": "outputs/connection-discovery-2026-12-11/before/apps/web/src/components/WabaNumbersPanel.tsx"
+  },
+  {
+    "path": "apps/web/src/lib/metaAdsPopup.ts",
+    "beforeSha256": null,
+    "afterSha256": "f21b775c813f53af5cafb2ee42b1c910d8577209dd6a6995b81e9f1265414424",
+    "beforeSnapshot": null
+  },
+  {
+    "path": "apps/web/src/hooks/useInbox.ts",
+    "beforeSha256": "8d28ded8513fdd5afb49d68b25425fa37d7de8b09ec0e240cb3e6c7d4a3ba9e1",
+    "afterSha256": "b3a820c9f31c9685dc06701c63e32f0e6256d9631fa5046a0cd8ee7998a607da",
+    "beforeSnapshot": "outputs/inbox-session-check-2026-12-11/before/apps/web/src/hooks/useInbox.ts"
+  },
+  {
+    "path": "apps/web/app/instagram/chatbots/page.tsx",
+    "beforeSha256": "a62b0487ee149b0591252cce4c1c57e086c7bfe9f856409144066697e8f9c80e",
+    "afterSha256": "0010b649f813102cb64591c0e81689c4f95a09e24de68fbf7a2a46b467b5d062",
+    "beforeSnapshot": "outputs/nexadly-test-assets-2026-12-11/before/apps/web/app/instagram/chatbots/page.tsx"
+  }
+]

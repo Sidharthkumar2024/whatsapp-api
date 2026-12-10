@@ -1,0 +1,100 @@
+{
+  "status": "approved",
+  "rootReview": "approved",
+  "runtimeFiles": [
+    {
+      "path": "apps/api/src/routes/public-webchat.routes.ts",
+      "before": "e8831c0ffa0d794b307d908496141d7b5f2d5ce106c4ae3f18e2d9a77e0824c3",
+      "after": "d6feb2e0ebe7745ce6a8838d7b49bd6caa8b0ed8a375427eb4dbef5a97e09b7d"
+    },
+    {
+      "path": "apps/api/src/services/numberManagement.service.ts",
+      "before": "86441ea9420440d05373ab96f205e021e41903b25268de1d25d62bb453dbb30a",
+      "after": "7600735083df85c9857a831210b78e48979473914820224bcff29c9b2b59735d"
+    },
+    {
+      "path": "apps/api/src/services/wabaNumber.service.ts",
+      "before": "4db56bfae5883bfb1cc75ae01f17ffff595154fe8350f54a0ee412d5318c26e1",
+      "after": "c26e1675ae6c84593e70cb3587d43b55dd81669a9678b60815d497cef896bd93"
+    },
+    {
+      "path": "apps/api/src/services/webchatWidget.service.ts",
+      "before": "68a45549c443b8bf07a82733e4316ee5ab0f6863fbd3f50a9d7c92a972540235",
+      "after": "64143b824fa2367124f1cd43a1b2a732e8bfc28df1922d634efa06ccc7b482c4"
+    },
+    {
+      "path": "apps/web/app/channels/page.tsx",
+      "before": "deb025113a6afa6ee8a90ef938b30ff53e8098cf39bada760ac932e9baed55aa",
+      "after": "611479b7c9fc44e8826c8632b66037edd613c6a8cd9c58281bf74fab4a9826ca"
+    },
+    {
+      "path": "apps/web/app/instagram/chatbots/page.tsx",
+      "before": "a62b0487ee149b0591252cce4c1c57e086c7bfe9f856409144066697e8f9c80e",
+      "after": "0010b649f813102cb64591c0e81689c4f95a09e24de68fbf7a2a46b467b5d062"
+    },
+    {
+      "path": "apps/web/app/instagram/page.tsx",
+      "before": "434ffdbb3d30d707659ade612de75f15385336a8087cbb6ebdf0357722761478",
+      "after": "e054b7577046550358d8de6e19acc51084b50296340c5a38ba0ddd99221f6fb5"
+    },
+    {
+      "path": "apps/web/app/meta-ads/page.tsx",
+      "before": "07c046f3cfe964bebe64d59321304665d25c83971528bf9babe15db9651b5e93",
+      "after": "1a642dbcc6695f327b79daa4c1ff55127101d4edb31dc31937a306fc63894137"
+    },
+    {
+      "path": "apps/web/app/social/page.tsx",
+      "before": "894d3f1c8d704a4a49cf6bdc1c3de086843179b8e79ac78fcc617427b6991079",
+      "after": "0b3a3f8871e60475eb6b618705b6a502958ff1483c3fe5834911d4093f13f6b6"
+    },
+    {
+      "path": "apps/web/app/webchat/page.tsx",
+      "before": "9fbc839b21e1b2bab03babcece6670ad11c5908fcd38f13b7b33b3350f4f594b",
+      "after": "2c6886732c498e741616fd546f23d0560c7bb861592e0ad3ca63733863bc5ab0"
+    },
+    {
+      "path": "apps/web/app/whatsapp-numbers/[id]/page.tsx",
+      "before": "9749a9c2ffa7455e963d1f4b4dd1cbb8208603653eae8bd7e3e247cc03aacc1e",
+      "after": "2e5a1efed96313e0bdb1094de1b1f067b949fd87446599ac7957260f8d8f8bfc"
+    },
+    {
+      "path": "apps/web/app/whatsapp-numbers/page.tsx",
+      "before": "660195f59bd0d327997358bc9ff203c9a483f43801d730e45bd38eff68e245c4",
+      "after": "132015be88c422d1018ec58e65c3315e57412b4a8e21e6db21d71ca59dd0576d"
+    },
+    {
+      "path": "apps/web/src/components/HomeWhatsAppConnect.tsx",
+      "before": "487aa41c69425cbc8e18b23a3992b59de937a406a378292a198b3d635426d969",
+      "after": "e8a52ff74e519e507ec49ba938c76e9a93f329b5ac1a7e971c32a927d5401830"
+    },
+    {
+      "path": "apps/web/src/components/WabaNumbersPanel.tsx",
+      "before": "0782f15f9e9be139a1106428bfb9b306d244e91544be1fc19113980abb79bb78",
+      "after": "d4aa37009606d5e5098abc7e97348ba8735cb83bd089f22488326f4f4bf62683"
+    },
+    {
+      "path": "apps/web/src/components/numbers/SecondaryNumberSignup.tsx",
+      "before": "55e2209ab97f6a2933224f91eeb07df755498317347e5db935612334143051b2",
+      "after": "384da8cd476b837f52365ef7cbb8c468a3f5089b9a5e73767c5373152280e7b3"
+    },
+    {
+      "path": "apps/web/src/hooks/useInbox.ts",
+      "before": "8d28ded8513fdd5afb49d68b25425fa37d7de8b09ec0e240cb3e6c7d4a3ba9e1",
+      "after": "b3a820c9f31c9685dc06701c63e32f0e6256d9631fa5046a0cd8ee7998a607da"
+    },
+    {
+      "path": "apps/web/src/lib/metaAdsPopup.ts",
+      "before": null,
+      "after": "f21b775c813f53af5cafb2ee42b1c910d8577209dd6a6995b81e9f1265414424"
+    }
+  ],
+  "runtimePatchSha256": "df5bdf7bef5770cf3c66be7245f3fd9f3c1fb1bdf3aa2e09b7c6f62cd27d631a",
+  "installerTemplateSha256": "c86d4bb25820dbd51f7f774d4d2d9c6db13c9801988330938a651db12b950d55",
+  "builderSha256": "aff7ec7e5cb2cdd8656a9d745b39bc9e87eb96a30e85578090d5fe3c1d63aa4e",
+  "guardChecksSha256": "a54cc7ab056db751c1c109b330ec400b08fa3b67935955a0478e5bbc5c74c772",
+  "reviewerNotes": [
+    "Root reviewed exact17runtime scoped diffs, frozen installer/builder and52 actual-function checks. Actual pending VPS preflight passed.",
+    "Preserve prior auth/dashboard/settings/Caddy/APK and worker; no DB schema or credential mutation; canonical logout and external-account Meta refusal remain unverified.",
+    "Final re-entry baseline hash and payload binding reviewed. Root owns execution and post-cutover verification."
+  ]
+}

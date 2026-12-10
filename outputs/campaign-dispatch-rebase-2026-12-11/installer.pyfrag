@@ -1,0 +1,503 @@
+#!/usr/bin/env python3
+"""Guarded one-source campaign API+single-worker deploy. Never run by local preparation/tests."""
+import datetime
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+BASE = "76891c3cf2359679c8bb612d543284f7507f9c25"
+TARGET_IP = "129.121.186.160"
+ROOT_UID = 0
+RELEASE = Path("/opt/nexaflow/releases") / BASE
+CURRENT = Path("/opt/nexaflow/current")
+ENV_FILE = Path("/etc/nexaflow/production.env")
+BACKUP = Path("/root/nexaflow-migration/campaign-dispatch-rebase-20261211")
+PREDECESSOR_DIR = Path("/root/nexaflow-migration/customer-bugs-20261211")
+CONFIG_DIR = Path("/root/nexaflow-migration/youtube-config-20261210")
+CUSTOMER_PAYLOAD = "769874b79c80f9f2d50b1d3551a2a4cdbdefc14bd1cfe84ad839ab80a0b70ce7"
+API_LABEL = "com.nexaflow.campaign-dispatch.api-source"
+CONTEXT_LABEL = "com.nexaflow.campaign-dispatch.build-context"
+SOURCE_HASHES = {'apps/api/src/services/campaign.service.ts': ('58ba22910704266dd042e86854d0cebfa5b8c7b1560f154433002907fde259e8', '6ec8dbc6a059259fe42d9fb0a31a485721186f4cd5f1bb6afc612800ac742404')}
+MANIFEST = ".nexaflow-reviewed-source.json"
+PATCH_KEY = "campaignDispatchAccessPatch"
+APK_PATH = "apps/web/src/lib/portalLinks.ts"
+APK_SHA = "2c717ce02135cbf9c7cf11b38510c06ab171b8f4f85e2621bc173be5724b8ab7"
+CONTAINERS = {service: "nexaflow-" + service + "-1" for service in ("api", "web", "worker", "caddy")}
+SERVICES = ("api", "worker")
+PIN_IMAGES = {service: "nexaflow-" + service + ":before-campaign-dispatch-rebase-20261211" for service in SERVICES}
+LOCAL_IMAGES = {"api": "nexaflow-api:local", "web": "nexaflow-web:local"}
+
+
+def digest(value):
+    return hashlib.sha256(value).hexdigest()
+
+
+def safe_file(path, allow_missing=False):
+    if any(item.is_symlink() for item in (path, *path.parents)) or (path.exists() and not path.is_file()) or (not allow_missing and not path.is_file()):
+        raise RuntimeError("Protected regular file missing or symlink refused")
+    return path
+
+
+def source_path(name, allow_missing=False):
+    relative = PurePosixPath(name)
+    if relative.is_absolute() or ".." in relative.parts or not relative.parts:
+        raise RuntimeError("Unsafe source path")
+    return safe_file(RELEASE.joinpath(*relative.parts), allow_missing=allow_missing)
+
+
+def file_state(path, allow_missing=False):
+    safe_file(path, allow_missing=allow_missing)
+    if not path.exists():
+        return {"sha256": None, "mode": None, "uid": None, "gid": None}
+    info = path.stat()
+    return {"sha256": digest(path.read_bytes()), "mode": stat.S_IMODE(info.st_mode), "uid": info.st_uid, "gid": info.st_gid}
+
+
+def private_file(path):
+    safe_file(path)
+    if path.stat().st_uid != ROOT_UID or stat.S_IMODE(path.stat().st_mode) != 0o600:
+        raise RuntimeError("Private root file must have mode 600")
+    return path
+
+
+def atomic_write(path, value, mode=0o600, uid=None, gid=None):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd, temporary = tempfile.mkstemp(prefix=".meta-scope-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(value); handle.flush(); os.fsync(handle.fileno())
+        os.chmod(temporary, mode)
+        if uid is not None:
+            os.chown(temporary, uid, gid)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def command(argv, missing=False):
+    result = subprocess.run(argv, cwd=RELEASE, text=True, capture_output=True, timeout=1200 if "build" in argv else 120)
+    if result.returncode:
+        if missing and result.returncode == 1:
+            return None
+        raise RuntimeError("Bounded server command failed (exit " + str(result.returncode) + ")")
+    return result.stdout.strip()
+
+
+def compose(*arguments, override=None):
+    argv = ["docker", "compose", "--project-name", "nexaflow", "--env-file", str(ENV_FILE), "-f", "deploy/vps/docker-compose.prod.yml"]
+    return command(argv + (["-f", str(override)] if override else []) + list(arguments))
+
+
+def inspected(service, missing=False):
+    raw = command(["docker", "inspect", CONTAINERS[service], "--format", "{{json .}}"], missing=missing)
+    return json.loads(raw) if raw is not None else None
+
+
+def identity(service, missing=False):
+    value = inspected(service, missing)
+    if value is None: return None
+    return {"id": value["Id"], "image": value["Image"], "status": value["State"]["Status"], "startedAt": value["State"]["StartedAt"],
+            "configSha256": digest(json.dumps({key: value[key] for key in ("Config", "HostConfig", "Mounts")}, sort_keys=True, separators=(",", ":")).encode())}
+
+
+def service_contract(service):
+    value = inspected(service)
+    return digest(json.dumps({"config": {key: value["Config"].get(key) for key in ("Env", "Entrypoint", "Cmd", "User", "WorkingDir", "Healthcheck", "ExposedPorts")},
+        "mounts": value["Mounts"], "networkMode": value["HostConfig"].get("NetworkMode"), "binds": value["HostConfig"].get("Binds"),
+        "portBindings": value["HostConfig"].get("PortBindings")}, sort_keys=True, separators=(",", ":")).encode())
+
+
+def expected_identity(value):
+    if set(value) != {"id", "image", "startedAt", "configSha256"}: raise RuntimeError("Current receipt identity incomplete")
+    return {**value, "status": "running"}
+
+
+def image_id(tag, missing=False):
+    value = command(["docker", "image", "inspect", tag, "--format", "{{.Id}}"], missing=missing)
+    if value is not None and not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
+        raise RuntimeError("Invalid image identity")
+    return value
+
+
+def only_one_worker(allow_missing=False):
+    names = command(["docker", "ps", "-a", "--filter", "label=com.docker.compose.project=nexaflow", "--filter", "label=com.docker.compose.service=worker", "--format", "{{.Names}}"])
+    if names.splitlines() != [CONTAINERS["worker"]] and not (allow_missing and not names):
+        raise RuntimeError("Expected exactly one existing worker")
+
+
+def validate_payload(payload):
+    if payload.get("baseCommit") != BASE or len(payload.get("files", [])) != 1 or {row.get("path") for row in payload["files"]} != set(SOURCE_HASHES):
+        raise RuntimeError("Unexpected one-source campaign payload")
+    if payload.get("priorReceipt", {}).get("payloadSha256") != CUSTOMER_PAYLOAD or payload["priorReceipt"].get("status") != "deployed":
+        raise RuntimeError("Completed customer prerequisite differs")
+    for row in payload["files"]:
+        if (row.get("beforeSha256"), row.get("afterSha256")) != SOURCE_HASHES[row["path"]] or digest(row["content"].encode()) != row["afterSha256"] or row["path"] in payload["dependencies"]:
+            raise RuntimeError("Corrupt campaign source payload")
+    before, after = next(iter(SOURCE_HASHES.values()))
+    target = next(iter(SOURCE_HASHES))
+    if len(payload["runtimeProofFiles"]) != 18 or len(payload["beforeRuntimeProofFiles"]["api"]) != 18 or len(payload["beforeRuntimeProofFiles"]["worker"]) != 9:
+        raise RuntimeError("Distinct API18/worker9 proof contracts required")
+    if payload["runtimeProofFiles"] != {**payload["beforeRuntimeProofFiles"]["api"], target: after} or payload["beforeRuntimeProofFiles"]["api"].get(target) != before or payload["beforeRuntimeProofFiles"]["worker"].get(target) != before:
+        raise RuntimeError("Runtime source proof drift")
+    if any(payload["dependencies"].get(name) != expected for name, expected in payload["priorReceipt"]["files"].items()):
+        raise RuntimeError("Customer source preservation differs")
+    context = {**payload["dependencies"], target: after}
+    if digest(json.dumps(context, sort_keys=True, separators=(",", ":")).encode()) != payload["buildContextSha256"] or digest(json.dumps(payload["runtimeProofFiles"], sort_keys=True, separators=(",", ":")).encode()) != payload["apiSourceSha256"]:
+        raise RuntimeError("Candidate provenance mismatch")
+    encoded = json.dumps({key: value for key, value in payload.items() if key != "payloadSha256"}, sort_keys=True, separators=(",", ":")).encode()
+    if digest(encoded) != payload.get("payloadSha256"):
+        raise RuntimeError("Payload identity mismatch")
+
+
+def verify_selected_metadata(payload):
+    for name, expected in {**payload["sourceBeforeStates"], MANIFEST: payload["manifestBeforeState"]}.items():
+        current = file_state(source_path(name))
+        if any(current[key] != expected[key] for key in ("mode", "uid", "gid")): raise RuntimeError("SELECTED_METADATA_DRIFT")
+
+
+def validate_sources(payload):
+    verify_selected_metadata(payload)
+    if CURRENT.resolve(strict=True) != RELEASE or not RELEASE.is_dir(): raise RuntimeError("Current release changed")
+    for name, expected in payload["dependencies"].items():
+        if file_state(source_path(name, allow_missing=True), allow_missing=True)["sha256"] != expected: raise RuntimeError("DEPENDENCY_DRIFT: " + name)
+    states = {name: file_state(source_path(name)) for name in SOURCE_HASHES}
+    if any(value["sha256"] not in SOURCE_HASHES[name] for name, value in states.items()): raise RuntimeError("SOURCE_DRIFT")
+    raw = source_path(MANIFEST).read_bytes()
+    if digest(raw) != payload["manifestBeforeSha256"]:
+        if not (BACKUP / "snapshot.json").exists(): raise RuntimeError("MANIFEST_DRIFT")
+        saved = json.loads(private_file(BACKUP / "snapshot.json").read_bytes())
+        if saved.get("payloadSha256") != payload["payloadSha256"] or raw != target_manifest(payload, saved): raise RuntimeError("MANIFEST_DRIFT")
+    return states, raw
+
+
+def prerequisites(raw_manifest):
+    payload = PAYLOAD
+    if digest(raw_manifest) != payload["manifestBeforeSha256"]: raise RuntimeError("Exact customer-after manifest required")
+    for name, expected in payload["receiptHashes"].items():
+        if digest(private_file(Path(name)).read_bytes()) != expected: raise RuntimeError("Prerequisite receipt drift")
+    receipt = json.loads(private_file(PREDECESSOR_DIR / "result.json").read_bytes())
+    baseline_raw = private_file(PREDECESSOR_DIR / "baseline.json").read_bytes()
+    if receipt != payload["priorReceipt"] or receipt.get("status") != "deployed" or receipt.get("payloadSha256") != CUSTOMER_PAYLOAD or digest(baseline_raw) != receipt.get("baselineSha256"):
+        raise RuntimeError("Completed customer receipt/baseline mismatch")
+    if not all(receipt.get(k) is True for k in ("workerUnchanged", "caddyUnchanged", "environmentUnchanged", "apkUnchanged")):
+        raise RuntimeError("Customer preservation receipt incomplete")
+    baseline = json.loads(baseline_raw)
+    if baseline["environmentSha256"] != payload["baseline"]["env"]["sha256"] or baseline["localTags"] != payload["baseline"]["localTags"] or baseline["contracts"] != payload["baseline"]["contracts"]:
+        raise RuntimeError("Customer baseline contract mismatch")
+    for service, field in (("api", "api"), ("web", "web"), ("worker", "unchangedWorker"), ("caddy", "unchangedCaddy")):
+        if expected_identity(receipt[field]) != payload["baseline"]["containers"][service]: raise RuntimeError("Customer service identity mismatch")
+    manifest = json.loads(raw_manifest)
+    if manifest.get("customerBugBatchPatch", {}).get("files") != receipt["files"] or manifest["customerBugBatchPatch"].get("payloadSha256") != CUSTOMER_PAYLOAD or manifest.get("androidPreview027Publication") != receipt["androidPublication"]:
+        raise RuntimeError("Customer/APK manifest prerequisite mismatch")
+    # Read labels on immutable predecessor images even after a successful rerun.
+    for service in ("api", "web"):
+        labels = json.loads(command(["docker", "image", "inspect", receipt[service]["image"], "--format", "{{json .Config.Labels}}"] ) or "{}")
+        if labels.get("com.nexaflow.customer-bugs." + service + "-source") != receipt[service + "SourceSha256"] or labels.get("com.nexaflow.customer-bugs.build-context") != receipt["buildContextSha256"]:
+            raise RuntimeError("Customer image provenance differs")
+    return {**payload["baseline"], **payload["baseline"]["containers"]}
+
+
+def hash_large_file(path):
+    safe_file(path); hasher = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""): hasher.update(chunk)
+    return {"bytes": path.stat().st_size, "sha256": hasher.hexdigest()}
+
+
+def verify_untouched(payload, saved, allow_missing_worker=False):
+    verify_selected_metadata(payload)
+    base = payload["baseline"]
+    if CURRENT.resolve(strict=True) != RELEASE or file_state(private_file(ENV_FILE)) != base["env"]: raise RuntimeError("CONCURRENT_RELEASE_OR_ENV_DRIFT")
+    for name, expected in payload["receiptHashes"].items():
+        if digest(private_file(Path(name)).read_bytes()) != expected: raise RuntimeError("CONCURRENT_RECEIPT_DRIFT")
+    for name, expected in payload["dependencies"].items():
+        if file_state(source_path(name, allow_missing=True), allow_missing=True)["sha256"] != expected: raise RuntimeError("CONCURRENT_DEPENDENCY_DRIFT")
+    if identity("web") != base["containers"]["web"] or identity("caddy") != base["containers"]["caddy"]: raise RuntimeError("CONCURRENT_WEB_OR_CADDY_DRIFT")
+    if any(image_id(tag, missing=True) != expected for tag, expected in base["localTags"].items()): raise RuntimeError("CONCURRENT_LOCAL_IMAGE_TAG_DRIFT")
+    active = json.loads(command(["docker", "exec", "nexaflow-caddy-1", "wget", "-qO-", "http://127.0.0.1:2019/config/"]))
+    if digest(json.dumps(active, sort_keys=True, separators=(",", ":")).encode()) != base["activeCaddyConfigSha256"]: raise RuntimeError("CONCURRENT_ACTIVE_CADDY_DRIFT")
+    for name, expected in base["apks"].items():
+        if hash_large_file(Path(name)) != expected: raise RuntimeError("CONCURRENT_APK_CONTENT_DRIFT")
+    only_one_worker(allow_missing=allow_missing_worker)
+    for service in CONTAINERS:
+        if identity(service, missing=True) is not None and service_contract(service) != base["contracts"][service]: raise RuntimeError("CONCURRENT_SERVICE_CONTRACT_DRIFT")
+    labels = json.loads(command(["docker", "image", "inspect", base["containers"]["web"]["image"], "--format", "{{json .Config.Labels}}"] ) or "{}")
+    if labels.get("com.nexaflow.customer-bugs.web-source") != payload["priorReceipt"]["webSourceSha256"] or labels.get("com.nexaflow.customer-bugs.build-context") != payload["priorReceipt"]["buildContextSha256"]: raise RuntimeError("CONCURRENT_WEB_PROVENANCE_DRIFT")
+
+
+def save_snapshot(payload, states, raw_manifest, required):
+    path = BACKUP / "snapshot.json"
+    if path.exists():
+        saved = json.loads(private_file(path).read_bytes())
+        if saved.get("release") != str(RELEASE) or saved.get("payloadSha256") != payload["payloadSha256"] or saved.get("prerequisites") != required or saved.get("manifest", {}).get("sha256") != payload["manifestBeforeSha256"] or set(saved.get("sources", {})) != set(SOURCE_HASHES) or any(saved["sources"][name]["sha256"] != hashes[0] for name, hashes in SOURCE_HASHES.items()):
+            raise RuntimeError("Existing rollback snapshot differs")
+        if any(hashes[0] is not None and digest(private_file(BACKUP / "source" / name).read_bytes()) != hashes[0] for name, hashes in SOURCE_HASHES.items()) or digest(private_file(BACKUP / "manifest.before.json").read_bytes()) != saved["manifest"]["sha256"]:
+            raise RuntimeError("Rollback snapshot damaged")
+        return saved
+    if digest(raw_manifest) != payload["manifestBeforeSha256"] or any(states[name]["sha256"] != hashes[0] for name, hashes in SOURCE_HASHES.items()) or json.loads(raw_manifest).get(PATCH_KEY):
+        raise RuntimeError("Already-patched source without matching snapshot")
+    if any(json.loads(raw_manifest)["files"].get(name, {}).get("sha256") != hashes[0] for name, hashes in SOURCE_HASHES.items()):
+        raise RuntimeError("Original manifest does not match before source")
+    if any(item.name != ".deploy.lock" for item in BACKUP.iterdir()):
+        raise RuntimeError("Incomplete rollback directory")
+    current = {service: identity(service) for service in CONTAINERS}
+    if any(value["status"] != "running" for value in current.values()) or any(current[service] != required[service] for service in CONTAINERS):
+        raise RuntimeError("Running containers differ from completed API/configuration baseline")
+    only_one_worker()
+    saved = {"release": str(RELEASE), "payloadSha256": payload["payloadSha256"], "prerequisites": required, "sources": states, "manifest": file_state(source_path(MANIFEST)), "api": current["api"], "web": current["web"], "worker": current["worker"], "caddy": current["caddy"], "createdAt": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+    for name, hashes in SOURCE_HASHES.items():
+        if hashes[0] is not None:
+            atomic_write(BACKUP / "source" / name, source_path(name).read_bytes())
+    atomic_write(BACKUP / "manifest.before.json", raw_manifest)
+    atomic_write(path, (json.dumps(saved, indent=2) + "\n").encode())
+    return saved
+
+
+def target_manifest(payload, saved):
+    raw = private_file(BACKUP / "manifest.before.json").read_bytes()
+    if digest(raw) != payload["manifestBeforeSha256"]: raise RuntimeError("Original customer manifest backup differs")
+    manifest = json.loads(raw)
+    for row in payload["files"]:
+        manifest["files"][row["path"]] = {"sha256": row["afterSha256"], "bytes": len(row["content"].encode())}
+    manifest[PATCH_KEY] = {"id": "campaign-dispatch-rebase-20261211", "payloadSha256": payload["payloadSha256"], "files": {name: values[1] for name, values in SOURCE_HASHES.items()}, "appliedAt": saved["createdAt"], "priorPayloadSha256": CUSTOMER_PAYLOAD, "apiSourceSha256": payload["apiSourceSha256"], "buildContextSha256": payload["buildContextSha256"]}
+    return (json.dumps(manifest, indent=2) + "\n").encode()
+
+
+def pin_original(saved):
+    for service in SERVICES:
+        expected = saved[service]["image"]
+        if image_id(PIN_IMAGES[service], missing=True) not in (None, expected):
+            raise RuntimeError("Original per-service image pin differs")
+    for service in SERVICES:
+        command(["docker", "image", "tag", saved[service]["image"], PIN_IMAGES[service]])
+    path = BACKUP / "rollback.override.json"
+    value = (json.dumps({"services": {service: {"image": PIN_IMAGES[service], "pull_policy": "never"} for service in SERVICES}}, indent=2) + "\n").encode()
+    if path.exists() and private_file(path).read_bytes() != value:
+        raise RuntimeError("Per-service rollback override differs")
+    atomic_write(path, value)
+    return path
+
+
+def wait_running(images):
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        api = command(["docker", "inspect", CONTAINERS["api"], "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"])
+        worker = identity("worker")
+        if api.startswith(("exited", "dead", "restarting")) or api.endswith(" unhealthy") or worker["status"] in ("exited", "dead", "restarting"):
+            raise RuntimeError("API/worker failed startup checks")
+        if api == "running healthy" and worker["status"] == "running":
+            if any(identity(service)["image"] != images[service] for service in SERVICES):
+                raise RuntimeError("API/worker immutable image mismatch")
+            only_one_worker()
+            return
+        time.sleep(2)
+    raise RuntimeError("API health and single worker running state not confirmed")
+
+
+def source_proof_code(files):
+    return 'const fs=require("node:fs"),c=require("node:crypto");const files='+json.dumps(files)+';for(const [p,h] of Object.entries(files)){const f="/app/"+p;if(h===null){if(fs.existsSync(f))process.exit(1)}else if(!fs.existsSync(f)||c.createHash("sha256").update(fs.readFileSync(f)).digest("hex")!==h)process.exit(1)}'
+
+
+def verify_built_image(image, payload):
+    labels = json.loads(command(["docker", "image", "inspect", image, "--format", "{{json .Config.Labels}}"] ) or "{}")
+    if labels.get(API_LABEL) != payload["apiSourceSha256"] or labels.get(CONTEXT_LABEL) != payload["buildContextSha256"]: raise RuntimeError("Candidate API provenance mismatch")
+    # A short-lived networkless, read-only Node process only reads source files.
+    # It never imports the app, connects Redis/DB or starts a second worker.
+    command(["docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--entrypoint", "node", image, "-e", source_proof_code(payload["runtimeProofFiles"])])
+
+
+def verify_runtime(after, payload):
+    for service in SERVICES:
+        files = payload["runtimeProofFiles"] if after else payload["beforeRuntimeProofFiles"][service]
+        code = source_proof_code(files)+';const e=process.env;if(!e.YOUTUBE_OAUTH_CLIENT_ID||!e.YOUTUBE_OAUTH_CLIENT_SECRET||e.YOUTUBE_COMMENT_REPLIES_ENABLED!=="true"||e.YOUTUBE_LIVE_CHAT_ENABLED!=="true"||e.NEXAFLOW_SCHEMA_MODE!=="external"||e.APP_MODE!=='+json.dumps(service)+'||e.API_URL!=="https://api.nexadly.com")process.exit(1)'
+        command(["docker", "exec", CONTAINERS[service], "node", "-e", code])
+    check = 'Promise.all(["/api/v1/campaigns","/api/v1/retention/config","/api/v1/drip-sequences"].map(async p=>{if((await fetch("http://127.0.0.1:3001"+p,{signal:AbortSignal.timeout(5000)})).status!==401)throw Error("auth guard")})).catch(()=>process.exitCode=1)'
+    command(["docker", "exec", CONTAINERS["api"], "node", "-e", check])
+
+
+def rollback(payload, saved, patched_manifest, built_image, restarted, override):
+    verify_untouched(payload, saved, allow_missing_worker=True)
+    verify_selected_metadata(payload)
+    if any(file_state(source_path(name, allow_missing=True), allow_missing=True)["sha256"] not in values for name, values in SOURCE_HASHES.items()):
+        raise RuntimeError("ROLLBACK_REFUSED_CONCURRENT_SOURCE")
+    if file_state(source_path(MANIFEST))["sha256"] not in (saved["manifest"]["sha256"], digest(patched_manifest)):
+        raise RuntimeError("ROLLBACK_REFUSED_CONCURRENT_MANIFEST")
+    for service in SERVICES:
+        current = identity(service, missing=True)
+        original = current is not None and all(current[key] == saved[service][key] for key in ("id", "image", "startedAt"))
+        if current != saved[service] and not (restarted and (current is None or current["image"] == built_image or original)):
+            raise RuntimeError("ROLLBACK_REFUSED_CONCURRENT_SERVICE")
+        if image_id(PIN_IMAGES[service]) != saved[service]["image"]:
+            raise RuntimeError("ROLLBACK_REFUSED_CONCURRENT_PIN")
+    files = [(name, BACKUP / "source" / name, value) for name, value in saved["sources"].items()] + [(MANIFEST, BACKUP / "manifest.before.json", saved["manifest"])]
+    for name, path, state in files:
+        if state["sha256"] is not None and digest(private_file(path).read_bytes()) != state["sha256"]:
+            raise RuntimeError("Rollback source/manifest damaged")
+    for name, path, state in files:
+        if state["sha256"] is None:
+            target = source_path(name, allow_missing=True)
+            if target.exists(): target.unlink()
+        else:
+            atomic_write(RELEASE / name, path.read_bytes(), state["mode"], state["uid"], state["gid"])
+    if restarted:
+        compose("up", "-d", "--no-deps", "--no-build", "--force-recreate", "--pull", "never", "--scale", "worker=1", "api", "worker", override=override)
+        wait_running({service: saved[service]["image"] for service in SERVICES})
+        verify_runtime(False, payload)
+    verify_untouched(payload, saved)
+    if any(file_state(source_path(name, allow_missing=True), allow_missing=True) != value for name, value in saved["sources"].items()) or file_state(source_path(MANIFEST)) != saved["manifest"]:
+        raise RuntimeError("Source/manifest rollback verification failed")
+    atomic_write(BACKUP / "result.json", (json.dumps({"status": "rolled_back", "payloadSha256": payload["payloadSha256"], "baselineSha256": digest(private_file(BACKUP / "snapshot.json").read_bytes()), "originalApi": saved["api"], "originalWorker": saved["worker"]}) + "\n").encode())
+
+
+def candidate_record(payload, image):
+    return {"payloadSha256": payload["payloadSha256"], "image": image, "baselineSha256": digest(private_file(BACKUP / "snapshot.json").read_bytes()), "apiSourceSha256": payload["apiSourceSha256"], "buildContextSha256": payload["buildContextSha256"]}
+
+
+def verify_candidate_record(payload, image):
+    if json.loads(private_file(BACKUP / "candidate-image.json").read_bytes()) != candidate_record(payload, image): raise RuntimeError("Owned candidate image record differs")
+    for service in SERVICES:
+        tag = "nexaflow-" + service + ":campaign-dispatch-rebase-" + payload["payloadSha256"][:16]
+        if image_id(tag) != image: raise RuntimeError("Owned candidate alias differs")
+
+
+def root_review_gate(payload):
+    script = safe_file(Path(__file__).absolute())
+    review = json.loads(private_file(script.with_suffix(".review.json")).read_bytes())
+    if review.get("status") != "APPROVED_FOR_GUARDED_EXECUTION" or review.get("payloadSha256") != payload["payloadSha256"] or review.get("installerSha256") != digest(script.read_bytes()): raise RuntimeError("Root installer review required")
+
+
+def install(payload):
+    validate_payload(payload)
+    states, raw = validate_sources(payload)
+    original_raw = private_file(BACKUP / "manifest.before.json").read_bytes() if (BACKUP / "snapshot.json").exists() else raw
+    required = prerequisites(original_raw)
+    saved = save_snapshot(payload, states, raw, required)
+    patched = target_manifest(payload, saved)
+    if digest(raw) not in (saved["manifest"]["sha256"], digest(patched)):
+        raise RuntimeError("Manifest changed outside this patch")
+    verify_untouched(payload, saved)
+    receipt_path = BACKUP / "result.json"
+    if receipt_path.exists():
+        receipt = json.loads(private_file(receipt_path).read_bytes())
+        if receipt.get("payloadSha256") != payload["payloadSha256"] or receipt.get("baselineSha256") != digest(private_file(BACKUP / "snapshot.json").read_bytes()): raise RuntimeError("Foreign or unbound campaign receipt")
+        if receipt.get("status") == "deployed":
+            if receipt.get("api", {}).get("image") != receipt.get("worker", {}).get("image"): raise RuntimeError("Shared candidate image invariant violated")
+            verify_candidate_record(payload, receipt["api"]["image"])
+            if not all(receipt.get(service) == identity(service) for service in SERVICES) or not all(states[name]["sha256"] == values[1] for name, values in SOURCE_HASHES.items()) or raw != patched or receipt.get("unchangedWeb") != saved["web"] or receipt.get("unchangedCaddy") != saved["caddy"] or receipt.get("runtimeProofFiles") != payload["runtimeProofFiles"] or any(receipt.get(k) != payload[k] for k in ("apiSourceSha256", "buildContextSha256")) or not all(receipt.get(k) is True for k in ("configuredEnvironmentUnchanged", "caddyUnchanged", "apkUnchanged", "singleWorker", "serviceContractsUnchanged")):
+                raise RuntimeError("Completed campaign receipt/runtime drift")
+            wait_running({service: receipt[service]["image"] for service in SERVICES}); verify_built_image(receipt["api"]["image"], payload); verify_runtime(True, payload)
+            print("ALREADY_DEPLOYED_AND_VERIFIED", flush=True); return
+        if receipt.get("status") == "rolled_back":
+            if raw != original_raw or any(states[name] != saved["sources"][name] for name in SOURCE_HASHES) or receipt.get("originalApi") != saved["api"] or receipt.get("originalWorker") != saved["worker"]: raise RuntimeError("Rolled-back receipt/source drift")
+            wait_running({service: saved[service]["image"] for service in SERVICES}); verify_runtime(False, payload)
+            print("ALREADY_ROLLED_BACK_AND_VERIFIED", flush=True); return
+        raise RuntimeError("Foreign or incomplete campaign receipt")
+    if any(identity(service) != saved[service] for service in SERVICES):
+        raise RuntimeError("API/worker baseline needs investigation")
+    wait_running({service: saved[service]["image"] for service in SERVICES}); verify_runtime(False, payload)
+    override = pin_original(saved)
+    latest, latest_raw = validate_sources(payload); verify_untouched(payload, saved)
+    if latest != states or latest_raw != raw or any(identity(service) != saved[service] for service in SERVICES):
+        raise RuntimeError("Concurrent preflight source/service drift")
+    candidate_tags = {service: "nexaflow-"+service+":campaign-dispatch-rebase-"+payload["payloadSha256"][:16] for service in SERVICES}
+    candidate_receipt = BACKUP / "candidate-image.json"
+    previous = {service: image_id(tag, missing=True) for service, tag in candidate_tags.items()}
+    if any(value is not None for value in previous.values()):
+        if not candidate_receipt.exists(): raise RuntimeError("Candidate image tag has no owned record")
+        candidate = json.loads(private_file(candidate_receipt).read_bytes())
+        if candidate != candidate_record(payload, candidate.get("image")) or any(value is not None and value != candidate.get("image") for value in previous.values()):
+            raise RuntimeError("Candidate image record differs")
+    build_override = BACKUP / "build.override.json"
+    atomic_write(build_override, (json.dumps({"services": {"api": {"image": candidate_tags["api"], "pull_policy": "never", "build": {"labels": {API_LABEL: payload["apiSourceSha256"], CONTEXT_LABEL: payload["buildContextSha256"]}}}}}, indent=2)+"\n").encode())
+    built_image = None; restarted = False
+    try:
+        for row in payload["files"]:
+            state = states[row["path"]]
+            atomic_write(RELEASE / row["path"], row["content"].encode(), state["mode"] or 0o644, state["uid"], state["gid"])
+        meta = file_state(source_path(MANIFEST)); atomic_write(RELEASE / MANIFEST, patched, meta["mode"], meta["uid"], meta["gid"])
+        print("ONE_SOURCE_PATCH_VERIFIED; BUILDING_SHARED_API_WORKER_IMAGE", flush=True)
+        compose("build", "api", override=build_override)
+        built_image = image_id(candidate_tags["api"])
+        verify_built_image(built_image, payload)
+        command(["docker", "image", "tag", built_image, candidate_tags["worker"]])
+        atomic_write(candidate_receipt, (json.dumps(candidate_record(payload, built_image), indent=2)+"\n").encode())
+        verify_untouched(payload, saved)
+        if any(file_state(source_path(name, allow_missing=True), allow_missing=True)["sha256"] != values[1] for name, values in SOURCE_HASHES.items()) or source_path(MANIFEST).read_bytes() != patched or any(identity(service) != saved[service] for service in SERVICES) or any(image_id(tag) != built_image for tag in candidate_tags.values()):
+            raise RuntimeError("Concurrent source/service drift before restart")
+        run_override = BACKUP / "deploy.override.json"
+        atomic_write(run_override, (json.dumps({"services": {service: {"image": built_image, "pull_policy": "never"} for service in SERVICES}}, indent=2)+"\n").encode())
+        restarted = True
+        compose("up", "-d", "--no-deps", "--no-build", "--force-recreate", "--pull", "never", "--scale", "worker=1", "api", "worker", override=run_override)
+        wait_running({service: built_image for service in SERVICES}); verify_runtime(True, payload); verify_untouched(payload, saved)
+        if source_path(MANIFEST).read_bytes() != patched or any(file_state(source_path(name, allow_missing=True), allow_missing=True)["sha256"] != values[1] for name, values in SOURCE_HASHES.items()):
+            raise RuntimeError("Source/manifest changed after restart")
+        receipt = {"status": "deployed", "payloadSha256": payload["payloadSha256"], "baselineSha256": digest(private_file(BACKUP / "snapshot.json").read_bytes()), "priorPayloadSha256": CUSTOMER_PAYLOAD, "apiSourceSha256": payload["apiSourceSha256"], "buildContextSha256": payload["buildContextSha256"], "manifestBeforeSha256": payload["manifestBeforeSha256"], "manifestAfterSha256": digest(patched), "predecessorReceiptSha256": payload["receiptHashes"][str(PREDECESSOR_DIR / "result.json")], "unchangedCaddy": saved["caddy"], "caddyUnchanged": True, "apkUnchanged": True, "api": identity("api"), "worker": identity("worker"), "originalApi": saved["api"], "originalWorker": saved["worker"], "unchangedWeb": saved["web"], "configuredEnvironmentUnchanged": True, "runtimeProofFiles": payload["runtimeProofFiles"], "singleWorker": True, "serviceContractsUnchanged": True, "verifiedAt": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+        atomic_write(receipt_path, (json.dumps(receipt, indent=2)+"\n").encode())
+        print("CAMPAIGN_DISPATCH_API_WORKER_DEPLOYED; ENV_WEB_APK_UNCHANGED; ONE_WORKER", flush=True)
+    except BaseException:
+        print("DEPLOY_FAILED; VALIDATING_DISTINCT_API_WORKER_ROLLBACK", file=sys.stderr, flush=True)
+        rollback(payload, saved, patched, built_image, restarted, override)
+        raise
+
+
+def preflight(payload):
+    # Read-only: does not create the rollback directory, locks, sources or images.
+    if os.geteuid() != 0 or TARGET_IP not in subprocess.check_output(["hostname", "-I"], text=True).split():
+        raise RuntimeError("Use the authenticated root console on the selected VPS")
+    validate_payload(payload)
+    states, raw = validate_sources(payload)
+    required = prerequisites(raw)
+    if any(states[name]["sha256"] != values[0] for name, values in SOURCE_HASHES.items()):
+        raise RuntimeError("Expected exact campaign preimage for initial rollout")
+    if any(identity(service) != required[service] for service in CONTAINERS):
+        raise RuntimeError("Current containers differ from completed UI-first baseline")
+    verify_untouched(payload, required)
+    only_one_worker()
+    wait_running({service: required[service]["image"] for service in SERVICES})
+    verify_runtime(False, payload)
+    print(json.dumps({"status": "READ_ONLY_PREFLIGHT_PASSED", "payloadSha256": payload["payloadSha256"], "campaignBefore": states[next(iter(SOURCE_HASHES))]["sha256"], "singleWorker": True, "providerCalls": False}), flush=True)
+
+
+def main():
+    os.umask(0o077)
+    root_review_gate(PAYLOAD)
+    if os.geteuid() != 0 or TARGET_IP not in subprocess.check_output(["hostname", "-I"], text=True).split():
+        raise RuntimeError("Use the authenticated root console on the selected VPS")
+    if any(item.is_symlink() for item in (BACKUP, *BACKUP.parents)):
+        raise RuntimeError("Unsafe rollback directory")
+    BACKUP.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if BACKUP.stat().st_uid != ROOT_UID:
+        raise RuntimeError("Rollback directory must be root-owned")
+    os.chmod(BACKUP, 0o700)
+    lock_path = BACKUP / ".deploy.lock"
+    if lock_path.is_symlink():
+        raise RuntimeError("Unsafe deployment lock")
+    global_lock_path = safe_file(Path("/run/nexaflow-customer-bugs-deploy.lock"), allow_missing=True)
+    with lock_path.open("a") as lock, private_file(CONFIG_DIR / ".install.lock").open("a") as config_lock, global_lock_path.open("a") as customer_lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB); fcntl.flock(config_lock, fcntl.LOCK_EX | fcntl.LOCK_NB); fcntl.flock(customer_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("Another source deployment or YouTube configuration install is active") from None
+        install(PAYLOAD)
+
+
+if __name__ == "__main__":
+    try:
+        if sys.argv[1:] == ["--preflight"]:
+            preflight(PAYLOAD)
+        elif not sys.argv[1:]:
+            main()
+        else:
+            raise RuntimeError("Only --preflight or no arguments supported")
+    except BaseException:
+        print("CAMPAIGN_DISPATCH_INSTALL_FAILED; NO_SECRET_OUTPUT", file=sys.stderr, flush=True)
+        raise SystemExit(1)

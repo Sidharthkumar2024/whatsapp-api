@@ -1,0 +1,68 @@
+--- a/apps/api/src/services/campaign.service.ts
++++ b/apps/api/src/services/campaign.service.ts
+@@ -609,6 +609,14 @@
+ }
+ 
+ // Queue workers run outside the authenticated request that scheduled a send.
++async function campaignWorkspaceAvailable(tenantId: string): Promise<boolean> {
++  const workspace = await prisma.tenant.findFirst({
++    where: { id: tenantId, status: TenantStatus.ACTIVE, OR: [{ parentTenantId: null }, { parentTenant: { status: TenantStatus.ACTIVE } }] },
++    select: { id: true },
++  });
++  return !!workspace && (await getTenantFeatures(tenantId)).campaigns;
++}
++
+ async function findBlockingCampaignEscalation(tenantId: string) {
+   const escalation = await prisma.complianceEscalation.findUnique({
+     where: { tenantId },
+@@ -658,10 +666,10 @@
+   if (recurrence) {
+     if (await skipMissedOccurrence()) return;
+     if (await runningRecurringCampaign(campaign.tenantId, recurrence.seriesId)) return;
+-    if (campaign.tenant.status !== TenantStatus.ACTIVE || !(await getTenantFeatures(campaign.tenantId)).campaigns) {
+-      await setPreflightStatus(CampaignStatus.FAILED);
+-      return;
+-    }
++  }
++  if (!(await campaignWorkspaceAvailable(campaign.tenantId))) {
++    await setPreflightStatus(CampaignStatus.FAILED);
++    return;
+   }
+ 
+   const escalation = await findBlockingCampaignEscalation(campaign.tenantId);
+@@ -829,13 +837,17 @@
+         throw err;
+       }
+ 
+-      // Throttling and billing can wait while the contact opts out. Check the
+-      // exact tenant contact and selected number again at the send boundary.
++      // Check the exact tenant contact again at the send boundary.
+       if (!(await findEligibleCampaignRecipient(campaign.tenantId, contact, audience))) {
+         await recordSkips(campaign, [{ contactId: contact.id, phone: contact.phoneNumber, name: null, reason: "opted_out_before_send" }]);
+         continue;
+       }
+       if (personal && !(await allowPersonalizedSend(campaign, contact, body, renderedBody))) continue;
++      // Request/preflight access can be revoked while per-recipient checks wait.
++      if (!(await campaignWorkspaceAvailable(campaign.tenantId))) {
++        paused = true;
++        break;
++      }
+       const metaMessageId = await sendWhatsAppTemplate({
+         ...billing,
+         tenantId: campaign.tenantId,
+@@ -927,6 +939,7 @@
+   if (readCampaignRecurrence(campaign.runEvery) || campaign.retryCount >= MAX_AUTO_RETRIES) return void (await clear());
+   const audience = parseAudience(campaign.targetContacts);
+   if (retryHours(audience) === 0 || campaign.status === CampaignStatus.PAUSED) return void (await clear());
++  if (!(await campaignWorkspaceAvailable(campaign.tenantId))) return void (await clear());
+   const escalation = await findBlockingCampaignEscalation(campaign.tenantId);
+   if (escalation) {
+     await clear();
+@@ -1016,6 +1029,7 @@
+         continue;
+       }
+       if (personal && !(await allowPersonalizedSend(campaign, contact, body, renderedBody))) continue;
++      if (!(await campaignWorkspaceAvailable(campaign.tenantId))) break;
+       const metaMessageId = await sendWhatsAppTemplate({
+         ...billing,
+         tenantId: campaign.tenantId,

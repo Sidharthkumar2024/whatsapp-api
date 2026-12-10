@@ -1,0 +1,13 @@
+{
+  "status": "APPROVED_FOR_GUARDED_EXECUTION",
+  "payloadSha256": "d239768fc876c436e3c7e0804c9ec19f70e7298561ba8da00d17ddf6f4ffe3cf",
+  "installerSha256": "54635b275634540a03a63eb99479f696e38c69d91b677e9b41254fe26e9e8640",
+  "rootReviewed": true,
+  "independentGuardChecks": 42,
+  "actualPreflight": "passed",
+  "notes": [
+    "Exact one-source campaign guard after104 focused tests; current customer17source after-images retained.",
+    "Root read immutable source patch and installer transitions; independent review42 mocked guards passed. Actual VPS preflight passed after renewing authorized SSH connection.",
+    "One shared API/worker candidate, distinct originals for rollback, protected current web/Caddy/APK/env; no provider test send or DB schema change."
+  ]
+}

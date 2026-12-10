@@ -1,0 +1,79 @@
+{
+  "status": "deployed",
+  "payloadSha256": "d239768fc876c436e3c7e0804c9ec19f70e7298561ba8da00d17ddf6f4ffe3cf",
+  "baselineSha256": "fafeb1afd3dd89f807c95b42e3110e9e6bb960fc2ef2e0c38a87872ea4f8eb10",
+  "priorPayloadSha256": "769874b79c80f9f2d50b1d3551a2a4cdbdefc14bd1cfe84ad839ab80a0b70ce7",
+  "apiSourceSha256": "b3822701ccf8370c71a9379566c41404fe9039ba7b53906eda85b9fb2e9854f5",
+  "buildContextSha256": "18507a2e628d1884b8b187b945b7092f0d0b437cc41e15a7bf8c6a9b6fc6e6b6",
+  "manifestBeforeSha256": "802ba284d6b5abdc5b08f8f95b029928b41a4dffb0c8a7d8020900bb0a4a04fe",
+  "manifestAfterSha256": "641fc10b36b96b23d7ab13e5add191aa7cc86f0b63360f36b11ccebe0dee10f5",
+  "predecessorReceiptSha256": "7b28a837abbcef05e06f1662bfcf415ed972b1e17b7a189c4fb2bf944b4baf82",
+  "unchangedCaddy": {
+    "id": "cba1248b8f67dda460f65656cbcf6e0f8e8371fa0ef5095f6fc5f733b18231cf",
+    "image": "sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
+    "status": "running",
+    "startedAt": "2026-12-05T11:54:51.74654343Z",
+    "configSha256": "eba064ca415faec40654dc98ba2def3ac76f79b1ff6c85fd19b304928ff11bc8"
+  },
+  "caddyUnchanged": true,
+  "apkUnchanged": true,
+  "api": {
+    "id": "ad72f11f7e865c047faaee40f69f3f0fc999e821e3acc22ca7b8650f95bce686",
+    "image": "sha256:154e40d04b1e8db1621367fb3dc3578eabad78286b6b3847a804be95067b0f86",
+    "status": "running",
+    "startedAt": "2026-12-10T20:21:44.236086733Z",
+    "configSha256": "1fa54c85e6702c6d6b659d3c8ff12e6120d498ca3d4eb79c8454b01c2b2b8109"
+  },
+  "worker": {
+    "id": "a7ad5ae0b81611d2ea8fe5d4af9a441f9f18a35a82a8177974dfe415d548af15",
+    "image": "sha256:154e40d04b1e8db1621367fb3dc3578eabad78286b6b3847a804be95067b0f86",
+    "status": "running",
+    "startedAt": "2026-12-10T20:21:44.111758907Z",
+    "configSha256": "ce4c06798d57add85e32d3d16e94ba6aace13b6d00f177a3903ffb121a874a28"
+  },
+  "originalApi": {
+    "id": "28083ca11708c600ae5103a9057ea7d56c9fd227d30de0d1299d9cff97dccc48",
+    "image": "sha256:8435133b57d250ffd58bb09bb13ff12789c4d1027ca70c2da848fa49c65df064",
+    "status": "running",
+    "startedAt": "2026-12-10T20:03:31.335692163Z",
+    "configSha256": "4e99c612dadc85d2673db35082560bd9bb7493bf3501cf76d2125c9e4016c37a"
+  },
+  "originalWorker": {
+    "id": "7a50265ceb776cfdda901afa62749ec0b08816fa68c8dfa70a1594a0597451e8",
+    "image": "sha256:0084d399f24d9005a8820effe280cfeb5880d3027575a4a539baac27c54c3be6",
+    "status": "running",
+    "startedAt": "2026-12-10T11:31:33.171505787Z",
+    "configSha256": "520a013a4adced3311109f49aeb164d14c9e139e2d0fa4d5a60b0f7f21091807"
+  },
+  "unchangedWeb": {
+    "id": "39bc6d7fdbeda5bd4b3f89e612b63a2cd928bcc00b8ff0e1e27fb96bd0c83cc2",
+    "image": "sha256:2a06b5b20cf97a4d2afd540b0f198e8aba0937535604a5703f2967a857012af1",
+    "status": "running",
+    "startedAt": "2026-12-10T20:03:31.208031932Z",
+    "configSha256": "929f66f699d22c994ac6ae83a0437f5d7ca148a62b918153633bd3208d41a233"
+  },
+  "configuredEnvironmentUnchanged": true,
+  "runtimeProofFiles": {
+    "apps/api/src/index.ts": "49f10456f7e241cf4f4f2026dee60d5bf8fd91f105c757a1bfa00ed2d098c9a7",
+    "apps/api/src/lib/logger.ts": "e499f9fc4c2407a62777363a4e4396f63174ec600fef8576a9c7fd78fbe540b1",
+    "apps/api/src/routes/admin.routes.ts": "3bfd4834a62cc6b27900e30fa9675a5581bd250715204fabce980a37d2f226b0",
+    "apps/api/src/routes/public-webchat.routes.ts": "d6feb2e0ebe7745ce6a8838d7b49bd6caa8b0ed8a375427eb4dbef5a97e09b7d",
+    "apps/api/src/routes/social-meta-oauth.routes.ts": "685570e39f90ee7dd55d86e97e774d5ccf0bee8b505c5fc585f2f338084b321a",
+    "apps/api/src/routes/social-youtube-oauth.routes.ts": "13c2e934d7d3171f86504e1fc3cf07eb9834d05138022b1ff3285bb232e6bae3",
+    "apps/api/src/routes/whatsapp.routes.ts": "3df57dd7f58f0df7ec542194a93368e1408c55fc07e3c6b5d836d99307bd2a8c",
+    "apps/api/src/services/automationWorkspaceAccess.service.ts": "d0f2239dd9fe4d3b1a3da121940644372dcff3f62f00e77e2d5fda84353d3561",
+    "apps/api/src/services/campaign.service.ts": "6ec8dbc6a059259fe42d9fb0a31a485721186f4cd5f1bb6afc612800ac742404",
+    "apps/api/src/services/contactRetention.service.ts": "aad6f71a63f93f7d2ec03a2df686c8c403277d17fdb2550bc0823cd4f5382311",
+    "apps/api/src/services/dripSequence.service.ts": "430502d88d962809e0cb3eeca5836b6f3e9b74b43ad6d938b74c74bec198e7f2",
+    "apps/api/src/services/needsAttention.service.ts": "0681be2c81bfb522c25d9955fda11c4bbf15e80433e5388cd5c7d2bca6c23f95",
+    "apps/api/src/services/numberManagement.service.ts": "7600735083df85c9857a831210b78e48979473914820224bcff29c9b2b59735d",
+    "apps/api/src/services/optIn.service.ts": "5702b3d0eb8e55cddc026f633cbfb7f6b85ee4471231accbb3742433fc42b21d",
+    "apps/api/src/services/socialMetaOAuth.service.ts": "0077f0ff3ee564ee2bf5e1f351adcbbc19be4f0032bac28dcb69212dce37c160",
+    "apps/api/src/services/wabaNumber.service.ts": "c26e1675ae6c84593e70cb3587d43b55dd81669a9678b60815d497cef896bd93",
+    "apps/api/src/services/webchatWidget.service.ts": "64143b824fa2367124f1cd43a1b2a732e8bfc28df1922d634efa06ccc7b482c4",
+    "apps/api/src/services/whatsappWebhook.service.ts": "ff6db17265c95420d758403fbfa48ab54b0d88b404d2d57a44ccc02c6efa7988"
+  },
+  "singleWorker": true,
+  "serviceContractsUnchanged": true,
+  "verifiedAt": "2026-12-10T20:21:51.715920+00:00"
+}

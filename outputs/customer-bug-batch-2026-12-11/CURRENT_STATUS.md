@@ -1,6 +1,6 @@
 # Customer bugs — 11 December 2026
 
-## Verified source changes, not deployed
+## Verified fixes now deployed
 
 - Inbox: a missed realtime receipt remains stale while socket is connected; visible-return refresh now reconciles it. Eleven mocked browser checks pass. This is a reproduced path, not proof of the live incident trigger.
 - Website live chat: built-in launcher icon selection reaches the preview and embed URL; existing drag/drop chatbot entry linked. Three browser checks and widget focused tests pass. Preview remains isolated and sends nothing.
@@ -22,6 +22,14 @@ The first readback probe used an invalid simulator input property (id instead of
 - No new review video exists and no App Review video upload/submission completed.
 - Chatbot activation/form publication/live sends remain pending valid test token and exact scoped acceptance.
 - Android preview candidate published separately; real phone update/push alert still unconfirmed.
-- Campaign guard source104 tests passed earlier but is not deployed. Its immutable installer must be re-based after any new customer web/API rollout.
+- Campaign guard source104 tests passed; a separately reviewed one-source successor was deployed after the customer release.42 installer guards, actual preflight and idempotent verification passed, with API/one worker sharing the candidate and current web/Caddy/APKs/env preserved.
 
 Final widget browser rerun3/3, final combined web type-check, API type-check, and70 additional core reports/contact/group/template-send tests passed. One local Nexadly MARKETING welcome template draft was created with transactional audit and read back DRAFT/null Meta identity; no submission/send. Independent reviews found no blocking issue in the root source slice or draft maintenance scripts.
+
+## Release completed
+
+The17-runtime-file package passed52 mocked installer checks and both pending/approved actual VPS preflights. Root approved the exact source/template/builder/check hashes, then built and deployed API/web successfully. Worker/Caddy/APK/environment guards passed. Code push and deployment are separately verified.
+
+Root executed the approved customer package769874b79c80f9f2d50b1d3551a2a4cdbdefc14bd1cfe84ad839ab80a0b70ce7. API/web health, source/image provenance, unchanged worker/Caddy/environment/APK and an idempotent post-deploy verification passed. Public widget HTTP200 returns configured support icon/title. Own-test live diagnostics now return unavailable/invalid_credentials with sanitized profile502 recovery copy. Stored test credentials are still expired; there was no provider write. User-facing authenticated-browser acceptance remains distinct from these service/public response and mocked-browser proofs.
+
+Final own-workspace check after campaign rollout retained all four form drafts, four scoped EDIT replies, inactive/unpublished/WhatsApp-off chatbot and unsubmitted DRAFT template. The stored test token still returns invalid_credentials. No provider writes were made by these diagnostics. Integration configuration: Meta publishing/YouTube/Meta Ads configured; Shopify OAuth missing platform credentials; no own-workspace social/integration accounts connected, Instagram DM not connected.

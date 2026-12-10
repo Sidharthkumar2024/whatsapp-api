@@ -1,0 +1,36 @@
+{
+  "status": "DEPLOYED_SOURCE_MATCH",
+  "runtimeFiles": 17,
+  "publicWidget": "HTTP200/icon-and-title-confirmed",
+  "postDeployInstaller": "already-deployed-verified",
+  "providerWritesInOwnDraftCreation": 0,
+  "ownSavedAssets": {
+    "formDrafts": 4,
+    "editableTestNumberReplies": 4,
+    "inactiveTestChatbots": 1,
+    "templateDrafts": 1
+  },
+  "separateTestSets": {
+    "rootHealthProfileWidgetUnit": 67,
+    "independentRootSliceUnit": 71,
+    "connectionMockBrowser": 43,
+    "receiptMockBrowser": 11,
+    "widgetMockBrowser": 3,
+    "instagramMockBrowser": 15,
+    "automationStartersOffline": 153,
+    "templateValidatorOffline": 33,
+    "coreReportsContactsGroupsUnit": 70,
+    "deploymentGuardsMocked": 52,
+    "campaignRuntimeUnitPreviouslyPassed": 104,
+    "campaignSuccessorGuards": 42,
+    "autoAssignInboxRuleUnit": 27,
+    "agentRoutingWorkforceUnit": 13
+  },
+  "countsOverlap": "Do not sum overlapping test sets",
+  "canonicalLogout": "unresolved",
+  "externalMetaLogin": "unresolved",
+  "newReviewVideo": "not-created-or-uploaded",
+  "campaignGuard": "deployed-and-idempotently-verified",
+  "integrationReadiness": "meta/youtube/ads configured, shopify OAuth not configured; own social accounts empty",
+  "autoAssignReadiness": "off, zero eligible agents"
+}

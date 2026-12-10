@@ -1,0 +1,1 @@
+{"health":{"status":"unavailable","reason":"invalid_credentials","messagingStatus":null},"profile":{"status":"error","httpStatus":502,"message":"Meta rejected this number's access token. It may have expired or been revoked. Update the connection credentials, then reload the profile."},"counts":{"forms":4,"quickReplies":4,"chatbots":1},"providerWrites":0}
