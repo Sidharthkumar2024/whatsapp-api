@@ -1,0 +1,19 @@
+{
+  "status": "approved",
+  "rootReview": "approved",
+  "functionsSha256": "4a7ffb7ec46f52f28d4af4c07126ea23866402cb2956adcb20edc9a682eb2dc7",
+  "driverSha256": "2ed9832fcf6a068f85f39334b782402a3e5110c4651bc76ce3f05e8c0e410141",
+  "builderSha256": "973f66dc747c0ab7dc9b1c02a8c8dd24138fd218baa011be0e4e5acf402ea8c1",
+  "checksSha256": "de4d304ce4b0c65dc0b39f2589f8598a1395bc61165c6a42180e5c95026081e8",
+  "publisherCorrectionSha256": "61b168225e7ec78d51731da8836bbbcaf0b861b5f063c6b1a2c366316a5b87fc",
+  "originalPublisherSha256": "9385e04ef39f87f7d694ea652b4444bfd17f2e11c28bc2bff216b05f8d43da2f",
+  "originalPayloadSha256": "6c1f1bb68a2e819d8b18ca80e4dcad38ad05a2a5860469e782f17795b365b325",
+  "failedReceiptSha256": "af7a7170b31fcb4071c1b1b13cd1fc3a2287e6738ed63196131b5148e2764ee0",
+  "baselineSha256": "077d847098ea42a3fe8973e788c1828ea9551855f1097c56042972be00d274b3",
+  "activeBoundConfigSha256": "89296f57a9f63b82a31428ad38b2f0f3f63c1ad8ac25a7ce49c7f81358416a13",
+  "offlineChecksPassed": 17,
+  "scope": "Finalization proofs and exclusive new recovery receipt only; no config writes/reloads or existing-receipt overwrite",
+  "reviewerNotes": [
+    "Root read full recovery driver/functions/builder and narrow publisher correction. Independently observed exact after source, active equals actual-bound adaptation, ten temporary basename-only hide differences, original failed receipt/baseline hashes, and external HTTP HEAD/range. This finalizer cannot rewrite configuration or the original receipt; it must pass original guards and full public APK hash before a separate success receipt."
+  ]
+}

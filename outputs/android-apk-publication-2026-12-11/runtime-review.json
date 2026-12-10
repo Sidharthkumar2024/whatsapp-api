@@ -1,0 +1,20 @@
+{
+  "status": "approved",
+  "rootReview": "approved",
+  "publisherTemplateSha256": "b0180b078d756554ea69a1672f668d27d845cf14b72c4f538b77f2a9ea4109c8",
+  "builderSha256": "1a86a87b945cf23718aab7577efce2956c11ecb1172f17c4a6e162afc0436f6d",
+  "guardChecksSha256": "ad7c8d4614387092582f7ffd99c7409c96c6c63d724f57b9df01f6f86dcebac1",
+  "routePatchSha256": "4e9cf7974f1a2d4a628f9040252ec7ba6b53098eb2ad3bde64380c252198cefa",
+  "apkVerificationSha256": "688a4306082cbf59f28d5423f9174190fdaace1cab6b91626901e7e08514f0de",
+  "manifestBeforeSha256": "a7e1085d47423c51f3b63892f65edd28579614bdf57f4477d3de6e700dbc87ac",
+  "checks": {
+    "localMockedCasesPassed": 31,
+    "networkCalls": 0,
+    "serverActions": 0,
+    "activeWorktreeCaddyChanged": false
+  },
+  "approvalNote": "Root must review exact one-route delta, binding/inode/rollback code and frozen APK proof before changing this pending proposal to an approved runtime-review.json. No portal link change; physical phone acceptance pending.",
+  "reviewerNotes": [
+    "Root read full publisher/template/builder and exact one-route diff; independently verified actual APK checksum, embedded version/flag and original signature; reran31 local guards. Existing APK preserved; no portal default link change before phone acceptance. Actual publication and phone delivery remain pending."
+  ]
+}

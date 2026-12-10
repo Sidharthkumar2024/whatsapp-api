@@ -8,7 +8,15 @@ JWT/RBAC boundary.
 
 - Secure email/password + TOTP sign-in, refresh-token rotation, iOS Keychain /
   Android Keystore storage and device-only sign-out.
-- Realtime WhatsApp Inbox with search, unread filtering and conversation timelines.
+- Channel-aware Inbox with debounced server search and unread filtering before
+  server pagination. Load more retrieves the next opaque cursor page and retains
+  loaded chats on failure. Counts describe loaded chats, not workspace totals.
+  Conversation timelines can load older history without replacing the unsent
+  draft; overlapping messages are deduplicated and visible position is retained.
+  The picker reads tenant channel availability and keeps Agent assignment scope.
+  WhatsApp, Instagram, Messenger and website chat are separate filters; unknown
+  or disabled channels do not expose reply tools. Telegram is not implemented;
+  its server availability no longer disables the supported native channels.
 - Agents and team leads can open **Tasks** from the Inbox to see their own assigned
   work, refresh the list, and update task status. Managers create and assign tasks
   in the web workspace.
@@ -21,6 +29,12 @@ JWT/RBAC boundary.
   held for explicit conversation review, retry or local cancellation.
 - Foreground message banners plus background/cold-start notification deep links.
 - Shared light/dark NexaFlow visual system with loading, empty and error states.
+- **Account menu → Web workspace & help** opens role-appropriate SMS marketing,
+  Email marketing, Instagram chatbot, YouTube, Learn Hub and developer-document
+  links in the browser. These are web tools, not native editors. Sign in
+  separately and check the workspace shown in the browser; no app credential,
+  tenant or session is appended to these links. Feature/permission/provider
+  readiness is verified by the web workspace.
 
 ## Run locally
 
@@ -44,11 +58,14 @@ development build with a loopback API or Android emulator API on port 3001 or
 `@react-native-firebase/messaging` requires a development build or store build;
 push does not run in Expo Go.
 
-Fresh local database note: the repository's historical migration chain cannot
-currently bootstrap an empty schema because its first migration assumes
-`Tenant` already exists. For an isolated disposable development database, use
-`prisma db push`; do not substitute that for production migrations. The
-migration-mode repair remains tracked in `TASKS.md`.
+For a local database, use the repository's canonical migration history and
+release rehearsal. Do not use `prisma db push` as a release or upgrade workflow.
+See the migration instructions in `docs/DEPLOY_VPS.md` from the repository root.
+
+For an Android emulator preview on web port 3032, set
+`EXPO_PUBLIC_WEB_URL=http://10.0.2.2:3032` alongside the emulator API URL.
+An explicit local web origin is development-only; release HTTP overrides are
+rejected. Verified partner portal branding takes precedence over an override.
 
 ## Quality and bundle checks
 
@@ -93,53 +110,55 @@ privacy metadata and platform review are separate release requirements.
 
 Generate the Android project in a disposable checkout. The preview uses
 `com.nexaflow.ai.preview`, bundles the JavaScript, and signs the APK with
-Gradle's local debug key. Native push is disabled by default. The preview can
+Gradle's local debug key. Native push is disabled by default in this variant. It can
 run alongside the customer app without a Firebase configuration file.
 
 ```sh
 cd apps/mobile
 export APP_ENV=preview NEXAFLOW_MOBILE_PREVIEW=1
 export EXPO_PUBLIC_API_URL=https://api.nexadly.com
-npx expo prebuild --platform android --no-install
+npx expo prebuild --platform android --no-install --no-clean
 cd android
 ./gradlew :app:assembleRelease
 ```
 
 The Android package is `android/app/build/outputs/apk/release/app-release.apk`
 relative to `apps/mobile`. Verify it with Android SDK `apksigner verify`.
+
+For the existing Android Firebase client, `NEXAFLOW_ANDROID_PREVIEW_PUSH=1`
+opts the preview into native Android push. `GOOGLE_SERVICES_JSON` must contain
+exactly one Android client for `com.nexaflow.ai.preview`; a production-package
+client or server service-account file is rejected. This option keeps iOS
+Firebase disabled. The usual preview remains push-disabled without this opt-in.
+An installed receiver or generated bundle does not prove physical-device delivery.
+
+For a push-enabled Android release, export both `NEXAFLOW_ANDROID_PREVIEW_PUSH=1`
+and `GOOGLE_SERVICES_JSON` before prebuild **and** Gradle. Keep the client input
+outside the generated `android` directory. The installed Expo CLI cleans native
+projects unless `--no-clean` is supplied; retain the exact preview signing key
+before regeneration and verify the successor certificate against the previous
+APK. Check the final APK's Android push flag, Firebase native packages and
+`POST_NOTIFICATIONS`, then test foreground, background and notification-tap
+behavior on the physical phone.
+
+The first Android 13+ notification permission attempt waits until the app is
+active and records its install-level attempt. A later retry remains available in
+Notification settings. The three-screen Welcome tour retains swipe, Next, Skip,
+RTL and reduced-motion behavior, including when updating an existing sign-in.
+
+Conversation reads, realtime listeners, AI suggestions and asynchronous media
+pickers are scoped to the current account and focus visit. Returning to a chat
+rechecks channel availability before enabling replies. Instagram and Messenger
+offer text and images only; WhatsApp voice, locations, templates, quotes and
+reactions stay on WhatsApp. Website chat retains its existing rich attachments.
 A signed iPhone device build uses the `preview-device` EAS profile and Apple
 provisioning. The public [Nexa Flow mobile guide](https://whatsapp.nexadly.com/mobile)
 also covers access through the iPhone Home Screen.
 
-### Android preview with push enabled
-
-Register `com.nexaflow.ai.preview` as an Android app in the same Nexadly
-Firebase project used by the API FCM sender. Download its Android client
-configuration. Put it at the ignored `apps/mobile/google-services.json` path
-so the APK's Expo metadata uses a relative filename. The client identifiers
-are bundled in the APK. The FCM service-account JSON belongs only in the API
-environment as `FIREBASE_SERVICE_ACCOUNT_JSON`.
-
-Build in a disposable checkout with a fresh Android project.
-
-```sh
-cd apps/mobile
-export APP_ENV=preview NEXAFLOW_MOBILE_PREVIEW=1 NEXAFLOW_ANDROID_PREVIEW_PUSH=1
-export GOOGLE_SERVICES_JSON=./google-services.json
-export EXPO_PUBLIC_API_URL=https://api.nexadly.com
-npx expo prebuild --platform android --no-install
-cd android
-./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64
-```
-
-Verify the same package and signing certificate as the published preview and
-an Android version code above the published build. On a physical Android
-phone, sign in to a test workspace, grant notifications, and send an incoming
-WhatsApp message from its approved test number while Nexa Flow is backgrounded.
-Confirm that the notification appears and tapping it opens the correct
-conversation. iOS preview notifications require a separate build and setup.
-
 ## Current release boundary
+
+The current internal Android candidate and verified source/build boundaries are
+recorded in [the 5 December mobile review](../../docs/MOBILE_COMPLETION_2026-12-05.md).
 
 TypeScript, ESLint, Jest, Expo Doctor and Metro export check the source and
 bundles. Run the focused production dependency audit before the store build

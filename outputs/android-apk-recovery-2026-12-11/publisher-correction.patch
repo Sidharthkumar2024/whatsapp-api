@@ -1,0 +1,39 @@
+--- a/publisher.pyfrag
++++ b/publisher.pyfrag
+@@ -104,7 +104,6 @@
+     caddy_command("sh", "-c", 'test ! -e "$1" && umask 077 && cat > "$1"', "sh", path, data=P["caddyAfter"].encode())
+     try:
+         caddy_command("caddy", "validate", "--config", path, "--adapter", "caddyfile")
+-        return adapted_config_hash(path)
+     finally:
+         caddy_command("rm", "--", path)
+ 
+@@ -222,7 +221,7 @@
+ require(saved["activeConfigBeforeSha256"] == adapted_config_hash("/etc/caddy/Caddyfile"), "Running Caddy configuration differs from the bound file; publication refused")
+ after_manifest = manifest_after(before_manifest)
+ after_manifest_hash = digest(after_manifest)
+-target_active_hash = validate_temporary()
++validate_temporary()
+ guards({P["caddyBeforeSha256"]}, {P["manifestBeforeSha256"]}, {saved["activeConfigBeforeSha256"]})
+ public_proof("/downloads/Nexa-Flow-Preview-0.2.6.apk", P["oldApk"]["bytes"], P["oldApk"]["sha256"], OLD_APK, full=False)
+ if PREFLIGHT:
+@@ -233,12 +232,18 @@
+ private_write(D / "manifest.before.json", before_manifest)
+ private_write(D / "baseline.json", json.dumps(saved).encode())
+ caddy_allowed, manifest_allowed = {P["caddyBeforeSha256"]}, {P["manifestBeforeSha256"]}
+-active_allowed = {saved["activeConfigBeforeSha256"], target_active_hash}
++active_allowed = {saved["activeConfigBeforeSha256"]}
+ try:
+     in_place(C, P["caddyAfter"].encode(), P["caddyBeforeSha256"], saved["caddyMetadata"], caddy_allowed)
+     in_place(M, after_manifest, P["manifestBeforeSha256"], saved["manifestMetadata"], manifest_allowed)
+     guards({P["caddyAfterSha256"]}, {after_manifest_hash}, {saved["activeConfigBeforeSha256"]})
+     caddy_command("caddy", "validate", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile")
++    # File-server hide entries depend on the adapted config basename.
++    # Derive live provenance from the actual protected bound file, never
++    # from the separately validated temporary filename.
++    target_active_hash = adapted_config_hash("/etc/caddy/Caddyfile")
++    active_allowed.add(target_active_hash)
++    guards({P["caddyAfterSha256"]}, {after_manifest_hash}, {saved["activeConfigBeforeSha256"]})
+     caddy_command("caddy", "reload", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile")
+     guards({P["caddyAfterSha256"]}, {after_manifest_hash}, {target_active_hash})
+     new_proof = public_proof("/downloads/Nexa-Flow-Preview-0.2.7.apk", P["apk"]["bytes"], P["apk"]["sha256"], APK)
