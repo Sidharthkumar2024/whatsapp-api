@@ -1,0 +1,23 @@
+[
+  {
+    "path": "apps/web/src/lib/api.ts",
+    "kind": "runtime",
+    "beforeSha256": "8ed76d422faedea93147c76a1edc6b388415af5fbcf6a385dd47360404f08849",
+    "afterSha256": "0f9062c4acab94bf6c67033084edea62f753c1216e5891435f30c16473d16012",
+    "new": false
+  },
+  {
+    "path": "apps/web/src/lib/apiRefresh.test.ts",
+    "kind": "test",
+    "beforeSha256": "d7af26b41097b37e897b7e3ea09e709d3fa549f37d2352049e845567414ca2e5",
+    "afterSha256": "351b2f11bdfdf72b224a8ddbda731026f9f9e4e2668ee7deda430d1a062c8715",
+    "new": false
+  },
+  {
+    "path": "apps/web/e2e/auth-refresh-tabs.spec.ts",
+    "kind": "test",
+    "beforeSha256": null,
+    "afterSha256": "f07a72cb166ab0ad513f8feda3a349b8fb97d3a9891e703fc037f6ff82743766",
+    "new": true
+  }
+]

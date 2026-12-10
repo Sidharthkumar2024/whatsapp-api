@@ -1,0 +1,17 @@
+{
+  "payloadSha256": "0d236881b14de74f6e269a25fe5cc9e0242421bdb7404c5e17358d438024be18",
+  "installerSha256": "d617843dbc7369d86e155020cbd42afc6f708ba59de2dceec853d5ba54317793",
+  "installerBytes": 52527,
+  "files": [
+    {
+      "path": "apps/web/src/lib/api.ts",
+      "before": "8ed76d422faedea93147c76a1edc6b388415af5fbcf6a385dd47360404f08849",
+      "after": "0f9062c4acab94bf6c67033084edea62f753c1216e5891435f30c16473d16012"
+    }
+  ],
+  "dependencyCount": 319,
+  "reviewSha256": "348e8fbf6b68b01efea579bce45c7024131c0fb22bc880cb77b733681177bc14",
+  "priorPayloadSha256": "d59c96e205ab68857a1489bcee283ce0664ed7938318d4444e3daf7724fd59aa",
+  "webSourceSha256": "5b1b8e9253207e661417edce4ef55241bf0c869f14801e4ee511454e975136f1",
+  "buildContextSha256": "6c6bbe280b40327e94cfa12345cb6e210666554a6a9e1f9fea520fc2831c68c9"
+}

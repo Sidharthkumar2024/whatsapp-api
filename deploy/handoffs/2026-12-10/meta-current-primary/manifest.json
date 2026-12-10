@@ -1,0 +1,42 @@
+[
+  {
+    "path": "outputs/meta-current-primary-2026-12-10/probe-current-primary.cjs",
+    "bytes": 15085,
+    "sha256": "d936f3b55535c07a9f429a94f4932dec26a11c11ed6d14ac1072987200ffce30"
+  },
+  {
+    "path": "outputs/meta-current-primary-2026-12-10/probe-current-primary.compact.cjs",
+    "bytes": 10917,
+    "sha256": "718a745bef0c2f1bccbe73ee28e85f33f4aa50d9f1f40d461fa597b6f284eb80"
+  },
+  {
+    "path": "outputs/meta-current-primary-2026-12-10/check-current-primary.sh",
+    "bytes": 11262,
+    "sha256": "798bd843d5218a9eec6fda882bc4d65d04fa7046de331f79e63865b22d537bfe"
+  },
+  {
+    "path": "outputs/meta-current-primary-2026-12-10/probe-auth-metadata.cjs",
+    "bytes": 2787,
+    "sha256": "70730f9f127055e67070e75ca99c2caed83e343be7a33209c7b360c2559363bf"
+  },
+  {
+    "path": "outputs/meta-current-primary-2026-12-10/probe-auth-metadata.compact.cjs",
+    "bytes": 2586,
+    "sha256": "63a5ce2479225d28661f15f96cd358ce9b2ce17dac9b23bc7e9b63eaf0d0b1ad"
+  },
+  {
+    "path": "outputs/meta-current-primary-2026-12-10/check-auth-metadata.sh",
+    "bytes": 2882,
+    "sha256": "9351283c52167556dfc159347c26c4c28fa03879a149b4481c5510ebf25578a8"
+  },
+  {
+    "path": "outputs/meta-current-primary-2026-12-10/probe.test.cjs",
+    "bytes": 8947,
+    "sha256": "d745b40eb486debdfb7c9a89ba1ca5956233e1e49abfc89d0a4603a9fce74da0"
+  },
+  {
+    "path": "outputs/meta-current-primary-2026-12-10/README.md",
+    "bytes": 5241,
+    "sha256": "c978dab2c394b9afa3ccc1629756f88522313723c44fa4138e1d1d94f5a53020"
+  }
+]

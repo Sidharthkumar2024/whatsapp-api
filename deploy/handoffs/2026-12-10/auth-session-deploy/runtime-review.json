@@ -1,0 +1,66 @@
+{
+  "status": "approved",
+  "rootReview": "approved",
+  "preparedBy": "inbound_ack_review",
+  "baseCommit": "76891c3cf2359679c8bb612d543284f7507f9c25",
+  "installerTemplateSha256": "92fa4bf6c884528b1925c6407328071ceab2eeb9a101c4ad3286083a9ae2599c",
+  "builderSha256": "9377de616b6830b19c53c09dc99ab4daf51e812d4025cec2ec6848d26b043965",
+  "guardChecksSha256": "79668438eaea2c35a4a08d51164458744245c6c39436ba0f2681e28d866fbfb5",
+  "runtimeFiles": [
+    {
+      "path": "apps/web/src/lib/api.ts",
+      "beforeSha256": "8ed76d422faedea93147c76a1edc6b388415af5fbcf6a385dd47360404f08849",
+      "afterSha256": "0f9062c4acab94bf6c67033084edea62f753c1216e5891435f30c16473d16012"
+    }
+  ],
+  "componentEvidence": {
+    "selected-files.json": {
+      "path": "outputs/auth-session-review-2026-12-10/selected-files.json",
+      "sha256": "bfb3bc0f2d7eb2631a090670543437838c9b7badc886dca3fc97e1fff685f7aa"
+    },
+    "VALIDATION.md": {
+      "path": "outputs/auth-session-review-2026-12-10/VALIDATION.md",
+      "sha256": "9b6f3871080b30b06930f3c5626746e0bf32ebe303a94da98bb781041f1a98ef"
+    },
+    "independent-review.md": {
+      "path": "outputs/auth-session-review-2026-12-10/independent-review.md",
+      "sha256": "387c52d819d93b115f406a9b3fd043e29641ed5f3b4116b8e55669f87f83a559"
+    },
+    "runtime.patch": {
+      "path": "outputs/auth-session-review-2026-12-10/runtime.patch",
+      "sha256": "26673dd8ee171ac3eb147bf90e7a4f18a32d9ed166baffccb803ac678d342be0"
+    }
+  },
+  "priorRelease": {
+    "payloadSha256": "d59c96e205ab68857a1489bcee283ce0664ed7938318d4444e3daf7724fd59aa",
+    "requiredReceipt": "/root/nexaflow-migration/admin-inbox-feedback-20261210/result.json",
+    "requiredStatus": "deployed",
+    "receiptValidation": "Installer must verify actual receipt, prior baseline, images, provenance, all eight combined after hashes, exact API and worker identities, environment and local tags",
+    "rootReportedMainReleaseSuccess": true
+  },
+  "checks": {
+    "runtimeHashMatchesIndependentReview": true,
+    "preimageMatchesCombinedDependencyGuard": true,
+    "allEightCombinedAfterSourcesUnchanged": true,
+    "remainingDependencyCount": 319,
+    "unselectedLocalDependencyDrift": [],
+    "mockRollbackAndRealGuardCasesPassed": 19,
+    "mockWebProvenanceCasesPassed": 8,
+    "templateSyntax": "passed"
+  },
+  "validationEvidence": {
+    "ownerAuthUnitCasesPassed": 69,
+    "ownerProductionBrowserCasesPassed": 15,
+    "ownerProductionWebBuild": "passed",
+    "ownerWebTypecheck": "passed",
+    "independentTwoTabBrowserCasesPassed": 3
+  },
+  "limits": [
+    "Canonical split-cookie path is unchanged; this patch does not establish the cause of reported canonical production logout",
+    "Browsers without Web Locks retain existing fallback; Safari and real production acceptance remain pending",
+    "No API, worker, credentials, environment, cookie scope, security lifetime, revocation, schema, dependencies or provider settings are changed"
+  ],
+  "approvalInstructions": "Root must review exact source, evidence and packaging code, then explicitly create runtime-review.json with status=approved and rootReview=approved. This proposal is not an approval and is not read by the builder.",
+  "reviewedBy": "root",
+  "reviewNotes": "Reviewed one-source legacy refresh lock delta and independent fifteen-browser/69unit evidence; exact preimage, combined receipt linkage, all eight retained sources, web provenance and rollback, API/worker/env preservation. Canonical logout attribution remains unproved. No TTL/cookie/revocation changes."
+}
