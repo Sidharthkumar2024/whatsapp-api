@@ -1,0 +1,26 @@
+{
+  "baseCommit": "76891c3cf2359679c8bb612d543284f7507f9c25",
+  "files": [
+    {
+      "path": "apps/api/src/services/contactRetention.service.ts",
+      "beforeSha256": "d004c0c7a3a1454caf3a9454173f8923e5fcade949ed970332727cb284530e66",
+      "afterSha256": "aad6f71a63f93f7d2ec03a2df686c8c403277d17fdb2550bc0823cd4f5382311",
+      "bytes": 25964,
+      "matchesDeployedBaseCommit": true
+    },
+    {
+      "path": "apps/api/src/services/dripSequence.service.ts",
+      "beforeSha256": "570004fd8d28b15d372569faf19f22d7ad3984dafd17f00ab2f0ba78564c95e3",
+      "afterSha256": "430502d88d962809e0cb3eeca5836b6f3e9b74b43ad6d938b74c74bec198e7f2",
+      "bytes": 29558,
+      "matchesDeployedBaseCommit": true
+    },
+    {
+      "path": "apps/api/src/services/automationWorkspaceAccess.service.ts",
+      "beforeSha256": null,
+      "afterSha256": "d0f2239dd9fe4d3b1a3da121940644372dcff3f62f00e77e2d5fda84353d3561",
+      "bytes": 1413,
+      "matchesDeployedBaseCommit": null
+    }
+  ]
+}

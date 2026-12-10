@@ -1,0 +1,142 @@
+--- a/apps/api/src/services/contactRetention.service.ts
++++ b/apps/api/src/services/contactRetention.service.ts
+@@ -21,6 +21,7 @@
+   LifecycleStage,
+ } from "@nexaflow/db";
+ import { ApiError, ErrorCodes } from "@nexaflow/shared";
++import { assertAutomationWorkspaceAccess } from "./automationWorkspaceAccess.service";
+ 
+ type FactorKey = "recency" | "lifecycle" | "intent";
+ 
+@@ -419,7 +420,7 @@
+ 
+ export async function scanRetention(): Promise<number> {
+   const tenants = await prisma.tenant.findMany({
+-    where: { type: "BUSINESS", status: "ACTIVE" },
++    where: { type: { in: ["DIRECT", "BUSINESS"] }, status: "ACTIVE", OR: [{ parentTenantId: null }, { parentTenant: { status: "ACTIVE" } }] },
+     select: { id: true },
+     take: TENANTS_PER_SCAN,
+     orderBy: { updatedAt: "desc" },
+@@ -427,6 +428,7 @@
+   let scored = 0;
+   for (const tenant of tenants) {
+     try {
++      await assertAutomationWorkspaceAccess(tenant.id, { retention: true, dispatch: false });
+       const summary = await assessTenantRetention(tenant.id);
+       scored += summary.totalScored;
+       // Self-gating: no-ops cheaply unless the tenant is in AUTOPILOT with
+@@ -569,6 +571,7 @@
+   if (!winbackSequenceId) {
+     return { ...base, reason: "No win-back sequence configured." };
+   }
++  await assertAutomationWorkspaceAccess(args.tenantId, { retention: true });
+ 
+   // The sequence must be ACTIVE with steps, else enrollment would throw for
+   // every contact — surface a clear reason instead.
+@@ -642,6 +645,17 @@
+   let enrolled = 0;
+   let skipped = 0;
+   for (const contactId of toEnroll) {
++    try {
++      await assertAutomationWorkspaceAccess(args.tenantId, { retention: true });
++      const currentConfig = await prisma.retentionConfig.findUnique({ where: { tenantId: args.tenantId } });
++      if (currentConfig?.mode !== RetentionMode.AUTOPILOT || currentConfig.winbackSequenceId !== winbackSequenceId) {
++        skipped += toEnroll.length - enrolled - skipped;
++        break;
++      }
++    } catch {
++      skipped += toEnroll.length - enrolled - skipped;
++      break;
++    }
+     try {
+       await enrollContact({
+         tenantId: args.tenantId,
+--- a/apps/api/src/services/dripSequence.service.ts
++++ b/apps/api/src/services/dripSequence.service.ts
+@@ -28,6 +28,7 @@
+   runComplianceCheck,
+ } from "./compliance.service";
+ import { isAuthenticationTemplate, normalizeHeaderType, variableNumbers } from "./whatsappTemplate.service";
++import { assertAutomationWorkspaceAccess } from "./automationWorkspaceAccess.service";
+ 
+ // ----------------------------------------------------------------------------
+ // Step schema. A drip sequence is an ordered list of these. Stored as JSON
+@@ -216,6 +217,7 @@
+   sequenceId: string;
+   contactId: string;
+ }) {
++  await assertAutomationWorkspaceAccess(args.tenantId);
+   const sequence = await prisma.dripSequence.findFirst({
+     where: { id: args.sequenceId, tenantId: args.tenantId },
+   });
+@@ -483,6 +485,17 @@
+     return;
+   }
+ 
++  const stopBeforeSend = (lastError: string) => prisma.dripEnrollment.updateMany({ where: {
++    id: enrollment.id, tenantId: enrollment.tenantId, status: DripEnrollmentStatus.RUNNING,
++    currentStep: enrollment.currentStep, sequenceId: enrollment.sequence.id, contactId: enrollment.contact.id,
++  }, data: { status: DripEnrollmentStatus.FAILED, nextStepAt: null, lastError } });
++  try {
++    await assertAutomationWorkspaceAccess(enrollment.tenantId);
++  } catch {
++    await stopBeforeSend("The business workspace, partner or WhatsApp automation access is unavailable.");
++    return;
++  }
++
+   const steps = parseSteps(enrollment.sequence.steps);
+   const step = steps[enrollment.currentStep];
+   if (!step) {
+@@ -591,6 +604,23 @@
+     return;
+   }
+ 
++  try {
++    await assertAutomationWorkspaceAccess(enrollment.tenantId);
++    const current = await prisma.dripEnrollment.findFirst({ where: {
++      id: enrollment.id, tenantId: enrollment.tenantId, status: DripEnrollmentStatus.RUNNING,
++      currentStep: enrollment.currentStep, sequenceId: enrollment.sequence.id, contactId: enrollment.contact.id,
++      sequence: { tenantId: enrollment.tenantId, status: DripSequenceStatus.ACTIVE },
++      contact: { tenantId: enrollment.tenantId, optedOut: false, phoneNumber: enrollment.contact.phoneNumber },
++      tenant: { status: "ACTIVE", OR: [{ parentTenantId: null }, { parentTenant: { status: "ACTIVE" } }],
++        wabaPhoneNumber: tenant.wabaPhoneNumber, wabaAccessToken: tenant.wabaAccessToken },
++    }, select: { id: true, sequence: { select: { steps: true } } } });
++    if (!current || JSON.stringify(current.sequence.steps) !== JSON.stringify(enrollment.sequence.steps)) {
++      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "The saved sequence, recipient or WhatsApp connection changed before dispatch.");
++    }
++  } catch {
++    await stopBeforeSend("The workspace, automation access, sequence, recipient or WhatsApp connection changed before dispatch.");
++    return;
++  }
+   let metaMessageId: string | null = null;
+   try {
+     metaMessageId = await sendWhatsAppTemplate({
+--- /dev/null
++++ b/apps/api/src/services/automationWorkspaceAccess.service.ts
+@@ -0,0 +1,26 @@
++import { prisma } from "@nexaflow/db";
++import { ApiError, ErrorCodes } from "@nexaflow/shared";
++import { getTenantFeatures } from "./features.service";
++import { assertProductEnabled } from "./productAccess.service";
++
++/** Fresh worker checks: request middleware cannot authorize a later automation effect. */
++export async function assertAutomationWorkspaceAccess(
++  tenantId: string,
++  options: { retention?: boolean; dispatch?: boolean } = {},
++): Promise<void> {
++  const flags = await getTenantFeatures(tenantId);
++  if (options.retention) {
++    if (!flags.retentionEngine) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Retention access is unavailable.");
++    await assertProductEnabled(tenantId, "retention");
++  }
++  // Retention scoring can remain available without a messaging channel. Every
++  // enrollment/dispatch uses the same effective automation policy as flows.
++  if (options.dispatch !== false && (!flags.flows || !flags.channelWhatsApp)) {
++    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "WhatsApp automation access is unavailable.");
++  }
++  const workspace = await prisma.tenant.findFirst({ where: {
++    id: tenantId, type: { in: ["DIRECT", "BUSINESS"] }, status: "ACTIVE",
++    OR: [{ parentTenantId: null }, { parentTenant: { status: "ACTIVE" } }],
++  }, select: { id: true } });
++  if (!workspace) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "The business workspace or partner is unavailable.");
++}
