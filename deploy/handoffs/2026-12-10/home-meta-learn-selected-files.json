@@ -1,0 +1,86 @@
+{
+  "baseCommit": "76891c3cf2359679c8bb612d543284f7507f9c25",
+  "selectedFiles": [
+    {
+      "path": "apps/web/src/lib/metaEmbeddedSignup.ts",
+      "beforeSha256": "5926a40aec6fbd8f67407bfcd79038e321a24925b6f8fd67142cc343fd702705",
+      "afterSha256": "c15cc392b7716add1a98a483092596315af194bd010acf67ee5a420439a80150",
+      "bytes": 5308
+    },
+    {
+      "path": "apps/web/app/dashboard/page.tsx",
+      "beforeSha256": "9920885f87511fe46e6ec8d86b327b912b28b620786bd0901d62b3922e5376d1",
+      "afterSha256": "7f558eb9ec1c7db59f4b56c6e43595a064132b501774fed357c025d6f154d708",
+      "bytes": 57585
+    },
+    {
+      "path": "apps/web/app/whatsapp-settings/page.tsx",
+      "beforeSha256": "71bcf2491e2398d49d7fe94a32f7cc2e8dd31a0ecc6a53c0094bdf61a12ff72b",
+      "afterSha256": "78b23bccb1d41a6f5e4cd244187f01c19f82dc011d4f45e0da77212a5ebceb56",
+      "bytes": 41657
+    },
+    {
+      "path": "apps/web/src/components/numbers/SecondaryNumberSignup.tsx",
+      "beforeSha256": "83652ea0e9503a5451f98482c9386464e3531e178eee3376622d2178cf8f23c1",
+      "afterSha256": "55e2209ab97f6a2933224f91eeb07df755498317347e5db935612334143051b2",
+      "bytes": 3227
+    },
+    {
+      "path": "apps/web/src/hooks/useMetaSignupSetup.ts",
+      "beforeSha256": null,
+      "afterSha256": "5a627f441654099d3331709a0cc5dae2d7a6e139edce6236443ad76a6dc5495c",
+      "bytes": 1530
+    },
+    {
+      "path": "apps/web/src/components/HomeWhatsAppConnect.tsx",
+      "beforeSha256": null,
+      "afterSha256": "487aa41c69425cbc8e18b23a3992b59de937a406a378292a198b3d635426d969",
+      "bytes": 3766
+    },
+    {
+      "path": "apps/web/app/learn/guides.ts",
+      "beforeSha256": "71ed5a432e4fe004e4005f5ca79357c70a92b37a3de3180fc7c11fe3f9bce77d",
+      "afterSha256": "51b48a478753c70ead7497063480e24622383edc059316c391bd2e921583d028",
+      "bytes": 42526
+    },
+    {
+      "path": "apps/web/app/learn/guideDetails.ts",
+      "beforeSha256": "f0bebf00f87be4abaf7513cf8e59414182959cd6a0270457f8049a1b49db3bdd",
+      "afterSha256": "017df632bd260bf20463565c5aebe4ec6c5ed9c5b82a8853c11c48681781516c",
+      "bytes": 40535
+    },
+    {
+      "path": "apps/web/app/docs/page.tsx",
+      "beforeSha256": "f7b4da2458e43435407643ba1e3926a9c6071a58cf13df03393ca8525c968151",
+      "afterSha256": "4baecd6bd2bcfd024bd03db05b01005da388084f80b78ca279800f6f41ecc127",
+      "bytes": 23985
+    },
+    {
+      "path": "apps/web/app/api-docs/page.tsx",
+      "beforeSha256": "9627385b09b8813ce5808aa559bd580a6f07b8e0ca2a011d99a5452a3b3a812a",
+      "afterSha256": "b6a1c537ff23343e21f099cd0dd6d5085d720e053a1a4ebf794a2b6f84793236",
+      "bytes": 32710
+    },
+    {
+      "path": "apps/web/app/developer/page.tsx",
+      "beforeSha256": "edabb12a25d11161df9f7d91b03ea156a23250303084ebdac8d077d8715bb5a3",
+      "afterSha256": "9a8c504c1240003548ddbfa51641397dabd1f6b28751f84dea03accfc91d0d1a",
+      "bytes": 24757
+    }
+  ],
+  "runtimeCount": 11,
+  "addedCount": 2,
+  "dependencyGuards": 291,
+  "directRelativeImportsVerified": 41,
+  "environmentChanges": false,
+  "schemaChanges": false,
+  "newPackages": false,
+  "buildServices": [
+    "web"
+  ],
+  "preservedServices": [
+    "api",
+    "worker"
+  ],
+  "artifactSourceProof": "Docker image labels bind exact selected-source SHA256 map and payload SHA; host source checked before+after fixed Dockerfile build; standalone image does not ship original TSX"
+}
