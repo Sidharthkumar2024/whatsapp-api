@@ -3,9 +3,12 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import type { AuthUserPublic } from "@nexaflow/shared";
+import { showPlatformLink } from "../../src/lib/platformNavigation";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { HomeNumberHealth, useHomeNumbers } from "../../src/components/HomeNumberHealth";
+import { HomeWhatsAppConnect } from "../../src/components/HomeWhatsAppConnect";
 import { api, ApiClientError } from "../../src/lib/api";
 import { useI18n } from "../../src/i18n/I18nProvider";
 import {
@@ -13,14 +16,22 @@ import {
   readBillingIntentFromWindow,
   type BillingIntent,
 } from "../../src/lib/billingIntent";
+import { PUBLIC_BRAND } from "../../src/lib/brand";
 import { platformAppHref } from "../../src/lib/platformOrigins";
-import { PlatformDashboard } from "./PlatformDashboard";
+import { ModernActionCard } from "../../src/components/ui/ModernUI";
+import { HomeUpcomingBookings } from "../../src/components/HomeUpcomingBookings";
 import {
   Users,
   Megaphone,
   MessageSquare,
   Bot,
   FileText,
+  Building2,
+  CreditCard,
+  HeartPulse,
+  LifeBuoy,
+  RefreshCw,
+  Workflow,
   Smartphone,
   ArrowRight,
   AlertTriangle,
@@ -135,19 +146,6 @@ function DashboardContent() {
     return <div className="p-10 text-sm text-slate-500">{t("common.loading")}</div>;
   }
 
-  if (user.role === "SUPER_ADMIN") {
-    return (
-      <DashboardShell user={user} features={features} products={products} signOut={signOut}>
-        <PlatformDashboard
-          totals={summary?.scope === "platform" ? summary.totals : null}
-          platformRole={user.platformRole}
-          failed={summaryFailed || (summary !== null && summary.scope !== "platform")}
-          retry={() => setSummaryRetry((value) => value + 1)}
-        />
-      </DashboardShell>
-    );
-  }
-
   const businessWorkspace = user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD";
   const canManageWorkspace = user.role === "BUSINESS_ADMIN";
   const numberId = canManageWorkspace ? params?.get("number")?.trim() || "" : "";
@@ -160,21 +158,22 @@ function DashboardContent() {
       signOut={signOut}
     >
       {!businessWorkspace && (
-        <header className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <header className="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 sm:flex-row sm:items-center sm:p-6">
           <div>
-            <p className="nx-mono mb-2 text-[9px] font-semibold text-[#5c52d6]">
-              WhatsApp customer operations
+            <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--ag-green-strong)]">
+              {user.role === "SUPER_ADMIN" ? PUBLIC_BRAND : "WhatsApp customer operations"}
             </p>
-            <h1 className="nx-display text-3xl text-[#17171f]">
+            <h1 className="text-2xl font-semibold tracking-tight text-[var(--nx-text)] sm:text-3xl">
               {t("dashboard.welcome", { name: user.name.split(" ")[0] })}
             </h1>
-            <p className="mt-2 text-sm text-[#6c6c78]">
-              {t("dashboard.subtitleBusiness")}
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--nx-muted)]">
+              {user.role === "SUPER_ADMIN"
+                ? t("dashboard.subtitleSuperAdmin")
+                : t("dashboard.subtitleBusiness")}
             </p>
           </div>
-          <div className="inline-flex w-fit items-center gap-2 rounded-full border border-[#ccecdf] bg-[#e9f8f1] px-3 py-2 text-xs font-semibold text-[#0f7a57]">
-            <span className="h-2 w-2 rounded-full bg-[#159669]" />
-            Portal
+          <div className="inline-flex w-fit items-center gap-2 rounded-lg border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] px-3 py-2 text-xs font-semibold text-[var(--ag-green-strong)]">
+            {user.role === "SUPER_ADMIN" ? "Super Admin" : "Portal"}
           </div>
         </header>
       )}
@@ -199,6 +198,9 @@ function DashboardContent() {
         </div>
       )}
 
+      {user.role === "SUPER_ADMIN" && (
+        <SuperAdminCards summary={summary} platformRole={user.platformRole} failed={summaryFailed} onRetry={() => setSummaryRetry((value) => value + 1)} />
+      )}
       {businessWorkspace && (
         <BusinessCards
           name={user.name.trim().split(/\s+/)[0]}
@@ -226,6 +228,108 @@ function DashboardContent() {
         </p>
       )}
     </DashboardShell>
+  );
+}
+
+function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-[0_1px_2px_rgba(18,18,26,.03)]">
+      <div className="text-xs font-medium text-[var(--nx-muted)]">{label}</div>
+      <div className="mt-2 text-3xl font-semibold tabular-nums tracking-tight text-[var(--nx-text)]">{value}</div>
+      {hint && <div className="mt-2 text-xs text-[var(--nx-muted)]">{hint}</div>}
+    </div>
+  );
+}
+
+function formatCurrencyFromPaisa(value?: number) {
+  if (typeof value !== "number") return "—";
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 0,
+  }).format(value / 100);
+}
+
+const platformActions = [
+  { title: "Customers", description: "Manage business accounts and their access.", href: "/tenants", icon: Building2 },
+  { title: "Partners", description: "Review agencies and their customer accounts.", href: "/partner-overview", icon: Users },
+  { title: "WhatsApp setup", description: "Configure Meta onboarding and verify webhook readiness.", href: "/platform-settings", icon: Smartphone },
+  { title: "Payment gateways", description: "Manage checkout settings and payment activity.", href: "/payments", icon: CreditCard },
+  { title: "Plans & billing", description: "Set software plans and manage subscriptions.", href: "/billing", icon: CreditCard },
+  { title: "Customer support", description: "Respond to support tickets across accounts.", href: "/platform-support", icon: LifeBuoy },
+  { title: "Platform health", description: "Check service availability and job queues.", href: "/platform-health", icon: HeartPulse },
+  { title: "Partner health", description: "Review domain, email and billing status across partner accounts.", href: "/partner-health", icon: HeartPulse },
+  { title: "Backup & releases", description: "Review backup status, release history and operational controls.", href: "/platform-operations", icon: Workflow },
+] as const;
+
+function SuperAdminCards({
+  summary,
+  platformRole,
+  failed,
+  onRetry,
+}: {
+  summary: DashboardSummary | null;
+  platformRole: AuthUserPublic["platformRole"];
+  failed: boolean;
+  onRetry: () => void;
+}) {
+  const { t } = useI18n();
+  const totals = summary?.scope === "platform" ? summary.totals : undefined;
+  const invalidScope = summary !== null && summary.scope !== "platform";
+  const actions = platformActions.filter(({ href }) => showPlatformLink(platformRole, href));
+  const workflows = actions.filter(({ href }) => ["/tenants", "/partner-overview", "/platform-settings", "/billing"].includes(href));
+  const operations = actions.filter(action => !workflows.includes(action));
+  return (
+    <>
+      {failed || invalidScope ? (
+        <div className="nx-surface flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+          <p role="status">Platform activity could not be loaded.</p>
+          <button type="button" className="nx-workspace-button min-h-9" onClick={onRetry}>Retry platform activity</button>
+        </div>
+      ) : <div aria-busy={!summary} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label={t("dashboard.tenants")}
+          value={totals?.tenants?.toString() ?? "—"}
+          hint={t("dashboard.nActive", { n: totals?.activeTenants ?? "—" })}
+        />
+        <StatCard
+          label={t("dashboard.messagesToday")}
+          value={totals?.messagesToday?.toString() ?? "—"}
+          hint={t("dashboard.nThisMonth", { n: totals?.messagesMonth ?? "—" })}
+        />
+        <StatCard label="Active conversations" value={totals?.activeConversations?.toString() ?? "—"}
+          hint={totals?.conversations === undefined ? undefined : `${totals.conversations} total`} />
+        {showPlatformLink(platformRole, "/billing") && <StatCard
+          label={t("dashboard.mrr")}
+          value={formatCurrencyFromPaisa(totals?.mrrInPaisa)}
+          hint={t("dashboard.fromActiveSubs")}
+        />}
+      </div>}
+      <div className="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(17rem,23rem)]">
+        {workflows.length > 0 && <section aria-labelledby="platform-actions-heading">
+          <h2 id="platform-actions-heading" className="mb-3 text-lg font-semibold text-[var(--nx-text)]">Manage the platform</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {workflows.map(({ icon: Icon, ...action }) => (
+              <ModernActionCard key={action.href} {...action} icon={<Icon className="h-6 w-6" />} />
+            ))}
+          </div>
+        </section>}
+        {operations.length > 0 && <aside aria-labelledby="platform-operations-heading" className="nx-surface p-4 xl:col-start-2">
+          <h2 id="platform-operations-heading" className="mb-3 text-lg font-semibold text-[var(--nx-text)]">Operations</h2>
+          <div className="grid gap-2">
+            {operations.map(({ icon: Icon, href, title, description }) => (
+              <Link key={href} href={href} className="nx-workspace-button min-h-14 justify-start gap-3 whitespace-normal text-left">
+                <Icon aria-hidden="true" className="size-5 shrink-0 text-[var(--ag-green-strong)]" />
+                <span className="py-1">
+                  <span className="block font-semibold">{title}</span>
+                  <span className="block text-xs font-normal text-[var(--nx-muted)]">{description}</span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </aside>}
+      </div>
+    </>
   );
 }
 
@@ -290,12 +394,13 @@ function BusinessDashboardHeader({ name, numberId, analyticsHref, campaignsEnabl
   const greeting = hour === null ? "welcome" : hour < 5 ? "goodNight" : hour < 12 ? "goodMorning"
     : hour < 17 ? "goodAfternoon" : hour < 21 ? "goodEvening" : "goodNight";
   return (
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <header className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 sm:p-6">
       <div>
-        <h1 className="nx-display text-3xl text-[var(--nx-text)] sm:text-4xl">
+        <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--ag-green-strong)]">Business account</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-[var(--nx-text)] sm:text-3xl">
           {t(`dashboard.${greeting}`, { name })}
         </h1>
-        <p className="mt-2 text-sm text-[var(--nx-muted)]">Your WhatsApp workspace at a glance.</p>
+        <p className="mt-2 text-sm text-[var(--nx-muted)]">Your conversations, team and business activity at a glance.</p>
       </div>
       <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
         {analyticsHref && <Link href={analyticsHref} className="nx-workspace-button min-h-10 flex-1 px-2 sm:flex-none sm:px-3">Open analytics</Link>}
@@ -394,7 +499,7 @@ function BusinessCards({
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"><Smartphone aria-hidden="true" className="size-5" /></span>
             <div>
               <h2 className="font-semibold text-[var(--nx-text)]">Local preview · Demo data</h2>
-              <p className="mt-1 text-sm text-[var(--nx-muted)]">Sample workspace activity. Live WhatsApp delivery and Meta billing are unavailable for these sample numbers.</p>
+              <p className="mt-1 text-sm text-[var(--nx-muted)]">Sample business activity. Live WhatsApp delivery and Meta billing are unavailable for these sample numbers.</p>
             </div>
           </div>
           {canManageWorkspace && <Link href="/whatsapp-numbers" className="nx-workspace-button min-h-10">View sample numbers <ArrowRight aria-hidden="true" className="size-4 rtl:rotate-180" /></Link>}
@@ -428,7 +533,7 @@ function BusinessCards({
             </div>
           </div>
           {workspaceConnected ? <Link href="/whatsapp-numbers" className="nx-workspace-button min-h-10 rounded-xl">Manage numbers <ArrowRight aria-hidden="true" className="size-4 shrink-0 rtl:rotate-180" /></Link>
-            : <Link href="/whatsapp-settings" className="nx-workspace-button nx-workspace-button-primary min-h-10 px-3">Connect now <ArrowRight aria-hidden="true" className="size-4 shrink-0 rtl:rotate-180" /></Link>}
+            : <HomeWhatsAppConnect key={`${tenantId}:${userId}`} scopeKey={`${tenantId}:${userId}`} />}
         </section>
       )}
 
@@ -442,11 +547,11 @@ function BusinessCards({
         </section>
       )}
       {canManageWorkspace && healthNumber && !localPreview && (
-        <HomeNumberHealth key={healthNumber.id} numberId={healthNumber.id} number={healthNumber} />
+        <HomeNumberHealth key={`number-health:${healthNumber.id}`} numberId={healthNumber.id} number={healthNumber} />
       )}
 
       {canManageWorkspace && workspaceConnected && (!numberId || selectedNumber?.isPrimary) && (
-        <HomeMetaPaymentWarning key={primaryNumber?.id ?? "primary"} />
+        <HomeMetaPaymentWarning key={`meta-payment:${primaryNumber?.id ?? "primary"}`} />
       )}
       {!workspaceConnected && setup && <div className="mb-6">{setup}</div>}
 
@@ -457,17 +562,17 @@ function BusinessCards({
       <section className="mt-7" aria-labelledby="business-activity-heading" aria-busy={!summary && !summaryFailed}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 id="business-activity-heading" className="text-lg font-semibold text-slate-900">Workspace activity</h2>
-            <p className="text-sm text-slate-600">A snapshot across this workspace.</p>
+            <h2 id="business-activity-heading" className="text-lg font-semibold text-[var(--nx-text)]">Business activity</h2>
+            <p className="text-sm text-[var(--nx-muted)]">A snapshot across your business account.</p>
           </div>
           <Link href="/reports/overview" className="nx-workspace-button min-h-10">
             <FileBarChart2 aria-hidden="true" className="h-4 w-4" /> Open reports
           </Link>
         </div>
         {summaryFailed ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">
-            <span role="status">Workspace activity could not be loaded.</span>
-            <button type="button" onClick={retrySummary} className="font-semibold text-[#5147c3] hover:underline">Retry activity</button>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-sm text-[var(--nx-text)]">
+            <span role="status">Business activity could not be loaded.</span>
+            <button type="button" onClick={retrySummary} className="font-semibold text-[var(--ag-green-strong)] hover:underline">Retry activity</button>
           </div>
         ) : (
           <dl className="grid auto-rows-fr grid-cols-2 gap-3 xl:grid-cols-4">
@@ -691,12 +796,18 @@ function HomeWorkspaceAnalytics({ report, retry, numberId, campaignsEnabled }: {
 
   return (
     <section aria-labelledby="home-whatsapp-heading" aria-busy={!report} className="mt-6 space-y-4">
-      <div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
         <h2 id="home-whatsapp-heading" className="text-lg font-semibold text-[var(--nx-text)]">WhatsApp activity</h2>
         <p className="mt-1 break-words text-sm text-[var(--nx-muted)]">
           {scopeLabel} · Last 14 calendar days
           {data && ` · ${formatHomeDate(data.period.from)} – ${formatHomeDate(data.period.through)} (${data.period.timeZone})`}
         </p>
+        </div>
+        <button type="button" aria-label="Refresh WhatsApp activity" onClick={retry} disabled={!report} className="nx-workspace-button min-h-10 gap-2 disabled:opacity-60">
+          <RefreshCw aria-hidden="true" className={`size-4 ${!report ? "motion-safe:animate-spin" : ""}`} />
+          {!report ? "Refreshing…" : "Refresh"}
+        </button>
       </div>
       {error && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm">
@@ -765,7 +876,10 @@ function HomeWorkspaceAnalytics({ report, retry, numberId, campaignsEnabled }: {
               <p className="mt-2 text-xs leading-5 text-[var(--nx-muted)]">Open counts exclude snoozed chats. Closed chats were updated in this period.</p>
             </section>
           </div>
-          {campaignsEnabled && data.recentCampaigns && <HomeCampaigns campaigns={data.recentCampaigns} />}
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            {campaignsEnabled && data.recentCampaigns && <HomeCampaigns campaigns={data.recentCampaigns} />}
+            <HomeUpcomingBookings />
+          </div>
         </>
       )}
     </section>
@@ -843,7 +957,7 @@ function HomeMessageChart({ days, selectedNumber }: { days: HomeDay[]; selectedN
 
 function HomeCampaigns({ campaigns }: { campaigns: NonNullable<HomeAnalytics["recentCampaigns"]> }) {
   return (
-    <section aria-labelledby="home-campaigns-heading" className="nx-card p-4 sm:p-5">
+    <section aria-labelledby="home-campaigns-heading" className="nx-card min-w-0 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 id="home-campaigns-heading" className="font-semibold text-slate-950">Recent campaigns</h3>

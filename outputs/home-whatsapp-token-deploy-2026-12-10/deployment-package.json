@@ -1,0 +1,52 @@
+{
+  "base": "76891c3cf2359679c8bb612d543284f7507f9c25",
+  "rootReview": "approved",
+  "priorPayloadSha256": "0d236881b14de74f6e269a25fe5cc9e0242421bdb7404c5e17358d438024be18",
+  "priorReviewSha256": "348e8fbf6b68b01efea579bce45c7024131c0fb22bc880cb77b733681177bc14",
+  "priorWebSourceSha256": "5b1b8e9253207e661417edce4ef55241bf0c869f14801e4ee511454e975136f1",
+  "priorBuildContextSha256": "6c6bbe280b40327e94cfa12345cb6e210666554a6a9e1f9fea520fc2831c68c9",
+  "priorAfterFiles": {
+    "apps/web/src/lib/api.ts": "0f9062c4acab94bf6c67033084edea62f753c1216e5891435f30c16473d16012"
+  },
+  "combinedPayloadSha256": "d59c96e205ab68857a1489bcee283ce0664ed7938318d4444e3daf7724fd59aa",
+  "combinedWebSourceSha256": "853d20b8c4e98846f366f9202990ce76ec2426a01ea4f81c5ab5c791b5111374",
+  "combinedBuildContextSha256": "b02a5523311cf0411e4fd29040ed0193a5d9903c695c1c42d7928ffd555094ca",
+  "combinedAfterFiles": {
+    "apps/api/src/routes/whatsapp.routes.ts": "3df57dd7f58f0df7ec542194a93368e1408c55fc07e3c6b5d836d99307bd2a8c",
+    "apps/api/src/services/whatsappWebhook.service.ts": "ff6db17265c95420d758403fbfa48ab54b0d88b404d2d57a44ccc02c6efa7988",
+    "apps/api/src/services/optIn.service.ts": "5702b3d0eb8e55cddc026f633cbfb7f6b85ee4471231accbb3742433fc42b21d",
+    "apps/api/src/routes/admin.routes.ts": "3bfd4834a62cc6b27900e30fa9675a5581bd250715204fabce980a37d2f226b0",
+    "apps/web/app/billing/page.tsx": "14cb45e1d5859fcf4f2d9b7182a68386e82fc0bc4d9bbfd1235cc26e1a8c1b65",
+    "apps/web/app/tenants/[id]/page.tsx": "97331ba623f9184acda160d7652fe4f3508069a092b2d821e4a86b76dd91c3d5",
+    "apps/web/app/whatsapp-numbers/[id]/page.tsx": "9749a9c2ffa7455e963d1f4b4dd1cbb8208603653eae8bd7e3e247cc03aacc1e",
+    "apps/web/app/whatsapp-settings/page.tsx": "ff06a1457acddb2260ed00760ffb176f9539a4e8f9bc291fada5ea2d5233b79a"
+  },
+  "reviewSha256": "dec4ec258a855b049617e0ec07aceadf3b1317cc794a9d4d62e8ea677336560a",
+  "webSourceSha256": "8ca5fbedc15453d062807de4b51d2762fb6e1459276a5f6ecd636fe105773288",
+  "buildContextSha256": "3b8eb2ee47d9b2ff1a031439808c802d7c74de1b50df79ab7ea04f678d076e50",
+  "payloadSha256": "f194f4d8e1f53993d7f2699e296966f2ed5dd46bb5c29a910a7892fbdbaf5fb2",
+  "status": "approved_for_guarded_execution",
+  "installerSha256": "102201297cca4d4f67c3dcd990f7431dffe735db366e0da7fd2a3bb1c3497d00",
+  "installerBytes": 75628,
+  "dependencyCount": 318,
+  "files": [
+    {
+      "path": "apps/web/app/dashboard/page.tsx",
+      "before": "7f558eb9ec1c7db59f4b56c6e43595a064132b501774fed357c025d6f154d708",
+      "after": "eff5e8a20e6f6a266ad04651caf0e9827685c938cb9a23098a42ee8168ff603b"
+    },
+    {
+      "path": "apps/web/app/whatsapp-settings/page.tsx",
+      "before": "ff06a1457acddb2260ed00760ffb176f9539a4e8f9bc291fada5ea2d5233b79a",
+      "after": "7553177bc3ed222e8a276411d3d01e57c4f0dd2764430f2182f1dcca4b2c0552"
+    }
+  ],
+  "allowedLocalDependencyDrift": [
+    {
+      "path": "apps/api/src/services/campaign.service.ts",
+      "expectedProductionSha256": "58ba22910704266dd042e86854d0cebfa5b8c7b1560f154433002907fde259e8",
+      "actualLocalSha256": "6ec8dbc6a059259fe42d9fb0a31a485721186f4cd5f1bb6afc612800ac742404"
+    }
+  ],
+  "runtimeReviewFile": "runtime-review.json"
+}

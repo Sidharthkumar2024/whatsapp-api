@@ -1,0 +1,38 @@
+{
+  "status": "approved",
+  "rootReview": "approved",
+  "baseCommit": "76891c3cf2359679c8bb612d543284f7507f9c25",
+  "installerTemplateSha256": "e980eb22abc758c5c0802f389873a4ef65295049e9efef2a2dd33359bb426895",
+  "builderSha256": "7babe045962fc6b9cca63f2226eba839a77fef83b81f5fe15931fbda87df5584",
+  "guardChecksSha256": "6093b86de15fe841a7665d422f382988cdcde4d2b11e2c4994997fd0d0d6b0b6",
+  "runtimeFiles": [
+    {
+      "path": "apps/web/app/whatsapp-settings/page.tsx",
+      "beforeSha256": "ff06a1457acddb2260ed00760ffb176f9539a4e8f9bc291fada5ea2d5233b79a",
+      "afterSha256": "7553177bc3ed222e8a276411d3d01e57c4f0dd2764430f2182f1dcca4b2c0552"
+    },
+    {
+      "path": "apps/web/app/dashboard/page.tsx",
+      "beforeSha256": "7f558eb9ec1c7db59f4b56c6e43595a064132b501774fed357c025d6f154d708",
+      "afterSha256": "eff5e8a20e6f6a266ad04651caf0e9827685c938cb9a23098a42ee8168ff603b"
+    }
+  ],
+  "allowedLocalDependencyDrift": [
+    {
+      "path": "apps/api/src/services/campaign.service.ts",
+      "expectedProductionSha256": "58ba22910704266dd042e86854d0cebfa5b8c7b1560f154433002907fde259e8",
+      "actualLocalSha256": "6ec8dbc6a059259fe42d9fb0a31a485721186f4cd5f1bb6afc612800ac742404"
+    }
+  ],
+  "dependencyNote": "Campaign API edit belongs to a separate, not-yet-deployed API/worker candidate. Its production predecessor hash remains a hard dependency guard; current API content is not packaged. UI rollout must happen first.",
+  "runtimePatchSha256": "b0fe72cc680f3323b9caa55bc1245bcb5ef1afa5fcce30fed87c4d23099b2ec4",
+  "checks": {
+    "localMockedGuardCasesPassed": 62,
+    "sourceTypecheck": "Parent reports passed; no additional UI/server/build invoked by this packager",
+    "deploymentExecuted": false
+  },
+  "approvalInstructions": "Root must review exact two-file source diff, inherited/extended guard code, frozen hashes and tests, then copy this artifact to runtime-review.json with status/rootReview approved and run prepare-deploy.py without --candidate. Pending candidate installer refuses execution. No user permission question is introduced.",
+  "reviewerNotes": [
+    "Root independently read exact source patch, builder and installer; reran62 guard cases. Renewed review includes builder enforcement of runtime patch hash. Exactly2 UI runtime files; prior auth/combined sources and production campaign preimage preserved. Production execution remains pending."
+  ]
+}

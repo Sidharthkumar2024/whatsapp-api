@@ -1,16 +1,14 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Activity, ArrowDown, ChevronDown, CreditCard, ExternalLink, LifeBuoy, MessageCircle, Settings2, ShieldCheck, Smartphone } from "lucide-react";
+import { Activity, ArrowDown, ChevronDown, CreditCard, ExternalLink, MessageCircle, Settings2, ShieldCheck, Smartphone } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import { WabaNumbersPanel } from "../../src/components/WabaNumbersPanel";
-import { api, ApiClientError } from "../../src/lib/api";
-import {
-  type EmbeddedSignupConfig,
-  launchMetaEmbeddedSignup,
-  loadMetaSignupSdk,
-} from "../../src/lib/metaEmbeddedSignup";
+import { WabaNumbersPanel, type HealthCheck } from "../../src/components/WabaNumbersPanel";
+import { ActionRequiredNotice } from "../../src/components/ActionRequiredNotice";
+import { api, ApiClientError, assertBrowserSessionCurrent, captureBrowserSession } from "../../src/lib/api";
+import { launchMetaEmbeddedSignup } from "../../src/lib/metaEmbeddedSignup";
+import { useMetaSignupSetup } from "../../src/hooks/useMetaSignupSetup";
 
 interface WhatsAppConfig {
   wabaId: string | null;
@@ -45,11 +43,11 @@ interface MetaBillingResult {
   errorCode?: string;
 }
 
-const actionButton = "nx-workspace-button min-h-11 px-3";
-const primaryButton = "nx-workspace-button nx-workspace-button-primary min-h-11 px-4";
-const setupJumpLink = "nx-workspace-button min-h-11 justify-start px-3";
-const panelClass = "rounded-2xl border p-4 sm:p-5";
-const disclosureClass = `${panelClass} border-[var(--nx-border)] bg-[var(--nx-surface)]`;
+const actionButton = "nx-workspace-button min-h-10 px-3";
+const primaryButton = "nx-workspace-button nx-workspace-button-primary min-h-10 px-4";
+const setupJumpLink = "nx-workspace-button min-h-10 justify-start px-3";
+const panelClass = "rounded-xl border p-4 sm:p-5";
+const disclosureClass = `${panelClass} border-slate-200 bg-white`;
 
 function whatsAppManagerUrl(businessId: string | null): string {
   const url = new URL("https://business.facebook.com/wa/manage/");
@@ -111,17 +109,16 @@ export default function WhatsAppSettingsPage() {
   const [syncing, setSyncing] = useState(false);
   const [syncingProfile, setSyncingProfile] = useState(false);
   const [signupAction, setSignupAction] = useState<"connect" | "reconnect" | null>(null);
-  const [signupSetup, setSignupSetup] = useState<{
-    configId: string;
-    sdk: Awaited<ReturnType<typeof loadMetaSignupSdk>>;
-  } | null | undefined>();
-  const [signupError, setSignupError] = useState<string | null>(null);
+  const { setup: signupSetup, error: signupError, retry: prepareEmbeddedSignup } = useMetaSignupSetup(!!user, `${user?.tenantId}:${user?.id}`);
+  const [signupWaiting, setSignupWaiting] = useState(false);
+  const [signupAuthorizing, setSignupAuthorizing] = useState(false);
   const signupAttempt = useRef<AbortController | null>(null);
   const [signupPhone, setSignupPhone] = useState<string | null>(null);
   const [connectionRevision, setConnectionRevision] = useState(0);
   const [registrationPin, setRegistrationPin] = useState("");
   const [registering, setRegistering] = useState(false);
-  const [registeredPhone, setRegisteredPhone] = useState<string | null>(null);
+  const [registeredConnection, setRegisteredConnection] = useState<string | null>(null);
+  const [primaryHealth, setPrimaryHealth] = useState<{ connection: string; check: HealthCheck | undefined } | null>(null);
   const [billingCheck, setBillingCheck] = useState<(MetaBillingResult & { connection: string }) | null>(null);
   const [checkingBilling, setCheckingBilling] = useState(false);
   const billingRequest = useRef<AbortController | null>(null);
@@ -156,42 +153,31 @@ export default function WhatsAppSettingsPage() {
     }
   }
 
-  async function prepareEmbeddedSignup(signal?: AbortSignal) {
-    setSignupError(null);
-    setSignupSetup(undefined);
-    try {
-      const setup = await api.get<EmbeddedSignupConfig | null>(
-        "/api/v1/whatsapp/embedded-signup/config",
-        { signal },
-      );
-      if (signal?.aborted) return;
-      if (!setup?.appId || !setup.configId) return setSignupSetup(null);
-      const sdk = await loadMetaSignupSdk(setup.appId);
-      if (!signal?.aborted) setSignupSetup({ configId: setup.configId, sdk });
-    } catch (error) {
-      if (signal?.aborted) return;
-      setSignupSetup(null);
-      setSignupError(error instanceof Error ? error.message : "Meta sign-in could not load.");
-    }
-  }
-
   async function startEmbeddedSignup(action: "connect" | "reconnect") {
     if (!signupSetup || !signupReady || signupAttempt.current) return;
     const reconnectPrimary = action === "reconnect" ? savedPrimary : null;
     if (action === "reconnect" && !reconnectPrimary) return;
     const attempt = new AbortController();
+    const session = captureBrowserSession();
     signupAttempt.current = attempt;
     setErr(null);
     setNotice(null);
     setSignupAction(action);
+    setSignupWaiting(false);
+    setSignupAuthorizing(true);
 
     try {
       const authorization = await launchMetaEmbeddedSignup(
         signupSetup.sdk,
         signupSetup.configId,
         attempt.signal,
+        window,
+        () => setSignupWaiting(true),
       );
       if (attempt.signal.aborted) return;
+      assertBrowserSessionCurrent(session);
+      setSignupAuthorizing(false);
+      setSignupWaiting(false);
       if (reconnectPrimary && (
         authorization.wabaId !== reconnectPrimary.wabaId ||
         authorization.phoneNumberId !== reconnectPrimary.phoneNumberId
@@ -211,7 +197,7 @@ export default function WhatsAppSettingsPage() {
           : "Primary WhatsApp credentials refreshed. Use Re-subscribe webhook to retry incoming message setup.");
       } else {
         setSignupPhone(authorization.phoneNumberId);
-        setRegisteredPhone(null);
+        setRegisteredConnection(null);
         setRegistrationPin("");
         setBillingCheck(null);
         setNotice(saved.webhookSubscribed
@@ -226,14 +212,18 @@ export default function WhatsAppSettingsPage() {
         setErr(error instanceof Error ? error.message : fallback);
       }
     } finally {
-      signupAttempt.current = null;
-      if (!attempt.signal.aborted) setSignupAction(null);
+      if (signupAttempt.current === attempt) {
+        signupAttempt.current = null;
+        setSignupAction(null);
+        setSignupWaiting(false);
+        setSignupAuthorizing(false);
+      }
     }
   }
 
   async function registerPhone(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!config?.phoneNumberId || !/^\d{6}$/.test(registrationPin)) return;
+    if (!config?.phoneNumberId || !registrationConnection || registering || !/^\d{6}$/.test(registrationPin)) return;
     const phoneNumberId = config.phoneNumberId;
     setRegistering(true);
     setErr(null);
@@ -243,7 +233,7 @@ export default function WhatsAppSettingsPage() {
         phoneNumberId,
         pin: registrationPin,
       });
-      setRegisteredPhone(phoneNumberId);
+      setRegisteredConnection(registrationConnection);
       await loadConfig();
     } catch (error) {
       setErr(error instanceof Error ? error.message : "Phone registration failed.");
@@ -276,6 +266,10 @@ export default function WhatsAppSettingsPage() {
   const directConnection = config?.metaBillingDirect && config.hasAccessToken && config.wabaId && config.phoneNumberId
     ? `${config.wabaId}:${config.phoneNumberId}:${connectionRevision}`
     : null;
+  const registrationConnection = config?.tokenExpiryWarning === "expired" ? null : directConnection;
+  const onPrimaryHealthChange = useCallback((connection: string, check: HealthCheck | undefined) => {
+    setPrimaryHealth({ connection, check });
+  }, []);
   useEffect(() => {
     if (!directConnection) return;
     void recheckMetaBilling(directConnection);
@@ -301,7 +295,6 @@ export default function WhatsAppSettingsPage() {
     if (!user) return;
     const controller = new AbortController();
     void loadConfig(controller.signal);
-    void prepareEmbeddedSignup(controller.signal);
     return () => {
       controller.abort();
       signupAttempt.current?.abort();
@@ -311,6 +304,10 @@ export default function WhatsAppSettingsPage() {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (signupAttempt.current) return;
+    if (clearToken && accessToken.trim()) {
+      setErr("Choose either a new access token or Clear stored token before saving.");
+      return;
+    }
     setBusy(true);
     setErr(null);
     setNotice(null);
@@ -396,25 +393,41 @@ export default function WhatsAppSettingsPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading...</div>;
+    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
   }
 
   const billingStatus = billingCheck?.connection === directConnection ? billingCheck : null;
+  const primaryCheck = primaryHealth?.connection === registrationConnection ? primaryHealth.check : undefined;
+  const metaPhoneStatus = primaryCheck?.state === "result" && primaryCheck.data.status === "available"
+    ? primaryCheck.data.phoneStatus : null;
+  const metaMessagingStatus = primaryCheck?.state === "result" && primaryCheck.data.status === "available"
+    ? primaryCheck.data.messagingStatus : null;
+  const metaPhoneConnected = metaPhoneStatus?.toUpperCase() === "CONNECTED";
+  const metaPhoneDisconnected = metaPhoneStatus?.toUpperCase() === "DISCONNECTED";
+  const metaStatusUnavailable = primaryCheck?.state === "error"
+    || primaryCheck?.state === "result" && primaryCheck.data.status === "unavailable";
   const tokenWarning = config?.tokenExpiryWarning;
   const reconnectNeeded = Boolean(savedPrimary && (!connected || tokenWarning === "expired"));
   const webhookNeedsAttention = Boolean(config?.lastSyncError?.startsWith("Webhook subscription needs attention."));
   const connectionStatus = !config ? (err ? "Status unavailable" : "Loading status")
     : reconnectNeeded ? "Reconnect needed"
-    : connected ? config.metaBillingDirect ? "Connected" : "Credentials saved"
+    : connected ? !primaryCheck ? "Meta status not checked"
+      : primaryCheck.state === "checking" ? "Checking Meta status"
+      : metaStatusUnavailable ? "Meta status unavailable"
+      : !metaPhoneStatus ? "Meta phone status unknown"
+      : metaPhoneDisconnected ? "Disconnected at Meta"
+      : !metaPhoneConnected ? `Meta phone: ${metaPhoneStatus.replaceAll("_", " ").toLowerCase()}`
+      : metaMessagingStatus === "BLOCKED" ? "Messaging blocked"
+      : metaMessagingStatus === "LIMITED" ? "Messaging limited"
+      : metaMessagingStatus !== "AVAILABLE" ? "Connected · messaging unverified"
+      : config.metaBillingDirect ? "Connected" : "Credentials saved"
     : config.phoneNumberId ? "Setup incomplete" : "Not connected";
-  const paymentStatus = checkingBilling ? "Checking with Meta"
-    : billingStatus?.status === "action_required" ? "Action required"
-    : billingStatus?.status === "available" ? "Messaging available" : "Awaiting Meta confirmation";
+  const connectionHealthy = connected && !reconnectNeeded && metaPhoneConnected && metaMessagingStatus === "AVAILABLE";
+  const connectionBlocked = reconnectNeeded || metaPhoneDisconnected || metaMessagingStatus === "BLOCKED";
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <div className="mx-auto max-w-6xl">
-      <header className="mb-5 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 sm:p-7">
+      <header className="mb-5 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-800">
@@ -422,10 +435,12 @@ export default function WhatsAppSettingsPage() {
             </span>
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">WhatsApp Settings</h1>
-              <p className="mt-1 max-w-xl text-sm leading-6 text-[var(--nx-muted)]">Set up WhatsApp for your workspace and check whether your primary number can send and receive messages.</p>
+              <p className="mt-1 max-w-xl text-sm text-[var(--nx-muted)]">Connect your business account, manage numbers, and check Meta messaging status.</p>
             </div>
           </div>
-          <a href="/dashboard/support" className={actionButton}><LifeBuoy aria-hidden="true" size={16} /> Setup help</a>
+          <span className="rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-1 text-xs font-semibold text-[var(--nx-muted)]">
+            Official WhatsApp Cloud API
+          </span>
         </div>
         <nav aria-label="WhatsApp settings sections" className="mt-5 flex flex-wrap gap-2 border-t border-[var(--nx-border)] pt-4">
           <a href="#primary-connection" className={setupJumpLink}><MessageCircle aria-hidden="true" size={16} /> Connection</a>
@@ -436,59 +451,52 @@ export default function WhatsAppSettingsPage() {
             </>
           )}
           <a href="#whatsapp-numbers" className={setupJumpLink}><Smartphone aria-hidden="true" size={16} /> Manage numbers</a>
-          {savedPrimary && <a href="#connection-diagnostics" className={setupJumpLink}><Activity aria-hidden="true" size={16} /> Connection health</a>}
           <a href="#advanced-whatsapp-heading" className={setupJumpLink}><Settings2 aria-hidden="true" size={16} /> Advanced settings</a>
         </nav>
       </header>
-
-      {savedPrimary && <dl className={`mb-5 grid gap-3 sm:grid-cols-2 ${directConnection ? "lg:grid-cols-3" : ""}`} aria-label="WhatsApp setup status">
-        <div className="nx-surface min-w-0 p-4">
-          <dt className="text-sm text-[var(--nx-muted)]">Primary connection</dt>
-          <dd className="mt-1 break-words text-lg font-semibold">{config?.displayPhoneNumber ?? connectionStatus}</dd>
-        </div>
-        <div className="nx-surface min-w-0 p-4">
-          <dt className="text-sm text-[var(--nx-muted)]">Incoming messages</dt>
-          <dd className="mt-1 text-lg font-semibold">{webhookNeedsAttention ? "Webhook retry required" : "Review connection health"}</dd>
-          <dd><a href="#connection-diagnostics" className="mt-1 inline-flex min-h-9 items-center text-sm font-medium underline underline-offset-4">View webhook controls</a></dd>
-        </div>
-        {directConnection && <div className="nx-surface min-w-0 p-4">
-          <dt className="text-sm text-[var(--nx-muted)]">Meta messaging</dt>
-          <dd className="mt-1 text-lg font-semibold" aria-live="polite">{paymentStatus}</dd>
-          <dd><a href="#meta-payment" className="mt-1 inline-flex min-h-9 items-center text-sm font-medium underline underline-offset-4">Review Meta payment</a></dd>
-        </div>}
-      </dl>}
 
       {err && (
         <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {err}
         </div>
       )}
+      {signupAction && signupAuthorizing && <div role="status" className="mb-4 rounded-xl border border-[var(--nx-border)] p-3 text-sm">
+        <p>{signupWaiting ? "If Meta did not open, allow pop-ups for this site. Cancel this attempt, then try again." : "Continue in the Meta window to choose your WhatsApp account and number."}</p>
+        <button type="button" className={`${actionButton} mt-2`} onClick={() => {
+          signupAttempt.current?.abort(); signupAttempt.current = null;
+          setSignupAction(null); setSignupWaiting(false); setSignupAuthorizing(false);
+          setErr("WhatsApp setup was cancelled. You can start it again.");
+        }}>Cancel Meta setup</button>
+      </div>}
       {notice && (
         <div role="status" className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
           {notice}
         </div>
       )}
 
-      <section id="primary-connection" aria-labelledby="primary-connection-heading" className="mb-5 scroll-mt-24 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 sm:p-6">
+      <section id="primary-connection" aria-labelledby="primary-connection-heading" className="mb-5 scroll-mt-20 rounded-2xl border border-[#dce8d3] bg-[#f5f8ef] p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 max-w-xl items-start gap-3">
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-800"><MessageCircle aria-hidden="true" className="h-5 w-5" /></span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 id="primary-connection-heading" className="text-lg font-semibold text-[var(--nx-text)]">Primary WhatsApp number</h2>
-                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${connected && !reconnectNeeded ? "bg-emerald-100 text-emerald-800" : reconnectNeeded ? "bg-amber-100 text-amber-900" : "bg-white text-slate-700"}`}>{connectionStatus}</span>
+                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${connectionHealthy ? "bg-emerald-100 text-emerald-800" : connectionBlocked ? "nx-status-danger" : "bg-slate-100 text-slate-700"}`}>{connectionStatus}</span>
               </div>
               {config?.displayPhoneNumber && <p className="mt-1 break-words text-base font-semibold text-[var(--nx-text)]">{config.displayPhoneNumber}</p>}
               <p className="mt-1 text-sm leading-relaxed text-[var(--nx-muted)]">
                 {!config ? (err ? "Reload the connection before making changes." : "Loading your WhatsApp connection…")
                   : reconnectNeeded ? "Sign in to Meta again and select this same account and number."
+                  : metaPhoneDisconnected ? "Your connection details are saved, but Meta reports this phone disconnected. Review phone registration below."
+                  : connected && !metaPhoneConnected ? "Your connection details are saved. Check the current Meta phone status before sending messages."
+                  : connected && metaMessagingStatus !== "AVAILABLE" ? "This is your primary number. Review the Meta messaging status and payment checks below before sending."
                   : connected ? "This number is the primary sender for your account."
                   : "Choose the option that matches how you use your WhatsApp number today."}
               </p>
               {signupSetup === undefined && <p className="mt-2 text-xs text-[var(--nx-muted)]">Loading Meta sign-in…</p>}
               {signupError && (
                 <p className="mt-2 text-xs text-amber-800">
-                  {signupError}{" "}<button type="button" className="font-semibold underline" onClick={() => void prepareEmbeddedSignup()}>Retry loading Meta sign-in</button>
+                  {signupError}{" "}<button type="button" className="font-semibold underline" onClick={prepareEmbeddedSignup}>Retry loading Meta sign-in</button>
                 </p>
               )}
               {signupSetup === null && !signupError && <p className="mt-2 text-xs text-amber-800">Meta sign-in is unavailable. Ask your platform administrator to finish setup.</p>}
@@ -504,9 +512,22 @@ export default function WhatsAppSettingsPage() {
             )}
           </div>
         </div>
-        {tokenWarning && tokenWarning !== "ok" && (
+        {config && !connected && (
+          <ActionRequiredNotice title="WhatsApp account is not connected" className="mt-4">
+            <p>{savedPrimary
+              ? "Reconnect your saved business account and primary number to restore Meta access before sending messages."
+              : "Connect a WhatsApp Business account and number before sending messages."}</p>
+            {!savedPrimary && <a href="#number-setup-options" className="mt-1 inline-flex min-h-10 items-center font-semibold underline underline-offset-4">Choose how to connect</a>}
+          </ActionRequiredNotice>
+        )}
+        {connected && tokenWarning === "expired" && (
+          <ActionRequiredNotice title="Meta access has expired" className="mt-4">
+            <p>Reconnect the primary number to refresh Meta access before sending messages.</p>
+          </ActionRequiredNotice>
+        )}
+        {tokenWarning && tokenWarning !== "ok" && tokenWarning !== "expired" && (
           <div className={`mt-4 rounded-lg border px-3 py-2 text-sm ${expiryClass(tokenWarning)}`}>
-            <strong>{tokenWarning === "expired" ? "Access token has expired." : tokenWarning === "critical" ? "Access token expires soon." : "Access token expires within 14 days."}</strong>
+            <strong>{tokenWarning === "critical" ? "Access token expires soon." : "Access token expires within 14 days."}</strong>
             {" "}Reconnect the primary number to refresh Meta access.
           </div>
         )}
@@ -519,34 +540,34 @@ export default function WhatsAppSettingsPage() {
           </div>
         )}
         {config && (
-          <section aria-labelledby="number-setup-options" className="mt-4 border-t border-[var(--nx-border)] pt-5">
+          <section aria-labelledby="number-setup-options" className="mt-4 border-t border-[#dce8d3] pt-4">
             <h3 id="number-setup-options" className="mb-3 text-sm font-semibold text-[var(--nx-text)]">
               {savedPrimary ? "Other number setup options" : "Choose how to connect"}
             </h3>
             <div className={`grid items-start gap-2 ${savedPrimary ? "sm:grid-cols-2" : "xl:grid-cols-3"}`}>
               {!savedPrimary && (
-                <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
-                  <h4 className="text-sm font-semibold text-[var(--nx-text)]">Connect a new number</h4>
-                  <p className="mt-1 text-xs leading-relaxed text-[var(--nx-muted)]">Use a number you control with no active WhatsApp connection. Meta will guide you through choosing your business account and verifying the number.</p>
+                <div className="rounded-xl border border-[#dce8d3] bg-white p-3">
+                  <h4 className="text-sm font-semibold text-slate-950">Connect a new number</h4>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">Use a number you control with no active WhatsApp connection. Meta will guide you through choosing your business account and verifying the number.</p>
                   <button type="button" disabled={!signupReady} onClick={() => void startEmbeddedSignup("connect")} className={`${primaryButton} mt-3`}>
                     {signupAction === "connect" ? "Connecting…" : "Connect with Meta"}
                   </button>
                 </div>
               )}
-              <details className="group rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
-                <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-[var(--nx-text)]">
+              <details className="group rounded-xl border border-[#dce8d3] bg-white p-3">
+                <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-slate-950">
                   Keep using the WhatsApp Business app
                   <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 transition group-open:rotate-180" />
                 </summary>
-                <p className="mt-1 text-xs leading-relaxed text-[var(--nx-muted)]">Meta calls this Coexistence. Eligible businesses confirm the connection from the WhatsApp Business app. Self-serve setup is pending for this account.</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">Meta calls this Coexistence. Eligible businesses confirm the connection from the WhatsApp Business app. Self-serve setup is pending for this account.</p>
                 <a href="/dashboard/support" className={`${actionButton} mt-3`}>Ask about Coexistence</a>
               </details>
-              <details className="group rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
-                <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-[var(--nx-text)]">
+              <details className="group rounded-xl border border-[#dce8d3] bg-white p-3">
+                <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-slate-950">
                   Move a number from another provider
                   <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 transition group-open:rotate-180" />
                 </summary>
-                <p className="mt-1 text-xs leading-relaxed text-[var(--nx-muted)]">Keep your current connection active while you plan the move. Review your access to the Meta business and WhatsApp account, export records you need from your provider, and agree how you will verify messaging and billing after the move.</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">Keep your current connection active while you plan the move. Review your access to the Meta business and WhatsApp account, export records you need from your provider, and agree how you will verify messaging and billing after the move.</p>
                 <p className="mt-2 text-xs font-medium text-slate-700">Provider moves require coordination with support.</p>
                 <a href="/dashboard/support" className={`${actionButton} mt-3`}>Ask about a provider move</a>
               </details>
@@ -558,53 +579,64 @@ export default function WhatsAppSettingsPage() {
       {directConnection && config && (
         <div className="mb-5 grid gap-4 lg:grid-cols-2">
           <section id="number-registration" className={`${disclosureClass} scroll-mt-20`}>
-            <h2 className="flex items-center gap-2 font-semibold text-[var(--nx-text)]"><ShieldCheck aria-hidden="true" className="h-4 w-4 text-[#34571b]" /> Register your number</h2>
-            {registeredPhone === config.phoneNumberId ? (
+            <h2 className="flex items-center gap-2 font-semibold text-slate-950"><ShieldCheck aria-hidden="true" className="h-4 w-4 text-[#34571b]" /> Register your number</h2>
+            {registrationConnection && registeredConnection === registrationConnection ? (
               <p role="status" className="mt-2 text-xs font-semibold text-emerald-800">Meta confirmed phone registration.</p>
+            ) : metaPhoneStatus === "CONNECTED" ? (
+              <p role="status" className="mt-2 text-xs font-semibold text-emerald-800">Meta reports this number is connected to Cloud API.</p>
+            ) : !registrationConnection ? (
+              <p className="mt-2 text-xs text-slate-700">Reconnect the primary number before checking registration.</p>
             ) : (
-              <details className="mt-2" open={signupPhone === config.phoneNumberId}>
-                <summary className="cursor-pointer text-xs font-medium text-slate-700">Set up or retry registration</summary>
-                <form className="mt-2 space-y-3" onSubmit={registerPhone}>
-                  <p className="text-xs leading-relaxed text-[var(--nx-muted)]">
-                    Register the verified number for Cloud API. Enter a six-digit two-step verification PIN.
-                    If this number already has a PIN, use the existing one.
-                  </p>
-                  <div className="flex flex-wrap items-end gap-2">
-                    <label className="block text-xs font-medium text-slate-700">
-                      Six-digit PIN
-                      <input
-                        type="password"
-                        inputMode="numeric"
-                        autoComplete="off"
-                        maxLength={6}
-                        pattern="[0-9]{6}"
-                        required
-                        value={registrationPin}
-                        onChange={(event) => setRegistrationPin(event.target.value.replace(/\D/g, ""))}
-                        className="nx-workspace-field mt-1 block min-h-11 w-32"
-                      />
-                    </label>
-                    <button className={actionButton} disabled={registering || registrationPin.length !== 6}>
-                      {registering ? "Registering…" : "Register number"}
-                    </button>
-                  </div>
-                </form>
-              </details>
+              <>
+                {primaryCheck?.state === "checking" ? (
+                  <p role="status" className="mt-2 text-xs text-slate-700">Checking Meta phone status…</p>
+                ) : metaPhoneStatus === null && (
+                  <p className="mt-2 text-xs text-slate-700">Meta has not confirmed the phone status. <a className="font-semibold underline underline-offset-2" href="#whatsapp-numbers">Check Meta health under WhatsApp numbers</a> or register below.</p>
+                )}
+                <details className="mt-2" open={signupPhone === config.phoneNumberId}>
+                  <summary className="cursor-pointer text-xs font-medium text-slate-700">Set up or retry registration</summary>
+                  <form className="mt-2 space-y-3" onSubmit={registerPhone}>
+                    <p className="text-xs leading-relaxed text-slate-600">
+                      Register the verified number for Cloud API. Enter a six-digit two-step verification PIN.
+                      If this number already has a PIN, use the existing one.
+                    </p>
+                    <div className="flex flex-wrap items-end gap-2">
+                      <label className="block text-xs font-medium text-slate-700">
+                        Six-digit PIN
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          autoComplete="off"
+                          maxLength={6}
+                          pattern="[0-9]{6}"
+                          required
+                          value={registrationPin}
+                          onChange={(event) => setRegistrationPin(event.target.value.replace(/\D/g, ""))}
+                          className="mt-1 block w-32 rounded-md border border-slate-300 px-3 py-2 text-sm"
+                        />
+                      </label>
+                      <button className={actionButton} disabled={registering || registrationPin.length !== 6}>
+                        {registering ? "Registering…" : "Register number"}
+                      </button>
+                    </div>
+                  </form>
+                </details>
+              </>
             )}
           </section>
 
-          <section id="meta-payment" className={`${panelClass} scroll-mt-20 ${billingStatus?.status === "action_required" ? "border-amber-300 bg-amber-50" : "border-[var(--nx-border)] bg-[var(--nx-surface)]"}`}>
-            <h2 className="font-semibold text-[var(--nx-text)]">Meta payment setup</h2>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--nx-muted)]">Meta bills your business directly for WhatsApp messages. Add or update your payment method in <strong>Payment settings</strong> in WhatsApp Manager.</p>
+          <section id="meta-payment" className={`${panelClass} scroll-mt-20 border-slate-200 bg-white`}>
+            <h2 className="font-semibold text-slate-950">Meta payment setup</h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">Meta bills your business directly for WhatsApp messages. Add or update your payment method in <strong>Payment settings</strong> in WhatsApp Manager.</p>
             <div aria-live="polite" className="mt-2 text-xs">
               {billingStatus?.status === "action_required" ? (
-                <p className="font-semibold text-amber-800">
-                  Meta reports a billing issue{billingStatus.errorCode ? ` (${billingStatus.errorCode})` : ""}. Meta may block business-initiated messages until you fix the payment method.
-                </p>
+                <ActionRequiredNotice title="Meta payment needs attention">
+                  <p>Meta reports a billing issue{billingStatus.errorCode ? ` (${billingStatus.errorCode})` : ""}. Meta may block business-initiated messages until you fix the payment method.</p>
+                </ActionRequiredNotice>
               ) : billingStatus?.status === "available" ? (
                 <p className="font-semibold text-emerald-800">Meta reports messaging is available for this account.</p>
               ) : (
-                <p className="text-[var(--nx-muted)]">Payment status {checkingBilling ? "is being checked…" : "has not been confirmed by Meta."}</p>
+                <p className="text-slate-600">Payment status {checkingBilling ? "is being checked…" : "has not been confirmed by Meta."}</p>
               )}
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -619,130 +651,87 @@ export default function WhatsAppSettingsPage() {
         </div>
       )}
 
-      <WabaNumbersPanel key={connectionRevision} />
-
-      {savedPrimary && (
-        <section id="connection-diagnostics" aria-labelledby="connection-diagnostics-title" className={`${disclosureClass} mt-5 scroll-mt-24`}>
-          <h2 id="connection-diagnostics-title" className="text-base font-semibold">Meta connection diagnostics</h2>
-          <p className="text-sm leading-6 text-[var(--nx-muted)]">Review what Meta last reported and retry incoming message setup.</p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button type="button" className={actionButton} disabled={syncing || !config?.hasAccessToken || !config.phoneNumberId} onClick={() => void syncStatus()}>
-              <Activity aria-hidden="true" className="h-4 w-4" /> {syncing ? "Syncing…" : "Sync Meta status"}
-            </button>
-            {connected && !webhookNeedsAttention && <button type="button" className={actionButton} disabled={resubscribing} onClick={() => void resubscribeWebhook()}>
-              {resubscribing ? "Re-subscribing…" : "Re-subscribe webhook"}
-            </button>}
-          </div>
-          <dl className="mt-4 grid gap-x-5 gap-y-3 text-sm lg:grid-cols-2">
-            <div className="flex items-center justify-between gap-4">
-              <dt className="text-[var(--nx-muted)]">Quality rating</dt>
-              <dd>
-                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${qualityClass(config?.qualityRating ?? null)}`}>
-                  {config?.qualityRating ?? "Unknown"}
-                </span>
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <dt className="text-[var(--nx-muted)]">Messaging tier</dt>
-              <dd className="text-right font-medium text-[var(--nx-text)]">
-                {config?.messagingLimitTier ?? "Unknown"}
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <dt className="text-[var(--nx-muted)]">Account status</dt>
-              <dd className="text-right font-medium text-[var(--nx-text)]">
-                {config?.accountStatus ?? "Unknown"}
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <dt className="text-[var(--nx-muted)]">Token expiry</dt>
-              <dd className="text-right font-medium text-[var(--nx-text)]">
-                {config?.tokenExpiresAt ? formatExpiry(config.tokenExpiresAt) : "Not reported"}
-              </dd>
-            </div>
-          </dl>
-          <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-[var(--nx-muted)]">
-            {config?.lastSyncedAt
-              ? `Last synced ${new Date(config.lastSyncedAt).toLocaleString()}`
-              : "Not synced yet."}
-          </div>
-          {config?.lastSyncError && (
-            <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-              {config.lastSyncError}
-            </div>
-          )}
-        </section>
-      )}
+      <WabaNumbersPanel
+        key={connectionRevision}
+        primaryHealthTarget={registrationConnection && savedPrimary ? { ...savedPrimary, connection: registrationConnection } : null}
+        onPrimaryHealthChange={onPrimaryHealthChange}
+      />
 
       <section aria-labelledby="advanced-whatsapp-heading" className="mt-6 space-y-3">
-        <h2 id="advanced-whatsapp-heading" className="scroll-mt-20 text-lg font-semibold text-[var(--nx-text)]">Advanced settings</h2>
+        <h2 id="advanced-whatsapp-heading" className="scroll-mt-20 text-lg font-semibold text-slate-950">Advanced settings</h2>
         <details className={disclosureClass}>
           <summary className="cursor-pointer text-sm font-semibold">Advanced manual connection</summary>
           <form onSubmit={save} className="mt-3">
-            <p className="mt-1 text-xs text-[var(--nx-muted)]">
+            <p className="mt-1 text-xs text-slate-500">
               Enter the credentials for a WhatsApp Business Account you already manage. Use the phone number ID from Meta.
             </p>
 
             <label className="mt-5 block text-sm">
-              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">
+              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
                 WABA ID
               </span>
               <input
                 value={wabaId}
                 onChange={(event) => setWabaId(event.target.value)}
                 placeholder="123456789012345"
-                className="nx-workspace-field min-h-11 w-full"
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
               />
             </label>
 
             <label className="mt-4 block text-sm">
-              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">
+              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
                 Phone Number ID
               </span>
               <input
                 value={phoneNumberId}
                 onChange={(event) => setPhoneNumberId(event.target.value)}
                 placeholder="123456789012345"
-                className="nx-workspace-field min-h-11 w-full"
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
               />
             </label>
 
             <label className="mt-4 block text-sm">
-              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">
+              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
                 Access Token
               </span>
               <input
                 value={accessToken}
-                onChange={(event) => setAccessToken(event.target.value)}
+                onChange={(event) => {
+                  setAccessToken(event.target.value);
+                  if (event.target.value.trim()) setClearToken(false);
+                }}
                 placeholder={
                   config?.hasAccessToken
                     ? `Stored: ${config.accessTokenPreview}`
                     : "Paste a permanent Meta system-user token"
                 }
                 type="password"
-                className="nx-workspace-field min-h-11 w-full"
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
               />
             </label>
 
-            <label className="mt-4 flex items-start gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm">
+            {config?.hasAccessToken && <label className="mt-4 flex items-start gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm">
               <input
                 type="checkbox"
                 checked={clearToken}
-                onChange={(event) => setClearToken(event.target.checked)}
+                onChange={(event) => {
+                  setClearToken(event.target.checked);
+                  if (event.target.checked) setAccessToken("");
+                }}
                 className="mt-0.5"
               />
               <span>
                 <span className="block font-medium text-slate-700">Clear stored token</span>
-                <span className="text-xs text-[var(--nx-muted)]">
+                <span className="text-xs text-slate-500">
                   This disables outbound sends, templates, appointments, campaigns, and flow message nodes.
                 </span>
               </span>
-            </label>
+            </label>}
 
             <div className="mt-5 flex flex-wrap gap-2">
               <button
                 disabled={busy || signupAction !== null}
-                className={primaryButton}
+                className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {busy ? "Saving..." : "Save settings"}
               </button>
@@ -753,7 +742,7 @@ export default function WhatsAppSettingsPage() {
         {savedPrimary && (
           <details className={disclosureClass}>
             <summary className="cursor-pointer text-sm font-semibold">Full Meta setup and primary replacement</summary>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--nx-muted)]">Choosing a different number in Meta replaces the primary sender. Review registration and billing after setup.</p>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">Choosing a different number in Meta replaces the primary sender. Review registration and billing after setup.</p>
             <button type="button" className={`${actionButton} mt-3`} disabled={!signupReady} onClick={() => void startEmbeddedSignup("connect")}>
               {signupAction === "connect" ? "Connecting…" : "Open full Meta setup"}
             </button>
@@ -763,7 +752,7 @@ export default function WhatsAppSettingsPage() {
         <details className={disclosureClass}>
           <summary className="cursor-pointer text-sm font-semibold">Business profile</summary>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-[var(--nx-muted)]">Display name <b>{config?.businessName ?? "Not reported"}</b></p>
+            <p className="text-sm text-slate-600">Display name <b>{config?.businessName ?? "Not reported"}</b></p>
             <button
               type="button"
               onClick={() => void syncBusinessProfile()}
@@ -775,18 +764,18 @@ export default function WhatsAppSettingsPage() {
           </div>
           <form onSubmit={saveBusinessProfile} className="mt-4 space-y-3">
             <label className="block text-sm">
-              <span className="text-[var(--nx-muted)]">Vertical</span>
+              <span className="text-slate-600">Vertical</span>
               <input
-                className="nx-workspace-field mt-1 min-h-11 w-full"
+                className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm"
                 value={profileVertical}
                 onChange={(e) => setProfileVertical(e.target.value)}
                 disabled={!config?.hasAccessToken}
               />
             </label>
             <label className="block text-sm">
-              <span className="text-[var(--nx-muted)]">About</span>
+              <span className="text-slate-600">About</span>
               <textarea
-                className="nx-workspace-field mt-1 min-h-11 w-full"
+                className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm"
                 rows={3}
                 value={profileAbout}
                 onChange={(e) => setProfileAbout(e.target.value)}
@@ -796,12 +785,12 @@ export default function WhatsAppSettingsPage() {
             <button
               type="submit"
               disabled={savingProfile || !config?.hasAccessToken}
-              className={primaryButton}
+              className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
             >
               {savingProfile ? "Saving…" : "Save to Meta"}
             </button>
           </form>
-          <p className="mt-3 text-xs text-[var(--nx-muted)]">
+          <p className="mt-3 text-xs text-slate-500">
             Last synced:{" "}
             {config?.businessProfileSyncedAt
               ? new Date(config.businessProfileSyncedAt).toLocaleString()
@@ -809,9 +798,56 @@ export default function WhatsAppSettingsPage() {
           </p>
         </details>
 
-
+        <details className={disclosureClass}>
+          <summary className="cursor-pointer text-sm font-semibold">Meta connection diagnostics</summary>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button type="button" className={actionButton} disabled={syncing || !config?.hasAccessToken || !config.phoneNumberId} onClick={() => void syncStatus()}>
+              <Activity aria-hidden="true" className="h-4 w-4" /> {syncing ? "Syncing…" : "Sync Meta status"}
+            </button>
+            {connected && !webhookNeedsAttention && <button type="button" className={actionButton} disabled={resubscribing} onClick={() => void resubscribeWebhook()}>
+              {resubscribing ? "Re-subscribing…" : "Re-subscribe webhook"}
+            </button>}
+          </div>
+          <dl className="mt-4 grid gap-x-5 gap-y-3 text-sm lg:grid-cols-2">
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-slate-500">Quality rating</dt>
+              <dd>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${qualityClass(config?.qualityRating ?? null)}`}>
+                  {config?.qualityRating ?? "Unknown"}
+                </span>
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-slate-500">Messaging tier</dt>
+              <dd className="text-right font-medium text-slate-700">
+                {config?.messagingLimitTier ?? "Unknown"}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-slate-500">Account status</dt>
+              <dd className="text-right font-medium text-slate-700">
+                {config?.accountStatus ?? "Unknown"}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-slate-500">Token expiry</dt>
+              <dd className="text-right font-medium text-slate-700">
+                {config?.tokenExpiresAt ? formatExpiry(config.tokenExpiresAt) : "Not reported"}
+              </dd>
+            </div>
+          </dl>
+          <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500">
+            {config?.lastSyncedAt
+              ? `Last synced ${new Date(config.lastSyncedAt).toLocaleString()}`
+              : "Not synced yet."}
+          </div>
+          {config?.lastSyncError && (
+            <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+              {config.lastSyncError}
+            </div>
+          )}
+        </details>
       </section>
-      </div>
     </DashboardShell>
   );
 }
