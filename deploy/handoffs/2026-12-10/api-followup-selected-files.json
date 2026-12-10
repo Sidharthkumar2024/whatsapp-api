@@ -1,0 +1,28 @@
+{
+  "baseCommit": "76891c3cf2359679c8bb612d543284f7507f9c25",
+  "prerequisiteSourcePayloadSha256": "0c0febfa48ea71b7726948500b687ede2c61e747093d990eb0bd379f436a1ea4",
+  "configurationReceipt": "/root/nexaflow-migration/youtube-config-20261210/result.json",
+  "configurationStatus": "configured",
+  "selectedFiles": [
+    {
+      "path": "apps/api/src/services/socialMetaOAuth.service.ts",
+      "deploymentRole": "api-runtime-source",
+      "baseSha256": "b4f3c53a9fafb209c9f912128afc0258646418b5ae0bd4995bacce7e9260b073",
+      "sha256": "0077f0ff3ee564ee2bf5e1f351adcbbc19be4f0032bac28dcb69212dce37c160",
+      "bytes": 18181
+    },
+    {
+      "path": "apps/api/src/lib/logger.ts",
+      "deploymentRole": "api-runtime-source",
+      "baseSha256": "dc13243e58a36c852df6d150412a8c255cde6f4403f5c61aa7280b2ead25376f",
+      "sha256": "e499f9fc4c2407a62777363a4e4396f63174ec600fef8576a9c7fd78fbe540b1",
+      "bytes": 2670
+    }
+  ],
+  "dependencyGuards": 276,
+  "environmentChanges": false,
+  "schemaChanges": false,
+  "newPackages": false,
+  "webChange": false,
+  "workerChange": false
+}
