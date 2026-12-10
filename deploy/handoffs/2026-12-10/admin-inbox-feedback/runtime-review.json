@@ -1,0 +1,88 @@
+{
+  "status": "approved",
+  "rootReview": "approved",
+  "preparedBy": "inbound_ack_review",
+  "baseCommit": "76891c3cf2359679c8bb612d543284f7507f9c25",
+  "installerTemplateSha256": "b562666d79716552d0e3aaf4b733c6f49d8139825c30a3656230b8cce9313c9e",
+  "builderSha256": "49cbd780c7db160578cc212d977d055665b82ba60c32203f4535de0fc47781dd",
+  "guardChecksSha256": "7a108e1a0bf6a2045cd2bdfac7c8362456bc54a7c25a4b7da3721ebd920b64eb",
+  "runtimeFiles": [
+    {
+      "path": "apps/api/src/routes/whatsapp.routes.ts",
+      "beforeSha256": "02e7a371394f87bed55ebf97b9e8767f0a371818febf86807b2357b4f167cd09",
+      "afterSha256": "3df57dd7f58f0df7ec542194a93368e1408c55fc07e3c6b5d836d99307bd2a8c"
+    },
+    {
+      "path": "apps/api/src/services/whatsappWebhook.service.ts",
+      "beforeSha256": "fed54b3e6bdc513be0bf5c6e290acce4de21e2b757d0b76d5ce318b67c9c7e4a",
+      "afterSha256": "ff6db17265c95420d758403fbfa48ab54b0d88b404d2d57a44ccc02c6efa7988"
+    },
+    {
+      "path": "apps/api/src/services/optIn.service.ts",
+      "beforeSha256": "0494f5dfb9e2b897fb6e41d3e8041a9a0018febef3d25973505e6b918ee18d64",
+      "afterSha256": "5702b3d0eb8e55cddc026f633cbfb7f6b85ee4471231accbb3742433fc42b21d"
+    },
+    {
+      "path": "apps/api/src/routes/admin.routes.ts",
+      "beforeSha256": "2887bf0cb9ac93a11afced57bd5de8e22f9d7981cd63e619e5aabd2f366e453d",
+      "afterSha256": "3bfd4834a62cc6b27900e30fa9675a5581bd250715204fabce980a37d2f226b0"
+    },
+    {
+      "path": "apps/web/app/billing/page.tsx",
+      "beforeSha256": "f088ab1fe028211063383696c37c4591c284273a057391a5e01390041f4a0a23",
+      "afterSha256": "14cb45e1d5859fcf4f2d9b7182a68386e82fc0bc4d9bbfd1235cc26e1a8c1b65"
+    },
+    {
+      "path": "apps/web/app/tenants/[id]/page.tsx",
+      "beforeSha256": "bff35af506f4b363648eff5e74f7a657a4260fd8c9ed8faff43ab839b079b1dc",
+      "afterSha256": "97331ba623f9184acda160d7652fe4f3508069a092b2d821e4a86b76dd91c3d5"
+    },
+    {
+      "path": "apps/web/app/whatsapp-numbers/[id]/page.tsx",
+      "beforeSha256": "903975d883442ae5528ab154084bc1797ac1e1ff11092e727e49fe8c682b8097",
+      "afterSha256": "9749a9c2ffa7455e963d1f4b4dd1cbb8208603653eae8bd7e3e247cc03aacc1e"
+    },
+    {
+      "path": "apps/web/app/whatsapp-settings/page.tsx",
+      "beforeSha256": "78b23bccb1d41a6f5e4cd244187f01c19f82dc011d4f45e0da77212a5ebceb56",
+      "afterSha256": "ff06a1457acddb2260ed00760ffb176f9539a4e8f9bc291fada5ea2d5233b79a"
+    }
+  ],
+  "componentEvidence": {
+    "inbox": {
+      "path": "outputs/inbox-durable-ack-2026-12-10/runtime-review.json",
+      "sha256": "d0a9f7a7ba15e17660975dcc55057451a3778369964dce63b46399e5d67b38bb"
+    },
+    "adminPlan": {
+      "path": "outputs/admin-plan-flows-2026-12-10/independent-review.md",
+      "sha256": "1b1a5dacc4ef42a912e9bceccd7449c6c67ee03d56ae9916ade22f62a01594fb"
+    },
+    "numberFeedback": {
+      "path": "outputs/whatsapp-number-feedback-2026-12-10/VALIDATION.md",
+      "sha256": "c984ec815a562031cbf519964fc8493045a1ed178a02aa803d1bb5e2ce90f16f"
+    }
+  },
+  "checks": {
+    "allEightCurrentHashesMatchComponentReview": true,
+    "allEightSnapshotsMatchProductionBaseline": true,
+    "unchangedDependencyCount": 312,
+    "unselectedLocalDependencyDrift": [],
+    "mockRollbackCasesPassed": 16,
+    "mockWebProvenanceCasesPassed": 6,
+    "templateSyntax": "passed"
+  },
+  "excluded": [
+    "Authentication timeout fix delegated separately",
+    "Full WhatsApp data reset",
+    "Any schema, credentials, provider, worker or environment change"
+  ],
+  "limitations": [
+    "Actual missing live Hi cause remains unproved",
+    "Provider live delivery and authenticated live plan activation are not established by fixture tests",
+    "Post-ACK non-persistence effects remain best effort in-process",
+    "Username-only sender support is pending; invalid or missing sender phones return retryable failure"
+  ],
+  "approvalInstructions": "Root must review this proposal and packaging code, then explicitly create runtime-review.json with status=approved and rootReview=approved. This proposal grants no approval and is not read by the builder.",
+  "reviewedBy": "root",
+  "reviewNotes": "Reviewed runtime request binding and idempotency, number feedback delta, independent component evidence, exact eight-file selection, builder baseline chain, image provenance, source metadata and guarded API/web rollback. Existing durable ACK evidence remains applicable. No credentials, schema, worker, full data reset or auth changes included."
+}

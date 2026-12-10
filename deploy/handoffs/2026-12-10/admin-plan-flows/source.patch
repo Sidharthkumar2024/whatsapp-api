@@ -1,0 +1,684 @@
+--- a/apps/api/src/routes/admin.routes.ts
++++ b/apps/api/src/routes/admin.routes.ts
+@@ -75,10 +75,26 @@
+ const subscriptionCreateSchema = z.object({
+   tenantId: z.string().cuid(),
+   planId: z.string().cuid(),
++  planRequestId: z.string().cuid().optional(),
+   status: z.nativeEnum(SubscriptionStatus).default(SubscriptionStatus.ACTIVE),
+   currentPeriodStart: z.coerce.date().optional(),
+   currentPeriodEnd: z.coerce.date().optional(),
+ });
++
++function billingRequestSnapshot(raw: string | null): Record<string, unknown> | null {
++  try {
++    const value: unknown = JSON.parse(raw ?? "null");
++    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
++  } catch { return null; }
++}
++
++function billingRequestSourceMatches(
++  request: { tenantId: string | null; resourceId: string | null; oldValues: string | null; createdAt: Date },
++  subscription: { id: string; planId: string; updatedAt: Date } | null | undefined,
++): boolean {
++  if (!subscription) return request.resourceId === request.tenantId && request.oldValues === null;
++  return request.resourceId === subscription.id && billingRequestSnapshot(request.oldValues)?.planId === subscription.planId && subscription.updatedAt <= request.createdAt;
++}
+ 
+ const subscriptionUpdateSchema = z.object({
+   planId: z.string().cuid().optional(),
+@@ -816,13 +832,41 @@
+       prisma.auditLog.findMany({
+         where: { action: "BILLING_PLAN_REQUEST" },
+         take: 20,
+-        orderBy: { createdAt: "desc" },
++        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+         include: {
+           tenant: { select: { id: true, name: true, status: true } },
+           user: { select: { id: true, name: true, email: true } },
+         },
+       }),
+     ]);
++
++    const requestTenantIds = [...new Set(planRequests.map(request => request.tenantId).filter((id): id is string => Boolean(id)))];
++    const now = new Date();
++    const [requestSubscriptions, activations] = await Promise.all([requestTenantIds.length ? prisma.subscription.findMany({
++      where: { tenantId: { in: requestTenantIds }, status: SubscriptionStatus.ACTIVE },
++      orderBy: [{ tenantId: "asc" }, { updatedAt: "desc" }, { id: "desc" }], distinct: ["tenantId"],
++      select: { id: true, tenantId: true, planId: true, currentPeriodStart: true, currentPeriodEnd: true, updatedAt: true, plan: { select: { name: true, displayName: true } } },
++    }) : Promise.resolve([]), planRequests.length ? prisma.auditLog.findMany({
++      where: { action: "CREATE", resource: "BillingPlanRequestActivation", resourceId: { in: planRequests.map(request => request.id) }, tenantId: { in: requestTenantIds } },
++      select: { resourceId: true, newValues: true },
++    }) : Promise.resolve([])]);
++    const currentRequests = new Set<string>(), availablePlans = new Set(plans.map(plan => plan.id));
++    const requests = planRequests.map(request => {
++      const requestedPlan = billingRequestSnapshot(request.newValues);
++      const sourceSubscription = requestSubscriptions.find(subscription => subscription.tenantId === request.tenantId);
++      const current = sourceSubscription && sourceSubscription.currentPeriodStart <= now && sourceSubscription.currentPeriodEnd > now ? sourceSubscription : null;
++      const activation = activations.find(entry => entry.resourceId === request.id);
++      const activatedSubscriptionId = activation ? billingRequestSnapshot(activation.newValues)?.subscriptionId : null;
++      const latest = Boolean(request.tenantId && !currentRequests.has(request.tenantId));
++      if (request.tenantId) currentRequests.add(request.tenantId);
++      return {
++        id: request.id, tenant: request.tenant, user: request.user, resourceId: request.resourceId, requestedPlan, createdAt: request.createdAt,
++        currentPlan: current ? { planId: current.planId, planName: current.plan.name, displayName: current.plan.displayName } : null,
++        activationStatus: !request.tenant || request.tenant.status === "DELETED" || typeof requestedPlan?.requestedPlanId !== "string" || !availablePlans.has(requestedPlan.requestedPlanId)
++          ? "UNAVAILABLE" : !latest || (activation && activatedSubscriptionId !== current?.id) ? "SUPERSEDED" : current?.planId === requestedPlan.requestedPlanId ? "ACTIVE"
++            : !billingRequestSourceMatches(request, sourceSubscription) ? "SUPERSEDED" : "REQUESTED",
++      };
++    });
+ 
+     const billingOverview = summarizeAdminBillingSubscriptions(
+       subscriptions.map((subscription) => ({
+@@ -861,15 +905,7 @@
+           planCount: plans.length,
+         },
+         partnerSummaries: billingOverview.partnerSummaries,
+-        planRequests: planRequests.map((request) => ({
+-          id: request.id,
+-          tenant: request.tenant,
+-          user: request.user,
+-          resourceId: request.resourceId,
+-          currentPlan: request.oldValues ? JSON.parse(request.oldValues) : null,
+-          requestedPlan: request.newValues ? JSON.parse(request.newValues) : null,
+-          createdAt: request.createdAt,
+-        })),
++        planRequests: requests,
+       },
+     });
+   } catch (err) {
+@@ -922,6 +958,9 @@
+   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+     try {
+       const body = subscriptionCreateSchema.parse(req.body);
++      if (body.planRequestId && body.status !== SubscriptionStatus.ACTIVE) {
++        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Plan requests can only activate the requested plan.");
++      }
+       const tenant = await prisma.tenant.findUnique({ where: { id: body.tenantId } });
+       if (!tenant) {
+         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
+@@ -936,8 +975,42 @@
+         body.currentPeriodEnd ??
+         defaultSubscriptionEnd(start, plan.billingCycle);
+ 
+-      const subscription = await prisma.$transaction(async (tx) => {
++      const result = await prisma.$transaction(async (tx) => {
+         await lockTenantPlans(tx, body.tenantId);
++        if (body.planRequestId) {
++          const now = new Date();
++          const [request, latest, currentTenant, activation] = await Promise.all([
++            tx.auditLog.findFirst({ where: { id: body.planRequestId, tenantId: body.tenantId, action: "BILLING_PLAN_REQUEST", resource: "Subscription" } }),
++            tx.auditLog.findFirst({ where: { tenantId: body.tenantId, action: "BILLING_PLAN_REQUEST", resource: "Subscription" }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true } }),
++            tx.tenant.findUnique({ where: { id: body.tenantId }, select: { status: true, parentTenantId: true } }),
++            tx.auditLog.findFirst({ where: { tenantId: body.tenantId, action: "CREATE", resource: "BillingPlanRequestActivation", resourceId: body.planRequestId } }),
++          ]);
++          const snapshot = request ? billingRequestSnapshot(request.newValues) : null;
++          const requestedParent = snapshot?.catalogSource === "PARTNER" ? snapshot.partnerTenantId : null;
++          if (!request || request.tenantId !== body.tenantId || request.action !== "BILLING_PLAN_REQUEST" || request.resource !== "Subscription" ||
++            snapshot?.requestedPlanId !== body.planId || latest?.id !== request.id || !currentTenant || currentTenant.status === "DELETED" ||
++            (requestedParent ?? null) !== (currentTenant.parentTenantId ?? null) || (snapshot.catalogSource === "PARTNER" && typeof requestedParent !== "string")) {
++            throw new ApiError(ErrorCodes.CONFLICT, 409, "This plan request changed or was superseded. Refresh Billing before choosing a plan.");
++          }
++          const current = await tx.subscription.findFirst({
++            where: { tenantId: body.tenantId, status: SubscriptionStatus.ACTIVE },
++            orderBy: [{ updatedAt: "desc" }, { id: "desc" }], include: { plan: true, tenant: { select: { id: true, name: true, type: true, status: true, parentTenantId: true } } },
++          });
++          const active = current?.planId === body.planId && current.currentPeriodStart <= now && current.currentPeriodEnd > now ? current : null;
++          if (activation && (!active || billingRequestSnapshot(activation.newValues)?.subscriptionId !== active.id)) {
++            throw new ApiError(ErrorCodes.CONFLICT, 409, "This request was already activated. Refresh Billing before changing the customer's plan.");
++          }
++          if (active) {
++            if (!activation) await tx.auditLog.create({ data: {
++              tenantId: body.tenantId, userId: req.userId!, action: "CREATE", resource: "BillingPlanRequestActivation", resourceId: body.planRequestId,
++              newValues: JSON.stringify({ subscriptionId: active.id, planId: body.planId }), ...extractRequestMeta(req),
++            } });
++            return { subscription: active, created: false };
++          }
++          if (!billingRequestSourceMatches(request, current)) {
++            throw new ApiError(ErrorCodes.CONFLICT, 409, "The customer's subscription changed after this request. Refresh Billing before choosing a plan.");
++          }
++        }
+         if (body.status === SubscriptionStatus.ACTIVE) {
+           await tx.subscription.updateMany({
+             where: {
+@@ -973,8 +1046,18 @@
+           await queueSubscriptionLifecycleEmail(tx, created, "ACTIVATED");
+         }
+ 
+-        return created;
+-      });
++        if (body.planRequestId) await tx.auditLog.create({ data: {
++          tenantId: body.tenantId, userId: req.userId!, action: "CREATE", resource: "BillingPlanRequestActivation", resourceId: body.planRequestId,
++          newValues: JSON.stringify({ subscriptionId: created.id, planId: body.planId }), ...extractRequestMeta(req),
++        } });
++
++        return { subscription: created, created: true };
++      });
++      const { subscription } = result;
++      if (!result.created) {
++        res.json({ success: true, data: subscription });
++        return;
++      }
+ 
+       if (body.status === SubscriptionStatus.ACTIVE) {
+         await logAudit({
+@@ -1006,6 +1089,7 @@
+           status: subscription.status,
+           currentPeriodEnd: subscription.currentPeriodEnd,
+           limitsApplied: body.status === SubscriptionStatus.ACTIVE,
++          ...(body.planRequestId ? { planRequestId: body.planRequestId } : {}),
+         },
+         ...extractRequestMeta(req),
+       });
+--- a/apps/web/app/billing/page.tsx
++++ b/apps/web/app/billing/page.tsx
+@@ -1,7 +1,8 @@
+ "use client";
+ 
+ import Link from "next/link";
+-import { FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
++import { useSearchParams } from "next/navigation";
++import { FormEvent, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+ import { useAuth } from "../../src/hooks/useAuth";
+ import { DashboardShell } from "../../src/components/DashboardShell";
+ import { ApiClientError } from "../../src/lib/api";
+@@ -79,8 +80,9 @@
+ 
+ interface PlanRequest {
+   id: string;
+-  tenant: { id: string; name: string; status: string };
+-  user: { id: string; name: string; email: string };
++  tenant: { id: string; name: string; status: string } | null;
++  user: { id: string; name: string; email: string } | null;
++  activationStatus?: "REQUESTED" | "ACTIVE" | "SUPERSEDED" | "UNAVAILABLE";
+   currentPlan: { displayName?: string; planName?: string } | null;
+   requestedPlan: {
+     requestedPlanId?: string;
+@@ -185,15 +187,20 @@
+ }
+ 
+ export default function BillingPage() {
++  return <Suspense fallback={<p role="status" className="p-8 text-sm">Loading…</p>}><BillingRoute /></Suspense>;
++}
++
++function BillingRoute() {
++  const params = useSearchParams();
+   const auth = useAuth({
+     required: true,
+     roles: ["SUPER_ADMIN"],
+   });
+   if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+-  return <BillingWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
+-}
+-
+-function BillingWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
++  return <BillingWorkspace key={`${platformActorUiKey(auth.user, auth.access?.permissions)}:${params?.toString() ?? ""}`} auth={auth} requestedTenantId={params?.get("tenant")?.trim() || null} />;
++}
++
++function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof useAuth>; requestedTenantId: string | null }) {
+   const { user, loading, signOut } = auth;
+   const { api, isCurrent, invalidated } = useScopedPlatformApi();
+   const canManage = Boolean(user && (user.platformRole ?? "OWNER") === "OWNER");
+@@ -213,10 +220,12 @@
+   const [activatingRequestId, setActivatingRequestId] = useState<string | null>(null);
+   const [err, setErr] = useState<string | null>(null);
+   const [notice, setNotice] = useState<string | null>(null);
+-  const selection = useRef({ requestedPlan, editingPlanId });
+-  useLayoutEffect(() => { selection.current = { requestedPlan, editingPlanId }; }, [requestedPlan, editingPlanId]);
+-
+-  const loadBilling = useCallback(async () => {
++  const [requestFeedback, setRequestFeedback] = useState<{ id: string; message: string; failed?: boolean } | null>(null);
++  const feedback = useRef<HTMLDivElement>(null);
++  const selection = useRef({ requestedPlan, editingPlanId, tenantId });
++  useLayoutEffect(() => { selection.current = { requestedPlan, editingPlanId, tenantId }; }, [requestedPlan, editingPlanId, tenantId]);
++
++  const loadBilling = useCallback(async (selectedTenantId?: string) => {
+     if (!isCurrent()) return;
+     const version = ++readVersion.current;
+     setReadReady(false);
+@@ -227,11 +236,21 @@
+         api.get<Tenant[]>("/api/v1/tenants?limit=100"),
+       ]);
+       if (!isCurrent() || version !== readVersion.current) return;
++      const selectedId = selectedTenantId || selection.current.tenantId || requestedTenantId;
++      const availableTenants = tenantData.filter((tenant) => tenant.status !== "DELETED");
++      if (selectedId && !availableTenants.some((tenant) => tenant.id === selectedId)) {
++        const selected = await api.get<Tenant>(`/api/v1/tenants/${encodeURIComponent(selectedId)}`);
++        if (!isCurrent() || version !== readVersion.current) return;
++        if (!selected || selected.id !== selectedId || selected.status === "DELETED") {
++          throw new ApiClientError("NOT_FOUND", 404, "The selected customer is unavailable. Reopen Billing from an existing customer.");
++        }
++        availableTenants.unshift(selected);
++      }
+       const selectedPlan = findPlanByRequest(billingData.plans, selection.current.requestedPlan);
+       setBilling(billingData);
+-      setTenants(tenantData.filter((tenant) => tenant.status !== "DELETED"));
++      setTenants(availableTenants);
+       setPlanId((current) => selectedPlan?.id || current || billingData.plans[0]?.id || "");
+-      setTenantId((current) => current || tenantData[0]?.id || "");
++      setTenantId(selectedId || availableTenants[0]?.id || "");
+       if (selectedPlan) {
+         setEditingPlanId(selectedPlan.id);
+         setPlanDraft(planToDraft(selectedPlan));
+@@ -243,7 +262,7 @@
+     } catch (e) {
+       if (isCurrent() && version === readVersion.current) setErr(e instanceof ApiClientError ? e.message : "Failed to load billing");
+     }
+-  }, [api, isCurrent]);
++  }, [api, isCurrent, requestedTenantId]);
+ 
+   function startEditPlan(plan: Plan) {
+     if (savingPlan || !isCurrent()) return;
+@@ -321,7 +340,8 @@
+   }
+ 
+   async function activatePlanRequest(request: PlanRequest) {
+-    if (!canManage || !readReady || !isCurrent() || subscriptionPending.current) return;
++    if (!canManage || !readReady || !isCurrent() || subscriptionPending.current || !request.tenant ||
++      (request.activationStatus && request.activationStatus !== "REQUESTED")) return;
+     const requestedPlanId = request.requestedPlan?.requestedPlanId;
+     if (!requestedPlanId) {
+       setErr("This request is missing a requested plan id.");
+@@ -330,25 +350,31 @@
+     subscriptionPending.current = true;
+     setErr(null);
+     setNotice(null);
++    setRequestFeedback(null);
+     setActivatingRequestId(request.id);
+     try {
+       await api.post("/api/v1/admin/subscriptions", {
+         tenantId: request.tenant.id,
+         planId: requestedPlanId,
+         status: "ACTIVE",
++        planRequestId: request.id,
+       });
+       if (!isCurrent()) return;
+       setTenantId(request.tenant.id);
+       setPlanId(requestedPlanId);
+       setStatus("ACTIVE");
++      setRequestFeedback({ id: request.id, message: "Requested plan is active." });
+       setNotice(
+         `${request.tenant.name} is now on ${
+           request.requestedPlan?.requestedDisplayName ?? "the requested plan"
+         }; tenant limits were updated from the plan catalog.`,
+       );
+-      await loadBilling();
++      await loadBilling(request.tenant.id);
+     } catch (e) {
+-      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Failed to activate plan request");
++      if (isCurrent()) {
++        const message = e instanceof ApiClientError ? e.message : "Failed to activate plan request";
++        setErr(message); setRequestFeedback({ id: request.id, message: `Activation failed: ${message}`, failed: true });
++      }
+     } finally {
+       subscriptionPending.current = false;
+       if (isCurrent()) setActivatingRequestId(null);
+@@ -358,6 +384,8 @@
+   useEffect(() => {
+     setRequestedPlan(readRequestedPlanFromWindow());
+   }, []);
++
++  useEffect(() => { if (err || notice) feedback.current?.focus(); }, [err, notice]);
+ 
+   useEffect(() => {
+     if (!user) return;
+@@ -382,6 +410,7 @@
+         <p className="mt-1 text-sm text-slate-500">
+           Manage software plans and subscriptions. Businesses with direct billing pay Meta for WhatsApp messages.
+         </p>
++        {canManage && <Link href="#assign-plan" className="nx-workspace-button mt-3 inline-flex min-h-11 items-center px-4">Assign plan</Link>}
+       </header>
+ 
+       {!canManage && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your role can review billing. Plan changes, subscription assignment and activation require Owner access.</p>}
+@@ -402,16 +431,7 @@
+         </ul>
+       </details>}
+ 
+-      {err && (
+-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+-          {err}
+-        </div>
+-      )}
+-      {notice && (
+-        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
+-          {notice}
+-        </div>
+-      )}
++      {(err || notice) && <div ref={feedback} tabIndex={-1} role={err ? "alert" : "status"} className={`mb-4 rounded-md border p-3 text-sm ${err ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{err || notice}</div>}
+       {requestedPlan && (
+         <div className="mb-4 rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-700">
+           Requested public plan: <span className="font-semibold">{requestedPlan}</span>.
+@@ -559,7 +579,7 @@
+           <tbody className="divide-y divide-slate-100">
+             {billing?.planRequests.map((request) => (
+               <tr key={request.id}>
+-                <td className="px-4 py-3 font-medium">{request.tenant.name}</td>
++                <td className="px-4 py-3 font-medium">{request.tenant?.name ?? "Customer unavailable"}</td>
+                 <td className="px-4 py-3">
+                   <div className="font-medium">
+                     {request.requestedPlan?.requestedDisplayName ?? "-"}
+@@ -575,8 +595,8 @@
+                   {request.currentPlan?.displayName ?? request.currentPlan?.planName ?? "None"}
+                 </td>
+                 <td className="px-4 py-3 text-slate-600">
+-                  <div>{request.user.name}</div>
+-                  <div className="text-xs text-slate-500">{request.user.email}</div>
++                  <div>{request.user?.name ?? "Former account"}</div>
++                  <div className="text-xs text-slate-500">{request.user?.email}</div>
+                 </td>
+                 <td className="px-4 py-3 text-slate-500">
+                   {new Date(request.createdAt).toLocaleString()}
+@@ -588,12 +608,14 @@
+                     disabled={
+                       !canManage || !readReady || assigning ||
+                       activatingRequestId !== null ||
++                      !request.tenant || (request.activationStatus !== undefined && request.activationStatus !== "REQUESTED") ||
+                       !request.requestedPlan?.requestedPlanId
+                     }
+                     className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+                   >
+-                    {activatingRequestId === request.id ? "Activating..." : "Activate"}
++                    {activatingRequestId === request.id ? "Activating..." : request.activationStatus === "ACTIVE" ? "Active" : request.activationStatus === "SUPERSEDED" ? "Superseded" : request.activationStatus === "UNAVAILABLE" ? "Unavailable" : "Activate"}
+                   </button>
++                  {requestFeedback?.id === request.id && <p role={requestFeedback.failed ? "alert" : "status"} className={`mt-2 text-xs ${requestFeedback.failed ? "text-red-700" : "text-emerald-700"}`}>{requestFeedback.message}</p>}
+                 </td>
+               </tr>
+             ))}
+@@ -816,8 +838,9 @@
+           {editingPlanId && <PlanEntitlementsPanel key={editingPlanId} planId={editingPlanId} canManage={canManage} onDirtyChange={setPolicyDirty} />}
+ 
+           <form
++            id="assign-plan"
+             onSubmit={assignPlan}
+-            className="rounded-lg border border-slate-200 bg-white p-4"
++            className="scroll-mt-6 rounded-lg border border-slate-200 bg-white p-4"
+           >
+             <fieldset disabled={!canManage || !readReady || assigning || activatingRequestId !== null}>
+             <h2 className="text-sm font-semibold">Assign Plan</h2>
+--- a/apps/web/app/tenants/[id]/page.tsx
++++ b/apps/web/app/tenants/[id]/page.tsx
+@@ -111,6 +111,7 @@
+   const { isCurrent, invalidated } = useScopedUiSession();
+   const canEditTenant = canEditPlatformOperations(user.platformRole);
+   const canFinance = canManagePlatformFinance(user.platformRole);
++  const canAssignPlan = (user.platformRole ?? "OWNER") === "OWNER";
+   const canSupport = canUsePlatformSupport(user.platformRole);
+   const canOverrideFeatures = canManagePlatformFeatureOverrides(user.platformRole);
+   const [tenant, setTenant] = useState<TenantDetail | null>(null);
+@@ -428,6 +429,7 @@
+           </p>
+         </div>
+         <div className="flex flex-wrap gap-2">
++          {canAssignPlan && tenant && tenant.status !== "DELETED" && <Link href={`/billing?tenant=${encodeURIComponent(tenant.id)}#assign-plan`} className="nx-workspace-button inline-flex min-h-11 items-center gap-2 px-3"><CreditCard aria-hidden="true" className="h-4 w-4" /> Assign/change plan</Link>}
+           {tenant && ["BUSINESS", "DIRECT"].includes(tenant.type) && tenant.status !== "DELETED" && (
+             <button type="button" onClick={() => setShowWhatsAppConnection(true)} className="nx-workspace-button inline-flex min-h-11 items-center gap-2 px-3">
+               <MessageCircle aria-hidden="true" className="h-4 w-4" /> WhatsApp connection
+--- /dev/null
++++ b/apps/api/src/routes/admin-plan-requests.routes.test.ts
+@@ -0,0 +1,161 @@
++import express, { type NextFunction, type Request, type Response } from "express";
++import type { Server } from "node:http";
++import { ApiError, UserRole } from "@nexaflow/shared";
++import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
++import routes from "./admin.routes";
++
++const m = vi.hoisted(() => ({
++  plan: { findMany: vi.fn(), findUnique: vi.fn() },
++  tenant: { findUnique: vi.fn(), update: vi.fn() },
++  subscription: { findMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
++  auditLog: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
++  transaction: vi.fn(), lock: vi.fn(), email: vi.fn(), audit: vi.fn(), summary: vi.fn(),
++}));
++vi.mock("@nexaflow/db", () => ({ prisma: { plan: m.plan, tenant: m.tenant, subscription: m.subscription, auditLog: m.auditLog, $transaction: m.transaction }, prismaRead: {} }));
++vi.mock("../middleware/auth", () => ({ requireAuth: (_req: Request, _res: Response, next: NextFunction) => next() }));
++vi.mock("../lib/queue", () => ({}));
++vi.mock("../lib/redis", () => ({}));
++vi.mock("../lib/observability", () => ({}));
++vi.mock("../services/ai.service", () => ({}));
++vi.mock("../services/features.service", () => ({ ALL_FEATURES: [], FEATURE_LABELS: {} }));
++vi.mock("../services/audit.service", () => ({ logAudit: m.audit, extractRequestMeta: () => ({}) }));
++vi.mock("../services/walletReconciliation.service", () => ({}));
++vi.mock("../services/adminBillingOverview.service", () => ({ summarizeAdminBillingSubscriptions: m.summary }));
++vi.mock("../services/serverSecurity.service", () => ({}));
++vi.mock("../services/subscriptionLifecycle.service", () => ({ queueSubscriptionLifecycleEmail: m.email }));
++vi.mock("../services/customerPlanCheckout.service", () => ({ lockTenantPlans: m.lock }));
++
++const tenantId = "c0000000000000000000000001", planId = "c0000000000000000000000002", requestId = "c0000000000000000000000003";
++const now = new Date();
++const tenant = { id: tenantId, name: "Fixture customer", type: "DIRECT", status: "ACTIVE", parentTenantId: null };
++const plan = { id: planId, name: "GROWTH", displayName: "Growth", billingCycle: "monthly", priceInPaisa: 123400, contactLimit: 100, agentLimit: 2, campaignLimit: 5, aiCreditsPerMonth: 0 };
++const request = { id: requestId, tenantId, action: "BILLING_PLAN_REQUEST", resource: "Subscription", resourceId: tenantId, tenant, user: { id: "fixture-owner", name: "Owner", email: "owner@example.test" }, oldValues: null as string | null, newValues: JSON.stringify({ requestedPlanId: planId, requestedDisplayName: "Growth" }), createdAt: now };
++const subscription = { id: "fixture-subscription", tenantId, planId, isTrial: false, status: "ACTIVE", currentPeriodStart: new Date(now.getTime() - 1000), currentPeriodEnd: new Date(now.getTime() + 86400000), updatedAt: new Date(now.getTime() - 1000), plan, tenant };
++const tx = { plan: m.plan, tenant: m.tenant, subscription: m.subscription, auditLog: m.auditLog };
++let server: Server, base: string, active: typeof subscription | null;
++let activation: { resourceId: string; newValues: string } | null;
++
++beforeAll(async () => {
++  const app = express(); app.use(express.json(), (req, _res, next) => {
++    Object.assign(req, { userId: "fixture-operator", userRole: req.get("x-role") ?? UserRole.SUPER_ADMIN, platformRole: req.get("x-platform-role") ?? "OWNER" }); next();
++  });
++  app.use("/api/v1/admin", routes);
++  app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => res.status(error instanceof ApiError ? error.statusCode : 500).json({ success: false }));
++  server = await new Promise(resolve => { const handle = app.listen(0, "127.0.0.1", () => resolve(handle)); });
++  const address = server.address(); if (!address || typeof address === "string") throw new Error("Fixture did not start"); base = `http://127.0.0.1:${address.port}/api/v1/admin`;
++});
++afterAll(() => new Promise<void>(resolve => server.close(() => resolve())));
++beforeEach(() => {
++  vi.resetAllMocks(); active = null; activation = null; let tail = Promise.resolve<unknown>(undefined);
++  m.transaction.mockImplementation((arg: unknown) => {
++    if (Array.isArray(arg)) return Promise.all(arg);
++    const next = tail.then(() => (arg as (db: typeof tx) => unknown)(tx)); tail = next.catch(() => undefined); return next;
++  });
++  m.plan.findUnique.mockResolvedValue(plan); m.plan.findMany.mockResolvedValue([plan]);
++  m.tenant.findUnique.mockResolvedValue(tenant); m.tenant.update.mockResolvedValue(tenant);
++  m.auditLog.findMany.mockImplementation(async (args: { where?: { resource?: string } }) => args.where?.resource === "BillingPlanRequestActivation" ? activation ? [activation] : [] : [request]);
++  m.auditLog.findFirst.mockImplementation(async (args: { where?: { id?: string; resource?: string } }) => args.where?.resource === "BillingPlanRequestActivation" ? activation : args.where?.id ? request : { id: requestId });
++  m.auditLog.create.mockImplementation(async (args: { data: { resourceId: string; newValues: string } }) => { activation = args.data; return activation; });
++  m.subscription.findMany.mockImplementation(async () => active ? [active] : []);
++  m.subscription.findFirst.mockImplementation(async () => active);
++  m.subscription.updateMany.mockResolvedValue({ count: 0 });
++  m.subscription.create.mockImplementation(async () => { active = subscription; return active; });
++  m.summary.mockReturnValue({ activeSubscriptions: 0, activeMrrInPaisa: 0, directMrrInPaisa: 0, partnerMrrInPaisa: 0, partnerAgencyProfitInPaisa: 0, partnerSummaries: [] });
++});
++const activate = (body: Record<string, unknown> = {}, headers: Record<string, string> = {}) => fetch(`${base}/subscriptions`, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify({ tenantId, planId, status: "ACTIVE", planRequestId: requestId, ...body }) });
++
++it("reports the live plan and a completed request after activation instead of the old audit snapshot", async () => {
++  active = subscription;
++  const response = await fetch(`${base}/billing`);
++  expect(response.status).toBe(200);
++  const row = (await response.json()).data.planRequests[0];
++  expect(row).toMatchObject({ activationStatus: "ACTIVE", currentPlan: { displayName: "Growth" } });
++});
++
++it("serializes duplicate request activation without replacing a subscription or notifying twice", async () => {
++  const responses = await Promise.all([activate(), activate()]);
++  expect(responses.map(response => response.status).sort()).toEqual([200, 201]);
++  expect(m.subscription.create).toHaveBeenCalledTimes(1);
++  expect(m.subscription.updateMany).toHaveBeenCalledTimes(1);
++  expect(m.email).toHaveBeenCalledTimes(1);
++  expect(m.auditLog.create).toHaveBeenCalledTimes(1);
++  expect(m.lock).toHaveBeenCalledWith(tx, tenantId);
++});
++
++it.each([
++  { label: "another customer", row: { ...request, tenantId: "c0000000000000000000000009" } },
++  { label: "another requested plan", row: { ...request, newValues: JSON.stringify({ requestedPlanId: "c0000000000000000000000009" }) } },
++  { label: "a changed provider", row: { ...request, newValues: JSON.stringify({ requestedPlanId: planId, catalogSource: "PARTNER", partnerTenantId: "c0000000000000000000000009" }) } },
++])("rejects activation bound to $label", async ({ row }) => {
++  m.auditLog.findFirst.mockResolvedValue(row);
++  expect((await activate()).status).toBe(409);
++  expect(m.subscription.create).not.toHaveBeenCalled(); expect(m.subscription.updateMany).not.toHaveBeenCalled(); expect(m.email).not.toHaveBeenCalled();
++});
++
++it("rejects a superseded plan request without reverting the customer's newer choice", async () => {
++  m.auditLog.findFirst.mockImplementation(async (args: { where?: { id?: string } }) => args.where?.id ? request : { id: "c0000000000000000000000009" });
++  expect((await activate()).status).toBe(409);
++  expect(m.subscription.create).not.toHaveBeenCalled();
++});
++
++it("never replays a consumed request after a later plan change or expiry", async () => {
++  expect((await activate()).status).toBe(201);
++  active = null;
++  expect((await activate()).status).toBe(409);
++  expect(m.subscription.create).toHaveBeenCalledTimes(1); expect(m.email).toHaveBeenCalledTimes(1);
++  const response = await fetch(`${base}/billing`);
++  expect((await response.json()).data.planRequests[0].activationStatus).toBe("SUPERSEDED");
++});
++
++it("rejects an unprocessed request after another subscription replaced its starting plan", async () => {
++  active = { ...subscription, id: "newer-subscription", planId: "c0000000000000000000000009" };
++  expect((await activate()).status).toBe(409);
++  expect(m.subscription.create).not.toHaveBeenCalled(); expect(m.email).not.toHaveBeenCalled();
++  const response = await fetch(`${base}/billing`);
++  expect((await response.json()).data.planRequests[0].activationStatus).toBe("SUPERSEDED");
++});
++
++it("activates a fresh request tied to its unchanged starting subscription, including an expired period", async () => {
++  active = { ...subscription, id: "starting-subscription", planId: "c0000000000000000000000009", currentPeriodEnd: new Date(now.getTime() - 1000) };
++  const currentRequest = { ...request, resourceId: active.id, oldValues: JSON.stringify({ planId: active.planId }) };
++  m.auditLog.findFirst.mockImplementation(async (args: { where?: { id?: string; resource?: string } }) => args.where?.resource === "BillingPlanRequestActivation" ? activation : args.where?.id ? currentRequest : { id: requestId });
++  expect((await activate()).status).toBe(201);
++  expect(m.subscription.create).toHaveBeenCalledTimes(1); expect(m.email).toHaveBeenCalledTimes(1);
++});
++
++it.each(["plan change", "term extension", "plan change and reversal"])("rejects an old request after a same-ID Owner %s", async (change) => {
++  const sourcePlanId = "c0000000000000000000000008", newerPlanId = "c0000000000000000000000009";
++  active = { ...subscription, planId: sourcePlanId };
++  const currentRequest = { ...request, resourceId: active.id, oldValues: JSON.stringify({ planId: sourcePlanId }) };
++  m.auditLog.findFirst.mockImplementation(async (args: { where?: { id?: string; resource?: string } }) => args.where?.resource === "BillingPlanRequestActivation" ? activation : args.where?.id ? currentRequest : { id: requestId });
++  m.auditLog.findMany.mockImplementation(async (args: { where?: { resource?: string } }) => args.where?.resource === "BillingPlanRequestActivation" ? [] : [currentRequest]);
++  m.plan.findUnique.mockImplementation(async (args: { where: { id: string } }) => ({ ...plan, id: args.where.id }));
++  m.subscription.findUnique.mockImplementation(async () => active);
++  m.subscription.findUniqueOrThrow.mockImplementation(async () => active);
++  m.subscription.updateMany.mockImplementation(async (args: { where: { id?: string }; data: object }) => {
++    if (args.where.id && active?.id === args.where.id) { active = { ...active, ...args.data, updatedAt: new Date(now.getTime() + 1000) }; return { count: 1 }; }
++    return { count: 0 };
++  });
++  const patch = (body: object) => fetch(`${base}/subscriptions/${subscription.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
++  expect((await patch(change === "term extension" ? { currentPeriodEnd: new Date(now.getTime() + 172800000) } : { planId: newerPlanId })).status).toBe(200);
++  if (change === "plan change and reversal") expect((await patch({ planId: sourcePlanId })).status).toBe(200);
++  const writes = m.subscription.updateMany.mock.calls.length, emails = m.email.mock.calls.length;
++  expect((await activate()).status).toBe(409);
++  expect(m.subscription.create).not.toHaveBeenCalled(); expect(m.subscription.updateMany).toHaveBeenCalledTimes(writes); expect(m.email).toHaveBeenCalledTimes(emails);
++  const response = await fetch(`${base}/billing`);
++  expect((await response.json()).data.planRequests[0].activationStatus).toBe("SUPERSEDED");
++});
++
++it("disables older and malformed requests while retaining the latest valid request", async () => {
++  m.auditLog.findMany.mockImplementation(async (args: { where?: { resource?: string } }) => args.where?.resource === "BillingPlanRequestActivation" ? [] : [request, { ...request, id: "c0000000000000000000000008" }, { ...request, tenantId: null, tenant: null, newValues: "invalid JSON" }]);
++  const response = await fetch(`${base}/billing`);
++  expect((await response.json()).data.planRequests.map((row: { activationStatus: string }) => row.activationStatus)).toEqual(["REQUESTED", "SUPERSEDED", "UNAVAILABLE"]);
++});
++
++it("keeps manual assignment compatible and Owner-only", async () => {
++  expect((await activate({}, { "x-platform-role": "FINANCE" })).status).toBe(403);
++  expect((await activate({}, { "x-role": "BUSINESS_ADMIN" })).status).toBe(403);
++  expect(m.subscription.create).not.toHaveBeenCalled();
++  expect((await activate({ planRequestId: undefined })).status).toBe(201);
++  expect(m.auditLog.findFirst).not.toHaveBeenCalled();
++});
+--- a/apps/web/e2e/platform-subscription-owner-policy.spec.ts
++++ b/apps/web/e2e/platform-subscription-owner-policy.spec.ts
+@@ -5,7 +5,7 @@
+   const origin = new URL(baseURL).origin;
+   let role = initial, version = 1;
+   const token = () => `fixture.${Buffer.from(JSON.stringify({ userId: "operator", tenantId: "platform", role: "SUPER_ADMIN", authSessionVersion: version, exp: Math.floor(Date.now() / 1000) + 900 })).toString("base64url")}.signature`;
+-  const state = { writes: [] as unknown[], reads: 0, failedRead: false, failedWrite: false, hold: false, arrived: false, completed: false, release: () => {} };
++  const state = { writes: [] as unknown[], reads: 0, tenantReads: 0, selectedMissing: false, requestOutsideDirectory: false, activated: false, superseded: false, failedRead: false, failedWrite: false, hold: false, arrived: false, completed: false, release: () => {} };
+   const waiting = new Promise<void>(resolve => { state.release = resolve; });
+   const plan = { id: "growth", name: "GROWTH", displayName: "Growth", description: null, priceInPaisa: 25050, billingCycle: "monthly", messageQuota: 100, contactLimit: 100, agentLimit: 2, aiCreditsPerMonth: 0, campaignLimit: 5, connectedNumberLimit: 1, chatbotEnabled: true, adsIntegrationEnabled: false, creativeStudioEnabled: false, apiAccessEnabled: false };
+   const customer = { id: "customer", name: "Fixture workspace", type: "DIRECT", status: "ACTIVE" };
+@@ -21,9 +21,13 @@
+     const fail = () => route.fulfill({ status: 503, headers, json: { success: false, error: { message: "Billing temporarily unavailable." } } });
+     if (path === "/api/v1/auth/me") return ok({ user: { id: "operator", tenantId: "platform", role: "SUPER_ADMIN", platformRole: role, name: "Operator", email: "operator@example.test" } });
+     if (path === "/api/v1/tenants") return ok([customer]);
++    if (path === "/api/v1/tenants/c0000000000000000000000007") {
++      state.tenantReads++;
++      return state.selectedMissing ? route.fulfill({ status: 404, headers, json: { success: false, error: { message: "Selected customer not found." } } }) : ok({ ...customer, id: "c0000000000000000000000007", name: "Selected older customer" });
++    }
+     if (path === "/api/v1/admin/billing") {
+       state.reads++; if (state.failedRead) return fail();
+-      return ok({ plans: [plan], subscriptions, planRequests: requests, partnerSummaries: [], metrics: { activeSubscriptions: subscriptions.length, activeMrrInPaisa: 0, directMrrInPaisa: 0, partnerMrrInPaisa: 0, partnerAgencyProfitInPaisa: 0, planCount: 1 } });
++      return ok({ plans: [plan], subscriptions, planRequests: requests.map(request => ({ ...request, tenant: state.requestOutsideDirectory ? { ...customer, id: "c0000000000000000000000007", name: "Selected older customer" } : request.tenant, activationStatus: state.superseded ? "SUPERSEDED" : state.activated ? "ACTIVE" : "REQUESTED", currentPlan: state.activated ? { displayName: plan.displayName } : request.currentPlan })), partnerSummaries: [], metrics: { activeSubscriptions: subscriptions.length, activeMrrInPaisa: 0, directMrrInPaisa: 0, partnerMrrInPaisa: 0, partnerAgencyProfitInPaisa: 0, planCount: 1 } });
+     }
+     if (path.endsWith("/entitlements")) return ok({ planId: plan.id, entitlements: null, invalid: false, revision: "r1", channels: ["WHATSAPP", "INSTAGRAM", "FACEBOOK", "WEBCHAT", "TELEGRAM"], connectors: [] });
+     if (path === "/api/v1/admin/subscriptions") {
+@@ -31,7 +35,7 @@
+       if (state.hold) { state.arrived = true; await waiting; }
+       if (state.failedWrite) return fail();
+       subscriptions.push({ id: "subscription", status: body.status, tenant: customer, plan, currentPeriodStart: "2026-12-01T00:00:00Z", currentPeriodEnd: "2027-01-01T00:00:00Z" });
+-      requests.splice(0); await ok({ id: "subscription" }); state.completed = true; return;
++      state.activated = body.status === "ACTIVE"; await ok({ id: "subscription" }); state.completed = true; return;
+     }
+     return ok(null);
+   });
+@@ -60,7 +64,50 @@
+   const f = await fixture(page, baseURL!, "OWNER"); await page.goto("/billing");
+   await page.getByRole("button", { name: "Activate", exact: true }).click();
+   await expect(page.getByText(/Fixture workspace is now on Growth/)).toBeVisible();
+-  expect(f.state.writes).toEqual([{ tenantId: "customer", planId: "growth", status: "ACTIVE" }]);
++  expect(f.state.writes).toEqual([{ tenantId: "customer", planId: "growth", status: "ACTIVE", planRequestId: "request" }]);
++  await expect(page.getByRole("button", { name: "Active", exact: true })).toBeDisabled();
++  await page.reload(); await expect(page.getByRole("button", { name: "Active", exact: true })).toBeDisabled();
++  await expect(page.getByRole("row").filter({ hasText: "Requester" }).getByRole("cell", { name: "Growth", exact: true })).toBeVisible();
++});
++
++test("the assignment shortcut retains a selected customer outside the first directory page", async ({ page, baseURL }) => {
++  const f = await fixture(page, baseURL!, "OWNER"); await page.goto("/billing?tenant=c0000000000000000000000007#assign-plan");
++  const form = assign(page); await expect(form.getByRole("combobox", { name: "Tenant", exact: true })).toHaveValue("c0000000000000000000000007");
++  await page.getByRole("link", { name: "Assign plan", exact: true }).click();
++  await form.getByRole("button", { name: "Create Subscription", exact: true }).click();
++  expect(f.state.writes).toEqual([{ tenantId: "c0000000000000000000000007", planId: "growth", status: "ACTIVE" }]); expect(f.state.tenantReads).toBeGreaterThan(0);
++});
++
++test("a missing explicitly selected customer never falls back to another assignment", async ({ page, baseURL }) => {
++  const f = await fixture(page, baseURL!, "OWNER"); f.state.selectedMissing = true; await page.goto("/billing?tenant=c0000000000000000000000007#assign-plan");
++  await expect(page.getByRole("alert").filter({ hasText: "Selected customer not found." })).toHaveText("Selected customer not found.");
++  await expect(assign(page).getByRole("button", { name: "Create Subscription", exact: true })).toBeDisabled(); expect(f.state.writes).toEqual([]);
++});
++
++test("same-page customer navigation replaces the prior assignment selection", async ({ page, baseURL }) => {
++  const f = await fixture(page, baseURL!, "OWNER"); await page.goto("/billing?tenant=customer#assign-plan");
++  await expect(assign(page).getByRole("combobox", { name: "Tenant", exact: true })).toHaveValue("customer");
++  await page.evaluate(() => window.history.pushState(null, "", "/billing?tenant=c0000000000000000000000007#assign-plan"));
++  await expect(assign(page).getByRole("combobox", { name: "Tenant", exact: true })).toHaveValue("c0000000000000000000000007");
++  await assign(page).getByRole("button", { name: "Create Subscription", exact: true }).click();
++  expect(f.state.writes).toEqual([{ tenantId: "c0000000000000000000000007", planId: "growth", status: "ACTIVE" }]);
++});
++
++test("activating a request outside the directory page retains its visible exact assignment", async ({ page, baseURL }) => {
++  const f = await fixture(page, baseURL!, "OWNER"); f.state.requestOutsideDirectory = true; await page.goto("/billing");
++  await page.getByRole("button", { name: "Activate", exact: true }).click();
++  await expect(page.getByText(/Selected older customer is now on Growth/)).toBeVisible();
++  const tenant = assign(page).getByRole("combobox", { name: "Tenant", exact: true });
++  await expect(tenant).toHaveValue("c0000000000000000000000007");
++  await expect(tenant.locator("option:checked")).toHaveText("Selected older customer");
++  expect(f.state.tenantReads).toBeGreaterThan(0);
++});
++
++test("activation failure is shown at its request and a superseded request cannot be activated", async ({ page, baseURL }) => {
++  const f = await fixture(page, baseURL!, "OWNER"); f.state.failedWrite = true; await page.goto("/billing");
++  await page.getByRole("button", { name: "Activate", exact: true }).click();
++  await expect(page.getByRole("alert").filter({ hasText: "Activation failed:" })).toBeVisible();
++  f.state.superseded = true; await page.reload(); await expect(page.getByRole("button", { name: "Superseded", exact: true })).toBeDisabled(); expect(f.state.writes).toHaveLength(1);
+ });
+ 
+ test("failed Billing read blocks blank writes and retry restores the loaded editor", async ({ page, baseURL }) => {
+--- a/apps/web/e2e/platform-shared-actions.spec.ts
++++ b/apps/web/e2e/platform-shared-actions.spec.ts
+@@ -76,6 +76,15 @@
+   expect(state.writes).toEqual([]);
+ });
+ 
++for (const role of ["OWNER", "FINANCE", "OPERATIONS", null] as const) test(`${role ?? "legacy Owner"} customer plan assignment shortcut keeps Owner-only access`, async ({ page, baseURL }) => {
++  const state = await fixture(page, baseURL!, role); await page.goto("/tenants/customer");
++  await expect(page.getByRole("heading", { name: "Fixture customer", exact: true })).toBeVisible();
++  const link = page.getByRole("link", { name: "Assign/change plan", exact: true });
++  if (role === "OWNER" || role === null) await expect(link).toHaveAttribute("href", "/billing?tenant=customer#assign-plan");
++  else await expect(link).toHaveCount(0);
++  expect(state.writes).toEqual([]);
++});
++
+ for (const role of ["OWNER", "OPERATIONS"] as const) test(`${role} explicitly saves/tests provider config and verifies DNS`, async ({ page, baseURL }) => {
+   const state = await fixture(page, baseURL!, role); await page.goto("/ai-providers");
+   await page.getByRole("button", { name: "Edit", exact: true }).click();

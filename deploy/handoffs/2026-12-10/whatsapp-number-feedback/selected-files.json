@@ -1,0 +1,39 @@
+{
+  "files": [
+    {
+      "path": "apps/web/app/whatsapp-numbers/[id]/page.tsx",
+      "beforeSha256": "903975d883442ae5528ab154084bc1797ac1e1ff11092e727e49fe8c682b8097",
+      "snapshot": "outputs/whatsapp-number-feedback-2026-12-10/whatsapp-number-detail.page.tsx.before",
+      "afterSha256": "9749a9c2ffa7455e963d1f4b4dd1cbb8208603653eae8bd7e3e247cc03aacc1e",
+      "bytes": 86940,
+      "runtime": true,
+      "matchesProductionBaseBefore": true
+    },
+    {
+      "path": "apps/web/app/whatsapp-settings/page.tsx",
+      "beforeSha256": "78b23bccb1d41a6f5e4cd244187f01c19f82dc011d4f45e0da77212a5ebceb56",
+      "snapshot": "outputs/whatsapp-number-feedback-2026-12-10/whatsapp-settings.page.tsx.before",
+      "afterSha256": "ff06a1457acddb2260ed00760ffb176f9539a4e8f9bc291fada5ea2d5233b79a",
+      "bytes": 43431,
+      "runtime": true,
+      "matchesProductionBaseBefore": false,
+      "matchesLatestSdkDeploymentBefore": true
+    },
+    {
+      "path": "apps/web/e2e/whatsapp-number-feedback.spec.ts",
+      "runtime": false,
+      "beforeSha256": null,
+      "afterSha256": "9c2f6add67e3c96eb724ea5fe1ce6049443c47b5f97d0af2cd250a44fe4c9327",
+      "bytes": 9972
+    }
+  ],
+  "validation": {
+    "newBrowserTestsPassed": 6,
+    "webTypecheck": "passed",
+    "pushed": false,
+    "deployed": false,
+    "relatedBrowserTestsPassed": 13,
+    "frozenApiUnchanged": true,
+    "sharedPreview": "http://127.0.0.1:4317"
+  }
+}

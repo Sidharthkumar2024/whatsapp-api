@@ -1,0 +1,325 @@
+--- a/apps/web/app/whatsapp-numbers/[id]/page.tsx
++++ b/apps/web/app/whatsapp-numbers/[id]/page.tsx
+@@ -48,6 +48,7 @@
+   missing_credentials: "This number isn't connected to WhatsApp yet, so its health can't be checked.",
+   meta_unavailable: "WhatsApp didn't answer the health check. Try again in a moment.",
+   disabled: "This number is disconnected.",
++  status_refresh_required: "Meta confirmed deregistration. Check the current phone status before reconnecting.",
+ };
+ const input = "nx-workspace-field mt-2 min-h-11 w-full";
+ const profileInput = "nx-workspace-field mt-1.5 min-h-9 w-full";
+@@ -208,6 +209,15 @@
+   const deregisterDialog = useRef<HTMLDialogElement>(null);
+   const [deregisterId, setDeregisterId] = useState("");
+   const [deregisterError, setDeregisterError] = useState("");
++  const [deregisterNotice, setDeregisterNotice] = useState("");
++  const [deregisterOpen, setDeregisterOpen] = useState(false);
++  const deregisterResult = useRef<HTMLParagraphElement>(null);
++
++  useEffect(() => {
++    if (deregisterNotice) {
++      deregisterResult.current?.focus();
++    }
++  }, [deregisterNotice]);
+ 
+   async function deregister(event: FormEvent) {
+     event.preventDefault();
+@@ -215,14 +225,24 @@
+     if (busy || !number || !canDeregister || deregisterId.trim() !== number.phoneNumberId) return;
+     setBusy(true);
+     setDeregisterError("");
++    setDeregisterNotice("");
+     setNotice(null);
+     try {
+       await api.post(`/api/v1/whatsapp/numbers/${encodeURIComponent(number.id)}/deregister`, {
+         phoneNumberId: number.phoneNumberId,
+       });
+       deregisterDialog.current?.close();
+-      await loadOverview();
+-      setNotice("Meta confirmed deregistration.");
++      setDeregisterOpen(false);
++      setDeregisterNotice("Meta confirmed deregistration. Refreshing the current phone status…");
++      // The old connected check is stale after a confirmed provider mutation.
++      // A failed refresh must leave status unknown, rather than enabling retry.
++      setOverview(current => current ? { ...current, health: {
++        ...current.health, status: "unavailable", phoneStatus: null, reason: "status_refresh_required",
++      } } : current);
++      const refreshed = await loadOverview();
++      setDeregisterNotice(refreshed?.health.status === "available" && refreshed.health.phoneStatus
++        ? `Meta confirmed deregistration. Current phone status: ${pretty(refreshed.health.phoneStatus)}.`
++        : "Meta confirmed deregistration. The current phone status could not be checked; check status before reconnecting.");
+     } catch (error) {
+       setDeregisterError(error instanceof ApiClientError ? error.message : "Could not verify deregistration.");
+     } finally {
+@@ -323,6 +343,7 @@
+       if (signal?.aborted) return;
+       setOverview(o);
+       setLabel(o.number.label ?? "");
++      return o;
+     } catch (e) {
+       if (!signal?.aborted) setErr(e instanceof ApiClientError ? e.message : "Unable to load this number.");
+     } finally {
+@@ -535,8 +556,17 @@
+   const n = overview?.number;
+   const h = overview?.health;
+   const impersonating = isImpersonating(tokenStore.getAccess());
+-  const canDeregister = !impersonating && n?.status === "ACTIVE" && Boolean(n.wabaId)
++  const canDeregister = !busy && !checking && !impersonating && n?.status === "ACTIVE" && Boolean(n.wabaId)
+     && h?.status === "available" && h.phoneStatus?.toUpperCase() === "CONNECTED";
++  const deregisterBlockedReason = impersonating ? "Deregistration is unavailable during a support session. Sign in as the workspace owner."
++    : !n || n.status !== "ACTIVE" || !n.wabaId ? "An active Meta connection is required before deregistration."
++    : checking ? "Checking the current Meta phone status…"
++    : !h ? "Meta phone status has not been checked. Check status before deregistering."
++    : h.status !== "available" ? "Meta phone status is unavailable. Check status before deregistering."
++    : !h.phoneStatus ? "Meta did not confirm a phone status. Check status before deregistering."
++    : h.phoneStatus.toUpperCase() === "DISCONNECTED" ? "Meta reports this number is already disconnected. No further deregistration is needed."
++    : h.phoneStatus.toUpperCase() !== "CONNECTED" ? `Meta phone status is ${pretty(h.phoneStatus)}. Deregistration requires a connected number.`
++    : "";
+   const canSwitchDisplayName = n?.status === "ACTIVE" && h?.status === "available"
+     && ["APPROVED", "AVAILABLE_WITHOUT_REVIEW"].includes(h.nameStatus ?? "");
+   const managerUrl = n?.wabaId && /^\d+$/.test(n.wabaId) ? `https://business.facebook.com/wa/manage/phone-numbers/?waba_id=${n.wabaId}` : null;
+@@ -1128,25 +1158,31 @@
+               </>}
+             </dialog>
+           </section>}
+-          {tab === "move" && <section className="nx-surface border-red-200 p-4 dark:border-red-900">
+-            <h2 className="font-semibold">Danger zone</h2>
++          {tab === "move" && <section className="nx-surface border-red-200 p-4 dark:border-red-900" aria-labelledby="number-deregister-heading">
++            <h2 id="number-deregister-heading" className="font-semibold">Danger zone</h2>
+             <p className="mt-1 text-sm text-[var(--nx-muted)]">Deregistering stops this number from working on the WhatsApp API across providers.</p>
+-            <button type="button" className="nx-workspace-button nx-action-danger mt-3" disabled={busy}
+-              onClick={() => { setDeregisterId(""); setDeregisterError(""); deregisterDialog.current?.showModal(); }}>Deregister number…</button>
++            {deregisterBlockedReason && <p id="deregister-eligibility" className="mt-3 text-sm text-[var(--nx-muted)]">{deregisterBlockedReason}</p>}
++            <div className="mt-3 flex flex-wrap gap-2">
++              <button type="button" className="nx-workspace-button nx-action-danger" disabled={!canDeregister}
++                aria-describedby={deregisterBlockedReason ? "deregister-eligibility" : undefined}
++                onClick={() => { setDeregisterId(""); setDeregisterError(""); setDeregisterNotice(""); setDeregisterOpen(true); deregisterDialog.current?.showModal(); }}>Deregister number…</button>
++              <button type="button" className="nx-workspace-button" disabled={busy || checking} onClick={() => void loadOverview()}>{checking ? "Checking…" : "Check status"}</button>
++            </div>
++            {deregisterNotice && <p ref={deregisterResult} role="status" tabIndex={-1} className="mt-3 text-sm font-medium">{deregisterNotice}</p>}
++            {!deregisterOpen && deregisterError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{deregisterError}</p>}
+             <dialog ref={deregisterDialog} aria-labelledby="deregister-title" onCancel={event => { if (busy) event.preventDefault(); }}
++              onClose={() => setDeregisterOpen(false)}
+               className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] backdrop:bg-slate-950/50">
+               <h2 id="deregister-title" className="text-lg font-semibold">Deregister number?</h2>
+-              <p className="mt-3 text-sm text-[var(--nx-muted)]">{impersonating
+-                ? "Only the workspace owner can deregister a number."
+-                : canDeregister ? "Confirm the phone number ID to deregister this number at Meta." : "A connected Meta number is required."}</p>
+-              <form className="mt-4 space-y-4" onSubmit={deregister}>
++              <p className="mt-3 text-sm text-[var(--nx-muted)]">{busy ? "Waiting for Meta to confirm deregistration…" : deregisterBlockedReason || "Confirm the phone number ID to deregister this number at Meta."}</p>
++              <form className="mt-4 space-y-4" onSubmit={deregister} aria-busy={busy}>
+                 <label className="block text-sm font-medium">Phone number ID
+-                  <input className={input} value={deregisterId} disabled={busy} onChange={event => setDeregisterId(event.target.value)} />
++                  <input className={input} value={deregisterId} disabled={busy || !canDeregister} onChange={event => setDeregisterId(event.target.value)} />
+                 </label>
+                 {deregisterError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{deregisterError}</p>}
+                 <div className="flex justify-end gap-2">
+                   <button type="button" className="nx-workspace-button" disabled={busy} onClick={() => deregisterDialog.current?.close()}>Cancel</button>
+-                  <button type="submit" className="nx-workspace-button nx-action-danger" disabled={busy || !canDeregister || deregisterId.trim() !== n.phoneNumberId}>Deregister</button>
++                  <button type="submit" className="nx-workspace-button nx-action-danger" disabled={busy || !canDeregister || deregisterId.trim() !== n.phoneNumberId}>{busy ? "Deregistering…" : "Deregister"}</button>
+                 </div>
+               </form>
+             </dialog>
+--- a/apps/web/app/whatsapp-settings/page.tsx
++++ b/apps/web/app/whatsapp-settings/page.tsx
+@@ -396,13 +396,30 @@
+   const primaryCheck = primaryHealth?.connection === registrationConnection ? primaryHealth.check : undefined;
+   const metaPhoneStatus = primaryCheck?.state === "result" && primaryCheck.data.status === "available"
+     ? primaryCheck.data.phoneStatus : null;
++  const metaMessagingStatus = primaryCheck?.state === "result" && primaryCheck.data.status === "available"
++    ? primaryCheck.data.messagingStatus : null;
++  const metaPhoneConnected = metaPhoneStatus?.toUpperCase() === "CONNECTED";
++  const metaPhoneDisconnected = metaPhoneStatus?.toUpperCase() === "DISCONNECTED";
++  const metaStatusUnavailable = primaryCheck?.state === "error"
++    || primaryCheck?.state === "result" && primaryCheck.data.status === "unavailable";
+   const tokenWarning = config?.tokenExpiryWarning;
+   const reconnectNeeded = Boolean(savedPrimary && (!connected || tokenWarning === "expired"));
+   const webhookNeedsAttention = Boolean(config?.lastSyncError?.startsWith("Webhook subscription needs attention."));
+   const connectionStatus = !config ? (err ? "Status unavailable" : "Loading status")
+     : reconnectNeeded ? "Reconnect needed"
+-    : connected ? config.metaBillingDirect ? "Connected" : "Credentials saved"
++    : connected ? !primaryCheck ? "Meta status not checked"
++      : primaryCheck.state === "checking" ? "Checking Meta status"
++      : metaStatusUnavailable ? "Meta status unavailable"
++      : !metaPhoneStatus ? "Meta phone status unknown"
++      : metaPhoneDisconnected ? "Disconnected at Meta"
++      : !metaPhoneConnected ? `Meta phone: ${metaPhoneStatus.replaceAll("_", " ").toLowerCase()}`
++      : metaMessagingStatus === "BLOCKED" ? "Messaging blocked"
++      : metaMessagingStatus === "LIMITED" ? "Messaging limited"
++      : metaMessagingStatus !== "AVAILABLE" ? "Connected · messaging unverified"
++      : config.metaBillingDirect ? "Connected" : "Credentials saved"
+     : config.phoneNumberId ? "Setup incomplete" : "Not connected";
++  const connectionHealthy = connected && !reconnectNeeded && metaPhoneConnected && metaMessagingStatus === "AVAILABLE";
++  const connectionBlocked = reconnectNeeded || metaPhoneDisconnected || metaMessagingStatus === "BLOCKED";
+ 
+   return (
+     <DashboardShell user={user} features={features} signOut={signOut}>
+@@ -460,12 +477,15 @@
+             <div className="min-w-0">
+               <div className="flex flex-wrap items-center gap-2">
+                 <h2 id="primary-connection-heading" className="text-lg font-semibold text-[var(--nx-text)]">Primary WhatsApp number</h2>
+-                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${connected && !reconnectNeeded ? "bg-emerald-100 text-emerald-800" : config ? "nx-status-danger" : "bg-white text-slate-700"}`}>{connectionStatus}</span>
++                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${connectionHealthy ? "bg-emerald-100 text-emerald-800" : connectionBlocked ? "nx-status-danger" : "bg-slate-100 text-slate-700"}`}>{connectionStatus}</span>
+               </div>
+               {config?.displayPhoneNumber && <p className="mt-1 break-words text-base font-semibold text-[var(--nx-text)]">{config.displayPhoneNumber}</p>}
+               <p className="mt-1 text-sm leading-relaxed text-[var(--nx-muted)]">
+                 {!config ? (err ? "Reload the connection before making changes." : "Loading your WhatsApp connection…")
+                   : reconnectNeeded ? "Sign in to Meta again and select this same account and number."
++                  : metaPhoneDisconnected ? "Your connection details are saved, but Meta reports this phone disconnected. Review phone registration below."
++                  : connected && !metaPhoneConnected ? "Your connection details are saved. Check the current Meta phone status before sending messages."
++                  : connected && metaMessagingStatus !== "AVAILABLE" ? "This is your primary number. Review the Meta messaging status and payment checks below before sending."
+                   : connected ? "This number is the primary sender for your account."
+                   : "Choose the option that matches how you use your WhatsApp number today."}
+               </p>
+--- /dev/null
++++ b/apps/web/e2e/whatsapp-number-feedback.spec.ts
+@@ -0,0 +1,149 @@
++import { expect, test, type Page } from "@playwright/test";
++
++async function fixture(page: Page, baseURL: string) {
++  const origin = new URL(baseURL).origin;
++  const number = { id: "primary-number", phoneNumberId: "123456789", displayPhoneNumber: "+1 202 555 0101", wabaId: "234567890", label: "Primary line", isPrimary: true, status: "ACTIVE", createdAt: "2026-12-01T00:00:00Z" };
++  const state = {
++    phoneStatus: "CONNECTED" as string | null,
++    healthAvailable: true,
++    messagingStatus: "AVAILABLE",
++    failHealth: false,
++    failOverview: false,
++    failRefreshAfterDeregister: false,
++    failDeregister: false,
++    holdDeregister: false,
++    releaseDeregister: null as (() => void) | null,
++    writes: [] as Array<{ path: string; body: unknown }>,
++  };
++  const health = () => ({
++    status: state.healthAvailable ? "available" : "unavailable", checkedAt: new Date().toISOString(),
++    qualityRating: "GREEN", messagingLimit: "TIER_2K", phoneStatus: state.phoneStatus,
++    nameStatus: "APPROVED", verificationStatus: "EXPIRED", messagingStatus: state.messagingStatus,
++    reason: state.healthAvailable ? null : "meta_unavailable",
++  });
++  await page.addInitScript(() => localStorage.setItem("nx_access", "number-feedback-fixture"));
++  await page.route("**/*", async route => {
++    const request = route.request();
++    const url = new URL(request.url());
++    const path = url.pathname;
++    if (!path.startsWith("/api/v1/")) return url.origin === origin ? route.continue() : route.abort();
++    const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
++    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
++    const ok = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
++    const unavailable = (message: string) => route.fulfill({ status: 503, headers, json: { success: false, error: { code: "UNAVAILABLE", message } } });
++    if (path === "/api/v1/auth/me") return ok({ user: { id: "owner", tenantId: "workspace", role: "BUSINESS_ADMIN", name: "Owner", email: "owner@example.test" } });
++    if (path === "/api/v1/channel-availability") return ok({ channels: { WHATSAPP: true }, updatedAt: null });
++    if (path === "/api/v1/whatsapp/config") return ok({ wabaId: number.wabaId, phoneNumberId: number.phoneNumberId, hasAccessToken: true, metaBillingDirect: true, metaBusinessId: "345678901", displayPhoneNumber: number.displayPhoneNumber, tokenExpiryWarning: "ok" });
++    if (path === "/api/v1/whatsapp/config/meta-billing/recheck") return ok({ status: "unknown" });
++    if (path === "/api/v1/whatsapp/numbers") return ok([number]);
++    if (path === "/api/v1/whatsapp/numbers/capacity") return ok({ limit: 1, used: 1 });
++    if (path === `/api/v1/whatsapp/numbers/${number.id}/overview`) return state.failOverview ? unavailable("Number status could not be refreshed.") : ok({ number, health: health(), events: [], last30Days: { sent: 0, failed: 0, openChats: 0 } });
++    if (path === `/api/v1/whatsapp/numbers/${number.id}/health`) return state.failHealth ? unavailable("Meta health could not be checked.") : ok(health());
++    if (path === `/api/v1/whatsapp/numbers/${number.id}/deregister`) {
++      state.writes.push({ path, body: request.postDataJSON() });
++      if (state.holdDeregister) await new Promise<void>(resolve => { state.releaseDeregister = resolve; });
++      if (state.failDeregister) return unavailable("Meta did not confirm deregistration. Check the number status before retrying.");
++      state.phoneStatus = "DISCONNECTED";
++      state.failOverview = state.failRefreshAfterDeregister;
++      return ok(null);
++    }
++    return route.fulfill({ status: 404, headers, json: { success: false } });
++  });
++  return { state, number };
++}
++
++for (const condition of ["disconnected", "unavailable", "missing"] as const) {
++  test(`deregistration explains ${condition} Meta status without inviting a destructive confirmation`, async ({ page, baseURL }) => {
++    const { state, number } = await fixture(page, baseURL!);
++    state.phoneStatus = condition === "disconnected" ? "DISCONNECTED" : condition === "missing" ? null : "CONNECTED";
++    state.healthAvailable = condition !== "unavailable";
++    await page.goto(`/whatsapp-numbers/${number.id}?tab=move`);
++    const danger = page.getByRole("region", { name: "Danger zone" });
++    await expect(danger.getByRole("button", { name: "Deregister number…", exact: true })).toBeDisabled();
++    await expect(danger).toContainText(condition === "disconnected" ? "Meta reports this number is already disconnected." : condition === "missing" ? "Meta did not confirm a phone status." : "Meta phone status is unavailable.");
++    await expect(page.getByRole("dialog")).toHaveCount(0);
++    expect(state.writes).toEqual([]);
++    state.phoneStatus = "CONNECTED";
++    state.healthAvailable = true;
++    await danger.getByRole("button", { name: "Check status", exact: true }).click();
++    await expect(danger.getByRole("button", { name: "Deregister number…", exact: true })).toBeEnabled();
++    await danger.getByRole("button", { name: "Deregister number…", exact: true }).click();
++    await expect(page.getByRole("dialog", { name: "Deregister number?", exact: true }).getByRole("button", { name: "Deregister", exact: true })).toBeDisabled();
++    expect(state.writes).toEqual([]);
++  });
++}
++
++test("deregistration keeps exact-ID confirmation and shows pending, failure and success at the action", async ({ page, baseURL }) => {
++  const { state, number } = await fixture(page, baseURL!);
++  await page.setViewportSize({ width: 390, height: 844 });
++  await page.goto(`/whatsapp-numbers/${number.id}?tab=move`);
++  const danger = page.getByRole("region", { name: "Danger zone" });
++  await danger.getByRole("button", { name: "Deregister number…", exact: true }).click();
++  const dialog = page.getByRole("dialog", { name: "Deregister number?", exact: true });
++  const typed = dialog.getByLabel("Phone number ID", { exact: true });
++  const submit = dialog.getByRole("button", { name: "Deregister", exact: true });
++  await typed.fill("987654321");
++  await expect(submit).toBeDisabled();
++  await typed.fill(number.phoneNumberId);
++  state.holdDeregister = true;
++  state.failDeregister = true;
++  await submit.click();
++  await expect(dialog.getByRole("button", { name: "Deregistering…", exact: true })).toBeDisabled();
++  await expect(dialog).toContainText("Waiting for Meta to confirm deregistration…");
++  await expect.poll(() => Boolean(state.releaseDeregister)).toBe(true);
++  state.releaseDeregister!();
++  await expect(dialog.getByRole("alert")).toContainText("Meta did not confirm deregistration.");
++  expect(state.writes).toHaveLength(1);
++  state.holdDeregister = false;
++  state.failDeregister = false;
++  await submit.click();
++  await expect(dialog).toBeHidden();
++  await expect(danger.getByRole("status")).toHaveText("Meta confirmed deregistration. Current phone status: Disconnected.");
++  await expect(danger.getByRole("status")).toBeInViewport();
++  await expect(danger.getByRole("status")).toBeFocused();
++  await expect(danger.getByRole("button", { name: "Deregister number…", exact: true })).toBeDisabled();
++  expect(state.writes).toEqual(Array(2).fill({ path: `/api/v1/whatsapp/numbers/${number.id}/deregister`, body: { phoneNumberId: number.phoneNumberId } }));
++});
++
++test("a failed refresh after Meta success stays unknown and does not invite another deregistration", async ({ page, baseURL }) => {
++  const { state, number } = await fixture(page, baseURL!);
++  state.failRefreshAfterDeregister = true;
++  await page.goto(`/whatsapp-numbers/${number.id}?tab=move`);
++  const danger = page.getByRole("region", { name: "Danger zone" });
++  await danger.getByRole("button", { name: "Deregister number…", exact: true }).click();
++  const dialog = page.getByRole("dialog", { name: "Deregister number?", exact: true });
++  await dialog.getByLabel("Phone number ID", { exact: true }).fill(number.phoneNumberId);
++  await dialog.getByRole("button", { name: "Deregister", exact: true }).click();
++  await expect(danger.getByRole("status")).toContainText("The current phone status could not be checked");
++  await expect(danger).toContainText("Meta phone status is unavailable.");
++  await expect(danger.getByRole("button", { name: "Deregister number…", exact: true })).toBeDisabled();
++  expect(state.writes).toHaveLength(1);
++});
++
++test("saved primary credentials do not claim a healthy connection while Meta is disconnected or unknown", async ({ page, baseURL }) => {
++  const { state } = await fixture(page, baseURL!);
++  state.phoneStatus = "DISCONNECTED";
++  await page.goto("/whatsapp-settings");
++  const primary = page.locator("#primary-connection");
++  await expect(primary.getByText("Disconnected at Meta", { exact: true })).toBeVisible();
++  await expect(primary).toContainText("Your connection details are saved, but Meta reports this phone disconnected.");
++  await expect(primary.getByText("Connected", { exact: true })).toHaveCount(0);
++  state.failHealth = true;
++  await page.reload();
++  await expect(primary.getByText("Meta status unavailable", { exact: true })).toBeVisible();
++  await expect(primary.getByText("Connected", { exact: true })).toHaveCount(0);
++  state.failHealth = false;
++  state.phoneStatus = null;
++  await page.reload();
++  await expect(primary.getByText("Meta phone status unknown", { exact: true })).toBeVisible();
++  await expect(primary.getByText("Connected", { exact: true })).toHaveCount(0);
++  state.phoneStatus = "CONNECTED";
++  state.messagingStatus = "BLOCKED";
++  await page.reload();
++  await expect(primary.getByText("Messaging blocked", { exact: true })).toBeVisible();
++  await expect(primary.getByText("Connected", { exact: true })).toHaveCount(0);
++  state.messagingStatus = "AVAILABLE";
++  await page.reload();
++  await expect(primary.getByText("Connected", { exact: true })).toBeVisible();
++  expect(state.writes).toEqual([]);
++});

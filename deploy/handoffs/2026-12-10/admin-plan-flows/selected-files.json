@@ -1,0 +1,44 @@
+[
+  {
+    "path": "apps/api/src/routes/admin.routes.ts",
+    "kind": "runtime",
+    "beforeSha256": "2887bf0cb9ac93a11afced57bd5de8e22f9d7981cd63e619e5aabd2f366e453d",
+    "afterSha256": "3bfd4834a62cc6b27900e30fa9675a5581bd250715204fabce980a37d2f226b0",
+    "new": false
+  },
+  {
+    "path": "apps/web/app/billing/page.tsx",
+    "kind": "runtime",
+    "beforeSha256": "f088ab1fe028211063383696c37c4591c284273a057391a5e01390041f4a0a23",
+    "afterSha256": "14cb45e1d5859fcf4f2d9b7182a68386e82fc0bc4d9bbfd1235cc26e1a8c1b65",
+    "new": false
+  },
+  {
+    "path": "apps/web/app/tenants/[id]/page.tsx",
+    "kind": "runtime",
+    "beforeSha256": "bff35af506f4b363648eff5e74f7a657a4260fd8c9ed8faff43ab839b079b1dc",
+    "afterSha256": "97331ba623f9184acda160d7652fe4f3508069a092b2d821e4a86b76dd91c3d5",
+    "new": false
+  },
+  {
+    "path": "apps/api/src/routes/admin-plan-requests.routes.test.ts",
+    "kind": "test",
+    "beforeSha256": null,
+    "afterSha256": "dd27763a0670a8abecdb0af7cb5e29431de739f667e9a475291232b34b88d2eb",
+    "new": true
+  },
+  {
+    "path": "apps/web/e2e/platform-subscription-owner-policy.spec.ts",
+    "kind": "test",
+    "beforeSha256": "6c5faac20edb90a8f896d91eb339785ec579491c957dc2b32aeb5c902c9b2445",
+    "afterSha256": "ca2387fbe832ebf83d564202a98915cc97069c4230d8695a78982a67c2fb1d09",
+    "new": false
+  },
+  {
+    "path": "apps/web/e2e/platform-shared-actions.spec.ts",
+    "kind": "test",
+    "beforeSha256": "cf471100533f6ca755914317e116b5ad41008527aaabaa50b0090acc779675a6",
+    "afterSha256": "53f00393d2462ff6a53b082ed74f927f7d297b2b3ce27b6351c2adaa9636130e",
+    "new": false
+  }
+]
