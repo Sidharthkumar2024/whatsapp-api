@@ -16,6 +16,7 @@ export interface WebchatWidgetOptions {
   greeting?: string;
   color?: string;
   position?: "right" | "left";
+  icon?: "chat" | "help" | "support" | "sparkles";
 }
 
 const DEFAULTS: Required<WebchatWidgetOptions> = {
@@ -23,21 +24,37 @@ const DEFAULTS: Required<WebchatWidgetOptions> = {
   greeting: "Hi! How can we help?",
   color: "#6366f1",
   position: "right",
+  icon: "chat",
 };
 
 export function normalizeWidgetOptions(
   opts: WebchatWidgetOptions = {},
 ): Required<WebchatWidgetOptions> {
-  const color =
-    typeof opts.color === "string" && /^#[0-9a-fA-F]{3,8}$/.test(opts.color)
-      ? opts.color
-      : DEFAULTS.color;
+  let color = DEFAULTS.color;
+  if (typeof opts.color === "string" && /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(opts.color)) {
+    let hex = opts.color.slice(1);
+    if (hex.length <= 4) hex = [...hex].map((digit) => digit + digit).join("");
+    const alpha = hex.length === 8 ? parseInt(hex.slice(6), 16) / 255 : 1;
+    // Opaque colors keep contrast independent of the embedding website.
+    color = `#${[0, 2, 4].map((offset) => Math.round(parseInt(hex.slice(offset, offset + 2), 16) * alpha + 255 * (1 - alpha)).toString(16).padStart(2, "0")).join("")}`;
+  }
   return {
-    title: (opts.title ?? DEFAULTS.title).slice(0, 60),
+    title: (opts.title?.trim() || DEFAULTS.title).slice(0, 60),
     greeting: (opts.greeting ?? DEFAULTS.greeting).slice(0, 200),
     color,
     position: opts.position === "left" ? "left" : "right",
+    icon: opts.icon === "help" || opts.icon === "support" || opts.icon === "sparkles" ? opts.icon : "chat",
   };
+}
+
+export function widgetForeground(color: string): "#ffffff" | "#000000" {
+  const rgb = [1, 3, 5].map((offset) => parseInt(color.slice(offset, offset + 2), 16) / 255);
+  const linear = rgb.map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  const luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+  // Compare the actual two foregrounds, rather than a brightness heuristic.
+  const whiteContrast = 1.05 / (luminance + 0.05);
+  const darkContrast = (luminance + 0.05) / 0.05;
+  return whiteContrast >= darkContrast ? "#ffffff" : "#000000";
 }
 
 /**
@@ -50,56 +67,75 @@ export function buildWebchatWidgetJs(
   opts: WebchatWidgetOptions = {},
 ): string {
   const cfg = normalizeWidgetOptions(opts);
-  const CFG = JSON.stringify({ tenantId, ...cfg });
+  const CFG = JSON.stringify({ tenantId, ...cfg, foreground: widgetForeground(cfg.color) });
 
   return `(function(){
   var CFG = ${CFG};
   var script = document.currentScript;
+  var preview = script && script.hasAttribute("data-nx-webchat-preview");
   // Derive the API origin from this script's own src.
   var api = (function(){ try { return new URL(script.src).origin; } catch(e){ return ""; } })();
   var base = api + "/api/v1/public/webchat/" + encodeURIComponent(CFG.tenantId);
 
   // Stable per-visitor session id.
   var KEY = "nxwebchat:" + CFG.tenantId;
-  var sessionId = localStorage.getItem(KEY);
-  if (!sessionId) {
-    sessionId = "s_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
-    localStorage.setItem(KEY, sessionId);
+  var sessionId = null;
+  if (!preview) {
+    try { sessionId = localStorage.getItem(KEY); } catch(_){}
+    if (typeof sessionId !== "string" || sessionId.length < 6 || sessionId.length > 120) sessionId = null;
+    if (!sessionId) {
+      sessionId = "s_" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
+      try { localStorage.setItem(KEY, sessionId); } catch(_){}
+    }
   }
 
-  var open = false, since = null, seen = {}, poll = null, es = null;
+  var open = false, since = null, seen = {}, rendered = {}, poll = null, es = null, choiceEpoch = 0;
 
   var btn = document.createElement("button");
-  btn.textContent = "💬";
+  btn.type = "button";
+  btn.textContent = {chat:"💬",help:"?",support:"🎧",sparkles:"✨"}[CFG.icon];
   btn.setAttribute("aria-label", CFG.title);
+  btn.setAttribute("aria-expanded", "false");
+  btn.setAttribute("data-nx-webchat-launcher", "");
   style(btn, {position:"fixed",bottom:"20px",zIndex:2147483000,width:"56px",height:"56px",
-    borderRadius:"50%",border:"none",cursor:"pointer",color:"#fff",fontSize:"24px",
+    borderRadius:"50%",border:"1px solid #64748b",cursor:"pointer",color:CFG.foreground,fontSize:"24px",
     boxShadow:"0 6px 20px rgba(0,0,0,.25)",background:CFG.color});
   btn.style[CFG.position] = "20px";
 
   var panel = document.createElement("div");
+  panel.setAttribute("role", "region"); panel.setAttribute("aria-label", CFG.title + " conversation");
   style(panel, {position:"fixed",bottom:"88px",zIndex:2147483000,width:"340px",maxWidth:"92vw",
     height:"460px",maxHeight:"70vh",display:"none",flexDirection:"column",background:"#fff",
     borderRadius:"14px",overflow:"hidden",boxShadow:"0 12px 40px rgba(0,0,0,.28)",
-    fontFamily:"system-ui,-apple-system,Segoe UI,Roboto,sans-serif"});
+    color:"#0f172a",colorScheme:"light",fontFamily:"system-ui,-apple-system,Segoe UI,Roboto,sans-serif"});
   panel.style[CFG.position] = "20px";
 
   var head = document.createElement("div");
-  head.textContent = CFG.title;
-  style(head, {background:CFG.color,color:"#fff",padding:"14px 16px",fontWeight:"600",fontSize:"15px"});
+  var heading = document.createElement("span"); heading.textContent = CFG.title;
+  style(head, {display:"flex",alignItems:"center",justifyContent:"space-between",gap:"12px",background:CFG.color,color:CFG.foreground,padding:"14px 16px",fontWeight:"600",fontSize:"15px"});
+  var close = document.createElement("button"); close.type = "button"; close.textContent = "×"; close.setAttribute("aria-label", "Close chat");
+  style(close, {background:"transparent",color:CFG.foreground,border:"1px solid currentColor",borderRadius:"4px",fontSize:"20px",lineHeight:"24px",width:"28px",cursor:"pointer"});
+  head.appendChild(heading); head.appendChild(close);
 
   var log = document.createElement("div");
+  log.setAttribute("role", "log"); log.setAttribute("aria-label", "Conversation messages");
   style(log, {flex:"1",overflowY:"auto",padding:"12px",background:"#f8fafc",fontSize:"14px"});
 
   var form = document.createElement("form");
   style(form, {display:"flex",borderTop:"1px solid #e2e8f0",background:"#fff"});
   var input = document.createElement("input");
   input.type = "text"; input.placeholder = "Type a message…"; input.required = true;
-  style(input, {flex:"1",border:"none",padding:"12px",fontSize:"14px",outline:"none"});
+  input.maxLength = 4096; input.setAttribute("aria-label", "Message");
+  style(input, {flex:"1",minWidth:"0",border:"none",padding:"12px",fontSize:"14px",background:"#fff",color:"#0f172a",colorScheme:"light"});
   var send = document.createElement("button");
   send.type = "submit"; send.textContent = "Send";
-  style(send, {border:"none",background:CFG.color,color:"#fff",padding:"0 16px",cursor:"pointer",fontWeight:"600"});
+  style(send, {border:"none",background:CFG.color,color:CFG.foreground,padding:"0 16px",cursor:"pointer",fontWeight:"600"});
   form.appendChild(input); form.appendChild(send);
+  if (preview) {
+    input.disabled = true;
+    input.placeholder = "Preview only";
+    send.disabled = true;
+  }
   panel.appendChild(head); panel.appendChild(log); panel.appendChild(form);
   document.body.appendChild(btn); document.body.appendChild(panel);
 
@@ -108,10 +144,11 @@ export function buildWebchatWidgetJs(
   function style(el, o){ for (var k in o) el.style[k] = o[k]; }
   function bubble(from, text, mediaUrl){
     var mine = from === "visitor";
+    if (mine) disableChoices();
     var b = document.createElement("div");
     style(b, {maxWidth:"78%",margin:"6px 0",padding:"8px 12px",borderRadius:"12px",
       whiteSpace:"pre-wrap",wordBreak:"break-word",
-      background: mine ? CFG.color : "#fff", color: mine ? "#fff" : "#0f172a",
+      background: mine ? CFG.color : "#fff", color: mine ? CFG.foreground : "#0f172a",
       marginLeft: mine ? "auto" : "0", border: mine ? "none" : "1px solid #e2e8f0"});
     if (mediaUrl){
       var img = document.createElement("img");
@@ -123,6 +160,69 @@ export function buildWebchatWidgetJs(
       b.textContent = text;
     }
     log.appendChild(b); log.scrollTop = log.scrollHeight;
+    return b;
+  }
+
+  function disableChoices(){
+    choiceEpoch += 1;
+    log.querySelectorAll("button[data-nx-choice]").forEach(function(button){ button.disabled = true; });
+  }
+
+  function postVisitor(text, replyId, clientMessageId, pending){
+    var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timer = controller ? setTimeout(function(){controller.abort();}, 8000) : null;
+    return fetch(base + "/message", {method:"POST",headers:{"Content-Type":"application/json"},
+      signal: controller ? controller.signal : undefined,
+      body: JSON.stringify({sessionId:sessionId,text:text,replyId:replyId,clientMessageId:clientMessageId})})
+      .then(function(response){if (!response.ok) throw new Error("Message not confirmed"); return response.json();})
+      .then(function(result){
+        var id = result && result.data && result.data.messageId;
+        if (typeof id !== "string" || !id) throw new Error("Message not confirmed");
+        if (pending){
+          if (rendered[id] && rendered[id] !== pending) pending.remove();
+          else { pending.textContent = text; pending.removeAttribute("data-nx-webchat-pending"); rendered[id] = pending; }
+        }
+        seen[id] = 1;
+      })
+      .finally(function(){if (timer) clearTimeout(timer);});
+  }
+
+  function renderChoices(container, payload){
+    if (!container || preview || !payload || payload.type !== "quick_replies" || !Array.isArray(payload.choices)) return;
+    disableChoices();
+    var selected = null, warning = null, promptEpoch = choiceEpoch;
+    payload.choices.slice(0,3).forEach(function(choice){
+      if (!choice || typeof choice.id !== "string" || !choice.id || choice.id.length > 256 || typeof choice.title !== "string" || !choice.title || choice.title.length > 20) return;
+      var button = document.createElement("button");
+      var requestId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : null;
+      var pending = null;
+      button.type = "button"; button.textContent = choice.title; button.setAttribute("data-nx-choice", "");
+      style(button, {display:"block",width:"100%",padding:"8px",marginTop:"6px",border:"1px solid #64748b",borderRadius:"8px",background:"#fff",color:"#0f172a",cursor:"pointer"});
+      button.disabled = !requestId;
+      button.addEventListener("click", function(){
+        if (button.disabled || promptEpoch !== choiceEpoch || selected && selected !== button) return;
+        selected = button; disableChoices();
+        pending = bubble("visitor", "Sending selection…"); pending.setAttribute("data-nx-webchat-pending", "");
+        promptEpoch = choiceEpoch;
+        var requestEpoch = promptEpoch;
+        postVisitor(choice.title, choice.id, requestId, pending).then(function(){
+          pending = null;
+          if (warning) warning.remove();
+          button.textContent = choice.title;
+        }).catch(function(){
+          if (pending){pending.remove(); pending = null;}
+          if (requestEpoch !== choiceEpoch) {
+            var notice = bubble("business", "Selection could not be confirmed. Please check the chat before trying again."); notice.setAttribute("role", "alert"); notice.style.color = "#b91c1c";
+            return;
+          }
+          if (!warning){warning = document.createElement("p"); warning.setAttribute("role","alert"); style(warning,{color:"#b91c1c",background:"#fff",padding:"6px",fontSize:"12px"}); container.appendChild(warning);}
+          warning.textContent = "Selection could not be confirmed. Retry the same choice.";
+          button.textContent = "Retry: " + choice.title;
+          button.disabled = false;
+        });
+      });
+      container.appendChild(button);
+    });
   }
 
   var typingEl = null, typingTimer = null;
@@ -146,10 +246,14 @@ export function buildWebchatWidgetJs(
   function render(m){
     if (!m) return;
     if (m.type === "typing"){ showTyping(); return; }
+    var cursorAt = m.cursorAt || m.at;
+    if (cursorAt && (!since || cursorAt > since)) since = cursorAt;
     if (!m.id || seen[m.id]) return;
-    seen[m.id] = 1; if (m.at) since = m.at;
+    seen[m.id] = 1;
     hideTyping();
-    bubble(m.from, m.text, m.mediaUrl);
+    var entry = bubble(m.from, m.text, m.mediaUrl);
+    rendered[m.id] = entry;
+    if (m.from === "business" && m.payload) renderChoices(entry, m.payload);
   }
 
   function fetchMessages(){
@@ -171,17 +275,35 @@ export function buildWebchatWidgetJs(
 
   form.addEventListener("submit", function(e){
     e.preventDefault();
+    if (preview) return;
     var text = input.value.trim(); if (!text) return;
-    input.value = ""; bubble("visitor", text);
-    fetch(base + "/message", {method:"POST",headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({ sessionId: sessionId, text: text })}).catch(function(){});
+    input.value = "";
+    var pending = bubble("visitor", "Sending message…"); pending.setAttribute("data-nx-webchat-pending", "");
+    postVisitor(text, undefined, typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : undefined, pending)
+      .catch(function(){pending.remove(); if (!input.value) input.value = text; var notice = bubble("business", "Your message could not be confirmed. Please check the chat before trying again."); notice.setAttribute("role","alert"); notice.style.color = "#b91c1c";});
   });
 
-  btn.addEventListener("click", function(){
-    open = !open;
+  function stopLive(){
+    if (poll){ clearInterval(poll); poll = null; }
+    if (es){ es.close(); es = null; }
+    hideTyping();
+  }
+  function startLive(){
+    if (preview || !open || document.hidden) return;
+    fetchMessages(); startStream(); if (!poll) poll = setInterval(fetchMessages, 10000);
+  }
+  function setOpen(value){
+    open = value;
     panel.style.display = open ? "flex" : "none";
-    if (open){ fetchMessages(); startStream(); if(!poll) poll = setInterval(fetchMessages, 10000); input.focus(); }
-    else if (poll){ clearInterval(poll); poll = null; }
-  });
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open){ startLive(); (preview ? close : input).focus(); }
+    else { stopLive(); btn.focus(); }
+  }
+  btn.addEventListener("click", function(){ setOpen(!open); });
+  close.addEventListener("click", function(){ setOpen(false); });
+  panel.addEventListener("keydown", function(event){ if (event.key === "Escape"){ event.preventDefault(); setOpen(false); } });
+  window.addEventListener("pagehide", stopLive);
+  window.addEventListener("pageshow", function(){ if (open) startLive(); });
+  document.addEventListener("visibilitychange", function(){ if (document.hidden) stopLive(); else if (open) startLive(); });
 })();`;
 }

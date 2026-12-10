@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 
 const mocks = vi.hoisted(() => ({
   findFirst: vi.fn(),
@@ -37,11 +38,45 @@ import {
   createForm,
   deleteForm,
   normalizeQuestions,
+  normalizeScreens,
   setFormStatus,
   updateForm,
   validateForm,
   type FormQuestion,
 } from "./whatsappForm.service";
+import { buildFlowJson } from "./whatsappFlowJson";
+import { FORM_STARTERS } from "../../../../apps/web/src/lib/formStarters";
+
+describe("complete form library server validation", () => {
+  it.each(FORM_STARTERS)("renders the $name starter through the real form validators", (starter) => {
+    const screens = starter.screens ? normalizeScreens(starter.screens) : undefined;
+    const questions = screens?.flatMap(screen => screen.questions) ?? normalizeQuestions(starter.questions);
+    expect(validateForm(starter.name, questions)).toEqual([]);
+    const json = buildFlowJson({ name: starter.name, description: starter.description, questions, screens });
+    expect(json.screens.length).toBeGreaterThan(0);
+    expect(json.screens[json.screens.length - 1].terminal).toBe(true);
+    expect(JSON.stringify(json)).not.toContain("undefined");
+    expect(mocks.sync).not.toHaveBeenCalled();
+  });
+});
+
+describe("Nexadly software-service form drafts", () => {
+  const bundle = JSON.parse(readFileSync(new URL("../../../../outputs/nexadly-test-assets-2026-12-11/drafts.json", import.meta.url), "utf8")) as {
+    forms: Array<{ name: string; description: string; screens: Array<{ id: string; title: string; buttonLabel: string; questions: unknown }> }>;
+  };
+  it.each(bundle.forms)("validates and renders $name without publishing", (form) => {
+    const screens = normalizeScreens(form.screens);
+    const questions = screens.flatMap(screen => screen.questions);
+    expect(validateForm(form.name, questions)).toEqual([]);
+    expect(questions.some(question => question.type === "PASSWORD")).toBe(false);
+    const json = buildFlowJson({ ...form, screens, questions });
+    expect(json.screens.map(screen => screen.id)).toEqual(screens.map(screen => screen.id));
+    expect(json.screens.at(-1)?.terminal).toBe(true);
+    expect(JSON.stringify(json)).not.toContain("undefined");
+    expect(mocks.sync).not.toHaveBeenCalled();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+});
 
 function dbForm(overrides: Record<string, unknown> = {}) {
   return {

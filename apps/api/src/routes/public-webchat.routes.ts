@@ -4,6 +4,7 @@ import { prisma, ConversationChannel, MessageDirection } from "@nexaflow/db";
 import { ingestInboundChannelMessage, channelContactKey } from "../services/channelIngest.service";
 import { buildWebchatWidgetJs } from "../services/webchatWidget.service";
 import { subscribeWebchat } from "../services/webchatStream.service";
+import { assertChannelAvailable } from "../services/channelAvailability.service";
 
 // Public web-chat channel (T-042). Unauthenticated widget endpoints:
 //   POST /:tenantId/message  — visitor sends a message (lands in the inbox)
@@ -13,6 +14,9 @@ import { subscribeWebchat } from "../services/webchatStream.service";
 // surfaced here on poll; a live socket transport is a follow-up.
 
 const router = Router();
+router.use("/:tenantId", async (req, _res, next) => {
+  try { const { tenantId } = paramsSchema.parse(req.params); await assertChannelAvailable("WEBCHAT", tenantId); next(); } catch (error) { next(error); }
+});
 
 const paramsSchema = z.object({
   tenantId: z.string().trim().min(1).max(64),
@@ -22,6 +26,8 @@ const messageSchema = z.object({
   sessionId: z.string().trim().min(6).max(120),
   text: z.string().trim().min(1).max(4096),
   name: z.string().trim().max(120).optional(),
+  clientMessageId: z.string().uuid().optional(),
+  replyId: z.string().trim().min(1).max(256).optional(),
 });
 
 const pollSchema = z.object({
@@ -35,6 +41,7 @@ const widgetQuerySchema = z.object({
   greeting: z.string().trim().max(200).optional(),
   color: z.string().trim().max(9).optional(),
   position: z.enum(["right", "left"]).optional(),
+  icon: z.enum(["chat", "help", "support", "sparkles"]).optional(),
 });
 
 // Public, cacheable widget script embedded on a tenant's site. Keyed by
@@ -48,6 +55,7 @@ router.get(
       const opts = widgetQuerySchema.parse(req.query);
       res
         .type("application/javascript")
+        .set("Cross-Origin-Resource-Policy", "cross-origin")
         .set("Cache-Control", "public, max-age=300")
         .send(buildWebchatWidgetJs(tenantId, opts));
     } catch (err) {
@@ -82,25 +90,32 @@ router.get(
     res.write(": connected\n\n");
 
     let unsubscribe: (() => Promise<void>) | null = null;
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+    let closed = false;
+    const cleanup = () => {
+      closed = true;
+      if (heartbeat) { clearInterval(heartbeat); heartbeat = null; }
+      const release = unsubscribe;
+      unsubscribe = null;
+      if (release) void release().catch(() => undefined);
+    };
+    // Listen before awaiting Redis: the browser may leave while subscribe is
+    // still pending. A late subscription must be released immediately.
+    res.on("close", cleanup);
     try {
-      unsubscribe = await subscribeWebchat(tenantId, sessionId, (raw) => {
-        res.write(`data: ${raw}\n\n`);
+      const release = await subscribeWebchat(tenantId, sessionId, (raw) => {
+        if (!closed) res.write(`data: ${raw}\n\n`);
       });
+      if (closed) { await release(); return; }
+      unsubscribe = release;
     } catch {
       // Redis unavailable — end the stream so the widget falls back to poll.
-      res.write("event: unavailable\ndata: {}\n\n");
-      res.end();
+      if (!closed) { res.write("event: unavailable\ndata: {}\n\n"); res.end(); }
       return;
     }
 
     // Heartbeat keeps intermediaries from closing an idle connection.
-    const heartbeat = setInterval(() => res.write(": ping\n\n"), 25000);
-
-    req.on("close", () => {
-      clearInterval(heartbeat);
-      void unsubscribe?.();
-      res.end();
-    });
+    heartbeat = setInterval(() => { if (!closed) res.write(": ping\n\n"); }, 25000);
   },
 );
 
@@ -116,6 +131,8 @@ router.post(
         externalId: body.sessionId,
         displayName: body.name,
         text: body.text,
+        ...(body.clientMessageId ? { clientMessageId: body.clientMessageId, inboundAt: new Date(), nativeReplyEligible: true } : {}),
+        ...(body.replyId ? { inboundReplyId: body.replyId } : {}),
       });
       res.status(201).json({ success: true, data: { messageId: result.messageId } });
     } catch (err) {
@@ -158,9 +175,11 @@ router.get(
       const messages = await prisma.message.findMany({
         where: {
           conversationId: conversation.id,
-          ...(q.since ? { createdAt: { gt: new Date(q.since) } } : {}),
+          conversation: { tenantId },
+          OR: [{ direction: MessageDirection.INBOUND }, { direction: MessageDirection.OUTBOUND, status: { in: ["SENT", "DELIVERED", "READ"] } }],
+          ...(q.since ? { updatedAt: { gt: new Date(q.since) } } : {}),
         },
-        orderBy: { createdAt: "asc" },
+        orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
         take: 100,
         select: {
           id: true,
@@ -168,6 +187,8 @@ router.get(
           content: true,
           mediaUrl: true,
           createdAt: true,
+          updatedAt: true,
+          nativePayload: true,
         },
       });
 
@@ -180,7 +201,9 @@ router.get(
           from: m.direction === MessageDirection.INBOUND ? "visitor" : "business",
           text: m.content,
           mediaUrl: m.mediaUrl,
-          at: m.createdAt,
+          at: m.direction === MessageDirection.OUTBOUND ? m.updatedAt : m.createdAt,
+          cursorAt: m.updatedAt,
+          ...(m.nativePayload ? { payload: m.nativePayload } : {}),
         })),
       });
     } catch (err) {

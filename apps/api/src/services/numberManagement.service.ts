@@ -207,7 +207,10 @@ export async function getNumberProfile(tenantId: string, id: string): Promise<Nu
     redirect: "error",
     signal: AbortSignal.timeout(15_000),
   });
-  const body = (await res.json().catch(() => ({}))) as { data?: Array<Record<string, unknown>>; error?: { message?: string } };
+  const body = (await res.json().catch(() => ({}))) as { data?: Array<Record<string, unknown>>; error?: { message?: string; code?: number } };
+  if (body.error?.code === 190) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 502, "Meta rejected this number's access token. It may have expired or been revoked. Update the connection credentials, then reload the profile.");
+  }
   if (!res.ok) throw new ApiError(ErrorCodes.BAD_REQUEST, 502, body.error?.message ?? "WhatsApp did not return the profile.");
   const p = body.data?.[0] ?? {};
   return {

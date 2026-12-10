@@ -52,7 +52,7 @@ export interface WabaNumberHealth {
   verificationStatus: string | null;
   messagingStatus: "AVAILABLE" | "LIMITED" | "BLOCKED" | null;
   entities?: Array<{ type: "PHONE_NUMBER" | "WABA" | "BUSINESS" | "APP"; messagingStatus: "AVAILABLE" | "LIMITED" | "BLOCKED" }>;
-  reason: "missing_credentials" | "meta_unavailable" | "disabled" | null;
+  reason: "missing_credentials" | "invalid_credentials" | "meta_unavailable" | "disabled" | null;
 }
 
 function toView(n: {
@@ -371,9 +371,14 @@ function findNumberIdentity(tenantId: string, wabaNumberId: string) {
   });
 }
 
+function primaryTokenSource(tenantId: string) {
+  return prisma.tenant.findUnique({ where: { id: tenantId }, select: { wabaAccessToken: true, wabaPhoneNumber: true, metaBusinessId: true } });
+}
+
 async function resolveNumberAccessToken(
   tenantId: string,
   number: NonNullable<Awaited<ReturnType<typeof findNumberIdentity>>>,
+  loadTenant: () => PromiseLike<Awaited<ReturnType<typeof primaryTokenSource>>> = () => primaryTokenSource(tenantId),
 ) {
   // Own token wins; otherwise reuse the tenant's primary token.
   let token: string | null = null;
@@ -381,10 +386,7 @@ async function resolveNumberAccessToken(
     token = decryptTokenIfNeeded(number.accessToken);
   }
   if (!token || number.isPrimary) {
-    const tenant = await prisma.tenant.findUnique({
-      where: { id: tenantId },
-      select: { wabaAccessToken: true, wabaPhoneNumber: true, metaBusinessId: true },
-    });
+    const tenant = await loadTenant();
     // Embedded Signup owns the primary credentials. A mirror token must not
     // change the route or billing for that number.
     const directPrimary = tenant?.wabaPhoneNumber === number.phoneNumberId &&
@@ -413,6 +415,21 @@ export async function resolveSendIdentity(
 
   const accessToken = await resolveNumberAccessToken(tenantId, number);
   return accessToken ? { phoneNumberId: number.phoneNumberId, accessToken } : null;
+}
+
+/** Server-only batch view; preserves the same primary/own-token selection without per-number queries. */
+export async function resolveSendIdentities(tenantId: string, numberIds: string[]) {
+  if (!numberIds.length) return new Map<string, { phoneNumberId: string; accessToken: string } | null>();
+  const [numbers, tenant] = await Promise.all([
+    prisma.wabaNumber.findMany({ where: { tenantId, id: { in: [...new Set(numberIds)] } }, select: {
+      id: true, tenantId: true, phoneNumberId: true, accessToken: true, isPrimary: true, status: true,
+    } }), primaryTokenSource(tenantId),
+  ]);
+  const identities = await Promise.all(numbers.filter(number => number.tenantId === tenantId).map(async number => {
+    const token = number.status === "DISABLED" ? null : await resolveNumberAccessToken(tenantId, number, () => Promise.resolve(tenant));
+    return [number.id, token ? { phoneNumberId: number.phoneNumberId, accessToken: token } : null] as const;
+  }));
+  return new Map(identities);
 }
 
 function unavailableNumberHealth(reason: NonNullable<WabaNumberHealth["reason"]>): WabaNumberHealth {
@@ -472,6 +489,9 @@ export async function checkNumberHealth(tenantId: string, id: string): Promise<W
     "health_status",
     "throughput",
   ]).catch(() => null);
+  if (result?.data.error?.code === 190) {
+    return unavailableNumberHealth("invalid_credentials");
+  }
   if (!result?.response.ok || result.data.error || result.data.id !== number.phoneNumberId) {
     return unavailableNumberHealth("meta_unavailable");
   }

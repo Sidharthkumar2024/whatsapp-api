@@ -118,6 +118,13 @@ describe("getNumberOverview", () => {
 });
 
 describe("profile", () => {
+  it("explains rejected credentials without returning Meta's private token diagnostic", async () => {
+    m.creds.mockResolvedValue({ phoneNumberId: "pn1", accessToken: "tok", status: "ACTIVE" });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ error: { code: 190, message: "private token diagnostic" } }, { status: 401 }));
+    try {
+      await expect(getNumberProfile("t1", "n1")).rejects.toMatchObject({ statusCode: 502, message: expect.stringContaining("Update the connection credentials") });
+    } finally { fetchSpy.mockRestore(); }
+  });
   it("never calls Meta for a disconnected number or one with no token", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     m.creds.mockResolvedValue({ phoneNumberId: "pn1", accessToken: "tok", status: "DISABLED" });

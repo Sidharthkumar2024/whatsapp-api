@@ -1,14 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 
-const m = vi.hoisted(() => ({ reply: vi.fn(), convo: vi.fn(), number: vi.fn(), text: vi.fn(), interactive: vi.fn(), location: vi.fn() }));
+const m = vi.hoisted(() => ({ reply: vi.fn(), convo: vi.fn(), number: vi.fn(), text: vi.fn(), interactive: vi.fn(), location: vi.fn(), used: vi.fn() }));
 vi.mock("@nexaflow/db", () => ({
-  prisma: { cannedReply: { findFirst: m.reply }, conversation: { findFirst: m.convo }, wabaNumber: { findFirst: m.number } },
+  prisma: { cannedReply: { findFirst: m.reply, updateMany: m.used }, conversation: { findFirst: m.convo }, wabaNumber: { findFirst: m.number } },
 }));
 vi.mock("./conversationSend.service", () => ({
   sendConversationReply: m.text, sendConversationInteractive: m.interactive, sendConversationLocation: m.location,
 }));
 
 import { fillVars, legacyFields, parseQuickReplyCsv, sendQuickReply, stepsOf, stepsSchema, toCsv, type Step } from "./quickReply.service";
+
+describe("Nexadly own-test quick-reply drafts", () => {
+  const bundle = JSON.parse(readFileSync(new URL("../../../../outputs/nexadly-test-assets-2026-12-11/drafts.json", import.meta.url), "utf8")) as {
+    quickReplies: Array<{ shortcut: string; mode: string; wabaNumberIds: string[]; steps: unknown }>;
+  };
+  it.each(bundle.quickReplies)("keeps $shortcut editable and scoped to the saved test sender", (reply) => {
+    expect(reply.mode).toBe("EDIT");
+    expect(reply.wabaNumberIds).toEqual(["cmxhuxgko000i14pbzvyg55zt"]);
+    const messages = stepsSchema.parse(reply.steps);
+    expect(messages).toHaveLength(1);
+    const message = messages[0];
+    expect(message.type).toBe("text");
+    if (message.type !== "text") throw new Error("Expected an editable text quick reply");
+    expect(fillVars(message.text, { name: "Test Owner" })).toContain("Hi Test,");
+    expect(fillVars(message.text, {})).not.toContain("{{");
+    expect(m.text).not.toHaveBeenCalled();
+    expect(m.interactive).not.toHaveBeenCalled();
+  });
+});
 
 const steps: Step[] = [
   { type: "text", text: "Hi {{first_name}}, we're open 10–7." },
@@ -86,6 +106,22 @@ describe("sendQuickReply", () => {
     let n = 0;
     const ok = async () => ({ message: { id: `m${++n}` } });
     m.text.mockImplementation(ok); m.interactive.mockImplementation(ok); m.location.mockImplementation(ok);
+    m.used.mockResolvedValue({ count: 1 });
+  });
+
+  it("counts a use once something went out, inside the tenant", async () => {
+    await sendQuickReply(args);
+    expect(m.used).toHaveBeenCalledTimes(1);
+    expect(m.used.mock.calls[0][0]).toMatchObject({ where: { id: "r1", tenantId: "t1" }, data: { useCount: { increment: 1 } } });
+    m.text.mockRejectedValueOnce(new Error("window closed"));
+    m.used.mockClear();
+    expect(await sendQuickReply(args)).toMatchObject({ sent: 0 });
+    expect(m.used).not.toHaveBeenCalled();
+  });
+
+  it("still reports the send when counting fails", async () => {
+    m.used.mockRejectedValue(new Error("db down"));
+    expect(await sendQuickReply(args)).toMatchObject({ sent: 5, error: null });
   });
 
   it("sends every message in order with variables filled, in the agent's own chats only", async () => {

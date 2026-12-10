@@ -9,10 +9,18 @@
 // Slice 1 is read-only. Future slices add ad creation, Lead Ads sync,
 // and audience export. The token is encrypted server-side.
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { Permissions, RolePermissions } from "@nexaflow/shared";
+import { useCustomerTextAi } from "../../src/hooks/useCustomerTextAi";
+import { CustomerAiSetupNotice } from "../../src/components/CustomerAiSetupNotice";
+import Image from "next/image";
+import { MetaAdsOverview } from "./MetaAdsOverview";
+import { MetaAdsDailyTrend } from "./MetaAdsDailyTrend";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import { api, ApiClientError } from "../../src/lib/api";
+import { api, ApiClientError, browserSessionIsCurrent, captureBrowserSession } from "../../src/lib/api";
+import { metaAdsAuthorizationUrl, waitForMetaAdsPopup } from "../../src/lib/metaAdsPopup";
 
 interface Connection {
   adAccountId: string;
@@ -200,24 +208,39 @@ function statusColor(s: string): string {
 }
 
 export default function MetaAdsPage() {
-  const { user, loading, signOut } = useAuth({
+  const { user, access, features, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
 
   const [conn, setConn] = useState<Connection | null>(null);
-  const [connBusy, setConnBusy] = useState(false);
+  const [connBusy, setConnBusy] = useState(true);
   const [connErr, setConnErr] = useState<string | null>(null);
   const [datePreset, setDatePreset] = useState<DatePreset>("last_7d");
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [campaignsBusy, setCampaignsBusy] = useState(false);
   const [campaignsErr, setCampaignsErr] = useState<string | null>(null);
+  const [campaignResultScope, setCampaignResultScope] = useState<string | null>(null);
+  const campaignRequest = useRef<AbortController | null>(null);
+  const campaignScope = JSON.stringify([user?.id, user?.tenantId, conn?.adAccountId, datePreset]);
+  const campaignScopeRef = useRef(campaignScope);
+  useLayoutEffect(() => { campaignScopeRef.current = campaignScope; }, [campaignScope]);
+  useEffect(() => () => campaignRequest.current?.abort(), []);
+  const currentCampaigns = campaignResultScope === campaignScope ? campaigns : [];
   const [showForm, setShowForm] = useState(false);
   const [accessToken, setAccessToken] = useState("");
   const [adAccountId, setAdAccountId] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [oauthReady, setOauthReady] = useState<boolean | null>(null);
+  const [oauthNotice, setOauthNotice] = useState<string | null>(null);
+  const [oauthPending, setOauthPending] = useState(false);
+  const oauthAttempt = useRef<{ popup: Window; controller: AbortController } | null>(null);
+  useEffect(() => () => {
+    oauthAttempt.current?.controller.abort();
+    try { oauthAttempt.current?.popup.close(); } catch { /* Browser isolated the popup. */ }
+    oauthAttempt.current = null;
+  }, [user?.id, user?.tenantId]);
 
   // Lead Ads (slice 2)
   const [leadForms, setLeadForms] = useState<SubscribedLeadForm[]>([]);
@@ -263,9 +286,7 @@ export default function MetaAdsPage() {
   // AI optimizer (slice 5)
   const [optimizerBusy, setOptimizerBusy] = useState(false);
   const [optimizerErr, setOptimizerErr] = useState<string | null>(null);
-  const [optimizerResult, setOptimizerResult] = useState<OptimizerResult | null>(
-    null,
-  );
+  const [optimizerOutput, setOptimizerOutput] = useState<{ scope: string; result: OptimizerResult } | null>(null);
 
   // CTWA attribution report (Phase 2b). Independent of the ads
   // connection — attribution comes from the WhatsApp inbound webhook.
@@ -273,21 +294,40 @@ export default function MetaAdsPage() {
   const [ctwaReportDays, setCtwaReportDays] = useState(30);
   const [ctwaReportErr, setCtwaReportErr] = useState<string | null>(null);
 
+  const canOptimize = Boolean(conn && user && features?.aiStudio !== false && features?.adsIntegration !== false && RolePermissions[user.role].includes(Permissions.META_ADS_VIEW) && (!access || access.permissions.includes(Permissions.META_ADS_VIEW)));
+  const optimizerScope = canOptimize ? JSON.stringify([user?.tenantId, conn?.adAccountId, datePreset]) : null;
+  const optimizerScopeRef = useRef(optimizerScope);
+  useLayoutEffect(() => { optimizerScopeRef.current = optimizerScope; }, [optimizerScope]);
+  const optimizerResult = optimizerOutput?.scope === optimizerScope ? optimizerOutput?.result ?? null : null;
+  const optimizerAi = useCustomerTextAi("/api/v1/meta-ads/optimizer/capabilities", canOptimize);
+  const canManageAi = Boolean(user && RolePermissions[user.role].includes(Permissions.AI_PROVIDER_MANAGE) && (!access || access.permissions.includes(Permissions.AI_PROVIDER_MANAGE)));
+  const optimizerRequest = useRef<AbortController | null>(null);
+  useEffect(() => {
+    optimizerRequest.current?.abort(); optimizerRequest.current = null;
+    setOptimizerOutput(null); setOptimizerErr(null); setOptimizerBusy(false);
+    return () => optimizerRequest.current?.abort();
+  }, [optimizerScope]);
+
   async function handleRunOptimizer() {
+    if (!optimizerAi.available || optimizerBusy || optimizerRequest.current) return;
+    const controller = new AbortController(); optimizerRequest.current = controller;
+    const session = captureBrowserSession();
+    const scope = optimizerScopeRef.current;
+    if (!scope) { optimizerRequest.current = null; return; }
     setOptimizerBusy(true);
     setOptimizerErr(null);
     try {
       const data = await api.post<OptimizerResult>(
         "/api/v1/meta-ads/optimizer",
         { datePreset },
+        { signal: controller.signal },
       );
-      setOptimizerResult(data);
+      if (!controller.signal.aborted && browserSessionIsCurrent(session) && optimizerScopeRef.current === scope) setOptimizerOutput({ scope, result: data });
     } catch (e) {
-      setOptimizerErr(
-        e instanceof ApiClientError ? e.message : "Failed to run optimizer.",
-      );
+      if (!controller.signal.aborted && browserSessionIsCurrent(session) && optimizerScopeRef.current === scope) { setOptimizerErr(e instanceof ApiClientError ? e.message : "Failed to run optimizer."); optimizerAi.retry(); }
     } finally {
-      setOptimizerBusy(false);
+      if (optimizerRequest.current === controller) optimizerRequest.current = null;
+      if (!controller.signal.aborted && browserSessionIsCurrent(session) && optimizerScopeRef.current === scope) setOptimizerBusy(false);
     }
   }
 
@@ -312,22 +352,31 @@ export default function MetaAdsPage() {
 
   async function loadCampaigns(preset: DatePreset = datePreset) {
     if (!conn) return;
+    campaignRequest.current?.abort();
+    const controller = new AbortController();
+    campaignRequest.current = controller;
+    const session = captureBrowserSession();
+    const scope = JSON.stringify([user?.id, user?.tenantId, conn.adAccountId, preset]);
+    const current = () => !controller.signal.aborted && browserSessionIsCurrent(session) && campaignScopeRef.current === scope;
     setCampaignsBusy(true);
     setCampaignsErr(null);
     try {
       const result = await api.get<{
         datePreset: DatePreset;
         campaigns: Campaign[];
-      }>(`/api/v1/meta-ads/campaigns?datePreset=${preset}`);
+      }>(`/api/v1/meta-ads/campaigns?datePreset=${preset}`, { signal: controller.signal });
+      if (!current()) return;
       setCampaigns(result.campaigns);
+      setCampaignResultScope(scope);
     } catch (e) {
+      if (!current()) return;
       setCampaignsErr(
         e instanceof ApiClientError
           ? `Failed to load campaigns: ${e.message}`
           : "Failed to load campaigns.",
       );
     } finally {
-      setCampaignsBusy(false);
+      if (current()) setCampaignsBusy(false);
     }
   }
 
@@ -396,21 +445,45 @@ export default function MetaAdsPage() {
   }
 
   async function handleOAuthConnect() {
+    if (oauthAttempt.current || saving || oauthReady !== true) return;
     if (!adAccountId.trim()) {
       setSaveErr("Enter the Meta ad account ID before continuing.");
       return;
     }
-    setSaving(true);
-    setSaveErr(null);
+    // Reserve synchronously from the click, before the authenticated request.
+    const popup = window.open("about:blank", `nexaflow-meta-ads-${crypto.randomUUID()}`, "popup,width=600,height=760");
+    if (!popup) { setSaveErr("Allow pop-ups for this site, then choose Continue with Meta again. Your current page stays open."); return; }
+    try { popup.opener = null; popup.document.title = "Meta ad account sign-in"; } catch { /* The browser may isolate the popup. */ }
+    const controller = new AbortController();
+    const attempt = { popup, controller }, session = captureBrowserSession();
+    oauthAttempt.current = attempt;
+    const current = () => !controller.signal.aborted && oauthAttempt.current === attempt && browserSessionIsCurrent(session);
+    setSaving(true); setOauthPending(true); setSaveErr(null); setOauthNotice(null);
     try {
       const result = await api.post<{ authorizationUrl: string }>(
         "/api/v1/ads-oauth/meta/start",
         { adAccountId: adAccountId.trim() },
+        { signal: controller.signal },
       );
-      window.location.assign(result.authorizationUrl);
+      if (!current()) return;
+      popup.location.replace(metaAdsAuthorizationUrl(result.authorizationUrl));
+      const outcome = await waitForMetaAdsPopup(popup, window.location.origin, controller.signal);
+      if (!current()) return;
+      if (outcome === "error") throw new Error("Meta authorization was cancelled or could not be completed. Check your Meta account and try again.");
+      const saved = await api.get<Connection | null>("/api/v1/meta-ads/connection", { signal: controller.signal });
+      if (!current()) return;
+      setConn(saved); setConnErr(null);
+      if (outcome === "success" && saved?.authMethod === "OAUTH" && saved.adAccountId.replace(/^act_/, "") === adAccountId.trim().replace(/^act_/, "")) {
+        setShowForm(false);
+        setOauthNotice("Meta returned successfully. Review the saved ad account and permissions below.");
+      } else setOauthNotice("The Meta window closed. Saved connection status has been refreshed; review the account before trying again.");
     } catch (e) {
-      setSaveErr(e instanceof ApiClientError ? e.message : "Could not start Meta OAuth.");
-      setSaving(false);
+      if (current()) setSaveErr(e instanceof Error ? e.message : "Could not start Meta sign-in.");
+    } finally {
+      try { popup.close(); } catch { /* Browser isolated the popup. */ }
+      if (oauthAttempt.current === attempt) {
+        oauthAttempt.current = null; setSaving(false); setOauthPending(false);
+      }
     }
   }
 
@@ -671,6 +744,7 @@ export default function MetaAdsPage() {
       await api.delete("/api/v1/meta-ads/connection");
       setConn(null);
       setCampaigns([]);
+      setCampaignResultScope(null);
     } catch (e) {
       setConnErr(
         e instanceof ApiClientError
@@ -685,21 +759,23 @@ export default function MetaAdsPage() {
   }
 
   return (
-    <DashboardShell user={user} signOut={signOut}>
-      <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <DashboardShell user={user} features={features} signOut={signOut}>
+      <header className="nx-surface mb-6 flex flex-wrap items-start justify-between gap-3 p-5 sm:p-6">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+          <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight text-[var(--nx-text)]">
+            <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-[var(--nx-border)] bg-white"><Image unoptimized src="/integrations/meta.svg" alt="" width={25} height={25} /></span>
             Meta Ads
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Read-only view of your Facebook + Instagram ad campaigns. Connect
-            an ad account to see live performance metrics from Meta&apos;s
-            Marketing API.
+            Connect your Facebook and Instagram ad account to review performance, lead forms and audiences. Reporting and manual ad preparation do not require an AI provider.
           </p>
+          <div className="mt-3 flex flex-wrap gap-2"><Link href="/ads-planner" className="nx-workspace-button min-h-11 px-4">Plan an ad</Link><Link href="/whatsapp-ads" className="nx-workspace-button min-h-11 px-4">WhatsApp ad setup & results</Link></div>
+          <p className="mt-3 max-w-3xl text-sm text-[var(--nx-muted)]">Meta Ads covers the connected advertising account. WhatsApp Ads prepares the customer’s opening message and reports saved WhatsApp conversation attribution. Budgets, review and payment stay with Meta.</p>
         </div>
         {conn && (
           <div className="flex gap-2">
             <select
+              aria-label="Campaign date range"
               value={datePreset}
               onChange={(e) => setDatePreset(e.target.value as DatePreset)}
               className="rounded-md border border-slate-300 px-3 py-1.5 text-sm"
@@ -723,16 +799,18 @@ export default function MetaAdsPage() {
       </header>
 
       {connErr && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {connErr}
+        <div role="alert" className="nx-status-danger mb-4 flex flex-wrap items-center gap-3 rounded-xl border p-3 text-sm font-semibold">
+          <span>{connErr}</span>
+          <button type="button" className="nx-workspace-button min-h-10" disabled={connBusy} onClick={() => void loadConnection()}>Retry connection check</button>
         </div>
       )}
 
+      {oauthNotice && <p role="status" className="nx-surface mb-4 p-3 text-sm text-[var(--nx-text)]">{oauthNotice}</p>}
       {/* Connection card */}
-      {!connBusy && !conn && !showForm && (
+      {!connBusy && !connErr && !conn && !showForm && (
         <section className="mb-6 rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center shadow-sm">
-          <h2 className="text-lg font-semibold text-slate-900">
-            Connect a Meta Ads account
+          <h2 className="nx-action-danger text-lg font-semibold">
+            Meta Ads account is not connected
           </h2>
           <p className="mt-1 text-sm text-slate-600">
             Authorize NexaFlow with Meta Business Login. The resulting
@@ -756,6 +834,8 @@ export default function MetaAdsPage() {
             </h2>
             <button
               type="button"
+              aria-label="Close Meta Ads connection setup"
+              disabled={saving}
               onClick={() => {
                 setShowForm(false);
                 setSaveErr(null);
@@ -767,7 +847,7 @@ export default function MetaAdsPage() {
           </div>
           <p className="mb-3 text-xs text-slate-500">
             Recommended: enter the account ID and continue through Meta&apos;s
-            consent screen. Manual token setup remains under the fallback form.
+            consent screen in a separate window. This page stays open. Manual token setup remains under the fallback form.
           </p>
           <label className="mb-3 block text-xs font-semibold text-slate-700">
             Ad account ID
@@ -787,6 +867,10 @@ export default function MetaAdsPage() {
           >
             {oauthReady === false ? "Meta OAuth not configured" : saving ? "Opening Meta…" : "Continue with Meta"}
           </button>
+          {oauthPending && <div role="status" className="mb-4 space-y-2 text-sm text-[var(--nx-muted)]"><p>Continue in the Meta sign-in window. No new connection is claimed until its saved status is checked.</p><button type="button" className="nx-workspace-button min-h-10" onClick={() => {
+            oauthAttempt.current?.controller.abort(); try { oauthAttempt.current?.popup.close(); } catch { /* Browser isolated the popup. */ }
+            setOauthNotice("Meta sign-in was stopped here. Refresh the connection to check whether authorization completed.");
+          }}>Stop waiting for Meta sign-in</button></div>}
           <div className="mb-3 border-t border-slate-200 pt-3 text-xs text-slate-500">
             Manual fallback: get a long-lived token from{" "}
             <a
@@ -801,7 +885,7 @@ export default function MetaAdsPage() {
             then exchange it for a long-lived token.
           </div>
           {saveErr && (
-            <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            <div role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
               {saveErr}
             </div>
           )}
@@ -893,6 +977,10 @@ export default function MetaAdsPage() {
         </section>
       )}
 
+      {conn && <MetaAdsOverview campaigns={currentCampaigns} currency={conn.currency} ready={campaignResultScope === campaignScope} busy={campaignsBusy} period={DATE_PRESETS.find(preset => preset.value === datePreset)?.label ?? datePreset} />}
+
+      {conn && user && RolePermissions[user.role].includes(Permissions.META_ADS_VIEW) && (!access || access.permissions.includes(Permissions.META_ADS_VIEW)) && <MetaAdsDailyTrend key={JSON.stringify([user.id, user.tenantId, access?.permissions, conn.adAccountId, conn.updatedAt, datePreset])} accountId={conn.adAccountId} datePreset={datePreset} currency={conn.currency} timeZoneName={conn.timeZoneName} period={DATE_PRESETS.find(preset => preset.value === datePreset)?.label ?? datePreset} />}
+
       {/* AI optimizer panel (slice 5) — sits above the campaign table so
           operators see findings in context with the raw numbers. */}
       {conn && (
@@ -903,25 +991,22 @@ export default function MetaAdsPage() {
                 AI campaign optimizer
               </h2>
               <p className="mt-0.5 text-xs text-slate-600">
-                Claude reviews your top-20-by-spend campaigns for the selected
-                date window and lists the most actionable changes. Cost is
-                charged to your tenant under the{" "}
-                <code className="font-mono">meta_ads_optimizer</code> AI
-                feature.
+                Your connected text AI provider reviews up to 20 campaigns by spend for the selected window. Enable Ads optimizer in AI providers. The provider bills this analysis directly; recommendations never change a live ad or debit a Nexa Flow wallet.
               </p>
             </div>
             <button
               type="button"
               onClick={() => void handleRunOptimizer()}
-              disabled={optimizerBusy}
+              disabled={optimizerBusy || !optimizerAi.available}
               className="rounded-md bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
             >
               {optimizerBusy ? "Analyzing…" : "Run optimizer"}
             </button>
           </div>
 
+          <div className="p-3"><CustomerAiSetupNotice {...optimizerAi} canManage={canManageAi} /></div>
           {optimizerErr && (
-            <div className="m-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            <div role="alert" className="nx-status-danger m-3 rounded-xl border px-3 py-2 text-sm">
               {optimizerErr}
             </div>
           )}
@@ -1012,17 +1097,17 @@ export default function MetaAdsPage() {
               {campaignsErr}
             </div>
           )}
-          {campaignsBusy && campaigns.length === 0 && (
+          {campaignsBusy && currentCampaigns.length === 0 && (
             <div className="px-4 py-10 text-center text-sm text-slate-500">
               Loading campaigns…
             </div>
           )}
-          {!campaignsBusy && campaigns.length === 0 && !campaignsErr && (
+          {!campaignsBusy && campaignResultScope === campaignScope && currentCampaigns.length === 0 && !campaignsErr && (
             <div className="px-4 py-10 text-center text-sm text-slate-500">
               No campaigns found in this ad account.
             </div>
           )}
-          {campaigns.length > 0 && (
+          {currentCampaigns.length > 0 && (
             <div className="overflow-x-auto">
               <table className="min-w-full text-sm">
                 <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
@@ -1040,7 +1125,7 @@ export default function MetaAdsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {campaigns.map((c) => (
+                  {currentCampaigns.map((c) => (
                     <tr key={c.id} className="hover:bg-slate-50">
                       <td className="px-3 py-2">
                         <div className="font-medium text-slate-900">

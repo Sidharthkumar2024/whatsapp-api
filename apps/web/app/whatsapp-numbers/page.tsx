@@ -278,8 +278,8 @@ export default function WhatsAppNumbersPage() {
         {Boolean(numbers?.length) && <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => void refreshHealth()} disabled={refreshing || activeNumbers.length === 0} className="nx-workspace-button min-h-10 sm:min-h-9"><RefreshCw size={16} aria-hidden="true" /> {refreshing ? "Refreshing…" : "Refresh from Meta"}</button>
           {atLimit ? <button type="button" disabled className="inline-flex min-h-10 cursor-not-allowed items-center gap-2 rounded-lg bg-[#9bc6b5] px-3 text-sm font-medium text-[#173a2d] dark:bg-[var(--nx-control-selected)] dark:text-[var(--nx-muted)] sm:min-h-9"><Plus size={16} aria-hidden="true" /> Plan limit reached</button>
-            : <Link href="/whatsapp-settings" className="nx-workspace-button nx-workspace-button-primary min-h-10 sm:min-h-9"><Plus size={16} aria-hidden="true" /> Add number</Link>}
-          {!atLimit && numbers?.some((number) => number.isPrimary && number.status === "ACTIVE") && <SecondaryNumberSignup onConnected={({ webhookSubscribed }) => {
+            : !numbers?.some(number => number.isPrimary && number.status === "ACTIVE") && <Link href="/whatsapp-settings#number-setup-options" className="nx-workspace-button nx-workspace-button-primary min-h-10 sm:min-h-9"><Plus size={16} aria-hidden="true" /> Add number</Link>}
+          {!atLimit && numbers?.some((number) => number.isPrimary && number.status === "ACTIVE") && <SecondaryNumberSignup triggerLabel="Add number" onConnected={({ webhookSubscribed }) => {
             setRetry((value) => value + 1);
             setRefreshNotice(webhookSubscribed ? "Extra number connected. Meta confirmed the webhook subscription." : "Extra number saved. Open it to retry the webhook subscription.");
           }} />}
@@ -303,7 +303,7 @@ export default function WhatsAppNumbersPage() {
           <span className="grid size-12 place-items-center rounded-xl bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]"><Smartphone size={24} aria-hidden="true" /></span>
           <h2 className="text-lg font-semibold text-[var(--nx-text)]">Connect a WhatsApp number</h2>
           <p className="max-w-sm text-sm text-[var(--nx-muted)]">Sign in with Facebook to connect your WhatsApp Business number.</p>
-          <Link href="/whatsapp-settings" className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">Connect a number</Link>
+          <Link href="/whatsapp-settings#number-setup-options" className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">Connect a number</Link>
         </section>
       ) : (
         <section className="nx-surface border-[var(--nx-border)] p-4 sm:p-6">

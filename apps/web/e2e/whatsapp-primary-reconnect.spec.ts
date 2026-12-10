@@ -14,6 +14,9 @@ async function mockSettings(page: Page, baseURL: string, options: {
   directBilling?: boolean;
   reconnectConflict?: boolean;
   secondary?: boolean;
+  primaryHealth?: { calls: number; connected: boolean };
+  invalidHealth?: boolean;
+  metaUnavailable?: boolean;
 } = {}) {
   const config = {
     wabaId: options.saved === false ? null : primary.wabaId,
@@ -21,8 +24,8 @@ async function mockSettings(page: Page, baseURL: string, options: {
     displayPhoneNumber: options.saved === false ? null : "+1 202 555 0101",
     hasAccessToken: options.hasToken ?? true,
     metaBillingDirect: options.directBilling ?? false,
-    tokenExpiryWarning: "expired",
-    tokenExpiresAt: "2020-01-01T00:00:00Z",
+    tokenExpiryWarning: options.primaryHealth ? "ok" : "expired",
+    tokenExpiresAt: options.primaryHealth ? "2099-01-01T00:00:00Z" : "2020-01-01T00:00:00Z",
   };
   const signupWrites: Array<{ path: string; body: unknown }> = [];
   const numbersPath = "/api/v1/whatsapp/numbers";
@@ -70,8 +73,19 @@ async function mockSettings(page: Page, baseURL: string, options: {
         return success(config);
       case "/api/v1/whatsapp/config/meta-billing/recheck":
         return success({ status: "available" });
+      case "/api/v1/whatsapp/config/register":
+        signupWrites.push({ path: pathname, body: request.postDataJSON() });
+        if (options.primaryHealth) options.primaryHealth.connected = true;
+        return success({ registered: true });
       case "/api/v1/whatsapp/numbers":
-        return success(options.secondary ? [primaryNumber, ...(extraAdded ? [extra] : [])] : []);
+        return success(options.secondary || options.primaryHealth ? [primaryNumber, ...(extraAdded ? [extra] : [])] : []);
+      case `${numbersPath}/${primaryNumber.id}/health`: {
+        if (!options.primaryHealth) return success(null);
+        options.primaryHealth.calls++;
+        const { connected } = options.primaryHealth;
+        return success({ status: connected ? "available" : "unavailable", checkedAt: "2026-11-13T12:00:00Z",
+          phoneStatus: connected ? "CONNECTED" : null, reason: connected ? null : options.invalidHealth ? "invalid_credentials" : "meta_unavailable" });
+      }
       case `${numbersPath}/embedded-signup`:
       case `${numbersPath}/${extra.id}/embedded-signup`:
         signupWrites.push({ path: pathname, body: request.postDataJSON() });
@@ -85,7 +99,7 @@ async function mockSettings(page: Page, baseURL: string, options: {
       case "/api/v1/whatsapp/numbers/capacity":
         return success({ limit: null, used: config.phoneNumberId ? 1 : 0 });
       case `${signupPath}/config`:
-        return success({ appId: "mock-app", configId: "mock-config" });
+        return success(options.metaUnavailable ? null : { appId: "mock-app", configId: "mock-config" });
       case `${signupPath}/reconnect`:
       case signupPath: {
         const body = request.postDataJSON();
@@ -111,13 +125,16 @@ async function mockSettings(page: Page, baseURL: string, options: {
 
 test("extra number onboarding and credential refresh use separate scoped endpoints", async ({ page, baseURL }) => {
   const writes = await mockSettings(page, baseURL!, { secondary: true });
-  await page.getByRole("button", { name: "Connect extra number with Meta" }).click();
+  await page.getByRole("button", { name: "Add number", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Choose how to add another number" })).toBeVisible();
+  expect(writes).toEqual([]);
+  await page.getByRole("button", { name: "Continue with Meta", exact: true }).click();
   await completeMetaPopup(page, replacement);
   await expect(page.getByText("Extra number saved. Open it to retry the webhook subscription.")).toBeVisible();
   await expect(page.getByRole("link", { name: /Primary line/ })).toBeVisible();
   const extraCard = page.locator("li").filter({ has: page.getByRole("link", { name: /Extra line/ }) });
   await extraCard.getByRole("link", { name: "Reconnect", exact: true }).filter({ visible: true }).click();
-  await expect(page.getByRole("tab", { name: "Connection" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Connection" })).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
   await page.getByRole("button", { name: "Refresh Meta connection" }).click();
   await completeMetaPopup(page, replacement);
   await expect(page.getByText("Meta connection refreshed and webhook subscription confirmed.")).toBeVisible();
@@ -160,6 +177,27 @@ test("reconnect refreshes only the exact primary number and keeps Meta billing a
   await expect(page.getByRole("button", { name: "Recheck now" })).toBeEnabled();
   await expect(page.getByText("Meta reports messaging is available for this account.")).toBeVisible();
   expect(writes).toEqual([{ path: `${signupPath}/reconnect`, body: { code: "mock-meta-code", ...primary } }]);
+});
+
+test("registration recovers after a reload using the same Meta status check as the primary number card", async ({ page, baseURL }) => {
+  const primaryHealth = { calls: 0, connected: false };
+  const writes = await mockSettings(page, baseURL!, { directBilling: true, primaryHealth });
+  const registration = page.locator("#number-registration");
+  await expect(page.getByText("Meta reports messaging is available for this account.")).toBeVisible();
+  await expect(registration.getByText("Meta reports this number is connected to Cloud API.")).toHaveCount(0);
+  await expect(page.getByText("Meta health is currently unavailable for this number.")).toBeVisible();
+  await expect(registration.getByText(/Meta has not confirmed the phone status/)).toBeVisible();
+  await registration.getByText("Set up or retry registration", { exact: true }).click();
+  await registration.getByLabel("Six-digit PIN").fill("012345");
+  await registration.getByRole("button", { name: "Register number" }).click();
+  await expect(registration.getByRole("status")).toHaveText("Meta confirmed phone registration.");
+
+  await page.reload();
+  await expect(registration.getByRole("status")).toHaveText("Meta reports this number is connected to Cloud API.");
+  await expect(registration.getByLabel("Six-digit PIN")).toHaveCount(0);
+  await expect(page.locator("#whatsapp-numbers dd").filter({ hasText: /^CONNECTED$/ })).toBeVisible();
+  expect(primaryHealth.calls).toBe(2);
+  expect(writes).toEqual([{ path: "/api/v1/whatsapp/config/register", body: { phoneNumberId: primary.phoneNumberId, pin: "012345" } }]);
 });
 
 test("reconnect is available without a token and rejects a different account, number, or cancelled popup before posting", async ({ page, baseURL }) => {
@@ -219,3 +257,47 @@ for (const saved of [false, true]) {
     expect(writes).toEqual([{ path: signupPath, body: { code: "mock-meta-code", ...replacement } }]);
   });
 }
+
+
+test("expired or revoked Meta credentials explain reconnection instead of a transient retry", async ({ page, baseURL }) => {
+  const writes = await mockSettings(page, baseURL!, { directBilling: true, primaryHealth: { calls: 0, connected: false }, invalidHealth: true });
+  await expect(page.getByText(/Meta has rejected this number’s access token/)).toBeVisible();
+  await expect(page.getByText(/Reconnect with Meta or update the connection credentials before checking again/)).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+for (const theme of ["light", "dark"] as const) test(`extra-number chooser stays available without platform OAuth in mobile ${theme}`, async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(value => localStorage.setItem("nx-theme", value), theme);
+  await page.emulateMedia({ colorScheme: theme });
+  const writes = await mockSettings(page, baseURL!, { secondary: true, metaUnavailable: true });
+  await page.getByRole("button", { name: "Add number", exact: true }).click();
+  const choices = page.getByRole("dialog", { name: "Choose how to add another number" });
+  await expect(choices).toBeVisible();
+  await expect(choices.getByRole("button", { name: "Continue with Meta", exact: true })).toBeDisabled();
+  await expect(choices.getByRole("status")).toContainText("needs platform setup");
+  await expect(choices.getByRole("link", { name: "Open manual number setup" })).toHaveAttribute("href", "/whatsapp-settings#whatsapp-numbers");
+  expect(await choices.evaluate(e => e.getBoundingClientRect().right <= innerWidth && e.getBoundingClientRect().left >= 0)).toBe(true);
+  if (process.env.CONNECTION_SCREENSHOTS) await choices.screenshot({ path: `${process.env.CONNECTION_SCREENSHOTS}/extra-number-${theme}-390.png` });
+  await choices.getByRole("button", { name: "Close number setup options" }).click();
+  await expect(choices).toBeHidden();
+  await page.getByRole("button", { name: "Add number", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(choices).toBeHidden();
+  expect(writes).toEqual([]);
+});
+
+
+test("Settings numbers panel offers automatic extra-number setup before manual fields", async ({ page, baseURL }) => {
+  const writes = await mockSettings(page, baseURL!, { primaryHealth: { calls: 0, connected: false }, directBilling: true });
+  const panel = page.getByRole("region", { name: "WhatsApp numbers", exact: true });
+  await panel.getByRole("button", { name: "Add number", exact: true }).click();
+  const choices = page.getByRole("dialog", { name: "Choose how to add another number" });
+  await expect(choices.getByRole("button", { name: "Continue with Meta", exact: true })).toBeEnabled();
+  expect(writes).toEqual([]);
+  await choices.getByRole("link", { name: "Open manual number setup" }).click();
+  await expect(choices).toBeHidden();
+  await expect(panel.getByRole("heading", { name: "Add a number manually" })).toBeVisible();
+  await expect(panel.getByLabel("Meta phone number ID", { exact: true })).toHaveValue("");
+  expect(writes).toEqual([]);
+});

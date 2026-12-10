@@ -4,6 +4,7 @@
 // replaced by an in-memory FlowRun store.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { readFileSync } from "node:fs";
 
 interface FakeRun {
   id: string;
@@ -179,6 +180,49 @@ vi.mock("./aiNodes", () => ({ aiFlowNodeHandlers: {} }));
 
 import { executeFlowRun, isReplyRecord, readRunLimits, startFlowRun, visitsSinceLastReply } from "./engine";
 import { simulateFlow } from "./simulator";
+import { createFlowSchema, validateFlowDefinition, validateIncomingTrigger } from "./flowValidation";
+import { matchesConditionGroups, matchesTriggerKeyword, triggerOptionsOf } from "./conditionGroups";
+
+describe("Nexadly own-test menu draft", () => {
+  const bundle = JSON.parse(readFileSync(new URL("../../../../../outputs/nexadly-test-assets-2026-12-11/drafts.json", import.meta.url), "utf8")) as { visualFlow: unknown };
+  const draft = createFlowSchema.parse(bundle.visualFlow);
+  const options = triggerOptionsOf(draft.definition.nodes) as { keywordMatch: "exact"; conditions: unknown };
+  const previewFlow = { nodes: JSON.stringify(draft.definition.nodes), edges: null };
+
+  it("validates the complete menu while retaining both inactive and WhatsApp-off gates", () => {
+    expect(draft).toMatchObject({ isActive: false, isPublished: false, whatsappEnabled: false });
+    expect(() => validateIncomingTrigger(draft.trigger, draft.triggerKeywords, draft.definition.nodes)).not.toThrow();
+    expect(() => validateFlowDefinition(draft.definition, true)).not.toThrow();
+    expect(matchesTriggerKeyword("  Nexadly Test  ", draft.triggerKeywords[0], options.keywordMatch)).toBe(true);
+    expect(matchesTriggerKeyword("nexadly test something", draft.triggerKeywords[0], options.keywordMatch)).toBe(false);
+    const recipient = { contactPhone: "+91 75100 20067" };
+    expect(matchesConditionGroups(options.conditions, { ...recipient, whatsappNumber: "+1 (555) 634-4618" })).toBe(true);
+    expect(matchesConditionGroups(options.conditions, { ...recipient, whatsappNumber: "+15550000000" })).toBe(false);
+    expect(matchesConditionGroups(options.conditions, { whatsappNumber: "+15556344618", contactPhone: "+919999999999" })).toBe(false);
+    expect(matchesConditionGroups(options.conditions, { whatsappNumber: "+15556344618" })).toBe(false);
+    expect(matchesConditionGroups(options.conditions, {})).toBe(false);
+  });
+
+  it.each(["demo", "support", "callback"])("previews the %s button through the real simulator without dispatch", (buttonId) => {
+    const pending = simulateFlow(previewFlow, { triggerText: "nexadly test" });
+    expect(pending.status).toBe("PAUSED");
+    expect(pending.awaitingReply?.buttons.map(button => button.id)).toEqual(["demo", "support", "callback"]);
+    const result = simulateFlow(previewFlow, { replies: [{ kind: "button", nodeId: "menu", buttonId }] });
+    expect(result.status).toBe("COMPLETED");
+    expect(result.steps.map(step => step.nodeId)).toEqual(["start", "menu", buttonId, "done"]);
+    expect(result.transcript?.some(entry => entry.speaker === "bot" && /Please share|Please describe/.test(entry.text))).toBe(true);
+    expect(mocks.sendText).not.toHaveBeenCalled();
+    expect(mocks.sendButtons).not.toHaveBeenCalled();
+  });
+
+  it("routes a typed reply and rejects a stale or unknown button without sending", () => {
+    const typed = simulateFlow(previewFlow, { replies: [{ kind: "text", nodeId: "menu", text: "I need help" }] });
+    expect(typed.status).toBe("COMPLETED");
+    expect(typed.steps.map(step => step.nodeId)).toEqual(["start", "menu", "typed", "done"]);
+    expect(simulateFlow(previewFlow, { replies: [{ kind: "button", nodeId: "menu", buttonId: "unknown" }] }).status).toBe("FAILED");
+    expect(mocks.sendText).not.toHaveBeenCalled();
+  });
+});
 
 function seedFlow(nodes: unknown[]): string {
   const id = `flow-${mocks.flows.size + 1}`;

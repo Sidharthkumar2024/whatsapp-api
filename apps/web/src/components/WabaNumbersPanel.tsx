@@ -5,6 +5,7 @@ import { Activity, Inbox, LayoutGrid, List, Plus, RefreshCw, Search } from "luci
 import { api, ApiClientError } from "../lib/api";
 import { platformAppHref } from "../lib/platformOrigins";
 import { isWorkspaceNumberId, numberHealthReportParam } from "../lib/whatsappNumberSupport";
+import { SecondaryNumberSignup } from "./numbers/SecondaryNumberSignup";
 
 interface WabaNumber {
   id: string;
@@ -31,13 +32,19 @@ interface NumberHealth {
   nameStatus: string | null;
   verificationStatus: string | null;
   messagingStatus: "AVAILABLE" | "LIMITED" | "BLOCKED" | null;
-  reason: "missing_credentials" | "meta_unavailable" | "disabled" | null;
+  reason: "missing_credentials" | "invalid_credentials" | "meta_unavailable" | "disabled" | null;
 }
 
 export type HealthCheck =
   | { state: "checking" }
   | { state: "result"; data: NumberHealth }
   | { state: "error"; message: string };
+
+interface PrimaryHealthTarget {
+  connection: string;
+  wabaId: string;
+  phoneNumberId: string;
+}
 
 const emptyForm = { phoneNumberId: "", displayPhoneNumber: "", label: "", accessToken: "" };
 const numbersPath = "/api/v1/whatsapp/numbers";
@@ -89,9 +96,11 @@ export function HealthResult({ check }: { check: HealthCheck }) {
   ];
   const message = data.reason === "missing_credentials"
     ? "Meta health is unavailable because this number has no usable access token."
-    : data.reason === "disabled"
-      ? "This number is disabled for your account."
-      : "Meta health is currently unavailable for this number.";
+    : data.reason === "invalid_credentials"
+      ? "Meta has rejected this number’s access token. It may have expired or been revoked. Reconnect with Meta or update the connection credentials before checking again."
+      : data.reason === "disabled"
+        ? "This number is disabled for your account."
+        : "Meta health is currently unavailable for this number.";
 
   return (
     <div role="status" className="space-y-2 text-xs">
@@ -115,7 +124,10 @@ export function HealthResult({ check }: { check: HealthCheck }) {
   );
 }
 
-export function WabaNumbersPanel() {
+export function WabaNumbersPanel({ primaryHealthTarget, onPrimaryHealthChange }: {
+  primaryHealthTarget: PrimaryHealthTarget | null;
+  onPrimaryHealthChange: (connection: string, check: HealthCheck | undefined) => void;
+}) {
   const [numbers, setNumbers] = useState<WabaNumber[] | null>(null);
   const [capacity, setCapacity] = useState<NumberCapacity | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -225,23 +237,43 @@ export function WabaNumbersPanel() {
     }
   }
 
-  async function checkHealth(number: WabaNumber) {
-    const key = healthKey(number);
-    if (health[key]?.state === "checking") return;
+  const checkHealth = useCallback(async (id: string, key: string, signal?: AbortSignal) => {
     setHealth((current) => ({ ...current, [key]: { state: "checking" } }));
     try {
-      const data = await fetchNumberHealth(number.id);
-      setHealth((current) => ({ ...current, [key]: { state: "result", data } }));
+      const data = await fetchNumberHealth(id, signal);
+      if (!signal?.aborted) setHealth((current) => ({ ...current, [key]: { state: "result", data } }));
     } catch (err) {
+      if (signal?.aborted) return;
       setHealth((current) => ({
         ...current,
         [key]: { state: "error", message: errorMessage(err, "Unable to check Meta health.") },
       }));
     }
-  }
+  }, []);
+
+  const primaryNumber = primaryHealthTarget && numbers?.find((number) =>
+    number.isPrimary && number.status === "ACTIVE" &&
+    number.wabaId === primaryHealthTarget.wabaId && number.phoneNumberId === primaryHealthTarget.phoneNumberId);
+  const primaryId = primaryNumber?.id;
+  const primaryConnection = primaryHealthTarget?.connection;
+  const primaryKey = primaryNumber ? `${healthKey(primaryNumber)}:${primaryConnection}` : undefined;
+  const primaryCheck = primaryKey ? health[primaryKey] : undefined;
+
+  useEffect(() => {
+    if (!primaryId || !primaryKey) return;
+    const controller = new AbortController();
+    void checkHealth(primaryId, primaryKey, controller.signal);
+    return () => controller.abort();
+  }, [checkHealth, primaryId, primaryKey]);
+
+  useEffect(() => {
+    if (primaryConnection) onPrimaryHealthChange(primaryConnection, primaryCheck);
+  }, [onPrimaryHealthChange, primaryCheck, primaryConnection]);
 
   const query = search.trim().toLowerCase();
   const visibleNumbers = numbers?.filter((number) => !query || matchesNumber(number, query));
+  const hasPrimary = numbers?.some(number => number.isPrimary && number.status === "ACTIVE");
+  const atLimit = capacity?.limit != null && capacity.used >= capacity.limit;
   const slotLabel = (capacity?.limit ?? capacity?.used) === 1 ? "number slot" : "number slots";
 
   return (
@@ -253,21 +285,27 @@ export function WabaNumbersPanel() {
             Open the inbox or check Meta health for a specific number.
           </p>
         </div>
+        <div className="flex flex-wrap items-start gap-2">
+        {hasPrimary && <SecondaryNumberSignup triggerLabel="Add number" disabled={busy || loading || atLimit} onManualSetup={() => { setAdding(true); setError(null); }} onConnected={({ webhookSubscribed }) => {
+          setNotice(webhookSubscribed ? "Extra number saved and webhook subscription confirmed." : "Extra number saved. Open it to retry the webhook subscription.");
+          void load();
+        }} />}
         <button
           type="button"
           aria-expanded={adding}
           aria-controls="add-inbox-number"
-          disabled={busy || loading}
+          disabled={busy || loading || (!adding && atLimit)}
           onClick={() => {
             if (adding) setForm(emptyForm);
             setAdding(!adding);
             setError(null);
           }}
-          className={primaryButtonClass}
+          className={hasPrimary ? buttonClass : primaryButtonClass}
         >
           {!adding && <Plus aria-hidden="true" className="h-4 w-4" />}
-          {adding ? "Close add number" : "Add number"}
+          {adding ? "Close manual setup" : "Add manually"}
         </button>
+        </div>
       </div>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#dce8d3] bg-[#f5f8ef] px-4 py-3">
@@ -362,7 +400,8 @@ export function WabaNumbersPanel() {
       {visibleNumbers && visibleNumbers.length > 0 && (
         <ul className={`mt-4 grid gap-3 ${layout === "grid" ? "xl:grid-cols-2" : "grid-cols-1"}`}>
           {visibleNumbers.map((number) => {
-            const check = health[healthKey(number)];
+            const key = number.id === primaryId && primaryKey ? primaryKey : healthKey(number);
+            const check = health[key];
             const editingLabel = rename?.id === number.id;
             const active = number.status === "ACTIVE";
             const disabled = number.status === "DISABLED";
@@ -383,7 +422,7 @@ export function WabaNumbersPanel() {
                     <a href={platformAppHref(`/inbox?number=${encodeURIComponent(number.id)}`)} className={buttonClass}>
                       <Inbox aria-hidden="true" className="h-3.5 w-3.5" /> Open inbox
                     </a>
-                    <button type="button" onClick={() => void checkHealth(number)} disabled={busy || check?.state === "checking"} className={buttonClass}>
+                    <button type="button" onClick={() => void checkHealth(number.id, key)} disabled={busy || check?.state === "checking"} className={buttonClass}>
                       <Activity aria-hidden="true" className="h-3.5 w-3.5" /> {check?.state === "checking" ? "Checking…" : "Health check"}
                     </button>
                     <button type="button" onClick={() => { setRename({ id: number.id, label: number.label ?? "" }); setError(null); }}
