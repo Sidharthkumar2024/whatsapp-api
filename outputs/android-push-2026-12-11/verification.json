@@ -1,0 +1,132 @@
+{
+  "date": "2026-12-11",
+  "status": "LOCAL_APK_VERIFIED_PHYSICAL_DELIVERY_PENDING",
+  "version": "0.2.7",
+  "versionCode": 8,
+  "package": "com.nexaflow.ai.preview",
+  "apiOrigin": "https://api.nexadly.com",
+  "baselineAPK": {
+    "version": "0.2.6",
+    "versionCode": 7,
+    "sha256": "d62c4aba0df4f742ef7dc838812a610fb95c9d13c3de339a94a401f6b85fb024",
+    "pushEnabled": false,
+    "rnfbAppNativePackagePresent": false,
+    "rnfbMessagingNativePackagePresent": false
+  },
+  "tests": {
+    "suites": 25,
+    "passed": 187,
+    "failed": 0,
+    "typeCheckExitCode": 0,
+    "eslintExitCode": 0,
+    "rotationBefore": {
+      "passed": 12,
+      "failed": 1
+    },
+    "focusedAfter": {
+      "passed": 42,
+      "failed": 0
+    }
+  },
+  "client": {
+    "project": "nexadly-inbox",
+    "package": "com.nexaflow.ai.preview",
+    "reconstructedFromAcceptedAPKPublicResources": true,
+    "sourceJSONNotPublished": true,
+    "sourceSHA256": "9b71ab89ffdb34077d46c36da90de41fec4c19df5a21b76d8f54c4a82c70e3b6"
+  },
+  "signerCertificateSHA256": "fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c",
+  "previewAndroidPushEnabled": true,
+  "nativePushEnabled": false,
+  "intentionallyOffOnIOS": true,
+  "sourceManifestFiles": 83,
+  "sourceManifestSHA256": "affcb4a167ee802b39df583e7d2d52a5193f888ef94d90586a53d77d2a70183f",
+  "physicalDeviceAcceptance": false,
+  "published": false,
+  "providerSends": 0,
+  "productionCredentialChanges": false,
+  "recoveryEvidence": "recovery-verification.json",
+  "nativeBuildExitCode": 0,
+  "sourceManifestMatches": true,
+  "apk": {
+    "file": "Nexa-Flow-Preview-0.2.7.apk",
+    "bytes": 104390652,
+    "sha256": "7afbd8f00795fbc214a52924c07ff54d5912676799e011ae9b039ff4c9c48e05",
+    "package": "com.nexaflow.ai.preview",
+    "version": "0.2.7",
+    "versionCode": 8,
+    "abis": [
+      "arm64-v8a",
+      "x86_64"
+    ],
+    "minSdk": 24,
+    "targetSdk": 36,
+    "signingCertificateSHA256": "fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c",
+    "signatureVerificationExitCode": 0,
+    "zipAlignment16KBCheckExitCode": 0,
+    "debuggable": false,
+    "embeddedPreviewAndroidPushEnabled": true,
+    "embeddedNativePushEnabled": false,
+    "effectiveAndroidPushEnabled": true,
+    "postNotificationsDeclared": true,
+    "postNotificationsNotBlocked": true,
+    "rnfbAppPackageInGeneratedListAndDex": true,
+    "rnfbMessagingPackageInGeneratedListAndDex": true,
+    "rnfbMessagingServiceAndReceiverInManifest": true,
+    "apiOriginInStandaloneBundle": "https://api.nexadly.com",
+    "rotatedTokenHandlerInStandaloneBundle": true,
+    "compiledFirebasePublicIdentityMatches026": true,
+    "sourceClientJSONPackaged": false,
+    "signerFilePackaged": false
+  },
+  "nativeBuild": {
+    "exitCode": 0,
+    "duration": "4m 40s",
+    "tasks": {
+      "total": 950,
+      "executed": 918,
+      "upToDate": 32
+    },
+    "gradleWorkers": 1,
+    "javaHeapMiB": 2048,
+    "nodeHeapMiB": 1536,
+    "cmakeBuildParallelLevel": 1,
+    "sdkAutoDownload": false,
+    "apiOrigin": "https://api.nexadly.com",
+    "googleServicesInput": "protected reconstructed existing preview client; hash in client.sourceSHA256",
+    "flags": {
+      "APP_ENV": "preview",
+      "NEXAFLOW_MOBILE_PREVIEW": "1",
+      "NEXAFLOW_ANDROID_PREVIEW_PUSH": "1",
+      "EXPO_NO_DOTENV": "1"
+    },
+    "command": [
+      "./gradlew",
+      ":app:assembleRelease",
+      "--no-daemon",
+      "--max-workers=1",
+      "-Dorg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m",
+      "-Dorg.gradle.parallel=false",
+      "-Pandroid.builder.sdkDownload=false",
+      "-PreactNativeArchitectures=arm64-v8a,x86_64"
+    ],
+    "log": "native-build.log",
+    "logSHA256": "88a3f9259b3c470a227f3570edf70bb911637a6b20d67885f58756e96dd8bb99"
+  },
+  "sourceChanges": [
+    "apps/mobile/src/lib/push.ts",
+    "apps/mobile/src/lib/push.test.ts",
+    "apps/mobile/app.json",
+    "apps/mobile/package.json",
+    "package-lock.json",
+    "apps/mobile/android/app/build.gradle (generated version metadata)",
+    "apps/mobile/android/app/google-services.json (reconstructed same public app identity)"
+  ],
+  "installed": false,
+  "sourceClientOrSignerFilesInArtifact": false,
+  "nativeConfigChangedFrom026": [
+    "app/build.gradle"
+  ],
+  "unrelatedGeneratedNativeConfigsMatch026": true,
+  "nativeAutolinkingEvidenceSHA256": "e3dbfce12f15df137751fdca116758b553d1bd6174650cc88dbcefc4fb981c1f"
+}
