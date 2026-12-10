@@ -1,0 +1,37 @@
+{
+  "status": "approved",
+  "reviewer": "inbound_ack_review",
+  "runtimeFiles": [
+    {
+      "path": "apps/api/src/routes/whatsapp.routes.ts",
+      "beforeSha256": "02e7a371394f87bed55ebf97b9e8767f0a371818febf86807b2357b4f167cd09",
+      "afterSha256": "3df57dd7f58f0df7ec542194a93368e1408c55fc07e3c6b5d836d99307bd2a8c"
+    },
+    {
+      "path": "apps/api/src/services/whatsappWebhook.service.ts",
+      "beforeSha256": "fed54b3e6bdc513be0bf5c6e290acce4de21e2b757d0b76d5ce318b67c9c7e4a",
+      "afterSha256": "ff6db17265c95420d758403fbfa48ab54b0d88b404d2d57a44ccc02c6efa7988"
+    },
+    {
+      "path": "apps/api/src/services/optIn.service.ts",
+      "beforeSha256": "0494f5dfb9e2b897fb6e41d3e8041a9a0018febef3d25973505e6b918ee18d64",
+      "afterSha256": "5702b3d0eb8e55cddc026f633cbfb7f6b85ee4471231accbb3742433fc42b21d"
+    }
+  ],
+  "validation": {
+    "independentSuites": 7,
+    "independentTestsPassed": 86,
+    "sourceOwnerApiTypecheck": "passed",
+    "rootSourceReview": "accepted"
+  },
+  "resolvedFindings": [
+    "Consent writes commit with inbound message; START and STOP batch ordering preserved",
+    "Consent-notification failure does not suppress the same message media or realtime work",
+    "Missing or invalid sender fails before contact persistence; no invented identity"
+  ],
+  "limits": [
+    "Post-ACK side effects remain best effort in-process",
+    "Username-only sender support remains pending and returns retryable failure",
+    "Actual missing Hi cause is not established by this source patch"
+  ]
+}

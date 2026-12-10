@@ -1,0 +1,1044 @@
+--- a/apps/api/src/routes/whatsapp.routes.ts
++++ b/apps/api/src/routes/whatsapp.routes.ts
+@@ -90,7 +90,7 @@
+ import { notifyTenantInboundReply } from "../services/whatsappNotification.service";
+ import { requireAvailableChannel } from "../middleware/channelAvailability";
+ import { confirmTemplateDeliveryFee } from "../services/templateDeliveryFee.service";
+-import { handleInboundOptIn, isOptOutKeyword } from "../services/optIn.service";
++import { detectInboundOptIn, notifyInboundOptIn, isOptOutKeyword } from "../services/optIn.service";
+ import { checkNumberConversionsDataset, createNumberConversionsDataset, deregisterNumberAtMeta, getNumberLink, getNumberOverview, getNumberProfile, numberCallingSettings, PROFILE_VERTICALS, requestNumberDisplayName, updateNumberPin, updateNumberPhoto, updateNumberProfile, uploadNumberFlowsPublicKey } from "../services/numberManagement.service";
+ 
+ import { assertFreshCallingNumberScope } from "../services/whatsappCallingPolicy.service";
+@@ -388,6 +388,7 @@
+   }
+ 
+   const formNotifications: Array<() => Promise<void>> = [];
++  const inboundFollowUps: Array<() => Promise<void>> = [];
+   try {
+     for (const entry of body?.entry ?? []) {
+       for (const change of entry.changes ?? []) {
+@@ -411,21 +412,14 @@
+         }
+       }
+     }
+-    // Delivery receipts and form submissions are persisted. Continue ordinary
+-    // inbound processing after acknowledgement.
+-    res.status(200).send("EVENT_RECEIVED");
+-    for (const call of persistedCalls) await refreshCallViewers(call);
+   } catch (error) {
+-    console.error("[whatsapp:webhook] form persistence failed", error);
+-    // Ordinary messages keep their existing persistence and dedupe path even
+-    // when a form write needs another delivery of the signed callback.
++    console.error("[whatsapp:webhook] form persistence failed");
++    // Ordinary Inbox persistence remains independent of a retryable form write.
+     res.status(503).send("Temporarily unavailable");
+   }
+ 
+   try {
+-    if (!body?.entry) return;
+-
+-    for (const entry of body.entry) {
++    for (const entry of body?.entry ?? []) {
+       for (const change of entry.changes ?? []) {
+         // Template approval/rejection updates are WABA-level (no phone number).
+         // Resolve the tenant by the WABA id (entry.id) and sync the local row.
+@@ -460,23 +454,38 @@
+           continue;
+         }
+ 
+-        const phoneNumberId = change.value?.metadata?.phone_number_id;
+-        if (!phoneNumberId) continue;
+-
++        if (change.field !== "messages") continue;
+         const messages = change.value.messages;
+         if (!messages?.length) continue;
++        const phoneNumberId = change.value?.metadata?.phone_number_id;
++        if (!phoneNumberId) {
++          console.warn("[whatsapp:webhook] signed inbound skipped", { reason: "missing_receiving_number", count: messages.length });
++          continue;
++        }
+ 
+         // Resolve the owning tenant and primary or additional number for inbound messages.
+         const inbound = await resolveInboundNumber(phoneNumberId);
+-        if (!inbound) continue;
++        if (!inbound) {
++          console.warn("[whatsapp:webhook] signed inbound skipped", { reason: "unknown_receiving_number", count: messages.length });
++          continue;
++        }
+         const tenant = await prisma.tenant.findUnique({
+           where: { id: inbound.tenantId },
+         });
+-        if (!tenant) continue;
++        if (!tenant) {
++          console.warn("[whatsapp:webhook] signed inbound skipped", { reason: "workspace_unavailable", count: messages.length });
++          continue;
++        }
+         const inboundWabaNumberId = inbound.wabaNumberId || null;
+ 
+         // Inbound messages
+         for (const msg of messages) {
++          // Username-only senders need a scoped identity and reply path. Until
++          // supported, retry them rather than merging everyone as +undefined.
++          if (typeof msg.from !== "string" || !/^[1-9]\d{6,14}$/.test(msg.from)) {
++            console.warn("[whatsapp:webhook] signed inbound unsupported sender", { reason: "missing_or_invalid_sender_phone", count: 1 });
++            throw new Error("Unsupported inbound sender identity");
++          }
+           // Idempotency: Meta retries any 5xx for up to 7 days. If we've
+           // already persisted this provider message id, skip every downstream
+           // side-effect (contact upsert is OK to repeat, but outbound webhook
+@@ -545,7 +554,10 @@
+             timestamp: msg.timestamp,
+             referral: referralCreate,
+           });
+-          if (!inboundThread) continue;
++          if (!inboundThread) {
++            console.warn("[whatsapp:webhook] signed inbound skipped", { reason: "thread_unavailable_or_duplicate", count: 1 });
++            continue;
++          }
+           const { conversation, existingConvo, now } = inboundThread;
+           const assignedAgentId = conversation.agentId;
+ 
+@@ -585,261 +597,282 @@
+             whatsappScope: { tenantId: tenant.id, contactId: contact.id, phoneNumberId },
+             // Persist an unsubscribe before starting customer-facing automation.
+             optOut: isOptOut ? { tenantId: tenant.id, contactId: contact.id } : undefined,
++            optInSource: isOptOut ? undefined : detectInboundOptIn(msg.text?.body)?.source ?? "inbound_message",
+           });
+           if (!inboundMessage) {
++            console.warn("[whatsapp:webhook] signed inbound skipped", { reason: "message_unavailable_or_duplicate", count: 1 });
+             continue;
+           }
+-          if (inboundWabaNumberId && msg.id) {
+-            void sendReadReceiptOnArrival({
+-              tenantId: tenant.id, numberId: inboundWabaNumberId, phoneNumberId, providerMessageId: msg.id,
+-            }).catch(() => { /* Receiving messages remains available during Meta outages. */ });
+-          }
+-          // A cart sent from the catalog becomes an order (once per message, ADR-074).
+-          const cart = extractInboundCart(msg);
+-          if (cart && msg.id) {
+-            void import("../services/order.service")
+-              .then(({ createOrderFromCart }) => createOrderFromCart({ tenantId: tenant.id, contactId: contact.id, messageId: msg.id!, cart }))
+-              .catch((error) => console.warn("[whatsapp-cart] order not created", error instanceof Error ? error.message : error));
+-          }
+-          // Consent bookkeeping: STOP is saved above with the message; anything
+-          // else may carry an opt-in (START, widget consent, opt-in link) or be
+-          // the contact's first message.
+-          if (isOptOut) {
+-            void emitWebhookEvent(tenant.id, "CONTACT_OPTED_OUT", { contactId: contact.id, source: "keyword" });
+-          } else {
+-            await handleInboundOptIn({ tenantId: tenant.id, contactId: contact.id, text: msg.text?.body, at: inboundMessage.createdAt });
+-          }
+-
+-          // Inbound media (image/video/audio/document/sticker): the message
+-          // carries only a Meta media id. Fetch the bytes + store them, then
+-          // patch mediaUrl/mediaType onto the row — fire-and-forget so the 200
+-          // (already sent) and the thread aren't held on Meta's media API.
+-          const inboundMedia = extractInboundMedia(msg);
+-          if (inboundMedia) {
+-            void (async () => {
+-              let accessToken: string | null = null;
+-              if (inboundWabaNumberId) {
+-                const identity = await resolveSendIdentity(tenant.id, inboundWabaNumberId);
+-                if (identity?.phoneNumberId === phoneNumberId) accessToken = identity.accessToken;
+-              } else if (tenant.wabaPhoneNumber === phoneNumberId) {
+-                accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
+-              }
+-              if (!accessToken) return;
+-
+-              const stored = await downloadWhatsAppMedia({
+-                mediaId: inboundMedia.mediaId,
+-                phoneNumberId,
+-                tenantId: tenant.id,
+-                accessToken,
+-              });
+-              await prisma.message.update({
+-                where: { id: inboundMessage.id, conversationId: conversation.id },
+-                data: {
+-                  mediaUrl: stored.mediaUrl,
+-                  mediaType: inboundMedia.kind === "sticker" ? "image" : inboundMedia.kind,
+-                },
+-              });
+-              emitToConversation(tenant.id, conversation.id, "conversation:updated", {
+-                conversationId: conversation.id,
+-              });
+-            })().catch((error) =>
+-              console.warn("[whatsapp:inbound-media]", (error as Error).message),
+-            );
+-          }
+-
+-          const realtimePayload = {
+-            conversationId: conversation.id,
+-            contactId: contact.id,
+-            messageId: inboundMessage.id,
+-            phoneNumber: contact.phoneNumber,
+-            content: inboundBody,
+-            createdAt: inboundMessage.createdAt.toISOString(),
+-          };
+-          // Inbox updates go to the same audience as direct conversation reads.
+-          emitToConversation(
+-            tenant.id,
+-            conversation.id,
+-            "message:received",
+-            realtimePayload,
+-          );
+-          emitToConversation(tenant.id, conversation.id, "conversation:updated", {
+-            conversationId: conversation.id,
+-            lastMessageAt: now.toISOString(),
+-            lastInboundAt: conversation.lastInboundAt?.toISOString() ?? null,
+-            agentId: assignedAgentId,
+-          });
+-
+-          if (!contactExisted) {
+-            void enqueueBusinessWhatsAppAlert({
+-              tenantId: tenant.id,
+-              eventType: "NEW_CUSTOMER",
+-              referenceId: contact.id,
+-              details: "A new customer messaged your WhatsApp inbox.",
+-            });
+-          }
+-          void notifyTenantInboundReply({
+-            tenantId: tenant.id,
+-            conversationId: conversation.id,
+-            messageId: inboundMessage.id,
+-            contactName: contact.name || contact.phoneNumber,
+-            content: inboundBody,
+-          }).catch((error) =>
+-            console.warn("[whatsapp-notification] inbound alert failed", error),
+-          );
+-
+-          // Emit MESSAGE_RECEIVED to subscribed webhooks (fire-and-forget).
+-          void emitWebhookEvent(tenant.id, "MESSAGE_RECEIVED", realtimePayload);
+-
+-          // Run tenant automation rules (Settings → Automation). Fire-and-forget
+-          // and fully error-swallowed so a misconfigured rule can never break
+-          // the inbound path. A brand-new conversation also fires
+-          // CONVERSATION_CREATED before MESSAGE_CREATED.
+-          if (!isOptOut && !contact.optedOut) {
+-            void fireAutomation({
+-              tenantId: tenant.id,
+-              conversationId: conversation.id,
+-              events: existingConvo
+-                ? ["MESSAGE_CREATED"]
+-                : ["CONVERSATION_CREATED", "MESSAGE_CREATED"],
+-              context: {
+-                body: inboundBody,
+-                channel: "whatsapp",
+-                contactName: contact.name ?? "",
+-                contactPhone: contact.phoneNumber,
+-              },
+-            });
+-          }
+-
+-          // A notification preview follows the same assignment boundary as the inbox.
+-          void sendToConversationViewers(tenant.id, conversation.id, {
+-            title: contact.name || contact.phoneNumber,
+-            body: inboundBody.length > 140
+-              ? `${inboundBody.slice(0, 140)}…`
+-              : inboundBody,
+-            data: {
+-              type: "message",
++          // Commit the complete inbound batch before acknowledging it. Provider
++          // calls and customer automation must never delay this durable boundary.
++          inboundFollowUps.push(async () => {
++            if (inboundWabaNumberId && msg.id) {
++              void sendReadReceiptOnArrival({
++                tenantId: tenant.id, numberId: inboundWabaNumberId, phoneNumberId, providerMessageId: msg.id,
++              }).catch(() => { /* Receiving messages remains available during Meta outages. */ });
++            }
++            // A cart sent from the catalog becomes an order (once per message, ADR-074).
++            const cart = extractInboundCart(msg);
++            if (cart && msg.id) {
++              void import("../services/order.service")
++                .then(({ createOrderFromCart }) => createOrderFromCart({ tenantId: tenant.id, contactId: contact.id, messageId: msg.id!, cart }))
++                .catch((error) => console.warn("[whatsapp-cart] order not created", error instanceof Error ? error.message : error));
++            }
++            // Consent changes commit above in message order. Only notification
++            // and automation are deferred, so START cannot overwrite a later STOP.
++            if (isOptOut) {
++              void emitWebhookEvent(tenant.id, "CONTACT_OPTED_OUT", { contactId: contact.id, source: "keyword" });
++            } else if (inboundMessage.inboundOptIn) {
++              await notifyInboundOptIn({ tenantId: tenant.id, contactId: contact.id, consent: inboundMessage.inboundOptIn })
++                .catch(() => console.warn("[whatsapp:webhook] consent follow-up failed"));
++            }
++
++            // Inbound media (image/video/audio/document/sticker): the message
++            // carries only a Meta media id. Fetch the bytes + store them, then
++            // patch mediaUrl/mediaType onto the row — fire-and-forget so the 200
++            // (already sent) and the thread aren't held on Meta's media API.
++            const inboundMedia = extractInboundMedia(msg);
++            if (inboundMedia) {
++              void (async () => {
++                let accessToken: string | null = null;
++                if (inboundWabaNumberId) {
++                  const identity = await resolveSendIdentity(tenant.id, inboundWabaNumberId);
++                  if (identity?.phoneNumberId === phoneNumberId) accessToken = identity.accessToken;
++                } else if (tenant.wabaPhoneNumber === phoneNumberId) {
++                  accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
++                }
++                if (!accessToken) return;
++
++                const stored = await downloadWhatsAppMedia({
++                  mediaId: inboundMedia.mediaId,
++                  phoneNumberId,
++                  tenantId: tenant.id,
++                  accessToken,
++                });
++                await prisma.message.update({
++                  where: { id: inboundMessage.id, conversationId: conversation.id },
++                  data: {
++                    mediaUrl: stored.mediaUrl,
++                    mediaType: inboundMedia.kind === "sticker" ? "image" : inboundMedia.kind,
++                  },
++                });
++                emitToConversation(tenant.id, conversation.id, "conversation:updated", {
++                  conversationId: conversation.id,
++                });
++              })().catch((error) =>
++                console.warn("[whatsapp:inbound-media]", (error as Error).message),
++              );
++            }
++
++            const realtimePayload = {
+               conversationId: conversation.id,
+               contactId: contact.id,
+               messageId: inboundMessage.id,
+-            },
+-          }).catch((error) => console.warn("[push] inbound notification failed", error));
+-
+-          // NPS capture (Phase C): if this contact was asked an NPS score
+-          // and this message is a 0–10, record it. Best-effort and
+-          // fire-and-forget — a survey hiccup never blocks the webhook.
+-          void captureNpsReply({
+-            tenantId: tenant.id,
+-            contactId: contact.id,
+-            text: inboundBody,
+-          }).catch(() => undefined);
+-
+-          // Form submissions have their own event. A first media message can
+-          // trigger a flow without resuming one that is waiting for text.
+-          const buttonId = msg.type === "interactive" && msg.interactive?.button_reply?.id;
+-          const reply: ButtonReply | undefined = typeof buttonId === "string" && buttonId
+-            ? { kind: "button", buttonId }
+-            : msg.type === "text" && typeof msg.text?.body === "string"
+-              ? { kind: "text", text: msg.text.body }
+-              : undefined;
+-          const replyText = reply?.kind === "button" ? reply.buttonId : flowReplyText;
+-          // A shared pin can answer a waiting "Ask for location" step. It never starts other bots.
+-          const sharedLocation = msg.type === "location" ? extractInboundLocation(msg) ?? undefined : undefined;
+-          if ((replyText || inboundMessage.isFirstMessage || sharedLocation) && !msg.interactive?.nfm_reply && !isOptOut && !contact.optedOut) {
+-            const freshContact = await prisma.contact.findFirst({
+-              where: { id: contact.id, tenantId: tenant.id },
+-              select: { optedOut: true },
++              phoneNumber: contact.phoneNumber,
++              content: inboundBody,
++              createdAt: inboundMessage.createdAt.toISOString(),
++            };
++            // Inbox updates go to the same audience as direct conversation reads.
++            emitToConversation(
++              tenant.id,
++              conversation.id,
++              "message:received",
++              realtimePayload,
++            );
++            emitToConversation(tenant.id, conversation.id, "conversation:updated", {
++              conversationId: conversation.id,
++              lastMessageAt: now.toISOString(),
++              lastInboundAt: conversation.lastInboundAt?.toISOString() ?? null,
++              agentId: assignedAgentId,
+             });
+-            if (freshContact && !freshContact.optedOut) {
+-              const timestamp = Number(msg.timestamp);
+-              const providerInboundAt = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp * 1000) : null;
+-              const inboundAt = providerInboundAt && Number.isFinite(providerInboundAt.getTime()) ? providerInboundAt : inboundMessage.createdAt;
+-              void (async () => {
+-                // "Already paid" on payment reminders (ADR-090) comes before chatbots.
+-                if (replyText) {
+-                  const isButton = msg.type === "button" || (msg.type === "interactive" && Boolean(msg.interactive?.button_reply));
+-                  const button = isButton && typeof quotedProviderId === "string" && quotedProviderId
+-                    ? { senderPhoneNumberId: phoneNumberId, providerMessageId: quotedProviderId, labels: [replyText, inboundBody] }
+-                    : undefined;
+-                  if (await handlePaymentClaimInbound({
++
++            if (!contactExisted) {
++              void enqueueBusinessWhatsAppAlert({
++                tenantId: tenant.id,
++                eventType: "NEW_CUSTOMER",
++                referenceId: contact.id,
++                details: "A new customer messaged your WhatsApp inbox.",
++              });
++            }
++            void notifyTenantInboundReply({
++              tenantId: tenant.id,
++              conversationId: conversation.id,
++              messageId: inboundMessage.id,
++              contactName: contact.name || contact.phoneNumber,
++              content: inboundBody,
++            }).catch((error) =>
++              console.warn("[whatsapp-notification] inbound alert failed", error),
++            );
++
++            // Emit MESSAGE_RECEIVED to subscribed webhooks (fire-and-forget).
++            void emitWebhookEvent(tenant.id, "MESSAGE_RECEIVED", realtimePayload);
++
++            // Run tenant automation rules (Settings → Automation). Fire-and-forget
++            // and fully error-swallowed so a misconfigured rule can never break
++            // the inbound path. A brand-new conversation also fires
++            // CONVERSATION_CREATED before MESSAGE_CREATED.
++            if (!isOptOut && !contact.optedOut) {
++              void fireAutomation({
++                tenantId: tenant.id,
++                conversationId: conversation.id,
++                events: existingConvo
++                  ? ["MESSAGE_CREATED"]
++                  : ["CONVERSATION_CREATED", "MESSAGE_CREATED"],
++                context: {
++                  body: inboundBody,
++                  channel: "whatsapp",
++                  contactName: contact.name ?? "",
++                  contactPhone: contact.phoneNumber,
++                },
++              });
++            }
++
++            // A notification preview follows the same assignment boundary as the inbox.
++            void sendToConversationViewers(tenant.id, conversation.id, {
++              title: contact.name || contact.phoneNumber,
++              body: inboundBody.length > 140
++                ? `${inboundBody.slice(0, 140)}…`
++                : inboundBody,
++              data: {
++                type: "message",
++                conversationId: conversation.id,
++                contactId: contact.id,
++                messageId: inboundMessage.id,
++              },
++            }).catch((error) => console.warn("[push] inbound notification failed", error));
++
++            // NPS capture (Phase C): if this contact was asked an NPS score
++            // and this message is a 0–10, record it. Best-effort and
++            // fire-and-forget — a survey hiccup never blocks the webhook.
++            void captureNpsReply({
++              tenantId: tenant.id,
++              contactId: contact.id,
++              text: inboundBody,
++            }).catch(() => undefined);
++
++            // Form submissions have their own event. A first media message can
++            // trigger a flow without resuming one that is waiting for text.
++            const buttonId = msg.type === "interactive" && msg.interactive?.button_reply?.id;
++            const reply: ButtonReply | undefined = typeof buttonId === "string" && buttonId
++              ? { kind: "button", buttonId }
++              : msg.type === "text" && typeof msg.text?.body === "string"
++                ? { kind: "text", text: msg.text.body }
++                : undefined;
++            const replyText = reply?.kind === "button" ? reply.buttonId : flowReplyText;
++            // A shared pin can answer a waiting "Ask for location" step. It never starts other bots.
++            const sharedLocation = msg.type === "location" ? extractInboundLocation(msg) ?? undefined : undefined;
++            if ((replyText || inboundMessage.isFirstMessage || sharedLocation) && !msg.interactive?.nfm_reply && !isOptOut && !contact.optedOut) {
++              const freshContact = await prisma.contact.findFirst({
++                where: { id: contact.id, tenantId: tenant.id },
++                select: { optedOut: true },
++              });
++              if (freshContact && !freshContact.optedOut) {
++                const timestamp = Number(msg.timestamp);
++                const providerInboundAt = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp * 1000) : null;
++                const inboundAt = providerInboundAt && Number.isFinite(providerInboundAt.getTime()) ? providerInboundAt : inboundMessage.createdAt;
++                void (async () => {
++                  // "Already paid" on payment reminders (ADR-090) comes before chatbots.
++                  if (replyText) {
++                    const isButton = msg.type === "button" || (msg.type === "interactive" && Boolean(msg.interactive?.button_reply));
++                    const button = isButton && typeof quotedProviderId === "string" && quotedProviderId
++                      ? { senderPhoneNumberId: phoneNumberId, providerMessageId: quotedProviderId, labels: [replyText, inboundBody] }
++                      : undefined;
++                    if (await handlePaymentClaimInbound({
++                      tenantId: tenant.id,
++                      contactId: contact.id,
++                      conversationId: conversation.id,
++                      button,
++                      typedText: msg.type === "text" ? msg.text?.body : null,
++                      // Meta sends whole seconds. A prompt opened in the same
++                      // second is eligible for the customer's reply.
++                      inboundAt: providerInboundAt && Number.isFinite(providerInboundAt.getTime())
++                        ? new Date(inboundAt.getTime() + 999) : inboundAt,
++                    })) return;
++                  }
++                  if ((replyText || sharedLocation) && await resumeWaitingFlowRuns({
+                     tenantId: tenant.id,
+                     contactId: contact.id,
+                     conversationId: conversation.id,
+-                    button,
+-                    typedText: msg.type === "text" ? msg.text?.body : null,
+-                    // Meta sends whole seconds. A prompt opened in the same
+-                    // second is eligible for the customer's reply.
+-                    inboundAt: providerInboundAt && Number.isFinite(providerInboundAt.getTime())
+-                      ? new Date(inboundAt.getTime() + 999) : inboundAt,
++                    inboundText: replyText ?? "",
++                    reply,
++                    location: sharedLocation,
++                    inboundAt,
+                   })) return;
++                  if (!replyText && !inboundMessage.isFirstMessage) return;
++                  await dispatchInboundMessageFlows({
++                    tenantId: tenant.id,
++                    contactId: contact.id,
++                    conversationId: conversation.id,
++                    text: replyText ?? "",
++                    label: replyText ? inboundBody : undefined,
++                    firstMessage: inboundMessage.isFirstMessage,
++                    inboundAt: inboundMessage.createdAt,
++                    adReferral: referral && (referral.source_type === "ad" || referral.ctwa_clid)
++                      ? { adId: referral.source_id ?? null, headline: referral.headline ?? null }
++                      : undefined,
++                  });
++                })();
++              }
++            }
++
++            // Auto-score on first-ever inbound from a brand-new contact.
++            // Skips silently if Anthropic key isn't set — never blocks webhook.
++            const isFirstInbound = !contactExisted;
++            if (isFirstInbound) {
++              void (async () => {
++                try {
++                  const ageDays = Math.floor(
++                    (Date.now() - contact.createdAt.getTime()) / 86_400_000,
++                  );
++                  const result = await scoreLead(tenant.id, {
++                    contactName: contact.name,
++                    tags: contact.tags,
++                    customFields: {},
++                    daysSinceCreated: ageDays,
++                    daysSinceLastInteraction: 0,
++                    inboundMessages: 1,
++                    outboundMessages: 0,
++                    openLeadsCount: 0,
++                    leadTitles: [],
++                  });
++                  await prisma.contact.update({
++                    where: { id: contact.id },
++                    data: {
++                      aiScore: Math.max(0, Math.min(1, result.probability)),
++                    },
++                  });
++                } catch (err) {
++                  // Don't surface — the AI key may not be configured.
++                  console.warn(
++                    "[whatsapp:auto-score] skipped:",
++                    (err as Error).message,
++                  );
+                 }
+-                if ((replyText || sharedLocation) && await resumeWaitingFlowRuns({
+-                  tenantId: tenant.id,
+-                  contactId: contact.id,
+-                  conversationId: conversation.id,
+-                  inboundText: replyText ?? "",
+-                  reply,
+-                  location: sharedLocation,
+-                  inboundAt,
+-                })) return;
+-                if (!replyText && !inboundMessage.isFirstMessage) return;
+-                await dispatchInboundMessageFlows({
+-                  tenantId: tenant.id,
+-                  contactId: contact.id,
+-                  conversationId: conversation.id,
+-                  text: replyText ?? "",
+-                  label: replyText ? inboundBody : undefined,
+-                  firstMessage: inboundMessage.isFirstMessage,
+-                  inboundAt: inboundMessage.createdAt,
+-                  adReferral: referral && (referral.source_type === "ad" || referral.ctwa_clid)
+-                    ? { adId: referral.source_id ?? null, headline: referral.headline ?? null }
+-                    : undefined,
+-                });
+               })();
+             }
+-          }
+-
+-          // Auto-score on first-ever inbound from a brand-new contact.
+-          // Skips silently if Anthropic key isn't set — never blocks webhook.
+-          const isFirstInbound = !contactExisted;
+-          if (isFirstInbound) {
+-            void (async () => {
+-              try {
+-                const ageDays = Math.floor(
+-                  (Date.now() - contact.createdAt.getTime()) / 86_400_000,
+-                );
+-                const result = await scoreLead(tenant.id, {
+-                  contactName: contact.name,
+-                  tags: contact.tags,
+-                  customFields: {},
+-                  daysSinceCreated: ageDays,
+-                  daysSinceLastInteraction: 0,
+-                  inboundMessages: 1,
+-                  outboundMessages: 0,
+-                  openLeadsCount: 0,
+-                  leadTitles: [],
+-                });
+-                await prisma.contact.update({
+-                  where: { id: contact.id },
+-                  data: {
+-                    aiScore: Math.max(0, Math.min(1, result.probability)),
+-                  },
+-                });
+-              } catch (err) {
+-                // Don't surface — the AI key may not be configured.
+-                console.warn(
+-                  "[whatsapp:auto-score] skipped:",
+-                  (err as Error).message,
+-                );
+-              }
+-            })();
+-          }
++          });
+         }
+ 
+       }
+     }
+-  } catch (err) {
+-    console.error("[whatsapp:webhook] processing error", err);
++    if (!res.headersSent) res.status(200).send("EVENT_RECEIVED");
++  } catch {
++    // Do not expose provider payloads, contact data or database diagnostics.
++    // A transient persistence failure must be retried by Meta, never ACKed.
++    console.error("[whatsapp:webhook] inbound persistence failed");
++    if (!res.headersSent) res.status(503).send("Temporarily unavailable");
+   } finally {
++    // Also run follow-ups for messages committed before a later batch item
++    // failed. Provider-id dedupe prevents another invocation on Meta's retry.
++    void (async () => {
++      for (const followUp of inboundFollowUps) {
++        try { await followUp(); }
++        catch { console.warn("[whatsapp:webhook] inbound follow-up failed"); }
++      }
++    })();
++    for (const call of persistedCalls) {
++      void refreshCallViewers(call).catch(() => console.warn("[whatsapp:webhook] call view refresh failed"));
++    }
+     // Let the Inbox record the inbound timestamp before a chatbot replies.
+     // A later form failure does not suppress follow-up for a committed form.
+     for (const notify of formNotifications) {
+--- a/apps/api/src/routes/whatsappInboundMedia.routes.test.ts
++++ b/apps/api/src/routes/whatsappInboundMedia.routes.test.ts
+@@ -13,6 +13,7 @@
+ const mocks = vi.hoisted(() => ({
+   tenant: vi.fn(),
+   contact: vi.fn(),
++  upsertContact: vi.fn(),
+   updateMessage: vi.fn(),
+   findNumber: vi.fn(),
+   findIdentity: vi.fn(),
+@@ -27,15 +28,19 @@
+   emitWebhook: vi.fn(),
+   resume: vi.fn(),
+   dispatch: vi.fn(),
++  respond: vi.fn(),
++  transaction: vi.fn(),
++  notifyOptIn: vi.fn(),
+ }));
+ 
+ vi.mock("@nexaflow/db", async (importOriginal) => ({
+   ...await importOriginal<typeof import("@nexaflow/db")>(),
+   prisma: {
+     tenant: { findUnique: mocks.tenant },
+-    contact: { findUnique: mocks.contact, upsert: mocks.contact, findFirst: mocks.contact },
++    contact: { findUnique: mocks.contact, upsert: mocks.upsertContact, findFirst: mocks.contact },
+     message: { update: mocks.updateMessage },
+     wabaNumber: { findFirst: mocks.findReceiptMode },
++    $transaction: mocks.transaction,
+   },
+ }));
+ vi.mock("../services/platformSettings.service", async (importOriginal) => ({
+@@ -55,6 +60,10 @@
+   ...await importOriginal<typeof import("../services/whatsappWebhook.service")>(),
+   hasProcessedMetaMessage: mocks.hasProcessed,
+   createInboundMessageOnce: mocks.createMessage,
++}));
++vi.mock("../services/optIn.service", async (importOriginal) => ({
++  ...await importOriginal<typeof import("../services/optIn.service")>(),
++  notifyInboundOptIn: mocks.notifyOptIn,
+ }));
+ vi.mock("../services/whatsappFormResponse.service", async (importOriginal) => ({
+   ...await importOriginal<typeof import("../services/whatsappFormResponse.service")>(),
+@@ -71,7 +80,7 @@
+ vi.mock("../services/pushNotification.service", () => ({ sendToConversationViewers: async () => undefined }));
+ vi.mock("../services/nps.service", () => ({ captureNpsReply: async () => undefined }));
+ vi.mock("../services/flow/flowWait.service", () => ({ resumeWaitingFlowRuns: mocks.resume }));
+-vi.mock("../services/flow/flowTrigger.service", () => ({ dispatchInboundMessageFlows: mocks.dispatch }));
++vi.mock("../services/flow/flowTrigger.service", () => ({ dispatchInboundMessageFlows: mocks.dispatch, dispatchFlowTriggers: vi.fn() }));
+ 
+ let server: Server;
+ let url: string;
+@@ -84,6 +93,11 @@
+ beforeAll(async () => {
+   const app = express();
+   app.use(express.json({ verify: (req, _res, buffer) => Object.assign(req, { rawBody: buffer }) }));
++  app.use((_req, res, next) => {
++    const send = res.send.bind(res);
++    res.send = ((body: unknown) => { mocks.respond(res.statusCode); return send(body); }) as typeof res.send;
++    next();
++  });
+   app.use("/webhooks/whatsapp", webhookRouter);
+   await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+   const address = server.address();
+@@ -96,6 +110,7 @@
+   vi.resetAllMocks();
+   mocks.tenant.mockResolvedValue(tenant);
+   mocks.contact.mockResolvedValue({ id: "contact-a", name: "Customer", phoneNumber: "+12025550101", optedOut: false });
++  mocks.upsertContact.mockImplementation((...args) => mocks.contact(...args));
+   mocks.findNumber.mockResolvedValue({ tenantId: tenant.id, wabaNumberId: "number-row" });
+   mocks.findIdentity.mockResolvedValue({ phoneNumberId: "secondary-phone", accessToken: "secondary-credential" });
+   mocks.findConversation.mockResolvedValue({ conversation, existingConvo: conversation, now: createdAt });
+@@ -103,6 +118,10 @@
+   mocks.hasProcessed.mockResolvedValue(false);
+   mocks.download.mockResolvedValue({ mediaUrl, mimeType: "image/jpeg", sizeBytes: 42 });
+   mocks.resume.mockResolvedValue(false);
++  mocks.notifyOptIn.mockImplementation(async args => {
++    const actual = await vi.importActual<typeof import("../services/optIn.service")>("../services/optIn.service");
++    return actual.notifyInboundOptIn(args);
++  });
+ });
+ 
+ async function deliverMessages(phoneNumberId: string, messages: Record<string, unknown>[], validSignature = true) {
+@@ -122,6 +141,230 @@
+   expect(response.status).toBe(200);
+   expect(await response.text()).toBe("EVENT_RECEIVED");
+ }
++
++describe("durable ordinary inbound acknowledgement", () => {
++  const hi = { from: "12025550101", id: "durable-hi-message", timestamp, type: "text", text: { body: "Hi" } };
++  const stages = ["contact", "conversation", "message"] as const;
++  function stageMock(stage: typeof stages[number]) {
++    return stage === "contact" ? mocks.upsertContact : stage === "conversation" ? mocks.findConversation : mocks.createMessage;
++  }
++  function stageResult(stage: typeof stages[number]) {
++    return stage === "contact" ? { id: "contact-a", name: "Customer", phoneNumber: "+12025550101", optedOut: false }
++      : stage === "conversation" ? { conversation, existingConvo: conversation, now: createdAt }
++      : { id: hi.id, createdAt, isFirstMessage: false };
++  }
++
++  it.each(stages)("does not acknowledge before the %s write completes", async stage => {
++    let release!: (value: unknown) => void;
++    stageMock(stage).mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
++    const response = deliverMessages("secondary-phone", [hi]);
++    try {
++      await vi.waitFor(() => expect(stageMock(stage)).toHaveBeenCalledTimes(1));
++      expect(mocks.respond).not.toHaveBeenCalled();
++      expect(mocks.emitWebhook).not.toHaveBeenCalled();
++      expect(mocks.dispatch).not.toHaveBeenCalled();
++    } finally { release(stageResult(stage)); }
++    expect((await response).status).toBe(200);
++    await vi.waitFor(() => expect(mocks.emitWebhook).toHaveBeenCalledWith(tenant.id, "MESSAGE_RECEIVED", expect.objectContaining({ messageId: hi.id })));
++  });
++
++  it.each(stages)("returns 503 for a rejected %s write and accepts the provider retry once", async stage => {
++    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
++    stageMock(stage).mockRejectedValueOnce(new Error("Private database detail that must not be logged"));
++    try {
++      const failed = await deliverMessages("secondary-phone", [hi]);
++      expect(failed.status).toBe(503); expect(await failed.text()).toBe("Temporarily unavailable");
++      expect(mocks.respond).not.toHaveBeenCalledWith(200);
++      expect(mocks.emitWebhook).not.toHaveBeenCalled();
++      expect(JSON.stringify(error.mock.calls)).not.toContain("Private database detail");
++      await postMessages("secondary-phone", [hi]);
++      await vi.waitFor(() => expect(mocks.emitWebhook).toHaveBeenCalledTimes(1));
++      mocks.hasProcessed.mockResolvedValue(true);
++      await postMessages("secondary-phone", [hi]);
++      expect(mocks.emitWebhook).toHaveBeenCalledTimes(1);
++      expect(mocks.createMessage).toHaveBeenCalledTimes(stage === "message" ? 2 : 1);
++    } finally { error.mockRestore(); }
++  });
++
++  it("persists every message in a batch before acknowledging or starting follow-ups", async () => {
++    let release!: (value: unknown) => void;
++    mocks.createMessage.mockResolvedValueOnce({ id: "first", createdAt, isFirstMessage: false })
++      .mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
++    const response = deliverMessages("secondary-phone", [{ ...hi, id: "first" }, { ...hi, id: "second" }]);
++    try {
++      await vi.waitFor(() => expect(mocks.createMessage).toHaveBeenCalledTimes(2));
++      expect(mocks.respond).not.toHaveBeenCalled();
++      expect(mocks.emitWebhook).not.toHaveBeenCalled();
++    } finally { release({ id: "second", createdAt, isFirstMessage: false }); }
++    expect((await response).status).toBe(200);
++    await vi.waitFor(() => expect(mocks.emitWebhook).toHaveBeenCalledTimes(2));
++  });
++
++  it("keeps a committed message's follow-up once when a later batch write fails", async () => {
++    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
++    const accepted = new Set<string>();
++    mocks.hasProcessed.mockImplementation(id => Promise.resolve(accepted.has(id)));
++    let failSecond = true;
++    mocks.createMessage.mockImplementation(async ({ metaMessageId }) => {
++      if (metaMessageId === "second" && failSecond) { failSecond = false; throw new Error("write failed"); }
++      accepted.add(metaMessageId); return { id: metaMessageId, createdAt, isFirstMessage: false };
++    });
++    const batch = [{ ...hi, id: "first" }, { ...hi, id: "second" }];
++    try {
++      expect((await deliverMessages("secondary-phone", batch)).status).toBe(503);
++      await vi.waitFor(() => expect(mocks.emitWebhook).toHaveBeenCalledTimes(1));
++      await postMessages("secondary-phone", batch);
++      await vi.waitFor(() => expect(mocks.emitWebhook).toHaveBeenCalledTimes(2));
++      expect(mocks.emitWebhook.mock.calls.map(call => call[2].messageId)).toEqual(["first", "second"]);
++    } finally { error.mockRestore(); }
++  });
++
++  it("acknowledges committed messages despite a failed follow-up and continues the next message", async () => {
++    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
++    mocks.emit.mockImplementationOnce(() => { throw new Error("Private downstream detail"); });
++    try {
++      const response = await deliverMessages("secondary-phone", [{ ...hi, id: "first" }, { ...hi, id: "second" }]);
++      expect(response.status).toBe(200);
++      expect(mocks.createMessage).toHaveBeenCalledTimes(2);
++      await vi.waitFor(() => expect(mocks.emitWebhook).toHaveBeenCalledWith(tenant.id, "MESSAGE_RECEIVED", expect.objectContaining({ messageId: "second" })));
++      expect(warn).toHaveBeenCalledWith("[whatsapp:webhook] inbound follow-up failed");
++      expect(JSON.stringify(warn.mock.calls)).not.toContain("Private downstream detail");
++    } finally { warn.mockRestore(); }
++  });
++
++  it.each(["conversation", "message"] as const)("diagnoses an unavailable or concurrently replayed %s without exposing message data", async stage => {
++    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
++    stageMock(stage).mockResolvedValueOnce(null);
++    try {
++      await postMessages("secondary-phone", [hi]);
++      expect(warn).toHaveBeenCalledWith("[whatsapp:webhook] signed inbound skipped", {
++        reason: stage === "conversation" ? "thread_unavailable_or_duplicate" : "message_unavailable_or_duplicate", count: 1,
++      });
++      expect(mocks.emitWebhook).not.toHaveBeenCalled();
++      expect(JSON.stringify(warn.mock.calls)).not.toContain(hi.id);
++    } finally { warn.mockRestore(); }
++  });
++
++  it("reports an unknown signed receiving number without logging the message or provider identifiers", async () => {
++    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
++    mocks.findNumber.mockResolvedValue(null);
++    try {
++      await postMessages("private-unmapped-phone", [{ ...hi, text: { body: "Private customer message" } }]);
++      expect(warn).toHaveBeenCalledWith("[whatsapp:webhook] signed inbound skipped", { reason: "unknown_receiving_number", count: 1 });
++      expect(JSON.stringify(warn.mock.calls)).not.toContain("Private customer message");
++      expect(JSON.stringify(warn.mock.calls)).not.toContain("private-unmapped-phone");
++      expect(mocks.createMessage).not.toHaveBeenCalled();
++    } finally { warn.mockRestore(); }
++  });
++
++  it.each([undefined, "", "US.private-bsuid", "01234567890"])("retries a missing or invalid sender phone (%s) without inventing a contact identity", async from => {
++    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
++    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
++    try {
++      const response = await deliverMessages("secondary-phone", [{ ...hi, from, from_user_id: "US.private-bsuid", text: { body: "Private username message" } }]);
++      expect(response.status).toBe(503);
++      expect(await response.text()).toBe("Temporarily unavailable");
++      expect(mocks.upsertContact).not.toHaveBeenCalled();
++      expect(mocks.findConversation).not.toHaveBeenCalled();
++      expect(mocks.createMessage).not.toHaveBeenCalled();
++      expect(mocks.emitWebhook).not.toHaveBeenCalled();
++      expect(warn).toHaveBeenCalledWith("[whatsapp:webhook] signed inbound unsupported sender", { reason: "missing_or_invalid_sender_phone", count: 1 });
++      expect(JSON.stringify([...warn.mock.calls, ...error.mock.calls])).not.toContain("private-bsuid");
++      expect(JSON.stringify([...warn.mock.calls, ...error.mock.calls])).not.toContain("Private username message");
++    } finally { warn.mockRestore(); error.mockRestore(); }
++  });
++});
++
++describe("durable inbound consent ordering", () => {
++  async function consentFixture() {
++    const { createInboundMessageOnce } = await vi.importActual<typeof import("../services/whatsappWebhook.service")>("../services/whatsappWebhook.service");
++    const saved = new Set<string>();
++    const state = { optedOut: false, optedOutAt: null as Date | null, optedInAt: null as Date | null, optInSource: null as string | null };
++    let failConsent = false;
++    mocks.contact.mockImplementation(async () => ({ id: "contact-a", name: "Customer", phoneNumber: "+12025550101", ...state }));
++    mocks.hasProcessed.mockImplementation(async id => saved.has(id));
++    mocks.createMessage.mockImplementation(createInboundMessageOnce);
++    mocks.transaction.mockImplementation(async work => {
++      const pending = { ...state };
++      const inserted: string[] = [];
++      const result = await work({
++        conversation: {
++          findUnique: async () => ({
++            contact: { optedOut: pending.optedOut }, tenant: { wabaPhoneNumber: "primary-phone" },
++            wabaNumber: { tenantId: tenant.id, phoneNumberId: "secondary-phone" },
++          }),
++          findFirst: async () => null,
++          update: async () => ({}),
++        },
++        message: { create: async ({ data }: any) => {
++          if (saved.has(data.metaMessageId)) throw { code: "P2002" };
++          inserted.push(data.metaMessageId); return { ...data, id: data.metaMessageId, createdAt };
++        } },
++        contact: { updateMany: async ({ where, data }: any) => {
++          if (failConsent) { failConsent = false; throw new Error("Private consent database detail"); }
++          if ((where.optedOut !== undefined && where.optedOut !== pending.optedOut)
++            || (where.optedInAt === null && pending.optedInAt !== null)) return { count: 0 };
++          Object.assign(pending, data); return { count: 1 };
++        } },
++      });
++      Object.assign(state, pending);
++      inserted.forEach(id => saved.add(id));
++      return result;
++    });
++    return { state, saved, rejectConsentOnce: () => { failConsent = true; } };
++  }
++
++  it.each([
++    { texts: ["START", "STOP"], optedOut: true },
++    { texts: ["STOP", "START"], optedOut: false },
++  ])("commits $texts in order before acknowledging and preserves final consent on replay", async ({ texts, optedOut }) => {
++    const { state, saved } = await consentFixture();
++    const batch = texts.map((body, index) => ({ from: "12025550101", id: `consent-${index}`, timestamp, type: "text", text: { body } }));
++    mocks.respond.mockImplementation(status => {
++      expect(status).toBe(200); expect(saved.size).toBe(2); expect(state.optedOut).toBe(optedOut);
++      expect(mocks.emitWebhook).not.toHaveBeenCalled();
++    });
++    await postMessages("secondary-phone", batch);
++    mocks.respond.mockReset();
++    await vi.waitFor(() => expect(mocks.emitWebhook.mock.calls.filter(call => call[1] === "MESSAGE_RECEIVED")).toHaveLength(2));
++    expect(state.optedOut).toBe(optedOut);
++    await postMessages("secondary-phone", batch);
++    expect(mocks.createMessage).toHaveBeenCalledTimes(2);
++    expect(state.optedOut).toBe(optedOut);
++  });
++
++  it("rolls back a message when its consent write fails so a retry persists both once", async () => {
++    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
++    const { saved, state, rejectConsentOnce } = await consentFixture();
++    const message = { from: "12025550101", id: "retry-consent", timestamp, type: "text", text: { body: "START" } };
++    rejectConsentOnce();
++    try {
++      expect((await deliverMessages("secondary-phone", [message])).status).toBe(503);
++      expect(saved.size).toBe(0); expect(state.optedInAt).toBeNull();
++      expect(mocks.emitWebhook).not.toHaveBeenCalled();
++      expect(JSON.stringify(error.mock.calls)).not.toContain("Private consent database detail");
++      await postMessages("secondary-phone", [message]);
++      await vi.waitFor(() => expect(mocks.emitWebhook.mock.calls.filter(call => call[1] === "MESSAGE_RECEIVED")).toHaveLength(1));
++      expect(saved.size).toBe(1); expect(state.optInSource).toBe("replied_start");
++      await postMessages("secondary-phone", [message]);
++      expect(mocks.createMessage).toHaveBeenCalledTimes(2);
++    } finally { error.mockRestore(); }
++  });
++
++  it("continues media and realtime follow-ups if the committed consent notification fails", async () => {
++    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
++    await consentFixture();
++    mocks.notifyOptIn.mockRejectedValueOnce(new Error("Private consent notification detail"));
++    const message = { from: "12025550101", id: "consent-media", timestamp, type: "image", image: { id: "media-id" } };
++    try {
++      await postMessages("secondary-phone", [message]);
++      await vi.waitFor(() => expect(mocks.emitWebhook).toHaveBeenCalledWith(tenant.id, "MESSAGE_RECEIVED", expect.objectContaining({ messageId: message.id })));
++      await vi.waitFor(() => expect(mocks.download).toHaveBeenCalledTimes(1));
++      expect(warn).toHaveBeenCalledWith("[whatsapp:webhook] consent follow-up failed");
++      expect(JSON.stringify(warn.mock.calls)).not.toContain("Private consent notification detail");
++    } finally { warn.mockRestore(); }
++  });
++});
+ 
+ it.each(["primary-phone", "secondary-phone"])("accepts signed plain Hi for the exact receiving number %s and ignores a replay", async phoneNumberId => {
+   mocks.findIdentity.mockResolvedValue({ phoneNumberId, accessToken: "receiving-number-credential" });
+--- a/apps/api/src/services/whatsappWebhook.service.ts
++++ b/apps/api/src/services/whatsappWebhook.service.ts
+@@ -2,6 +2,7 @@
+ import { ConversationChannel, Message, Prisma, prisma } from "@nexaflow/db";
+ import { MessageDirection, MessageStatus } from "@nexaflow/shared";
+ import { withWhatsAppConversationTransaction } from "./whatsappConversation.service";
++import { recordOptIn, type RecordedInboundOptIn } from "./optIn.service";
+ 
+ function hasConfiguredSecret(secret: string | undefined): secret is string {
+   return Boolean(
+@@ -69,9 +70,11 @@
+   /** Local id of the message this inbound quotes (reply-to), if resolved. */
+   replyToId?: string | null;
+   optOut?: { tenantId: string; contactId: string };
++  /** Consent is committed atomically with the verified WhatsApp message. */
++  optInSource?: string;
+   /** The verified receiving phone from the WhatsApp webhook metadata. */
+   whatsappScope?: { tenantId: string; contactId: string; phoneNumberId: string };
+-}): Promise<(Message & { isFirstMessage?: boolean }) | null> {
++}): Promise<(Message & { isFirstMessage?: boolean; inboundOptIn?: RecordedInboundOptIn }) | null> {
+   const data = {
+     conversationId: input.conversationId,
+     direction: MessageDirection.INBOUND,
+@@ -96,6 +99,12 @@
+         where: { id: input.conversationId, tenantId, contactId },
+         data: { isActive: false },
+       });
++    } else if (input.optInSource && input.whatsappScope) {
++      const { tenantId, contactId } = input.whatsappScope;
++      const consent = await recordOptIn({
++        tenantId, contactId, source: input.optInSource, at: message.createdAt, db: tx,
++      });
++      return { ...message, inboundOptIn: { source: input.optInSource, ...consent } };
+     }
+     return message;
+   };
+--- a/apps/api/src/services/optIn.service.ts
++++ b/apps/api/src/services/optIn.service.ts
+@@ -93,6 +93,25 @@
+   return { changed: r.count > 0, resubscribed: false };
+ }
+ 
++export type RecordedInboundOptIn = { source: string; changed: boolean; resubscribed: boolean };
++
++/** Follow-ups for consent that has already committed with its inbound message. */
++export async function notifyInboundOptIn(args: { tenantId: string; contactId: string; consent: RecordedInboundOptIn }) {
++  const { source, changed, resubscribed } = args.consent;
++  if (source === "inbound_message" || !changed) return;
++  const [{ dispatchFlowTriggers }, { emitWebhookEvent }] = await Promise.all([
++    import("./flow/flowTrigger.service"),
++    import("./webhook.service"),
++  ]);
++  void dispatchFlowTriggers({
++    tenantId: args.tenantId, trigger: "opt_in", contactId: args.contactId,
++    initialVars: { consentSource: source },
++  });
++  void emitWebhookEvent(args.tenantId, "CONTACT_OPTED_IN", {
++    contactId: args.contactId, source, resubscribed,
++  });
++}
++
+ /**
+  * After an inbound message is stored: record an explicit opt-in it carries,
+  * or the implicit first-message opt-in. Explicit ones start Opt-in chatbots
+@@ -105,19 +124,7 @@
+     const result = await recordOptIn({
+       tenantId: args.tenantId, contactId: args.contactId, source: explicit?.source ?? "inbound_message", at: args.at,
+     });
+-    if (explicit && result.changed) {
+-      const [{ dispatchFlowTriggers }, { emitWebhookEvent }] = await Promise.all([
+-        import("./flow/flowTrigger.service"),
+-        import("./webhook.service"),
+-      ]);
+-      void dispatchFlowTriggers({
+-        tenantId: args.tenantId, trigger: "opt_in", contactId: args.contactId,
+-        initialVars: { consentSource: explicit.source },
+-      });
+-      void emitWebhookEvent(args.tenantId, "CONTACT_OPTED_IN", {
+-        contactId: args.contactId, source: explicit.source, resubscribed: result.resubscribed,
+-      });
+-    }
++    await notifyInboundOptIn({ ...args, consent: { source: explicit?.source ?? "inbound_message", ...result } });
+     return { explicit: explicit?.source ?? null, ...result };
+   } catch (err) {
+     console.warn("[opt-in] could not record", (err as Error).message);
+--- a/apps/api/src/services/whatsappWebhook.service.test.ts
++++ b/apps/api/src/services/whatsappWebhook.service.test.ts
+@@ -234,4 +234,25 @@
+     expect(mocks.conversationFindFirst).not.toHaveBeenCalled();
+     expect(mocks.messageCreate).toHaveBeenCalledTimes(1);
+   });
++
++  it("commits explicit opt-in with the message using only its verified tenant and contact", async () => {
++    mocks.contactUpdateMany.mockResolvedValue({ count: 1 });
++    mocks.messageCreate.mockResolvedValue({ id: "new-message", createdAt: new Date("2026-12-10T00:00:00Z") });
++    await expect(createInboundMessageOnce({ ...input, optInSource: "replied_start" })).resolves.toMatchObject({
++      inboundOptIn: { source: "replied_start", changed: true, resubscribed: true },
++    });
++    expect(mocks.contactUpdateMany).toHaveBeenCalledWith({
++      where: { id: whatsappScope.contactId, tenantId: whatsappScope.tenantId, optedOut: true },
++      data: { optedOut: false, optedOutAt: null, optedInAt: new Date("2026-12-10T00:00:00Z"), optInSource: "replied_start" },
++    });
++    mocks.messageCreate.mockRejectedValueOnce({ code: "P2002" });
++    await expect(createInboundMessageOnce({ ...input, optInSource: "replied_start" })).resolves.toBeNull();
++    expect(mocks.contactUpdateMany).toHaveBeenCalledTimes(1);
++  });
++
++  it("propagates a failed consent write from the same message transaction", async () => {
++    mocks.contactUpdateMany.mockRejectedValue(new Error("consent unavailable"));
++    await expect(createInboundMessageOnce({ ...input, optInSource: "inbound_message" })).rejects.toThrow("consent unavailable");
++    expect(mocks.transaction).toHaveBeenCalledTimes(1);
++  });
+ });
