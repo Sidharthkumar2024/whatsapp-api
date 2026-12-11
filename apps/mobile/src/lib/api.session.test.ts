@@ -145,3 +145,31 @@ it("holds a dispatched outbox send after an account switch instead of automatica
   await tokenStore.set(A); useAuth.setState({ user }); await flushQueuedMessages(args);
   expect(network).toHaveBeenCalledTimes(1); expect((await listQueuedMessages(owner))[0].state).toBe("held");
 });
+
+it("preserves first-page and cursor-page metadata through the existing GET client", async () => {
+  clients[0].get.mockResolvedValueOnce({ data: { success: true, data: [{ id: "one" }], pagination: { total: 2, nextCursor: "opaque+/=" } } })
+    .mockResolvedValueOnce({ data: { success: true, data: [{ id: "two" }], pagination: { nextCursor: null, hasMore: false } } });
+  expect(await api.getPage<{ id: string }>("/api/v1/conversations?limit=100")).toEqual({ data: [{ id: "one" }], nextCursor: "opaque+/=", hasMore: true });
+  expect(await api.getPage<{ id: string }>("/api/v1/conversations?cursor=opaque")).toEqual({ data: [{ id: "two" }], nextCursor: null, hasMore: false });
+  expect(clients[0].get.mock.calls.at(-1)?.[1]).toMatchObject({ _nexaFlowGeneration: authSession.generation() });
+});
+it("rejects absent or inconsistent metadata rather than inventing the end of Inbox history", async () => {
+  for (const pagination of [undefined, {}, { nextCursor: "" }, { nextCursor: 1 }, { nextCursor: "next", hasMore: false }, { nextCursor: null, hasMore: true }]) {
+    clients[0].get.mockResolvedValueOnce({ data: { success: true, data: [], pagination } });
+    await expect(api.getPage("/api/v1/conversations")).rejects.toMatchObject({ code: "INVALID_PAGE" });
+  }
+});
+it("rejects a late paginated read after account switching without a new transport or replay", async () => {
+  await tokenStore.set(A);
+  const response = deferred<unknown>(); let reachedNetwork = false;
+  clients[0].get.mockImplementationOnce(async (url: string, config: object) => {
+    const prepared = await clients[0].handlers.request({ ...config, url, headers: {} });
+    reachedNetwork = true; const data = await response.promise;
+    return clients[0].handlers.success({ data, config: prepared });
+  });
+  const reading = api.getPage("/api/v1/conversations?cursor=old");
+  await reached(() => reachedNetwork); await tokenStore.set(B);
+  response.resolve({ success: true, data: [{ id: "private-old" }], pagination: { nextCursor: null } });
+  await expect(reading).rejects.toMatchObject({ code: "RESPONSE_ACCOUNT_CHANGED" });
+  expect(clients[0].request).not.toHaveBeenCalled();
+});
