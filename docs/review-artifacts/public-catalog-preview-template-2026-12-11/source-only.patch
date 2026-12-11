@@ -1,0 +1,243 @@
+--- a/apps/web/e2e/mobile-page.spec.ts
++++ b/apps/web/e2e/mobile-page.spec.ts
+@@ -6,7 +6,7 @@
+   await expect(page.getByRole("heading", { level: 1, name: "Your team inbox. Ready to go." })).toBeVisible();
+   const download = page.getByRole("link", { name: "Download Android preview", exact: true });
+   await expect(download).toHaveAttribute("href", ANDROID_PREVIEW_APK_URL);
+-  await expect(download).toHaveAttribute("href", "https://whatsapp.nexadly.com/downloads/Nexa-Flow-Preview-0.2.6.apk");
++  await expect(download).toHaveAttribute("href", "https://whatsapp.nexadly.com/downloads/Nexa-Flow-Preview-0.2.8.apk");
+   await expect(page.getByText(`Android preview ${ANDROID_PREVIEW_VERSION}`, { exact: false })).toBeVisible();
+   expect((await download.boundingBox())?.height).toBeGreaterThanOrEqual(48);
+ 
+--- a/apps/web/src/components/marketing/data.tsx
++++ b/apps/web/src/components/marketing/data.tsx
+@@ -14,6 +14,7 @@
+   Workflow,
+ } from "lucide-react";
+ import { PRODUCT_NAME } from "../../lib/brand";
++import { isMetaPublicConnectPaused } from "../../lib/metaPublicAvailability";
+ 
+ export const productPillars = [
+   {
+@@ -69,7 +70,7 @@
+   "Multi-location brands",
+ ];
+ 
+-export const featurePages = {
++const completeFeaturePages = {
+   inbox: {
+     title: "Shared WhatsApp Inbox",
+     intro:
+@@ -236,6 +237,31 @@
+     workflow: ["Connect a provider", "Check availability", "Open the customer", "Make or answer a call", "Review the outcome"],
+   },
+ } as const;
++
++
++// Public directory, detail pages, metadata and sitemap share this catalog.
++// Meta approval pauses discovery only; independent channels and WhatsApp stay.
++type PublicFeaturePage = {
++  title: string;
++  intro: string;
++  icon: typeof Inbox;
++  bullets: readonly string[];
++  workflow: readonly string[];
++};
++const socialPending = isMetaPublicConnectPaused("social");
++export const featurePages: Record<string, PublicFeaturePage> = Object.fromEntries(
++  Object.entries(completeFeaturePages)
++    .filter(([slug]) => !socialPending || !["social", "comment-to-dm"].includes(slug))
++    .map(([slug, page]) => [slug, socialPending && slug === "channels" ? {
++      ...page,
++      intro: "Bring WhatsApp and website conversations into the same team inbox.",
++      bullets: [
++        "Connect an official WhatsApp number and review its messaging health.",
++        "Manage website chat, YouTube publishing, email campaigns and SMS from your business account.",
++        "Give teammates access to the conversations and numbers their role permits.",
++      ],
++    } : page]),
++);
+ 
+ export const fallbackFreePlan = {
+   name: "Free Forever",
+--- a/apps/web/src/lib/portalLinks.ts
++++ b/apps/web/src/lib/portalLinks.ts
+@@ -24,7 +24,7 @@
+   return joinPortalPath(configuredPortal || publicPortal, path);
+ }
+ 
+-export const ANDROID_PREVIEW_VERSION = "0.2.6";
++export const ANDROID_PREVIEW_VERSION = "0.2.8";
+ export const ANDROID_PREVIEW_APK_URL = `https://whatsapp.nexadly.com/downloads/Nexa-Flow-Preview-${ANDROID_PREVIEW_VERSION}.apk`;
+ 
+ import { NEXADLY_ORIGINS } from "@nexaflow/shared";
+--- /dev/null
++++ b/scripts/tests/meta-public-feature-catalog.test.mjs
+@@ -0,0 +1,125 @@
++import assert from "node:assert/strict";
++import fs from "node:fs";
++import path from "node:path";
++import Module, { createRequire } from "node:module";
++import { fileURLToPath } from "node:url";
++import test from "node:test";
++
++const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
++const require = createRequire(path.join(root, "package.json"));
++const ts = require("typescript"), React = require("react");
++const { renderToStaticMarkup } = require("react-dom/server");
++const flag = "NEXT_PUBLIC_META_SOCIAL_PUBLIC_ENABLED";
++const catalog = "apps/web/src/components/marketing/data.tsx";
++const detail = "apps/web/app/features/[slug]/page.tsx";
++
++// Render the actual directory/detail JSX and its catalog. Replace app chrome,
++// framework navigation and unrelated inventories only; no browser or API call.
++function fixture(value, whatsappPaused = false) {
++  delete process.env[flag];
++  delete process.env.NEXT_PUBLIC_META_WHATSAPP_SIGNUP_PUBLIC_ENABLED;
++  if (value !== undefined) process.env[flag] = value;
++  if (whatsappPaused) process.env.NEXT_PUBLIC_META_WHATSAPP_SIGNUP_PUBLIC_ENABLED = "false";
++  const cache = new Map();
++  const mocks = new Map([
++    ["apps/web/src/components/marketing/MarketingShell.tsx", {
++      MarketingPageShell: ({ children }) => React.createElement("main", null, children),
++      SectionHeader: ({ title, description }) => React.createElement("section", null, React.createElement("h2", null, title), description),
++      CheckList: ({ items }) => React.createElement("ul", null, items.map(item => React.createElement("li", { key: item }, item))),
++    }],
++    ["apps/web/src/components/marketing/ProductMockup.tsx", { CompactProductPreview: () => null }],
++    ["apps/web/src/components/marketing/PublicStructuredData.tsx", { PublicBreadcrumbs: () => null }],
++    ["apps/web/src/components/marketing/MobileInboxPreview.tsx", { MobileInboxPreview: () => null }],
++    ["apps/web/src/lib/publicSeo.ts", {
++      publicPageMetadata: (pathname, title, description) => ({ title, description, alternates: { canonical: pathname } }),
++      PUBLIC_STATIC_PATHS: ["/", "/features"], publicPageUrl: pathname => "https://public.example.test" + pathname,
++    }],
++    ["apps/web/src/components/marketing/industries.tsx", { INDUSTRIES: [] }],
++    ["apps/web/app/learn/guides.ts", { LEARN_GUIDES: [] }],
++  ]);
++  function load(relative) {
++    const filename = path.resolve(root, relative), name = path.relative(root, filename);
++    if (mocks.has(name)) return mocks.get(name);
++    if (cache.has(filename)) return cache.get(filename).exports;
++    const mod = new Module(filename); cache.set(filename, mod);
++    mod.paths = Module._nodeModulePaths(path.dirname(filename));
++    mod.require = spec => {
++      if (spec === "next/link") return ({ href, children, ...props }) => React.createElement("a", { href, ...props }, children);
++      if (spec === "@nexaflow/shared") return { NEXADLY_ORIGINS: { api: "https://api.example.test" } };
++      if (spec === "next/navigation") return { notFound() { throw new Error("Feature not found"); } };
++      if (!spec.startsWith(".")) return createRequire(filename)(spec);
++      const target = path.resolve(path.dirname(filename), spec);
++      const resolved = [target, target + ".ts", target + ".tsx"].find(file => fs.existsSync(file) && fs.statSync(file).isFile());
++      assert.ok(resolved, "Local import exists: " + spec);
++      return load(path.relative(root, resolved));
++    };
++    const output = ts.transpileModule(fs.readFileSync(filename, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
++    mod._compile(output, filename);
++    return mod.exports;
++  }
++  return { load };
++}
++
++for (const value of ["false", " FALSE "]) {
++  test("paused public catalog removes Meta promises from rendered directory and channels: " + value, async () => {
++    const f = fixture(value);
++    const directory = renderToStaticMarkup(React.createElement(f.load("apps/web/app/features/page.tsx").default));
++    assert.doesNotMatch(directory, /Instagram|Facebook|Messenger|Comment to DM|Social Publishing|features\/(social|comment-to-dm)/);
++    const page = f.load(detail);
++    const html = renderToStaticMarkup(await page.default({ params: Promise.resolve({ slug: "channels" }) }));
++    assert.doesNotMatch(html, /Instagram|Facebook|Messenger|social publishing/i);
++    for (const word of ["WhatsApp", "website", "YouTube", "email campaigns", "SMS"]) assert.match(html, new RegExp(word));
++    const metadata = await page.generateMetadata({ params: Promise.resolve({ slug: "channels" }) });
++    assert.doesNotMatch(JSON.stringify(metadata), /Instagram|Facebook|Messenger/);
++    assert.match(metadata.description, /WhatsApp and website/);
++  });
++}
++
++test("paused Meta-only public details, static params and sitemap are not advertised", async () => {
++  const f = fixture("false"), page = f.load(detail);
++  const params = page.generateStaticParams();
++  assert.ok(params.some(item => item.slug === "channels"));
++  for (const slug of ["social", "comment-to-dm"]) {
++    assert.ok(!params.some(item => item.slug === slug));
++    assert.deepEqual(await page.generateMetadata({ params: Promise.resolve({ slug }) }), {});
++    await assert.rejects(() => page.default({ params: Promise.resolve({ slug }) }), /Feature not found/);
++  }
++  const urls = f.load("apps/web/app/sitemap.ts").default().map(item => item.url);
++  assert.ok(urls.includes("https://public.example.test/features/channels"));
++  assert.ok(!urls.some(url => /\/features\/(social|comment-to-dm)$/.test(url)));
++});
++
++for (const value of [undefined, "", "true"]) {
++  test("legacy or explicitly enabled catalog keeps original Meta pages: " + String(value), async () => {
++    const f = fixture(value), pages = f.load(catalog).featurePages;
++    assert.ok(pages.social && pages["comment-to-dm"]);
++    const html = renderToStaticMarkup(await f.load(detail).default({ params: Promise.resolve({ slug: "channels" }) }));
++    assert.match(html, /Instagram/); assert.match(html, /Facebook/); assert.match(html, /social publishing/);
++    assert.ok(f.load(detail).generateStaticParams().some(item => item.slug === "social"));
++  });
++}
++
++test("WhatsApp onboarding pause alone does not remove social feature descriptions", () => {
++  const pages = fixture(undefined, true).load(catalog).featurePages;
++  assert.ok(pages.social && pages["comment-to-dm"]);
++  assert.match(pages.channels.intro, /Instagram/);
++});
++
++
++test("actual mobile page promotes028 preview, keeps notification setup and iPhone preparation truthful", () => {
++  const f = fixture("false");
++  const links = f.load("apps/web/src/lib/portalLinks.ts");
++  assert.equal(links.ANDROID_PREVIEW_VERSION, "0.2.8");
++  assert.equal(links.ANDROID_PREVIEW_APK_URL, "https://whatsapp.nexadly.com/downloads/Nexa-Flow-Preview-0.2.8.apk");
++  const page = f.load("apps/web/app/mobile/page.tsx");
++  const html = renderToStaticMarkup(React.createElement(page.default));
++  assert.match(html, /href="https:\/\/whatsapp\.nexadly\.com\/downloads\/Nexa-Flow-Preview-0\.2\.8\.apk"/);
++  assert.match(html, /Download Android preview/); assert.match(html, /Android preview 0\.2\.8/);
++  assert.doesNotMatch(html, /Nexa-Flow-Preview-0\.2\.[67]\.apk/);
++  assert.match(html, /choose Set up alerts and allow notifications/);
++  assert.match(html, /The native iPhone app is not available for download yet/);
++  assert.doesNotMatch(html, /href="[^"\s]*(apps\.apple\.com|testflight\.apple\.com)/);
++  assert.equal(page.metadata.alternates.canonical, "/mobile");
++  assert.match(page.metadata.description, /Android preview/);
++  assert.match(page.metadata.description, /check availability of the iPhone app/);
++});
+--- a/apps/web/src/components/InboxTemplatePicker.tsx
++++ b/apps/web/src/components/InboxTemplatePicker.tsx
+@@ -49,7 +49,7 @@
+     if (!open) return;
+     const controller = new AbortController();
+     void api.get<ApprovedTemplate[]>(
+-      `/api/v1/conversations/${conversationId}/approved-templates`,
++      `/api/v1/conversations/${conversationId}/approved-templates?explainUnavailable=1`,
+       { signal: controller.signal },
+     ).then(
+       (items) => {
+--- a/apps/web/e2e/whatsapp-number-inbox.spec.ts
++++ b/apps/web/e2e/whatsapp-number-inbox.spec.ts
+@@ -1613,6 +1613,28 @@
+   expect(templateSends).toEqual([]);
+ });
+ 
++test("Template picker explains a manual connection without treating it as an empty approved list or logging out", async ({ page, baseURL }) => {
++  const { openedConvo, templateSends } = await mockInbox(page, baseURL!, "AGENT");
++  const guidance = "Approved template sending requires a verified primary WhatsApp connection. Reconnect through Continue with Meta in WhatsApp Settings, or ask your workspace admin. Saving a manual token does not complete this verification.";
++  await page.route(`**/api/v1/conversations/${openedConvo.id}/approved-templates?explainUnavailable=1`, async route => {
++    const headers = {
++      "Access-Control-Allow-Origin": new URL(baseURL!).origin,
++      "Access-Control-Allow-Headers": "Authorization, Content-Type",
++    };
++    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
++    return route.fulfill({ status: 409, headers, json: { success: false, error: { code: "CONFLICT", message: guidance } } });
++  });
++  await page.goto("/agent/inbox");
++  await page.getByRole("button", { name: /Assigned contact/ }).click();
++  await page.getByRole("button", { name: "Templates", exact: true }).click();
++  const picker = page.getByRole("region", { name: "Approved WhatsApp templates" });
++  await expect(picker.getByRole("alert")).toHaveText(guidance);
++  await expect(picker.getByText("No approved templates are available for this WhatsApp number.")).toHaveCount(0);
++  await expect(picker.getByRole("button", { name: "Confirm template send" })).toHaveCount(0);
++  await expect(page).toHaveURL(/\/agent\/inbox/);
++  expect(templateSends).toEqual([]);
++});
++
+ test("number removal leaves conversation history attached when the API declines it", async ({ page, baseURL }) => {
+   const { numberDeleteAttempts } = await mockInbox(page, baseURL!);
+   await page.goto("/whatsapp-settings");

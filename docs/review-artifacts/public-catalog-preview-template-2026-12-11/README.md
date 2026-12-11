@@ -1,0 +1,11 @@
+# Deployed THREE-file web successor
+
+This directory preserves the exact reviewed source patch, six-path before/after proof, independent source/local-guard review and actual parent-owned deployment receipt for THREE runtime files: the shared public feature catalog, the Android preview default-link constant, and one backward-compatible template-picker GET query opt-in. Test paths are review-only and were excluded from deployment.
+
+The exact patch SHA-256 is fa83ea3c379110c1f0f00a0a9651dd2acb70053fbaac6b7010c0a8f680464876. Root deployed the guarded successor and repeated verification returned already_deployed_and_verified. Exact local/server deployment receipt SHA-256 is18c68517a1bae10b1326f94afb78a8825ab8ae1fb6c010bbc9987f0ab26702c0; deployment-result.json preserves those bytes.
+
+Actual isolated-image and running checks verified the WhatsApp-first homepage; projected feature directory/channel page metadata, exact deferred feature sitemap omissions and two404 pages; Android0.2.8 download link/version and truthful notification setup/iPhone preparation; and compiled template-picker opt-in presence. The functional picker cases used controlled browser/server edges. The diagnostic API/worker change is separate; this web release does not claim backend guidance is already live. Physical phone push delivery and Meta approval/Chrome provider refusal are separate outcomes and are not marked complete here.
+
+Android0.2.8 had been published first with a complete104391264-byte public HTTP checksum and206 byte-range response. The guarded web update preserved026/027/028 APKs, existing public false flags, complete environment bytes, API, worker, Caddy, prior source/security/session controls and rollback images at deployment. Frozen installer inputs were not changed after approval.
+
+This is a private review-artifact commit. The exact patch has intentionally not been applied to this older Git source baseline, which lacks current-live prerequisites and is not claimed buildable. No dirty source baseline, dependency lockfile, credential, production environment bytes or database was imported. A local unrelated Inbox E2E change was preserved; the patch contains the exact separately reviewed live-before/test-after snapshot instead. Main is unchanged.

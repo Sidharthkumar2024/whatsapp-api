@@ -1,0 +1,26 @@
+{
+  "apps/web/e2e/mobile-page.spec.ts": {
+    "afterSha256": "8f1749dd37b50dae9dccec55fefcc6e3dc7e2a37cfdf2bc70c6fc6d03590040b",
+    "beforeSha256": "18699e18b721558fb4c94adb773fcfa7c8846f4c780390042d2eb2bfb81acdc4"
+  },
+  "apps/web/e2e/whatsapp-number-inbox.spec.ts": {
+    "afterSha256": "c7f37678d43e4246df9dcb885c09d1d08f32527281dc39522cfda1eafb53949a",
+    "beforeSha256": "9c9f55085ee45a822883e6604f9519c69db9996b06c7a0f07f6f4c908f3a474e"
+  },
+  "apps/web/src/components/InboxTemplatePicker.tsx": {
+    "afterSha256": "73aedfe1ec6532078a15b7c45854d7669f7cc495d78a0a5957bc028ee8385a45",
+    "beforeSha256": "8eee92c56a80db88798e4a79b2f96dc974caa860fa2c1578c56c979f3484e832"
+  },
+  "apps/web/src/components/marketing/data.tsx": {
+    "afterSha256": "5364f3b9a1decc05da3aeac7423de72266ce09970d2080b23606e47596151da0",
+    "beforeSha256": "d19c01797cb8e14ca8bcbd5a6c6af4f2bb8bfa9e127afcb4123aff589bf58297"
+  },
+  "apps/web/src/lib/portalLinks.ts": {
+    "afterSha256": "13b6f0fc8b38a0bd93417d40473d63145342877b18825bdccb5793632dd238c2",
+    "beforeSha256": "2c717ce02135cbf9c7cf11b38510c06ab171b8f4f85e2621bc173be5724b8ab7"
+  },
+  "scripts/tests/meta-public-feature-catalog.test.mjs": {
+    "afterSha256": "b34c4178b294677134cd8c0190c19d08ddc74b686f2beb22c501c5eac73310ba",
+    "beforeSha256": null
+  }
+}

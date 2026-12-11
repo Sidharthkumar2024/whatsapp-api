@@ -1,0 +1,31 @@
+{
+  "files": {
+    "README.md": {
+      "sha256": "0bcf096d6d450e4f6a266384bf6800d77cc4ea7f97ae90c034004c6fb89fd5f6",
+      "bytes": 2263
+    },
+    "deployment-result.json": {
+      "sha256": "18c68517a1bae10b1326f94afb78a8825ab8ae1fb6c010bbc9987f0ab26702c0",
+      "bytes": 2805
+    },
+    "independent-review.json": {
+      "sha256": "0db8070e4f7da8c82fb4f862587cd842ea27e8d53283b841b6f0eafc65bde9c1",
+      "bytes": 3942
+    },
+    "source-only.patch": {
+      "sha256": "fa83ea3c379110c1f0f00a0a9651dd2acb70053fbaac6b7010c0a8f680464876",
+      "bytes": 13496
+    },
+    "source-proof.json": {
+      "sha256": "b849f366581ca31ee534793bca2057e3049bebacc5462bddb8e78ca83f15afb2",
+      "bytes": 1307
+    },
+    "verification-summary.json": {
+      "sha256": "b77971a9c839684fc0f2fdd874c0bcf64a17bf9e1b68ca1c4fdcffe06d9be26b",
+      "bytes": 3005
+    }
+  },
+  "scope": "THREE runtime source files; seven artifact additions only",
+  "sourceArtifactOnly": true,
+  "appliedToGitSourceBaseline": false
+}

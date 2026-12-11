@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-11",
+  "decision": "INDEPENDENT_EXACT_THREE_RUNTIME_PATH_INSTALLER_REVIEW_APPROVED_FOR_ROOT_FINAL_REVIEW",
+  "candidateInstallerSha256": "72503e7258088a5bee7125c3f7d89db314abaad598c10e4fcca16a1e86994764",
+  "candidatePayloadSha256": "e87bd293e526292b3c28d3e43c9f98363f7cf64334adcad216b94c34a6cb2179",
+  "exactInputs": {
+    "reviewedPatchSha256": "fa83ea3c379110c1f0f00a0a9651dd2acb70053fbaac6b7010c0a8f680464876",
+    "sourceProofSha256": "b849f366581ca31ee534793bca2057e3049bebacc5462bddb8e78ca83f15afb2",
+    "baselineSha256": "5e0fd3de9bcace4a97e737608a1c88bfb4e611543a059a540604591ced9a7dab",
+    "installerTemplateSha256": "fbee1758571c278c21064db21d704866af1cc8b4c870359ce0e4be314b093e95",
+    "compiledProofSha256": "9a1ac6c5feba329c742736015d58424e712c2f0f81f845b1367e17bc0474567e",
+    "guardTestsSha256": "aef1121875573fb925a0cb31d664c8d09b05e79761de21a00abf6899e33eeba2",
+    "packagerSha256": "e5281a0310e0fc22ade794f8ac9e14978152b25beb02297feabcdd4feb3afe76",
+    "baselineCollectorSha256": "95125e63804df7202fb69af9a3503eee478c6d6043c2d1989401d2d01ded924c"
+  },
+  "runtimePaths": [
+    "apps/web/src/components/InboxTemplatePicker.tsx",
+    "apps/web/src/components/marketing/data.tsx",
+    "apps/web/src/lib/portalLinks.ts"
+  ],
+  "sourceCompositeProof": "Exact6file union of independently approved cd92 combined catalog/default028 and4fea live picker delta; all before/after snapshots and exact patch reconstruction verified",
+  "independentlyExecuted": {
+    "priorSourceRenderedChecks": 24,
+    "actualFunctionDisposableReleaseGuards": 42,
+    "compiledHarnessSelfTests": 16,
+    "allPassed": true,
+    "failures": 0
+  },
+  "pickerMountedCases": {
+    "ownerExecutedAfter": 3,
+    "beforeRegressionObserved": true,
+    "independentlyRerunByReviewer": false
+  },
+  "verified": [
+    "All frozen input hashes match and candidate reconstructs exactly from template+payload",
+    "Exactly3runtime pairs match fixed approved SOURCE_HASHES and fresh production preimages",
+    "Post028 M0cf6/Caddy362896/activefb7b/3APKfiles/exact8807publishedreceipt+fresh104391264B fullpublicSHA bc601+206 pinned",
+    "Environment byte-identical and not rewritten by installer/rollback; previous3false runtime/build flags preserved",
+    "Previous availability and028 publication manifest metadata retained; complete2595manifest+1090buildinputs protected",
+    "Candidate-image pure flags/homepage/catalog/mobile028/sitemap/404 and picker opt-in string presence are mandatory before cutover",
+    "Running catalog/mobile028 proof mandatory after cutover and on completed-state idempotence",
+    "Rollback preserves exact oldweb/env/sourcecontext; foreign state refuses overwrite",
+    "New3directory/key/lock/image labels isolate this successor from immutable approved2candidate",
+    "Picker GET opt-in is harmless on older API; no auth/tenant/number/billing/send gate change"
+  ],
+  "remainingFindings": [],
+  "scopeLimits": [
+    "Picker compiled proof is JavaScript query-string presence; real409 guidance requires separate API diagnostic release and live validation",
+    "Actual candidate image/server acceptance must run during parent-owned release; reviewer ran only mocked/local tests",
+    "No API/worker/Caddy/APK/schema/DB/provider changes approved by this web-only package review",
+    "Phone install/background notification delivery remains unverified"
+  ],
+  "executionApprovalByReviewer": false,
+  "rootNextSteps": [
+    "Root approves exact input set and repacks approved-state installer, verifies derived hash and fresh read-only preflight",
+    "Root runs web-only build; mandatory isolated-image proof must pass before cutover",
+    "Root verifies live pages/default028/preservedservices; backend source/update remains separate afterward"
+  ],
+  "reviewerBuildLiveUiOrProviderCalls": false,
+  "immutableTwoFileApprovalRetained": "/tmp/nexa-catalog-android028-two-file-installer-review-20261211.json"
+}
