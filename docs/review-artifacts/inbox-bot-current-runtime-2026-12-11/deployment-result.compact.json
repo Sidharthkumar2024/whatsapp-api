@@ -1,0 +1,69 @@
+{
+  "status": "deployed",
+  "payloadSha256": "15a01143642fcc49a1816243e8c6609825d5389ced01d38f75558590a517a43f",
+  "baselineSha256": "bb4b465d6857f76c9a34f101ba82358f0bea5ef057333844dd999aa65b940b41",
+  "predecessorReceiptSha256": "18c68517a1bae10b1326f94afb78a8825ab8ae1fb6c010bbc9987f0ab26702c0",
+  "apiSourceSha256": "e479b4069e5d4f7269280fdba6641f0bb18acd38f99e5f349ff54f4d649b45da",
+  "buildContextSha256": "5a338fe9f46511cedaa3f1641a81563e35933ca561cecc6d151faac8e39f572a",
+  "manifestBeforeSha256": "6d7329a333443ae05c572e2f0a81ce9910e1e458d3c1527b92bb4caace2acdcc",
+  "manifestAfterSha256": "452bd017968a70d15aecda228ec871ed5e849932834f9b6aeacec2dc0d25829b",
+  "unchangedCaddy": {
+    "id": "cba1248b8f67dda460f65656cbcf6e0f8e8371fa0ef5095f6fc5f733b18231cf",
+    "image": "sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
+    "status": "running",
+    "startedAt": "2026-12-05T11:54:51.74654343Z",
+    "configSha256": "eba064ca415faec40654dc98ba2def3ac76f79b1ff6c85fd19b304928ff11bc8"
+  },
+  "caddyUnchanged": true,
+  "apkUnchanged": true,
+  "api": {
+    "id": "30add6b231b603ba255fdd7064bc42c01ecc75f9b8cc5a1355b3652710b1c273",
+    "image": "sha256:e461afd53742a1fa08306d12aa2f850226ac26df057d543af48565ea89651dbe",
+    "status": "running",
+    "startedAt": "2026-12-11T17:24:37.98568493Z",
+    "configSha256": "66aa4beab599aaeb8d68dce8ab6b635fd68d095c884799fc4b5a37de936fd91a"
+  },
+  "worker": {
+    "id": "8daa04c0689eeea09a37f032248c11bd4f666b47b9dc96e688b3f7b450e2c124",
+    "image": "sha256:e461afd53742a1fa08306d12aa2f850226ac26df057d543af48565ea89651dbe",
+    "status": "running",
+    "startedAt": "2026-12-11T17:24:37.834967968Z",
+    "configSha256": "b48b76e599cf7bc592921bb9d5521df6eab43eb44a79c35397d2557b09fe5f8c"
+  },
+  "originalApi": {
+    "id": "0c68b224259944124176a241e8a4944956fce1fbf4d0b8a60f045d2e78568694",
+    "image": "sha256:f363b5625c1521dc127692caed36c72fc42cf6446820b40c38ee462f749fbcff",
+    "status": "running",
+    "startedAt": "2026-12-11T10:43:24.324851267Z",
+    "configSha256": "3e883cfbda3a29f843caecc9c154235cbd098a20214742846b5c77f34ee69341"
+  },
+  "originalWorker": {
+    "id": "363993470d81a76867f2485ba5a502491087a0122d41eda364772c6c03cb254e",
+    "image": "sha256:f363b5625c1521dc127692caed36c72fc42cf6446820b40c38ee462f749fbcff",
+    "status": "running",
+    "startedAt": "2026-12-11T10:43:24.186271591Z",
+    "configSha256": "e7ba8e890fafd06758eff77f872dd445e97a9e11a3574026cba1df19ff50de0d"
+  },
+  "unchangedWeb": {
+    "id": "323adf297a7c54b629e2ff1db754b68e257d0a74333a502cc2584fb5ff2affd9",
+    "image": "sha256:5dc95c23f1761e3815df81cb901b32304541ca35651b4c9f4cf99aa199d1af9b",
+    "status": "running",
+    "startedAt": "2026-12-11T17:15:34.072946315Z",
+    "configSha256": "bd259ecc337f3a8e1a3993cab6f0caaf9598854cb32c72eac42fdb5a4cd1b954"
+  },
+  "configuredEnvironmentUnchanged": true,
+  "singleWorker": true,
+  "serviceContractsUnchanged": true,
+  "verifiedAt": "2026-12-11T17:24:45.637592+00:00",
+  "fullOriginalReceiptSha256": "d27cb0eaa7c63ab1ad001bce47825f4b7a72f530c7b154629bd680d76693c424",
+  "compactDerivation": "Original parent-owned receipt preserved locally; this copy replaces its659-entry runtimeProofFiles map with count, canonical digest and the exact three changed runtime hashes.",
+  "runtimeProof": {
+    "fileCount": 659,
+    "canonicalSha256": "e479b4069e5d4f7269280fdba6641f0bb18acd38f99e5f349ff54f4d649b45da",
+    "selectedChangedAfter": {
+      "apps/api/src/services/conversationTemplate.service.ts": "b179de29bb6bd47ba8c9e781a27a82f18cd39eb010edbd704091b46e6ab91367",
+      "apps/api/src/routes/conversations.routes.ts": "690cd33748968e9667afda8e6c97f14beb9182df19da4472a8a7afd7979f43c8",
+      "apps/api/src/services/flow/nodes.ts": "bc573158ec2c66cfbb115fc82a9899562ec5362b48e703e82c2c353f2f39edad"
+    }
+  }
+}

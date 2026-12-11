@@ -1,0 +1,48 @@
+{
+  "files": {
+    "README.md": {
+      "sha256": "36b53de047fcf63eb87197dcdc3f81f4a869e1c279878edd40d278f8c5b744fe",
+      "bytes": 3131
+    },
+    "browser-acceptance.json": {
+      "sha256": "4e3296f1d691a7141ece86548d2fc2f0000fedd96a29ec3421e4f8ba6bb0dd2e",
+      "bytes": 1076
+    },
+    "deployment-result.compact.json": {
+      "sha256": "3ec1e0887a1a310fa183ff35bcbb3ad662aad9216e1cb8ca350f7ae97074eaaa",
+      "bytes": 3822
+    },
+    "independent-installer-review.json": {
+      "sha256": "8b5146f202aa090cb71ec630cc952a9b0d2d50a2891d142d2b0937a9c98450a2",
+      "bytes": 3396
+    },
+    "independent-source-review.json": {
+      "sha256": "4cee82d7203af0ee4b53a423bc098614a0a441694196812c510b357a0981af70",
+      "bytes": 2956
+    },
+    "observed-status.json": {
+      "sha256": "3a7131ef3a92c6ec3b6058b707f2eaf44c5c49f4c4709a2946a2c4c149e29e97",
+      "bytes": 1191
+    },
+    "source-only.patch": {
+      "sha256": "b9db5cd86a287705a129c37a76ecc58173b458466ea8f2a25035e1d4bff09715",
+      "bytes": 11224
+    },
+    "source-proof.json": {
+      "sha256": "ff803406dcc4473e4fab1a3f4f65ba170841cf89bf24e9a2fd341c6b90d8b051",
+      "bytes": 2546
+    },
+    "typecheck-comparison.json": {
+      "sha256": "3dc1504dc3dd08fa71c7c01a1a9e357eb919864ca464ea7686182d8576453ac5",
+      "bytes": 34
+    },
+    "verification-summary.json": {
+      "sha256": "54a3c2351812ccb54cd8c77438159f720364274d770c1280dffa42a07dbc241f",
+      "bytes": 6246
+    }
+  },
+  "sourceArtifactOnly": true,
+  "appliedToGitSourceBaseline": false,
+  "frozenRuntimePatchSha256": "b9db5cd86a287705a129c37a76ecc58173b458466ea8f2a25035e1d4bff09715",
+  "scope": "Three API runtime and three regression test changes preserved as source patch; artifact files only added to Git"
+}

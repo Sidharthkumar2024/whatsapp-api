@@ -1,0 +1,133 @@
+{
+  "focusedApiTests": {
+    "files": 6,
+    "passed": 167,
+    "failed": 0,
+    "pending": 0,
+    "independentRerunPassed": 167,
+    "suites": [
+      {
+        "path": "apps/api/src/routes/conversations.access.test.ts",
+        "passed": 72,
+        "failed": 0
+      },
+      {
+        "path": "apps/api/src/services/conversationTemplate.service.test.ts",
+        "passed": 24,
+        "failed": 0
+      },
+      {
+        "path": "apps/api/src/services/templateSend.service.test.ts",
+        "passed": 4,
+        "failed": 0
+      },
+      {
+        "path": "apps/api/src/services/whatsappConfig.displayName.test.ts",
+        "passed": 4,
+        "failed": 0
+      },
+      {
+        "path": "apps/api/src/services/whatsappTemplateSync.service.test.ts",
+        "passed": 6,
+        "failed": 0
+      },
+      {
+        "path": "apps/api/src/services/flow/engine.test.ts",
+        "passed": 57,
+        "failed": 0
+      }
+    ]
+  },
+  "beforeRegression": {
+    "passed": 159,
+    "failedAsExpected": 8,
+    "unchangedTestInputs": true,
+    "failedCases": [
+      "Inbox approved-template availability diagnostics keeps array responses and opts into connection guidance only explicitly ()",
+      "Inbox approved-template availability diagnostics keeps array responses and opts into connection guidance only explicitly (?explainUnavailable=1)",
+      "Inbox approved-template availability diagnostics keeps array responses and opts into connection guidance only explicitly (?explainUnavailable=true)",
+      "Inbox approved templates explains an unavailable template connection without weakening send gates ({\"tenant\":{\"wabaId\":\"waba-a\",\"wabaPhoneNumber\":\"phone-a\",\"wabaAccessToken\":\"fixture-token\",\"metaBusinessId\":null}})",
+      "Inbox approved templates explains an unavailable template connection without weakening send gates ({\"contact\":{\"id\":\"contact-a\",\"phoneNumber\":\"+12025550101\",\"optedOut\":true}})",
+      "Inbox approved templates explains an unavailable template connection without weakening send gates ({\"wabaNumber\":{\"tenantId\":\"tenant-a\",\"phoneNumberId\":\"secondary\",\"status\":\"ACTIVE\"}})",
+      "Inbox approved templates explains an unavailable template connection without weakening send gates ({\"channel\":\"INSTAGRAM\"})",
+      "executeFlowRun \u2014 reply button sends fails a reply menu when the provider rejects its prompt instead of reporting completion"
+    ]
+  },
+  "apiNoEmitDiagnostics": {
+    "before": 0,
+    "after": 0
+  },
+  "installerGuards": {
+    "status": "PASSED_OFFLINE_ONLY",
+    "passed": 41,
+    "cases": [
+      "one shared API/worker build and completed idempotence",
+      "preflight creates no file or runtime service",
+      "refuses drift: environment",
+      "refuses drift: active Caddy",
+      "refuses drift: APK026",
+      "refuses drift: APK027",
+      "refuses drift: APK028",
+      "refuses drift: API local alias",
+      "refuses drift: web identity",
+      "refuses drift: Caddy identity",
+      "refuses drift: web labels",
+      "refuses drift: extra worker",
+      "refuses drift: selected source mode",
+      "refuses drift: manifest mode",
+      "refuses drift: dependency",
+      "refuses drift: Caddy imported site",
+      "refuses drift: web receipt",
+      "refuses drift: selected source",
+      "refuses drift: manifest bytes",
+      "refuses drift: new untracked runtime input",
+      "refuses drift: runtime proof mismatch",
+      "failed build rolls back sources/manifest without restart or rebuild",
+      "candidate read-only networkless proof failure rolls back before cutover",
+      "partial api missing restores old shared image",
+      "partial api stopped restores old shared image",
+      "partial worker missing restores old shared image",
+      "partial worker stopped restores old shared image",
+      "foreign service refused during partial startup",
+      "concurrent drift refuses overwrite: source mode",
+      "concurrent drift refuses overwrite: foreign manifest",
+      "concurrent drift refuses overwrite: web service",
+      "concurrent drift refuses overwrite: APK028",
+      "concurrent drift refuses overwrite: environment",
+      "concurrent drift refuses overwrite: service contract",
+      "concurrent drift refuses overwrite: imported Caddy source",
+      "completed receipt refuses foreign payload",
+      "completed receipt refuses foreign snapshot",
+      "completed receipt refuses split shared image",
+      "completed receipt refuses foreign proof",
+      "execution needs exact private root review before writes",
+      "ambient DOMAIN/Compose/Docker/runtime overrides excluded from actual build/cutover/rollback"
+    ],
+    "realDocker": false,
+    "serverActions": false,
+    "providerCalls": false
+  },
+  "actualReadOnlyPreflight": {
+    "status": "READ_ONLY_PREFLIGHT_PASSED",
+    "payloadSha256": "15a01143642fcc49a1816243e8c6609825d5389ced01d38f75558590a517a43f",
+    "selectedBefore": {
+      "apps/api/src/services/conversationTemplate.service.ts": "63c9e45ef72cc7441c5724bd66303245928d7faf3552f7456d0f1a3e148beff3",
+      "apps/api/src/routes/conversations.routes.ts": "677cc10620c273339bb860a62584e445ab4b990e4b038bad446e369d7037b557",
+      "apps/api/src/services/flow/nodes.ts": "f6c2a094e4432634a07c2928f086636282006b7c52070392e536e78c7fe456b0"
+    },
+    "singleWorker": true,
+    "providerCalls": false,
+    "installerSha256": "a1613ff628eb1b24f3825ac4e4e9dcde7481932375dea32596c23deb18a8a8e8"
+  },
+  "fullLocalEvidenceSha256": {
+    "api-focused-after-results.json": "fa9eff560108bc9c327d78f201e408dcb4d6ade9ca0b069a8b1e2ba0249485e5",
+    "api-focused-before-results.json": "5aec668dc7f5864831286c3bfc6ae527eb811c8a6567d78a9601d9348c1877f7",
+    "api-loaded-inputs-after.json": "b3aae7af697e1fa087c5363b674594c9c98e6ca94243ff8e988a309cba68af88",
+    "api-runtime-dist-comparison.json": "23905049fb4fb2789b55748a12b86e664983dfca30ce6d99d29412b50d8baff8"
+  },
+  "limits": [
+    "Providers and datastore calls mocked for local unit tests; no deliberate live failed send.",
+    "No source build/typecheck is claimed for this older Git artifact-only checkout.",
+    "Phone notification delivery, approved-template delivery and Meta/Chrome onboarding approval remain separate."
+  ]
+}

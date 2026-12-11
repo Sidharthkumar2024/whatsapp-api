@@ -1,0 +1,52 @@
+{
+  "source": "Exact current production manifest and API/worker runtime source matched read-only",
+  "activeRelease": "/opt/nexaflow/releases/76891c3cf2359679c8bb612d543284f7507f9c25",
+  "manifestSha256": "0cf6c1ad0cb1a77d324f0ac41cd5e364e91ad0b8af63bf4b131b9c9a0222675e",
+  "files": [
+    {
+      "path": "apps/api/src/services/conversationTemplate.service.ts",
+      "before": "63c9e45ef72cc7441c5724bd66303245928d7faf3552f7456d0f1a3e148beff3",
+      "after": "b179de29bb6bd47ba8c9e781a27a82f18cd39eb010edbd704091b46e6ab91367",
+      "beforeBytes": 11012,
+      "afterBytes": 12106
+    },
+    {
+      "path": "apps/api/src/services/conversationTemplate.service.test.ts",
+      "before": "42c413702ca7a0b026788e10d90c130857a888a398fc3971d923d4e8bc17d085",
+      "after": "4f9fbd2c7dadad55c30759c95e858a66244b9d72ad50d76313310ee32cd1f436",
+      "beforeBytes": 10476,
+      "afterBytes": 12155
+    },
+    {
+      "path": "apps/api/src/routes/conversations.routes.ts",
+      "before": "677cc10620c273339bb860a62584e445ab4b990e4b038bad446e369d7037b557",
+      "after": "690cd33748968e9667afda8e6c97f14beb9182df19da4472a8a7afd7979f43c8",
+      "beforeBytes": 63913,
+      "afterBytes": 63990
+    },
+    {
+      "path": "apps/api/src/routes/conversations.access.test.ts",
+      "before": "2c24a19f59d1c75178da33aed2a680f2304b21e94eb4001bb5229cb477598db3",
+      "after": "b5e5b3999443ee3c1a523f31f64f30ef6d7c6be43822f206bc39dfba1993cbae",
+      "beforeBytes": 51687,
+      "afterBytes": 53039
+    },
+    {
+      "path": "apps/api/src/services/flow/nodes.ts",
+      "before": "f6c2a094e4432634a07c2928f086636282006b7c52070392e536e78c7fe456b0",
+      "after": "bc573158ec2c66cfbb115fc82a9899562ec5362b48e703e82c2c353f2f39edad",
+      "beforeBytes": 69021,
+      "afterBytes": 69313
+    },
+    {
+      "path": "apps/api/src/services/flow/engine.test.ts",
+      "before": "6fb41327eda1abebbf5817b03391fd19510c623e971f85e6007968d254390367",
+      "after": "a0957b63e01733d99b39bed02521d268779a1cf4afdc9aa6ab3143661627cea7",
+      "beforeBytes": 44796,
+      "afterBytes": 47746
+    }
+  ],
+  "patchSha256": "b9db5cd86a287705a129c37a76ecc58173b458466ea8f2a25035e1d4bff09715",
+  "changes": "3 runtime and 3 test files only; no host edits/build/deploy; no verified-primary bypass; excludes the separate web picker patch",
+  "reconciliation": "The old engine test import hunk expected a readFileSync import absent from production. Added only the ApiError import; kept production tests otherwise. Existing five regression cases applied cleanly without fuzz."
+}

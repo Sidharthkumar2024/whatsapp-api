@@ -1,0 +1,16 @@
+{
+  "deploymentReceiptSha256": "d27cb0eaa7c63ab1ad001bce47825f4b7a72f530c7b154629bd680d76693c424",
+  "actualBeforePickerMessage": "No approved templates are available for this WhatsApp number.",
+  "actualAfterPickerMessage": "Approved template sending requires a verified primary WhatsApp connection. Reconnect through Continue with Meta in WhatsApp Settings, or ask your workspace admin. Saving a manual token does not complete this verification.",
+  "normalOwnerInboxLoginPreservedAfterDiagnostic": true,
+  "composerStayedVisible": true,
+  "urlStayed": "https://inbox.nexadly.com/dashboard/inbox",
+  "postDeployHelloSentUsingNativeWhatsApp": true,
+  "incomingHelloObservedLocalTime": "2026-12-11 22:58 Asia/Kolkata",
+  "newWelcomeMenuReceivedNativeClient": true,
+  "newWelcomeMenuInboxReceipt": "READ",
+  "approvedTestSenderAndRecipientOnly": true,
+  "noIntentionalLiveFailedProviderSend": true,
+  "negativeFailureStatusProof": "167 focused tests; eight before regressions; exact runtime image/source checks and one worker verified",
+  "actualApprovedTemplateSent": false
+}

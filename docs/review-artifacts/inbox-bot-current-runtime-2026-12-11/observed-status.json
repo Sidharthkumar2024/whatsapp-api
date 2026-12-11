@@ -1,0 +1,21 @@
+{
+  "status": "ROOT_DEPLOYED_AND_LIVE_ACCEPTANCE_OBSERVED",
+  "deploymentReceiptSha256": "d27cb0eaa7c63ab1ad001bce47825f4b7a72f530c7b154629bd680d76693c424",
+  "browserReceiptSha256": "4e3296f1d691a7141ece86548d2fc2f0000fedd96a29ec3421e4f8ba6bb0dd2e",
+  "sourcePatchSha256": "b9db5cd86a287705a129c37a76ecc58173b458466ea8f2a25035e1d4bff09715",
+  "installerSha256": "a1613ff628eb1b24f3825ac4e4e9dcde7481932375dea32596c23deb18a8a8e8",
+  "apiAndSingleWorkerImage": "sha256:e461afd53742a1fa08306d12aa2f850226ac26df057d543af48565ea89651dbe",
+  "sourceManifestAfterSha256": "452bd017968a70d15aecda228ec871ed5e849932834f9b6aeacec2dc0d25829b",
+  "rootRepeatedInstallerResult": "ALREADY_DEPLOYED_AND_VERIFIED",
+  "observedBy": "Parent root via actual owner Inbox and native WhatsApp; receipts read and bound by artifact publisher",
+  "observed": {
+    "wrongEmptyStateReplacedByVerifiedPrimaryGuidance": true,
+    "ownerLoginComposerAndInboxUrlPreserved": true,
+    "nativeHelloProducedNewWelcomeMenu": true,
+    "inboxWelcomeMenuReceipt": "READ",
+    "approvedTemplateSent": false,
+    "testSenderAndAuthorizedRecipientOnly": true
+  },
+  "frozenInputsChanged": false,
+  "artifactDeliveryOnly": true
+}

@@ -1,0 +1,63 @@
+{
+  "status": "APPROVED_EXACT_INPUT_REVIEW_FOR_ROOT_FINAL_GATE",
+  "findings": [],
+  "correctedFinding": "Ambient DOMAIN/Compose/Docker overrides excluded from build, cutover, rollback, inspect, exec and hostname by deterministic PATH/LANG allowlist. Actual subprocess-spy negative test independently rerun.",
+  "package": {
+    "status": "LOCAL_CANDIDATE_REQUIRES_INDEPENDENT_AND_ROOT_REVIEW",
+    "payloadSha256": "15a01143642fcc49a1816243e8c6609825d5389ced01d38f75558590a517a43f",
+    "installerSha256": "a1613ff628eb1b24f3825ac4e4e9dcde7481932375dea32596c23deb18a8a8e8",
+    "installerBytes": 476076,
+    "templateSha256": "9c6b967ceb829fd6c7f1cfaf9389a2bb8105156e719d3e4e4659e210419017e5",
+    "builderSha256": "bb2182f9caa333f582c16806ccd492d3d4be4061b9cce0498aecf0e78a5879a4",
+    "manifestBeforeSha256": "6d7329a333443ae05c572e2f0a81ce9910e1e458d3c1527b92bb4caace2acdcc",
+    "predecessorReceiptSha256": "18c68517a1bae10b1326f94afb78a8825ab8ae1fb6c010bbc9987f0ab26702c0",
+    "runtimePaths": [
+      "apps/api/src/services/conversationTemplate.service.ts",
+      "apps/api/src/routes/conversations.routes.ts",
+      "apps/api/src/services/flow/nodes.ts"
+    ],
+    "guardedSourceFiles": 2595,
+    "candidateRuntimeProofFiles": 659,
+    "buildServices": [
+      "api"
+    ],
+    "updatedServices": [
+      "api",
+      "worker"
+    ],
+    "preservedServices": [
+      "web",
+      "caddy"
+    ],
+    "schemaChanges": false,
+    "environmentChanges": false,
+    "providerCalls": false,
+    "productionExecuted": false
+  },
+  "reviewedInputHashes": {
+    "installer.pyfrag": "9c6b967ceb829fd6c7f1cfaf9389a2bb8105156e719d3e4e4659e210419017e5",
+    "deploy-inbox-bot.py": "a1613ff628eb1b24f3825ac4e4e9dcde7481932375dea32596c23deb18a8a8e8",
+    "prepare-bundle.py": "bb2182f9caa333f582c16806ccd492d3d4be4061b9cce0498aecf0e78a5879a4",
+    "collect-readonly-baseline.py": "26e8aa9b68375c36d104d34b37911b69ab40ab055687519b77f4246dc8cc28d6",
+    "check-installer-guards.py": "f7952e74db30954e66c76ec4555a6b93ed525fcf437d522744dee690878f9cf5",
+    "baseline-observation.json": "07062bbd6855392045253e1c6e6d47527c363d8bb6a564c94b41036011c9ef66",
+    "production-preflight.json": "04d246e5147cd5739196c4bc3852614287eb99d86f79534daa757a816c3ad3bb"
+  },
+  "independentChecks": {
+    "candidateReconstructedFromPayloadAndTemplate": true,
+    "payloadAndEntireManifestBinding": true,
+    "latestSuccessfulWebReceiptMatched": true,
+    "threeRuntimeSourcesMatchApprovedB9dbPatch": true,
+    "guardCasesPassed": 41,
+    "guardResult": "/tmp/nexa-api-bot-installer-independent-guard-results-20261211.json",
+    "guardResultSha256": "142b2f053013e2a9228fc90e92eaf6ce87aef2e5dd6253e16d41cefb8a4bde7e",
+    "syntax": true
+  },
+  "productionPreflight": "Peer-run exact-script read-only preflight receipt inspected and hash-bound; child did not execute SSH.",
+  "scope": "Exactly three runtime sources; shared API image build and API plus one worker restart only. No schema/env/web/Caddy/APK changes; full current source trees, 2595 manifest files, runtime659 and rollback provenance bound.",
+  "limits": [
+    "Child ran only local mocked/file-fixture tests, no build/deploy/provider call.",
+    "Root must supply matching private installer-hash/payload review sidecar and own guarded execution.",
+    "Live Graph token/permission/account-integrity blocks remain separate; no messaging eligibility claim."
+  ]
+}
