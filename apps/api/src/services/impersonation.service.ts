@@ -56,7 +56,23 @@ export const DANGEROUS_ACTION_PATTERNS: ReadonlyArray<string> = [
   "POST /api/v1/support-access/pin",
   "DELETE /api/v1/support-access/pin",
   "POST /api/v1/support-access/verify",
+  // A temporary support grant cannot create, replace or remove the owner's
+  // persistent developer credentials or authentication factors.
+  "POST /api/v1/api-keys",
+  "PUT /api/v1/api-keys",
+  "PATCH /api/v1/api-keys",
+  "DELETE /api/v1/api-keys",
+  "POST /api/v1/2fa",
+  "PUT /api/v1/2fa",
+  "PATCH /api/v1/2fa",
+  "DELETE /api/v1/2fa",
 ];
+
+/** Router-local boundary, independent of mount path or Express path aliases. */
+export function assertOwnCredentialMutation(args: { impersonating?: boolean; method: string }): void {
+  if (!args.impersonating || ["GET", "HEAD", "OPTIONS"].includes(args.method.toUpperCase())) return;
+  throw new ApiError(ErrorCodes.IMPERSONATION_BLOCKED, 403, "Manage account credentials from your own session.");
+}
 
 /**
  * Returns true when the given (method, path) is a dangerous action that

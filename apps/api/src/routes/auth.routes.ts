@@ -513,6 +513,19 @@ router.post(
       if (user.twoFactorEnabled && !twoFactorCode && await useTrustedDevice(user.id, trustedDeviceToken)) {
         method = "trusted_device";
       } else if (user.twoFactorEnabled) {
+        // Reserve an account attempt before checking the factor, so concurrent
+        // valid-password guesses cannot race past the account budget. Missing
+        // codes remain a prompt; a successful sign-in clears this counter.
+        if (twoFactorCode) {
+          const attempt = await recordLoginFail(email);
+          if (!Number.isSafeInteger(attempt.count) || attempt.count < 1) {
+            res.setHeader("Retry-After", "10");
+            throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 503, "Sign-in verification is temporarily unavailable. Please try again shortly.");
+          }
+          if (attempt.count > throttleCfg.max) {
+            throw new ApiError(ErrorCodes.TOO_MANY_REQUESTS, 429, "Too many verification attempts. Please try again later.");
+          }
+        }
         const codeValid = twoFactorCode
           ? await verifyUserToken(user.id, twoFactorCode)
           : false;

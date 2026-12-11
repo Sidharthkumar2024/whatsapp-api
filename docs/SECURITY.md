@@ -4,6 +4,38 @@ NexaFlow handles WhatsApp messaging, customer PII, partner financials, and
 credentials for Meta Cloud API. This document is the threat model and the
 enforcement story. Update it the same PR you change behaviour.
 
+## Credential, session and sender boundaries
+
+- Partner Secret Vault and AI Provider Hub operations require the existing
+  owner-only developer capability in addition to base permissions, tenant scope
+  and platform-operator policy. Partner ADMIN and STAFF do not inherit the
+  owner's credential-management authority from their shared base role.
+- Temporary support impersonation may inspect permitted account state but
+  cannot create, edit or revoke API keys, enroll or disable authentication
+  factors, replace recovery codes, reveal or change vault secrets, or change
+  provider configuration/use through its management router. The routers enforce this
+  independently of their mounted path, alongside the global dangerous-action
+  guard.
+- Partner password changes and customer administrator recovery atomically
+  increment the account's session version with the password update. Prior
+  bearer, refresh and browser sessions fail the existing version check; auth
+  caches and trusted devices are cleared and prior-version sockets disconnected.
+- Split-origin browser sessions retain the original sign-in time. A capped
+  Agent or Team Lead role limits both establishment and access renewal. Legacy
+  cookies without an original time require fresh sign-in when a role cap applies;
+  uncapped legacy sessions retain their existing lifetime.
+- Password login reserves an account-bound attempt before checking a supplied
+  second factor. A missing code remains a normal challenge, and successful
+  sign-in clears the account counter. Existing IP and global limits remain.
+- All AI Provider Hub connection tests, chat modules/scopes and model discovery
+  use the bounded HTTPS public-destination transport. It pins verified DNS
+  addresses, rejects redirects and private destinations, and caps encoded and
+  decoded responses. Provider credentials are never forwarded along redirects.
+- Number-bound developer keys cannot create leads, set lead status or opt a
+  contact in through the public API: those operations can launch primary-number
+  automations and require a workspace key. Other permitted CRM edits and
+  number-scoped direct messages retain their existing behavior.
+
 ---
 
 ## Threat model (top items)
@@ -59,7 +91,8 @@ platform-wide operations (admin routes).
 - Public endpoints (`/public/booking/:tenantId`): the tenant id in the URL is the
   intended one; the data returned is only what's safe for public booking (active
   services, basic tenant brand). Authentication-bypass is the _feature_; data
-  exposure must be deliberate.
+  exposure must be deliberate. Booking staff appear there only as the opaque
+  `BookingStaff.id` and the name customers see, never user ids (ADR-091).
 - SuperAdmin routes that cross tenants must always log to `AuditLog` so we can
   trace who looked at what.
 
@@ -159,6 +192,7 @@ When the Partner Portal ships, partner staff get their own role split
 - POST verification: `X-Hub-Signature-256` is HMAC-SHA256 over the raw request body, compared with `crypto.timingSafeEqual`. Without a real `META_APP_SECRET`, the verifier returns `true` in dev and **fails closed in production** (ADR-014).
 - Idempotent on the provider message id: `Message.metaMessageId` is unique. `services/whatsappWebhook.service.ts:hasProcessedMetaMessage` short-circuits before any side effect (contact upsert, flow trigger, outbound webhook emit). The create itself is wrapped in `createInboundMessageOnce` — a P2002 race returns `null` rather than retrying.
 - Handlers respond `200 EVENT_RECEIVED` immediately and process async. A bad signature returns `403 Forbidden` before any work.
+- The Instagram (`/api/v1/instagram/webhook`) and Facebook Page (`/api/v1/facebook/webhook`) webhooks use the same signature check (ADR-095; they had none before). Comment to DM claims each comment in `CommentReplyLog` (unique platform + comment id) before sending, so retries never reply twice, and ignores the account's own comments.
 
 ### Outbound (us → tenant's URL)
 

@@ -243,6 +243,7 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
         patch: {
           tags: ["Contacts"],
           summary: "Update contact",
+          description: "Setting optedIn to true requires a workspace API key because it can start automations on the primary number. Number-bound keys may still make other contact updates.",
           parameters: [{ $ref: "#/components/parameters/Id" }],
           requestBody: {
             required: true,
@@ -292,6 +293,7 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
         post: {
           tags: ["Leads"],
           summary: "Create lead",
+          description: "Requires a workspace API key because lead creation can start automations on the primary number.",
           requestBody: {
             required: true,
             content: {
@@ -331,6 +333,7 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
         patch: {
           tags: ["Leads"],
           summary: "Update lead",
+          description: "Changing status requires a workspace API key because it can start primary-number automations. Number-bound keys may update other lead fields.",
           parameters: [{ $ref: "#/components/parameters/Id" }],
           requestBody: {
             required: true,

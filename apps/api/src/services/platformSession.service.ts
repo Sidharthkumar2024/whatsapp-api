@@ -10,6 +10,19 @@ interface SessionRecord {
   userId: string;
   refreshId: string;
   authSessionVersion?: number;
+  /** Original password/Google/passkey sign-in time; never reset by renewal. */
+  sessionStartedAt?: number;
+}
+
+/** Legacy cookies without a start time cannot prove a capped session's age. */
+export function platformSessionRoleTtl(user: {
+  role: string; tenantId: string | null;
+  customRole?: { tenantId: string; sessionHours: number | null } | null;
+}, sessionStartedAt: number | undefined, now = Date.now()): number {
+  const custom = user.customRole;
+  if (!["AGENT", "TEAM_LEAD"].includes(user.role) || !custom || custom.tenantId !== user.tenantId || !custom.sessionHours) return PLATFORM_SESSION_TTL;
+  if (!Number.isSafeInteger(sessionStartedAt) || sessionStartedAt! <= 0 || sessionStartedAt! > now) return 0;
+  return Math.max(0, Math.floor((sessionStartedAt! + custom.sessionHours * 3_600_000 - now) / 1000));
 }
 
 const hashCookie = (secret: string) => createHash("sha256").update(secret).digest("base64url");
@@ -47,13 +60,13 @@ export async function isPlatformSessionActive(id: string, userId: string, authSe
     : authSessionVersion === storedVersion;
 }
 
-export async function createPlatformSession(userId: string, refreshId: string, ttl: number, authSessionVersion: number) {
+export async function createPlatformSession(userId: string, refreshId: string, ttl: number, authSessionVersion: number, sessionStartedAt = Date.now()) {
   const secret = randomBytes(32).toString("base64url");
   const id = hashCookie(secret);
   const key = sessionKey(id);
   if (!key) throw new Error("Browser sessions require configured split web origins.");
   const redis = await getRedis();
-  await redis.set(key, JSON.stringify({ userId, refreshId, authSessionVersion }), { EX: ttl });
+  await redis.set(key, JSON.stringify({ userId, refreshId, authSessionVersion, sessionStartedAt }), { EX: ttl });
   return { secret, id };
 }
 

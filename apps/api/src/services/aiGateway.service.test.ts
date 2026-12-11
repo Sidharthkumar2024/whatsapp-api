@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { AiProviderKey, AiProviderKind } from "@nexaflow/db";
+const transport = vi.hoisted(() => ({ request: vi.fn() }));
+vi.mock("./flow/flowHttp", () => ({ requestPublicUrl: transport.request }));
 import {
   buildProviderRequest,
   listProviderModels,
@@ -207,25 +209,21 @@ describe("runChatViaChain (fallback orchestration)", () => {
 
 describe("provider model discovery", () => {
   it("reads Gemini pages and keeps generation models only", async () => {
-    const fetchModels = vi.fn()
-      .mockResolvedValueOnce(Response.json({
+    const fetchModels = transport.request.mockReset()
+      .mockResolvedValueOnce({ status: 200, body: JSON.stringify({
         models: [
           { name: "models/gemini-2", supportedGenerationMethods: ["generateContent"] },
           { name: "models/embedding", supportedGenerationMethods: ["embedContent"] },
         ],
         nextPageToken: "second",
-      }))
-      .mockResolvedValueOnce(Response.json({
+      }) })
+      .mockResolvedValueOnce({ status: 200, body: JSON.stringify({
         models: [{ name: "models/gemini-3", supportedGenerationMethods: ["generateContent"] }],
-      }));
-    vi.stubGlobal("fetch", fetchModels);
-    try {
-      await expect(listProviderModels({ scope: "CUSTOMER", tenantId: "tenant" }, AiProviderKey.GEMINI, "test-key"))
-        .resolves.toEqual(["gemini-3", "gemini-2"]);
-      expect(fetchModels.mock.calls[1][0].searchParams.get("pageToken")).toBe("second");
-      expect(fetchModels.mock.calls[0][1].headers.get("x-goog-api-key")).toBe("test-key");
-    } finally {
-      vi.unstubAllGlobals();
-    }
+      }) });
+    await expect(listProviderModels({ scope: "CUSTOMER", tenantId: "tenant" }, AiProviderKey.GEMINI, "test-key"))
+      .resolves.toEqual(["gemini-3", "gemini-2"]);
+    expect(new URL(fetchModels.mock.calls[1][0]).searchParams.get("pageToken")).toBe("second");
+    expect(fetchModels.mock.calls[0][1].headers["x-goog-api-key"]).toBe("test-key");
+    expect(fetchModels.mock.calls[0][1]).toMatchObject({ httpsOnly: true, maxResponseBytes: 1024 * 1024 });
   });
 });

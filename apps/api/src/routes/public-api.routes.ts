@@ -275,6 +275,8 @@ router.patch(
   async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
     try {
       const body = contactUpdateSchema.parse(req.body);
+      // Opt-in can start a contact-only flow using the workspace primary.
+      if (body.optedIn) requireWorkspaceKeyForApiAutomation(req);
       const existing = await prisma.contact.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId! },
       });
@@ -361,6 +363,7 @@ router.post(
   async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
     try {
       const body = leadCreateSchema.parse(req.body);
+      requireWorkspaceKeyForApiAutomation(req);
       const contact = await prisma.contact.findFirst({
         where: { id: body.contactId, tenantId: req.tenantId! },
       });
@@ -429,6 +432,7 @@ router.patch(
   async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
     try {
       const body = leadUpdateSchema.parse(req.body);
+      if (body.status !== undefined) requireWorkspaceKeyForApiAutomation(req);
       const existing = await prisma.lead.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId! },
       });

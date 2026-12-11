@@ -3,8 +3,9 @@ import { z } from "zod";
 import { SecretProvider, SecretStatus } from "@nexaflow/db";
 import { Permissions } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import { PartnerCapabilities, requirePartnerCapability, requirePermission, requirePlatformRequestPolicy } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
+import { assertOwnCredentialMutation } from "../services/impersonation.service";
 import {
   createSecret,
   deleteSecret,
@@ -24,7 +25,9 @@ import {
 // reveal/rotate/test/delete write audit logs.
 
 const router = Router();
-router.use(requireAuth, requirePermission(Permissions.SECRET_VAULT_MANAGE));
+router.use(requireAuth, (req: RequestWithAuth, _res, next) => {
+  try { assertOwnCredentialMutation(req); next(); } catch (error) { next(error); }
+}, requirePlatformRequestPolicy, requirePermission(Permissions.SECRET_VAULT_MANAGE), requirePartnerCapability(PartnerCapabilities.DEVELOPER_MANAGE));
 
 function contextFor(req: RequestWithAuth) {
   return deriveSecretContext(req.userRole, req.tenantId ?? null);

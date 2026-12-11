@@ -1,3 +1,9 @@
+import { getPartnerPricingCatalog } from "../services/partnerPricingCatalog.service";
+import { getManagedResellerSubdomain, reserveManagedResellerSubdomain } from "../services/managedResellerSubdomain.service";
+import { paidWhiteLabelSetupAvailable } from "../services/domain.service";
+import partnerWalletTopUpRoutes from "./partner-wallet-top-up.routes";
+import { requirePartnerFirstTermPaid } from "../middleware/partnerFirstTerm";
+import { assertPartnerFirstTermPaid, firstTermPaymentSelect } from "../services/partnerFirstTerm.service";
 import { clearTrustedDevices } from "../services/signInSecurity.service";
 import crypto from "node:crypto";
 import { Router, Response, NextFunction } from "express";
@@ -27,9 +33,9 @@ import {
 } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { invalidateAuthContext } from "../lib/redis";
+import { disconnectAccountSessionVersion } from "../lib/realtime";
 import { authService } from "../services/auth.service";
 import { sendEmail } from "../services/email.service";
-import { partnerCustomerWhatsAppConnectionRouter } from "./customer-whatsapp-connection.routes";
 import {
   getPartnerTicket,
   listPartnerTickets,
@@ -75,7 +81,6 @@ import {
   summarizePartnerBilling,
 } from "../services/partnerDashboard.service";
 import { publicPlan } from "../services/planCatalog.service";
-import { getPartnerPricingCatalog } from "../services/partnerPricingCatalog.service";
 import { getWebUrl } from "../services/platformSettings.service";
 import {
   assertPartnerCanGrantProduct,
@@ -98,15 +103,11 @@ import {
 import { getReferralOverview } from "../services/partnerReferral.service";
 import { signupPlanFor } from "../services/partnerSignup.service";
 import { getSplitWebOrigins, signupWebOrigin } from "../lib/webOrigins";
-import { normalizeDomain, paidWhiteLabelSetupAvailable } from "../services/domain.service";
+import { normalizeDomain } from "../services/domain.service";
 import partnerRetailPricingRoutes from "./partner-retail-pricing.routes";
 import partnerAndroidAppRoutes from "./partner-android-app.routes";
-import partnerWalletTopUpRoutes from "./partner-wallet-top-up.routes";
+import { partnerCustomerWhatsAppConnectionRouter } from "./customer-whatsapp-connection.routes";
 import { lockTenantPlans } from "../services/customerPlanCheckout.service";
-import { getManagedResellerSubdomain, reserveManagedResellerSubdomain } from "../services/managedResellerSubdomain.service";
-import { requestSavedWhiteLabelSetupEmails } from "../services/whiteLabelSetupEmail.service";
-import { requirePartnerFirstTermPaid } from "../middleware/partnerFirstTerm";
-import { assertPartnerFirstTermPaid, firstTermPaymentSelect } from "../services/partnerFirstTerm.service";
 
 const router = Router();
 
@@ -118,8 +119,8 @@ router.use(
 router.use(["/customers", "/domains", "/coupons", "/menu-config", "/program/signup-plan"], requirePartnerFirstTermPaid);
 router.use("/retail-prices", partnerRetailPricingRoutes);
 router.use("/android-app", partnerAndroidAppRoutes);
-router.use("/wallet-top-up", partnerWalletTopUpRoutes);
 router.use("/customers/:customerId/whatsapp-connection", partnerCustomerWhatsAppConnectionRouter);
+router.use("/wallet-top-up", partnerWalletTopUpRoutes);
 
 async function assertPartnerTenant(tenantId: string) {
   const tenant = await prisma.tenant.findFirst({
@@ -1007,9 +1008,9 @@ router.post("/program/account-bundles", requirePartnerCapability(PartnerCapabili
 
 const tierFeePaymentBody = z.union([
   z.object({
-    tierId: z.string().trim().min(1).max(120),
+    tierId: z.string().cuid(),
     amountPaise: z.number().int().positive().max(1_000_000_000),
-    termMonths: z.number().int().min(1).max(60),
+    termMonths: z.number().int().positive().max(120),
     paidUntil: z.string().datetime({ offset: true }).pipe(z.coerce.date()).nullable(),
   }).strict(),
   z.object({}).strict().transform(() => undefined),
@@ -1017,19 +1018,15 @@ const tierFeePaymentBody = z.union([
 
 router.post("/program/pay-tier-fee", requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    const quote = tierFeePaymentBody.parse(req.body === undefined ? {} : req.body);
+    const quote = tierFeePaymentBody.parse(req.body ?? {});
+    if (!quote) throw new ApiError(ErrorCodes.CONFLICT, 409, "Refresh your partner plan and review the current price and term before paying.");
     const partner = await assertPartnerTenant(req.tenantId!);
-    const { receipt, firstPaidTerm } = await payTierFee(partner.id, req.userId, undefined, quote);
+    const result = await payTierFee(partner.id, req.userId, undefined, quote);
     await logAudit({
       tenantId: partner.id, userId: req.userId!, action: "UPDATE", resource: "PartnerTierFee", resourceId: partner.id,
-      newValues: receipt, ...extractRequestMeta(req),
+      newValues: result, ...extractRequestMeta(req),
     });
-    if (firstPaidTerm && !req.actorUserId && !req.impersonating) {
-      await requestSavedWhiteLabelSetupEmails(partner.id).catch(() => {
-        console.warn("[partner] Could not queue DNS setup instructions after a tier payment");
-      });
-    }
-    res.json({ success: true, data: receipt });
+    res.json({ success: true, data: result });
   } catch (err) {
     next(err);
   }
@@ -1364,9 +1361,10 @@ router.post(
       ]);
       const loginUrl = customerLoginUrl(customer.id);
       const updatedAdmin = await prisma.user.update({
-        where: { id: admin.id },
+        where: { id: admin.id, tenantId: customer.id, role: UserRole.BUSINESS_ADMIN },
         data: {
           password: passwordHash,
+          authSessionVersion: { increment: 1 },
           status: UserStatus.ACTIVE,
           emailVerified: new Date(),
         },
@@ -1378,8 +1376,13 @@ router.post(
           status: true,
           emailVerified: true,
           lastLoginAt: true,
+          authSessionVersion: true,
         },
       });
+      const { authSessionVersion, ...publicAdmin } = updatedAdmin;
+      disconnectAccountSessionVersion(updatedAdmin.id, authSessionVersion - 1);
+      await invalidateAuthContext(updatedAdmin.id);
+      await clearTrustedDevices(updatedAdmin.id);
 
       void sendCustomerAdminResetEmail({
         toEmail: updatedAdmin.email,
@@ -1417,7 +1420,7 @@ router.post(
       res.json({
         success: true,
         data: {
-          admin: updatedAdmin,
+          admin: publicAdmin,
           loginUrl,
           temporaryPassword,
         },
@@ -2303,6 +2306,7 @@ const PARTNER_MENU_KEYS = [
   "Wallet",
   "Coupons",
   "Whitelabel",
+  "AndroidApp",
   "Theme",
   "Menu",
   "Products",
@@ -2964,10 +2968,13 @@ router.put(
 
       // Hash and update password
       const hashedPassword = await authService.hashPassword(body.newPassword);
-      await prisma.user.update({
-        where: { id: userId! },
-        data: { password: hashedPassword },
+      const updated = await prisma.user.update({
+        where: { id: userId!, tenantId: tenantId!, password: user.password, authSessionVersion: user.authSessionVersion },
+        data: { password: hashedPassword, authSessionVersion: { increment: 1 } },
+        select: { authSessionVersion: true },
       });
+      disconnectAccountSessionVersion(userId!, updated.authSessionVersion - 1);
+      await invalidateAuthContext(userId!);
       await clearTrustedDevices(userId!);
 
       res.json({ success: true });

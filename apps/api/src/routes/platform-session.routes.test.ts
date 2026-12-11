@@ -19,6 +19,7 @@ const fixture = vi.hoisted(() => ({
   user: {
     id: "user-1", tenantId: "tenant-1", role: "BUSINESS_ADMIN",
     status: "ACTIVE", tenant: { status: "ACTIVE" },
+    customRole: null as null | { tenantId: string; sessionHours: number },
   },
 }));
 
@@ -95,6 +96,8 @@ beforeEach(() => {
     return { count: count - fixture.devices.length };
   });
   fixture.user.tenant.status = "ACTIVE";
+  fixture.user.role = "BUSINESS_ADMIN";
+  fixture.user.customRole = null;
 });
 
 afterAll(async () => {
@@ -305,5 +308,46 @@ describe("split platform session", () => {
     vi.stubEnv("API_URL", NEXTEDLY_ORIGINS.api);
     expect((await post("access", NEXTEDLY_ORIGINS.inbox, { Cookie: legacyCookie })).status).toBe(200);
     expect((await post("access", NEXADLY_ORIGINS.partner, { Cookie: legacyCookie })).status).toBe(403);
+  });
+});
+
+
+describe("role session duration on split browsers", () => {
+  it("expires an Agent cookie at the original sign-in deadline", async () => {
+    fixture.user.role = "AGENT";
+    fixture.user.customRole = { tenantId: fixture.user.tenantId, sessionHours: 1 };
+    const started = Date.now() - 50 * 60_000;
+    const refresh = authService.generateRefreshToken(fixture.user.id, started);
+    fixture.refreshIds.add(refresh.jti);
+    const Authorization = "Bearer " + authService.generateAccessToken(fixture.user.id, UserRole.AGENT, fixture.user.tenantId);
+    const established = await post("establish", NEXTEDLY_ORIGINS.login, { Authorization }, { refreshToken: refresh.token });
+    expect(established.status).toBe(200);
+    expect(established.headers.get("set-cookie")).toMatch(/Max-Age=59[0-9]|Max-Age=600/);
+    const Cookie = established.headers.get("set-cookie")!.split(";")[0];
+    expect((await post("access", NEXTEDLY_ORIGINS.inbox, { Cookie })).status).toBe(200);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(started + 61 * 60_000);
+    try { expect((await post("access", NEXTEDLY_ORIGINS.inbox, { Cookie })).status).toBe(401); }
+    finally { clock.mockRestore(); }
+  });
+  it("fails closed for legacy capped sessions but preserves uncapped legacy sessions", async () => {
+    const tokens = activeTokens();
+    const signIn = await post("establish", NEXTEDLY_ORIGINS.login, { Authorization: tokens.Authorization }, { refreshToken: tokens.refreshToken });
+    const Cookie = signIn.headers.get("set-cookie")!.split(";")[0];
+    for (const [key, value] of fixture.values) {
+      const session = JSON.parse(value); delete session.sessionStartedAt; fixture.values.set(key, JSON.stringify(session));
+    }
+    expect((await post("access", NEXTEDLY_ORIGINS.inbox, { Cookie })).status).toBe(200);
+    fixture.user.role = "TEAM_LEAD";
+    fixture.user.customRole = { tenantId: fixture.user.tenantId, sessionHours: 1 };
+    expect((await post("access", NEXTEDLY_ORIGINS.inbox, { Cookie })).status).toBe(401);
+  });
+  it("refuses establishing from an already over-age refresh credential", async () => {
+    fixture.user.role = "AGENT";
+    fixture.user.customRole = { tenantId: fixture.user.tenantId, sessionHours: 1 };
+    const refresh = authService.generateRefreshToken(fixture.user.id, Date.now() - 2 * 60 * 60_000);
+    fixture.refreshIds.add(refresh.jti);
+    const Authorization = "Bearer " + authService.generateAccessToken(fixture.user.id, UserRole.AGENT, fixture.user.tenantId);
+    expect((await post("establish", NEXTEDLY_ORIGINS.login, { Authorization }, { refreshToken: refresh.token })).status).toBe(401);
+    expect(fixture.values.size).toBe(0);
   });
 });

@@ -22,12 +22,17 @@ import {
   updateApiKey,
 } from "../services/apiKey.service";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
+import { getApiMonthUsage } from "../services/apiUsageMonth.service";
 import { buildPublicOpenApiSpec } from "../services/openApi.service";
+import { assertOwnCredentialMutation } from "../services/impersonation.service";
 
 const router = Router();
 
 router.use(
   requireAuth,
+  (req: RequestWithAuth, _res, next) => {
+    try { assertOwnCredentialMutation(req); next(); } catch (error) { next(error); }
+  },
   requireTenantScope,
   requireFeature("developerPortal"),
   requirePermission(Permissions.API_KEYS_MANAGE),
@@ -74,6 +79,18 @@ router.get(
     try {
       const summary = await getApiUsageSummary(req.tenantId!);
       res.json({ success: true, data: summary });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// GET /api-keys/usage-month — this month's calls, errors and per-key split.
+router.get(
+  "/usage-month",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      res.json({ success: true, data: await getApiMonthUsage(req.tenantId!) });
     } catch (err) {
       next(err);
     }
