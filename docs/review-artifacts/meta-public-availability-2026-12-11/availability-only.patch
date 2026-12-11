@@ -1,0 +1,1004 @@
+--- a/.env.example
++++ b/.env.example
+@@ -60,6 +60,13 @@
+ # META_GRAPH_BASE_URL=https://graph.facebook.com/v25.0
+ # Enable only for direct Meta senders verified for Marketing Messages.
+ # META_NATIVE_GIF_ENABLED=false
++
++# Public Meta connect presentation only. Unset preserves existing behavior.
++# Use explicit false while approval is pending; rebuild web to activate.
++# Existing connections, manual setup and server authorization are unchanged.
++# NEXT_PUBLIC_META_WHATSAPP_SIGNUP_PUBLIC_ENABLED=false
++# NEXT_PUBLIC_META_SOCIAL_PUBLIC_ENABLED=false
++# NEXT_PUBLIC_META_ADS_PUBLIC_ENABLED=false
+ 
+ # Separate opt-in for public replies on the connected owner's YouTube videos.
+ # Requires additional OAuth comment permission and saved per-channel consent.
+--- a/apps/web/Dockerfile
++++ b/apps/web/Dockerfile
+@@ -39,6 +39,12 @@
+ 
+ ARG NEXT_PUBLIC_API_URL=http://localhost:3001
+ ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
++ARG NEXT_PUBLIC_META_WHATSAPP_SIGNUP_PUBLIC_ENABLED
++ARG NEXT_PUBLIC_META_SOCIAL_PUBLIC_ENABLED
++ARG NEXT_PUBLIC_META_ADS_PUBLIC_ENABLED
++ENV NEXT_PUBLIC_META_WHATSAPP_SIGNUP_PUBLIC_ENABLED=$NEXT_PUBLIC_META_WHATSAPP_SIGNUP_PUBLIC_ENABLED
++ENV NEXT_PUBLIC_META_SOCIAL_PUBLIC_ENABLED=$NEXT_PUBLIC_META_SOCIAL_PUBLIC_ENABLED
++ENV NEXT_PUBLIC_META_ADS_PUBLIC_ENABLED=$NEXT_PUBLIC_META_ADS_PUBLIC_ENABLED
+ 
+ COPY packages ./packages
+ COPY apps/web ./apps/web
+--- a/deploy/vps/docker-compose.prod.yml
++++ b/deploy/vps/docker-compose.prod.yml
+@@ -191,6 +191,9 @@
+       dockerfile: apps/web/Dockerfile
+       args:
+         NEXT_PUBLIC_API_URL: https://${DOMAIN_API}
++        NEXT_PUBLIC_META_WHATSAPP_SIGNUP_PUBLIC_ENABLED: ${NEXT_PUBLIC_META_WHATSAPP_SIGNUP_PUBLIC_ENABLED:-}
++        NEXT_PUBLIC_META_SOCIAL_PUBLIC_ENABLED: ${NEXT_PUBLIC_META_SOCIAL_PUBLIC_ENABLED:-}
++        NEXT_PUBLIC_META_ADS_PUBLIC_ENABLED: ${NEXT_PUBLIC_META_ADS_PUBLIC_ENABLED:-}
+     image: nexaflow-web:local
+     restart: unless-stopped
+     environment:
+@@ -200,6 +203,9 @@
+       # The runtime env is harmless overrides; the BAKED-IN value from
+       # the build arg is what the browser actually uses.
+       NEXT_PUBLIC_API_URL: https://${DOMAIN_API}
++      NEXT_PUBLIC_META_WHATSAPP_SIGNUP_PUBLIC_ENABLED: ${NEXT_PUBLIC_META_WHATSAPP_SIGNUP_PUBLIC_ENABLED:-}
++      NEXT_PUBLIC_META_SOCIAL_PUBLIC_ENABLED: ${NEXT_PUBLIC_META_SOCIAL_PUBLIC_ENABLED:-}
++      NEXT_PUBLIC_META_ADS_PUBLIC_ENABLED: ${NEXT_PUBLIC_META_ADS_PUBLIC_ENABLED:-}
+     healthcheck:
+       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/"]
+       interval: 15s
+--- a/apps/web/src/components/MetaPublishingConnect.tsx
++++ b/apps/web/src/components/MetaPublishingConnect.tsx
+@@ -6,8 +6,10 @@
+ import { api } from "../lib/api";
+ import { metaAuthorizationUrl, metaConnectApi, metaPlatformLabel, validMetaAttemptId, type MetaConnectAttempt, type MetaPublishPlatform } from "../lib/metaConnect";
+ 
++import { isMetaPublicConnectPaused, META_APPROVAL_PENDING_MESSAGE } from "../lib/metaPublicAvailability";
++
+ const button = "nx-workspace-button min-h-11 px-3";
+-type Readiness = "loading" | "ready" | "missing" | "unavailable";
++type Readiness = "loading" | "ready" | "missing" | "unavailable" | "approval_pending";
+ 
+ export function MetaPublishingConnect({ platforms, returnTo, onConnected, beforeStart, disabled = false }: {
+   platforms: readonly MetaPublishPlatform[];
+@@ -17,6 +19,7 @@
+   disabled?: boolean;
+ }) {
+   const headingId = useId();
++  const approvalPending = isMetaPublicConnectPaused("social");
+   const { isCurrent, invalidated } = useScopedUiSession();
+   const [readiness, setReadiness] = useState<Readiness>("loading");
+   const [readinessRetry, setReadinessRetry] = useState(0);
+@@ -48,6 +51,7 @@
+ 
+   useEffect(() => {
+     const controller = new AbortController();
++    if (approvalPending) { setReadiness("approval_pending"); return () => controller.abort(); }
+     setReadiness("loading");
+     void api.get<{ configured: boolean }>(`${metaConnectApi}/readiness`, { signal: controller.signal }).then(result => {
+       if (!controller.signal.aborted && isCurrent()) setReadiness(result?.configured === true ? "ready" : "missing");
+@@ -55,7 +59,7 @@
+       if (!controller.signal.aborted && isCurrent()) setReadiness("unavailable");
+     });
+     return () => controller.abort();
+-  }, [isCurrent, readinessRetry]);
++  }, [isCurrent, readinessRetry, approvalPending]);
+ 
+   useEffect(() => {
+     if (!attemptId || !isCurrent()) return;
+@@ -98,7 +102,7 @@
+   }, [attemptId, isCurrent, platformKey]);
+ 
+   async function start(platform: MetaPublishPlatform) {
+-    if (activeRequest.current || disabled || readiness !== "ready" || !platforms.includes(platform) || !isCurrent() || (beforeStart && !beforeStart())) return;
++    if (approvalPending || activeRequest.current || disabled || readiness !== "ready" || !platforms.includes(platform) || !isCurrent() || (beforeStart && !beforeStart())) return;
+     activeRequest.current = true;
+     setBusy(true); setError(""); setNotice("");
+     try {
+@@ -141,9 +145,9 @@
+     <div><h3 id={headingId} className="font-semibold text-[var(--nx-text)]">Connect Meta for publishing</h3>
+       <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--nx-muted)]">Sign in to Meta, approve access and choose your Facebook Page or professional Instagram account. Instagram must be linked to a Facebook Page. Your account is saved only after you confirm the selection.</p>
+       <p className="mt-2 text-xs leading-5 text-[var(--nx-muted)]">This connects publishing. Instagram DMs and Messenger Inbox setup are separate. Account eligibility, Meta products, permissions and App Review still apply.</p></div>
+-    {readiness !== "ready" && <div role="status" className="text-sm text-[var(--nx-muted)]">{readiness === "loading" ? "Checking Meta sign-in availability…" : readiness === "missing" ? "Meta sign-in needs platform setup. Ask your administrator to finish the Meta app configuration. Advanced manual connection remains available in Social Publishing." : "Meta sign-in availability could not be checked. Try again or use Advanced manual connection in Social Publishing."}
++    {readiness !== "ready" && <div role="status" className="text-sm text-[var(--nx-muted)]">{readiness === "approval_pending" ? META_APPROVAL_PENDING_MESSAGE : readiness === "loading" ? "Checking Meta sign-in availability…" : readiness === "missing" ? "Meta sign-in needs platform setup. Ask your administrator to finish the Meta app configuration. Advanced manual connection remains available in Social Publishing." : "Meta sign-in availability could not be checked. Try again or use Advanced manual connection in Social Publishing."}
+       {(readiness === "missing" || readiness === "unavailable") && <button type="button" className={`${button} ml-2`} onClick={() => setReadinessRetry(value => value + 1)}>Recheck Meta setup</button>}</div>}
+-    {!attemptId && <div className="flex flex-wrap gap-2">{platforms.map(platform => <button key={platform} type="button" className={`${button} nx-workspace-button-primary`} disabled={disabled || busy || readiness !== "ready"} onClick={() => void start(platform)}><BrandIcon name={platform === "FACEBOOK" ? "facebook" : "instagram"} className="size-4" />{busy ? "Opening Meta sign-in…" : `Connect ${metaPlatformLabel(platform)} now`}</button>)}</div>}
++    {!attemptId && <div className="flex flex-wrap gap-2">{platforms.map(platform => <button key={platform} type="button" className={`${button} nx-workspace-button-primary`} disabled={approvalPending || disabled || busy || readiness !== "ready"} onClick={() => void start(platform)}><BrandIcon name={platform === "FACEBOOK" ? "facebook" : "instagram"} className="size-4" />{approvalPending ? `${metaPlatformLabel(platform)} · Coming soon` : busy ? "Opening Meta sign-in…" : `Connect ${metaPlatformLabel(platform)} now`}</button>)}</div>}
+     {pending && <p role="status" className="text-sm text-[var(--nx-muted)]">Checking your Meta sign-in… No account has been saved yet.</p>}
+     {attempt?.status === "SELECT_ASSET" && <form onSubmit={selectAsset} aria-label="Choose Meta publishing account" className="grid max-w-xl gap-3 rounded-xl border border-[var(--nx-border)] p-4">
+       <label className="grid gap-2 text-sm font-medium text-[var(--nx-text)]">{attempt.platform === "FACEBOOK" ? "Facebook Page" : "Professional Instagram account"}
+--- a/apps/web/src/hooks/useMetaSignupSetup.ts
++++ b/apps/web/src/hooks/useMetaSignupSetup.ts
+@@ -4,8 +4,11 @@
+ import { api } from "../lib/api";
+ import { loadMetaSignupSdk, type EmbeddedSignupConfig } from "../lib/metaEmbeddedSignup";
+ 
++import { isMetaPublicConnectPaused } from "../lib/metaPublicAvailability";
++
+ /** Prepare before the click: awaiting SDK/network work inside the click loses popup activation. */
+ export function useMetaSignupSetup(enabled = true, scopeKey = "") {
++  const approvalPending = isMetaPublicConnectPaused("whatsapp_signup");
+   const [setup, setSetup] = useState<{
+     configId: string;
+     sdk: Awaited<ReturnType<typeof loadMetaSignupSdk>>;
+@@ -17,6 +20,7 @@
+     const controller = new AbortController();
+     setSetup(undefined);
+     setError(null);
++    if (approvalPending) { setSetup(null); return () => controller.abort(); }
+     if (enabled) void (async () => {
+       try {
+         const config = await api.get<EmbeddedSignupConfig | null>("/api/v1/whatsapp/embedded-signup/config", { signal: controller.signal });
+@@ -32,7 +36,7 @@
+       }
+     })();
+     return () => controller.abort();
+-  }, [enabled, scopeKey, revision]);
++  }, [enabled, scopeKey, revision, approvalPending]);
+ 
+-  return { setup, error, retry: () => setRevision(value => value + 1) };
++  return { setup, error, approvalPending, retry: () => setRevision(value => value + 1) };
+ }
+--- a/apps/web/src/components/numbers/SecondaryNumberSignup.tsx
++++ b/apps/web/src/components/numbers/SecondaryNumberSignup.tsx
+@@ -5,6 +5,8 @@
+ import { api, assertBrowserSessionCurrent, captureBrowserSession } from "../../lib/api";
+ import { launchMetaEmbeddedSignup } from "../../lib/metaEmbeddedSignup";
+ import { useMetaSignupSetup } from "../../hooks/useMetaSignupSetup";
++
++import { META_APPROVAL_PENDING_MESSAGE } from "../../lib/metaPublicAvailability";
+ 
+ type SignupResult = { id: string; webhookSubscribed: boolean };
+ 
+@@ -15,7 +17,7 @@
+   onManualSetup?: () => void;
+   onConnected: (result: SignupResult) => void;
+ }) {
+-  const { setup, error: setupError, retry } = useMetaSignupSetup();
++  const { setup, error: setupError, approvalPending, retry } = useMetaSignupSetup();
+   const [waiting, setWaiting] = useState(false);
+   const [authorizing, setAuthorizing] = useState(false);
+   const [error, setError] = useState("");
+@@ -26,7 +28,7 @@
+   useEffect(() => () => attempt.current?.abort(), []);
+ 
+   async function connect() {
+-    if (!setup || attempt.current || disabled) return;
++    if (approvalPending || !setup || attempt.current || disabled) return;
+     const controller = new AbortController();
+     const session = captureBrowserSession();
+     attempt.current = controller;
+@@ -52,8 +54,9 @@
+ 
+   const message = error || setupError;
+   const feedback = <>
+-    {setup === undefined && <p role="status" className="text-xs text-[var(--nx-muted)]">Loading Meta sign-in…</p>}
+-    {setup === null && !setupError && <p role="status" className="text-xs text-[var(--nx-muted)]">Meta sign-in needs platform setup. Ask your administrator to finish Meta configuration, or review manual setup.</p>}
++    {approvalPending && <p role="status" className="text-xs text-[var(--nx-muted)]">{META_APPROVAL_PENDING_MESSAGE}</p>}
++    {!approvalPending && setup === undefined && <p role="status" className="text-xs text-[var(--nx-muted)]">Loading Meta sign-in…</p>}
++    {!approvalPending && setup === null && !setupError && <p role="status" className="text-xs text-[var(--nx-muted)]">Meta sign-in needs platform setup. Ask your administrator to finish Meta configuration, or review manual setup.</p>}
+     {setupError && <button type="button" className="nx-workspace-button min-h-10" onClick={retry}>Retry loading Meta sign-in</button>}
+     {message && <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{message}</p>}
+   </>;
+@@ -71,16 +74,16 @@
+   }
+   return (
+     <div className="space-y-1">
+-      <button type="button" className="nx-workspace-button min-h-10" disabled={disabled || (numberId ? busy || !setup : busy)}
++      <button type="button" className="nx-workspace-button min-h-10" disabled={disabled || (numberId ? approvalPending || busy || !setup : busy)}
+         onClick={() => numberId ? void connect() : dialog.current?.showModal()}>
+-        {busy ? "Connecting with Meta…" : numberId ? "Refresh Meta connection" : triggerLabel}
++        {approvalPending && numberId ? "Meta connection · Coming soon" : busy ? "Connecting with Meta…" : numberId ? "Refresh Meta connection" : triggerLabel}
+       </button>
+       {numberId ? <>{progress}{feedback}</> : <dialog ref={dialog} aria-labelledby="extra-number-choice-heading" className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] shadow-xl backdrop:bg-black/50" onCancel={event => { event.preventDefault(); closeChoice(); }}>
+         <div className="mb-4 flex items-start justify-between gap-3"><h2 id="extra-number-choice-heading" className="text-lg font-semibold">Choose how to add another number</h2><button type="button" aria-label="Close number setup options" disabled={busy && !authorizing} onClick={closeChoice} className="nx-workspace-button min-h-10">Close</button></div>
+         <section className="space-y-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+           <h3 className="font-semibold">Connect automatically with Meta</h3>
+           <p className="text-sm leading-6 text-[var(--nx-muted)]">Choose another Cloud API number you control. Approve access and select its business account and phone number in Meta. This adds an extra number and keeps your primary sender.</p>
+-          <button type="button" disabled={!setup || busy} className="nx-workspace-button nx-workspace-button-primary min-h-11" onClick={() => void connect()}>{busy ? authorizing ? "Connecting with Meta…" : "Saving number…" : "Continue with Meta"}</button>
++          <button type="button" disabled={approvalPending || !setup || busy} className="nx-workspace-button nx-workspace-button-primary min-h-11" onClick={() => void connect()}>{approvalPending ? "Coming soon" : busy ? authorizing ? "Connecting with Meta…" : "Saving number…" : "Continue with Meta"}</button>
+           {progress}{feedback}
+         </section>
+         <section className="mt-4 space-y-2"><h3 className="font-semibold">Already have Meta credentials?</h3><p className="text-sm leading-6 text-[var(--nx-muted)]">Manual setup is available for a WhatsApp account and phone number you already manage.</p><Link href="/whatsapp-settings#whatsapp-numbers" className="nx-workspace-button min-h-11" aria-disabled={busy && !authorizing} onClick={event => { if (busy && !authorizing) event.preventDefault(); else { closeChoice(); onManualSetup?.(); } }}>Open manual number setup</Link></section>
+--- a/apps/web/app/whatsapp-settings/page.tsx
++++ b/apps/web/app/whatsapp-settings/page.tsx
+@@ -9,6 +9,8 @@
+ import { api, ApiClientError, assertBrowserSessionCurrent, captureBrowserSession } from "../../src/lib/api";
+ import { launchMetaEmbeddedSignup } from "../../src/lib/metaEmbeddedSignup";
+ import { useMetaSignupSetup } from "../../src/hooks/useMetaSignupSetup";
++
++import { META_APPROVAL_PENDING_MESSAGE } from "../../src/lib/metaPublicAvailability";
+ 
+ interface WhatsAppConfig {
+   wabaId: string | null;
+@@ -109,7 +111,7 @@
+   const [syncing, setSyncing] = useState(false);
+   const [syncingProfile, setSyncingProfile] = useState(false);
+   const [signupAction, setSignupAction] = useState<"connect" | "reconnect" | null>(null);
+-  const { setup: signupSetup, error: signupError, retry: prepareEmbeddedSignup } = useMetaSignupSetup(!!user, `${user?.tenantId}:${user?.id}`);
++  const { setup: signupSetup, error: signupError, approvalPending: signupApprovalPending, retry: prepareEmbeddedSignup } = useMetaSignupSetup(!!user, `${user?.tenantId}:${user?.id}`);
+   const [signupWaiting, setSignupWaiting] = useState(false);
+   const [signupAuthorizing, setSignupAuthorizing] = useState(false);
+   const signupAttempt = useRef<AbortController | null>(null);
+@@ -130,7 +132,7 @@
+     ? { wabaId: config.wabaId, phoneNumberId: config.phoneNumberId }
+     : null;
+   const connected = Boolean(savedPrimary && config?.hasAccessToken);
+-  const signupReady = Boolean(signupSetup && config && !signupAction && !busy);
++  const signupReady = Boolean(!signupApprovalPending && signupSetup && config && !signupAction && !busy);
+ 
+   async function resubscribeWebhook() {
+     setResubscribing(true);
+@@ -493,20 +495,21 @@
+                   : connected ? "This number is the primary sender for your account."
+                   : "Choose the option that matches how you use your WhatsApp number today."}
+               </p>
+-              {signupSetup === undefined && <p className="mt-2 text-xs text-[var(--nx-muted)]">Loading Meta sign-in…</p>}
++              {signupApprovalPending && <p role="status" className="mt-2 text-xs text-amber-800">{META_APPROVAL_PENDING_MESSAGE}</p>}
++              {!signupApprovalPending && signupSetup === undefined && <p className="mt-2 text-xs text-[var(--nx-muted)]">Loading Meta sign-in…</p>}
+               {signupError && (
+                 <p className="mt-2 text-xs text-amber-800">
+                   {signupError}{" "}<button type="button" className="font-semibold underline" onClick={prepareEmbeddedSignup}>Retry loading Meta sign-in</button>
+                 </p>
+               )}
+-              {signupSetup === null && !signupError && <p className="mt-2 text-xs text-amber-800">Meta sign-in is unavailable. Ask your platform administrator to finish setup.</p>}
++              {!signupApprovalPending && signupSetup === null && !signupError && <p className="mt-2 text-xs text-amber-800">Meta sign-in is unavailable. Ask your platform administrator to finish setup.</p>}
+             </div>
+           </div>
+           <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+             {!config && err ? <button type="button" onClick={() => void loadConfig()} className={primaryButton}>Reload settings</button> : (
+               <>
+                 {savedPrimary && <button type="button" disabled={!signupReady} onClick={() => void startEmbeddedSignup("reconnect")}
+-                  className={connected && !reconnectNeeded ? actionButton : primaryButton}>{signupAction === "reconnect" ? "Reconnecting…" : "Reconnect primary number"}</button>}
++                  className={connected && !reconnectNeeded ? actionButton : primaryButton}>{signupApprovalPending ? "Meta reconnect · Coming soon" : signupAction === "reconnect" ? "Reconnecting…" : "Reconnect primary number"}</button>}
+                 {connected && !reconnectNeeded && <a href="#whatsapp-numbers" className={primaryButton}>View numbers <ArrowDown aria-hidden="true" className="h-4 w-4" /></a>}
+               </>
+             )}
+@@ -550,7 +553,7 @@
+                   <h4 className="text-sm font-semibold text-slate-950">Connect a new number</h4>
+                   <p className="mt-1 text-xs leading-relaxed text-slate-600">Use a number you control with no active WhatsApp connection. Meta will guide you through choosing your business account and verifying the number.</p>
+                   <button type="button" disabled={!signupReady} onClick={() => void startEmbeddedSignup("connect")} className={`${primaryButton} mt-3`}>
+-                    {signupAction === "connect" ? "Connecting…" : "Connect with Meta"}
++                    {signupApprovalPending ? "Meta connect · Coming soon" : signupAction === "connect" ? "Connecting…" : "Connect with Meta"}
+                   </button>
+                 </div>
+               )}
+@@ -744,7 +747,7 @@
+             <summary className="cursor-pointer text-sm font-semibold">Full Meta setup and primary replacement</summary>
+             <p className="mt-2 text-sm leading-relaxed text-slate-600">Choosing a different number in Meta replaces the primary sender. Review registration and billing after setup.</p>
+             <button type="button" className={`${actionButton} mt-3`} disabled={!signupReady} onClick={() => void startEmbeddedSignup("connect")}>
+-              {signupAction === "connect" ? "Connecting…" : "Open full Meta setup"}
++              {signupApprovalPending ? "Meta setup · Coming soon" : signupAction === "connect" ? "Connecting…" : "Open full Meta setup"}
+             </button>
+           </details>
+         )}
+--- a/apps/web/app/meta-ads/page.tsx
++++ b/apps/web/app/meta-ads/page.tsx
+@@ -21,6 +21,8 @@
+ import { DashboardShell } from "../../src/components/DashboardShell";
+ import { api, ApiClientError, browserSessionIsCurrent, captureBrowserSession } from "../../src/lib/api";
+ import { metaAdsAuthorizationUrl, waitForMetaAdsPopup } from "../../src/lib/metaAdsPopup";
++
++import { isMetaPublicConnectPaused, META_APPROVAL_PENDING_MESSAGE } from "../../src/lib/metaPublicAvailability";
+ 
+ interface Connection {
+   adAccountId: string;
+@@ -208,6 +210,7 @@
+ }
+ 
+ export default function MetaAdsPage() {
++  const approvalPending = isMetaPublicConnectPaused("ads");
+   const { user, access, features, loading, signOut } = useAuth({
+     required: true,
+     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+@@ -383,7 +386,7 @@
+   useEffect(() => {
+     if (user) {
+       void loadConnection();
+-      void api
++      if (!approvalPending) void api
+         .get<{ metaAds: boolean; googleAds: boolean }>(
+           "/api/v1/ads-oauth/readiness",
+         )
+@@ -445,7 +448,7 @@
+   }
+ 
+   async function handleOAuthConnect() {
+-    if (oauthAttempt.current || saving || oauthReady !== true) return;
++    if (approvalPending || oauthAttempt.current || saving || oauthReady !== true) return;
+     if (!adAccountId.trim()) {
+       setSaveErr("Enter the Meta ad account ID before continuing.");
+       return;
+@@ -806,6 +809,7 @@
+       )}
+ 
+       {oauthNotice && <p role="status" className="nx-surface mb-4 p-3 text-sm text-[var(--nx-text)]">{oauthNotice}</p>}
++      {approvalPending && <p role="status" className="nx-surface mb-4 p-3 text-sm text-[var(--nx-text)]">{META_APPROVAL_PENDING_MESSAGE}</p>}
+       {/* Connection card */}
+       {!connBusy && !connErr && !conn && !showForm && (
+         <section className="mb-6 rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center shadow-sm">
+@@ -862,10 +866,10 @@
+           <button
+             type="button"
+             onClick={() => void handleOAuthConnect()}
+-            disabled={saving || oauthReady !== true}
++            disabled={approvalPending || saving || oauthReady !== true}
+             className="mb-4 w-full rounded-md bg-blue-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
+           >
+-            {oauthReady === false ? "Meta OAuth not configured" : saving ? "Opening Meta…" : "Continue with Meta"}
++            {approvalPending ? "Coming soon" : oauthReady === false ? "Meta OAuth not configured" : saving ? "Opening Meta…" : "Continue with Meta"}
+           </button>
+           {oauthPending && <div role="status" className="mb-4 space-y-2 text-sm text-[var(--nx-muted)]"><p>Continue in the Meta sign-in window. No new connection is claimed until its saved status is checked.</p><button type="button" className="nx-workspace-button min-h-10" onClick={() => {
+             oauthAttempt.current?.controller.abort(); try { oauthAttempt.current?.popup.close(); } catch { /* Browser isolated the popup. */ }
+--- a/apps/web/src/components/marketing/v3/content.ts
++++ b/apps/web/src/components/marketing/v3/content.ts
+@@ -9,11 +9,17 @@
+ } from "lucide-react";
+ import type { SceneName } from "./pixel/scenes";
+ import type { GlyphSpec } from "./Glyph";
++import { isMetaPublicConnectPaused } from "../../../lib/metaPublicAvailability";
++
++const socialPending = isMetaPublicConnectPaused("social");
++const adsPending = isMetaPublicConnectPaused("ads");
+ 
+ export const HERO = {
+   lead: "Every chat, every sale,",
+   rest: "one connected inbox.",
+-  text: "Bring your connected WhatsApp, Instagram, Messenger and website conversations into one business account. Give your team AI assistance, chatbots, campaigns, bookings and payment workflows.",
++  text: socialPending
++    ? "Bring your WhatsApp and website conversations into one business account. Give your team AI assistance, chatbots, campaigns, bookings and payment workflows."
++    : "Bring your connected WhatsApp, Instagram, Messenger and website conversations into one business account. Give your team AI assistance, chatbots, campaigns, bookings and payment workflows.",
+   primary: "Start free",
+   secondary: "See how it works",
+   note: ["Free plan", "No card needed", "Official WhatsApp Cloud API"],
+@@ -55,7 +61,7 @@
+ };
+ 
+ /** Channels your team works from: brand marks where the channel has one. */
+-export const CHANNEL_STRIP: ReadonlyArray<{ label: string; glyph: GlyphSpec }> = [
++export const CHANNEL_STRIP: ReadonlyArray<{ label: string; glyph: GlyphSpec }> = ([
+   { label: "WhatsApp", glyph: { brand: "whatsapp" } },
+   { label: "Instagram", glyph: { brand: "instagram" } },
+   { label: "Messenger", glyph: { brand: "messenger" } },
+@@ -64,14 +70,14 @@
+   { label: "Email", glyph: { Icon: Mail, color: "#b45309" } },
+   { label: "SMS", glyph: { Icon: Smartphone, color: "#52525b" } },
+   { label: "Click-to-WhatsApp ads", glyph: { Icon: Target, color: "#7c3aed" } },
+-];
++] satisfies Array<{ label: string; glyph: GlyphSpec }>).filter(channel => !(socialPending && ["Instagram", "Messenger", "Facebook"].includes(channel.label)) && !(adsPending && channel.label === "Click-to-WhatsApp ads"));
+ 
+ /** Inner ring of the channel orbit. */
+ export const ORBIT_INNER: ReadonlyArray<{ label: string; glyph: GlyphSpec }> = [
+   { label: "SMS", glyph: { Icon: Smartphone, color: "#52525b" } },
+   { label: "Click-to-WhatsApp ads", glyph: { Icon: Target, color: "#7c3aed" } },
+   { label: "Campaigns", glyph: { Icon: Megaphone, color: "#0f766e" } },
+-];
++].filter(channel => !(adsPending && channel.label === "Click-to-WhatsApp ads"));
+ 
+ /**
+  * Marks shown beside "works with" names; names without one show as text.
+--- a/apps/web/src/components/marketing/v2/landingContent.ts
++++ b/apps/web/src/components/marketing/v2/landingContent.ts
+@@ -9,6 +9,10 @@
+   Wand2, Workflow, Zap,
+ } from "lucide-react";
+ import type { LucideIcon } from "lucide-react";
++import { isMetaPublicConnectPaused } from "../../../lib/metaPublicAvailability";
++
++const socialPending = isMetaPublicConnectPaused("social");
++const adsPending = isMetaPublicConnectPaused("ads");
+ 
+ /** One feature section: heading in two tones, text, four points and chips. */
+ export interface Story {
+@@ -39,7 +43,7 @@
+   { label: "Developer API", Icon: Code2 },
+   { label: "Team roles", Icon: Users },
+   { label: "Reports", Icon: BarChart3 },
+-] as const;
++].filter(item => !(socialPending && ["Instagram replies", "Post scheduling"].includes(item.label)) && !(adsPending && item.label === "Ads report"));
+ 
+ 
+ export const STORIES: Story[] = [
+@@ -48,7 +52,9 @@
+     eyebrow: "Shared inbox",
+     title: "Every conversation,",
+     highlight: "one team inbox.",
+-    text: "WhatsApp numbers, Instagram, Messenger and your website chat arrive in one place. Assign chats, add notes and labels, and see who has waited longest.",
++    text: socialPending
++      ? "WhatsApp numbers and your website chat arrive in one place. Assign chats, add notes and labels, and see who has waited longest."
++      : "WhatsApp numbers, Instagram, Messenger and your website chat arrive in one place. Assign chats, add notes and labels, and see who has waited longest.",
+     points: [
+       { Icon: Layers, title: "One view or one per number", text: "Each WhatsApp number keeps its own inbox, or look at all of them together." },
+       { Icon: ShieldCheck, title: "Roles that fit your team", text: "Limit people to their own chats, their team's chats or chosen numbers." },
+@@ -56,7 +62,7 @@
+       { Icon: Clock, title: "Nothing slips through", text: "Response timers, pending status and new-chat alerts on your phone." },
+     ],
+     chipsLabel: "Channels",
+-    chips: ["WhatsApp", "Instagram", "Messenger", "Website chat"],
++    chips: socialPending ? ["WhatsApp", "Website chat"] : ["WhatsApp", "Instagram", "Messenger", "Website chat"],
+   },
+   {
+     id: "ai",
+@@ -176,12 +182,14 @@
+     chipsLabel: "Works with",
+     chips: ["Shopify", "WooCommerce", "Razorpay", "Shiprocket"],
+   },
+-];
++].filter(story => !(socialPending && story.id === "social") && !((adsPending || socialPending) && story.id === "ads"));
+ 
+ 
+ export const FAQS = [
+   { q: "Is this the official WhatsApp API?", a: "Yes. Numbers connect through Meta's own sign-up window to the WhatsApp Cloud API — no WhatsApp Web automation and no risk of a ban for using unofficial tools." },
+-  { q: "Which channels can my team answer from?", a: "WhatsApp, Instagram, Messenger and your website chat share one inbox. Email and SMS campaigns and Facebook and Instagram posts run from the same business account." },
++  { q: "Which channels can my team answer from?", a: socialPending
++    ? "WhatsApp and your website chat share one inbox. Email and SMS campaigns are separate tools in the business account."
++    : "WhatsApp, Instagram, Messenger and your website chat share one inbox. Email and SMS campaigns and Facebook and Instagram posts run from the same business account." },
+   { q: "Can I use my own AI provider?", a: "Yes. Add a key from OpenAI, Anthropic, Google Gemini and others. The AI answers from your own documents and hands over to a person when it isn't sure." },
+   { q: "What do I pay for?", a: "Your plan covers the software. WhatsApp's own charges per message are shown separately — use the cost calculator to estimate them." },
+   { q: "Do I need a card to start?", a: "No. Create an account, connect your number when you're ready, and upgrade from inside the panel." },
+--- a/apps/web/src/components/marketing/v3/LandingPage.tsx
++++ b/apps/web/src/components/marketing/v3/LandingPage.tsx
+@@ -186,7 +186,7 @@
+               <HubOrbit
+                 outer={CHANNEL_STRIP.slice(0, 6)}
+                 inner={ORBIT_INNER}
+-                label="WhatsApp, Instagram, Messenger, Facebook, website chat, email, SMS, ads and campaigns around one business account"
++                label={`${[...CHANNEL_STRIP, ...ORBIT_INNER].map(channel => channel.label).filter((label, index, labels) => labels.indexOf(label) === index).join(", ")} around one business account`}
+               />
+             </Reveal>
+           </div>
+--- a/apps/web/src/components/marketing/v3/publicNavigation.ts
++++ b/apps/web/src/components/marketing/v3/publicNavigation.ts
+@@ -2,6 +2,9 @@
+ // The interactive header receives these records without the page bodies/icons.
+ import { featurePages } from "../data";
+ import { INDUSTRIES } from "../industries";
++import { isMetaPublicConnectPaused } from "../../../lib/metaPublicAvailability";
++
++const socialPending = isMetaPublicConnectPaused("social");
+ 
+ export interface PublicNavigationLink { label: string; href: string; description?: string }
+ export interface PublicNavigationGroup { label: string; links: readonly PublicNavigationLink[] }
+@@ -19,9 +22,11 @@
+   ["Conversations & customers", []], ["Marketing & automation", []], ["Commerce & operations", []],
+ ]);
+ for (const [slug, page] of Object.entries(featurePages)) {
++  if (socialPending && ["social", "comment-to-dm"].includes(slug)) continue;
+   const category = featureCategory[slug] ?? "More platform tools";
+   const items = featureGroups.get(category) ?? [];
+-  items.push({ label: page.title, href: `/features/${slug}`, description: page.intro });
++  items.push({ label: page.title, href: `/features/${slug}`, description: socialPending && slug === "channels"
++    ? "Manage WhatsApp and website conversations in your business account." : page.intro });
+   featureGroups.set(category, items);
+ }
+ const serviceIndustries = new Set(["clinics", "salons-and-spas", "education", "restaurants", "services"]);
+--- a/apps/web/src/components/marketing/PublicChannelCapabilities.tsx
++++ b/apps/web/src/components/marketing/PublicChannelCapabilities.tsx
+@@ -1,4 +1,5 @@
+ import Link from "next/link";
++import { isMetaPublicConnectPaused } from "../../lib/metaPublicAvailability";
+ import { ArrowRight, Globe } from "lucide-react";
+ import { Glyph, type GlyphSpec } from "./v3/Glyph";
+ 
+@@ -10,11 +11,13 @@
+ ];
+ 
+ export function PublicChannelCapabilities() {
++  const socialPending = isMetaPublicConnectPaused("social");
++  const visibleChannels = channels.filter(channel => !socialPending || !["Instagram", "Facebook Messenger"].includes(channel.name));
+   return <section aria-labelledby="plan-channel-heading" className="border-y border-slate-200 bg-slate-50 px-4 py-14 sm:px-6 lg:px-8">
+     <div className="mx-auto max-w-7xl">
+       <h2 id="plan-channel-heading" className="text-3xl font-semibold tracking-tight text-slate-950">Channels and your plan</h2>
+       <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-600">Plan prices and quotas come from the published catalog above. Channel access also depends on platform settings, your account permissions and the provider connection. Check Connected channels after sign-in.</p>
+-      <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{channels.map(channel => <article key={channel.name} className="flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-5">
++      <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{visibleChannels.map(channel => <article key={channel.name} className="flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-5">
+         <Glyph spec={channel.glyph} className="h-7 w-7" />
+         <h3 className="mt-4 font-semibold text-slate-950">{channel.name}</h3>
+         <p className="mt-2 text-xs font-semibold text-[#166534]">Configuration required</p>
+@@ -22,7 +25,7 @@
+       </article>)}</div>
+       <div className="mt-5 grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 text-sm leading-6 text-slate-600 md:grid-cols-2">
+         <div><h3 className="font-semibold text-slate-950">Telegram is unavailable</h3><p className="mt-1">Telegram is not currently an Inbox channel in Nexa Flow. Email campaigns and SMS are separate modules when enabled; they are not two-way shared Inbox channels.</p></div>
+-        <div><h3 className="font-semibold text-slate-950">Check your connection requirements</h3><p className="mt-1">The catalog does not publish separate Instagram, Messenger or website connection counts. Confirm a channel-specific requirement before choosing a plan.</p><Link href="/contact-us" className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-lg font-semibold text-[#166534] focus-visible:outline-2 focus-visible:outline-offset-2">Ask about your setup<ArrowRight size={15} aria-hidden="true" /></Link></div>
++        <div><h3 className="font-semibold text-slate-950">Check your connection requirements</h3><p className="mt-1">{socialPending ? "Confirm your WhatsApp number allowance and website setup requirements before choosing a plan." : "The catalog does not publish separate Instagram, Messenger or website connection counts. Confirm a channel-specific requirement before choosing a plan."}</p><Link href="/contact-us" className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-lg font-semibold text-[#166534] focus-visible:outline-2 focus-visible:outline-offset-2">Ask about your setup<ArrowRight size={15} aria-hidden="true" /></Link></div>
+       </div>
+       <Link href="/features/channels" className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold text-[#166534] focus-visible:outline-2 focus-visible:outline-offset-2">Explore connected-channel workflows<ArrowRight size={15} aria-hidden="true" /></Link>
+     </div>
+--- /dev/null
++++ b/apps/web/src/lib/metaPublicAvailability.ts
+@@ -0,0 +1,33 @@
++/** Deployment presentation switches, not Meta approval or API authorization.
++ * Only explicit false pauses public connect entry points. Existing connections
++ * and manual credentials retain their own permission/provider checks.
++ * NEXT_PUBLIC values must match at build time and web runtime.
++ */
++export type MetaPublicWorkflow = "whatsapp_signup" | "social" | "ads";
++
++export const META_APPROVAL_PENDING_MESSAGE = "Coming soon — Meta approval pending";
++
++export function isMetaPublicConnectPaused(workflow: MetaPublicWorkflow): boolean {
++  // Direct references let Next.js inline each browser-visible build value.
++  const value = workflow === "whatsapp_signup"
++    ? process.env.NEXT_PUBLIC_META_WHATSAPP_SIGNUP_PUBLIC_ENABLED
++    : workflow === "social"
++      ? process.env.NEXT_PUBLIC_META_SOCIAL_PUBLIC_ENABLED
++      : process.env.NEXT_PUBLIC_META_ADS_PUBLIC_ENABLED;
++  return value?.trim().toLowerCase() === "false";
++}
++
++/** Discovery/navigation only. Keep route authorization and saved history intact. */
++export function isMetaPublicRouteVisible(href: string): boolean {
++  const pathname = href.split(/[?#]/, 1)[0].replace(/\/+$/, "");
++  const under = (root: string) => pathname === root || pathname.startsWith(`${root}/`);
++  if (isMetaPublicConnectPaused("social") && under("/instagram")) return false;
++  if (isMetaPublicConnectPaused("ads") && (under("/meta-ads") || under("/whatsapp-ads"))) return false;
++  return true;
++}
++
++/** Dropdown choices only. A selected historical channel must remain reviewable. */
++export function visibleMetaInboxChannels<T extends string>(channels: readonly T[], selected?: string): T[] {
++  return channels.filter(channel => !isMetaPublicConnectPaused("social") ||
++    !["INSTAGRAM", "FACEBOOK"].includes(channel) || channel === selected);
++}
+--- /dev/null
++++ b/scripts/tests/meta-public-availability.test.mjs
+@@ -0,0 +1,274 @@
++import assert from "node:assert/strict";
++import fs from "node:fs";
++import path from "node:path";
++import Module, { createRequire } from "node:module";
++import { fileURLToPath } from "node:url";
++import test from "node:test";
++
++const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
++const require = createRequire(path.join(root, "package.json"));
++const ts = require("typescript"), React = require("react");
++const { createRoot } = require("react-dom/client");
++const { renderToStaticMarkup } = require("react-dom/server");
++const { JSDOM } = require("jsdom");
++const lib = "apps/web/src/lib/", components = "apps/web/src/components/";
++const flags = {
++  whatsapp_signup: "NEXT_PUBLIC_META_WHATSAPP_SIGNUP_PUBLIC_ENABLED",
++  social: "NEXT_PUBLIC_META_SOCIAL_PUBLIC_ENABLED",
++  ads: "NEXT_PUBLIC_META_ADS_PUBLIC_ENABLED",
++};
++const box = ({ children }) => React.createElement("section", null, children);
++const link = ({ href, children, ...props }) => React.createElement("a", { href, ...props }, children);
++
++// Mount the real changed components, replacing only external app/provider edges.
++// No Next build, server, user session, provider or production request is used.
++function fixture(values = {}, url = "https://workspace.example.test/social", responses = {}) {
++  for (const key of Object.values(flags)) delete process.env[key];
++  for (const [workflow, value] of Object.entries(values)) process.env[flags[workflow]] = value;
++  const dom = new JSDOM("<div id='app'></div>", { url });
++  globalThis.window = dom.window; globalThis.document = dom.window.document;
++  globalThis.HTMLElement = dom.window.HTMLElement;
++  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
++  dom.window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
++  dom.window.HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
++  const calls = [], cache = new Map();
++  const isCurrent = () => true;
++  const user = { id: "test-owner", tenantId: "test-workspace", role: "BUSINESS_ADMIN" };
++  const api = {
++    get: async url => {
++      calls.push(["GET", url]);
++      if (Object.hasOwn(responses, url)) return responses[url];
++      if (url.endsWith("/readiness")) return { configured: true, metaAds: true };
++      if (url.endsWith("/embedded-signup/config")) return { appId: "test-app", configId: "test-config" };
++      if (url === "/api/v1/instagram/account") return { connected: false, hasAccessToken: false };
++      if (url === "/api/v1/social/accounts") return [];
++      if (url === "/api/v1/whatsapp/config") return { wabaId: null, phoneNumberId: null, hasAccessToken: false };
++      if (url.includes("/attempts/")) return { status: "SELECT_ASSET", platform: "INSTAGRAM", assets: [{ id: "test-asset", name: "Test", pageId: "test-page", pageName: "Test Page" }] };
++      return null;
++    },
++    post: async url => { calls.push(["POST", url]); throw new Error("Provider edge is blocked in this test"); },
++  };
++  const mocks = new Map([
++    [lib + "apiBase.ts", { resolveApiBase: () => "https://api.example.test" }],
++    [lib + "api.ts", { api, AUTH_TOKEN_CHANGED_EVENT: "test-session-change", ApiClientError: class extends Error {}, captureBrowserSession: () => ({}), assertBrowserSessionCurrent() {}, browserSessionIsCurrent: isCurrent }],
++    [lib + "metaEmbeddedSignup.ts", { loadMetaSignupSdk: async () => { calls.push(["SDK", "load"]); return {}; }, launchMetaEmbeddedSignup: async () => { calls.push(["SDK", "launch"]); return {}; } }],
++    ["apps/web/src/hooks/useScopedUiSession.ts", { useScopedUiSession: () => ({ isCurrent, invalidated: false }) }],
++    ["apps/web/src/hooks/useAuth.ts", { useAuth: () => ({ user, features: {}, loading: false }) }],
++    ["apps/web/src/hooks/useCustomerTextAi.ts", { useCustomerTextAi: () => ({ available: false, retry() {} }) }],
++    [components + "DashboardShell.tsx", { DashboardShell: box }],
++    [components + "WabaNumbersPanel.tsx", { WabaNumbersPanel: () => null }],
++    [components + "ActionRequiredNotice.tsx", { ActionRequiredNotice: box }],
++    [components + "CustomerAiSetupNotice.tsx", { CustomerAiSetupNotice: () => null }],
++    [components + "marketing/v3/brandIcons.tsx", { BrandIcon: () => null }],
++    ["apps/web/app/meta-ads/MetaAdsOverview.tsx", { MetaAdsOverview: () => null }],
++    ["apps/web/app/meta-ads/MetaAdsDailyTrend.tsx", { MetaAdsDailyTrend: () => null }],
++    [components + "marketing/v3/PixelArt.tsx", { PixelArt: () => null }],
++    [components + "marketing/v3/HubOrbit.tsx", { HubOrbit: ({ label }) => React.createElement("div", { role: "img", "aria-label": label }) }],
++    [components + "marketing/v3/LandingHeader.tsx", { LandingHeader: () => null }],
++    [components + "marketing/v3/LandingMotion.tsx", { LandingMotion: () => null }],
++    [components + "marketing/v3/PricingCards.tsx", { PricingCards: () => null }],
++    [components + "marketing/v2/Reveal.tsx", { Reveal: box }],
++    [components + "marketing/v3/Faq.tsx", { Faq: ({ items }) => React.createElement("div", null, items.map(item => React.createElement("p", { key: item.q }, item.a))) }],
++    [components + "marketing/v3/SiteChrome.tsx", { SITE_LINKS: [], SiteFooter: () => null, SalesChatButton: () => null }],
++  ]);
++  function load(relative) {
++    const filename = path.resolve(root, relative);
++    const name = path.relative(root, filename);
++    if (mocks.has(name)) return mocks.get(name);
++    if (cache.has(filename)) return cache.get(filename).exports;
++    const mod = new Module(filename); cache.set(filename, mod); mod.paths = Module._nodeModulePaths(path.dirname(filename));
++    mod.require = spec => {
++      if (spec === "next/link") return link;
++      if (spec === "next/image") return () => null;
++      if (spec === "@nexaflow/shared") return { Permissions: { META_ADS_VIEW: "view", META_ADS_MANAGE: "manage", AI_PROVIDER_MANAGE: "ai", FLOW_PUBLISH: "flow", AI_AGENT_MANAGE: "ai-agent", TEAM_MANAGE: "team", WABA_CONFIGURE: "waba", SOCIAL_MANAGE: "social", CONVERSATION_READ: "read" }, RolePermissions: { BUSINESS_ADMIN: ["view", "manage", "ai", "flow", "ai-agent", "team", "waba", "social", "read"] } };
++      if (spec.endsWith(".css")) return new Proxy({}, { get: (_target, name) => name === "__esModule" ? false : String(name) });
++      if (!spec.startsWith(".")) return createRequire(filename)(spec);
++      const candidate = path.resolve(path.dirname(filename), spec);
++      const resolved = [candidate, candidate + ".ts", candidate + ".tsx", path.join(candidate, "index.ts")].find(file => fs.existsSync(file) && fs.statSync(file).isFile());
++      assert.ok(resolved, `Local import exists: ${spec}`);
++      return load(path.relative(root, resolved));
++    };
++    mod._compile(ts.transpileModule(fs.readFileSync(filename, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText, filename);
++    return mod.exports;
++  }
++  let mounted;
++  return {
++    load, calls, document: dom.window.document,
++    async mount(Component, props = {}) { await React.act(async () => { mounted = createRoot(document.querySelector("#app")); mounted.render(React.createElement(Component, props)); }); },
++    async click(element) { assert.ok(element); await React.act(async () => element.click()); },
++    async close() { if (mounted) await React.act(async () => mounted.unmount()); dom.window.close(); },
++  };
++}
++
++test("pending social keeps both public Connect controls disabled without readiness/start traffic", async () => {
++  const f = fixture({ social: "false" });
++  try {
++    await f.mount(f.load(components + "MetaPublishingConnect.tsx").MetaPublishingConnect, { platforms: ["FACEBOOK", "INSTAGRAM"], returnTo: "social", onConnected: async () => {} });
++    assert.match(document.body.textContent, /Coming soon — Meta approval pending/);
++    const buttons = [...document.querySelectorAll("button")];
++    assert.equal(buttons.filter(button => button.disabled && /Coming soon/.test(button.textContent)).length, 2);
++    for (const button of buttons) await f.click(button);
++    assert.deepEqual(f.calls, []);
++  } finally { await f.close(); }
++});
++
++test("unset rollout flags retain the configured Meta publishing flow", async () => {
++  const f = fixture();
++  try {
++    await f.mount(f.load(components + "MetaPublishingConnect.tsx").MetaPublishingConnect, { platforms: ["FACEBOOK"], returnTo: "social", onConnected: async () => {} });
++    assert.equal(document.querySelector("button").disabled, false);
++    assert.match(document.querySelector("button").textContent, /Connect Facebook now/);
++    assert.deepEqual(f.calls, [["GET", "/api/v1/social/meta/oauth/readiness"]]);
++  } finally { await f.close(); }
++});
++
++test("an already-issued Meta asset selection remains readable while new connects are paused", async () => {
++  const f = fixture({ social: "false" }, `https://workspace.example.test/social?metaConnect=${"a".repeat(43)}`);
++  try {
++    await f.mount(f.load(components + "MetaPublishingConnect.tsx").MetaPublishingConnect, { platforms: ["INSTAGRAM"], returnTo: "social", onConnected: async () => {} });
++    assert.match(document.body.textContent, /Test Page/);
++    assert.equal(document.querySelector("select").disabled, false);
++    assert.ok(f.calls.every(([, url]) => url.includes("/attempts/")));
++  } finally { await f.close(); }
++});
++
++test("pending WhatsApp signup keeps the extra-number chooser/manual setup and blocks SDK launch", async () => {
++  const f = fixture({ whatsapp_signup: "false" });
++  try {
++    await f.mount(f.load(components + "numbers/SecondaryNumberSignup.tsx").SecondaryNumberSignup, { onConnected() {} });
++    const add = document.querySelector("button"); assert.equal(add.disabled, false); await f.click(add);
++    assert.ok(document.querySelector("dialog[open]"));
++    assert.match(document.body.textContent, /Coming soon — Meta approval pending/);
++    assert.ok([...document.querySelectorAll("dialog button")].some(button => button.disabled && button.textContent === "Coming soon"));
++    assert.ok([...document.querySelectorAll("a")].some(link => link.textContent === "Open manual number setup"));
++    assert.deepEqual(f.calls, []);
++  } finally { await f.close(); }
++});
++
++test("pending WhatsApp signup disables extra-number Meta refresh without loading the SDK", async () => {
++  const f = fixture({ whatsapp_signup: "false" });
++  try {
++    await f.mount(f.load(components + "numbers/SecondaryNumberSignup.tsx").SecondaryNumberSignup, { numberId: "test-secondary", onConnected() {} });
++    assert.equal(document.querySelector("button").disabled, true);
++    assert.match(document.body.textContent, /Meta connection · Coming soon/);
++    assert.deepEqual(f.calls, []);
++  } finally { await f.close(); }
++});
++
++test("legacy WhatsApp signup still loads its existing configuration and SDK", async () => {
++  const f = fixture();
++  try {
++    await f.mount(f.load(components + "numbers/SecondaryNumberSignup.tsx").SecondaryNumberSignup, { numberId: "test-secondary", onConnected() {} });
++    assert.equal(document.querySelector("button").disabled, false);
++    assert.deepEqual(f.calls, [["GET", "/api/v1/whatsapp/embedded-signup/config"], ["SDK", "load"]]);
++  } finally { await f.close(); }
++});
++
++test("primary WhatsApp setup stays editable manually while public Meta signup is pending", async () => {
++  const f = fixture({ whatsapp_signup: "false" });
++  try {
++    await f.mount(f.load("apps/web/app/whatsapp-settings/page.tsx").default);
++    assert.match(document.body.textContent, /Coming soon — Meta approval pending/);
++    assert.ok([...document.querySelectorAll("button")].some(button => /Meta connect · Coming soon/.test(button.textContent) && button.disabled));
++    assert.match(document.body.textContent, /Advanced manual connection/);
++    assert.ok(f.calls.every(([, url]) => url !== "/api/v1/whatsapp/embedded-signup/config"));
++  } finally { await f.close(); }
++});
++
++test("pending Ads disables OAuth only and retains the manual connection form", async () => {
++  const f = fixture({ ads: "false" });
++  try {
++    await f.mount(f.load("apps/web/app/meta-ads/page.tsx").default);
++    assert.match(document.body.textContent, /Coming soon — Meta approval pending/);
++    await f.click([...document.querySelectorAll("button")].find(button => button.textContent === "Connect ad account"));
++    assert.ok([...document.querySelectorAll("button")].some(button => button.textContent === "Coming soon" && button.disabled));
++    assert.match(document.body.textContent, /Manual fallback/);
++    assert.ok(document.querySelector("textarea"));
++    assert.ok(f.calls.every(([, url]) => url !== "/api/v1/ads-oauth/readiness"));
++    assert.ok(f.calls.every(([method]) => method !== "POST"));
++  } finally { await f.close(); }
++});
++
++test("WhatsApp-first public landing removes deferred Meta social/Ads promotions and keeps core workflows", async () => {
++  const f = fixture({ social: "false", ads: "false" });
++  try {
++    const html = renderToStaticMarkup(React.createElement(f.load(components + "marketing/v3/LandingPage.tsx").LandingPage));
++    assert.doesNotMatch(html, /Instagram|Messenger|Facebook|Click-to-WhatsApp ads|Ads report|Post scheduling/);
++    assert.match(html, /WhatsApp/); assert.match(html, /Campaigns/); assert.match(html, /Website chat/);
++    const navigation = f.load(components + "marketing/v3/publicNavigation.ts").PUBLIC_NAVIGATION;
++    assert.doesNotMatch(JSON.stringify(navigation), /Instagram|Messenger|Facebook|Meta ads|\/features\/social|\/features\/comment-to-dm/i);
++    const cards = renderToStaticMarkup(React.createElement(f.load(components + "marketing/PublicChannelCapabilities.tsx").PublicChannelCapabilities));
++    assert.doesNotMatch(cards, /Instagram|Messenger|Facebook/); assert.match(cards, /WhatsApp/);
++  } finally { await f.close(); }
++});
++
++test("legacy landing promotion remains available when no rollout switch is configured", async () => {
++  const f = fixture();
++  try {
++    const content = f.load(components + "marketing/v3/content.ts");
++    assert.ok(content.CHANNEL_STRIP.some(channel => channel.label === "Instagram"));
++    assert.ok(content.CHANNEL_STRIP.some(channel => channel.label === "Click-to-WhatsApp ads"));
++    assert.ok(f.load(components + "marketing/v2/landingContent.ts").STORIES.some(story => story.id === "social"));
++  } finally { await f.close(); }
++});
++
++test("pausing WhatsApp onboarding does not implicitly disable social or Ads availability", async () => {
++  const f = fixture({ whatsapp_signup: "false" });
++  try {
++    const availability = f.load(lib + "metaPublicAvailability.ts");
++    assert.equal(availability.isMetaPublicConnectPaused("whatsapp_signup"), true);
++    assert.equal(availability.isMetaPublicConnectPaused("social"), false);
++    assert.equal(availability.isMetaPublicConnectPaused("ads"), false);
++  } finally { await f.close(); }
++});
++
++
++test("deferred Meta route discovery leaves core WhatsApp and independent provider routes visible", async () => {
++  const f = fixture({ social: "false", ads: "false" });
++  try {
++    const { isMetaPublicRouteVisible } = f.load(lib + "metaPublicAvailability.ts");
++    for (const href of ["/instagram", "/instagram?view=account", "/instagram/chatbots/example", "/meta-ads", "/meta-ads/insights", "/whatsapp-ads/setup"]) assert.equal(isMetaPublicRouteVisible(href), false, href);
++    for (const href of ["/whatsapp-settings", "/whatsapp-numbers", "/dashboard/templates", "/dashboard/campaigns", "/inbox", "/social", "/youtube", "/google-ads", "/sms", "/email-marketing", "/admin/platform-settings"]) assert.equal(isMetaPublicRouteVisible(href), true, href);
++  } finally { await f.close(); }
++});
++
++test("Inbox choice projection hides deferred discovery without mutating history access or losing a selected channel", async () => {
++  const f = fixture({ social: "false" });
++  try {
++    const { visibleMetaInboxChannels } = f.load(lib + "metaPublicAvailability.ts");
++    const original = ["WHATSAPP", "INSTAGRAM", "FACEBOOK", "WEBCHAT", "TELEGRAM"];
++    assert.deepEqual(visibleMetaInboxChannels(original, "ALL"), ["WHATSAPP", "WEBCHAT", "TELEGRAM"]);
++    assert.deepEqual(visibleMetaInboxChannels(original, "INSTAGRAM"), ["WHATSAPP", "INSTAGRAM", "WEBCHAT", "TELEGRAM"]);
++    assert.deepEqual(original, ["WHATSAPP", "INSTAGRAM", "FACEBOOK", "WEBCHAT", "TELEGRAM"]);
++  } finally { await f.close(); }
++});
++
++test("automation navigation hides deferred Instagram features and retains the WhatsApp visual builder", async () => {
++  const f = fixture({ social: "false" });
++  try {
++    const html = renderToStaticMarkup(React.createElement(f.load(components + "AutomationChannelsNav.tsx").AutomationChannelsNav, { current: "/chatbot", role: "BUSINESS_ADMIN" }));
++    assert.doesNotMatch(html, /Instagram chatbot|Comment to DM|href="\/instagram/);
++    assert.match(html, /Visual chatbots/); assert.match(html, /AI agents/);
++  } finally { await f.close(); }
++});
++
++test("Connected channels hides new deferred Meta gateways while keeping WhatsApp and independent tools", async () => {
++  const f = fixture({ social: "false", ads: "false" });
++  try {
++    await f.mount(f.load("apps/web/app/channels/page.tsx").default);
++    assert.doesNotMatch([...document.querySelectorAll("h3")].map(heading => heading.textContent).join("|"), /Instagram DMs|Facebook Messenger|Facebook & Instagram Ads/);
++    assert.ok([...document.querySelectorAll("h3")].some(heading => heading.textContent === "WhatsApp"));
++    assert.ok(document.querySelector('a[href="/youtube"]'));
++    assert.match(document.body.textContent, /setup is coming soon/);
++  } finally { await f.close(); }
++});
++
++test("Connected channels still shows a saved Meta account for history/connection review", async () => {
++  const f = fixture({ social: "false", ads: "false" }, undefined, { "/api/v1/instagram/account": { connected: true, hasAccessToken: true, igUserId: "test-account", username: "test-account" } });
++  try {
++    await f.mount(f.load("apps/web/app/channels/page.tsx").default);
++    assert.match(document.body.textContent, /Instagram DMs/);
++    assert.ok(document.querySelector('a[href="/instagram?view=account"]'));
++    assert.match(document.body.textContent, /Settings saved/);
++  } finally { await f.close(); }
++});
+--- /dev/null
++++ b/docs/META_PUBLIC_AVAILABILITY.md
+@@ -0,0 +1,36 @@
++# Public Meta connection availability
++
++This is a presentation rollout control for the WhatsApp-first release. It does not query Meta's approval state, grant permission, remove App Review requests, bypass API authorization or fix Facebook's Feature unavailable response. Existing server checks remain authoritative.
++
++Set each workflow independently at the **web build and web runtime**:
++
++| Variable | Explicit `false` behavior |
++| --- | --- |
++| `NEXT_PUBLIC_META_WHATSAPP_SIGNUP_PUBLIC_ENABLED` | Primary and extra-number public Embedded Signup controls show Coming soon / Meta approval pending and do not load or launch the signup SDK. |
++| `NEXT_PUBLIC_META_SOCIAL_PUBLIC_ENABLED` | Facebook/Instagram publishing Connect controls are disabled. Their promotional channel names, social/Ads crossover story, social feature links, marquee items and FAQ claims are omitted from the public homepage. IG/Messenger cards are omitted from the shared public channel capabilities component. |
++| `NEXT_PUBLIC_META_ADS_PUBLIC_ENABLED` | Public Meta Ads OAuth Continue is disabled; Ads promotion, channel/orbit item and marquee copy are omitted from the homepage. |
++
++Only explicit `false` pauses a workflow; unset or empty values preserve previous deployment behavior. `true` means the deployment has chosen to display the entry control. It does **not** establish provider approval or successful account consent. Do not infer readiness from saved app credentials.
++
++The normal VPS Compose file forwards these values into the web Docker build and the running web container. Next.js freezes `NEXT_PUBLIC_*` values in browser bundles during its build. Changing only container environment cannot update an already-built browser bundle. A reviewed web rebuild and a matching runtime configuration are required. Custom guarded installers must forward all three build arguments too.
++
++## Preserved behavior
++
++- Existing saved accounts, manual credential setup, Inbox history, messaging and chatbot dispatch are unchanged.
++- The extra-number chooser remains openable so operators can reach manual setup. Its automatic Meta action is disabled when the WhatsApp signup flag is false.
++- Already-issued, actor-bound publishing asset selection remains readable and can complete through the existing API checks. A paused new Connect action does not cancel a saved connection.
++- Deferred Instagram chatbot/comment and Meta Ads/WhatsApp Ads customer navigation links are hidden. The general Social workspace and independent YouTube/LinkedIn tools remain available.
++- Inbox hides deferred IG/Messenger discovery choices without changing history or sending access; an already-selected historical channel remains in the chooser. Existing saved accounts remain reviewable in Connected channels.
++- Super Admin app credential settings, API permission checks, tenant/number limits, provider token validation and approval requirements remain unchanged.
++- The pending Social setting does not disable LinkedIn/YouTube modules or call the global channel-off switch.
++- Homepage copy and navigation are projected without deleting feature definitions or routes. The legal footer's existing Meta trademark attribution is not a product capability claim.
++
++## Verification and release boundary
++
++`node --test scripts/tests/meta-public-availability.test.mjs` mounts the real changed React controls with test-only application/provider edges. It checks disabled entry controls, absence of new SDK/start requests, legacy behavior, manual access, existing asset selection, independent workflow flags, customer navigation/discovery, saved account/history access and WhatsApp-first rendered homepage copy.
++
++These are local, network-free checks. They are not a production browser acceptance, a Meta approval, a real Facebook/Instagram/Ads API test or a working Chrome connection proof. No build, deployment, production configuration change or Meta permission mutation is performed by this patch.
++
++Before release, independently review the exact patch, verify all three values in the actual web build and runtime, inspect the resulting public homepage and customer controls, and retest the existing authorized WhatsApp conversation. Do not change the default mobile APK as part of this rollout.
++
++To restore the previous presentation, unset the relevant false value and rebuild web, or roll back the exact prior web image/configuration. No data migration or API/worker change is required.
+--- a/apps/web/src/components/AppShell.tsx
++++ b/apps/web/src/components/AppShell.tsx
+@@ -4,6 +4,7 @@
+ import Link from "next/link";
+ import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
+ import { showPlatformLink } from "../lib/platformNavigation";
++import { isMetaPublicRouteVisible } from "../lib/metaPublicAvailability";
+ import { channelEnabled, channelRouteEnabled, SUPPORTED_CHANNELS } from "../lib/channelAvailability";
+ import { usePathname } from "next/navigation";
+ import type { ReactNode } from "react";
+@@ -1221,6 +1222,7 @@
+         (item.href !== "/instagram/chatbots" ||
+           isFeatureOn("flows") && isProductOn("chatbot_builder") ||
+           isFeatureOn("aiAgents") && isProductOn("ai_agents")) &&
++        isMetaPublicRouteVisible(item.href) &&
+         channelRouteEnabled(features, item.href) &&
+         isFeatureOn(item.feature) &&
+         isProductOn(item.product),
+--- a/apps/web/src/components/AutomationChannelsNav.tsx
++++ b/apps/web/src/components/AutomationChannelsNav.tsx
+@@ -2,6 +2,7 @@
+ import { Bot, GitBranch, Instagram, MessageSquare } from "lucide-react";
+ import { Permissions, RolePermissions, type Permission } from "@nexaflow/shared";
+ import { channelEnabled } from "../lib/channelAvailability";
++import { isMetaPublicRouteVisible } from "../lib/metaPublicAvailability";
+ 
+ export interface AutomationNavigationAccess {
+   role: keyof typeof RolePermissions;
+@@ -22,6 +23,6 @@
+     { href: "/instagram", label: "Comment to DM", icon: MessageSquare, visible: can(Permissions.TEAM_MANAGE) && (channelEnabled(features, "INSTAGRAM") || channelEnabled(features, "FACEBOOK")) },
+   ];
+   return <nav aria-label="Chatbot workspaces" className="mb-5 flex flex-wrap gap-1 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1">
+-    {links.filter(link => link.visible).map(({ href, label, icon: Icon }) => <Link key={href} href={href} aria-current={current === href ? "page" : undefined} className={`nx-workspace-button min-h-11 gap-2 rounded-lg px-3 text-sm ${current === href ? "nx-workspace-button-primary" : ""}`}><Icon size={16} aria-hidden="true" />{label}</Link>)}
++    {links.filter(link => link.visible && isMetaPublicRouteVisible(link.href)).map(({ href, label, icon: Icon }) => <Link key={href} href={href} aria-current={current === href ? "page" : undefined} className={`nx-workspace-button min-h-11 gap-2 rounded-lg px-3 text-sm ${current === href ? "nx-workspace-button-primary" : ""}`}><Icon size={16} aria-hidden="true" />{label}</Link>)}
+   </nav>;
+ }
+--- a/apps/web/src/components/WhatsAppInbox.tsx
++++ b/apps/web/src/components/WhatsAppInbox.tsx
+@@ -1,4 +1,6 @@
+ "use client";
++
++import { visibleMetaInboxChannels } from "../lib/metaPublicAvailability";
+ 
+ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type SetStateAction } from "react";
+ import Link from "next/link";
+@@ -491,6 +493,7 @@
+   const [readNotice, setReadNotice] = useState<{ text: string; error: boolean } | null>(null);
+   const [selection, setSelection] = useState<InboxSelection | null>(null);
+   const effectiveChannel = numberId ? "WHATSAPP" : channelFilter;
++  const visibleChannelChoices = visibleMetaInboxChannels(availableChannels, effectiveChannel);
+   const whatsAppScope = availableChannels.includes("WHATSAPP") && (effectiveChannel === "ALL" || effectiveChannel === "WHATSAPP");
+   const lastTypingPing = useRef<{ id: string; at: number } | null>(null);
+   const selectedId = selection?.id ?? null;
+@@ -1583,7 +1586,7 @@
+                     const next = INBOX_CHANNELS.find(item => item.value === event.target.value)?.value;
+                     if (next && next !== effectiveChannel && mayChangeScope()) onChannelChange(next);
+                   }}>
+-                  {INBOX_CHANNELS.filter(item => item.value === "ALL" || availableChannels.includes(item.value)).map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
++                  {INBOX_CHANNELS.filter(item => item.value === "ALL" || visibleChannelChoices.includes(item.value)).map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+                 </select>
+               </label>
+             )}
+--- a/apps/web/app/channels/page.tsx
++++ b/apps/web/app/channels/page.tsx
+@@ -8,6 +8,7 @@
+ import { DashboardShell } from "../../src/components/DashboardShell";
+ import { BrandIcon } from "../../src/components/marketing/v3/brandIcons";
+ import { MetaPublishingConnect } from "../../src/components/MetaPublishingConnect";
++import { isMetaPublicConnectPaused, isMetaPublicRouteVisible, META_APPROVAL_PENDING_MESSAGE } from "../../src/lib/metaPublicAvailability";
+ import { useAuth } from "../../src/hooks/useAuth";
+ import { api, AUTH_TOKEN_CHANGED_EVENT, browserSessionIsCurrent, captureBrowserSession } from "../../src/lib/api";
+ import { resolveApiBase } from "../../src/lib/apiBase";
+@@ -106,6 +107,8 @@
+ }
+ 
+ function ChannelsWorkspace({ access }: { access: Access }) {
++  const socialPending = isMetaPublicConnectPaused("social");
++  const signupPending = isMetaPublicConnectPaused("whatsapp_signup");
+   const [states, setStates] = useState(() => initialStates(access));
+   const [signup, setSignup] = useState<"loading" | "ready" | "missing" | "unknown">("loading");
+   const [sessionChanged, setSessionChanged] = useState(false);
+@@ -129,7 +132,7 @@
+     request.current = controller;
+     const session = captureBrowserSession();
+     setStates(initialStates({ whatsapp, instagram, facebook }));
+-    setSignup("loading");
++    setSignup(signupPending ? "missing" : "loading");
+     const current = () => {
+       if (controller.signal.aborted) return false;
+       if (!browserSessionIsCurrent(session)) { invalidateSession(); return false; }
+@@ -151,7 +154,7 @@
+             : "Connect a business number through Meta, or use the existing manual configuration in WhatsApp settings.",
+         });
+       }).catch(() => unavailable("whatsapp")) : Promise.resolve(),
+-      whatsapp ? api.get<{ appId: string; configId: string } | null>("/api/v1/whatsapp/embedded-signup/config", { signal: controller.signal }).then(config => {
++      whatsapp && !signupPending ? api.get<{ appId: string; configId: string } | null>("/api/v1/whatsapp/embedded-signup/config", { signal: controller.signal }).then(config => {
+         if (current()) setSignup(config?.appId && config.configId ? "ready" : "missing");
+       }).catch(() => { if (current()) setSignup("unknown"); }) : Promise.resolve(),
+       instagram ? api.get<InstagramAccount>("/api/v1/instagram/account", { signal: controller.signal }).then(account => {
+@@ -177,7 +180,7 @@
+         });
+       }).catch(() => unavailable("facebook")) : Promise.resolve(),
+     ]);
+-  }, [whatsapp, instagram, facebook, invalidateSession]);
++  }, [whatsapp, instagram, facebook, invalidateSession, signupPending]);
+ 
+   useEffect(() => {
+     const session = captureBrowserSession();
+@@ -221,13 +224,14 @@
+   ];
+   return <div className="space-y-6">
+     <ConnectionTable rows={connectionRows} checking={connectionChecking} unavailable={connectionUnavailable} />
++    {socialPending && <p role="status" className="text-sm text-[var(--nx-muted)]">Facebook and Instagram setup is coming soon. Existing saved connections can still be reviewed.</p>}
+     <section aria-labelledby="inbox-channels-heading" className="space-y-4">
+       <div className="flex flex-wrap items-start justify-between gap-3">
+         <div><h2 id="inbox-channels-heading" className="text-lg font-semibold text-[var(--nx-text)]">Available gateways</h2><p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--nx-muted)]">Open each provider’s setup page to add or review a connection. Nothing is connected or sent automatically when you open this screen.</p></div>
+         <button type="button" onClick={() => void refresh()} disabled={checking} className={action}><RefreshCw size={15} aria-hidden="true" />{checking ? "Checking channels…" : "Refresh channels"}</button>
+       </div>
+       <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+-        {channelCards.filter(card => access.visible[card.key]).map(card => {
++        {channelCards.filter(card => access.visible[card.key] && (card.key === "whatsapp" || !socialPending || ["saved", "attention"].includes(states[card.key].status))).map(card => {
+           const state = states[card.key];
+           const canManage = access[card.key];
+           return <section key={card.key} aria-labelledby={`${card.key}-heading`} className="nx-surface flex min-w-0 flex-col p-4 sm:p-5">
+@@ -237,7 +241,7 @@
+             </div>
+             <p className="mt-4 text-sm text-[var(--nx-muted)]">{card.description}</p>
+             <p role={state.status === "unavailable" ? "alert" : "status"} className="mt-2 text-sm leading-6 text-[var(--nx-text)]">{state.guidance}</p>
+-            {card.key === "whatsapp" && canManage && <p className="mt-3 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-xs leading-5 text-[var(--nx-muted)]">{signup === "ready" ? "Meta sign-in is configured. Start or reconnect from WhatsApp settings, then approve access in Meta."
++            {card.key === "whatsapp" && canManage && <p className="mt-3 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-xs leading-5 text-[var(--nx-muted)]">{signupPending ? META_APPROVAL_PENDING_MESSAGE : signup === "ready" ? "Meta sign-in is configured. Start or reconnect from WhatsApp settings, then approve access in Meta."
+               : signup === "missing" ? "Meta sign-in is not configured by the platform operator. Manual settings remain available."
+               : signup === "unknown" ? "Meta sign-in availability could not be checked. Open settings or refresh to retry."
+               : "Checking Meta sign-in availability…"}</p>}
+@@ -263,7 +267,7 @@
+       <p className="flex items-start gap-2 text-xs leading-5 text-[var(--nx-muted)]"><ShieldCheck size={16} className="mt-0.5 shrink-0" aria-hidden="true" />Saved settings are separate from provider approval and live delivery. Review permissions and send a test message before relying on a channel.</p>
+     </section>
+     {access.publishing && (access.visible.facebook || access.visible.instagram) && <MetaPublishingConnect platforms={(["FACEBOOK", "INSTAGRAM"] as const).filter(platform => access.visible[platform === "FACEBOOK" ? "facebook" : "instagram"])} returnTo="channels" onConnected={() => refresh()} />}
+-    {tools.length > 0 && <section aria-labelledby="other-connection-tools-heading" className="space-y-4"><div><h2 id="other-connection-tools-heading" className="text-lg font-semibold text-[var(--nx-text)]">Publishing, voice & outreach</h2><p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">These tools have separate setup and delivery checks. They are not additional shared Inbox channels.</p></div><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">{tools.map(tool => <section key={tool.key} aria-labelledby={`${tool.key}-tool-heading`} className="nx-surface flex min-w-0 flex-col p-4 sm:p-5"><span className="mb-3 grid size-11 place-items-center rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-[var(--ag-green-strong)]"><tool.icon size={23} aria-hidden="true" /></span><h3 id={`${tool.key}-tool-heading`} className="font-semibold text-[var(--nx-text)]">{tool.name}</h3><p className="mt-3 flex-1 text-sm leading-6 text-[var(--nx-muted)]">{tool.description}</p><Link href={tool.href} className={`${action} mt-4 self-start`}>{tool.label}<ArrowUpRight size={14} aria-hidden="true" /></Link></section>)}</div></section>}
++    {tools.length > 0 && <section aria-labelledby="other-connection-tools-heading" className="space-y-4"><div><h2 id="other-connection-tools-heading" className="text-lg font-semibold text-[var(--nx-text)]">Publishing, voice & outreach</h2><p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">These tools have separate setup and delivery checks. They are not additional shared Inbox channels.</p></div><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">{tools.filter(tool => isMetaPublicRouteVisible(tool.href)).map(tool => <section key={tool.key} aria-labelledby={`${tool.key}-tool-heading`} className="nx-surface flex min-w-0 flex-col p-4 sm:p-5"><span className="mb-3 grid size-11 place-items-center rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-[var(--ag-green-strong)]"><tool.icon size={23} aria-hidden="true" /></span><h3 id={`${tool.key}-tool-heading`} className="font-semibold text-[var(--nx-text)]">{tool.name}</h3><p className="mt-3 flex-1 text-sm leading-6 text-[var(--nx-muted)]">{tool.description}</p><Link href={tool.href} className={`${action} mt-4 self-start`}>{tool.label}<ArrowUpRight size={14} aria-hidden="true" /></Link></section>)}</div></section>}
+     <section aria-labelledby="store-integrations-heading" className="nx-surface space-y-4 p-4 sm:p-5">
+       <div className="flex items-center gap-2"><ShoppingBag size={20} aria-hidden="true" className="text-[var(--ag-green-strong)]" /><h2 id="store-integrations-heading" className="text-lg font-semibold text-[var(--nx-text)]">Ecommerce & store integrations</h2></div>
+       <p className="text-sm leading-6 text-[var(--nx-muted)]">Keep your store connected alongside your messaging channels. Store connections provide commerce events and tools; they are not additional inbox channels.</p>

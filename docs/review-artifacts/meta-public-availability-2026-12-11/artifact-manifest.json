@@ -1,0 +1,30 @@
+{
+  "files": {
+    "META_PUBLIC_AVAILABILITY.md": {
+      "sha256": "d9304d997c0c8cf6211e4f4e71b5d087b7e4a73f2d7088c062136aa695567a72",
+      "bytes": 4426
+    },
+    "README.md": {
+      "sha256": "be318f67e48323b6f37883d3f2c8a501c9e3026380d24ed1c813028bcfec3016",
+      "bytes": 2527
+    },
+    "availability-only.patch": {
+      "sha256": "376517c0bbcd31f9293ff3f50e5ee39bbda4d95c2eebfc9c0ba81900adf4fdff",
+      "bytes": 74826
+    },
+    "independent-review.json": {
+      "sha256": "b53b331bbcd2cadadff0207289f18d17a3a609ddeaac15e8245b15b34c4b259d",
+      "bytes": 1823
+    },
+    "source-proof.json": {
+      "sha256": "8bcd4ddbdbc50efb011b9f0d6158ced7de886166401c8c64075c3796842a2fff",
+      "bytes": 4386
+    },
+    "verification-summary.json": {
+      "sha256": "700d03c239d025014e4b258fe5e47a35e0e079021055a889ea8c0228859b5c56",
+      "bytes": 1690
+    }
+  },
+  "sourceArtifactOnly": true,
+  "appliedToBranch": false
+}

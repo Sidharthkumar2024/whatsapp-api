@@ -1,0 +1,33 @@
+{
+  "scope": "Presentation-only WhatsApp-first web public availability patch; source review artifact, not an applied source baseline",
+  "sourcePatchSha256": "376517c0bbcd31f9293ff3f50e5ee39bbda4d95c2eebfc9c0ba81900adf4fdff",
+  "sourceProofSha256": "8bcd4ddbdbc50efb011b9f0d6158ced7de886166401c8c64075c3796842a2fff",
+  "sourcePaths": 20,
+  "productionRuntimeConfigPaths": 17,
+  "sourceIndependentReview": "approved",
+  "mountedReactProjectionTests": 16,
+  "releaseGuardTests": 33,
+  "compiledHarnessSelfTests": 8,
+  "finalInstallerSha256": "be2949ba36ee69a44abd59ee0c0721ae8a79a00cb9d7395f3eb9e59b0952124f",
+  "finalPayloadSha256": "45e3cfd58cc24636beb74e785a9672742971fbe45904ba383a9782e7c57d208c",
+  "approvedPackageReadOnlyPreflight": "passed",
+  "gitBaseline": "f510e4187dc1309cc1908f9153d807db28a700b5",
+  "baselineBuildability": "incomplete existing baseline; artifact intentionally not applied here",
+  "mainChanged": false,
+  "credentialsOrEnvironmentBytesIncluded": false,
+  "webRelease": "deployed_by_parent_root",
+  "deploymentReceiptSha256": "dbe2f921c94244e7db40101e83cea5ef60258d2c90a72288ba3bd8c03a33efb5",
+  "actualCompiledImageProof": {
+    "compiledAvailability": true,
+    "homepageWhatsAppFirst": true,
+    "networkIsolationRequired": true,
+    "publicWorkflowsPaused": 3,
+    "relevantChunks": 2,
+    "status": "compiled_web_and_homepage_verified"
+  },
+  "deployedWebImage": "sha256:fbc77187320c8140f7fabde7469603426eba3628c355cbcfc805739a20eabdf4",
+  "apiWorkerCaddyApksPreserved": true,
+  "unrelatedEnvironmentBytesPreserved": true,
+  "rootReportedRepeatedInstallerStatus": "already_deployed_and_verified",
+  "artifactPublicationDoesNotMakeBaselineBuildable": true
+}

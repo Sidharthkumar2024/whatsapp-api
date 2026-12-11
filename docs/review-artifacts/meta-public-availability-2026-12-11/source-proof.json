@@ -1,0 +1,82 @@
+{
+  ".env.example": {
+    "beforeSha256": "96cb93275afebe6619a763c1db5a92fcdc9641d92d2ee323bc93580a676bb877",
+    "afterSha256": "d35f07e577ae8634fce49edea612b3417edd65c37adedca6e352bccf375fcf93"
+  },
+  "apps/web/Dockerfile": {
+    "beforeSha256": "5ab2e138e7139059905f7a7b34f49bbf60831743e3f7bacb5b4d3a409bf503aa",
+    "afterSha256": "129b24f1398f63c81ef945d28278a31fb01b1ebff1d4df9262c04d04ed5cdb3c"
+  },
+  "deploy/vps/docker-compose.prod.yml": {
+    "beforeSha256": "8b9744a73de627b7bddaa0407e150b092002cf94694449646879cd5126c4621b",
+    "afterSha256": "ad42765c3cf7a9299814502dbb95b59ffbc34b68af4b632f506468878e9b2228"
+  },
+  "apps/web/src/components/MetaPublishingConnect.tsx": {
+    "beforeSha256": "e7f0d7ba9f2d8f42269f9f2eb3ac5d6c49182cbc16a977ca9fb90748048ce3c5",
+    "afterSha256": "c2e4a20d67c6b1d3b2048818f170bcc729d927e8b59e396417443a92610a69a1"
+  },
+  "apps/web/src/hooks/useMetaSignupSetup.ts": {
+    "beforeSha256": "5a627f441654099d3331709a0cc5dae2d7a6e139edce6236443ad76a6dc5495c",
+    "afterSha256": "80bce52fa0e4829c5a063f957338220d1c818ee113dde9593211f8b15927ff79"
+  },
+  "apps/web/src/components/numbers/SecondaryNumberSignup.tsx": {
+    "beforeSha256": "384da8cd476b837f52365ef7cbb8c468a3f5089b9a5e73767c5373152280e7b3",
+    "afterSha256": "9f1b4a89e3984d910e59fceda2e75138ef080f6a12fb1be57b8fc4472b756f5e"
+  },
+  "apps/web/app/whatsapp-settings/page.tsx": {
+    "beforeSha256": "7553177bc3ed222e8a276411d3d01e57c4f0dd2764430f2182f1dcca4b2c0552",
+    "afterSha256": "b029e38beb0f0133bb93551909a90b47d34e55e8edce9a78a53c75cecc3f6c9a"
+  },
+  "apps/web/app/meta-ads/page.tsx": {
+    "beforeSha256": "1a642dbcc6695f327b79daa4c1ff55127101d4edb31dc31937a306fc63894137",
+    "afterSha256": "48f9f2b58c369a585f646453c26e0ca9f34c17e93c0449dbe48e70df4670ba22"
+  },
+  "apps/web/src/components/marketing/v3/content.ts": {
+    "beforeSha256": "7cf619978a26f1f940fc1c50d25caf3d691949969c429409ffc4c605606a3907",
+    "afterSha256": "fd88e8d47bdbf112c8e540c31783dd6496a93db52498cf72114a41b9a7c98472"
+  },
+  "apps/web/src/components/marketing/v2/landingContent.ts": {
+    "beforeSha256": "013ce3081af0713c7ad54549b595258f0e3bfe6a51782491eb7731e14eb05722",
+    "afterSha256": "e1f34bc1f01f3b0262d714655213d22da7f00af1d6ccdf0076a92545711ef122"
+  },
+  "apps/web/src/components/marketing/v3/LandingPage.tsx": {
+    "beforeSha256": "cfd79cbd132e2be3af692fa54b62e1739afe136bf2e9f3e63784b5fa99d7c581",
+    "afterSha256": "5ff7348ba0387a9c7bdc1586ae8b8bfaeb5c25672cd2b631692a8364026cc2d7"
+  },
+  "apps/web/src/components/marketing/v3/publicNavigation.ts": {
+    "beforeSha256": "2bdc43531a669ce9404a54d9f0f5abe216eb8e99c622291ff29a3fa3d3610ba7",
+    "afterSha256": "81dfd97d814c793e2daaaa7b4da3abc0162d30d2475bdc85737e3e543297737b"
+  },
+  "apps/web/src/components/marketing/PublicChannelCapabilities.tsx": {
+    "beforeSha256": "57d49430783418e2d91d7f3043f0e3f2aa15b76217fc427c23ad28ffaebcf753",
+    "afterSha256": "96103c5259f3acf5d7138b96508c7704345f0881cca4c56840a121397b472c94"
+  },
+  "apps/web/src/lib/metaPublicAvailability.ts": {
+    "beforeSha256": null,
+    "afterSha256": "967865302e5a9072bedeace4127503c9683a22e8d857de040d7bc1cf1ca578f6"
+  },
+  "scripts/tests/meta-public-availability.test.mjs": {
+    "beforeSha256": null,
+    "afterSha256": "9ae626979ebc7b9b03b469d767e24e5c0604f25443f81961f76f19ed3f547ba2"
+  },
+  "docs/META_PUBLIC_AVAILABILITY.md": {
+    "beforeSha256": null,
+    "afterSha256": "d9304d997c0c8cf6211e4f4e71b5d087b7e4a73f2d7088c062136aa695567a72"
+  },
+  "apps/web/src/components/AppShell.tsx": {
+    "beforeSha256": "ef53e6e8485ecbce215cf7b2952e5a6832df846f66c491d43fb656ed750c7128",
+    "afterSha256": "677bc8b90c21264eb1dec14950165461476b42d3eae5e30f22b063509f1cf36c"
+  },
+  "apps/web/src/components/AutomationChannelsNav.tsx": {
+    "beforeSha256": "f48bb9e00b3a8dee81918cfb35017c17c127c6d3192aa57f20e6e3cd87e639b0",
+    "afterSha256": "89939cd597a48af2f75ac2e764d3d9fbf3ae85bad896e97641122509fe8631eb"
+  },
+  "apps/web/src/components/WhatsAppInbox.tsx": {
+    "beforeSha256": "fded4b80fb15d815c469e8fd3729774850b4b823128ef7eae33fa3ba3e609fe2",
+    "afterSha256": "cd432c8739d62aad3c4e9021aca06d5301f76a0229b1ef1d85ed0043e102fcbd"
+  },
+  "apps/web/app/channels/page.tsx": {
+    "beforeSha256": "611479b7c9fc44e8826c8632b66037edd613c6a8cd9c58281bf74fab4a9826ca",
+    "afterSha256": "b7b4119ca9e48de413fe443aa11d6263f9050dfecda7483afcde3d107024bfc0"
+  }
+}

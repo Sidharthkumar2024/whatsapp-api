@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-11",
+  "scope": "Independent frozen WhatsApp-first web presentation review",
+  "patchSha256": "376517c0bbcd31f9293ff3f50e5ee39bbda4d95c2eebfc9c0ba81900adf4fdff",
+  "sourceProofSha256": "8bcd4ddbdbc50efb011b9f0d6158ced7de886166401c8c64075c3796842a2fff",
+  "reviewedPaths": 20,
+  "beforeAfterAndCurrentHashesVerified": true,
+  "findings": [],
+  "decision": "Source approved for reviewed presentation-only scope; production activation not verified",
+  "independentlyRun": {
+    "mountedRealReactAndProjectionTests": {
+      "passed": 16,
+      "failed": 0,
+      "skipped": 0
+    },
+    "composeFlagMappingAssertions": "PASS"
+  },
+  "checked": [
+    "Literal NEXT_PUBLIC refs and web Docker build/runtime forwarding",
+    "All hooks unconditional; pending effects skip readiness/SDK/start work",
+    "Ordinary customer and automation navigation uses projection after existing role/feature checks",
+    "Inbox chooser preserves selected historical channel without changing sending/history scope",
+    "Saved connection/manual setup/actor-bound in-flight consent selection retained",
+    "WhatsApp-first rendered home/navigation copy and accessible status/disabled controls"
+  ],
+  "reportedButNotIndependentlyRerun": [
+    "Web typecheck PASS",
+    "Changed-web ESLint PASS with 4 baseline warnings",
+    "Reverse apply check PASS"
+  ],
+  "limits": [
+    "No production Next/Docker build, provider interaction, deployment or browser acceptance performed",
+    "Direct feature routes/definitions and saved accounts remain by design",
+    "Flags are presentation controls, not API authorization or Meta approval",
+    "Root must explicitly apply matching build/runtime flag values and verify compiled live controls; runtime-only changes cannot alter Next browser bundles"
+  ],
+  "productionChanged": false
+}
