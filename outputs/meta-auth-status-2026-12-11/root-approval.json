@@ -1,0 +1,17 @@
+{
+  "status": "APPROVED_FOR_GUARDED_EXECUTION",
+  "reviewer": "root",
+  "installerSha256": "0313e13dc3aed16365c13decdd97201c29f78a069599f786e9841ad709526bed",
+  "payloadSha256": "5d08a1f6ec35fca16fa0e50309b95cbafe58f2c8664383860f2efdf28d5e6d33",
+  "guardChecksSha256": "1818429346d35515382fbfd00fb923d2ecf1a0004475e61c327ca20489d15c7f",
+  "rootOfflineGuardChecks": 44,
+  "targetedTests": 126,
+  "typecheck": "passed",
+  "lint": "passed",
+  "independentSourceReview": "approved",
+  "independentInstallerReview": "approved",
+  "liveReadOnlyPreflight": "passed",
+  "schemaChanges": false,
+  "environmentChanges": false,
+  "providerWrites": 0
+}

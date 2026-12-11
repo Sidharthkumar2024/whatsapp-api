@@ -1,0 +1,35 @@
+{
+  "status": "LOCAL_CANDIDATE_PENDING_INDEPENDENT_ROOT_REVIEW",
+  "payloadSha256": "5d08a1f6ec35fca16fa0e50309b95cbafe58f2c8664383860f2efdf28d5e6d33",
+  "installerSha256": "0313e13dc3aed16365c13decdd97201c29f78a069599f786e9841ad709526bed",
+  "installerBytes": 221741,
+  "templateSha256": "ed6becfdebbe08fa033e06b21d6aa3ddf75cb6cba0f552cfde946b2fb58f152b",
+  "builderSha256": "d42d3f68aad6b45acfd25ac63ab7252174e48bc9ca2988557f11a190bc40b334",
+  "sourceScopeSha256": "f374f95fa6d749d7545069655c4f9c79ffedcf2d94877026be571be35d3c7100",
+  "sourcePatchSha256": "f5c7a43bb083e5f2f1157f4a9e32676f01a5a65730560cc19474858350abb950",
+  "priorPayloadSha256": "a869d6cf6e62e6039ea8f22e3e80172cf8fd32b840ecfe27f612fe99b1916f27",
+  "manifestBeforeSha256": "35b0e48e35a5518633f1eaa9abeb4d3eda81b96b5cf1106f35fb7ab6c9cdc814",
+  "runtimeCount": 1,
+  "dependencies": 2593,
+  "apiBeforeProofFiles": 31,
+  "workerBeforeProofFiles": 31,
+  "candidateProofFiles": 31,
+  "directImportsVerified": 4,
+  "apiSourceSha256": "7ab3aa1948f286b152467017ef0ddf6c5138ecbc42e886474849c26a9499c2fa",
+  "buildContextSha256": "dccefa0c2bbde0f8b30180d8b6c13021b9f1f7f3c899bb65a2b8255f84f7ed04",
+  "buildServices": [
+    "api"
+  ],
+  "updatedServices": [
+    "api",
+    "worker"
+  ],
+  "preservedServices": [
+    "web",
+    "caddy"
+  ],
+  "schemaChanges": false,
+  "environmentChanges": false,
+  "productionExecuted": false,
+  "rootReviewRequiredForExecution": true
+}

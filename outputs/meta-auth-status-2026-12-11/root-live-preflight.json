@@ -1,0 +1,8 @@
+{
+  "exitCode": 0,
+  "stdout": "{\"status\": \"READ_ONLY_PREFLIGHT_PASSED\", \"payloadSha256\": \"5d08a1f6ec35fca16fa0e50309b95cbafe58f2c8664383860f2efdf28d5e6d33\", \"sourceBefore\": {\"apps/api/src/services/whatsapp/providers/meta.ts\": \"dcf7d3d8c0322828e17e1387021faeea4614fc97e9324d5baf05a3f3395a6e61\"}, \"preservedCampaign\": \"6ec8dbc6a059259fe42d9fb0a31a485721186f4cd5f1bb6afc612800ac742404\", \"singleWorker\": true, \"providerCalls\": false}\n",
+  "stderr": "",
+  "installerSha256": "0313e13dc3aed16365c13decdd97201c29f78a069599f786e9841ad709526bed",
+  "providerCalls": false,
+  "deploymentExecuted": false
+}

@@ -1,0 +1,20 @@
+{
+  "status": "DEPLOYED_AND_VERIFIED",
+  "idempotentInstallerResult": "ALREADY_DEPLOYED_AND_VERIFIED",
+  "publicHttp": {
+    "api": 200,
+    "customer": 200,
+    "login": 200,
+    "anonymousInbox": 401
+  },
+  "targetedTests": 126,
+  "rootGuardChecks": 44,
+  "builtImageNetworklessSmokeCases": 8,
+  "runtimeProofFiles": 31,
+  "providerWrites": 0,
+  "liveDeliveryVerified": false,
+  "tokenRenewed": false,
+  "chromeRefusalFixed": false,
+  "videoRecorded": false,
+  "videoUploaded": false
+}

@@ -1,0 +1,16 @@
+{
+  "status": "CACHE_CLEANUP_VERIFIED",
+  "prunedOnlyBuildCache": true,
+  "freeBeforeGiB": 181.5,
+  "freeAfterGiB": 184.86,
+  "servicesUnchanged": true,
+  "taggedImagesUnchanged": true,
+  "rollbackImagesPreserved": true,
+  "volumesPruned": false,
+  "buildCache": [
+    {
+      "size": "0B",
+      "reclaimable": "0B"
+    }
+  ]
+}
