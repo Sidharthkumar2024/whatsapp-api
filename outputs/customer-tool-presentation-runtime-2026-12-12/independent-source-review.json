@@ -1,0 +1,48 @@
+{
+  "status": "APPROVED_SOURCE_ONLY",
+  "reviewer": "review_video_validation",
+  "sourcePatchSha256": "d6abfa7504abe050adaba125c58402031800e64b63ea8f49fdf03df11cc43f4d",
+  "runtimeManifestSha256": "e8a1a26a4755ada86fe922858e2db2a035a43d3fb4943abe7200aa319d0c89de",
+  "authorVerificationSha256": "afd76272bfba90a4ebd793d58da9f288272a1222435730b3ac8362176614d63d",
+  "runtimePaths": 8,
+  "immutableBeforeAfterCurrentAndPatchReconstruction": true,
+  "auditedContextHashesExact": true,
+  "independentTests": {
+    "command": "node --test scripts/tests/customer-tool-presentation.test.mjs scripts/tests/meta-public-availability.test.mjs scripts/tests/meta-public-feature-catalog.test.mjs",
+    "passed": 39,
+    "failed": 0,
+    "skipped": 0
+  },
+  "findings": [],
+  "reviewed": [
+    "Strict fixed four-boolean global presentation policy; malformed/missing/failed public read defaults hidden",
+    "Public published-only CMS endpoint called no-store with credentials omitted; only nonsecret data saved by dedicated editor",
+    "Existing API requireAuth and SUPER_ADMIN plus platform request policy restrict CMS writes to Owner/Operations; existing audits retained",
+    "Reserved slug normalization exactly matches server slugify; generic create and edit blocked; record excluded from generic website list; no generic HTML/sitemap route introduced",
+    "Actor-keyed editor and scoped-session guards, explicit save, duplicate guard, pre-read changed-record refusal and readback verification",
+    "AppShell filters before sidebar/search/pins while preserving role/product/feature/provider boundaries and branded styling",
+    "Scoped exact-root discovery suppression plus Partner Review shortcut; direct records and independent YouTube/LinkedIn destinations retained",
+    "No API/schema/auth/tenant/provider/history/job/billing/credential or frozen WhatsApp/Templates source changes"
+  ],
+  "knownLimitations": [
+    "Existing CMS API offers no atomic compare-and-swap; pre-read/readback is not protection against every concurrent edit race",
+    "Visibility is discovery presentation only and never a permission or provider readiness grant",
+    "Full production build, live customer/white-label/admin UI acceptance and actual provider behavior remain separate"
+  ],
+  "authorOnlyChecksNotIndependentlyRerun": [
+    "full web TypeScript",
+    "changed-runtime ESLint"
+  ],
+  "cssReceiptIndependentCheck": {
+    "sha256": "868acee5fe08e48764d79f4776d49288323d9506ab68237fb94cde0dd33d16e6",
+    "bytes": 2960,
+    "pureReconstructionByteIdentical": true,
+    "localFrozenASTAndNegativeCasesPassed": 8,
+    "afterManifest": "83faf99003aa59b375f6bf4983b94879b728b098745d7586cb98acee2232b381",
+    "webImage": "sha256:da4b43f3fb50e7bb4afff0c3b42969700bc0189b4567d882a4bcab4d7dd722dd",
+    "rootObservedServerProvenanceOnly": true
+  },
+  "productionActions": false,
+  "sourceEdits": false,
+  "buildDeployPush": false
+}

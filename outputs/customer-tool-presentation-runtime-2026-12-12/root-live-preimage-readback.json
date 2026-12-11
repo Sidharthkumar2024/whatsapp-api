@@ -1,0 +1,60 @@
+{
+  "provenance": "Root observed authenticated host-pinned IAB20 terminal output; no source mutation. Screenshot not exported.",
+  "recordedAt": "2026-12-11T20:48:20.323176+00:00",
+  "releaseRoot": "/opt/nexaflow/releases/76891c3cf2359679c8bb612d543284f7507f9c25",
+  "sourceManifestSha256": "83faf99003aa59b375f6bf4983b94879b728b098745d7586cb98acee2232b381",
+  "files": {
+    "apps/web/src/components/AppShell.tsx": {
+      "exists": true,
+      "sha256": "677bc8b90c21264eb1dec14950165461476b42d3eae5e30f22b063509f1cf36c",
+      "bytes": 77519,
+      "mode": "0600",
+      "uid": 0,
+      "gid": 0
+    },
+    "apps/web/src/components/MarketingChannelsNav.tsx": {
+      "exists": true,
+      "sha256": "7cf7e4033cab57e9dadc2a74742aa7588103dfaa0176a0e101a57580ee04f9b7",
+      "bytes": 1871,
+      "mode": "0600",
+      "uid": 0,
+      "gid": 0
+    },
+    "apps/web/app/cms/page.tsx": {
+      "exists": true,
+      "sha256": "ab5d8bce7c87322ad9179bd970af1635df123b49bad567c8aef3da7643760bdd",
+      "bytes": 20876,
+      "mode": "0600",
+      "uid": 0,
+      "gid": 0
+    },
+    "apps/web/app/partner/dashboard/page.tsx": {
+      "exists": true,
+      "sha256": "8e19aff095351bb215c0129b08dcfdbb5e9036238c2718feb7cdb42d08eed620",
+      "bytes": 21079,
+      "mode": "0600",
+      "uid": 0,
+      "gid": 0
+    },
+    "apps/web/src/lib/customerToolPresentation.ts": {
+      "exists": false
+    },
+    "apps/web/src/hooks/useCustomerToolPresentation.ts": {
+      "exists": false
+    },
+    "apps/web/src/components/CustomerToolAvailabilityEditor.tsx": {
+      "exists": false
+    },
+    "apps/web/src/styles/customerToolPresentation.css": {
+      "exists": false
+    }
+  },
+  "publicPolicyRead": {
+    "method": "GET",
+    "url": "https://api.nexadly.com/api/v1/public/cms/PAGE/customer-tool-availability?locale=en",
+    "status": 404,
+    "errorCode": "NOT_FOUND",
+    "credentialsUsed": false
+  },
+  "deploymentPerformed": false
+}

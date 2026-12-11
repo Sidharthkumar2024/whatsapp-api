@@ -1,0 +1,416 @@
+--- a/apps/web/src/components/AppShell.tsx
++++ b/apps/web/src/components/AppShell.tsx
+@@ -12,6 +12,9 @@
+ import type { AuthUserPublic } from "@nexaflow/shared";
+ import { SignInNotice } from "./SignInNotice";
+ import "../styles/console.css";
++import "../styles/customerToolPresentation.css";
++import { useCustomerToolPresentation } from "../hooks/useCustomerToolPresentation";
++import { customerToolRouteVisible, DEFAULT_CUSTOMER_TOOL_POLICY, type CustomerToolPolicy } from "../lib/customerToolPresentation";
+ import { inboxDestination, platformAppHref } from "../lib/platformOrigins";
+ import {
+   api,
+@@ -1208,6 +1211,7 @@
+   user: AuthUserPublic,
+   features?: Record<string, boolean> | null,
+   products?: Record<string, boolean> | null,
++  presentation: CustomerToolPolicy = DEFAULT_CUSTOMER_TOOL_POLICY,
+ ) {
+   const isFeatureOn = (key?: string) =>
+     !key || !features || features[key] !== false;
+@@ -1222,6 +1226,7 @@
+         (item.href !== "/instagram/chatbots" ||
+           isFeatureOn("flows") && isProductOn("chatbot_builder") ||
+           isFeatureOn("aiAgents") && isProductOn("ai_agents")) &&
++        (user.role === "SUPER_ADMIN" || customerToolRouteVisible(item.href, presentation)) &&
+         isMetaPublicRouteVisible(item.href) &&
+         channelRouteEnabled(features, item.href) &&
+         isFeatureOn(item.feature) &&
+@@ -2068,6 +2073,7 @@
+   const { t, configureLanguages } = useI18n();
+   const workspace = BUSINESS_ROLES.includes(user.role);
+   const customerAppearance = INBOX_ROLES.includes(user.role);
++  const presentation = useCustomerToolPresentation(customerAppearance).policy;
+   const appearance = usePortalAppearance();
+   const portalAppearance = user.role === "SUPER_ADMIN"
+     ? "light"
+@@ -2101,8 +2107,8 @@
+   );
+   const resolvedProducts = productAccess?.productsByKey ?? products;
+   const sections = useMemo(
+-    () => filterSections(user, resolvedFeatures, resolvedProducts),
+-    [resolvedFeatures, resolvedProducts, user],
++    () => filterSections(user, resolvedFeatures, resolvedProducts, presentation),
++    [resolvedFeatures, resolvedProducts, user, presentation],
+   );
+   const flatItems = sections.flatMap((section) => section.items);
+   const title = translatedNavLabel(t, pageTitleFromPath(pathname, sections));
+@@ -2259,6 +2265,10 @@
+       className={cn("nx-console", inboxLayout ? "flex h-dvh flex-col overflow-hidden" : builderLayout ? "min-h-dvh xl:flex xl:h-dvh xl:flex-col xl:overflow-hidden" : "min-h-screen", workspace ? "bg-[#f6f8f7]" : "bg-[#f7f7fa]", customerAppearance && appearance.dark && "dark")}
+       data-portal-appearance={portalAppearance}
+       data-active-href={activeHref ?? ""}
++      data-customer-tool-ads-planner={customerAppearance && !presentation.adsPlanner ? "hidden" : undefined}
++      data-customer-tool-google-ads={customerAppearance && !presentation.googleAds ? "hidden" : undefined}
++      data-customer-tool-review-requests={customerAppearance && !presentation.reviewRequests ? "hidden" : undefined}
++      data-customer-tool-social={customerAppearance && !presentation.socialPublishing ? "hidden" : undefined}
+     >
+       <ImpersonationBanner />
+       <SignInNotice />
+--- a/apps/web/src/components/MarketingChannelsNav.tsx
++++ b/apps/web/src/components/MarketingChannelsNav.tsx
+@@ -1,4 +1,8 @@
++"use client";
++
+ import Link from "next/link";
++import { useCustomerToolPresentation } from "../hooks/useCustomerToolPresentation";
++import { customerToolRouteVisible } from "../lib/customerToolPresentation";
+ import { Mail, Megaphone, MessageSquare, Share2, Youtube } from "lucide-react";
+ import { Permissions, RolePermissions, type Permission } from "@nexaflow/shared";
+ import type { AutomationNavigationAccess } from "./AutomationChannelsNav";
+@@ -6,6 +10,7 @@
+ export function MarketingChannelsNav({ current, role, permissions, features, products }: AutomationNavigationAccess & {
+   current: "/sms" | "/email-marketing" | "/social" | "/youtube";
+ }) {
++  const presentation = useCustomerToolPresentation().policy;
+   const can = (permission: Permission) => RolePermissions[role].includes(permission) && (!permissions || permissions.includes(permission));
+   const links = [
+     { href: "/dashboard/campaigns", label: "WhatsApp campaigns", icon: Megaphone, visible: can(Permissions.CAMPAIGN_SEND) && features?.channelWhatsApp !== false && features?.campaigns !== false && products?.campaigns !== false },
+@@ -15,6 +20,6 @@
+     { href: "/youtube", label: "YouTube", icon: Youtube, visible: can(Permissions.SOCIAL_MANAGE) && products?.social_scheduling !== false },
+   ];
+   return <nav aria-label="Marketing workspaces" className="mb-5 flex flex-wrap gap-1 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1">
+-    {links.filter(link => link.visible).map(({ href, label, icon: Icon }) => <Link key={href} href={href} aria-current={current === href ? "page" : undefined} className={`nx-workspace-button min-h-11 gap-2 rounded-lg px-3 text-sm ${current === href ? "nx-workspace-button-primary" : ""}`}><Icon size={16} aria-hidden="true" />{label}</Link>)}
++    {links.filter(link => link.visible && customerToolRouteVisible(link.href, presentation)).map(({ href, label, icon: Icon }) => <Link key={href} href={href} aria-current={current === href ? "page" : undefined} className={`nx-workspace-button min-h-11 gap-2 rounded-lg px-3 text-sm ${current === href ? "nx-workspace-button-primary" : ""}`}><Icon size={16} aria-hidden="true" />{label}</Link>)}
+   </nav>;
+ }
+--- a/apps/web/app/cms/page.tsx
++++ b/apps/web/app/cms/page.tsx
+@@ -10,6 +10,8 @@
+ import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
+ import { useScopedUiSession } from "../../src/hooks/useScopedUiSession";
+ import { api, ApiClientError } from "../../src/lib/api";
++import { CustomerToolAvailabilityEditor } from "../../src/components/CustomerToolAvailabilityEditor";
++import { CUSTOMER_TOOL_POLICY_SLUG, isCustomerToolPolicySlug } from "../../src/lib/customerToolPresentation";
+ 
+ const TYPES = ["PAGE", "BLOG", "FAQ", "TESTIMONIAL", "LEGAL", "SEO_META"] as const;
+ const STATUSES = ["DRAFT", "PUBLISHED", "ARCHIVED"] as const;
+@@ -189,7 +191,7 @@
+       const q = typeFilter ? `?type=${typeFilter}` : "";
+       const rows = await api.get<Content[]>(`/api/v1/admin/cms${q}`);
+       if (!isCurrent() || version !== readVersion.current) return;
+-      setItems(rows); setReadReady(true);
++      setItems(rows.filter(row => !(row.type === "PAGE" && row.slug === CUSTOMER_TOOL_POLICY_SLUG))); setReadReady(true);
+     } catch (e) {
+       if (isCurrent() && version === readVersion.current) setErr(e instanceof ApiClientError ? e.message : "Unable to load content (Super Admin only).");
+     }
+@@ -205,6 +207,9 @@
+   async function create(e: FormEvent<HTMLFormElement>) {
+     e.preventDefault();
+     if (!canMutate || createInFlight.current || !isCurrent()) return;
++    if (type === "PAGE" && isCustomerToolPolicySlug(slug.trim() || title)) {
++      setErr("Use Customer menu availability to edit this reserved configuration."); return;
++    }
+     createInFlight.current = true; setCreating(true);
+     setErr(null);
+     setNotice(null);
+@@ -273,6 +278,7 @@
+         </p>
+       </div>
+ 
++      <CustomerToolAvailabilityEditor canWrite={canWrite} />
+       {!canWrite && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your role has read-only access. Changes require Owner or Operations.</p>}
+       {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-11 px-4" onClick={() => void refresh()}>Retry page data</button>}
+       {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
+--- a/apps/web/app/partner/dashboard/page.tsx
++++ b/apps/web/app/partner/dashboard/page.tsx
+@@ -5,6 +5,7 @@
+ import { useAuth } from "../../../src/hooks/useAuth";
+ import { PartnerShell } from "../../../src/components/PartnerShell";
+ import { api, ApiClientError } from "../../../src/lib/api";
++import { useCustomerToolPresentation } from "../../../src/hooks/useCustomerToolPresentation";
+ 
+ const USAGE_PERIOD_LABELS = {
+   "7d": "Last 7 days",
+@@ -79,6 +80,7 @@
+ }
+ 
+ export default function PartnerDashboardPage() {
++  const presentation = useCustomerToolPresentation().policy;
+   const { user, loading, signOut } = useAuth({
+     required: true,
+     roles: ["WHITE_LABEL_ADMIN"],
+@@ -176,12 +178,12 @@
+           >
+             + Onboard Client
+           </Link>
+-          <Link
++          {presentation.reviewRequests && <Link
+             href="/partner/review-requests"
+             className="nx-workspace-button min-h-12 flex-1 px-4 sm:flex-none"
+           >
+             Review usage
+-          </Link>
++          </Link>}
+         </div>
+       </div>
+ 
+--- /dev/null
++++ b/apps/web/src/lib/customerToolPresentation.ts
+@@ -0,0 +1,50 @@
++/** Customer discovery only. This never grants provider or workspace access. */
++export const CUSTOMER_TOOL_POLICY_SLUG = "customer-tool-availability";
++export const CUSTOMER_TOOL_KEYS = ["adsPlanner", "googleAds", "reviewRequests", "socialPublishing"] as const;
++export type CustomerToolKey = typeof CUSTOMER_TOOL_KEYS[number];
++export type CustomerToolPolicy = Readonly<Record<CustomerToolKey, boolean>>;
++export const DEFAULT_CUSTOMER_TOOL_POLICY: CustomerToolPolicy = Object.freeze({
++  adsPlanner: false, googleAds: false, reviewRequests: false, socialPublishing: false,
++});
++
++function object(value: unknown): value is Record<string, unknown> {
++  return value !== null && typeof value === "object" && !Array.isArray(value);
++}
++
++/** Reject unknown/missing keys and non-booleans rather than adopting generic CMS JSON. */
++export function parseCustomerToolPolicy(value: unknown): CustomerToolPolicy | null {
++  if (!object(value) || Object.keys(value).length !== 2 || !Object.hasOwn(value, "schemaVersion") ||
++    !Object.hasOwn(value, "tools") || value.schemaVersion !== 1 || !object(value.tools)) return null;
++  const tools = value.tools;
++  if (Object.keys(tools).length !== CUSTOMER_TOOL_KEYS.length ||
++    !CUSTOMER_TOOL_KEYS.every(key => Object.hasOwn(tools, key) && typeof tools[key] === "boolean")) return null;
++  return Object.freeze({ adsPlanner: tools.adsPlanner as boolean, googleAds: tools.googleAds as boolean,
++    reviewRequests: tools.reviewRequests as boolean, socialPublishing: tools.socialPublishing as boolean });
++}
++
++export function isCustomerToolPolicySlug(value: string) {
++  return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 120) === CUSTOMER_TOOL_POLICY_SLUG;
++}
++
++export function customerToolPolicyData(policy: CustomerToolPolicy) {
++  return { schemaVersion: 1, tools: Object.fromEntries(CUSTOMER_TOOL_KEYS.map(key => [key, policy[key]])) };
++}
++
++export function policyFromPublishedCustomerToolRecord(value: unknown): CustomerToolPolicy | null {
++  if (!object(value) || value.type !== "PAGE" || value.slug !== CUSTOMER_TOOL_POLICY_SLUG || value.locale !== "en") return null;
++  return parseCustomerToolPolicy(value.data);
++}
++
++/** Match discovery destinations, leaving direct routes, record links and independent composers usable. */
++export function customerToolRouteVisible(href: string, policy: CustomerToolPolicy): boolean {
++  const pathname = href.split(/[?#]/, 1)[0].replace(/\/+$/, "");
++  if (pathname === "/ads-planner") return policy.adsPlanner;
++  if (pathname === "/google-ads") return policy.googleAds;
++  if (pathname === "/review-requests" || pathname === "/partner/review-requests") return policy.reviewRequests;
++  if (pathname === "/social") {
++    const query = new URLSearchParams(href.split("?", 2)[1]?.split("#", 1)[0]);
++    if (["YOUTUBE", "LINKEDIN"].includes(query.get("platform") ?? "")) return true;
++    return policy.socialPublishing;
++  }
++  return true;
++}
+--- /dev/null
++++ b/apps/web/src/hooks/useCustomerToolPresentation.ts
+@@ -0,0 +1,72 @@
++"use client";
++
++import { useEffect, useSyncExternalStore } from "react";
++import { usePathname } from "next/navigation";
++import { API_BASE } from "../lib/api";
++import {
++  CUSTOMER_TOOL_POLICY_SLUG, DEFAULT_CUSTOMER_TOOL_POLICY, policyFromPublishedCustomerToolRecord,
++  type CustomerToolPolicy,
++} from "../lib/customerToolPresentation";
++
++type Snapshot = { policy: CustomerToolPolicy; status: "loading" | "ready" | "unavailable" };
++const initial: Snapshot = { policy: DEFAULT_CUSTOMER_TOOL_POLICY, status: "loading" };
++let snapshot = initial;
++const listeners = new Set<() => void>();
++let revision = 0;
++let pending: { controller: AbortController; promise: Promise<Snapshot> } | null = null;
++const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
++const current = () => snapshot;
++const server = () => initial;
++let focusUsers = 0;
++const focused = () => { if (document.visibilityState !== "hidden") void refreshCustomerToolPresentation(); };
++function watchFocus() {
++  if (++focusUsers === 1) { window.addEventListener("focus", focused); document.addEventListener("visibilitychange", focused); }
++  return () => {
++    if (--focusUsers === 0) { window.removeEventListener("focus", focused); document.removeEventListener("visibilitychange", focused); }
++  };
++}
++function publish(value: Snapshot) { snapshot = value; for (const listener of listeners) listener(); }
++
++/** Nonsecret, memory-only policy. Never send the browser's authentication or cookies. */
++export function refreshCustomerToolPresentation(force = false): Promise<Snapshot> {
++  if (pending && !force) return pending.promise;
++  pending?.controller.abort();
++  const version = ++revision;
++  const controller = new AbortController();
++  const promise = Promise.resolve().then(async () => {
++    const timeout = setTimeout(() => controller.abort(), 8000);
++    try {
++      const response = await fetch(`${API_BASE}/api/v1/public/cms/PAGE/${CUSTOMER_TOOL_POLICY_SLUG}?locale=en`, {
++        cache: "no-store", credentials: "omit", signal: controller.signal,
++      });
++      if (!response.ok) throw new Error("Availability settings could not be read.");
++      const text = await response.text();
++      if (text.length > 16384) throw new Error("Availability settings are invalid.");
++      if (controller.signal.aborted) throw new Error("Availability request was cancelled.");
++      const body: unknown = JSON.parse(text);
++      const policy = body && typeof body === "object" && "success" in body && body.success === true && "data" in body
++        ? policyFromPublishedCustomerToolRecord(body.data) : null;
++      if (!policy) throw new Error("Availability settings are invalid.");
++      if (!controller.signal.aborted && version === revision) publish({ policy, status: "ready" });
++    } catch {
++      if (version === revision) publish({ policy: DEFAULT_CUSTOMER_TOOL_POLICY, status: "unavailable" });
++    } finally {
++      clearTimeout(timeout);
++      if (version === revision) pending = null;
++    }
++    return snapshot;
++  });
++  pending = { controller, promise };
++  return promise;
++}
++
++export function useCustomerToolPresentation(enabled = true) {
++  const pathname = usePathname();
++  const value = useSyncExternalStore(subscribe, current, server);
++  useEffect(() => {
++    if (!enabled) return;
++    void refreshCustomerToolPresentation();
++    return watchFocus();
++  }, [enabled, pathname]);
++  return value;
++}
+--- /dev/null
++++ b/apps/web/src/components/CustomerToolAvailabilityEditor.tsx
+@@ -0,0 +1,117 @@
++"use client";
++
++import { useCallback, useEffect, useRef, useState } from "react";
++import { api, ApiClientError } from "../lib/api";
++import { useScopedUiSession } from "../hooks/useScopedUiSession";
++import { refreshCustomerToolPresentation } from "../hooks/useCustomerToolPresentation";
++import {
++  CUSTOMER_TOOL_KEYS, CUSTOMER_TOOL_POLICY_SLUG, DEFAULT_CUSTOMER_TOOL_POLICY,
++  customerToolPolicyData, parseCustomerToolPolicy, type CustomerToolKey, type CustomerToolPolicy,
++} from "../lib/customerToolPresentation";
++
++type RecordRow = { id: string; type: string; slug: string; locale: string; status: string; updatedAt: string; data: unknown };
++const labels: Record<CustomerToolKey, string> = {
++  adsPlanner: "Ads planner", googleAds: "Google Ads", reviewRequests: "Ask for Reviews", socialPublishing: "Social publishing",
++};
++const endpoint = "/api/v1/admin/cms?type=PAGE&locale=en";
++
++function findPolicy(rows: RecordRow[]) {
++  const matches = rows.filter(row => row.type === "PAGE" && row.slug === CUSTOMER_TOOL_POLICY_SLUG && row.locale === "en");
++  if (matches.length > 1) throw new Error("More than one menu configuration was returned. Reload before editing.");
++  const record = matches[0] ?? null;
++  if (record && (typeof record.id !== "string" || !record.id || typeof record.updatedAt !== "string" ||
++    !["DRAFT", "PUBLISHED", "ARCHIVED"].includes(record.status))) throw new Error("The menu configuration could not be verified.");
++  const policy = record ? parseCustomerToolPolicy(record.data) : DEFAULT_CUSTOMER_TOOL_POLICY;
++  if (!policy) throw new Error("The saved menu configuration contains unsupported values. It cannot be overwritten here.");
++  return { record, policy };
++}
++
++export function CustomerToolAvailabilityEditor({ canWrite }: { canWrite: boolean }) {
++  const { isCurrent, invalidated } = useScopedUiSession();
++  const [record, setRecord] = useState<RecordRow | null>(null);
++  const [draft, setDraft] = useState<CustomerToolPolicy>(DEFAULT_CUSTOMER_TOOL_POLICY);
++  const [ready, setReady] = useState(false);
++  const [saving, setSaving] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const [notice, setNotice] = useState<string | null>(null);
++  const readVersion = useRef(0);
++  const writeInFlight = useRef(false);
++
++  const load = useCallback(async (signal?: AbortSignal) => {
++    const version = ++readVersion.current;
++    setReady(false);
++    try {
++      const result = findPolicy(await api.get<RecordRow[]>(endpoint, { cache: "no-store", signal }));
++      if (!isCurrent() || signal?.aborted || version !== readVersion.current) return;
++      setRecord(result.record); setDraft(result.policy); setError(null); setReady(true);
++    } catch (err) {
++      if (isCurrent() && !signal?.aborted && version === readVersion.current) {
++        setError(err instanceof Error ? err.message : "Menu availability could not be loaded.");
++      }
++    }
++  }, [isCurrent]);
++
++  useEffect(() => {
++    const controller = new AbortController();
++    void load(controller.signal);
++    return () => controller.abort();
++  }, [load]);
++
++  async function save() {
++    if (!canWrite || !ready || invalidated || writeInFlight.current || !isCurrent()) return;
++    writeInFlight.current = true; setSaving(true); setError(null); setNotice(null);
++    try {
++      // Detect an already-changed document before writing. The existing CMS API remains authoritative.
++      const latest = findPolicy(await api.get<RecordRow[]>(endpoint, { cache: "no-store" }));
++      if (!isCurrent()) return;
++      if (latest.record?.id !== record?.id || latest.record?.updatedAt !== record?.updatedAt) {
++        setReady(false);
++        throw new Error("Menu settings changed in another session. Reload them before saving.");
++      }
++      const data = customerToolPolicyData(draft);
++      if (record) await api.patch(`/api/v1/admin/cms/${encodeURIComponent(record.id)}`, { data, status: "PUBLISHED" });
++      else await api.post("/api/v1/admin/cms", {
++        type: "PAGE", slug: CUSTOMER_TOOL_POLICY_SLUG, locale: "en", title: "Customer menu availability",
++        data, status: "PUBLISHED",
++      });
++      if (!isCurrent()) return;
++      const saved = findPolicy(await api.get<RecordRow[]>(endpoint, { cache: "no-store" }));
++      if (!isCurrent()) return;
++      if (!saved.record || saved.record.status !== "PUBLISHED" ||
++        CUSTOMER_TOOL_KEYS.some(key => saved.policy[key] !== draft[key])) {
++        setReady(false);
++        throw new Error("The saved menu settings could not be confirmed. Reload before trying again.");
++      }
++      setRecord(saved.record); setDraft(saved.policy);
++      const publicResult = await refreshCustomerToolPresentation(true);
++      if (!isCurrent()) return;
++      setNotice(publicResult.status === "ready" && CUSTOMER_TOOL_KEYS.every(key => publicResult.policy[key] === saved.policy[key])
++        ? "Menu availability saved. Other open workspaces refresh when focused or navigated."
++        : "Settings saved, but the customer view could not be refreshed. Reload to check availability.");
++    } catch (err) {
++      if (isCurrent()) setError(err instanceof ApiClientError || err instanceof Error ? err.message : "Menu availability could not be saved.");
++    } finally {
++      if (isCurrent()) { writeInFlight.current = false; setSaving(false); }
++    }
++  }
++
++  return <section aria-labelledby="customer-menu-availability-heading" className="nx-surface mb-6 space-y-4 p-4 sm:p-5">
++    <div><h2 id="customer-menu-availability-heading" className="text-lg font-semibold">Customer menu availability</h2>
++      <p className="mt-1 max-w-3xl text-sm text-[var(--nx-muted)]">Choose which tools appear in customer and branded workspaces. These controls do not change account permissions, provider approval, existing records or background work. WhatsApp and independent YouTube tools remain available through their existing access checks.</p></div>
++    {invalidated ? <p role="status">The browser account changed. Reopen this page to continue.</p> : <>
++      {!record && ready && <p className="text-sm text-[var(--nx-muted)]">All four entries are hidden until settings are saved.</p>}
++      {record && record.status !== "PUBLISHED" && <p role="status" className="text-sm text-[var(--nx-muted)]">The saved settings are unpublished. Customers currently use the hidden defaults; save to apply your choices.</p>}
++      <fieldset disabled={!canWrite || !ready || saving} className="grid gap-3 sm:grid-cols-2">
++        <legend className="sr-only">Show customer tool entries</legend>
++        {CUSTOMER_TOOL_KEYS.map(key => <label key={key} className="flex min-h-12 items-center gap-3 rounded-xl border border-[var(--nx-border)] p-3 text-sm font-medium">
++          <input type="checkbox" checked={draft[key]} onChange={event => { const checked = event.target.checked; setDraft(value => ({ ...value, [key]: checked })); }} />{labels[key]}
++        </label>)}
++      </fieldset>
++      {!canWrite && <p role="status" className="text-sm text-[var(--nx-muted)]">Changes require Owner or Operations access.</p>}
++      {error && <p role="alert" className="nx-action-danger text-sm">{error}</p>}
++      {notice && <p role="status" className="text-sm">{notice}</p>}
++      <div className="flex flex-wrap gap-2"><button type="button" onClick={() => void save()} disabled={!canWrite || !ready || saving} className="nx-workspace-button nx-workspace-button-primary min-h-11">{saving ? "Saving…" : "Save menu availability"}</button>
++        <button type="button" onClick={() => void load()} disabled={saving} className="nx-workspace-button min-h-11">{ready ? "Reload settings" : "Retry settings"}</button></div>
++    </>}
++  </section>;
++}
+--- /dev/null
++++ b/apps/web/src/styles/customerToolPresentation.css
+@@ -0,0 +1,9 @@
++/* Discovery links only; preserve direct/history routes and independent YouTube/LinkedIn query links.
++   Covers content shortcuts without modifying each existing workspace's business logic. */
++[data-customer-tool-ads-planner="hidden"] a:is([href="/ads-planner"], [href^="/ads-planner?"], [href^="/ads-planner#"]),
++[data-customer-tool-google-ads="hidden"] a:is([href="/google-ads"], [href^="/google-ads?"], [href^="/google-ads#"]),
++[data-customer-tool-review-requests="hidden"] a:is([href="/review-requests"], [href^="/review-requests?"], [href^="/review-requests#"]),
++[data-customer-tool-social="hidden"] a:is([href="/social"], [href^="/social#"]),
++[data-customer-tool-social="hidden"] section[aria-labelledby="social-tool-heading"] {
++  display: none;
++}

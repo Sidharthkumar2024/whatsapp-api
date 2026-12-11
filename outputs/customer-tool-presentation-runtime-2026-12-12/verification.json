@@ -1,0 +1,48 @@
+{
+  "status": "source_and_controlled_regressions_passed",
+  "runtimeFiles": 8,
+  "sourcePatchSha256": "d6abfa7504abe050adaba125c58402031800e64b63ea8f49fdf03df11cc43f4d",
+  "sourceManifestSha256": "e8a1a26a4755ada86fe922858e2db2a035a43d3fb4943abe7200aa319d0c89de",
+  "testPatchSha256": "99a7bd443e8bdbc28fae95f1fc566b7907760aa60445249ea17dbe489e889678",
+  "testScriptSha256": "37a198fdc14d74f3c81576ebc7e5814d2625e279fccae08076ece16eae59e3bb",
+  "focusedTests": {
+    "passed": 39,
+    "failed": 0,
+    "skipped": 0,
+    "newPolicyTests": 14,
+    "existingWhatsAppAndCatalogTests": 25,
+    "tapSha256": "3f8686d14e60d5c5d483f07400eeedf47f3c63b8bde9c4d9e7e80f244df1fea8"
+  },
+  "fullWebTypecheck": "passed",
+  "changedRuntimeTypeScriptEslint": "passed_zero_findings",
+  "exactPatchReconstruction": true,
+  "contextSourceHashes": {
+    "apps/api/src/routes/admin-cms.routes.ts": "e19af5e7b833233cd7a0fabd9014ada72631edcb852399fbf98d18821558e3d9",
+    "apps/api/src/routes/public-cms.routes.ts": "8abeda52eda6f52d9a5f344aa198dffb7832eb055c215bd249352c4600f2d483",
+    "apps/api/src/services/cms.service.ts": "40a293463cffa6da8421a815a7c7df73888e706ac73f8cf7a399781d2ae64096",
+    "apps/api/src/middleware/rbac.ts": "475333a34589aeaab6ebcaf7bc3aa7198bee07074add291a1b924edef369375d",
+    "apps/web/app/sitemap.ts": "2e6edb342f0b13da375776f05891c5fc003a86b0d16a10d06dfee300c0ac37ca",
+    "apps/web/src/components/marketing/PublicCmsPage.tsx": "7422628b273d65096e2d14875ab33ad1de3c7f06aba79f3855f3e0b276baebb4",
+    "apps/web/src/components/AuthFeaturePreview.tsx": "6414c26225c36f712530003a993980e614234feec7a60277e9852c1da7b02a67"
+  },
+  "reactReview": [
+    "Shared nonsecret browser memory only; stable snapshots and bounded deduplicated request",
+    "Single shared focus/visibility listeners and pathname refresh; cleanup on removal",
+    "Forced refresh abort/version guards prevent stale policy revival",
+    "Existing actor-keyed CMS workspace and scoped session checks bound writes",
+    "Explicit save only, duplicate-write guard, fresh admin read, changed-record check and saved readback",
+    "Checkbox labels/legend, read-only/disabled behavior, alert/status feedback",
+    "API/RBAC/features/products/provider settings are never granted or mutated by discovery policy"
+  ],
+  "noProductionActions": true,
+  "productionDbWrites": false,
+  "providerRequests": false,
+  "environmentChanged": false,
+  "localStorageOrCredentialsAdded": false,
+  "applicationBuild": false,
+  "independentReview": "pending",
+  "baselineSourceManifestRootReported": "83faf99003aa59b375f6bf4983b94879b728b098745d7586cb98acee2232b381",
+  "baselineWebImageRootReported": "sha256:da4b43f3fb50e7bb4afff0c3b42969700bc0189b4567d882a4bcab4d7dd722dd",
+  "freshServerBaselineReadByAuthor": false,
+  "frozenWhatsAppAndTemplateSourceAfterHashesPreserved": true
+}

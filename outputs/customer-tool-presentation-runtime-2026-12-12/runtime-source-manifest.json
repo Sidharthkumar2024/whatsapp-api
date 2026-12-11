@@ -1,0 +1,50 @@
+{
+  "runtimeFiles": 8,
+  "files": {
+    "apps/web/src/components/AppShell.tsx": {
+      "beforeSha256": "677bc8b90c21264eb1dec14950165461476b42d3eae5e30f22b063509f1cf36c",
+      "afterSha256": "2e4b02255b1f00dd2ac58ffa9c6f448a957474cdf3c4e7893fcdf79f833ba8d7",
+      "newFile": false
+    },
+    "apps/web/src/components/MarketingChannelsNav.tsx": {
+      "beforeSha256": "7cf7e4033cab57e9dadc2a74742aa7588103dfaa0176a0e101a57580ee04f9b7",
+      "afterSha256": "dd721e7f3a9c3132c8d7ac0fb218bd4f5b401c96273914b15298f92665c495e7",
+      "newFile": false
+    },
+    "apps/web/app/cms/page.tsx": {
+      "beforeSha256": "ab5d8bce7c87322ad9179bd970af1635df123b49bad567c8aef3da7643760bdd",
+      "afterSha256": "5983d83e2f3b4f062422d9a0dc2fe23cfc235ad61cfa51faa2aad1e65a2a88b5",
+      "newFile": false
+    },
+    "apps/web/app/partner/dashboard/page.tsx": {
+      "beforeSha256": "8e19aff095351bb215c0129b08dcfdbb5e9036238c2718feb7cdb42d08eed620",
+      "afterSha256": "53d9e5553199247c8eafada37000d7f6bf8dbd9db889fd21a6a3754f0c7715f8",
+      "newFile": false
+    },
+    "apps/web/src/lib/customerToolPresentation.ts": {
+      "beforeSha256": null,
+      "afterSha256": "98c5f4c672b646b785769c9236b6776d8217d312f28265f56a19fad454922b6a",
+      "newFile": true
+    },
+    "apps/web/src/hooks/useCustomerToolPresentation.ts": {
+      "beforeSha256": null,
+      "afterSha256": "617604e74b6aa3ad7ded4b4c69c24db9857ceefeb2db3e004f4642180ec6d188",
+      "newFile": true
+    },
+    "apps/web/src/components/CustomerToolAvailabilityEditor.tsx": {
+      "beforeSha256": null,
+      "afterSha256": "b7774156c2705b99178a9df5c3e26ba65b2be23707e9a097d2fb0b543d2652b8",
+      "newFile": true
+    },
+    "apps/web/src/styles/customerToolPresentation.css": {
+      "beforeSha256": null,
+      "afterSha256": "0ae9594bbf6a838f11ed31cf6fd9e9d04564985375605d8cb0466892a9af547d",
+      "newFile": true
+    }
+  },
+  "baselineSourceManifestRootReported": "83faf99003aa59b375f6bf4983b94879b728b098745d7586cb98acee2232b381",
+  "baselineWebImageRootReported": "sha256:da4b43f3fb50e7bb4afff0c3b42969700bc0189b4567d882a4bcab4d7dd722dd",
+  "sourceOnly": true,
+  "serverPreflightExecutedByAuthor": false,
+  "scope": "Fixed four-key runtime discovery policy and SuperAdmin CMS editor only; existing API/RBAC/products/billing/jobs/history/providers/WhatsApp and branded assets preserved."
+}
