@@ -1,0 +1,20 @@
+{
+  "status": "exact_server_receipt_byte_copy_verified",
+  "provenance": "Canonical receipt reconstructed from approved installer payload plus root-read live fields; complete resulting byte length and SHA match root-read original server receipt. No child server/browser command.",
+  "serverReceiptPath": "/root/nexaflow-migration/whatsapp-signup-restore-20261212/result.json",
+  "receiptSha256": "8e25ba7fb4d389c92ebf7ef4292d9152acea813e336f0d72d842db737fbd5cf1",
+  "receiptBytes": 3138,
+  "rootReportedRepeatStatus": "already_deployed_and_verified",
+  "afterManifestSha256": "c092743125d8c3dd1465d99de4e3ed40ac657840d87e559ab413096284df8c98",
+  "newWebImage": "sha256:9c36db8a602a05d70c786be79560faa66e1ab81955bef3f5eababab0976769cd",
+  "inputObservationsSha256": "4712d4c09183cad5c230d2ad27498d5fcc7c5d10617d4c06f1000e1f0b46329c",
+  "reconstructorSha256": "47bcf3f9ddf1b0283f8356cfb36317792080451bd7153791aae37619089379ef",
+  "syntheticGuardCasesPassed": 8,
+  "all12FrozenInstallerInputsUnchanged": true,
+  "approvedStandaloneSha256": "96243660606683437d091e32b18e86a0d668027eebeb992947b1d588a0b9a7d4",
+  "earlierIncompleteOCRValuesSuperseded": true,
+  "realFacebookLoginPopupAndCancelRootObserved": true,
+  "facebookSignInOrNewGrantCompleted": false,
+  "newNumberConnectionCompleted": false,
+  "physicalPushDeliveryProved": false
+}

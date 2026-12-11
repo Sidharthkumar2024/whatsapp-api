@@ -1,0 +1,55 @@
+{
+  "status": "approved_package_and_exact_actual_receipt_bound",
+  "files": {
+    "deploy-whatsapp-signup-restore.py": {
+      "sha256": "96243660606683437d091e32b18e86a0d668027eebeb992947b1d588a0b9a7d4",
+      "bytes": 311445
+    },
+    "package-manifest.json": {
+      "sha256": "5135dd6ec29504c39417af94e8bfd691e8fe67d3ffe50a980cc8ea61de803814",
+      "bytes": 2013
+    },
+    "release-review.json": {
+      "sha256": "c92052f25fa2a4774ac54178d53b2c8430209b13808c3c636e49634bb11bdef2",
+      "bytes": 1409
+    },
+    "independent-source-review.json": {
+      "sha256": "1e5bd4d7103a4a4d1fc1c388d1d017f87f4ab1f199dda5e53a002d207ede1790",
+      "bytes": 3343
+    },
+    "independent-installer-review.json": {
+      "sha256": "67bf4b0d5cb24544e9e397612be76cc3aca738d03d0931d32718a887a9a5c512",
+      "bytes": 4518
+    },
+    "independent-transfer-review.json": {
+      "sha256": "fe2ebe1f18ae49e300a9d1f4eacb1d4654f882d0814f6e5808b25f7fb0cdb4c6",
+      "bytes": 2891
+    },
+    "guard-test-results.json": {
+      "sha256": "94107f582f9fe5dd1445e51a11c3465751ace2de1dc53a4b6ac4542ce6e0fb6c",
+      "bytes": 584
+    },
+    "deployment-result.json": {
+      "sha256": "8e25ba7fb4d389c92ebf7ef4292d9152acea813e336f0d72d842db737fbd5cf1",
+      "bytes": 3138
+    },
+    "actual-live-acceptance-final.json": {
+      "sha256": "a099b37e3e73d0ec398bfc2093c9466006426e3e8d5b68590515ecba4599dac4",
+      "bytes": 2150
+    },
+    "receipt-reconstruction-verification.json": {
+      "sha256": "56b69e31170e60ef44c6290b688f2f12e1b00c80920eff8d8a38b103825b24f4",
+      "bytes": 1335
+    },
+    "independent-deployment-receipt-review.json": {
+      "sha256": "e2d3ca30f94dc270465cc699a4c1bf285db66a78ddcea57bc08128cf0f99968a",
+      "bytes": 1104
+    },
+    "DELIVERY_STATUS.md": {
+      "sha256": "9001228ba657b3ecbbf09efbf8e95a70143b396d640aaca0929459b367832966",
+      "bytes": 3314
+    }
+  },
+  "sourcePatchSha256": "5615b107825c5e66ee945da1b1dc83634a3d0572901a39b3e87b1255832537f1",
+  "all12ReviewedInputsUnchanged": true
+}

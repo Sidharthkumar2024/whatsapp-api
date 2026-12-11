@@ -1,0 +1,13 @@
+{
+  "status": "all_mocked_release_guards_passed",
+  "cases": 46,
+  "independentlyRerun": true,
+  "compiledWebHarnessCases": 16,
+  "compiledSignupHarnessCases": 10,
+  "guardRunnerSha256": "d4c0cd2090b39b1a7a1074fd82cdf4288c73fcfdad5c9cabfbc1474c4b2e9b93",
+  "installerTemplateSha256": "9ec7bc336e1edbc6e017fca93a9ce9dfdcb5fa9f9e439af8ff5cfe9f05ca69d4",
+  "independentReviewSha256": "67bf4b0d5cb24544e9e397612be76cc3aca738d03d0931d32718a887a9a5c512",
+  "noDockerSshProviderOrProductionExecution": true,
+  "actualCandidateImageExecuted": false,
+  "freshServerPreflightExecuted": false
+}

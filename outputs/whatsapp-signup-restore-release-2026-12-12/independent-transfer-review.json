@@ -1,0 +1,44 @@
+{
+  "status": "APPROVED_TRANSFER_ONLY_EXACT_HASH_RECONSTRUCTION",
+  "findings": [],
+  "pasteCommandSha256": "7e7bcea366a1457acc61e152eda67cd6d61301862da003530ebed902bbc97cad",
+  "pasteCommandBytes": 35772,
+  "pasteCommandLines": 468,
+  "maximumLineBytes": 136,
+  "transferHydratorSha256": "2f58387196da3830302aa39cad0f8ec957c4dd5f16b0a941b81f6b7154a5b200",
+  "testScriptSha256": "b90eb004d7172c194d04ab5800be2f6ccd519e408bfcd12014fc99af7eeb95b9",
+  "approvedStandaloneSha256": "96243660606683437d091e32b18e86a0d668027eebeb992947b1d588a0b9a7d4",
+  "approvedStandaloneBytes": 311445,
+  "approvedPayloadSha256": "79eff3ae82b070dfc03b09324830ba8b2bbcc7ecc998c7f5c2ef6955eb8b9974",
+  "destination": "/root/nexaflow-migration/deploy-whatsapp-signup-restore-20261212.py",
+  "requiredManifestSha256": "452bd017968a70d15aecda228ec871ed5e849932834f9b6aeacec2dc0d25829b",
+  "independentChecks": {
+    "targetReconstructedExactlyLocally": true,
+    "original11GuardsRerunPassed": 11,
+    "additionalChecksPassed": 2,
+    "additionalChecks": [
+      "Actual inventory positive case bound to exact membership/hash map",
+      "World-writable stage parent refused before output creation"
+    ],
+    "wrapperCompressionAndHydratorHashExact": true,
+    "staticPayloadExactlyApprovedObjectMinusOnlyHydratedMapsAndFourSourceContents": true,
+    "unchanged12ApprovedInputs": true,
+    "noRawEnvironmentOrAppKeyReads": true,
+    "noSubprocessNetworkOrInstallerExecutionInHydrator": true
+  },
+  "scope": [
+    "Read only hash-pinned source manifest, exact approved public build inventory and four preimage source files",
+    "Unknown/missing/symlink inventory rejected before content reads; no baseline adoption",
+    "Byte copy/literal edits only in memory; before/after/canonicalP/compressedP/finalscript SHA enforced",
+    "Known gzip header normalization allowed; different deflate refused",
+    "Only new exact standalone stage outside rollbackD: root/private parent, O_EXCL/NOFOLLOW, mode0600, inode/hash recheck; exact-existing idempotence; foreign output refused",
+    "Wrapper executes approved transport helper only; helper does not execute generated installer"
+  ],
+  "rootSteps": [
+    "Use only paste-command.txt at the recorded SHA; superseded long-line transfer-console-command.txt is not approved",
+    "Preserve literal text and final newline through Safari/local text to existing host-pinned IAB17 root console; no credentials or OS clipboard read required",
+    "Require STAGED_EXACT_APPROVED_INSTALLER or ALREADY_STAGED_EXACT_APPROVED_INSTALLER with exact962436 hash and311445 bytes",
+    "Then separately run exact standalone --preflight; transfer approval is not proof of successful fresh preflight, image build, cutover or real Meta acceptance"
+  ],
+  "reviewerActions": "Only local source reads, disposable fixtures and this receipt; no browser/server/transfer/build/deployment actions"
+}

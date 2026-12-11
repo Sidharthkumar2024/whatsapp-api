@@ -1,0 +1,22 @@
+{
+  "status": "EXACT_LOCAL_RECONSTRUCTION_VERIFIED_AGAINST_ROOT_REPORTED_SERVER_HASH",
+  "findings": [],
+  "receiptSha256": "8e25ba7fb4d389c92ebf7ef4292d9152acea813e336f0d72d842db737fbd5cf1",
+  "receiptBytes": 3138,
+  "observationsSha256": "4712d4c09183cad5c230d2ad27498d5fcc7c5d10617d4c06f1000e1f0b46329c",
+  "reconstructorSha256": "47bcf3f9ddf1b0283f8356cfb36317792080451bd7153791aae37619089379ef",
+  "independentChecks": {
+    "pureReconstructionMatchesExistingReceiptBytes": true,
+    "frozenInstallerReceiptAstOracleNegativeGuardsPassed": 8,
+    "allHashesComplete64HexNoGuessing": true,
+    "approvedScript962436Payload79effBound": true,
+    "apiWorkerCaddyAndEnvironmentBaselineUnchangedByReceipt": true,
+    "newManifestC092AndWebImage9c36Bound": true,
+    "fourSourceAfterHashesMatchApproved": true
+  },
+  "limits": [
+    "Root owns actual server observations; reviewer made no remote/browser calls.",
+    "Exact SHA/size equality validates reconstruction; no new provider or phone-push acceptance inferred."
+  ],
+  "actions": "Local reads and disposable synthetic tests; receipt output only"
+}

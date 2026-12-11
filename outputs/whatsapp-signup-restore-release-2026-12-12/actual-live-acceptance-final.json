@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "status": "deployed_and_idempotently_verified_root_observed_popup_open_and_cancel",
+  "clientDate": "2026-12-12",
+  "provenance": {
+    "observer": "root agent",
+    "evidenceType": "parent-agent direct live console and authenticated browser observation",
+    "childServerOrBrowserActions": false,
+    "screenshotArtifact": null,
+    "rawAuthenticationUrlsRecorded": false,
+    "originalObservationSha256": "c1c883805004f00275a92c00847e25553635fe558228a47b60f0eb64d7889e52",
+    "finalization": "Original root-observed popup/cancel facts retained. Exact web image and completed reconstruction bound to verified server receipt; no new provider facts inferred.",
+    "exactReceiptVerificationSha256": "56b69e31170e60ef44c6290b688f2f12e1b00c80920eff8d8a38b103825b24f4"
+  },
+  "deployment": {
+    "installerSha256": "96243660606683437d091e32b18e86a0d668027eebeb992947b1d588a0b9a7d4",
+    "statusReported": "deployed",
+    "repeatStatusReported": "already_deployed_and_verified",
+    "sourceManifestAfterSha256": "c092743125d8c3dd1465d99de4e3ed40ac657840d87e559ab413096284df8c98",
+    "webImage": "sha256:9c36db8a602a05d70c786be79560faa66e1ab81955bef3f5eababab0976769cd",
+    "rawReceiptReconstructionPending": false,
+    "exactServerReceiptSha256": "8e25ba7fb4d389c92ebf7ef4292d9152acea813e336f0d72d842db737fbd5cf1",
+    "exactServerReceiptBytes": 3138
+  },
+  "ownWorkspaceAcceptance": {
+    "authenticatedWorkspace": "Nexadly",
+    "freshReload": true,
+    "addNumberContinueWithMetaEnabled": true,
+    "artificialComingSoonRemoved": true,
+    "realFacebookLoginPopupOpened": true,
+    "metaConfigurationId": "1856863388856203",
+    "cancelMetaSetupReturnsEnabled": true,
+    "numberChanged": false,
+    "primaryReconnectEnabled": true,
+    "channelsWhatsAppMetaSignInConfigured": true,
+    "facebookAndInstagramPausedPreserved": true,
+    "facebookSignInCompleted": false,
+    "newMetaPermissionsGranted": false
+  },
+  "limits": {
+    "externalAccountOnboardingCompleted": false,
+    "newNumberConnectionCompleted": false,
+    "physicalPushDeliveryProved": false,
+    "sourceOrInstallerInputsChangedByThisRecord": false
+  }
+}

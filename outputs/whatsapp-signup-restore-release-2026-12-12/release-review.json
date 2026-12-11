@@ -1,0 +1,19 @@
+{
+  "status": "approved",
+  "inputs": {
+    "reviewedPatchSha256": "5615b107825c5e66ee945da1b1dc83634a3d0572901a39b3e87b1255832537f1",
+    "sourceProofSha256": "8adc577226a296717d787b966ff81e679ef8755a9061c6620246040c71a6af3e",
+    "recordedBaselineSha256": "c7551b455b3c02e6923ea4b9e258884b014170cc51975a8516e53e6bd7449753",
+    "installerTemplateSha256": "9ec7bc336e1edbc6e017fca93a9ce9dfdcb5fa9f9e439af8ff5cfe9f05ca69d4",
+    "compiledProofSha256": "46057afcef41f98f7e98baf26f8fe5d942381bc980c520a3ec7edb4c1915c173",
+    "compiledSignupProbeSha256": "02a26b079eb494b91213da8699d98b48d9ef63bed408f5064ff5300cac11792c",
+    "compiledSignupSelfTestsSha256": "29aca64655040bb0cb6611e797fa796ca063378dd80ecf7348479a1176df15b7",
+    "guardTestsSha256": "d4c0cd2090b39b1a7a1074fd82cdf4288c73fcfdad5c9cabfbc1474c4b2e9b93",
+    "packagerSha256": "2478baaf78fcfdef609c0e68329298bff3a46ea037ba6f1f4f9bbc68c4ec8ac8",
+    "baselineReconcilerSha256": "f41a73e2a7e89863e69b5826f127071af324c4bf38941c62735bb91238c00365",
+    "verification.jsonSha256": "c13a34400bcb830c2c5b5aaeeb2a21454c4c1f1c83795e5804d9c91c6cce5345",
+    "independentSourceReviewSha256": "1e5bd4d7103a4a4d1fc1c388d1d017f87f4ab1f199dda5e53a002d207ede1790"
+  },
+  "reviewer": "root",
+  "basis": "Root inspected full exact installer and independently approved source/installer reviews. Fresh server preflight and actual candidate-image proof mandatory."
+}
