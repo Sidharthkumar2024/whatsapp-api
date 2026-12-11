@@ -1,0 +1,1 @@
+{"status": "CACHE_CLEANUP_VERIFIED", "prunedOnlyBuildCache": true, "reclaimed": "Reclaimed amount not supplied", "freeBeforeGiB": 175.05, "freeAfterGiB": 185.48, "servicesUnchanged": true, "taggedImagesUnchanged": true, "rollbackImagesPreserved": true, "customerDataTouched": false, "volumesPruned": false}

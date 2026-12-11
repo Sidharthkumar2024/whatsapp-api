@@ -1,0 +1,16 @@
+{
+  "status": "READ_ONLY_PREFLIGHT_PASSED",
+  "installerSha256": "8c0a8989c4e8531366202df5401ffa688b9ae0ebf93e262db46c9bee83b09f23",
+  "payloadSha256": "a869d6cf6e62e6039ea8f22e3e80172cf8fd32b840ecfe27f612fe99b1916f27",
+  "stdoutSha256": "01c8db1b047a7212822aee3adbd901aae89342476c281e329c98f2a37e97a5a6",
+  "exitCode": 0,
+  "transport": "existing authorized SSH ControlMaster, Python stdin --preflight",
+  "sourceUpload": false,
+  "deploymentDirectoryCreated": false,
+  "sourcesUnchanged": true,
+  "manifestUnchanged": true,
+  "environmentUnchanged": true,
+  "containersUnchanged": true,
+  "providerCalls": false,
+  "afterCheck": "post-preflight-state.json"
+}

@@ -1,0 +1,17 @@
+{
+  "status": "APPROVED_LOCAL_CANDIDATE",
+  "reviewer": "independent auth reviewer",
+  "installerSha256": "8c0a8989c4e8531366202df5401ffa688b9ae0ebf93e262db46c9bee83b09f23",
+  "payloadSha256": "a869d6cf6e62e6039ea8f22e3e80172cf8fd32b840ecfe27f612fe99b1916f27",
+  "checks": [
+    "embedded template and12source scope match",
+    "2582dependency,source,metadata,manifest andcurrentservice guards",
+    "root approval binds installer/payload",
+    "one APIbuild,API/singleworker shareimmutable image",
+    "partial-start rollback and concurrentstate no-overwrite",
+    "web,Caddy,APKs,environment andschema preserved"
+  ],
+  "blockingIssues": [],
+  "providerCalls": false,
+  "liveCommands": false
+}

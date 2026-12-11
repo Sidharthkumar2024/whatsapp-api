@@ -1,0 +1,47 @@
+{
+  "status": "READBACK_PASS",
+  "forms": [
+    {
+      "name": "Nexadly demo enquiry",
+      "status": "DRAFT",
+      "screens": 2
+    },
+    {
+      "name": "Nexadly software quote",
+      "status": "DRAFT",
+      "screens": 2
+    },
+    {
+      "name": "Nexadly support request",
+      "status": "DRAFT",
+      "screens": 1
+    },
+    {
+      "name": "Nexadly callback request",
+      "status": "DRAFT",
+      "screens": 1
+    }
+  ],
+  "quickReplies": 4,
+  "testNumberScope": true,
+  "ownRecipientScope": true,
+  "menuStatus": "PAUSED",
+  "branchStatuses": {
+    "demo": "COMPLETED",
+    "support": "COMPLETED",
+    "callback": "COMPLETED",
+    "typedReply": "COMPLETED"
+  },
+  "creationAudits": 9,
+  "flowInactive": true,
+  "whatsappDisabled": true,
+  "currentMetaHealth": {
+    "status": "unavailable",
+    "reason": "invalid_credentials"
+  },
+  "providerWrites": 0,
+  "sends": 0,
+  "liveDeliveryVerified": false,
+  "videoRecorded": false,
+  "videoUploaded": false
+}

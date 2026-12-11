@@ -1,0 +1,456 @@
+diff --git a/apps/api/src/routes/public-api.routes.ts b/apps/api/src/routes/public-api.routes.ts
+--- a/apps/api/src/routes/public-api.routes.ts
++++ b/apps/api/src/routes/public-api.routes.ts
+@@ -275,6 +275,8 @@
+   async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
+     try {
+       const body = contactUpdateSchema.parse(req.body);
++      // Opt-in can start a contact-only flow using the workspace primary.
++      if (body.optedIn) requireWorkspaceKeyForApiAutomation(req);
+       const existing = await prisma.contact.findFirst({
+         where: { id: req.params.id, tenantId: req.tenantId! },
+       });
+@@ -361,6 +363,7 @@
+   async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
+     try {
+       const body = leadCreateSchema.parse(req.body);
++      requireWorkspaceKeyForApiAutomation(req);
+       const contact = await prisma.contact.findFirst({
+         where: { id: body.contactId, tenantId: req.tenantId! },
+       });
+@@ -429,6 +432,7 @@
+   async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
+     try {
+       const body = leadUpdateSchema.parse(req.body);
++      if (body.status !== undefined) requireWorkspaceKeyForApiAutomation(req);
+       const existing = await prisma.lead.findFirst({
+         where: { id: req.params.id, tenantId: req.tenantId! },
+       });
+diff --git a/apps/api/src/services/openApi.service.ts b/apps/api/src/services/openApi.service.ts
+--- a/apps/api/src/services/openApi.service.ts
++++ b/apps/api/src/services/openApi.service.ts
+@@ -243,6 +243,7 @@
+         patch: {
+           tags: ["Contacts"],
+           summary: "Update contact",
++          description: "Setting optedIn to true requires a workspace API key because it can start automations on the primary number. Number-bound keys may still make other contact updates.",
+           parameters: [{ $ref: "#/components/parameters/Id" }],
+           requestBody: {
+             required: true,
+@@ -292,6 +293,7 @@
+         post: {
+           tags: ["Leads"],
+           summary: "Create lead",
++          description: "Requires a workspace API key because lead creation can start automations on the primary number.",
+           requestBody: {
+             required: true,
+             content: {
+@@ -331,6 +333,7 @@
+         patch: {
+           tags: ["Leads"],
+           summary: "Update lead",
++          description: "Changing status requires a workspace API key because it can start primary-number automations. Number-bound keys may update other lead fields.",
+           parameters: [{ $ref: "#/components/parameters/Id" }],
+           requestBody: {
+             required: true,
+diff --git a/apps/api/src/routes/secret-vault.routes.ts b/apps/api/src/routes/secret-vault.routes.ts
+--- a/apps/api/src/routes/secret-vault.routes.ts
++++ b/apps/api/src/routes/secret-vault.routes.ts
+@@ -3,8 +3,9 @@
+ import { SecretProvider, SecretStatus } from "@nexaflow/db";
+ import { Permissions } from "@nexaflow/shared";
+ import { requireAuth, RequestWithAuth } from "../middleware/auth";
+-import { requirePermission, requirePlatformRequestPolicy } from "../middleware/rbac";
++import { PartnerCapabilities, requirePartnerCapability, requirePermission, requirePlatformRequestPolicy } from "../middleware/rbac";
+ import { extractRequestMeta, logAudit } from "../services/audit.service";
++import { assertOwnCredentialMutation } from "../services/impersonation.service";
+ import {
+   createSecret,
+   deleteSecret,
+@@ -24,7 +25,9 @@
+ // reveal/rotate/test/delete write audit logs.
+ 
+ const router = Router();
+-router.use(requireAuth, requirePlatformRequestPolicy, requirePermission(Permissions.SECRET_VAULT_MANAGE));
++router.use(requireAuth, (req: RequestWithAuth, _res, next) => {
++  try { assertOwnCredentialMutation(req); next(); } catch (error) { next(error); }
++}, requirePlatformRequestPolicy, requirePermission(Permissions.SECRET_VAULT_MANAGE), requirePartnerCapability(PartnerCapabilities.DEVELOPER_MANAGE));
+ 
+ function contextFor(req: RequestWithAuth) {
+   return deriveSecretContext(req.userRole, req.tenantId ?? null);
+diff --git a/apps/api/src/routes/ai-providers.routes.ts b/apps/api/src/routes/ai-providers.routes.ts
+--- a/apps/api/src/routes/ai-providers.routes.ts
++++ b/apps/api/src/routes/ai-providers.routes.ts
+@@ -5,8 +5,9 @@
+ import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
+ import { CUSTOMER_AI_MODULES, type CustomerAiModule } from "../lib/aiProviderModules";
+ import { requireAuth, RequestWithAuth } from "../middleware/auth";
+-import { requirePermission, requirePlatformRequestPolicy } from "../middleware/rbac";
++import { PartnerCapabilities, requirePartnerCapability, requirePermission, requirePlatformRequestPolicy } from "../middleware/rbac";
+ import { extractRequestMeta, logAudit } from "../services/audit.service";
++import { assertOwnCredentialMutation } from "../services/impersonation.service";
+ import {
+   createProvider,
+   deleteProvider,
+@@ -27,7 +28,9 @@
+ // and the vault pointer id.
+ 
+ const router = Router();
+-router.use(requireAuth, requirePlatformRequestPolicy, requirePermission(Permissions.AI_PROVIDER_MANAGE));
++router.use(requireAuth, (req: RequestWithAuth, _res, next) => {
++  try { assertOwnCredentialMutation(req); next(); } catch (error) { next(error); }
++}, requirePlatformRequestPolicy, requirePermission(Permissions.AI_PROVIDER_MANAGE), requirePartnerCapability(PartnerCapabilities.DEVELOPER_MANAGE));
+ 
+ function contextFor(req: RequestWithAuth) {
+   return deriveProviderContext(req.userRole, req.tenantId ?? null);
+diff --git a/apps/api/src/services/aiGateway.service.ts b/apps/api/src/services/aiGateway.service.ts
+--- a/apps/api/src/services/aiGateway.service.ts
++++ b/apps/api/src/services/aiGateway.service.ts
+@@ -1,4 +1,4 @@
+-import { AiProviderKey, AiProviderKind, SecretScope } from "@nexaflow/db";
++import { AiProviderKey, AiProviderKind } from "@nexaflow/db";
+ import { ApiError, ErrorCodes } from "@nexaflow/shared";
+ import type { CustomerAiModule } from "../lib/aiProviderModules";
+ import {
+@@ -8,6 +8,7 @@
+ } from "./aiProviderHub.service";
+ import { type SecretContext, resolveSecretValue } from "./secretVault.service";
+ import { logKeyEvent, scrubDetail } from "./aiProviderKeyLog.service";
++import { requestPublicUrl } from "./flow/flowHttp";
+ 
+ // =====================================================================
+ // AI Gateway (Complete Planning PDF §2.10 / Phase 4). Turns an
+@@ -32,6 +33,8 @@
+   AZURE_OPENAI: null, // must supply the resource endpoint, e.g. https://<name>.openai.azure.com
+ };
+ 
++const PROVIDER_RESPONSE_LIMIT_BYTES = 1024 * 1024;
++
+ const DEFAULT_MODEL: Record<AiProviderKey, string | null> = {
+   OPENAI: "gpt-4o-mini",
+   ANTHROPIC: "claude-3-5-sonnet-20241022",
+@@ -91,9 +94,12 @@
+     do {
+       const url = new URL(`${base}${anthropic ? "/v1" : ""}/models`);
+       if (cursor) url.searchParams.set(gemini ? "pageToken" : "after_id", cursor);
+-      const response = await fetch(url, { headers, signal, redirect: "error" });
+-      if (!response.ok) throw new Error("Provider rejected model discovery.");
+-      const data = await response.json() as {
++      const response = await requestPublicUrl(url.toString(), {
++        method: "GET", headers: Object.fromEntries(headers), signal,
++        httpsOnly: true, maxResponseBytes: PROVIDER_RESPONSE_LIMIT_BYTES,
++      });
++      if (response.status < 200 || response.status >= 300 || response.body === null) throw new Error("Provider rejected model discovery.");
++      const data = JSON.parse(response.body) as {
+         data?: { id: string }[];
+         models?: { name: string; supportedGenerationMethods?: string[] }[];
+         nextPageToken?: string;
+@@ -313,22 +319,25 @@
+   }
+ 
+   try {
+-    const res = await fetch(req.url, {
++    const res = await requestPublicUrl(req.url, {
+       method: "POST",
+       headers: req.headers,
+       body: JSON.stringify(req.body),
+       signal: AbortSignal.timeout(20_000),
++      httpsOnly: true,
++      maxResponseBytes: PROVIDER_RESPONSE_LIMIT_BYTES,
+     });
+-    if (!res.ok) {
+-      const detail = (await res.text()).slice(0, 300);
++    if (res.body === null) throw new Error("Provider response exceeded its limit or could not be read.");
++    if (res.status < 200 || res.status >= 300) {
++      const detail = res.body.slice(0, 300);
+       return {
+         ok: false,
+         provider,
+         model: req.model,
+-        message: `Provider responded ${res.status}: ${detail || res.statusText}`,
++        message: `Provider responded ${res.status}${detail ? `: ${detail}` : ""}`,
+       };
+     }
+-    const json = await res.json();
++    const json = JSON.parse(res.body);
+     const text = parseProviderResponse(provider, json);
+     return {
+       ok: true,
+@@ -475,21 +484,15 @@
+           temperature: input.temperature,
+           maxTokens: input.maxTokens ?? 1024,
+         });
+-        const boundedCustomerOperation = ctx.scope === SecretScope.CUSTOMER && (input.module === "COPYWRITING" || input.module === "ADS_OPTIMIZER");
+-        let json: unknown;
+-        if (boundedCustomerOperation) {
+-          // Reuse the existing pinned public-destination transport. New BYOK
+-          // copy/analysis never follows a redirect with a customer's key and
+-          // never accepts an unbounded or private-network provider response.
+-          const { requestPublicUrl } = await import("./flow/flowHttp");
+-          const response = await requestPublicUrl(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(req.body), signal: AbortSignal.timeout(30_000), httpsOnly: true, maxResponseBytes: 1024 * 1024 });
+-          if (response.status < 200 || response.status >= 300 || response.body === null) throw new Error("Provider request failed or exceeded its response limit");
+-          json = JSON.parse(response.body);
+-        } else {
+-          const res = await fetch(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(req.body), signal: AbortSignal.timeout(30_000) });
+-          if (!res.ok) throw new Error(`status ${res.status}`);
+-          json = await res.json();
+-        }
++        // Every scope and module shares the pinned public-destination
++        // transport; provider credentials never follow a redirect.
++        const response = await requestPublicUrl(req.url, {
++          method: "POST", headers: req.headers, body: JSON.stringify(req.body),
++          signal: AbortSignal.timeout(30_000), httpsOnly: true,
++          maxResponseBytes: PROVIDER_RESPONSE_LIMIT_BYTES,
++        });
++        if (response.status < 200 || response.status >= 300 || response.body === null) throw new Error("Provider request failed or exceeded its response limit");
++        const json: unknown = JSON.parse(response.body);
+         const result = {
+           provider: entry.provider,
+           model: req.model,
+diff --git a/apps/api/src/services/impersonation.service.ts b/apps/api/src/services/impersonation.service.ts
+--- a/apps/api/src/services/impersonation.service.ts
++++ b/apps/api/src/services/impersonation.service.ts
+@@ -56,7 +56,23 @@
+   "POST /api/v1/support-access/pin",
+   "DELETE /api/v1/support-access/pin",
+   "POST /api/v1/support-access/verify",
++  // A temporary support grant cannot create, replace or remove the owner's
++  // persistent developer credentials or authentication factors.
++  "POST /api/v1/api-keys",
++  "PUT /api/v1/api-keys",
++  "PATCH /api/v1/api-keys",
++  "DELETE /api/v1/api-keys",
++  "POST /api/v1/2fa",
++  "PUT /api/v1/2fa",
++  "PATCH /api/v1/2fa",
++  "DELETE /api/v1/2fa",
+ ];
++
++/** Router-local boundary, independent of mount path or Express path aliases. */
++export function assertOwnCredentialMutation(args: { impersonating?: boolean; method: string }): void {
++  if (!args.impersonating || ["GET", "HEAD", "OPTIONS"].includes(args.method.toUpperCase())) return;
++  throw new ApiError(ErrorCodes.IMPERSONATION_BLOCKED, 403, "Manage account credentials from your own session.");
++}
+ 
+ /**
+  * Returns true when the given (method, path) is a dangerous action that
+diff --git a/apps/api/src/routes/two-factor.routes.ts b/apps/api/src/routes/two-factor.routes.ts
+--- a/apps/api/src/routes/two-factor.routes.ts
++++ b/apps/api/src/routes/two-factor.routes.ts
+@@ -3,6 +3,7 @@
+ import QRCode from "qrcode";
+ import { z } from "zod";
+ import { requireAuth, RequestWithAuth } from "../middleware/auth";
++import { assertOwnCredentialMutation } from "../services/impersonation.service";
+ import { extractRequestMeta, logAudit } from "../services/audit.service";
+ import { sendSecurityAlert } from "../services/securityNotifications.service";
+ import {
+@@ -21,7 +22,9 @@
+ // secret is stored encrypted; enabling/disabling is audited.
+ 
+ const router = Router();
+-router.use(requireAuth);
++router.use(requireAuth, (req: RequestWithAuth, _res, next) => {
++  try { assertOwnCredentialMutation(req); next(); } catch (error) { next(error); }
++});
+ 
+ const tokenSchema = z.object({
+   token: z.string().trim().regex(/^\d{6}$/, "A 6-digit code is required."),
+diff --git a/apps/api/src/routes/api-keys.routes.ts b/apps/api/src/routes/api-keys.routes.ts
+--- a/apps/api/src/routes/api-keys.routes.ts
++++ b/apps/api/src/routes/api-keys.routes.ts
+@@ -24,11 +24,15 @@
+ import { extractRequestMeta, logAudit } from "../services/audit.service";
+ import { getApiMonthUsage } from "../services/apiUsageMonth.service";
+ import { buildPublicOpenApiSpec } from "../services/openApi.service";
++import { assertOwnCredentialMutation } from "../services/impersonation.service";
+ 
+ const router = Router();
+ 
+ router.use(
+   requireAuth,
++  (req: RequestWithAuth, _res, next) => {
++    try { assertOwnCredentialMutation(req); next(); } catch (error) { next(error); }
++  },
+   requireTenantScope,
+   requireFeature("developerPortal"),
+   requirePermission(Permissions.API_KEYS_MANAGE),
+diff --git a/apps/api/src/routes/partner.routes.ts b/apps/api/src/routes/partner.routes.ts
+--- a/apps/api/src/routes/partner.routes.ts
++++ b/apps/api/src/routes/partner.routes.ts
+@@ -33,6 +33,7 @@
+ } from "../middleware/rbac";
+ import { logAudit, extractRequestMeta } from "../services/audit.service";
+ import { invalidateAuthContext } from "../lib/redis";
++import { disconnectAccountSessionVersion } from "../lib/realtime";
+ import { authService } from "../services/auth.service";
+ import { sendEmail } from "../services/email.service";
+ import {
+@@ -1360,9 +1361,10 @@
+       ]);
+       const loginUrl = customerLoginUrl(customer.id);
+       const updatedAdmin = await prisma.user.update({
+-        where: { id: admin.id },
++        where: { id: admin.id, tenantId: customer.id, role: UserRole.BUSINESS_ADMIN },
+         data: {
+           password: passwordHash,
++          authSessionVersion: { increment: 1 },
+           status: UserStatus.ACTIVE,
+           emailVerified: new Date(),
+         },
+@@ -1374,8 +1376,13 @@
+           status: true,
+           emailVerified: true,
+           lastLoginAt: true,
+-        },
+-      });
++          authSessionVersion: true,
++        },
++      });
++      const { authSessionVersion, ...publicAdmin } = updatedAdmin;
++      disconnectAccountSessionVersion(updatedAdmin.id, authSessionVersion - 1);
++      await invalidateAuthContext(updatedAdmin.id);
++      await clearTrustedDevices(updatedAdmin.id);
+ 
+       void sendCustomerAdminResetEmail({
+         toEmail: updatedAdmin.email,
+@@ -1413,7 +1420,7 @@
+       res.json({
+         success: true,
+         data: {
+-          admin: updatedAdmin,
++          admin: publicAdmin,
+           loginUrl,
+           temporaryPassword,
+         },
+@@ -2961,10 +2968,13 @@
+ 
+       // Hash and update password
+       const hashedPassword = await authService.hashPassword(body.newPassword);
+-      await prisma.user.update({
+-        where: { id: userId! },
+-        data: { password: hashedPassword },
+-      });
++      const updated = await prisma.user.update({
++        where: { id: userId!, tenantId: tenantId!, password: user.password, authSessionVersion: user.authSessionVersion },
++        data: { password: hashedPassword, authSessionVersion: { increment: 1 } },
++        select: { authSessionVersion: true },
++      });
++      disconnectAccountSessionVersion(userId!, updated.authSessionVersion - 1);
++      await invalidateAuthContext(userId!);
+       await clearTrustedDevices(userId!);
+ 
+       res.json({ success: true });
+diff --git a/apps/api/src/routes/auth.routes.ts b/apps/api/src/routes/auth.routes.ts
+--- a/apps/api/src/routes/auth.routes.ts
++++ b/apps/api/src/routes/auth.routes.ts
+@@ -513,6 +513,19 @@
+       if (user.twoFactorEnabled && !twoFactorCode && await useTrustedDevice(user.id, trustedDeviceToken)) {
+         method = "trusted_device";
+       } else if (user.twoFactorEnabled) {
++        // Reserve an account attempt before checking the factor, so concurrent
++        // valid-password guesses cannot race past the account budget. Missing
++        // codes remain a prompt; a successful sign-in clears this counter.
++        if (twoFactorCode) {
++          const attempt = await recordLoginFail(email);
++          if (!Number.isSafeInteger(attempt.count) || attempt.count < 1) {
++            res.setHeader("Retry-After", "10");
++            throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 503, "Sign-in verification is temporarily unavailable. Please try again shortly.");
++          }
++          if (attempt.count > throttleCfg.max) {
++            throw new ApiError(ErrorCodes.TOO_MANY_REQUESTS, 429, "Too many verification attempts. Please try again later.");
++          }
++        }
+         const codeValid = twoFactorCode
+           ? await verifyUserToken(user.id, twoFactorCode)
+           : false;
+diff --git a/apps/api/src/routes/platform-session.routes.ts b/apps/api/src/routes/platform-session.routes.ts
+--- a/apps/api/src/routes/platform-session.routes.ts
++++ b/apps/api/src/routes/platform-session.routes.ts
+@@ -7,7 +7,7 @@
+ import { disconnectPlatformSession } from "../lib/realtime";
+ import { getSplitWebOrigins } from "../lib/webOrigins";
+ import { authService } from "../services/auth.service";
+-import { PLATFORM_SESSION_TTL, createPlatformSession, endPlatformSession, platformSessionCookieName, platformSessionId, readPlatformSession } from "../services/platformSession.service";
++import { PLATFORM_SESSION_TTL, createPlatformSession, endPlatformSession, platformSessionCookieName, platformSessionId, platformSessionRoleTtl, readPlatformSession } from "../services/platformSession.service";
+ 
+ const router = Router();
+ const cookieOptions = { secure: true, httpOnly: true, sameSite: "strict" as const, path: "/" };
+@@ -32,7 +32,13 @@
+     const { refreshToken } = z.object({ refreshToken: z.string().min(1).max(2048) }).parse(req.body);
+     const refresh = authService.verifyRefreshToken(refreshToken);
+     const authSessionVersion = refresh.authSessionVersion ?? 0;
+-    const ttl = Math.min(PLATFORM_SESSION_TTL, (refresh.exp ?? 0) - Math.floor(Date.now() / 1000));
++    const sessionStartedAt = refresh.ss ?? refresh.iat * 1000;
++    const user = await prisma.user.findUnique({
++      where: { id: req.userId },
++      select: { role: true, tenantId: true, customRole: { select: { tenantId: true, sessionHours: true } } },
++    });
++    const ttl = Math.min(PLATFORM_SESSION_TTL, (refresh.exp ?? 0) - Math.floor(Date.now() / 1000),
++      user ? platformSessionRoleTtl(user, sessionStartedAt) : 0);
+     if (refresh.userId !== req.userId || authSessionVersion !== req.authSessionVersion ||
+         ttl < 1 || !await isRefreshTokenActive(refresh.jti)) throw unavailable();
+ 
+@@ -41,7 +47,7 @@
+       await endPlatformSession(oldId, refresh.jti);
+       disconnectPlatformSession(oldId);
+     }
+-    const session = await createPlatformSession(req.userId, refresh.jti, ttl, authSessionVersion);
++    const session = await createPlatformSession(req.userId, refresh.jti, ttl, authSessionVersion, sessionStartedAt);
+     res.cookie(platformSessionCookieName(), session.secret, { ...cookieOptions, maxAge: ttl * 1000 });
+     res.json({ success: true, data: { accessToken: authService.generateAccessToken(req.userId, req.userRole, req.tenantId, session.id, authSessionVersion) } });
+   } catch (err) {
+@@ -56,11 +62,13 @@
+     if (!id || !session || !await isRefreshTokenActive(session.refreshId)) throw unavailable();
+     const user = await prisma.user.findUnique({
+       where: { id: session.userId },
+-      select: { role: true, status: true, tenantId: true, authSessionVersion: true, tenant: { select: { status: true } } },
++      select: { role: true, status: true, tenantId: true, authSessionVersion: true, tenant: { select: { status: true } },
++        customRole: { select: { tenantId: true, sessionHours: true } } },
+     });
+     if (user?.status !== UserStatus.ACTIVE || (user.tenantId && user.tenant?.status !== TenantStatus.ACTIVE)) throw unavailable();
+     const authSessionVersion = session.authSessionVersion ?? 0;
+     if (authSessionVersion !== (user.authSessionVersion ?? 0)) throw unavailable();
++    if (platformSessionRoleTtl(user, session.sessionStartedAt) < 1) throw unavailable();
+     const accessToken = authService.generateAccessToken(session.userId, user.role as UserRole, user.tenantId ?? undefined, id, authSessionVersion);
+     res.json({ success: true, data: { accessToken } });
+   } catch (err) {
+diff --git a/apps/api/src/services/platformSession.service.ts b/apps/api/src/services/platformSession.service.ts
+--- a/apps/api/src/services/platformSession.service.ts
++++ b/apps/api/src/services/platformSession.service.ts
+@@ -10,6 +10,19 @@
+   userId: string;
+   refreshId: string;
+   authSessionVersion?: number;
++  /** Original password/Google/passkey sign-in time; never reset by renewal. */
++  sessionStartedAt?: number;
++}
++
++/** Legacy cookies without a start time cannot prove a capped session's age. */
++export function platformSessionRoleTtl(user: {
++  role: string; tenantId: string | null;
++  customRole?: { tenantId: string; sessionHours: number | null } | null;
++}, sessionStartedAt: number | undefined, now = Date.now()): number {
++  const custom = user.customRole;
++  if (!["AGENT", "TEAM_LEAD"].includes(user.role) || !custom || custom.tenantId !== user.tenantId || !custom.sessionHours) return PLATFORM_SESSION_TTL;
++  if (!Number.isSafeInteger(sessionStartedAt) || sessionStartedAt! <= 0 || sessionStartedAt! > now) return 0;
++  return Math.max(0, Math.floor((sessionStartedAt! + custom.sessionHours * 3_600_000 - now) / 1000));
+ }
+ 
+ const hashCookie = (secret: string) => createHash("sha256").update(secret).digest("base64url");
+@@ -47,13 +60,13 @@
+     : authSessionVersion === storedVersion;
+ }
+ 
+-export async function createPlatformSession(userId: string, refreshId: string, ttl: number, authSessionVersion: number) {
++export async function createPlatformSession(userId: string, refreshId: string, ttl: number, authSessionVersion: number, sessionStartedAt = Date.now()) {
+   const secret = randomBytes(32).toString("base64url");
+   const id = hashCookie(secret);
+   const key = sessionKey(id);
+   if (!key) throw new Error("Browser sessions require configured split web origins.");
+   const redis = await getRedis();
+-  await redis.set(key, JSON.stringify({ userId, refreshId, authSessionVersion }), { EX: ttl });
++  await redis.set(key, JSON.stringify({ userId, refreshId, authSessionVersion, sessionStartedAt }), { EX: ttl });
+   return { secret, id };
+ }
+ 
