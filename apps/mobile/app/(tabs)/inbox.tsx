@@ -18,7 +18,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Avatar } from "../../src/components/ui";
 import { canViewAssignedAgentTasks } from "../../src/lib/agentTasks";
 import { api, ApiClientError, authSession, type AuthUser } from "../../src/lib/api";
-import { availableInboxChannels, channelInfo, enabledInboxRows, inboxEndpoint, parseChannelAvailability, type ChannelAvailability, type InboxChannelFilter } from "../../src/lib/inboxChannels";
+import { availableInboxChannels, visibleInboxChannels, channelInfo, enabledInboxRows, inboxEndpoint, parseChannelAvailability, type ChannelAvailability, type InboxChannelFilter } from "../../src/lib/inboxChannels";
 import { createChannelRequestGuard } from "../../src/lib/channelRequestGuard";
 import { conversationPreview } from "../../src/lib/chatFormat";
 import { subscribe } from "../../src/lib/socket";
@@ -99,6 +99,7 @@ function AccountInbox({ user }: { user: AuthUser }) {
     return current ? JSON.stringify([authSession.generation(), current.tenantId, current.id]) : null;
   }));
   const available = availableInboxChannels(availability);
+  const visible = visibleInboxChannels(availability, channel);
   const searchPending = query.trim().slice(0, 200) !== serverQuery;
   useEffect(() => {
     const timer = setTimeout(() => setServerQuery(query.trim().slice(0, 200)), query.trim() ? 300 : 0);
@@ -246,7 +247,7 @@ function AccountInbox({ user }: { user: AuthUser }) {
       </View>
 
       <View style={styles.filters}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Choose Inbox channel" accessibilityState={{ expanded: channelMenu, disabled: !available.length }} disabled={!available.length} onPress={() => setChannelMenu(true)} style={[styles.filter, { backgroundColor: colors.surface, borderColor: colors.border, flexDirection: "row", gap: 6 }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Choose Inbox channel" accessibilityState={{ expanded: channelMenu, disabled: !visible.length }} disabled={!visible.length} onPress={() => setChannelMenu(true)} style={[styles.filter, { backgroundColor: colors.surface, borderColor: colors.border, flexDirection: "row", gap: 6 }]}>
           <Text style={[styles.filterText, { color: colors.text }]}>{channel === "ALL" ? "All channels" : channelInfo(channel)?.label}</Text><Ionicons name="chevron-down" color={colors.textMuted} size={14} />
         </Pressable>
         {(["ALL", "UNREAD"] as const).map((value) => {
@@ -368,7 +369,7 @@ function AccountInbox({ user }: { user: AuthUser }) {
       <Modal animationType="fade" onRequestClose={() => setChannelMenu(false)} transparent visible={channelMenu}>
         <Pressable accessibilityLabel="Close channel picker" onPress={() => setChannelMenu(false)} style={[styles.modalBackdrop, { backgroundColor: colors.overlay }]}><Pressable onPress={event => event.stopPropagation()} accessibilityViewIsModal style={[styles.accountCard, { backgroundColor: colors.elevated }]}>
           <Text style={[styles.accountName, { color: colors.text }]}>Inbox channel</Text>
-          {[{ key: "ALL" as const, label: "All channels", icon: "chatbubbles-outline" as const }, ...available].map(item => <Pressable key={item.key} accessibilityRole="button" accessibilityState={{ selected: channel === item.key }} onPress={() => { setChannelMenu(false); setChannel(item.key); }} style={styles.accountAction}><Ionicons name={item.icon} color={colors.primaryStrong} size={21} /><Text style={[styles.accountActionText, { color: colors.text }]}>{item.label}</Text>{channel === item.key && <Ionicons name="checkmark" color={colors.primaryStrong} size={20} />}</Pressable>)}
+          {[{ key: "ALL" as const, label: "All channels", icon: "chatbubbles-outline" as const }, ...visible].map(item => <Pressable key={item.key} accessibilityRole="button" accessibilityState={{ selected: channel === item.key }} onPress={() => { setChannelMenu(false); setChannel(item.key); }} style={styles.accountAction}><Ionicons name={item.icon} color={colors.primaryStrong} size={21} /><Text style={[styles.accountActionText, { color: colors.text }]}>{item.label}</Text>{channel === item.key && <Ionicons name="checkmark" color={colors.primaryStrong} size={20} />}</Pressable>)}
         </Pressable></Pressable>
       </Modal>
       <Modal animationType="fade" onRequestClose={() => setMenuOpen(false)} transparent visible={menuOpen}>

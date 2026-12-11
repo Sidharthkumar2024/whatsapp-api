@@ -10,6 +10,7 @@ let mockSession = 1;
 let mockFocused: (() => void | (() => void)) | undefined;
 let mockBlur: (() => void) | undefined;
 let mockSubscriptions: Map<string, Set<(event: unknown) => void>>;
+let mockMetaSocialPublicEnabled = true;
 const readiness = { channels: { WHATSAPP: true, INSTAGRAM: true, FACEBOOK: false, WEBCHAT: true, TELEGRAM: false }, updatedAt: null };
 const row = (channel: string | undefined, name = "Current customer") => ({ id: "conversation", channel, isActive: true, labels: [], contact: { id: "contact", name, phoneNumber: "+12025550101" }, messages: [], lastMessageAt: null });
 
@@ -25,6 +26,7 @@ jest.mock("expo-router", () => ({
     }, [callback]);
   },
 }));
+jest.mock("./metaPublicAvailability", () => ({ isMetaSocialPublicEnabled: () => mockMetaSocialPublicEnabled }));
 jest.mock("./api", () => ({
   API_BASE: "https://api.example.test", api: { get: jest.fn(), getPage: jest.fn(), post: jest.fn(), postOnce: jest.fn() }, uploadMobileMedia: jest.fn(),
   authSession: { generation: () => mockSession },
@@ -64,6 +66,7 @@ async function open(kind: typeof Inbox | typeof Conversation) { await act(async 
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockMetaSocialPublicEnabled = true;
   mockUser = { id: "user", tenantId: "tenant", role: "AGENT", name: "Agent", email: "agent@example.test" };
   mockSession = 1; mockFocused = undefined; mockBlur = undefined; mockSubscriptions = new Map();
   jest.mocked(api.get).mockImplementation(async path => path === "/api/v1/channel-availability" ? readiness : path.includes("?") ? [row("INSTAGRAM")] : row("INSTAGRAM"));
@@ -71,6 +74,25 @@ beforeEach(() => {
   jest.mocked(api.post).mockResolvedValue({});
 });
 afterEach(() => { act(() => screen?.unmount()); });
+
+it("hides deferred Meta channel choices while preserving saved social history and WhatsApp", async () => {
+  mockMetaSocialPublicEnabled = false;
+  jest.mocked(api.get).mockImplementation(async path => path === "/api/v1/channel-availability"
+    ? { ...readiness, channels: { ...readiness.channels, FACEBOOK: true } }
+    : [{ ...row("WHATSAPP", "WhatsApp customer"), id: "whatsapp" }, { ...row("INSTAGRAM", "Saved Instagram chat"), id: "instagram" }, { ...row("FACEBOOK", "Saved Messenger chat"), id: "facebook" }]);
+  await open(Inbox);
+  await act(async () => control("Choose Inbox channel").props.onPress());
+  const pickerText = screen.root.findByProps({ accessibilityViewIsModal: true }).findAll(() => true)
+    .flatMap(node => node.children.filter(child => typeof child === "string")).join("\n");
+  expect(pickerText).toContain("WhatsApp");
+  expect(pickerText).toContain("Website chat");
+  expect(pickerText).not.toContain("Instagram");
+  expect(pickerText).not.toContain("Messenger");
+  expect(text()).toContain("WhatsApp customer");
+  expect(text()).toContain("Saved Instagram chat");
+  expect(text()).toContain("Saved Messenger chat");
+  expect(api.post).not.toHaveBeenCalled();
+});
 
 it("does not fetch Inbox rows before valid availability and fails closed for malformed responses", async () => {
   let finish!: (value: unknown) => void;

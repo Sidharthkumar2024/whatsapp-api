@@ -1,4 +1,20 @@
-import { availableInboxChannels, channelComposerCapabilities, channelInfo, enabledInboxRows, inboxEndpoint, isInboxChannelEnabled, parseChannelAvailability, type ChannelAvailability } from "./inboxChannels";
+import { availableInboxChannels, visibleInboxChannels, channelComposerCapabilities, channelInfo, enabledInboxRows, inboxEndpoint, isInboxChannelEnabled, parseChannelAvailability, type ChannelAvailability } from "./inboxChannels";
+import { isMetaSocialPublicEnabled } from "./metaPublicAvailability";
+
+jest.mock("./metaPublicAvailability", () => ({ isMetaSocialPublicEnabled: jest.fn(() => true) }));
+beforeEach(() => jest.mocked(isMetaSocialPublicEnabled).mockReturnValue(true));
+
+it("hides deferred social choices without hiding saved chats or changing send eligibility", () => {
+  jest.mocked(isMetaSocialPublicEnabled).mockReturnValue(false);
+  const state: ChannelAvailability = { channels: { WHATSAPP: true, INSTAGRAM: true, FACEBOOK: true, WEBCHAT: true }, updatedAt: null };
+  expect(visibleInboxChannels(state).map(channel => channel.key)).toEqual(["WHATSAPP", "WEBCHAT"]);
+  expect(visibleInboxChannels(state, "INSTAGRAM").map(channel => channel.key)).toEqual(["WHATSAPP", "INSTAGRAM", "WEBCHAT"]);
+  expect(availableInboxChannels(state)).toHaveLength(4);
+  expect(enabledInboxRows([{ channel: "WHATSAPP" }, { channel: "INSTAGRAM" }, { channel: "FACEBOOK" }], state, "ALL")).toHaveLength(3);
+  expect(isInboxChannelEnabled(state, "INSTAGRAM")).toBe(true);
+  expect(visibleInboxChannels(null)).toEqual([]);
+  expect(visibleInboxChannels({ ...state, channels: { ...state.channels, INSTAGRAM: false } }, "INSTAGRAM").map(channel => channel.key)).toEqual(["WHATSAPP", "WEBCHAT"]);
+});
 
 describe("Inbox channels", () => {
   it("fails closed until availability is known and omits disabled or unimplemented channels", () => {

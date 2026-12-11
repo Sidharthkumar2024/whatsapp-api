@@ -36,6 +36,29 @@ JWT/RBAC boundary.
   tenant or session is appended to these links. Feature/permission/provider
   readiness is verified by the web workspace.
 
+## WhatsApp-first public rollout
+
+Set `EXPO_PUBLIC_META_SOCIAL_PUBLIC_ENABLED=false` when bundling the public app
+to hide new Instagram/Messenger channel choices and the Instagram chatbot web
+shortcut. Only explicit `false` changes visibility; unset/empty keeps legacy
+behavior. The EAS preview and production profiles set it to `false` (the device
+preview inherits it). Local Gradle builds must export the same flag explicitly.
+
+This is a navigation projection, separate from server channel availability and
+permissions. All-chats history and an already selected social channel remain
+accessible, with existing account and reply checks. WhatsApp Inbox, templates,
+automation, tasks and notifications are unchanged. SMS, email, YouTube and
+website chat are independent of the deferred Meta social permission review.
+The native app has no Facebook/Instagram post publisher, Meta Ads editor or
+Embedded Signup popup to remove; those browser workflows follow web rollout
+settings.
+
+The installed standalone preview bundles its JavaScript and has no configured
+OTA update path. Apply this change through a separately reviewed signed APK
+with a higher version code, retaining the existing package, signer, Firebase
+client and Android preview-push opt-in. Do not run Expo clean or reset signing
+inputs. Source tests do not establish physical notification delivery.
+
 ## Run locally
 
 Install from the monorepo root so npm can resolve the shared workspace graph:

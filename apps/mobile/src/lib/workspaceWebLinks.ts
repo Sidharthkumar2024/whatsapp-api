@@ -1,4 +1,5 @@
 import { NEXADLY_ORIGINS, platformOriginsFor } from "../../../../packages/shared/src/nextedlyOrigins";
+import { isMetaSocialPublicEnabled } from "./metaPublicAvailability";
 
 const localHosts = new Set(["localhost", "127.0.0.1", "10.0.2.2", "[::1]"]);
 function webOrigin(value: string | undefined, development: boolean) {
@@ -35,5 +36,7 @@ const destinations = [
 ] as const;
 
 export function mobileWorkspaceDestinations(role: string, origin: string) {
-  return destinations.filter(item => (item.roles as readonly string[]).includes(role)).map(item => ({ ...item, url: new URL(item.path, origin).href }));
+  return destinations.filter(item => (item.roles as readonly string[]).includes(role)
+    && (item.path !== "/instagram/chatbots" || isMetaSocialPublicEnabled()))
+    .map(item => ({ ...item, url: new URL(item.path, origin).href }));
 }

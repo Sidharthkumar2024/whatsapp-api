@@ -1,4 +1,16 @@
 import { mobileWorkspaceDestinations, resolveWorkspaceOrigin } from "./workspaceWebLinks";
+import { isMetaSocialPublicEnabled } from "./metaPublicAvailability";
+
+jest.mock("./metaPublicAvailability", () => ({ isMetaSocialPublicEnabled: jest.fn(() => true) }));
+beforeEach(() => jest.mocked(isMetaSocialPublicEnabled).mockReturnValue(true));
+
+it("removes the deferred Instagram shortcut while retaining role restrictions and independent web tools", () => {
+  jest.mocked(isMetaSocialPublicEnabled).mockReturnValue(false);
+  const origin = "https://whatsapp.nexadly.com";
+  expect(mobileWorkspaceDestinations("BUSINESS_ADMIN", origin).map(item => item.path)).toEqual(["/dashboard", "/sms", "/email-marketing", "/youtube", "/learn", "/docs"]);
+  expect(mobileWorkspaceDestinations("TEAM_LEAD", origin).map(item => item.path)).toEqual(["/learn", "/docs"]);
+  expect(mobileWorkspaceDestinations("AGENT", origin).map(item => item.path)).toEqual(["/learn", "/docs"]);
+});
 
 it("keeps release and legacy API families on their real workspace origins", () => {
   expect(resolveWorkspaceOrigin("https://api.nexadly.com", false)).toBe("https://whatsapp.nexadly.com");

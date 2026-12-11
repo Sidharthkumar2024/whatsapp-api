@@ -1,3 +1,5 @@
+import { isMetaSocialPublicEnabled } from "./metaPublicAvailability";
+
 export const INBOX_CHANNELS = [
   { key: "WHATSAPP", label: "WhatsApp", icon: "logo-whatsapp" },
   { key: "INSTAGRAM", label: "Instagram", icon: "logo-instagram" },
@@ -21,6 +23,10 @@ export function parseChannelAvailability(value: unknown): ChannelAvailability | 
 }
 export function availableInboxChannels(value: ChannelAvailability | null) {
   return INBOX_CHANNELS.filter(channel => value?.channels?.[channel.key] === true);
+}
+export function visibleInboxChannels(value: ChannelAvailability | null, selected: InboxChannelFilter = "ALL") {
+  return availableInboxChannels(value).filter(channel => isMetaSocialPublicEnabled()
+    || channel.key !== "INSTAGRAM" && channel.key !== "FACEBOOK" || channel.key === selected);
 }
 export function isInboxChannelEnabled(value: ChannelAvailability | null, channel: string | undefined) {
   return availableInboxChannels(value).some(option => option.key === channel);
