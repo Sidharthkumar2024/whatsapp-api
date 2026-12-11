@@ -1,0 +1,12 @@
+{
+  "runtimeFiles": 1,
+  "sourceManifestBaseline": "c092743125d8c3dd1465d99de4e3ed40ac657840d87e559ab413096284df8c98",
+  "files": {
+    "apps/web/app/templates/page.tsx": {
+      "beforeSha256": "23ecb219a4ac70930705a1b035df44cd257c9c26b189a239d320baf0464e044b",
+      "afterSha256": "c3e312e79613364666c69cae577c8487c5555ac8af24c1fef147fc4e61d9f6b4"
+    }
+  },
+  "scope": "Approved template status contrast only: prevent shared sidebar CSS from muting the content-aside badge; retain intended light RGB color/background/typography and explicit brighter dark text. Other statuses/behavior unchanged.",
+  "rootPreflightMustBindExactPreimage": true
+}

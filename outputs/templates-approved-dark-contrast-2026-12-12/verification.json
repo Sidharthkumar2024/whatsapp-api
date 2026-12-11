@@ -1,0 +1,47 @@
+{
+  "status": "source_and_exact_content_aside_visual_verified",
+  "sourcePatchSha256": "b086da154834f0c31a8eec41bd14da164ad730856db9906fe1ec205a75dfe6fc",
+  "sourceManifestSha256": "86893bd8f64bc0fa860546d5d2c2e83a7f3d5cca585f34fb00c98ff8242e23c1",
+  "runtimeFiles": 1,
+  "exactPatchReconstruction": true,
+  "lint": {
+    "command": "node ../../node_modules/eslint/bin/eslint.js app/templates/page.tsx",
+    "status": "passed"
+  },
+  "visualMeasurementSha256": "9ed9698dcc10d90c23974ffdb74449d2d7da1d8e48c36a267065fb4e8ed3ab15",
+  "computedContrastSha256": "74aedeee3fc077b652d6d46d38c9a6512599c1fcd527379c3d1d2939ab529d2c",
+  "screenshotSha256": "c3c48227d324761caae2bd2a3d3471caa82fce0453997f7153528e7ff02b3326",
+  "stylesheetInputs": {
+    "apps/web/src/globals.css": "00b006666c0e8ea20d1d525083b3428c65f6f24278b11494de98b6181bd25265",
+    "apps/web/src/styles/console.css": "7ac2c332d43ea2a370fd0a25b0a658268b5fb538bff3bd604c698911752de2df",
+    "apps/web/tailwind.config.js": "7e28a65f65259a7fbb10be3536d237e40b5957a57f5046fbf3ab78f8cf507bb9"
+  },
+  "rootReportedActualCause": {
+    "selector": ".nx-console aside [class*=\"text-[#\"]",
+    "declaration": "color: var(--nx-muted) !important",
+    "actualContentAside": "Saved templates",
+    "lightForeground": "rgb(102, 102, 111)",
+    "darkForeground": "rgb(161, 161, 170)"
+  },
+  "controlledActualCauseReproduction": true,
+  "approvedOnlyClassNoLongerMatchesHexWildcard": true,
+  "listContrast": {
+    "saved-list-light": {
+      "before": 5.388541545177753,
+      "after": 6.946384544546745
+    },
+    "saved-list-dark": {
+      "before": 6.2174170393099875,
+      "after": 12.42460106994416
+    }
+  },
+  "lightIntendedGreenRestoredFromMutedSidebarCollision": true,
+  "otherStatusAppearanceUnchanged": true,
+  "backgroundTypographyDimensionsAndBehaviorUnchanged": true,
+  "applicationBuild": false,
+  "productionVerified": false,
+  "providerRequests": false,
+  "currentProductionManifestRootSupplied": "c092743125d8c3dd1465d99de4e3ed40ac657840d87e559ab413096284df8c98",
+  "currentProductionPreimageBindingRequiresRootPreflight": true,
+  "supersedesRedundantIsolatedCandidate": true
+}

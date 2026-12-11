@@ -1,0 +1,11 @@
+--- a/apps/web/app/templates/page.tsx
++++ b/apps/web/app/templates/page.tsx
+@@ -1217,7 +1217,7 @@
+   const styles: Record<TemplateStatus, string> = {
+     DRAFT: "border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-[var(--nx-text)]",
+     SUBMITTED: "border-transparent bg-[var(--nx-brand-soft)] text-[#4338ca] [[data-portal-appearance=dark]_&]:text-[#ddd6fe]",
+-    APPROVED: "border-transparent bg-[var(--nx-live-soft)] text-[#126248]",
++    APPROVED: "border-transparent bg-[var(--nx-live-soft)] text-[rgb(18,98,72)] [[data-portal-appearance=dark]_&]:text-emerald-200",
+     REJECTED: "border-transparent bg-red-100 text-red-800",
+     FLAGGED: "border-transparent bg-[var(--nx-warning-soft)] text-amber-800",
+   };

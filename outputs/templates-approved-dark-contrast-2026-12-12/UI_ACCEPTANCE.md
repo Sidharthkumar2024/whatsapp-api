@@ -1,0 +1,15 @@
+# Approved badge contrast: content-aside collision
+
+Exactly one runtime line changes in `apps/web/app/templates/page.tsx`, in the shared StatusPill used by saved rows and details. The Approved style uses the same intended light color rgb(18,98,72) without the literal `text-[#` class and explicit portal-dark emerald-200 (#a7f3d0). Background, font, weight, dimensions, labels and template behavior remain. Other statuses, sidebar CSS, navigation, roles and picker behavior are untouched.
+
+Root's actual browser showed why the old badge was gray: Saved templates is an ASIDE under the .nx-console shell, and console.css applies `.nx-console aside [class*="text-[#"] { color: var(--nx-muted) !important; }` to its content. Actual computed old light/dark colors were rgb(102,102,111)/rgb(161,161,170). An initial preview without that content ASIDE missed the collision; it and the ineffective candidate are archived under superseded-isolated-candidate and must not be released.
+
+The corrected isolated visual measurement renders the exact real before/after StatusPill function with actual installed React/Tailwind, globals.css and console.css. It includes the .nx-console.dark + data-portal-appearance=dark -> main.ag-content -> aside Saved templates ancestry. Both reported old muted colors reproduce exactly. The new light list restores the intended dark green: contrast 5.39→6.95. The new dark list becomes clear mint: 6.22→12.42. Details outside the aside preserve intended light green (6.95) and dark contrast improves 11.35→12.42. Other four statuses compute identically; all badge fonts, backgrounds and dimensions remain unchanged.
+
+Root acceptance after exact reviewed deployment:
+
+1. In the affected account's Templates dark mode, capture full saved rows and open details. Verify .nx-console.dark with data-portal-appearance=dark and main.ag-content. Approved foreground must be rgb(167,243,208), rather than muted gray. Console green background stays rgb(18,38,26); typography remains 11px/600. The obsolete sidebar hex wildcard must no longer match Approved.
+2. Switch the same account to light and capture list/details. Approved foreground must be intended green rgb(18,98,72), background rgb(236,253,243). The saved list intentionally changes from the erroneous muted gray to its original green; details' intended light palette is unchanged.
+3. Confirm full text remains readable, list layout/status counts/category/row actions/details remain stable, and other statuses are unchanged. Do not send, sync, approve or submit a template for this visual check.
+
+Bind exact template preimage 23ecb219a4ac70930705a1b035df44cd257c9c26b189a239d320baf0464e044b to root's production manifest c092743125d8c3dd1465d99de4e3ed40ac657840d87e559ab413096284df8c98 before release. Current local file before this patch matches the recorded predecessor; the four-file WhatsApp release did not include Templates. No old frozen release inputs were modified. No app build, provider call, production change or implementation-mirroring test suite was run; changed-file lint and isolated visual verification passed.

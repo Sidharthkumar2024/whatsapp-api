@@ -1,0 +1,55 @@
+{
+  "status": "APPROVED_EXACT_ONE_LINE_CONTRAST_SOURCE",
+  "findings": [],
+  "sourcePatchSha256": "b086da154834f0c31a8eec41bd14da164ad730856db9906fe1ec205a75dfe6fc",
+  "manifestSha256": "86893bd8f64bc0fa860546d5d2c2e83a7f3d5cca585f34fb00c98ff8242e23c1",
+  "reviewedSource": {
+    "apps/web/app/templates/page.tsx": {
+      "beforeSha256": "23ecb219a4ac70930705a1b035df44cd257c9c26b189a239d320baf0464e044b",
+      "afterSha256": "c3e312e79613364666c69cae577c8487c5555ac8af24c1fef147fc4e61d9f6b4"
+    }
+  },
+  "productionBaselineRequired": "c092743125d8c3dd1465d99de4e3ed40ac657840d87e559ab413096284df8c98",
+  "independentChecks": {
+    "exactPatchReconstruction": true,
+    "faithfulActualAsideWrapperReproducesBothRootReportedOldGrayColors": true,
+    "actualReactTailwindGlobalsConsoleCss": true,
+    "fourLightDarkListDetailsVariants": true,
+    "otherFourStatusAppearanceUnchanged": true,
+    "ApprovedBackgroundFont11pxWeight600AndDimensionsUnchanged": true,
+    "lightIntendedRgb189872Restored": true,
+    "darkRgb167243208Verified": true,
+    "computedReceiptByteIdenticalToAuthor": true,
+    "screenshotViewed": true,
+    "rootCauseSelectorNoLongerMatchesApprovedClass": true
+  },
+  "contrast": {
+    "saved-list-light": {
+      "before": 5.388541545177753,
+      "after": 6.946384544546745
+    },
+    "saved-list-dark": {
+      "before": 6.2174170393099875,
+      "after": 12.42460106994416
+    },
+    "details-light": {
+      "before": 6.946384544546745,
+      "after": 6.946384544546745
+    },
+    "details-dark": {
+      "before": 11.34850309090385,
+      "after": 12.42460106994416
+    }
+  },
+  "independentComputedReceipt": "/tmp/nexa-template-approved-independent-contrast-20261212.json",
+  "independentComputedReceiptSha256": "74aedeee3fc077b652d6d46d38c9a6512599c1fcd527379c3d1d2939ab529d2c",
+  "independentScreenshot": "/tmp/nexa-template-approved-independent-20261212.png",
+  "independentScreenshotSha256": "c3c48227d324761caae2bd2a3d3471caa82fce0453997f7153528e7ff02b3326",
+  "authorVerificationSha256": "6f97357116e9f2e9cba5b606717b22080c227a9c8fd88af19a589f982afd2da6",
+  "reviewScope": "Shared StatusPill Approved style only; no console/global CSS, other status, roles, template/billing/API/picker behavior changes",
+  "limits": [
+    "Isolated exact-wrapper acceptance, no production build/deployment or provider action by reviewer",
+    "Root must bind actual c092 source manifest and23ec template preimage before release, then recheck actual light/dark list/details",
+    "Superseded2a656 isolated candidate must not be used"
+  ]
+}
