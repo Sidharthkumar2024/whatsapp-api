@@ -1,0 +1,16 @@
+{
+  "status": "exact_server_receipt_byte_copy_verified",
+  "provenance": "Root read grouped full hashes, actual web identity and exact byte length from canonical final server receipt; approved-payload reconstruction matches the entire original SHA and length. No guesses or child server/browser action.",
+  "serverReceiptPath": "/root/nexaflow-migration/customer-tool-presentation-20261212/result.json",
+  "receiptSha256": "0394476dc7fe90acabb7cebc8931b28412bd041e71e80f9d960a4ef1aeb11f94",
+  "receiptBytes": 4032,
+  "rootReportedExactRerun": "already_deployed_and_verified",
+  "newManifestSha256": "6ee23294500e8c7004e57fbdee1c1e6000db2c4c6aa6e478d168e728d2ee1436",
+  "newWebImage": "sha256:f97219c9440c9539e1bd5017ce15125902af85a85512a403fcfc9a143f042497",
+  "observationsSha256": "982d7dad6b708d6ad27377fc06a6a368e664a6f4dc2a6355aff67afd23c1f7ad",
+  "reconstructorSha256": "969e4b3af216d64c3c25fd7e5ad9d4d414f3132cc130d2c0f55134b1febf05f7",
+  "frozenReceiptAstOracleAndRefusalCasesPassed": 8,
+  "approvedStandaloneSha256": "65d5296d2b30f67a497d49429523b684a0bb3c7881ea2438e984dd7922d2f3b0",
+  "all18FrozenInputsUnchanged": true,
+  "cmsOrProviderWritesByThisWork": false
+}

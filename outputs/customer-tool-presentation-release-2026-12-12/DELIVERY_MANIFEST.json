@@ -1,0 +1,182 @@
+{
+  "schemaVersion": 1,
+  "scope": "Final reviewed deployed runtime8 artifact additions only; does not import a dirty source tree or overwrite existing source artifacts.",
+  "repository": "Sidharthkumar2024/whatsapp-api",
+  "branch": "codex/customer-tool-presentation-20261212",
+  "parent": "faedd61e8950da72ab405e011baf4c00a6a78e47",
+  "files": [
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/deploy-customer-tool-presentation.py",
+      "sha256": "65d5296d2b30f67a497d49429523b684a0bb3c7881ea2438e984dd7922d2f3b0",
+      "gitBlobSha1": "63975c74aeebbe2dbecb70c8100df8ab67f1f45a",
+      "bytes": 335636
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/package-manifest.json",
+      "sha256": "cb08abc639e1503b582963009758655b804a811b3dc4085837a589d3de8a7e1f",
+      "gitBlobSha1": "4f984ab42cef7d28204dd46c2f0beb9a0e18a0aa",
+      "bytes": 2629
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/release-review.json",
+      "sha256": "e5c2d364c6dd1832266c1a086df63da0af54f25b7d94cba31c49b60064bb2510",
+      "gitBlobSha1": "ad806492d41e21f7a574d5cf180223916bdc18d8",
+      "bytes": 2180
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/independent-source-review.json",
+      "sha256": "b8625f2aa8099b5512592e98df600db63ed3af513d4eb8062d86df05a0e99a48",
+      "gitBlobSha1": "50954ec2cb86060e9083c1c7740834695e55ea58",
+      "bytes": 2912
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/independent-installer-review.json",
+      "sha256": "b26b5031fbddef5c2b2139882ba19ac986d5a00832443db480c4aba7e894096d",
+      "gitBlobSha1": "f1baa34957ba785587b804f96e6f02d5967ea4a7",
+      "bytes": 5012
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/independent-transfer-review.json",
+      "sha256": "29e2ee1f79772b056d8a132cb35ee2f7859c711d53358d0f52800cd521207c33",
+      "gitBlobSha1": "bac058c5f86ff86cc095be5460dc514f54e5a34e",
+      "bytes": 1601
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/deployment-result.json",
+      "sha256": "0394476dc7fe90acabb7cebc8931b28412bd041e71e80f9d960a4ef1aeb11f94",
+      "gitBlobSha1": "7c8e2b2d3c2ca8ba5a1de67f0267fe52a38d7593",
+      "bytes": 4032
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/actual-stage-preflight-root-observed.json",
+      "sha256": "67e2d0f7416dc4635a1717a66e1242e2d4810afd9868f74b4bd57e86378877bf",
+      "gitBlobSha1": "765b108f99b64b7bd2bfb40bc1a23b58ca78d9aa",
+      "bytes": 830
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/browser-acceptance-root-observed.json",
+      "sha256": "124fb5676bfc0e853402e77edc28849e31de39d0289c7bd8d264bc486a397fb4",
+      "gitBlobSha1": "5f0d5e58cdc8c70af29f8a96c66022783b89b6d6",
+      "bytes": 1880
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/receipt-reconstruction-verification.json",
+      "sha256": "6c3cd7f7ab63632da7cdf1d34f06ceab7f3fcf360807f7dfa1860e177c27d1e7",
+      "gitBlobSha1": "3a2a9951d0b51ed50fcf3051b4df74bf414a0c2f",
+      "bytes": 1175
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/receipt-reconstruction-observations.json",
+      "sha256": "982d7dad6b708d6ad27377fc06a6a368e664a6f4dc2a6355aff67afd23c1f7ad",
+      "gitBlobSha1": "b41a3485890297177c40042ec9c9b25684c5feca",
+      "bytes": 1973
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/receipt-reconstruction-test-results.json",
+      "sha256": "be3f10dbd2f72e589c743f6ef51d1f29284c23eb727f21466175712adb6c43eb",
+      "gitBlobSha1": "ac5cb0466e0e64ee08c178b5c8039b11595b43c1",
+      "bytes": 550
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/transfer-review-root-observed.json",
+      "sha256": "cc89473ada0a253ef3ea9788fa011f1c1cb3ef5b0326fe286de812936b7b15d9",
+      "gitBlobSha1": "71280f7035a7431e39c7d7f4dd4049e47846c2e0",
+      "bytes": 843
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/compiled-proof-self-tests.json",
+      "sha256": "eae350601915b022447fdfc7710ce2f2e345d462b366f7a7a6c1ffa52c5cbcb1",
+      "gitBlobSha1": "73f5980e8faba6f74adea6d564d70d0f47ca0aea",
+      "bytes": 340
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/guard-test-results.json",
+      "sha256": "6d4ef1ad26e6640fea07302c7a3f0ab0cec2d4e3a2ce2fa1df982320bca13773",
+      "gitBlobSha1": "d417baa936b0ba874d614f68d61f353be9e8a3af",
+      "bytes": 118
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/transfer-test-results.json",
+      "sha256": "86ce2bc6cdfce5be09e0f96770fd96c095945b0fdcd4f7fa1cd1c7f28716565d",
+      "gitBlobSha1": "0c570657f7096e675ca6b67f4d420058638bb247",
+      "bytes": 1138
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/reconstruct-deployment-receipt.py",
+      "sha256": "969e4b3af216d64c3c25fd7e5ad9d4d414f3132cc130d2c0f55134b1febf05f7",
+      "gitBlobSha1": "ae7b60049d931a807d085c7507db416aeb5863cf",
+      "bytes": 5714
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/test-reconstruct-deployment-receipt.py",
+      "sha256": "d18f22c4ba68ad119617aac29da9a66d9b0c75f7d084fd51c76f44d07a111153",
+      "gitBlobSha1": "e2228f4ae69762b089064d0c5bc2288be8be4d34",
+      "bytes": 3655
+    },
+    {
+      "path": "outputs/customer-tool-presentation-release-2026-12-12/DELIVERY_STATUS.md",
+      "sha256": "a812a8f6e6dd80b02f46a1622e3a8d65c0232b26fb829c7dd399334d8beaf792",
+      "gitBlobSha1": "f0f40a546d95d9bea8f5a4cc76f22921fd10d452",
+      "bytes": 2809
+    }
+  ],
+  "selfExcludedFromOwnHashList": true,
+  "preservedSourceArtifacts": [
+    {
+      "path": "outputs/customer-tool-presentation-runtime-2026-12-12/source-only.patch",
+      "sha256": "d6abfa7504abe050adaba125c58402031800e64b63ea8f49fdf03df11cc43f4d",
+      "gitBlobSha1": "cf8182952026981951235dbcba1dbcb08374d477",
+      "bytes": 24135,
+      "remoteExactBytes": true
+    },
+    {
+      "path": "outputs/customer-tool-presentation-runtime-2026-12-12/runtime-source-manifest.json",
+      "sha256": "e8a1a26a4755ada86fe922858e2db2a035a43d3fb4943abe7200aa319d0c89de",
+      "gitBlobSha1": "9d330ea71ff1d98f380c2792f1ae5e323f90889e",
+      "bytes": 2354,
+      "remoteExactBytes": true
+    },
+    {
+      "path": "outputs/customer-tool-presentation-runtime-2026-12-12/test-only.patch",
+      "sha256": "99a7bd443e8bdbc28fae95f1fc566b7907760aa60445249ea17dbe489e889678",
+      "gitBlobSha1": "ecc5116fb5f3b23bfe7159e111f35778695a60ea",
+      "bytes": 18555,
+      "remoteExactBytes": true
+    },
+    {
+      "path": "outputs/customer-tool-presentation-runtime-2026-12-12/verification.json",
+      "sha256": "afd76272bfba90a4ebd793d58da9f288272a1222435730b3ac8362176614d63d",
+      "gitBlobSha1": "57aff67838f6cf8a9de519031eb0a9c4516e0dcd",
+      "bytes": 2835,
+      "remoteExactBytes": true
+    },
+    {
+      "path": "outputs/customer-tool-presentation-runtime-2026-12-12/independent-source-review.json",
+      "sha256": "b8625f2aa8099b5512592e98df600db63ed3af513d4eb8062d86df05a0e99a48",
+      "gitBlobSha1": "50954ec2cb86060e9083c1c7740834695e55ea58",
+      "bytes": 2912,
+      "remoteExactBytes": true
+    },
+    {
+      "path": "outputs/customer-tool-presentation-runtime-2026-12-12/root-live-preimage-readback.json",
+      "sha256": "db2d7adea9a23da9e224e3cfb7f4093a9c364e5e199c3ef0e5c3d992918898a6",
+      "gitBlobSha1": "b2f49a4a11d65593b3344df0756b67b5759fa784",
+      "bytes": 1929,
+      "remoteExactBytes": true
+    },
+    {
+      "path": "outputs/customer-tool-presentation-runtime-2026-12-12/UI_ACCEPTANCE.md",
+      "sha256": "97cf116cea29f10e615764704feb725f46bf4757e15fc614c65675cdc5865fd2",
+      "gitBlobSha1": "007d6159a15f0afbd3d13f249ae9f1792664bd74",
+      "bytes": 2201,
+      "remoteExactBytes": true
+    },
+    {
+      "path": "outputs/customer-tool-presentation-runtime-2026-12-12/SOURCE_DELIVERY.md",
+      "sha256": "95767100a3be616deee51bfdbad31435e182ef84e34faf4f0bc9365402ca4a26",
+      "gitBlobSha1": "745718e5040c1b6042a650d28f96831c6a638fdc",
+      "bytes": 3138,
+      "remoteExactBytes": true
+    }
+  ]
+}

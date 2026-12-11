@@ -1,0 +1,27 @@
+{
+  "status": "APPROVED_TRANSFER_ONLY_EXACT_PINNED_PREDEPLOY_BASELINE",
+  "hydratorSha256": "3cdfb4bc7989e6bad646b427e63fc5519c8f3905fca7d2575e3c8d0b9f92b9d6",
+  "pasteSha256": "0712d5ff1f6899261d03d011c7544e0d9ae454aa4a2922d722b14ea56551fc4c",
+  "pasteBytes": 52745,
+  "pasteLines": 689,
+  "maxLineBytes": 136,
+  "approvedInstallerSha256": "65d5296d2b30f67a497d49429523b684a0bb3c7881ea2438e984dd7922d2f3b0",
+  "approvedInstallerBytes": 335636,
+  "approvedPayloadSha256": "05da0b696878113db04f4bbdf31c9d633530b4b4384498076787a351898c8dcb",
+  "independentGuardsPassed": 14,
+  "approvalOnlyRepackMatchesPreviouslyReviewedPendingPayload": true,
+  "findings": [],
+  "stageOnly": true,
+  "checks": [
+    "Exact canonical payload and gzip/header/body/final standalone SHA required",
+    "Pinned current manifest and membership-first inventory prohibit adopting a changed baseline or opening unknown dotenv/key additions",
+    "Eight source read allowlist; four existing verified byte edits and four absent paths reconstructed from approved literals",
+    "Missing/symlink and new-file presence/literal corruption refused",
+    "Exclusive no-follow root-private stage; no foreign overwrite; no installer invocation"
+  ],
+  "baselineRestriction": "Helper pins M83faf990\u2026 before runtime8 release. Root now reports deployed M6ee232\u2026; this clearance does not authorize adapting the helper or treating old baseline as current. Re-execution on new baseline must refuse.",
+  "productionMainExecuted": false,
+  "installerExecuted": false,
+  "sourceOrFrozenArtifactEdits": false,
+  "serverActions": false
+}

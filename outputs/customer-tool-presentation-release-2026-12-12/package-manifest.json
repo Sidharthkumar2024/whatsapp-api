@@ -1,0 +1,40 @@
+{
+  "status": "reviewed_ready_for_console_preflight",
+  "payloadSha256": "05da0b696878113db04f4bbdf31c9d633530b4b4384498076787a351898c8dcb",
+  "installerSha256": "65d5296d2b30f67a497d49429523b684a0bb3c7881ea2438e984dd7922d2f3b0",
+  "installerBytes": 335636,
+  "compressedInstallerSha256": "17a35b5b8954c0ee8214e012515c57551b1beef2cf83ef64e079d4bbfbf273ef",
+  "compressedInstallerBytes": 239333,
+  "inputs": {
+    "reviewedPatchSha256": "d6abfa7504abe050adaba125c58402031800e64b63ea8f49fdf03df11cc43f4d",
+    "sourceProofSha256": "e8a1a26a4755ada86fe922858e2db2a035a43d3fb4943abe7200aa319d0c89de",
+    "recordedBaselineSha256": "fd591b612c7faa3cd2513ef340abb36afa9cc8a38c929e53b7e6f553cf558b27",
+    "installerTemplateSha256": "8bf7b38bd15fb46143042f7ec1bab9faeced5bf40c8b0490dca6fddf456113be",
+    "compiledProofSha256": "ab33259f75ed0a3b4147366cb83cfe93775b158b216c8754faf4172f270af05f",
+    "compiledSignupProbeSha256": "02a26b079eb494b91213da8699d98b48d9ef63bed408f5064ff5300cac11792c",
+    "compiledSignupSelfTestsSha256": "29aca64655040bb0cb6611e797fa796ca063378dd80ecf7348479a1176df15b7",
+    "guardTestsSha256": "b51a13576a8a452fa2cad9d7c466fde1c9b136ecbaa3c0e235bcd095389f161c",
+    "packagerSha256": "eff35dc1d959f5e7ad1549123c6b216bc0339cf24f4a6d5c76c3ef629aea5160",
+    "baselineReconcilerSha256": "37e51c9bffbaaa25b50c028a090bcaf06b28f050284ab99f762027a974d818aa",
+    "verification.jsonSha256": "afd76272bfba90a4ebd793d58da9f288272a1222435730b3ac8362176614d63d",
+    "independentSourceReviewSha256": "b8625f2aa8099b5512592e98df600db63ed3af513d4eb8062d86df05a0e99a48",
+    "selectedSourceObservationSha256": "db2d7adea9a23da9e224e3cfb7f4093a9c364e5e199c3ef0e5c3d992918898a6",
+    "contrastProbeSha256": "15ec1cf02902aafbaf2c4ad4eb394fec97606bdbe83355a3319e609d71d1cde0",
+    "contrastSelfTestsSha256": "17e87c22bdddbc42b6676d3290bff341f5af71b9d8bd944514a89875ee6d1452",
+    "rootAdditionalPrerequisitesSha256": "cfe16acf7e00e998841e9f58112b4052ed65ab60e0dbcfb9cb826ef752903a29",
+    "customerPolicyProbeSha256": "ba13b472f6925936bf1c56024307e4f65a4ac39d3b438e0ce4bedb482fb90112",
+    "customerPolicySelfTestsSha256": "13fbeda262f6c34a7d0c35f0a7252537a08c4b053d1edf3f80bfce3fa85b844d"
+  },
+  "runtimeFiles": 8,
+  "protectedManifestFiles": 2595,
+  "protectedBuildInputs": 1090,
+  "flagsUnchanged": {
+    "NEXT_PUBLIC_META_WHATSAPP_SIGNUP_PUBLIC_ENABLED": "false",
+    "NEXT_PUBLIC_META_SOCIAL_PUBLIC_ENABLED": "false",
+    "NEXT_PUBLIC_META_ADS_PUBLIC_ENABLED": "false"
+  },
+  "freshServerPreflightExecuted": false,
+  "compiledImageProofExecuted": false,
+  "productionExecuted": false,
+  "credentialsIncluded": false
+}

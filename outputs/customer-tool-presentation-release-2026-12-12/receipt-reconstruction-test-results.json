@@ -1,0 +1,18 @@
+{
+  "status": "PASS",
+  "count": 8,
+  "checks": [
+    "exact byte reconstruction matches frozen production receipt AST expression",
+    "original server SHA mismatch refused",
+    "original server byte length mismatch refused",
+    "foreign after manifest refused",
+    "foreign web image refused",
+    "overclaimed compiled proof refused",
+    "unknown fields refused",
+    "incomplete web identity refused"
+  ],
+  "observationsSynthetic": true,
+  "productionReceiptCreated": false,
+  "serverOrBrowserCalls": false,
+  "frozenInputsChanged": false
+}

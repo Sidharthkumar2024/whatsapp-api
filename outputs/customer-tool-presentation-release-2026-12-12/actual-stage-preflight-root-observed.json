@@ -1,0 +1,20 @@
+{
+  "provenance": "Root observed authenticated host-pinned IAB20 terminal. No raw authentication URL or exported stdout.",
+  "installerSha256": "65d5296d2b30f67a497d49429523b684a0bb3c7881ea2438e984dd7922d2f3b0",
+  "installerBytes": 335636,
+  "pasteSha256": "0712d5ff1f6899261d03d011c7544e0d9ae454aa4a2922d722b14ea56551fc4c",
+  "actualStageStatus": "STAGED_EXACT_APPROVED_INSTALLER",
+  "separatePreflight": {
+    "status": "read_only_preflight_passed",
+    "allEnvironmentBytesUnchanged": true,
+    "apiWorkerCaddyApksPreserved": true,
+    "rootReview": "approved",
+    "runtimeFiles": 8,
+    "stdoutExported": false
+  },
+  "installerStarted": true,
+  "installerPid": 3601796,
+  "deploymentComplete": false,
+  "logPath": "/root/nexaflow-migration/customer-tool-presentation-20261212.log",
+  "policyDatabaseWritePerformed": false
+}

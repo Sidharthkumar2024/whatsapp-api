@@ -1,0 +1,26 @@
+{
+  "status": "PASS",
+  "checks": [
+    "exact approved standalone reconstruction",
+    "changed manifest refused before source read",
+    "changed inventory refused before source read",
+    "source preimage drift refused",
+    "source path injection refused before read",
+    "invalid byte edit refused",
+    "cross-platform gzip OS header normalized to exact target",
+    "different deflate refused without hash adoption",
+    "unknown dotenv membership refused before contents read",
+    "exclusive private stage, idempotence, foreign and symlink refusals",
+    "ASCII heredoc final newline, 76-column base64 exact hydrator",
+    "new-file path presence refused without adoption",
+    "new-file literal corruption refused by exact after hash and byte length",
+    "new-source absence is metadata-only and symlink refuses contents read"
+  ],
+  "count": 14,
+  "approvedStandaloneSha256": "65d5296d2b30f67a497d49429523b684a0bb3c7881ea2438e984dd7922d2f3b0",
+  "reconstructedBytes": 335636,
+  "productionMainExecuted": false,
+  "installerExecuted": false,
+  "serverCalls": false,
+  "stageTestsUseDisposableDirectoryAndLocalUidOnly": true
+}

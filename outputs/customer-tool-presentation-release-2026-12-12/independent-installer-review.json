@@ -1,0 +1,72 @@
+{
+  "status": "APPROVED_EXACT_INSTALLER_INPUTS_PENDING_ROOT_APPROVAL_REPACK_AND_ACTUAL_PREFLIGHT",
+  "reviewer": "review_video_validation",
+  "candidateInstallerSha256": "d6e8d7766ff25e7b4b7fa0775d688b2179ba577a7fbe8cccb9eb76145f01f4f1",
+  "candidatePayloadSha256": "2689cab129be474e1538fd6df3f171abd2b09dd57f43c549f9ccd6a7467641f4",
+  "inputs": {
+    "reviewedPatchSha256": "d6abfa7504abe050adaba125c58402031800e64b63ea8f49fdf03df11cc43f4d",
+    "sourceProofSha256": "e8a1a26a4755ada86fe922858e2db2a035a43d3fb4943abe7200aa319d0c89de",
+    "recordedBaselineSha256": "fd591b612c7faa3cd2513ef340abb36afa9cc8a38c929e53b7e6f553cf558b27",
+    "installerTemplateSha256": "8bf7b38bd15fb46143042f7ec1bab9faeced5bf40c8b0490dca6fddf456113be",
+    "compiledProofSha256": "ab33259f75ed0a3b4147366cb83cfe93775b158b216c8754faf4172f270af05f",
+    "compiledSignupProbeSha256": "02a26b079eb494b91213da8699d98b48d9ef63bed408f5064ff5300cac11792c",
+    "compiledSignupSelfTestsSha256": "29aca64655040bb0cb6611e797fa796ca063378dd80ecf7348479a1176df15b7",
+    "guardTestsSha256": "b51a13576a8a452fa2cad9d7c466fde1c9b136ecbaa3c0e235bcd095389f161c",
+    "packagerSha256": "eff35dc1d959f5e7ad1549123c6b216bc0339cf24f4a6d5c76c3ef629aea5160",
+    "baselineReconcilerSha256": "37e51c9bffbaaa25b50c028a090bcaf06b28f050284ab99f762027a974d818aa",
+    "verification.jsonSha256": "afd76272bfba90a4ebd793d58da9f288272a1222435730b3ac8362176614d63d",
+    "independentSourceReviewSha256": "b8625f2aa8099b5512592e98df600db63ed3af513d4eb8062d86df05a0e99a48",
+    "selectedSourceObservationSha256": "db2d7adea9a23da9e224e3cfb7f4093a9c364e5e199c3ef0e5c3d992918898a6",
+    "contrastProbeSha256": "15ec1cf02902aafbaf2c4ad4eb394fec97606bdbe83355a3319e609d71d1cde0",
+    "contrastSelfTestsSha256": "17e87c22bdddbc42b6676d3290bff341f5af71b9d8bd944514a89875ee6d1452",
+    "rootAdditionalPrerequisitesSha256": "cfe16acf7e00e998841e9f58112b4052ed65ab60e0dbcfb9cb826ef752903a29",
+    "customerPolicyProbeSha256": "ba13b472f6925936bf1c56024307e4f65a4ac39d3b438e0ce4bedb482fb90112",
+    "customerPolicySelfTestsSha256": "13fbeda262f6c34a7d0c35f0a7252537a08c4b053d1edf3f80bfce3fa85b844d"
+  },
+  "findings": [],
+  "independentVerification": {
+    "all18InputHashesAndFrozenArtifactChecksumsExact": true,
+    "standaloneExactlyFrozenTemplateAndPayload": true,
+    "pendingRootReviewMutationGate": true,
+    "baselineReproducedWithoutWritingFrozenFiles": true,
+    "baselineCssReceiptSha256": "868acee5fe08e48764d79f4776d49288323d9506ab68237fb94cde0dd33d16e6",
+    "baselineSourceManifestSha256": "83faf99003aa59b375f6bf4983b94879b728b098745d7586cb98acee2232b381",
+    "rollbackWebImage": "sha256:da4b43f3fb50e7bb4afff0c3b42969700bc0189b4567d882a4bcab4d7dd722dd",
+    "runtimePaths": 8,
+    "manifestFilesProtected": 2595,
+    "buildInputsProtected": 1090,
+    "newFilesRoot0644": 4,
+    "existingFilesOriginalRoot0600Preserved": 4,
+    "parentDirectoryRoot0700Guards": 4,
+    "cmsApiPrerequisiteHashes": 5,
+    "actualFunctionDisposableGuardsPassed": 51,
+    "compiledHarnessSelfTestsPassed": {
+      "publicAndCatalog": 16,
+      "whatsappSignup": 10,
+      "approvedContrast": 10,
+      "customerPolicy": 11
+    },
+    "additionalIndependentConcurrentGuardsPassed": [
+      "foreign new-source bytes refused without unlink/overwrite/cutover",
+      "foreign new-parent mode refused without overwrite/cutover"
+    ],
+    "payloadGuardDefinitionsOnlyPassed": true
+  },
+  "protectionReview": [
+    "Exact CSS receipt/current M plus root-read selected metadata, four absences and parent/API prerequisites bound; no invented fresh server baseline",
+    "Web-only build/cutover; deterministic PATH/LANG subprocess environment and existing runtime contract/false flags preserved",
+    "API/one worker/Caddy, environment bytes, inherited source and receipts, Android026/027/028 and image tags remain protected",
+    "New policy probe is mandatory in actual candidate image and running web; no customer policy CMS write or provider request",
+    "Rollback removes only the four known originally-absent sources after full hash/metadata/context checks; four preexisting sources and manifest restored with original ownership/mode",
+    "Foreign selected/new-source/parent/dependency/environment/worker/APK/manifest/web changes fail closed; incomplete or unhealthy prior web restoration covered",
+    "Current WhatsApp setup/popup/cancel and Approved badge compiled proofs retained, plus actual policy parser/public-read fallback/scoped CSS/editor presence proof"
+  ],
+  "limitations": [
+    "No fresh server preflight, image build or running-image probe performed by child",
+    "Root must approve exact18 inputs, repackage approval-only payload, transfer exact reviewed standalone and run full actual read-only preflight before mutation",
+    "Actual customer/white-label/admin browser acceptance remains required after live release; policy only changes discovery"
+  ],
+  "sourceEdited": false,
+  "frozenInputsEdited": false,
+  "serverProviderBuildDeployPushActions": false
+}

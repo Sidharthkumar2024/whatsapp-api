@@ -1,0 +1,64 @@
+{
+  "status": "root_live_own_customer_runtime_presentation_acceptance_passed",
+  "provenance": {
+    "observer": "root agent",
+    "surface": "own Nexadly customer workspace, fresh IAB18 reload and responsive mobile web menu",
+    "source": "direct root live DOM/computed-style observation report",
+    "childServerOrBrowserActions": false,
+    "screenshotArtifact": null,
+    "rawAuthenticationUrlsOrCustomerConversationContentRecorded": false
+  },
+  "deploymentReceiptSha256": "0394476dc7fe90acabb7cebc8931b28412bd041e71e80f9d960a4ef1aeb11f94",
+  "loginRetainedOnFreshReload": true,
+  "targetNavHrefsAbsent": [
+    "/ads-planner",
+    "/google-ads",
+    "/review-requests",
+    "/social"
+  ],
+  "allFourPolicyDataFlagsHidden": true,
+  "youtubeLinksRetained": 2,
+  "responsiveMobileWebMenuTargetsAbsent": true,
+  "nativeApkOrPhysicalPhoneAcceptanceInferred": false,
+  "searchAdsNoMatchingPage": true,
+  "searchClosedAfterCheck": true,
+  "channels": {
+    "socialTileGone": true,
+    "youtubeRetained": true,
+    "whatsappRetained": true
+  },
+  "whatsappSetup": {
+    "addNumberEnabled": true,
+    "primaryReconnectEnabled": true,
+    "primaryUnchanged": true,
+    "connectedNumberCount": 1,
+    "numberAllowance": 10,
+    "newNumberOrProviderGrantPerformed": false
+  },
+  "templates": {
+    "approvedRowsObserved": 5,
+    "lightForegroundRgb": [
+      18,
+      98,
+      72
+    ],
+    "lightBackgroundRgb": [
+      236,
+      253,
+      243
+    ],
+    "fontSizePx": 11,
+    "fontWeight": 600,
+    "retainedDarkColorCompiledProof": true,
+    "newDarkLiveDomReadbackClaimed": false
+  },
+  "limits": {
+    "livePartnerIdentityVerified": false,
+    "liveWhiteLabelIdentityVerified": false,
+    "liveAdminCmsEditorSaveVerified": false,
+    "cmsWritePerformed": false,
+    "providerSendPerformed": false,
+    "physicalPushVerified": false
+  },
+  "sourceOrFrozenInputChanges": false
+}

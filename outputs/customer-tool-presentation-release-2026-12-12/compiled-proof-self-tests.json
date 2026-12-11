@@ -1,0 +1,11 @@
+{
+  "status": "PASS",
+  "retainedPublicHarnessCases": 16,
+  "retainedSignupProbeCases": 10,
+  "retainedContrastProbeCases": 10,
+  "customerPolicyProbeCases": 11,
+  "total": 47,
+  "customerPolicyUsesReviewedSourceInMemoryFixtures": true,
+  "actualCandidateImageBuiltOrTested": false,
+  "productionCmsWritesOrProviderOrBrowserCalls": false
+}
