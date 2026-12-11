@@ -1,0 +1,24 @@
+{
+  "runtimeFiles": 4,
+  "files": {
+    "apps/web/src/hooks/useMetaSignupSetup.ts": {
+      "beforeSha256": "80bce52fa0e4829c5a063f957338220d1c818ee113dde9593211f8b15927ff79",
+      "afterSha256": "5a627f441654099d3331709a0cc5dae2d7a6e139edce6236443ad76a6dc5495c"
+    },
+    "apps/web/app/whatsapp-settings/page.tsx": {
+      "beforeSha256": "b029e38beb0f0133bb93551909a90b47d34e55e8edce9a78a53c75cecc3f6c9a",
+      "afterSha256": "7553177bc3ed222e8a276411d3d01e57c4f0dd2764430f2182f1dcca4b2c0552"
+    },
+    "apps/web/src/components/numbers/SecondaryNumberSignup.tsx": {
+      "beforeSha256": "9f1b4a89e3984d910e59fceda2e75138ef080f6a12fb1be57b8fc4472b756f5e",
+      "afterSha256": "384da8cd476b837f52365ef7cbb8c468a3f5089b9a5e73767c5373152280e7b3"
+    },
+    "apps/web/app/channels/page.tsx": {
+      "beforeSha256": "b7b4119ca9e48de413fe443aa11d6263f9050dfecda7483afcde3d107024bfc0",
+      "afterSha256": "e61c5ecda58cc23f0af3ac48a35808dabdd37705b90dc9421608fd92c933eb93"
+    }
+  },
+  "scope": "Remove only the artificial WhatsApp approval-pending dependency, popup gates and Channels readiness skip/copy; no config or new runtime control; Social/Ads unchanged",
+  "sourceOnly": true,
+  "supersedes": "superseded-three-path-source/source-only.patch"
+}

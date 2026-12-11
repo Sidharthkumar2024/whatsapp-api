@@ -1,0 +1,220 @@
+--- a/apps/web/src/hooks/useMetaSignupSetup.ts
++++ b/apps/web/src/hooks/useMetaSignupSetup.ts
+@@ -4,11 +4,8 @@
+ import { api } from "../lib/api";
+ import { loadMetaSignupSdk, type EmbeddedSignupConfig } from "../lib/metaEmbeddedSignup";
+ 
+-import { isMetaPublicConnectPaused } from "../lib/metaPublicAvailability";
+-
+ /** Prepare before the click: awaiting SDK/network work inside the click loses popup activation. */
+ export function useMetaSignupSetup(enabled = true, scopeKey = "") {
+-  const approvalPending = isMetaPublicConnectPaused("whatsapp_signup");
+   const [setup, setSetup] = useState<{
+     configId: string;
+     sdk: Awaited<ReturnType<typeof loadMetaSignupSdk>>;
+@@ -20,7 +17,6 @@
+     const controller = new AbortController();
+     setSetup(undefined);
+     setError(null);
+-    if (approvalPending) { setSetup(null); return () => controller.abort(); }
+     if (enabled) void (async () => {
+       try {
+         const config = await api.get<EmbeddedSignupConfig | null>("/api/v1/whatsapp/embedded-signup/config", { signal: controller.signal });
+@@ -36,7 +32,7 @@
+       }
+     })();
+     return () => controller.abort();
+-  }, [enabled, scopeKey, revision, approvalPending]);
++  }, [enabled, scopeKey, revision]);
+ 
+-  return { setup, error, approvalPending, retry: () => setRevision(value => value + 1) };
++  return { setup, error, retry: () => setRevision(value => value + 1) };
+ }
+--- a/apps/web/app/whatsapp-settings/page.tsx
++++ b/apps/web/app/whatsapp-settings/page.tsx
+@@ -9,8 +9,6 @@
+ import { api, ApiClientError, assertBrowserSessionCurrent, captureBrowserSession } from "../../src/lib/api";
+ import { launchMetaEmbeddedSignup } from "../../src/lib/metaEmbeddedSignup";
+ import { useMetaSignupSetup } from "../../src/hooks/useMetaSignupSetup";
+-
+-import { META_APPROVAL_PENDING_MESSAGE } from "../../src/lib/metaPublicAvailability";
+ 
+ interface WhatsAppConfig {
+   wabaId: string | null;
+@@ -111,7 +109,7 @@
+   const [syncing, setSyncing] = useState(false);
+   const [syncingProfile, setSyncingProfile] = useState(false);
+   const [signupAction, setSignupAction] = useState<"connect" | "reconnect" | null>(null);
+-  const { setup: signupSetup, error: signupError, approvalPending: signupApprovalPending, retry: prepareEmbeddedSignup } = useMetaSignupSetup(!!user, `${user?.tenantId}:${user?.id}`);
++  const { setup: signupSetup, error: signupError, retry: prepareEmbeddedSignup } = useMetaSignupSetup(!!user, `${user?.tenantId}:${user?.id}`);
+   const [signupWaiting, setSignupWaiting] = useState(false);
+   const [signupAuthorizing, setSignupAuthorizing] = useState(false);
+   const signupAttempt = useRef<AbortController | null>(null);
+@@ -132,7 +130,7 @@
+     ? { wabaId: config.wabaId, phoneNumberId: config.phoneNumberId }
+     : null;
+   const connected = Boolean(savedPrimary && config?.hasAccessToken);
+-  const signupReady = Boolean(!signupApprovalPending && signupSetup && config && !signupAction && !busy);
++  const signupReady = Boolean(signupSetup && config && !signupAction && !busy);
+ 
+   async function resubscribeWebhook() {
+     setResubscribing(true);
+@@ -495,21 +493,20 @@
+                   : connected ? "This number is the primary sender for your account."
+                   : "Choose the option that matches how you use your WhatsApp number today."}
+               </p>
+-              {signupApprovalPending && <p role="status" className="mt-2 text-xs text-amber-800">{META_APPROVAL_PENDING_MESSAGE}</p>}
+-              {!signupApprovalPending && signupSetup === undefined && <p className="mt-2 text-xs text-[var(--nx-muted)]">Loading Meta sign-in…</p>}
++              {signupSetup === undefined && <p className="mt-2 text-xs text-[var(--nx-muted)]">Loading Meta sign-in…</p>}
+               {signupError && (
+                 <p className="mt-2 text-xs text-amber-800">
+                   {signupError}{" "}<button type="button" className="font-semibold underline" onClick={prepareEmbeddedSignup}>Retry loading Meta sign-in</button>
+                 </p>
+               )}
+-              {!signupApprovalPending && signupSetup === null && !signupError && <p className="mt-2 text-xs text-amber-800">Meta sign-in is unavailable. Ask your platform administrator to finish setup.</p>}
++              {signupSetup === null && !signupError && <p className="mt-2 text-xs text-amber-800">Meta sign-in is unavailable. Ask your platform administrator to finish setup.</p>}
+             </div>
+           </div>
+           <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+             {!config && err ? <button type="button" onClick={() => void loadConfig()} className={primaryButton}>Reload settings</button> : (
+               <>
+                 {savedPrimary && <button type="button" disabled={!signupReady} onClick={() => void startEmbeddedSignup("reconnect")}
+-                  className={connected && !reconnectNeeded ? actionButton : primaryButton}>{signupApprovalPending ? "Meta reconnect · Coming soon" : signupAction === "reconnect" ? "Reconnecting…" : "Reconnect primary number"}</button>}
++                  className={connected && !reconnectNeeded ? actionButton : primaryButton}>{signupAction === "reconnect" ? "Reconnecting…" : "Reconnect primary number"}</button>}
+                 {connected && !reconnectNeeded && <a href="#whatsapp-numbers" className={primaryButton}>View numbers <ArrowDown aria-hidden="true" className="h-4 w-4" /></a>}
+               </>
+             )}
+@@ -553,7 +550,7 @@
+                   <h4 className="text-sm font-semibold text-slate-950">Connect a new number</h4>
+                   <p className="mt-1 text-xs leading-relaxed text-slate-600">Use a number you control with no active WhatsApp connection. Meta will guide you through choosing your business account and verifying the number.</p>
+                   <button type="button" disabled={!signupReady} onClick={() => void startEmbeddedSignup("connect")} className={`${primaryButton} mt-3`}>
+-                    {signupApprovalPending ? "Meta connect · Coming soon" : signupAction === "connect" ? "Connecting…" : "Connect with Meta"}
++                    {signupAction === "connect" ? "Connecting…" : "Connect with Meta"}
+                   </button>
+                 </div>
+               )}
+@@ -747,7 +744,7 @@
+             <summary className="cursor-pointer text-sm font-semibold">Full Meta setup and primary replacement</summary>
+             <p className="mt-2 text-sm leading-relaxed text-slate-600">Choosing a different number in Meta replaces the primary sender. Review registration and billing after setup.</p>
+             <button type="button" className={`${actionButton} mt-3`} disabled={!signupReady} onClick={() => void startEmbeddedSignup("connect")}>
+-              {signupApprovalPending ? "Meta setup · Coming soon" : signupAction === "connect" ? "Connecting…" : "Open full Meta setup"}
++              {signupAction === "connect" ? "Connecting…" : "Open full Meta setup"}
+             </button>
+           </details>
+         )}
+--- a/apps/web/src/components/numbers/SecondaryNumberSignup.tsx
++++ b/apps/web/src/components/numbers/SecondaryNumberSignup.tsx
+@@ -5,8 +5,6 @@
+ import { api, assertBrowserSessionCurrent, captureBrowserSession } from "../../lib/api";
+ import { launchMetaEmbeddedSignup } from "../../lib/metaEmbeddedSignup";
+ import { useMetaSignupSetup } from "../../hooks/useMetaSignupSetup";
+-
+-import { META_APPROVAL_PENDING_MESSAGE } from "../../lib/metaPublicAvailability";
+ 
+ type SignupResult = { id: string; webhookSubscribed: boolean };
+ 
+@@ -17,7 +15,7 @@
+   onManualSetup?: () => void;
+   onConnected: (result: SignupResult) => void;
+ }) {
+-  const { setup, error: setupError, approvalPending, retry } = useMetaSignupSetup();
++  const { setup, error: setupError, retry } = useMetaSignupSetup();
+   const [waiting, setWaiting] = useState(false);
+   const [authorizing, setAuthorizing] = useState(false);
+   const [error, setError] = useState("");
+@@ -28,7 +26,7 @@
+   useEffect(() => () => attempt.current?.abort(), []);
+ 
+   async function connect() {
+-    if (approvalPending || !setup || attempt.current || disabled) return;
++    if (!setup || attempt.current || disabled) return;
+     const controller = new AbortController();
+     const session = captureBrowserSession();
+     attempt.current = controller;
+@@ -54,9 +52,8 @@
+ 
+   const message = error || setupError;
+   const feedback = <>
+-    {approvalPending && <p role="status" className="text-xs text-[var(--nx-muted)]">{META_APPROVAL_PENDING_MESSAGE}</p>}
+-    {!approvalPending && setup === undefined && <p role="status" className="text-xs text-[var(--nx-muted)]">Loading Meta sign-in…</p>}
+-    {!approvalPending && setup === null && !setupError && <p role="status" className="text-xs text-[var(--nx-muted)]">Meta sign-in needs platform setup. Ask your administrator to finish Meta configuration, or review manual setup.</p>}
++    {setup === undefined && <p role="status" className="text-xs text-[var(--nx-muted)]">Loading Meta sign-in…</p>}
++    {setup === null && !setupError && <p role="status" className="text-xs text-[var(--nx-muted)]">Meta sign-in needs platform setup. Ask your administrator to finish Meta configuration, or review manual setup.</p>}
+     {setupError && <button type="button" className="nx-workspace-button min-h-10" onClick={retry}>Retry loading Meta sign-in</button>}
+     {message && <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{message}</p>}
+   </>;
+@@ -74,16 +71,16 @@
+   }
+   return (
+     <div className="space-y-1">
+-      <button type="button" className="nx-workspace-button min-h-10" disabled={disabled || (numberId ? approvalPending || busy || !setup : busy)}
++      <button type="button" className="nx-workspace-button min-h-10" disabled={disabled || (numberId ? busy || !setup : busy)}
+         onClick={() => numberId ? void connect() : dialog.current?.showModal()}>
+-        {approvalPending && numberId ? "Meta connection · Coming soon" : busy ? "Connecting with Meta…" : numberId ? "Refresh Meta connection" : triggerLabel}
++        {busy ? "Connecting with Meta…" : numberId ? "Refresh Meta connection" : triggerLabel}
+       </button>
+       {numberId ? <>{progress}{feedback}</> : <dialog ref={dialog} aria-labelledby="extra-number-choice-heading" className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] shadow-xl backdrop:bg-black/50" onCancel={event => { event.preventDefault(); closeChoice(); }}>
+         <div className="mb-4 flex items-start justify-between gap-3"><h2 id="extra-number-choice-heading" className="text-lg font-semibold">Choose how to add another number</h2><button type="button" aria-label="Close number setup options" disabled={busy && !authorizing} onClick={closeChoice} className="nx-workspace-button min-h-10">Close</button></div>
+         <section className="space-y-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+           <h3 className="font-semibold">Connect automatically with Meta</h3>
+           <p className="text-sm leading-6 text-[var(--nx-muted)]">Choose another Cloud API number you control. Approve access and select its business account and phone number in Meta. This adds an extra number and keeps your primary sender.</p>
+-          <button type="button" disabled={approvalPending || !setup || busy} className="nx-workspace-button nx-workspace-button-primary min-h-11" onClick={() => void connect()}>{approvalPending ? "Coming soon" : busy ? authorizing ? "Connecting with Meta…" : "Saving number…" : "Continue with Meta"}</button>
++          <button type="button" disabled={!setup || busy} className="nx-workspace-button nx-workspace-button-primary min-h-11" onClick={() => void connect()}>{busy ? authorizing ? "Connecting with Meta…" : "Saving number…" : "Continue with Meta"}</button>
+           {progress}{feedback}
+         </section>
+         <section className="mt-4 space-y-2"><h3 className="font-semibold">Already have Meta credentials?</h3><p className="text-sm leading-6 text-[var(--nx-muted)]">Manual setup is available for a WhatsApp account and phone number you already manage.</p><Link href="/whatsapp-settings#whatsapp-numbers" className="nx-workspace-button min-h-11" aria-disabled={busy && !authorizing} onClick={event => { if (busy && !authorizing) event.preventDefault(); else { closeChoice(); onManualSetup?.(); } }}>Open manual number setup</Link></section>
+--- a/apps/web/app/channels/page.tsx
++++ b/apps/web/app/channels/page.tsx
+@@ -8,7 +8,7 @@
+ import { DashboardShell } from "../../src/components/DashboardShell";
+ import { BrandIcon } from "../../src/components/marketing/v3/brandIcons";
+ import { MetaPublishingConnect } from "../../src/components/MetaPublishingConnect";
+-import { isMetaPublicConnectPaused, isMetaPublicRouteVisible, META_APPROVAL_PENDING_MESSAGE } from "../../src/lib/metaPublicAvailability";
++import { isMetaPublicConnectPaused, isMetaPublicRouteVisible } from "../../src/lib/metaPublicAvailability";
+ import { useAuth } from "../../src/hooks/useAuth";
+ import { api, AUTH_TOKEN_CHANGED_EVENT, browserSessionIsCurrent, captureBrowserSession } from "../../src/lib/api";
+ import { resolveApiBase } from "../../src/lib/apiBase";
+@@ -108,7 +108,6 @@
+ 
+ function ChannelsWorkspace({ access }: { access: Access }) {
+   const socialPending = isMetaPublicConnectPaused("social");
+-  const signupPending = isMetaPublicConnectPaused("whatsapp_signup");
+   const [states, setStates] = useState(() => initialStates(access));
+   const [signup, setSignup] = useState<"loading" | "ready" | "missing" | "unknown">("loading");
+   const [sessionChanged, setSessionChanged] = useState(false);
+@@ -132,7 +131,7 @@
+     request.current = controller;
+     const session = captureBrowserSession();
+     setStates(initialStates({ whatsapp, instagram, facebook }));
+-    setSignup(signupPending ? "missing" : "loading");
++    setSignup("loading");
+     const current = () => {
+       if (controller.signal.aborted) return false;
+       if (!browserSessionIsCurrent(session)) { invalidateSession(); return false; }
+@@ -154,7 +153,7 @@
+             : "Connect a business number through Meta, or use the existing manual configuration in WhatsApp settings.",
+         });
+       }).catch(() => unavailable("whatsapp")) : Promise.resolve(),
+-      whatsapp && !signupPending ? api.get<{ appId: string; configId: string } | null>("/api/v1/whatsapp/embedded-signup/config", { signal: controller.signal }).then(config => {
++      whatsapp ? api.get<{ appId: string; configId: string } | null>("/api/v1/whatsapp/embedded-signup/config", { signal: controller.signal }).then(config => {
+         if (current()) setSignup(config?.appId && config.configId ? "ready" : "missing");
+       }).catch(() => { if (current()) setSignup("unknown"); }) : Promise.resolve(),
+       instagram ? api.get<InstagramAccount>("/api/v1/instagram/account", { signal: controller.signal }).then(account => {
+@@ -180,7 +179,7 @@
+         });
+       }).catch(() => unavailable("facebook")) : Promise.resolve(),
+     ]);
+-  }, [whatsapp, instagram, facebook, invalidateSession, signupPending]);
++  }, [whatsapp, instagram, facebook, invalidateSession]);
+ 
+   useEffect(() => {
+     const session = captureBrowserSession();
+@@ -241,7 +240,7 @@
+             </div>
+             <p className="mt-4 text-sm text-[var(--nx-muted)]">{card.description}</p>
+             <p role={state.status === "unavailable" ? "alert" : "status"} className="mt-2 text-sm leading-6 text-[var(--nx-text)]">{state.guidance}</p>
+-            {card.key === "whatsapp" && canManage && <p className="mt-3 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-xs leading-5 text-[var(--nx-muted)]">{signupPending ? META_APPROVAL_PENDING_MESSAGE : signup === "ready" ? "Meta sign-in is configured. Start or reconnect from WhatsApp settings, then approve access in Meta."
++            {card.key === "whatsapp" && canManage && <p className="mt-3 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-xs leading-5 text-[var(--nx-muted)]">{signup === "ready" ? "Meta sign-in is configured. Start or reconnect from WhatsApp settings, then approve access in Meta."
+               : signup === "missing" ? "Meta sign-in is not configured by the platform operator. Manual settings remain available."
+               : signup === "unknown" ? "Meta sign-in availability could not be checked. Open settings or refresh to retry."
+               : "Checking Meta sign-in availability…"}</p>}

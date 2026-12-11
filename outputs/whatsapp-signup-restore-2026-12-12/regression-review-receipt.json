@@ -1,0 +1,225 @@
+{
+  "scope": "Exact four-file source review and controlled regression evidence; no deployment or provider approval claim",
+  "author": {
+    "status": "passed",
+    "runtimeFiles": 4,
+    "runtimePatchSha256": "5615b107825c5e66ee945da1b1dc83634a3d0572901a39b3e87b1255832537f1",
+    "runtimeManifestSha256": "8adc577226a296717d787b966ff81e679ef8755a9061c6620246040c71a6af3e",
+    "tests": {
+      "mountedReact": {
+        "passed": 17,
+        "failed": 0,
+        "skipped": 0,
+        "command": "node --test scripts/tests/meta-public-availability.test.mjs"
+      },
+      "controlledChromium": {
+        "passed": 27,
+        "failed": 0,
+        "skipped": 0,
+        "receiptSha256": "45b3a0e1a16807e04db9fed6292a2b70a1b139cd924dee3c68601cf566f905fd",
+        "sourceScope": "Real frozen hook/settings/secondary and actual SDK wrapper; Channels covered by mounted tests"
+      },
+      "beforeChannelsNegativeRegression": {
+        "expectedFailures": 2,
+        "receiptSha256": "39431c40209d691f4a5c5362da446f59dd156ea48d78fe6b7c2ed553da8da6a7"
+      },
+      "types": {
+        "status": "passed",
+        "command": "node node_modules/typescript/bin/tsc --project apps/web/tsconfig.json --noEmit --incremental false"
+      },
+      "lint": {
+        "status": "passed",
+        "scope": "All four changed runtime paths"
+      },
+      "sourcePatchReconstruction": {
+        "status": "passed",
+        "runtimeFiles": 4
+      }
+    },
+    "testPatchSha256": "b8d0e1ba0d883de2d819c559c6618d6e1841e879c97970452f43127ae18ac5ef",
+    "testManifestSha256": "f9d3b609ad78d7f0f0e31eb5e71cbdd97d526b48b0284e3f2e46828141d4c1d2",
+    "applicationBuild": false,
+    "productionDeployed": false,
+    "providerRequests": false,
+    "liveMetaAcceptanceVerified": false,
+    "environmentChanged": false,
+    "socialAdsSourceChanged": false
+  },
+  "independent": {
+    "status": "APPROVED_EXACT_FOUR_RUNTIME_SOURCE_ONLY",
+    "findings": [],
+    "sourcePatchSha256": "5615b107825c5e66ee945da1b1dc83634a3d0572901a39b3e87b1255832537f1",
+    "runtimeManifestSha256": "8adc577226a296717d787b966ff81e679ef8755a9061c6620246040c71a6af3e",
+    "files": {
+      "apps/web/src/hooks/useMetaSignupSetup.ts": {
+        "beforeSha256": "80bce52fa0e4829c5a063f957338220d1c818ee113dde9593211f8b15927ff79",
+        "afterSha256": "5a627f441654099d3331709a0cc5dae2d7a6e139edce6236443ad76a6dc5495c"
+      },
+      "apps/web/app/whatsapp-settings/page.tsx": {
+        "beforeSha256": "b029e38beb0f0133bb93551909a90b47d34e55e8edce9a78a53c75cecc3f6c9a",
+        "afterSha256": "7553177bc3ed222e8a276411d3d01e57c4f0dd2764430f2182f1dcca4b2c0552"
+      },
+      "apps/web/src/components/numbers/SecondaryNumberSignup.tsx": {
+        "beforeSha256": "9f1b4a89e3984d910e59fceda2e75138ef080f6a12fb1be57b8fc4472b756f5e",
+        "afterSha256": "384da8cd476b837f52365ef7cbb8c468a3f5089b9a5e73767c5373152280e7b3"
+      },
+      "apps/web/app/channels/page.tsx": {
+        "beforeSha256": "b7b4119ca9e48de413fe443aa11d6263f9050dfecda7483afcde3d107024bfc0",
+        "afterSha256": "e61c5ecda58cc23f0af3ac48a35808dabdd37705b90dc9421608fd92c933eb93"
+      }
+    },
+    "independentChecks": {
+      "beforeAfterHashAndPatchReconstruction": true,
+      "threeOriginalFilesRestoreExactPrePauseBytes": true,
+      "remainingProductionWhatsAppPauseReferences": 0,
+      "mountedReactRegression": {
+        "passed": 17,
+        "failed": 0,
+        "skipped": 0,
+        "scriptSha256": "9e1f867ead94826c14e9cf917b8d70bba297c776e0551dff6b5b093b72bf5048"
+      },
+      "controlledChromium": {
+        "passed": 27,
+        "failed": 0,
+        "providerRequests": false,
+        "actualMetaAcceptance": false,
+        "resultPath": "/tmp/nexa-wa-signup-restore-independent-browser-results-20261212.json",
+        "resultSha256": "45b3a0e1a16807e04db9fed6292a2b70a1b139cd924dee3c68601cf566f905fd",
+        "originalRunnerSha256": "934248cac9563a0c9d5958e3a8f90a76325887feb6c3f9d20db0fb78d1cdf762"
+      }
+    },
+    "reviewStandard": "Vercel React best-practices checklist: effect cleanup/dependencies, async user-activation chain, shared hooks, accessibility, scoped callbacks and errors. No extra refactor.",
+    "scope": [
+      "Remove WA-only artificial approval pause from preloaded setup hook, primary settings, secondary popup and Channels readiness/copy",
+      "Preserve synchronous SDK.login after preload; valid config, errors, cancellation, stale/session/unmount, role and caller capacity guards",
+      "Preserve Social and Ads flagsfalse, saved connection/history/manual paths and all server tenant/approval/billing gates"
+    ],
+    "verificationLimits": [
+      "Compiler/lint results remain author-run unless separately recorded.",
+      "Controlled browser/API/SDK fixture tests do not prove real Facebook/Chrome provider acceptance.",
+      "Installer review is separate and is not approved by this receipt."
+    ],
+    "authorVerificationReceiptSha256": "c13a34400bcb830c2c5b5aaeeb2a21454c4c1f1c83795e5804d9c91c6cce5345",
+    "testPatchSha256": "b8d0e1ba0d883de2d819c559c6618d6e1841e879c97970452f43127ae18ac5ef",
+    "testManifestSha256": "f9d3b609ad78d7f0f0e31eb5e71cbdd97d526b48b0284e3f2e46828141d4c1d2",
+    "authorReportedFinalWebTypecheckAndFourFileLint": "PASS, as reported in frozen verification receipt; not independently rerun"
+  },
+  "controlledBrowser": {
+    "status": "passed",
+    "cases": 27,
+    "results": [
+      {
+        "name": "before snapshot reproduces false-flag approval pause",
+        "passed": true
+      },
+      {
+        "name": "primary prepares and invokes SDK under trusted activation despite all false flags",
+        "passed": true
+      },
+      {
+        "name": "reconnect prepares and invokes SDK under trusted activation despite all false flags",
+        "passed": true
+      },
+      {
+        "name": "full prepares and invokes SDK under trusted activation despite all false flags",
+        "passed": true
+      },
+      {
+        "name": "secondary-add prepares and invokes SDK under trusted activation despite all false flags",
+        "passed": true
+      },
+      {
+        "name": "secondary-refresh prepares and invokes SDK under trusted activation despite all false flags",
+        "passed": true
+      },
+      {
+        "name": "sdk-deferred cannot enable Connect until actual SDK replaces loading/stub",
+        "passed": true
+      },
+      {
+        "name": "sdk-bootstrap cannot enable Connect until actual SDK replaces loading/stub",
+        "passed": true
+      },
+      {
+        "name": "no-config preserves real setup guidance/manual path",
+        "passed": true
+      },
+      {
+        "name": "missing-config preserves real setup guidance/manual path",
+        "passed": true
+      },
+      {
+        "name": "config-error retries preparation without auto-launch",
+        "passed": true
+      },
+      {
+        "name": "sdk-error retries preparation without auto-launch",
+        "passed": true
+      },
+      {
+        "name": "waiting cancellation ignores late completion and allows retry",
+        "passed": true
+      },
+      {
+        "name": "primary reconnect rejects wrong WABA",
+        "passed": true
+      },
+      {
+        "name": "primary reconnect rejects wrong phone",
+        "passed": true
+      },
+      {
+        "name": "held save hides cancel and duplicate completions do not write twice",
+        "passed": true
+      },
+      {
+        "name": "secondary-add preserves caller capacity/disabled guard",
+        "passed": true
+      },
+      {
+        "name": "secondary-refresh preserves caller capacity/disabled guard",
+        "passed": true
+      },
+      {
+        "name": "non-admin primary entry retains auth role contract and never prepares SDK",
+        "passed": true
+      },
+      {
+        "name": "account replacement cannot save an old primary authorization",
+        "passed": true
+      },
+      {
+        "name": "scope replacement cancels pending config rather than reviving stale setup",
+        "passed": true
+      },
+      {
+        "name": "unmounted pending signup cannot save late callback",
+        "passed": true
+      },
+      {
+        "name": "popup-error retains actionable errors and permits retry without success claim",
+        "passed": true
+      },
+      {
+        "name": "save-error retains actionable errors and permits retry without success claim",
+        "passed": true
+      },
+      {
+        "name": "disabled hook performs no preparation until enabled",
+        "passed": true
+      },
+      {
+        "name": "unmounted pending config cannot initialize SDK afterward",
+        "passed": true
+      },
+      {
+        "name": "unchanged Social gate stays Coming soon with its false flag",
+        "passed": true
+      }
+    ],
+    "source": "Frozen real React hook/settings/secondary and actual Meta SDK wrapper mounted in Chromium; all three release flags explicitly false; controlled API/SDK edges only",
+    "applicationBuild": false,
+    "providerRequests": false,
+    "liveMetaAcceptanceVerified": false
+  }
+}
