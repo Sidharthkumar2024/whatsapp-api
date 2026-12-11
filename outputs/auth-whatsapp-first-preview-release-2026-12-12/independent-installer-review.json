@@ -1,0 +1,74 @@
+{
+  "status": "APPROVED_EXACT_19_INSTALLER_INPUTS_LOCAL_REVIEW_ONLY",
+  "reviewer": "review_video_validation",
+  "candidateInstallerSha256": "69473f4c6bf89a8fb465229d2b2625a7c6ad5589a43269fad74d488cc19a218b",
+  "candidatePayloadSha256": "7d8922002dfad793f43277f15430c83e04317cb364da6fe6f23c5c278f39ac0e",
+  "inputs": {
+    "reviewedPatchSha256": "fdd5969cd8a00173d4da7d2a7f0531e7e57901df79c48c5e4e2554476469225f",
+    "sourceProofSha256": "7a7990f943ebf6c9796ab2aa15d2f9447fae2d85f58a0fba674eda2fd8fbff5d",
+    "recordedBaselineSha256": "18e47b1131222008c7bd4fa2e5bf68af18db3930b7cadb481bfb7971667b7852",
+    "installerTemplateSha256": "f1d24dd1ba69e820956e5ed9c927d836e5a6077b235a022a5a1ae96149ee0009",
+    "compiledProofSha256": "b3733914192db1053dca0ee353976411b86ffb22e524c41ab55f0095e0fedcaa",
+    "compiledSignupProbeSha256": "02a26b079eb494b91213da8699d98b48d9ef63bed408f5064ff5300cac11792c",
+    "compiledSignupSelfTestsSha256": "29aca64655040bb0cb6611e797fa796ca063378dd80ecf7348479a1176df15b7",
+    "guardTestsSha256": "e5c9ddddc5fec44b6d25c917e64f972e6aa065ce7c1892403a2ae76fad60bab0",
+    "packagerSha256": "df5b54d9c8aead5e65f725b2fbb2ba2290bf81f1041a9d571a1cd841a3963334",
+    "baselineReconcilerSha256": "df15df3be8d7420024b54d125a19b678e5ecf4b04b1712395a5fd00f432921da",
+    "verification.jsonSha256": "920a8158f6008a3c01eec3545aff13b1a8a777c2ba8b85188b69894bfb57e40b",
+    "independentSourceReviewSha256": "e658f834eda194cbffdffe742219775fc2c02d6844273300a14096f9794d74d1",
+    "authPreviewProbeSha256": "d8b6f34950cb0c34f74270b851e86b67324571b10a76e2d6ffbe5f991fd77540",
+    "authPreviewSelfTestsSha256": "7d8b96a91d7369c062f91f9669750a9b0184c6a95c78aa3f979928dddcf1e5ed",
+    "selectedSourceObservationSha256": "388b4fe9f4b5fd65bcbbe319f5e39439d6be7f4fac914078eb1dd8c996c22bce",
+    "contrastProbeSha256": "15ec1cf02902aafbaf2c4ad4eb394fec97606bdbe83355a3319e609d71d1cde0",
+    "contrastSelfTestsSha256": "17e87c22bdddbc42b6676d3290bff341f5af71b9d8bd944514a89875ee6d1452",
+    "customerPolicyProbeSha256": "ba13b472f6925936bf1c56024307e4f65a4ac39d3b438e0ce4bedb482fb90112",
+    "customerPolicySelfTestsSha256": "13fbeda262f6c34a7d0c35f0a7252537a08c4b053d1edf3f80bfce3fa85b844d"
+  },
+  "findings": [],
+  "independentVerification": {
+    "all19InputsAndCandidateChecksumsExact": true,
+    "standaloneExactlyFrozenTemplateAndPayload": true,
+    "pendingRootReviewMutationGate": true,
+    "baselineReconcilerRanWithWriteSinkReplacedByExactByteComparison": true,
+    "runtime8ReceiptSha256": "0394476dc7fe90acabb7cebc8931b28412bd041e71e80f9d960a4ef1aeb11f94",
+    "runtime8ReceiptBytes": 4032,
+    "baselineSourceManifest": "6ee23294500e8c7004e57fbdee1c1e6000db2c4c6aa6e478d168e728d2ee1436",
+    "rollbackWebImage": "sha256:f97219c9440c9539e1bd5017ce15125902af85a85512a403fcfc9a143f042497",
+    "runtimePaths": 1,
+    "selectedExistingFileModeUidGid": [
+      384,
+      0,
+      0
+    ],
+    "selectedPreimageBytes": 7958,
+    "protectedManifestFiles": 2599,
+    "protectedBuildInputs": 1094,
+    "actualFunctionDisposableGuardsPassed": 55,
+    "compiledSelfTestsPassed": {
+      "webCatalogAndAuthMarkup": 19,
+      "whatsappSignup": 10,
+      "approvedContrast": 10,
+      "customerPolicy": 11,
+      "authPreview": 7
+    },
+    "payloadGuardDefinitionsOnlyPassed": true
+  },
+  "reviewed": [
+    "Exactly one existing AuthFeaturePreview source; before6414c262 to after49a2f90; original0600rootroot retained",
+    "Full predecessor runtime8 maps and exact current receipt plus additional customerToolPresentationPatch identity guard retained",
+    "Existing WhatsApp restoration, template picker diagnostic opt-in, Approved contrast and customer policy proofs remain mandatory",
+    "New proof requires actual compiled auth labels, absent legacy promotions, scoped rendered login preview and FileText SVG; no claim of auth session/Facebook grant",
+    "Web-only guarded cutover and pinned runtime8 rollback; current API/one worker/Caddy/environment/APKs/source maps/tags protected",
+    "PATH/LANG execution allowlist retained; ambient Compose/Docker/DOMAIN overrides rejected",
+    "Negative compiled-copy and running-preview failures restore exact prior web; current runtime8 metadata/source drift refuses before mutation"
+  ],
+  "limitations": [
+    "Root currently reports expired hosting authorization; no server attempt or actual candidate preflight/build/runtime-image proof was made",
+    "Root must approve/repack unchanged19 inputs and later run full actual guarded preflight against unchanged baseline before any mutation",
+    "Actual public desktop Auth preview acceptance after deployment remains pending; no whole-auth behavior fix claimed",
+    "Live SuperAdmin CMS save remains untested and is not changed by this Auth copy-only release"
+  ],
+  "sourceEdits": false,
+  "frozenInputsEdited": false,
+  "serverProviderBuildDeployPushActions": false
+}

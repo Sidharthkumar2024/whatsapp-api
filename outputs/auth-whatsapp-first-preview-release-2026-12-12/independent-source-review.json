@@ -1,0 +1,33 @@
+{
+  "status": "APPROVED_SOURCE_ONLY",
+  "reviewer": "review_video_validation",
+  "patchSha256": "fdd5969cd8a00173d4da7d2a7f0531e7e57901df79c48c5e4e2554476469225f",
+  "manifestSha256": "7a7990f943ebf6c9796ab2aa15d2f9447fae2d85f58a0fba674eda2fd8fbff5d",
+  "runtimePaths": 1,
+  "beforeSha256": "6414c26225c36f712530003a993980e614234feec7a60277e9852c1da7b02a67",
+  "afterSha256": "49a2f90a94b10a75bb78f52e737d3b5260ab90c0814eb04fac4c473a38eb65d0",
+  "currentSourceAndSnapshotsExact": true,
+  "isolatedPatchReconstruction": true,
+  "exactlyFourBoundedCopyOrIconReplacements": true,
+  "existingTestExpectationsChanged": 8,
+  "testChangeOnlySceneLabelSubstitution": true,
+  "findings": [],
+  "unchangedByExactRemainderComparison": [
+    "forms and auth/credential handling",
+    "effects/dependencies/timers/animation lifecycle",
+    "keyboard behavior and scene count",
+    "partner branding and CMS content handling",
+    "all painters/style/runtime logic outside static labels and icon"
+  ],
+  "authorOnlyChecks": [
+    "full web TypeScript passed",
+    "changed TypeScript/E2E lint passed"
+  ],
+  "browserE2eRerun": false,
+  "liveDesktopPublicUiAcceptancePending": true,
+  "sourceEditsOrBuildDeployPush": false,
+  "baselineRootReported": {
+    "manifest": "6ee23294500e8c7004e57fbdee1c1e6000db2c4c6aa6e478d168e728d2ee1436",
+    "web": "sha256:f97219c9440c9539e1bd5017ce15125902af85a85512a403fcfc9a143f042497"
+  }
+}

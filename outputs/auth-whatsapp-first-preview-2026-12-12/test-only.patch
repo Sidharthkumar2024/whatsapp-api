@@ -1,0 +1,56 @@
+--- a/apps/web/e2e/auth-feature-preview.spec.ts
++++ b/apps/web/e2e/auth-feature-preview.spec.ts
+@@ -94,7 +94,7 @@
+   expect(await panel.evaluate(element => element.getAnimations({ subtree: true }).some(animation => animation.playState === "running"))).toBe(false);
+   await expect(panel.getByRole("tab", { name: "Automation", exact: true })).toHaveAttribute("aria-selected", "true");
+   await panel.getByRole("button", { name: "Resume preview", exact: true }).click(); await page.clock.fastForward(6500);
+-  await expect(panel.getByRole("tab", { name: "Ad preparation", exact: true })).toHaveAttribute("aria-selected", "true");
++  await expect(panel.getByRole("tab", { name: "Campaigns", exact: true })).toHaveAttribute("aria-selected", "true");
+   await expect(page.getByLabel("Password", { exact: true })).toHaveValue("Typed password stays here"); expect(writes).toEqual([]);
+ });
+ 
+@@ -114,12 +114,12 @@
+   await expect(automation).toHaveAttribute("aria-selected", "true"); await page.clock.fastForward(20000);
+   await expect(automation).toHaveAttribute("aria-selected", "true");
+   await page.keyboard.press("End");
+-  await expect(panel.getByRole("tab", { name: "Ad preparation", exact: true })).toBeFocused();
+-  await expect(panel.getByTestId("auth-pixel-art")).toHaveAttribute("data-scene", "Ad preparation");
++  await expect(panel.getByRole("tab", { name: "Campaigns", exact: true })).toBeFocused();
++  await expect(panel.getByTestId("auth-pixel-art")).toHaveAttribute("data-scene", "Campaigns");
+   await page.keyboard.press("Home");
+   await expect(panel.getByRole("tab", { name: "Inbox", exact: true })).toBeFocused();
+   await page.keyboard.press("ArrowLeft");
+-  await expect(panel.getByRole("tab", { name: "Ad preparation", exact: true })).toHaveAttribute("aria-selected", "true");
++  await expect(panel.getByRole("tab", { name: "Campaigns", exact: true })).toHaveAttribute("aria-selected", "true");
+   expect(await panel.evaluate(element => element.getAnimations({ subtree: true }).length)).toBe(0);
+   await expect(page.getByLabel("Your name", { exact: true })).toHaveValue("Mira Customer"); await expect(page.getByLabel("Password", { exact: true })).toHaveValue("Unsubmitted password");
+   await page.setViewportSize({ width: 390, height: 844 }); await expect(page.locator('section[aria-label="Product feature preview"]')).toBeHidden();
+@@ -131,7 +131,7 @@
+   await fixture(page, baseURL!, true); await page.setViewportSize({ width: 1440, height: 1000 }); await page.goto("/login"); const panel = preview(page);
+   await expect(page.getByRole("heading", { name: "Your published headline", exact: true })).toBeVisible();
+   await expect(page.getByRole("img", { name: "Bloom Studio", exact: true }).first()).toBeVisible();
+-  await panel.getByRole("tab", { name: "Ad preparation", exact: true }).click();
++  await panel.getByRole("tab", { name: "Campaigns", exact: true }).click();
+   await expect(panel.getByRole("tabpanel")).toContainText("review your setup before launch");
+   await expect(page.getByRole("heading", { name: "Your published headline", exact: true })).toBeVisible();
+   await expect(page.getByText("Your company introduction remains here.", { exact: true })).toBeVisible();
+@@ -178,8 +178,8 @@
+   await expect(art).toHaveAttribute("data-scene", "Automation");
+   const automationShape = await canvasFrame(art);
+   expect(automationShape.hash).not.toBe(inboxShape.hash);
+-  await panel.getByRole("tab", { name: "Ad preparation", exact: true }).click();
+-  await expect(art).toHaveAttribute("data-scene", "Ad preparation");
++  await panel.getByRole("tab", { name: "Campaigns", exact: true }).click();
++  await expect(art).toHaveAttribute("data-scene", "Campaigns");
+   const adShape = await canvasFrame(art);
+   expect(adShape.hash).not.toBe(inboxShape.hash); expect(adShape.hash).not.toBe(automationShape.hash);
+   expect(await strip.evaluate(element => element.getAnimations().every(animation => animation.playState === "paused"))).toBe(true);
+@@ -229,7 +229,7 @@
+   await panel.getByRole("tabpanel").focus(); await expect(panel).toHaveAttribute("data-running", "false");
+   await expect(panel.locator('[aria-hidden="true"]').filter({ has: page.locator("h3") })).toHaveCount(0);
+   await expect(title.locator("..")).toHaveCSS("opacity", "1");
+-  await panel.getByRole("tab", { name: "Ad preparation", exact: true }).click();
++  await panel.getByRole("tab", { name: "Campaigns", exact: true }).click();
+   await panel.getByRole("tab", { name: "Automation", exact: true }).click();
+   expect((await canvasFrame(canvas)).gridGapInk, "manual paused selection snaps the new glyph to its canonical grid").toBe(0);
+ });

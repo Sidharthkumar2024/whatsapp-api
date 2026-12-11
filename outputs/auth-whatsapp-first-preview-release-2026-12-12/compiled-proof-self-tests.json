@@ -1,0 +1,12 @@
+{
+  "status": "passed_local_only",
+  "compiledWebHarnessCases": 19,
+  "authPreviewProbeCases": 7,
+  "retainedSignupProbeCases": 10,
+  "retainedContrastProbeCases": 10,
+  "retainedCustomerPolicyProbeCases": 11,
+  "failed": 0,
+  "actualCandidateImageExecuted": false,
+  "applicationBuildExecuted": false,
+  "providerCalls": false
+}

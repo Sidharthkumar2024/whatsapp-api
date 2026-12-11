@@ -1,0 +1,27 @@
+--- a/apps/web/src/components/AuthFeaturePreview.tsx
++++ b/apps/web/src/components/AuthFeaturePreview.tsx
+@@ -1,7 +1,7 @@
+ "use client";
+ 
+ import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+-import { CalendarDays, MessageCircle, Megaphone, Pause, Play, Sparkles, Users, Workflow } from "lucide-react";
++import { FileText, MessageCircle, Megaphone, Pause, Play, Sparkles, Users, Workflow } from "lucide-react";
+ import styles from "./AuthFeaturePreview.module.css";
+ import { PixelCanvas } from "./marketing/v3/pixel/PixelCanvas";
+ import { frac, pulse } from "./marketing/v3/pixel/engine";
+@@ -10,12 +10,12 @@
+ const scenes = [
+   { label: "Inbox", title: "One inbox. Clear ownership.", description: "Keep customer conversations, assignments and follow-ups together." },
+   { label: "Automation", title: "Build the next step.", description: "Connect messages, conditions and a handoff to your team in one flow." },
+-  { label: "Ad preparation", title: "Prepare your WhatsApp campaign.", description: "Draft an audience and creative, then review your setup before launch." },
++  { label: "Campaigns", title: "Prepare your WhatsApp campaign.", description: "Draft an audience and creative, then review your setup before launch." },
+ ];
+ const chips = [
+   { label: "Shared inbox", icon: MessageCircle }, { label: "Chatbots & flows", icon: Workflow },
+-  { label: "Social publishing", icon: CalendarDays }, { label: "AI reply suggestions", icon: Sparkles },
+-  { label: "Team assignments", icon: Users }, { label: "Ad preparation", icon: Megaphone },
++  { label: "Template library", icon: FileText }, { label: "AI reply suggestions", icon: Sparkles },
++  { label: "Team assignments", icon: Users }, { label: "WhatsApp campaigns", icon: Megaphone },
+ ];
+ 
+ type Pixel = readonly [number, number];

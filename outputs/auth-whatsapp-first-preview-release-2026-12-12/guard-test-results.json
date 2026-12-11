@@ -1,0 +1,14 @@
+{
+  "status": "all_mocked_release_guards_passed",
+  "cases": 55,
+  "command": "python3 outputs/auth-whatsapp-first-preview-release-2026-12-12/check-installer-guards.py",
+  "actualInstallerFunctionsUsed": true,
+  "disposableFixturesOnly": true,
+  "noDockerSshProviderOrProductionExecution": true,
+  "newCoverage": [
+    "Auth compiled proof failure blocks cutover and restores source",
+    "Auth running markup failure rolls back to the exact current web",
+    "current runtime8 metadata drift blocks preflight",
+    "current runtime8 source drift blocks preflight"
+  ]
+}

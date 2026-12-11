@@ -1,0 +1,25 @@
+{
+  "status": "source_candidate_not_deployed",
+  "changedRuntimePaths": 1,
+  "changedExistingTestPaths": 1,
+  "runtimePatchSha256": "fdd5969cd8a00173d4da7d2a7f0531e7e57901df79c48c5e4e2554476469225f",
+  "manifestSha256": "7a7990f943ebf6c9796ab2aa15d2f9447fae2d85f58a0fba674eda2fd8fbff5d",
+  "sourceBeforeSha256": "6414c26225c36f712530003a993980e614234feec7a60277e9852c1da7b02a67",
+  "sourceAfterSha256": "49a2f90a94b10a75bb78f52e737d3b5260ab90c0814eb04fac4c473a38eb65d0",
+  "checks": [
+    {
+      "command": "npm run type-check --workspace @nexaflow/web -- --incremental false",
+      "exitCode": 0
+    },
+    {
+      "command": "npx --no-install eslint src/components/AuthFeaturePreview.tsx e2e/auth-feature-preview.spec.ts",
+      "cwd": "apps/web",
+      "exitCode": 0
+    }
+  ],
+  "existingPreviewE2eTestsExecuted": false,
+  "existingSceneNameExpectationsUpdated": 8,
+  "credentialsOrAuthLogicChanged": false,
+  "animationLifecycleOrPartnerBrandingChanged": false,
+  "providerRequestsOrProductionActions": false
+}

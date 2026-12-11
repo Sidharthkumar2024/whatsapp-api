@@ -1,0 +1,18 @@
+{
+  "approvedScriptSha256": "cfa6a270bc068efb57aee65c8f19c6a5b29895cde332bc27bda9f0abe786e8e1",
+  "approvedCanonicalPayloadSha256": "d6c786c9306d2f6a1e9dcd360bda0449f33a7e9cda59707a32da605b6860f1f4",
+  "hydratorSha256": "99a498c4b03928226b1f18b943467cfb93269916e9c129bc70a4ac9ae95b612b",
+  "hydratorBytes": 96148,
+  "compressedHydratorSha256": "e14337dc801abb5146aa889f880dc9d8199aa89da972837caf9ecf1132ee8b56",
+  "compressedHydratorBytes": 30191,
+  "pasteCommandSha256": "cccf93ff8d34d951eac20da24427952159e019af0ed9bf9bc7b1099d982e8bba",
+  "pasteCommandBytes": 41316,
+  "pasteCommandLines": 540,
+  "pasteCommandMaxLineBytes": 136,
+  "pasteCommandAscii": true,
+  "pasteCommandFinalNewline": true,
+  "scriptExecuted": false,
+  "sourceFilesReconstructed": 1,
+  "inventoryMembershipBeforeRead": true,
+  "fixedManifestSha256": "6ee23294500e8c7004e57fbdee1c1e6000db2c4c6aa6e478d168e728d2ee1436"
+}

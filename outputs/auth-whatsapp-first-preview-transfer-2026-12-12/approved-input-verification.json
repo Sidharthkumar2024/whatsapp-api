@@ -1,0 +1,29 @@
+{
+  "status": "approved_auth_final_bytes_and_all19actual_input_hashes_verified_before_helper_generation",
+  "installerSha256": "cfa6a270bc068efb57aee65c8f19c6a5b29895cde332bc27bda9f0abe786e8e1",
+  "installerBytes": 297695,
+  "payloadSha256": "d6c786c9306d2f6a1e9dcd360bda0449f33a7e9cda59707a32da605b6860f1f4",
+  "sourceManifestBefore": "6ee23294500e8c7004e57fbdee1c1e6000db2c4c6aa6e478d168e728d2ee1436",
+  "inputs": {
+    "reviewedPatchSha256": "fdd5969cd8a00173d4da7d2a7f0531e7e57901df79c48c5e4e2554476469225f",
+    "sourceProofSha256": "7a7990f943ebf6c9796ab2aa15d2f9447fae2d85f58a0fba674eda2fd8fbff5d",
+    "recordedBaselineSha256": "18e47b1131222008c7bd4fa2e5bf68af18db3930b7cadb481bfb7971667b7852",
+    "installerTemplateSha256": "f1d24dd1ba69e820956e5ed9c927d836e5a6077b235a022a5a1ae96149ee0009",
+    "compiledProofSha256": "b3733914192db1053dca0ee353976411b86ffb22e524c41ab55f0095e0fedcaa",
+    "compiledSignupProbeSha256": "02a26b079eb494b91213da8699d98b48d9ef63bed408f5064ff5300cac11792c",
+    "compiledSignupSelfTestsSha256": "29aca64655040bb0cb6611e797fa796ca063378dd80ecf7348479a1176df15b7",
+    "guardTestsSha256": "e5c9ddddc5fec44b6d25c917e64f972e6aa065ce7c1892403a2ae76fad60bab0",
+    "packagerSha256": "df5b54d9c8aead5e65f725b2fbb2ba2290bf81f1041a9d571a1cd841a3963334",
+    "baselineReconcilerSha256": "df15df3be8d7420024b54d125a19b678e5ecf4b04b1712395a5fd00f432921da",
+    "verification.jsonSha256": "920a8158f6008a3c01eec3545aff13b1a8a777c2ba8b85188b69894bfb57e40b",
+    "independentSourceReviewSha256": "e658f834eda194cbffdffe742219775fc2c02d6844273300a14096f9794d74d1",
+    "authPreviewProbeSha256": "d8b6f34950cb0c34f74270b851e86b67324571b10a76e2d6ffbe5f991fd77540",
+    "authPreviewSelfTestsSha256": "7d8b96a91d7369c062f91f9669750a9b0184c6a95c78aa3f979928dddcf1e5ed",
+    "selectedSourceObservationSha256": "388b4fe9f4b5fd65bcbbe319f5e39439d6be7f4fac914078eb1dd8c996c22bce",
+    "contrastProbeSha256": "15ec1cf02902aafbaf2c4ad4eb394fec97606bdbe83355a3319e609d71d1cde0",
+    "contrastSelfTestsSha256": "17e87c22bdddbc42b6676d3290bff341f5af71b9d8bd944514a89875ee6d1452",
+    "customerPolicyProbeSha256": "ba13b472f6925936bf1c56024307e4f65a4ac39d3b438e0ce4bedb482fb90112",
+    "customerPolicySelfTestsSha256": "13fbeda262f6c34a7d0c35f0a7252537a08c4b053d1edf3f80bfce3fa85b844d"
+  },
+  "productionOrHostingActions": false
+}

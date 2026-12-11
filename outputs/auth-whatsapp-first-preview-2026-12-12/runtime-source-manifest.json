@@ -1,0 +1,14 @@
+{
+  "runtimeFiles": 1,
+  "files": {
+    "apps/web/src/components/AuthFeaturePreview.tsx": {
+      "beforeSha256": "6414c26225c36f712530003a993980e614234feec7a60277e9852c1da7b02a67",
+      "afterSha256": "49a2f90a94b10a75bb78f52e737d3b5260ab90c0814eb04fac4c473a38eb65d0",
+      "newFile": false
+    }
+  },
+  "baselineSourceManifestRootReported": "6ee23294500e8c7004e57fbdee1c1e6000db2c4c6aa6e478d168e728d2ee1436",
+  "baselineWebImageRootReported": "sha256:f97219c9440c9539e1bd5017ce15125902af85a85512a403fcfc9a143f042497",
+  "sourceOnly": true,
+  "serverPreflightExecutedByAuthor": false
+}

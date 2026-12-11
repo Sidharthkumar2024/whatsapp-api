@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "scope": "Reviewed Auth source/release/transfer artifacts only; NOT DEPLOYED. No runtime source-tree import or private environment values.",
+  "repository": "Sidharthkumar2024/whatsapp-api",
+  "branch": "codex/auth-whatsapp-first-preview-20261212",
+  "parent": "d9f9b8247e262ff26be96cf1052c5b558730233e",
+  "files": [
+    {
+      "path": "outputs/auth-whatsapp-first-preview-2026-12-12/source-only.patch",
+      "sha256": "fdd5969cd8a00173d4da7d2a7f0531e7e57901df79c48c5e4e2554476469225f",
+      "gitBlobSha1": "1ddd878205b14b32b410599497c167aaf3e7d534",
+      "bytes": 1843
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-2026-12-12/test-only.patch",
+      "sha256": "a129f05f0c2ba90026bd316f2972f287fa467e74ed3f638426d98e37eab0abf4",
+      "gitBlobSha1": "9df2010aa388b0a444240b98dadadfea5a4f171c",
+      "bytes": 4648
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-2026-12-12/runtime-source-manifest.json",
+      "sha256": "7a7990f943ebf6c9796ab2aa15d2f9447fae2d85f58a0fba674eda2fd8fbff5d",
+      "gitBlobSha1": "b6cd7dc0f1e25137e25fbdced7d77367c406b5b3",
+      "bytes": 589
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-2026-12-12/verification.json",
+      "sha256": "920a8158f6008a3c01eec3545aff13b1a8a777c2ba8b85188b69894bfb57e40b",
+      "gitBlobSha1": "a896fd03161ab7e66ac54c487ca19b67d5627d36",
+      "bytes": 1018
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-release-2026-12-12/independent-source-review.json",
+      "sha256": "e658f834eda194cbffdffe742219775fc2c02d6844273300a14096f9794d74d1",
+      "gitBlobSha1": "10259b12301580fb1081dcc6af738e65868d112d",
+      "bytes": 1412
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-release-2026-12-12/selected-source-observation.json",
+      "sha256": "388b4fe9f4b5fd65bcbbe319f5e39439d6be7f4fac914078eb1dd8c996c22bce",
+      "gitBlobSha1": "89000593a3370f025981a0c1639189468622429c",
+      "bytes": 1572
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-2026-12-12/public-anonymous-before.json",
+      "sha256": "f5a2ac9af0d9e633d844f90bb271e66b3a30a55c25f6edf91a5b7ccaad4a4b33",
+      "gitBlobSha1": "1d7aeeebce3eeccc97f545cd2c397d2204756b31",
+      "bytes": 409
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-release-2026-12-12/deploy-auth-whatsapp-first-preview.py",
+      "sha256": "cfa6a270bc068efb57aee65c8f19c6a5b29895cde332bc27bda9f0abe786e8e1",
+      "gitBlobSha1": "c434d578147d81d877ac251f4953b1c08f688467",
+      "bytes": 297695
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-release-2026-12-12/package-manifest.json",
+      "sha256": "a946df0216fc5eaa6fa678f46933bb2de3da9863a0a1caee3e15a9190cc597d5",
+      "gitBlobSha1": "f1344ef8384d2c5e140bd398ab3ddb49eb0e2e7e",
+      "bytes": 2720
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-release-2026-12-12/release-review.json",
+      "sha256": "1acc6d694d8a24de876d3e0ab5edb08a262c1c0942bb7714dd382b8e9e10bc6a",
+      "gitBlobSha1": "12d2f0da681562a606600dd30f753402b4e2a48e",
+      "bytes": 2292
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-release-2026-12-12/independent-installer-review.json",
+      "sha256": "77462056eeb6c7161c457fc7608a3743a6468f5d865d270ac69e1e2d620a54b8",
+      "gitBlobSha1": "fab80b09af71d563de094b212bb73f21c3c8678d",
+      "bytes": 4881
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-release-2026-12-12/guard-test-results.json",
+      "sha256": "8892f46f5b37a41db77084950095a5739b67d746f0c7dfa6ab978190baaacb67",
+      "gitBlobSha1": "550ce7daf9ce69affa48a3bcaa136b15da328a55",
+      "bytes": 571
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-release-2026-12-12/compiled-proof-self-tests.json",
+      "sha256": "2daae37cdac8ef0efb9ddc8b01657a7efc75e946223c6f08e96034d8ea45e6ae",
+      "gitBlobSha1": "b8b7bd84a07161d19675b6874687a7955580216f",
+      "bytes": 330
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-transfer-2026-12-12/paste-command.txt",
+      "sha256": "cccf93ff8d34d951eac20da24427952159e019af0ed9bf9bc7b1099d982e8bba",
+      "gitBlobSha1": "32f79e689d6155634589631586747e2bc124bf80",
+      "bytes": 41316
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-transfer-2026-12-12/transfer-package.json",
+      "sha256": "aa01527b2fa98784bf4a08c278e9228112e2d22a56ba8d204aa035eb0e5f9eab",
+      "gitBlobSha1": "3858fca2d48185bcf2961af1f24c92cbc3905b2e",
+      "bytes": 893
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-transfer-2026-12-12/approved-input-verification.json",
+      "sha256": "d00f84a581003b742cfd21e915270bac52004b699739935e842d1537e73dde04",
+      "gitBlobSha1": "fbe03f06bd7af402b514062eebf51ad26d1c9167",
+      "bytes": 2341
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-transfer-2026-12-12/transfer-test-results.json",
+      "sha256": "5175e744dcc0f9a1e4af4f6ff5c36ea38626aa8ef3f6548a5b025b6bd93ca00f",
+      "gitBlobSha1": "6478362593b379941e9479eefd9dabf1a8484bd3",
+      "bytes": 927
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-transfer-2026-12-12/independent-transfer-review.json",
+      "sha256": "fdb4aa4a01e5e7d285bd0af4878310b4959323e49393255fc059129747cd747c",
+      "gitBlobSha1": "41fe9d6698c10b1132c7ea299e21be47c09bf120",
+      "bytes": 1502
+    },
+    {
+      "path": "outputs/auth-whatsapp-first-preview-release-2026-12-12/DELIVERY_STATUS.md",
+      "sha256": "482668b7b4fb89cf7562cc9df1133956d9d8ff80c6281dc96d9ba14f18f158ea",
+      "gitBlobSha1": "07cd2df6b1f6091fd333035354a8b0bf0f519e66",
+      "bytes": 2843
+    }
+  ],
+  "selfExcludedFromOwnHashList": true
+}

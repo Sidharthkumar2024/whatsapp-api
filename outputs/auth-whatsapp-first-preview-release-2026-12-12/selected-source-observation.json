@@ -1,0 +1,32 @@
+{
+  "baselineWebImageRootReported": "sha256:f97219c9440c9539e1bd5017ce15125902af85a85512a403fcfc9a143f042497",
+  "credentialsIncluded": false,
+  "deploymentPerformed": false,
+  "files": {
+    "apps/web/src/components/AuthFeaturePreview.tsx": {
+      "bytes": 7958,
+      "exists": true,
+      "gid": 0,
+      "mode": "0600",
+      "parentSymlinks": false,
+      "sha256": "6414c26225c36f712530003a993980e614234feec7a60277e9852c1da7b02a67",
+      "symlink": false,
+      "uid": 0
+    }
+  },
+  "freshServerPreflightExecuted": false,
+  "predecessorEvidence": {
+    "historicalArtifactChecksumIndexStale": true,
+    "installerSha256": "65d5296d2b30f67a497d49429523b684a0bb3c7881ea2438e984dd7922d2f3b0",
+    "packageManifestSha256": "cb08abc639e1503b582963009758655b804a811b3dc4085837a589d3de8a7e1f",
+    "payloadSha256": "05da0b696878113db04f4bbdf31c9d633530b4b4384498076787a351898c8dcb",
+    "receiptSha256": "0394476dc7fe90acabb7cebc8931b28412bd041e71e80f9d960a4ef1aeb11f94"
+  },
+  "provenance": "Root-reported fresh selected Auth source metadata recorded locally; child did not execute a server collector. No observation timestamp inferred.",
+  "releaseRoot": "/opt/nexaflow/releases/76891c3cf2359679c8bb612d543284f7507f9c25",
+  "serverPreflightExecutedByChild": false,
+  "sourceManifestSha256": "6ee23294500e8c7004e57fbdee1c1e6000db2c4c6aa6e478d168e728d2ee1436",
+  "sourceOnly": true,
+  "sourceOnlyPatchSha256": "fdd5969cd8a00173d4da7d2a7f0531e7e57901df79c48c5e4e2554476469225f",
+  "sourceProofSha256": "7a7990f943ebf6c9796ab2aa15d2f9447fae2d85f58a0fba674eda2fd8fbff5d"
+}

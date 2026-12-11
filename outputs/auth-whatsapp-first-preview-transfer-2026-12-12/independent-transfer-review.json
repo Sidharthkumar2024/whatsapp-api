@@ -1,0 +1,30 @@
+{
+  "status": "APPROVED_EXACT_OFFLINE_STAGE_ONLY_HELPER",
+  "reviewer": "review_video_validation",
+  "hydratorSha256": "99a498c4b03928226b1f18b943467cfb93269916e9c129bc70a4ac9ae95b612b",
+  "pasteSha256": "cccf93ff8d34d951eac20da24427952159e019af0ed9bf9bc7b1099d982e8bba",
+  "pasteBytes": 41316,
+  "pasteLines": 540,
+  "maxLineBytes": 136,
+  "approvedInstallerSha256": "cfa6a270bc068efb57aee65c8f19c6a5b29895cde332bc27bda9f0abe786e8e1",
+  "approvedInstallerBytes": 297695,
+  "approvedPayloadSha256": "d6c786c9306d2f6a1e9dcd360bda0449f33a7e9cda59707a32da605b6860f1f4",
+  "unchangedApprovedInputsChecked": 19,
+  "approvalOnlyRepackMatchesReviewedCandidate": true,
+  "independentLocalGuardCasesPassed": 11,
+  "findings": [],
+  "scope": [
+    "Transport-only helper; exact pinned M6ee232 manifest and membership-before-read build inventory",
+    "Exactly one existing Auth source byte edit and exact canonical payload/gzip/finalSHA gate",
+    "Exclusive root-private no-follow stage; existing foreign file/symlink refused; no overwrite",
+    "No installer invocation, environment/key reads, network/provider/build/UI or server actions"
+  ],
+  "limitations": [
+    "Hosting unavailable: offline readiness only; root must later revalidate exact unchanged baseline and run actual installer preflight",
+    "No source or candidate/frozen artifact changes allowed by transfer review"
+  ],
+  "frozenInputsEdited": false,
+  "productionMainExecuted": false,
+  "installerExecuted": false,
+  "serverActions": false
+}
