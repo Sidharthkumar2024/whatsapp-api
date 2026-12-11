@@ -1,0 +1,26 @@
+{
+  "status": "actual_stage_and_exact_execution_root_reported",
+  "provenance": {
+    "observer": "root agent",
+    "surface": "existing host-pinned authenticated IAB20 VPS root terminal",
+    "childServerOrBrowserActions": false,
+    "rawAuthenticationUrlsRecorded": false,
+    "screenshotArtifact": null,
+    "originalObservationSha256": "003b7ad1d33758ba0ce6adfc4edc8c5c3c7d0e919a1fc2d671962ec384b49a51"
+  },
+  "stagedInstallerPath": "/root/nexaflow-migration/deploy-templates-approved-contrast-20261212.py",
+  "stagedInstallerSha256": "bd575334c6f5040a52401ba6a4b9ac16667de7806fa393d15144af9f1c109c49",
+  "stagedInstallerBytes": 302998,
+  "approvedPasteCommandSha256": "fd554bae93292ee731a6c8cfd4e8f266ece95b0224e5da94ab03344f48d4319f",
+  "deploymentStatusRootObserved": "deployed",
+  "exactRerunStatusRootObserved": "already_deployed_and_verified",
+  "exactReceiptSha256": "868acee5fe08e48764d79f4776d49288323d9506ab68237fb94cde0dd33d16e6",
+  "preflightEvidence": {
+    "allMandatoryInstallerLiveBeforeMutationGuardsPassed": true,
+    "basis": "Direct root report of the separate read-only preflight pass, mandatory installation guards and exact final deployment receipt. No child remote observation or invented timestamp.",
+    "separatePreflightOutputLocallyExported": false,
+    "separatePreflightCommandReturn": "Root separately reported observing --preflight PASS on IAB20 before installation; local stdout was not exported.",
+    "separatePreflightPassRootObserved": true
+  },
+  "all15FrozenInputsUnchanged": true
+}

@@ -1,0 +1,30 @@
+{
+  "status": "APPROVED_TRANSFER_ONLY_EXACT_CONTRAST_INSTALLER",
+  "findings": [],
+  "pasteCommandSha256": "fd554bae93292ee731a6c8cfd4e8f266ece95b0224e5da94ab03344f48d4319f",
+  "pasteCommandBytes": 34232,
+  "pasteCommandLines": 448,
+  "maximumLineBytes": 136,
+  "finalNewlineRequired": true,
+  "hydratorSha256": "860b077e184e85d1b3d9b1e897154fe7ea7d6f881739057fddb8f3705cb4fe21",
+  "approvedStandaloneSha256": "bd575334c6f5040a52401ba6a4b9ac16667de7806fa393d15144af9f1c109c49",
+  "approvedStandaloneBytes": 302998,
+  "approvedPayloadSha256": "69f8a6baa2499dfe6dda4d3921225e9674af81813b79fd5e2c2cd4cb2cc00dfe",
+  "requiredManifestSha256": "c092743125d8c3dd1465d99de4e3ed40ac657840d87e559ab413096284df8c98",
+  "destination": "/root/nexaflow-migration/deploy-templates-approved-contrast-20261212.py",
+  "independentChecks": {
+    "all11TransferGuardsPassed": true,
+    "hydratorLogicIdenticalToPreviouslyReviewedExceptBoundPathsCountHashesAndData": true,
+    "staticPayloadExactlyApprovedMinusTwoMapsAndOneSourceContent": true,
+    "rootApprovalOnlyFinalRepackDerivedFromReviewed13805Candidate": true,
+    "all15ReviewedInputsUnchanged": true,
+    "exactOutputReconstructedLocally": true,
+    "wrapperPackedAndHydratorHashChecksCorrect": true
+  },
+  "limits": [
+    "Transfer helper stages only exact private standalone; does not execute installer, inspect/change environment/keys, adopt baseline or call network/processes",
+    "Unknown inventory members fail before content reads; source/M/map/compression mismatches fail closed; foreign/symlink stage is never overwritten",
+    "Root may use line-by-line60-line batches preserving every line and terminal final newline; incomplete/corrupt packet fails SHA before helper execution",
+    "Require exact stagedbd575 hash and302998bytes then separately run --preflight. No child server/browser/transfer/preflight/build/deployment action."
+  ]
+}

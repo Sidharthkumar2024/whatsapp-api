@@ -1,0 +1,10 @@
+{
+  "status": "PASS",
+  "publicHarnessCases": 16,
+  "retainedSignupProbeCases": 10,
+  "contrastProbeCases": 10,
+  "total": 36,
+  "actualSourceTailwindCssFixtureAccepted": true,
+  "actualCandidateImageBuiltOrTested": false,
+  "providerOrBrowserCalls": false
+}

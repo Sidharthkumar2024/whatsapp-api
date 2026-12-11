@@ -1,0 +1,62 @@
+{
+  "status": "approved_package_and_exact_actual_receipt_bound",
+  "all15ReviewedInputsUnchanged": true,
+  "files": {
+    "deploy-templates-approved-contrast.py": {
+      "sha256": "bd575334c6f5040a52401ba6a4b9ac16667de7806fa393d15144af9f1c109c49",
+      "bytes": 302998
+    },
+    "package-manifest.json": {
+      "sha256": "f70978e1ea77d121e0bdb6318e217df6bcb9dcfd3e3a4ef7001f1536465519ac",
+      "bytes": 2314
+    },
+    "release-review.json": {
+      "sha256": "2b0a55c046ebca4b17a17f688565f9955059576a0e40337e8036a6e41aa93cc2",
+      "bytes": 1774
+    },
+    "independent-source-review.json": {
+      "sha256": "43a614f563c4ebe7887986db62aed05d317a921d8681af507d406aec8a997ecc",
+      "bytes": 2557
+    },
+    "independent-installer-review.json": {
+      "sha256": "4285db460ca5ff20c3b1176af57d8824ff2e0e32f53f233fa0f3d7265e0c1447",
+      "bytes": 4220
+    },
+    "independent-transfer-review.json": {
+      "sha256": "5eee01cc7d19f6f3d47d0233cb9082c8f2f29ca159025d153123fcd02e1ef322",
+      "bytes": 1891
+    },
+    "guard-test-results.json": {
+      "sha256": "ee29b96d3b59b9ef072ce1b2d40a348fd55cf63d45cce8d765634f28c49dc300",
+      "bytes": 118
+    },
+    "compiled-proof-self-tests.json": {
+      "sha256": "be19166434eaf06bb8d46ff9e1c2010fa62dfc6cc5cfc55a53f6afd6b763734d",
+      "bytes": 259
+    },
+    "deployment-result.json": {
+      "sha256": "868acee5fe08e48764d79f4776d49288323d9506ab68237fb94cde0dd33d16e6",
+      "bytes": 2960
+    },
+    "actual-stage-preflight-final.json": {
+      "sha256": "72d9f73d0042b762fb2e2f5cb2b089b11c9b2e5a78229ee7d3e05e7cb2066eab",
+      "bytes": 1527
+    },
+    "browser-acceptance-root-observed.json": {
+      "sha256": "f8541ef00a7d326a33c6c877b2a5ccf96cf4da8fadb377adb16e9429987131bc",
+      "bytes": 1630
+    },
+    "receipt-reconstruction-verification.json": {
+      "sha256": "63f2fc3cdac7796a8f9d9a42eeed6685bf781713b517ca46f4838b0fde16c546",
+      "bytes": 1275
+    },
+    "selected-source-observation.json": {
+      "sha256": "30cfd74e446faa76d09b99a6a592bb493a3b18bbd1c674973dc5c4c83bb84a57",
+      "bytes": 571
+    },
+    "DELIVERY_STATUS.md": {
+      "sha256": "00cf38a28c6bc245500f0e685226a99a7435b786e262fa3bc15e0c80d8c2939f",
+      "bytes": 3598
+    }
+  }
+}

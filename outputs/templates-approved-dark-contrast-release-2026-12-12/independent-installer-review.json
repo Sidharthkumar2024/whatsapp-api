@@ -1,0 +1,54 @@
+{
+  "status": "APPROVED_EXACT_SUCCESSOR_INPUTS_FOR_ROOT_FINAL_REPACK_AND_FRESH_PREFLIGHT",
+  "findings": [],
+  "candidateInstallerSha256": "13805f988f9bf4298c97efbbfe5e4b958a36f64cf441049db88ab4975d42b922",
+  "candidatePayloadSha256": "e336cbad3afcbf51c7ece3526fe044d61cb93c35728d0935488d61ba3c3f7ead",
+  "candidateCompressedInstallerSha256": "4f5d916746d16ab63f184e1aeda5dc9bd7c0e1db28da3a64cd235fa31331a507",
+  "reviewedInputs": {
+    "reviewedPatchSha256": "b086da154834f0c31a8eec41bd14da164ad730856db9906fe1ec205a75dfe6fc",
+    "sourceProofSha256": "86893bd8f64bc0fa860546d5d2c2e83a7f3d5cca585f34fb00c98ff8242e23c1",
+    "recordedBaselineSha256": "2a9e1721c124ee501b201e9a23c96ac2ef7de76ce97ba95f4e8f327b63ea40a0",
+    "installerTemplateSha256": "4f4b6876076a68424d5f16dbe7b514fb91ec0bb091f337fe9eb35bdfe9ab7792",
+    "compiledProofSha256": "2f1005624bde6749ddbd9b222de95615f9a8bf02b0c628c4e19afb85e02fe452",
+    "compiledSignupProbeSha256": "02a26b079eb494b91213da8699d98b48d9ef63bed408f5064ff5300cac11792c",
+    "compiledSignupSelfTestsSha256": "29aca64655040bb0cb6611e797fa796ca063378dd80ecf7348479a1176df15b7",
+    "guardTestsSha256": "c5e4aaae772051cebb30d2611dab2beacb6f8523b4e687732b9bac1af595ba27",
+    "packagerSha256": "d21def5515f2a758dd2b7ecb9cdbc79427fbdd7615016e932bf0d70cd31e1137",
+    "baselineReconcilerSha256": "2a9154a99a9858dbdc6d8586da9bffece20cde360a806e106d13165332255f36",
+    "verification.jsonSha256": "6f97357116e9f2e9cba5b606717b22080c227a9c8fd88af19a589f982afd2da6",
+    "independentSourceReviewSha256": "43a614f563c4ebe7887986db62aed05d317a921d8681af507d406aec8a997ecc",
+    "selectedSourceObservationSha256": "30cfd74e446faa76d09b99a6a592bb493a3b18bbd1c674973dc5c4c83bb84a57",
+    "contrastProbeSha256": "15ec1cf02902aafbaf2c4ad4eb394fec97606bdbe83355a3319e609d71d1cde0",
+    "contrastSelfTestsSha256": "17e87c22bdddbc42b6676d3290bff341f5af71b9d8bd944514a89875ee6d1452"
+  },
+  "sourcePatch": "b086da154834f0c31a8eec41bd14da164ad730856db9906fe1ec205a75dfe6fc",
+  "independentChecks": {
+    "all15FrozenInputHashesMatched": true,
+    "canonicalPayloadAndStandaloneReconstruction": true,
+    "recordedBaselineIndependentlyReproducedByteForByte": true,
+    "freshRootSelectedStatBound": true,
+    "actualFunctionMockedInstallerGuardsPassed": 49,
+    "publicProofHarnessSelfTestsPassed": 16,
+    "retainedWhatsAppSignupHarnessSelfTestsPassed": 10,
+    "newContrastProbeSelfTestsPassed": 10,
+    "newProbeAcceptsActualSourceOwnerTailwindCssFixture": true,
+    "sourceFaithfulAsideBrowserAcceptancePreviouslyPassed": true
+  },
+  "preserved": [
+    "Current WhatsApp-restored web9c36db8a602a05d70c786be79560faa66e1ab81955bef3f5eababab0976769cd as rollback target",
+    "Exact WhatsApp restore metadata/four runtime files and receipt8e25ba7f\u2026",
+    "Current source manifestc0927431\u2026;2595manifest files/1090 web build inputs",
+    "Existing API and one worker e461\u2026, Caddy identity/active config/import sources/local tags",
+    "Full environment bytes/inode and all3public flagsfalse",
+    "APK0.2.6,0.2.7,0.2.8 and028 publicationreceipt"
+  ],
+  "mandatoryRuntimeGates": [
+    "Root approve/repack only unchanged15inputs and bind resulting approved installer hash",
+    "Fresh exact-script read-only --preflight on existing authenticated host before any mutations; full live preflight has not been executed by child",
+    "Candidate actual compiled JS/CSS contrast and restored WhatsApp hook/popup/cancel proof in networknone/readonly image before cutover",
+    "After cutover verify running proof and actual affected Templates saved-list/details light/dark colors; status/data/provider actions unnecessary",
+    "If cutover fails, bounded rollback restores current9c36 web, including stopped/unhealthy old-image case; refuses foreign drift"
+  ],
+  "proofLimit": "New contrast probe verifies actual compiled route/status class and scoped stylesheet colors; faithful DOM/cascade was independently checked on source and actual CSS fixtures. Real deployed DOM acceptance remains root-owned.",
+  "actionsByReviewer": "Local source/artifact reads, disposable baseline reconstruction,49guards/36harness tests and local fixture CSS probe; no server/browser/provider/build/deploy/push"
+}

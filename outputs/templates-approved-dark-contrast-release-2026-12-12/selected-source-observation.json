@@ -1,0 +1,15 @@
+{
+  "status": "root_fresh_read_only_source_metadata_observed",
+  "provenance": "Root authenticated VPS IAB20 direct stat/hash and current manifest entry observation; child performed no server/browser command.",
+  "sourceManifestSha256": "c092743125d8c3dd1465d99de4e3ed40ac657840d87e559ab413096284df8c98",
+  "files": {
+    "apps/web/app/templates/page.tsx": {
+      "sha256": "23ecb219a4ac70930705a1b035df44cd257c9c26b189a239d320baf0464e044b",
+      "bytes": 58424,
+      "mode": 384,
+      "uid": 0,
+      "gid": 0
+    }
+  },
+  "manifestEntryMatchesHashAndBytes": true
+}

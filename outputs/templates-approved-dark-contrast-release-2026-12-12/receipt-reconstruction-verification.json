@@ -1,0 +1,18 @@
+{
+  "status": "exact_server_receipt_byte_copy_verified",
+  "provenance": "Root read grouped hashes and exact length from final canonical server receipt; reconstruction from approved installer payload plus root-read live fields yields identical whole receipt SHA and bytes. No child server/browser action.",
+  "serverReceiptPath": "/root/nexaflow-migration/templates-approved-contrast-20261212/result.json",
+  "receiptSha256": "868acee5fe08e48764d79f4776d49288323d9506ab68237fb94cde0dd33d16e6",
+  "receiptBytes": 2960,
+  "rootReportedRepeatStatus": "already_deployed_and_verified",
+  "afterManifestSha256": "83faf99003aa59b375f6bf4983b94879b728b098745d7586cb98acee2232b381",
+  "newWebImage": "sha256:da4b43f3fb50e7bb4afff0c3b42969700bc0189b4567d882a4bcab4d7dd722dd",
+  "inputObservationsSha256": "5a65063e7d0b81caeba0b68ed6a59a4fa0f5b9f7fe17f434ef1c7a3006e579ac",
+  "reconstructorSha256": "158df269b4eaa1bd095bc2c3d8e22808bcaf39e9764514cece3d199f4a8fa8b9",
+  "syntheticGuardCasesPassed": 8,
+  "all15FrozenInstallerInputsUnchanged": true,
+  "approvedStandaloneSha256": "bd575334c6f5040a52401ba6a4b9ac16667de7806fa393d15144af9f1c109c49",
+  "missingCharacterGuessing": false,
+  "allObservedHashesComplete64Hex": true,
+  "sourceADeploymentClaimNowSupportedByExactReceipt": true
+}

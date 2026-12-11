@@ -1,0 +1,55 @@
+{
+  "status": "root_live_authenticated_templates_visual_acceptance_passed",
+  "provenance": {
+    "observer": "root agent",
+    "evidenceType": "direct actual own Templates page list/details DOM/computed-style readback after successful deployment",
+    "childBrowserOrServerActions": false,
+    "screenshotArtifact": null,
+    "rawAuthenticationUrlsOrTemplateContentsRecorded": false
+  },
+  "clientDate": "2026-12-12",
+  "workspace": "own Nexadly workspace",
+  "deploymentReceiptSha256": "868acee5fe08e48764d79f4776d49288323d9506ab68237fb94cde0dd33d16e6",
+  "approvedListRowsObserved": 5,
+  "approvedTemplateDetailsObserved": true,
+  "modes": {
+    "dark": {
+      "foregroundRgb": [
+        167,
+        243,
+        208
+      ],
+      "backgroundRgb": [
+        18,
+        38,
+        26
+      ],
+      "fontSizePx": 11,
+      "fontWeight": 600,
+      "calculatedContrastRatio": 12.42460106994416,
+      "listAndDetailsPassed": true
+    },
+    "light": {
+      "foregroundRgb": [
+        18,
+        98,
+        72
+      ],
+      "backgroundRgb": [
+        236,
+        253,
+        243
+      ],
+      "fontSizePx": 11,
+      "fontWeight": 600,
+      "calculatedContrastRatio": 6.946384544546745,
+      "listAndDetailsPassed": true,
+      "intendedOriginalGreenRestored": true
+    }
+  },
+  "runtimeScope": "Approved status class in existing Templates page only",
+  "whatsappSignupRestoredCompiledProofRetained": true,
+  "otherStatusesAndBehaviorPreserved": "independently verified source/faithful visual fixture; no broader live test claimed",
+  "physicalPushOrExternalOnboardingProof": false,
+  "frozenInputsChanged": false
+}
