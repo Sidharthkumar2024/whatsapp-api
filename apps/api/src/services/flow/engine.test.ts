@@ -4,6 +4,7 @@
 // replaced by an in-memory FlowRun store.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { readFileSync } from "node:fs";
 
 interface FakeRun {
@@ -610,6 +611,47 @@ describe("executeFlowRun — reply button sends", () => {
     expect(mocks.sendButtons).toHaveBeenCalledWith(expect.objectContaining({ buttons }));
     expect(JSON.parse(run.trail).at(-1).nodeId).toBe("end");
   });
+
+  it("fails a reply menu when the provider rejects its prompt instead of reporting completion", async () => {
+    const message = "WhatsApp connection authentication failed. Update this number's access token.";
+    mocks.sendButtons.mockRejectedValue(new ApiError(ErrorCodes.BAD_REQUEST, 502, message));
+    const run = start(true);
+
+    await executeFlowRun(run.id);
+
+    expect(run).toMatchObject({ status: "FAILED", error: message, resumeAt: null, completedAt: expect.any(Date) });
+    expect(JSON.parse(run.trail).at(-1).result).toEqual({ error: message, code: ErrorCodes.BAD_REQUEST });
+    expect(JSON.parse(run.context).waitingForReply).not.toBe(true);
+    expect(mocks.sendButtons).toHaveBeenCalledTimes(1);
+    expect(mocks.logMessage).not.toHaveBeenCalled();
+    expect(mocks.sendText).not.toHaveBeenCalled();
+  });
+
+  it("preserves legacy linear button-send error continuation", async () => {
+    mocks.sendButtons.mockRejectedValue(new ApiError(ErrorCodes.BAD_REQUEST, 502, "Provider rejected the message"));
+    const run = start(false);
+
+    await executeFlowRun(run.id);
+
+    expect(run.status).toBe("COMPLETED");
+    expect(JSON.parse(run.trail).map((entry: { nodeId: string }) => entry.nodeId)).toEqual(["prompt", "end"]);
+    expect(mocks.sendButtons).toHaveBeenCalledTimes(1);
+    expect(mocks.logMessage).not.toHaveBeenCalled();
+  });
+
+  it.each(["opted_out", "closed_window"])("keeps an intentionally skipped %s reply menu completed", async (reason) => {
+    if (reason === "opted_out") mocks.getContact.mockResolvedValue({ id: "contact-1", phoneNumber: "+911234567890", optedOut: true });
+    else mocks.scheduledChat.mockResolvedValue({ contactId: "contact-1", lastInboundAt: new Date(Date.now() - 48 * 60 * 60 * 1000) });
+    const run = start(true);
+
+    await executeFlowRun(run.id);
+
+    expect(run.status).toBe("COMPLETED");
+    expect(run.error).toBeUndefined();
+    expect(JSON.parse(run.trail).at(-1).result).toEqual({ skipped: reason === "opted_out" ? "contact opted out or missing" : "WhatsApp reply window closed" });
+    expect(mocks.sendButtons).not.toHaveBeenCalled();
+    expect(mocks.logMessage).not.toHaveBeenCalled();
+  });
 });
 
 describe("contact-only reply prompts", () => {
@@ -661,6 +703,19 @@ describe("executeFlowRun — conversation sender scope", () => {
     expect(mocks.sendText).toHaveBeenCalledWith(expect.objectContaining({ phoneNumberId: "secondary-phone", accessToken: "secondary-token", previewUrl: true }));
     expect(mocks.logMessage).toHaveBeenCalledWith({ data: expect.objectContaining({ conversationId: "conversation-1", metaMessageId: "wamid.text" }) });
     expect(JSON.parse(run.trail).at(-1).result).toMatchObject({ sent: true });
+  });
+
+  it("preserves a normal message's existing send-error continuation", async () => {
+    mocks.sendText.mockRejectedValue(new ApiError(ErrorCodes.BAD_REQUEST, 502, "Provider rejected the message"));
+    const flowId = seedFlow([{ id: "reply", type: "MESSAGE", config: { text: "Reply" }, next: "end" }, { id: "end", type: "END" }]);
+    const run = seedRun(flowId, { contactId: "contact-1", conversationId: "conversation-1" });
+
+    await executeFlowRun(run.id);
+
+    expect(run.status).toBe("COMPLETED");
+    expect(JSON.parse(run.trail).map((entry: { nodeId: string }) => entry.nodeId)).toEqual(["reply", "end"]);
+    expect(mocks.sendText).toHaveBeenCalledTimes(1);
+    expect(mocks.logMessage).not.toHaveBeenCalled();
   });
 
   it("does not send when a bound number is absent from the run's account", async () => {

@@ -1662,6 +1662,28 @@ test("A number without an approved template shows the empty state", async ({ pag
   expect(templateSends).toEqual([]);
 });
 
+test("Template picker explains a manual connection without treating it as an empty approved list or logging out", async ({ page, baseURL }) => {
+  const { openedConvo, templateSends } = await mockInbox(page, baseURL!, "AGENT");
+  const guidance = "Approved template sending requires a verified primary WhatsApp connection. Reconnect through Continue with Meta in WhatsApp Settings, or ask your workspace admin. Saving a manual token does not complete this verification.";
+  await page.route(`**/api/v1/conversations/${openedConvo.id}/approved-templates?explainUnavailable=1`, async route => {
+    const headers = {
+      "Access-Control-Allow-Origin": new URL(baseURL!).origin,
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+    };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    return route.fulfill({ status: 409, headers, json: { success: false, error: { code: "CONFLICT", message: guidance } } });
+  });
+  await page.goto("/agent/inbox");
+  await page.getByRole("button", { name: /Assigned contact/ }).click();
+  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  const picker = page.getByRole("region", { name: "Approved WhatsApp templates" });
+  await expect(picker.getByRole("alert")).toHaveText(guidance);
+  await expect(picker.getByText("No approved templates are available for this WhatsApp number.")).toHaveCount(0);
+  await expect(picker.getByRole("button", { name: "Confirm template send" })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/agent\/inbox/);
+  expect(templateSends).toEqual([]);
+});
+
 test("number removal leaves conversation history attached when the API declines it", async ({ page, baseURL }) => {
   const { numberDeleteAttempts } = await mockInbox(page, baseURL!);
   await page.goto("/whatsapp-settings");

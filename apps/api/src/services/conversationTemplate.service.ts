@@ -123,9 +123,23 @@ async function verifyTemplateOnMeta(
   }
 }
 
-export async function listInboxApprovedTemplates(scope: InboxTemplateScope) {
+export async function listInboxApprovedTemplates(scope: InboxTemplateScope, options: { explainUnavailable?: boolean } = {}) {
   const conversation = await getInboxTemplateConversation(scope);
-  if (!canSendInboxTemplate(conversation)) return [];
+  if (!canSendInboxTemplate(conversation)) {
+    // Older API/mobile clients keep their array response. The web picker can
+    // distinguish connection eligibility from an actually empty template list.
+    if (options.explainUnavailable) {
+      const message = conversation.channel !== ConversationChannel.WHATSAPP
+        ? "Choose a WhatsApp conversation before sending an approved template."
+        : conversation.contact.optedOut
+          ? "This contact has opted out of WhatsApp messages. Approved templates cannot be sent."
+          : !parseVerifiedMetaBusinessId(conversation.tenant.metaBusinessId)
+            ? "Approved template sending requires a verified primary WhatsApp connection. Reconnect through Continue with Meta in WhatsApp Settings, or ask your workspace admin. Saving a manual token does not complete this verification."
+            : "Approved templates require the active primary WhatsApp number and its saved Meta connection. Check WhatsApp Settings, or ask your workspace admin.";
+      throw new ApiError(ErrorCodes.CONFLICT, 409, message);
+    }
+    return [];
+  }
   return listApprovedTextTemplates(scope.tenantId);
 }
 

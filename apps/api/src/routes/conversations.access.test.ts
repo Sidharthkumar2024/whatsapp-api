@@ -6,6 +6,7 @@ import { conversationViewers } from "../services/conversationAccess";
 import { logAudit } from "../services/audit.service";
 import { emitToConversation, emitToTenant } from "../lib/realtime";
 import { sendToConversationViewers } from "../services/pushNotification.service";
+import * as conversationTemplates from "../services/conversationTemplate.service";
 import conversations from "./conversations.routes";
 
 vi.hoisted(() => {
@@ -131,6 +132,36 @@ beforeAll(async () => {
 });
 
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+describe("Inbox approved-template availability diagnostics", () => {
+  it.each([
+    ["", false],
+    ["?explainUnavailable=1", true],
+    ["?explainUnavailable=true", false],
+  ])("keeps array responses and opts into connection guidance only explicitly (%s)", async (query, explainUnavailable) => {
+    const list = vi.spyOn(conversationTemplates, "listInboxApprovedTemplates").mockResolvedValueOnce([]);
+    try {
+      const response = await fetch(`${base}/owned/approved-templates${query}`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ success: true, data: [] });
+      expect(list).toHaveBeenCalledWith(expect.objectContaining({
+        tenantId: "tenant-a", conversationId: "owned", actorUserId: "agent-a", actorRole: UserRole.AGENT,
+      }), { explainUnavailable });
+    } finally {
+      list.mockRestore();
+    }
+  });
+
+  it("keeps connection diagnostics behind the conversation assignment boundary", async () => {
+    const list = vi.spyOn(conversationTemplates, "listInboxApprovedTemplates");
+    try {
+      expect((await fetch(`${base}/other-agent/approved-templates?explainUnavailable=1`)).status).toBe(404);
+      expect(list).not.toHaveBeenCalled();
+    } finally {
+      list.mockRestore();
+    }
+  });
+});
 
 beforeEach(() => {
   vi.clearAllMocks();

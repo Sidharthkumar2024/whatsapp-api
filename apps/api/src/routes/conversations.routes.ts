@@ -212,7 +212,9 @@ router.get(
   requirePermission(Permissions.CONVERSATION_REPLY),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      res.json({ success: true, data: await listInboxApprovedTemplates(inboxTemplateScope(req)) });
+      res.json({ success: true, data: await listInboxApprovedTemplates(inboxTemplateScope(req), {
+        explainUnavailable: req.query.explainUnavailable === "1",
+      }) });
     } catch (error) {
       next(error);
     }

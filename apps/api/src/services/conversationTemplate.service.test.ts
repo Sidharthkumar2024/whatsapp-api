@@ -150,6 +150,34 @@ describe("Inbox approved templates", () => {
     expect(mocks.send).not.toHaveBeenCalled();
   });
 
+  it("keeps the legacy empty array for a manually saved connection", async () => {
+    mocks.conversation.mockResolvedValue({ ...conversation, tenant: { ...conversation.tenant, metaBusinessId: null } });
+    await expect(listInboxApprovedTemplates(scope)).resolves.toEqual([]);
+    expect(mocks.templates).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ tenant: { ...conversation.tenant, metaBusinessId: null } }, /verified primary WhatsApp connection.*Continue with Meta.*manual token/s],
+    [{ contact: { ...conversation.contact, optedOut: true } }, /opted out/i],
+    [{ wabaNumber: { ...conversation.wabaNumber, phoneNumberId: "secondary" } }, /active primary WhatsApp number/i],
+    [{ channel: "INSTAGRAM" }, /WhatsApp conversation/i],
+  ])("explains an unavailable template connection without weakening send gates (%j)", async (changes, message) => {
+    mocks.conversation.mockResolvedValue({ ...conversation, ...changes });
+    await expect(listInboxApprovedTemplates(scope, { explainUnavailable: true }))
+      .rejects.toMatchObject({ statusCode: 409, message });
+    await expect(sendInboxApprovedTemplate({ ...scope, templateId: template.id }))
+      .rejects.toMatchObject({ statusCode: 400 });
+    expect(mocks.templates).not.toHaveBeenCalled();
+    expect(mocks.verify).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("retains the actual empty list when a verified connection has no supported templates", async () => {
+    mocks.templates.mockResolvedValue([]);
+    await expect(listInboxApprovedTemplates(scope, { explainUnavailable: true })).resolves.toEqual([]);
+    expect(mocks.templates).toHaveBeenCalledOnce();
+  });
+
   it("refuses an Agent send if the conversation is reassigned during Meta verification", async () => {
     mocks.conversation.mockResolvedValueOnce(conversation).mockResolvedValueOnce(null);
     await expect(sendInboxApprovedTemplate({ ...scope, templateId: template.id })).rejects.toMatchObject({ statusCode: 404 });
