@@ -1,0 +1,41 @@
+{
+  "status": "source_checked_not_deployed",
+  "causesObservedInSource": [
+    "No loading.tsx fallback existed anywhere in App Router, leaving dynamic navigation waiting for server or route chunks without fallback",
+    "Page-owned auth and shells remount; intentional auth checks repeat and were preserved",
+    "Sidebar and mobile Links had no pending feedback",
+    "No global timed page entry/exit animation wrapper exists"
+  ],
+  "changes": [
+    "Prefetchable static root loading boundary",
+    "Next16 useLinkStatus icon feedback in existing sidebar and mobile navigation",
+    "Sidebar transition-all limited to colors with reduced-motion override"
+  ],
+  "unchanged": [
+    "Next Link route destinations and default prefetch",
+    "Per-page authentication and role checks",
+    "Session renewal, permissions and tenant data fetching",
+    "API/provider calls and backend code",
+    "Global CSS"
+  ],
+  "checks": [
+    {
+      "command": "npx eslint app/loading.tsx src/components/NavigationPendingIcon.tsx src/components/AppShell.tsx",
+      "cwd": "apps/web",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run type-check --workspace @nexaflow/web -- --incremental false",
+      "exitCode": 0
+    }
+  ],
+  "limitations": [
+    "No production/browser latency benchmark performed by this agent",
+    "Does not remove required auth network waits",
+    "Framework browser acceptance and deployment still belong to root release check"
+  ],
+  "newDependencies": false,
+  "productionActions": false,
+  "risk": "low presentation/routing feedback; root loading fallback also applies to public/auth routes during route loading",
+  "rollback": "Restore AppShell exact preimage and remove the two newly added files."
+}

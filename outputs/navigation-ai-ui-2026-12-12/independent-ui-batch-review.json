@@ -1,0 +1,73 @@
+{
+  "reviewer": "route_speed (independent of AI/flow/inbox/template implementations; own route patch excluded from approval)",
+  "status": "approved_source_only_browser_and_release_acceptance_required",
+  "files": [
+    {
+      "path": "apps/web/src/components/AiCommandBar.tsx",
+      "sha256": "dc0ea45e00b00cc09306bbce0840fe99ad4f6fd80e0885fa443178f3518e8a41"
+    },
+    {
+      "path": "apps/web/app/flows/[id]/edit/page.tsx",
+      "sha256": "2f6ccb8610914585b87545808482e5107302008620e8f0b0dc2bc4f9336fe536"
+    },
+    {
+      "path": "apps/web/src/components/FlowChannelBindings.tsx",
+      "sha256": "bcff5bb313de54ca3ed5839899d0ac31b0388a9c57afdecd89657aeff6b3f903"
+    },
+    {
+      "path": "apps/web/src/components/FlowEditor.tsx",
+      "sha256": "ffa56ae5772a18c1e535362b91676c628a0511e2ea7348b5b181c5e55153524a"
+    },
+    {
+      "path": "apps/web/src/components/WhatsAppInbox.tsx",
+      "sha256": "fa25efd69f2e00cd4bb1b32d1352f11a2561d792fe145241c274c828091d3830"
+    },
+    {
+      "path": "apps/web/app/templates/TemplateCategoryBadge.tsx",
+      "sha256": "fc32da8d67d77d7f43cddf2f708896bbdceca6465621962151fffca7e1a1aaa1"
+    }
+  ],
+  "aiFindingsFixedBeforeApproval": [
+    {
+      "finding": "Opening fixed panel removed in-flow launcher slot and shifted following page content",
+      "resolution": "Toolbar remains mounted while visible preference is on; invisible and aria-hidden only while panel open"
+    },
+    {
+      "finding": "Repeated shortcut could replace original focus target with a panel element",
+      "resolution": "show captures previous focus only when previously closed"
+    }
+  ],
+  "aiChecks": [
+    "Compact launcher preserves original accessible name/keyboard shortcut/hide preference",
+    "Nonmodal panel max512px; viewport maxheight/overflow scrolling and pointer-transparent outer wrapper prevent broad event interception",
+    "Close/Escape restore connected original focus, otherwise launcher",
+    "Closing while request busy does not trigger generation or reopen panel; existing async result remains stored for explicit reopen",
+    "draft/createFlow/storage/error handlers identical to preimage; no generation or tenant/auth behavior changes"
+  ],
+  "flowChecks": [
+    "Header buttons open native dialog with native modal focus handling and Escape support",
+    "Panel sections remain mounted and hidden rather than remounted, preserving unsaved input",
+    "Existing save/publish/status/version/channel controllers unchanged",
+    "Toolbar density/minimap/sidebar changes do not alter graph coordinates or mutation handlers"
+  ],
+  "inboxAndTemplateChecks": [
+    "Live badge patch changes color strings/aria-hidden dot only",
+    "Filter patch changes layout/tokens, leaves filter/count/permissions/action handlers intact",
+    "Template category patch changes3color strings only",
+    "No changed global CSS"
+  ],
+  "batchInteractions": [
+    "AppShell excludes AI command bar from inbox and flow builder routes, so fixed AI panel cannot overlap those editor layouts",
+    "Inbox Live and filter patches share WhatsAppInbox; filter snapshot already includes Live delta, so release must apply in that order or verify combined final hash",
+    "Template category component isolated from flow/inbox settings"
+  ],
+  "testTruth": [
+    "Root combined web typecheck passed as reported; reviewer inspected source/evidence rather than rerunning browser",
+    "Previous flow fixture checks are recorded as local fictional data acceptance, not provider or production end-to-end",
+    "No measured production navigation speed improvement asserted",
+    "Full FlowEditor lint remains6pre-existing errors, unchanged by compact patch"
+  ],
+  "productionActions": false,
+  "newProviderCalls": false,
+  "remainingSourceBlockers": []
+}

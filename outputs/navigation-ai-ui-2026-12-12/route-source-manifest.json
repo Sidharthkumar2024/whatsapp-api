@@ -1,0 +1,22 @@
+{
+  "files": [
+    {
+      "path": "apps/web/src/components/AppShell.tsx",
+      "newFile": false,
+      "preimageSha256": "2e4b02255b1f00dd2ac58ffa9c6f448a957474cdf3c4e7893fcdf79f833ba8d7",
+      "postimageSha256": "337b61dcda3e88e23d4021b940d1644058d317778ae1b092e6ea61bbe7d185b3"
+    },
+    {
+      "path": "apps/web/src/components/NavigationPendingIcon.tsx",
+      "newFile": true,
+      "preimageSha256": null,
+      "postimageSha256": "5e1ac0f27128fd9887a88f77af38fde25a87d096a104a66ac6485d212dae8759"
+    },
+    {
+      "path": "apps/web/app/loading.tsx",
+      "newFile": true,
+      "preimageSha256": null,
+      "postimageSha256": "925b643031fc27061491672f7bc55617a7f7c6d8598f890ef079e1622fbdf53b"
+    }
+  ]
+}

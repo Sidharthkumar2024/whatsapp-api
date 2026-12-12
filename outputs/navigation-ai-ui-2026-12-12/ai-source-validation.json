@@ -1,0 +1,51 @@
+{
+  "status": "source_ready_browser_acceptance_pending",
+  "sourceFile": "apps/web/src/components/AiCommandBar.tsx",
+  "preimageSha256": "82fb284c939a752cc46a41801d43c4e941be2eccc7a41f3a4dca349c67324d0f",
+  "postimageSha256": "dc0ea45e00b00cc09306bbce0840fe99ad4f6fd80e0885fa443178f3518e8a41",
+  "scopedLint": {
+    "command": "npx eslint src/components/AiCommandBar.tsx",
+    "cwd": "apps/web",
+    "exitCode": 0
+  },
+  "typecheck": "Root runs combined web check",
+  "productionActionsExecuted": false,
+  "externalAiCalls": 0,
+  "unchangedControllers": [
+    {
+      "name": "readHidden",
+      "identical": true,
+      "sha256": "ba26bc218dc718cc0c1a40361396a3078e77e27296984e63305ce375e634430b"
+    },
+    {
+      "name": "writeHidden",
+      "identical": true,
+      "sha256": "652fcb8a556d946b528b59d93f51d2ae271fb38730e0c34387ccc5fab97ee514"
+    },
+    {
+      "name": "errorText",
+      "identical": true,
+      "sha256": "c076f52eed79bf985e1ef09ea07bc5b8ad4486ae0e0f283bd3d100f12b75dc8c"
+    },
+    {
+      "name": "draft",
+      "identical": true,
+      "sha256": "b46dec1846a50dfcb45511a19ed5bed1fc67784ff7f85efb42870d421f50fd19"
+    },
+    {
+      "name": "createFlow",
+      "identical": true,
+      "sha256": "8c95823425696c1dc07f9170a700a96abb2423c8b66be9dda5ef6e387c54bf2c"
+    }
+  ],
+  "notes": [
+    "Static top-row launcher preserved to avoid content overlap",
+    "32px launcher,28px hide control, compact AI draft label with full accessible name and shortcut tooltip",
+    "Open nonmodal panel maximum512px width; viewport-bounded scrolling; outside card pointer events pass through",
+    "Close and Escape restore previous connected focus or launcher",
+    "Role/feature gate remains in unchanged AppShell; API guards unchanged",
+    "Opening preserves the launcher layout slot with invisible/aria-hidden toolbar; no page jump",
+    "Repeated shortcut while open preserves original focus restoration target"
+  ],
+  "newTestsAdded": 0
+}

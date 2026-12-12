@@ -1,0 +1,45 @@
+{
+  "status": "source_and_local_ui_verified_deployment_blocked",
+  "typecheck": {
+    "command": "npm run type-check --workspace @nexaflow/web -- --incremental false",
+    "exitCode": 0
+  },
+  "scopedLint": "AppShell, AiCommandBar, NavigationPendingIcon and loading page passed",
+  "routeReview": "Root reviewed bounded patch; useLinkStatus is scoped under existing Next Link, icon size stable, loading static; no auth/API/permission/destination changes",
+  "navigationPerformance": "No artificial page transition timer or global animation wrapper found. Root loading boundary permits Next automatic partial prefetch on dynamic routes and immediate fallback; pending icon exposes navigation work. Actual production latency improvement has not been benchmarked. Intentional per-page auth revalidation preserved.",
+  "aiBrowser": {
+    "method": "CUA actual React component + actual theme/global styles in isolated localhost fixture; Next Link/API shims",
+    "lightAndDarkWidths": [
+      320,
+      390,
+      687,
+      1512
+    ],
+    "viewportHeight": 700,
+    "allPanelsFitViewport": true,
+    "pageHorizontalOverflow": false,
+    "desktopLauncherButton": {
+      "width": 106.01,
+      "height": 32
+    },
+    "dialogMaxWidth": 512,
+    "headingTopClosed": 62,
+    "headingTopOpen": 62,
+    "checks": [
+      "Open focuses textarea",
+      "Escape restores launcher focus",
+      "Repeated Ctrl+J retains original workspace-input focus",
+      "Hide then Ctrl+J opens dialog; Show bar restores launcher",
+      "Close after shortcut restores workspace-button focus",
+      "Visible API write-attempt counter stays0"
+    ],
+    "providerOrBackendCalls": false
+  },
+  "priorWebBatch": "Includes previously reviewed Inbox live/filter, category contrast and compact flow editor patches; see their exact local validation artifacts",
+  "lintLimit": "FlowEditor still6pre-existing hook lint errors; Inbox4pre-existing warnings. No new baseline diagnostics introduced. Full repository lint is not green.",
+  "deployment": {
+    "started": false,
+    "liveChanged": false,
+    "blocker": "VPS console has incomplete shell input. Browser sends text but its documented keyboard paths cannot deliver Ctrl+C; manual console interruption is required. No installer, build or restart started."
+  }
+}

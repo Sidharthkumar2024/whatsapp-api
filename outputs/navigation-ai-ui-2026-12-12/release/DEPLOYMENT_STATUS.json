@@ -1,0 +1,19 @@
+{
+  "status": "not_started",
+  "reason": "Authenticated console exists, but native text input stripped heredoc newlines and left an unexecuted secondary prompt; root needs a clean prompt before read-only reconciliation. No current baseline values were fabricated.",
+  "serverReconciliationCompleted": false,
+  "freshPreflightExecuted": false,
+  "installerGenerated": false,
+  "installerExecuted": false,
+  "webBuildStarted": false,
+  "liveServicesChanged": false,
+  "candidateScaffoldOnly": [
+    "prepare-release.py",
+    "installer.pyfrag",
+    "check-installer-guards.py"
+  ],
+  "resumeCollector": "reconcile-console-one-line.txt",
+  "collectorCommandBytes": 2653,
+  "oneLineCollectorSyntaxValidated": true,
+  "oneLineCollectorExecutedByPreparer": false
+}
