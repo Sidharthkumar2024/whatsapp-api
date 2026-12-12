@@ -1,0 +1,44 @@
+{
+  "status": "reviewed_local_inbox_filter_ui_not_deployed",
+  "runtimePath": "apps/web/src/components/WhatsAppInbox.tsx",
+  "sourcePatchSha256": "06d70618bb645900796aab28161f41e90e1851ad6d8145cd1f894f415c08b31c",
+  "beforeLocalSha256": "108e8a20868c77cde78436bbbd7573a8f9e0833ad19781c1f7f76c4adacea55c",
+  "afterLocalSha256": "fa25efd69f2e00cd4bb1b32d1352f11a2561d792fe145241c274c828091d3830",
+  "checks": {
+    "webTypesExitCode": 0,
+    "changedFileLintExitCode": 0,
+    "existingMemoizationWarnings": 4,
+    "independentSourceReviewApproved": true,
+    "responsiveBrowserCases": 16,
+    "themes": [
+      "light",
+      "dark"
+    ],
+    "viewportWidths": [
+      320,
+      390,
+      1024,
+      1440
+    ],
+    "callingFiltersShownAndHidden": true,
+    "largeCountsExercised": true,
+    "noHorizontalOverflow": true,
+    "assignmentLabelsAndCountsContained": true,
+    "assignmentButtonsDisjoint": true,
+    "statusFiltersOneRow": true,
+    "uniform44pxFilterControls": true,
+    "autoAssignQuickRepliesEqualWidths": true,
+    "whiteSwitchThumbInBothThemes": true
+  },
+  "validationScope": "Actual sidebar JSX and constants extracted/transpiled/rendered with fixed read-only fixture state, actual Tailwind/global/console CSS. No live API/hooks or filter interactions in this preview. Existing full Inbox E2E suite was not run.",
+  "unchanged": [
+    "filter event handlers",
+    "permissions",
+    "number-scope checks",
+    "count aria and semantics",
+    "prior Live badge fix",
+    "shared thread/composer toolbar sizes"
+  ],
+  "productionDeploymentPerformed": false,
+  "deploymentDependency": "Reviewed web release with current server authentication; direct SSH access remains unavailable"
+}

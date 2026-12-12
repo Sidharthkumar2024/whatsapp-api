@@ -1,0 +1,156 @@
+--- a/apps/web/src/components/WhatsAppInbox.tsx
++++ b/apps/web/src/components/WhatsAppInbox.tsx
+@@ -222,22 +222,18 @@
+   {
+     value: "all",
+     label: "All",
+-    colors: "bg-emerald-50 text-emerald-900 hover:bg-emerald-100 dark:bg-emerald-950 dark:text-emerald-200 dark:hover:bg-emerald-900",
+   },
+   {
+     value: "mine",
+     label: "Mine",
+-    colors: "bg-blue-50 text-blue-900 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-200 dark:hover:bg-blue-900",
+   },
+   {
+     value: "unassigned",
+     label: "Unassigned",
+-    colors: "bg-amber-50 text-amber-900 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900",
+   },
+   {
+     value: "assigned",
+     label: "Assigned",
+-    colors: "bg-violet-50 text-violet-900 hover:bg-violet-100 dark:bg-violet-950 dark:text-violet-200 dark:hover:bg-violet-900",
+   },
+ ] as const;
+ const STATUS_FILTERS = [
+@@ -262,10 +258,11 @@
+ const INBOX_COUNT_FIELDS = ["mine", "unassigned", "all", "assigned", "unread"] as const;
+ 
+ const INBOX_TOOL_BUTTON = "nx-workspace-button h-8 w-8 !px-0 dark:border-[#445761] dark:bg-[#202c33] dark:text-[#e9edef] dark:hover:bg-[#2a3942]";
+-const INBOX_TABS = "grid grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-1";
++const INBOX_HEADER_TOOL_BUTTON = "nx-workspace-button h-8 w-8 !px-0";
++const INBOX_TABS = "grid grid-cols-4 gap-1";
+ const INBOX_FILTER = "min-h-9 min-w-0 rounded-[10px] px-1.5 py-1 text-center text-xs font-semibold leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-current";
+-const INBOX_TAB = `${INBOX_FILTER} border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)]`;
+-const INBOX_SCOPE_FIELD = "nx-workspace-field !min-h-11 w-full truncate text-sm dark:border-[#384751] dark:bg-[#202c33] dark:text-[#e9edef]";
++const INBOX_TAB = `${INBOX_FILTER} !min-h-11 border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)]`;
++const INBOX_SCOPE_FIELD = "nx-workspace-field !min-h-11 w-full truncate text-sm";
+ 
+ function InboxAssigneeFilter({ selected, onChange }: { selected: string; onChange: (id: string) => void }) {
+   const [members, setMembers] = useState<{ id: string; name: string }[]>([]);
+@@ -1504,17 +1501,17 @@
+               disabled={listLoading}
+               title="Refresh chats"
+               aria-label="Refresh chats"
+-              className={INBOX_TOOL_BUTTON}
++              className={INBOX_HEADER_TOOL_BUTTON}
+             >
+               <RefreshCw aria-hidden="true" className="h-4 w-4" />
+             </button>
+             <button type="button" disabled={!whatsAppScope || listLoading || markingInboxRead || markingUnread} onClick={() => void markInboxRead()}
+-              title={whatsAppScope ? "Mark all WhatsApp chats as read" : "Bulk read is available for WhatsApp chats"} aria-label="Mark all as read" className={INBOX_TOOL_BUTTON}>
++              title={whatsAppScope ? "Mark all WhatsApp chats as read" : "Bulk read is available for WhatsApp chats"} aria-label="Mark all as read" className={INBOX_HEADER_TOOL_BUTTON}>
+               <CheckCheck aria-hidden="true" className="h-4 w-4" />
+             </button>
+             {user.tenantId && (
+               <button ref={browserNotificationsButton} type="button" aria-label="Desktop notifications" title="Desktop notifications" aria-expanded={showBrowserNotifications}
+-                aria-controls={showBrowserNotifications ? "inbox-browser-notifications" : undefined} onClick={() => setShowBrowserNotifications((open) => !open)} className={INBOX_TOOL_BUTTON}>
++                aria-controls={showBrowserNotifications ? "inbox-browser-notifications" : undefined} onClick={() => setShowBrowserNotifications((open) => !open)} className={INBOX_HEADER_TOOL_BUTTON}>
+                 <BellRing aria-hidden="true" className="size-4" />
+               </button>
+             )}
+@@ -1523,7 +1520,7 @@
+               onClick={() => setPreference(dark ? "light" : "dark")}
+               title={dark ? "Switch to light mode" : "Switch to dark mode"}
+               aria-label="Toggle theme"
+-              className={INBOX_TOOL_BUTTON}
++              className={INBOX_HEADER_TOOL_BUTTON}
+             >
+               {dark ? (
+                 <Sun className="h-4 w-4" />
+@@ -1539,22 +1536,22 @@
+           )}
+         </div>
+         {canManageQuickReplies && (
+-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 px-3 pb-2 pt-1">
++          <div className={`grid shrink-0 gap-2 px-3 pb-2 pt-1 ${autoAssign !== null ? "grid-cols-2" : "grid-cols-1"}`}>
+             {autoAssign !== null && (
+               <button type="button" role="switch" aria-label="Auto-assign" aria-checked={autoAssign} disabled={autoAssignSaving} onClick={() => void flipAutoAssign()}
+                 title="Share new chats among available agents"
+-                className={`inline-flex min-h-9 items-center gap-2 rounded-[10px] border px-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-70 ${
++                className={`inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-[10px] border px-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-70 ${
+                   autoAssign
+                     ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]"
+-                    : "border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)]"
++                    : "border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)]"
+                 }`}>
+                 <span aria-hidden="true" className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${autoAssign ? "bg-[#197f5d]" : "bg-[#6a7b74]"}`}>
+-                  <span className={`absolute left-0.5 top-0.5 size-3 rounded-full bg-white transition-transform ${autoAssign ? "translate-x-3" : ""}`} />
++                  <span className={`absolute left-0.5 top-0.5 size-3 rounded-full bg-[rgb(255,255,255)] transition-transform ${autoAssign ? "translate-x-3" : ""}`} />
+                 </span>
+                 <span>Auto-assign {autoAssign ? "on" : "off"}</span>
+               </button>
+             )}
+-            <Link href={platformAppHref(`/canned-replies?${quickRepliesQuery}`)} className="nx-workspace-button min-h-9 text-xs">
++            <Link href={platformAppHref(`/canned-replies?${quickRepliesQuery}`)} className="nx-workspace-button min-h-11 w-full text-xs">
+               <ClipboardList aria-hidden="true" className="size-4" />
+               Quick replies
+             </Link>
+@@ -1630,7 +1627,7 @@
+         {/* Search */}
+         <div className="flex items-center gap-2 px-3 pb-2">
+           <div className="relative min-w-0 flex-1">
+-            <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#648478] dark:text-[#b7c2c9]" />
++            <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--nx-muted)]" />
+             <input
+               value={search}
+               onChange={(e) => setSearch(e.target.value)}
+@@ -1639,7 +1636,7 @@
+               aria-describedby="inbox-search-help"
+               placeholder="Search chats"
+               maxLength={80}
+-              className="nx-workspace-field w-full pl-8 dark:border-[#384751] dark:bg-[#202c33] dark:text-[#e9edef]"
++              className={`${INBOX_SCOPE_FIELD} pl-8`}
+             />
+           </div>
+           <button
+@@ -1648,7 +1645,7 @@
+             aria-describedby={inboxCounts ? `${countDescriptionId}-unread` : undefined}
+             title={inboxCounts ? `${inboxCounts.unread.toLocaleString()} unread WhatsApp chats across statuses` : undefined}
+             onClick={() => setUnreadOnly((current) => !current)}
+-            className="nx-workspace-button min-h-9 shrink-0 aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)]"
++            className="nx-workspace-button min-h-11 shrink-0 text-xs aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)]"
+           >
+             Unread
+             {inboxCounts && <InboxCount count={inboxCounts.unread} />}
+@@ -1656,7 +1653,7 @@
+         </div>
+ 
+         <p id="inbox-search-help" className="sr-only">Search all accessible chats by contact name, visible phone number or message text.</p>
+-        <div role="group" aria-label="Activity filters" className="flex shrink-0 flex-wrap gap-1.5 px-3 pb-2">
++        <div role="group" aria-label="Activity filters" className="flex shrink-0 flex-wrap items-end gap-1.5 px-3 pb-2">
+           {whatsAppScope && callHistoryFilters && <>
+             <button type="button" aria-pressed={callsOnly} title="Chats with saved incoming WhatsApp call history" onClick={() => setCallsOnly(value => !value)} className="nx-workspace-button min-h-11 text-xs aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]">Calls</button>
+             <button type="button" aria-pressed={missedCallsOnly} title="Chats with an actual missed WhatsApp call" onClick={() => setMissedCallsOnly(value => !value)} className="nx-workspace-button min-h-11 text-xs aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]">Missed calls</button>
+@@ -1675,10 +1672,10 @@
+         </div>
+         <p id="inbox-bot-active-help" className={botStatus !== "all" ? "shrink-0 px-3 pb-2 text-xs text-[var(--nx-muted)]" : "sr-only"}>{BOT_STATUS_FILTERS.find(item => item.value === botStatus)?.description}</p>
+ 
+-        <div className="space-y-1.5 border-b border-[#e3eae6] px-3 pb-2 dark:border-[#2a3942]">
++        <div className="space-y-1.5 border-b border-[var(--nx-border)] px-3 pb-2">
+           {!agentPortal && user.role !== "AGENT" && (
+             <div role="group" aria-label="Assignment filters" className="grid grid-cols-2 gap-1.5">
+-              {ASSIGNMENT_FILTERS.map(({ value, label, colors }) => (
++              {ASSIGNMENT_FILTERS.map(({ value, label }) => (
+                 <button
+                   key={value}
+                   type="button"
+@@ -1689,7 +1686,7 @@
+                     setAssignment(value);
+                     if (value !== "assigned") setAssignedAgentId("");
+                   }}
+-                  className={`${INBOX_FILTER} flex !min-h-11 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-xl !px-2 aria-pressed:ring-2 aria-pressed:ring-inset aria-pressed:ring-current ${colors}`}
++                  className={`${INBOX_TAB} flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 !px-2`}
+                 >
+                   <span>{label}</span>
+                   {inboxCounts && <InboxCount count={inboxCounts[value]} />}

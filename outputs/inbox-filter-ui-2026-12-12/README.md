@@ -1,0 +1,7 @@
+# Chats filter UI — reviewed, not deployed
+
+This bounded Inbox styling patch aligns filter/search controls at44px, bottom-aligns activity buttons with their labelled select, gives Auto-assign and Quick replies equal columns, preserves the white switch thumb in dark mode, and uses neutral assignment surfaces with one green selection. Header color changes use a separate constant, leaving thread/composer toolbar styling unchanged. Status tabs stay in one row at320px.
+
+Web types pass; lint has zero errors and four existing memoization warnings. Independent review approved only this hunk. Sixteen actual-browser cases rendered the extracted source JSX/constants against fixed read-only fixture state and real Tailwind/global/console CSS: two themes, four widths320/390/1024/1440, calling filters on/off, large counts. No overflow, label/count escape or button overlap; all filter controls44px; switch thumb white. This is isolated responsive CSS acceptance, not a full app-hook or API test.
+
+Filter handlers, permissions, number restrictions and count accessibility are unchanged. The prior Live badge fix is retained and remains a separate unpublished runtime dependency. Only source-only.patch is proposed; the complete component has unrelated pre-existing edits and must not be bulk-published or deployed. Current server access still blocks deployment. Rollback is the exact matching-source patch reversed.
