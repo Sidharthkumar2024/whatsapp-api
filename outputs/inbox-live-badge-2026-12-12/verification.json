@@ -1,0 +1,36 @@
+{
+  "status": "reviewed_local_color_fix_not_deployed",
+  "changedRuntimePath": "apps/web/src/components/WhatsAppInbox.tsx",
+  "runtimePatchSha256": "15f9ad03da58b30e5906c998684e0cdf442734478d9cb739716e92c8cef42d03",
+  "beforeLocalFileSha256": "cd432c8739d62aad3c4e9021aca06d5301f76a0229b1ef1d85ed0043e102fcbd",
+  "afterLocalFileSha256": "108e8a20868c77cde78436bbbd7573a8f9e0833ad19781c1f7f76c4adacea55c",
+  "typeCheckExitCode": 0,
+  "changedFileLintExitCode": 0,
+  "existingMemoizationWarnings": 4,
+  "renderedActualTailwindGlobalConsoleCss": true,
+  "liveBaselineObserved": {
+    "text": "Live",
+    "tooltip": "Realtime connected",
+    "textColor": "rgb(102, 102, 111)",
+    "dotColor": "rgb(10, 10, 11)"
+  },
+  "fixedRenderedColors": {
+    "light": {
+      "text": "rgb(18, 98, 72)",
+      "dot": "rgb(11, 133, 96)",
+      "background": "rgb(232, 245, 237)"
+    },
+    "dark": {
+      "text": "rgb(217, 253, 211)",
+      "dot": "rgb(110, 231, 183)",
+      "background": "rgb(0, 92, 75)"
+    }
+  },
+  "pollingRemainsNeutral": true,
+  "originalColorConflictReproducedInBothThemes": true,
+  "realtimeStateLogicChanged": false,
+  "dotAriaHidden": true,
+  "fullInboxE2eSuiteExecuted": false,
+  "independentSourceReview": "Approved exact styling hunk; excludes unrelated dirty source",
+  "deploymentBlocker": "Pinned host matched, direct SSH rejected existing authentication. Browser console previously required owner paste. No production changes for this badge."
+}
