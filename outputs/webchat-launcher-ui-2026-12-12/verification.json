@@ -1,0 +1,48 @@
+{
+  "status": "reviewed_widget_launcher_ui_source_not_deployed",
+  "runtimePath": "apps/api/src/services/webchatWidget.service.ts",
+  "existingTestPath": "apps/web/e2e/webchat-preview.spec.ts",
+  "sourcePatchSha256": "0dfdee1c94bc2bc7ca4f91e6e67c855dc954274359c05bd3aae15ff3727420ca",
+  "testPatchSha256": "a0eca713cc9d1135b02142380e415fb9702005c9b49a28efc099d64c65ad098d",
+  "checks": {
+    "existingApiUnitTests": 14,
+    "apiUnitFailures": 0,
+    "apiTypeCheckExitCode": 0,
+    "webTypeCheckExitCode": 0,
+    "changedExistingE2eLintExitCode": 0,
+    "fullPortalE2eSuiteExecuted": false,
+    "independentSourceReviewApproved": true
+  },
+  "browserAcceptance": {
+    "actualGeneratedScriptExecutedInPreviewMode": true,
+    "launcherPx": [
+      56,
+      56
+    ],
+    "svgPx": [
+      24,
+      24
+    ],
+    "iconCenterOffsetPx": [
+      0,
+      0
+    ],
+    "borderPx": 0,
+    "shadow": "0 4px 14px rgba(15,23,42,.16)",
+    "allFourIconsRenderAsSvg": true,
+    "nativeButtonTitleAttribute": null,
+    "accessibleLabelRetained": true,
+    "expandedStateRetained": true,
+    "previewInputAndSendDisabled": true,
+    "escapeClosesAndRestoresFocus": true,
+    "narrowIframeWidth": 280,
+    "leftAndRightInsideViewport": true,
+    "leftConfiguredGreenPreserved": true,
+    "rightConfiguredPurplePreserved": true
+  },
+  "unrelatedBehaviorChanged": false,
+  "providerMessagesSent": false,
+  "productionDeployed": false,
+  "deploymentDependency": "API service release required; no current authenticated direct SSH access",
+  "tooltipScope": "Live launcher has no title attribute. No claim that screenshot browser/host tooltip was fixed."
+}
