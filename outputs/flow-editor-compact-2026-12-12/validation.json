@@ -1,0 +1,76 @@
+{
+  "status": "source_reviewed_and_local_interactive_acceptance_passed_not_deployed",
+  "fullWebTypeCheck": {
+    "passed": true,
+    "command": "npm run type-check --workspace @nexaflow/web -- --incremental false"
+  },
+  "scopedLint": {
+    "pageBindingsAndChangedE2ePassed": true,
+    "editorFullLintPassed": false,
+    "editorBaselineErrors": 6,
+    "editorCurrentErrors": 6,
+    "ruleAndHeadlineSetsUnchanged": true,
+    "rules": {
+      "react-hooks/refs": 5,
+      "react-hooks/immutability": 1
+    }
+  },
+  "independentSourceReviews": {
+    "headerBindings": "approved",
+    "editorDensity": "approved",
+    "responsiveToolbar": "approved"
+  },
+  "targetedE2eSource": {
+    "newCases": 2,
+    "fullPlaywrightSuiteRun": false
+  },
+  "browserAcceptance": {
+    "method": "CUA interacting with local esbuild fixture using actual changed React components and styles; auth/router/API/shell fixture shims",
+    "fictionalFlow": true,
+    "backendOrProviderRequests": false,
+    "observedFixtureWrites": 0,
+    "responsiveWidths": [
+      320,
+      390,
+      687,
+      1024,
+      1512,
+      1920
+    ],
+    "height": 850,
+    "toolbarHeightAllWidthsPx": 46,
+    "pageHorizontalOverflow": false,
+    "desktop1512": {
+      "canvasWidthPx": 1000,
+      "canvasHeightPx": 683.5,
+      "canvasTopPx": 126.5,
+      "paletteWidthPx": 192,
+      "inspectorWidthPx": 288
+    },
+    "checks": [
+      "Light and dark themes exercised",
+      "All three header section buttons open native settings dialog",
+      "Loop input 37 retained across Escape and reopen",
+      "Channel priority 23 retained across tabs and close/reopen",
+      "Escape returns focus to section opener",
+      "Initial and changed reply-channels hash opens dialog",
+      "320px dialog fits viewport with no horizontal overflow",
+      "Tab from Test reaches and reveals offscreen Versions action at320px",
+      "Palette search shows accessible Send image action",
+      "Local add changes node count3to4; Undo returns3",
+      "Final reload restores clean fictional flow"
+    ],
+    "limitations": [
+      "Local fixture, not full production auth/API or end-to-end provider acceptance",
+      "Mobile editor stacks panels and scrolls vertically",
+      "Local fallback fonts may differ from production",
+      "Fresh live page showed one Reply channels section; screenshot duplicate was not reproduced"
+    ]
+  },
+  "production": {
+    "deployed": false,
+    "liveFlowMutations": false,
+    "blocker": "Existing direct VPS SSH authentication rejected; new release has not been installed"
+  },
+  "scope": "Presentation only. Existing graph operations, mutation controllers, provider permissions, saved live flows and schedules retained."
+}

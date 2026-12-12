@@ -1,0 +1,41 @@
+{
+  "baselineErrors": 6,
+  "currentErrors": 6,
+  "baselineWarnings": 0,
+  "currentWarnings": 0,
+  "diagnosticRulesAndHeadlinesUnchanged": true,
+  "diagnostics": [
+    {
+      "ruleId": "react-hooks/refs",
+      "severity": 2,
+      "messageHeadline": "Error: Cannot access refs during render"
+    },
+    {
+      "ruleId": "react-hooks/refs",
+      "severity": 2,
+      "messageHeadline": "Error: Cannot access refs during render"
+    },
+    {
+      "ruleId": "react-hooks/refs",
+      "severity": 2,
+      "messageHeadline": "Error: Cannot access refs during render"
+    },
+    {
+      "ruleId": "react-hooks/refs",
+      "severity": 2,
+      "messageHeadline": "Error: Cannot access refs during render"
+    },
+    {
+      "ruleId": "react-hooks/immutability",
+      "severity": 2,
+      "messageHeadline": "Error: This value cannot be modified"
+    },
+    {
+      "ruleId": "react-hooks/refs",
+      "severity": 2,
+      "messageHeadline": "Error: Cannot access refs during render"
+    }
+  ],
+  "fullLintPassed": false,
+  "note": "Full messages include shifted codeframe line numbers; baseline and after rule/severity/headlines are compared."
+}

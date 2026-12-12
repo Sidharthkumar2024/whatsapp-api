@@ -1,0 +1,54 @@
+{
+  "status": "pass",
+  "controllers": [
+    {
+      "path": "apps/web/app/flows/[id]/edit/page.tsx",
+      "controller": "handleSave",
+      "identical": true,
+      "sha256": "304d16f05405be25e7f448b6605711054ccb66ecb4ce4997ca010271a3730f04"
+    },
+    {
+      "path": "apps/web/app/flows/[id]/edit/page.tsx",
+      "controller": "publish",
+      "identical": true,
+      "sha256": "86deac92ba009cc7f89cdff9b1f1f119413f1f4ee91bb669b4b8d9d68d27630e"
+    },
+    {
+      "path": "apps/web/app/flows/[id]/edit/page.tsx",
+      "controller": "unpublish",
+      "identical": true,
+      "sha256": "8709f94b13ee9dbcd1059195758a96bcdc048907bb33b828bae27e5ad7584778"
+    },
+    {
+      "path": "apps/web/app/flows/[id]/edit/page.tsx",
+      "controller": "toggleActive",
+      "identical": true,
+      "sha256": "b734560e60537519add69f41203f30c590e8fe8fc274bc41284313a70d9f7377"
+    },
+    {
+      "path": "apps/web/app/flows/[id]/edit/page.tsx",
+      "controller": "applyVersion",
+      "identical": true,
+      "sha256": "fdf0db286f49566cc4b01ba724bb527e0df82598cdbe6b7e8f41322aaaab79bc"
+    },
+    {
+      "path": "apps/web/app/flows/[id]/edit/page.tsx",
+      "controller": "loopLimitsSave",
+      "identical": true,
+      "sha256": "d05c17812b285be96a2bec37914765f9f3b6aa8e738bb677a4bdb82863572552"
+    },
+    {
+      "path": "apps/web/src/components/FlowChannelBindings.tsx",
+      "controller": "load",
+      "identical": true,
+      "sha256": "d67137496118d43161fd17491ada9d9c3fde72cb39968c274a801c4c0d3223d8"
+    },
+    {
+      "path": "apps/web/src/components/FlowChannelBindings.tsx",
+      "controller": "save",
+      "identical": true,
+      "sha256": "8bf166b3c30a0f88dee04469b59356f0894494998cbe6a2ad17c066d61dc0a36"
+    }
+  ],
+  "productionActionsExecuted": false
+}

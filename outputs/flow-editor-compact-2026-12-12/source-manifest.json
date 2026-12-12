@@ -1,0 +1,33 @@
+{
+  "publication": "bounded patches from exact task-entry snapshots; unrelated worktree modifications excluded",
+  "files": [
+    {
+      "path": "apps/web/app/flows/[id]/edit/page.tsx",
+      "preimageSha256": "3f8011356e24803ac30874bca503af9d58be40ada0ecddbc94b0d8b5ca1ce476",
+      "postimageSha256": "2f6ccb8610914585b87545808482e5107302008620e8f0b0dc2bc4f9336fe536",
+      "bytes": 35962,
+      "scope": "runtime"
+    },
+    {
+      "path": "apps/web/src/components/FlowChannelBindings.tsx",
+      "preimageSha256": "023e37c1bc5aab726fcca574132b56c1b077e83869f7e01f9abff253704e9da6",
+      "postimageSha256": "bcff5bb313de54ca3ed5839899d0ac31b0388a9c57afdecd89657aeff6b3f903",
+      "bytes": 11821,
+      "scope": "runtime"
+    },
+    {
+      "path": "apps/web/src/components/FlowEditor.tsx",
+      "preimageSha256": "e1cab89289bdac292ec0fbed9416e69421c3f33b615d245dd821d42aab009990",
+      "postimageSha256": "ffa56ae5772a18c1e535362b91676c628a0511e2ea7348b5b181c5e55153524a",
+      "bytes": 193534,
+      "scope": "runtime"
+    },
+    {
+      "path": "apps/web/e2e/flow-channel-bindings.spec.ts",
+      "preimageSha256": "09f6cc9a5d96544657ba3648868cee86f5b27d3ca02586f45fbccd9006c12b53",
+      "postimageSha256": "59692e8755cf15c06d34935e480de0bbfe6cbfe87b40510f4f7ffb67ad018b76",
+      "bytes": 15515,
+      "scope": "targeted_e2e_source"
+    }
+  ]
+}

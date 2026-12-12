@@ -1,0 +1,16 @@
+{
+  "status": "pass",
+  "method": "git apply --check against exact task-entry preimages in isolated temporary directory",
+  "checks": [
+    {
+      "patch": "source-only.patch",
+      "exitCode": 0,
+      "stderr": ""
+    },
+    {
+      "patch": "header-test-only.patch",
+      "exitCode": 0,
+      "stderr": ""
+    }
+  ]
+}

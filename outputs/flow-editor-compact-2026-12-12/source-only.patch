@@ -1,0 +1,260 @@
+--- a/apps/web/app/flows/[id]/edit/page.tsx
++++ b/apps/web/app/flows/[id]/edit/page.tsx
+@@ -4,7 +4,7 @@
+ import { useEffect, useRef, useState, type FormEvent } from "react";
+ import Link from "next/link";
+ import { useParams } from "next/navigation";
+-import { ArrowLeft, Rocket, Zap } from "lucide-react";
++import { ArrowLeft, CalendarClock, Radio, Repeat2, Rocket, X, Zap } from "lucide-react";
+ import { useAuth } from "../../../../src/hooks/useAuth";
+ import { DashboardShell } from "../../../../src/components/DashboardShell";
+ import { FlowSchedulePanel } from "../../../../src/components/FlowSchedulePanel";
+@@ -70,6 +70,9 @@
+ const triggerLabels = new Map<string, string>(FLOW_TRIGGERS.map(({ value, label }) => [value, label]));
+ const inboundTriggers = new Set<string>(["keyword", "message_received", "ad_referral", "first_message", "outside_business_hours", "unmatched_message"]);
+ const triggerField = "mt-1 block w-full rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-2 py-1.5 text-sm text-[var(--nx-text)] outline-none focus:border-[var(--ag-green-strong)] focus:ring-1 focus:ring-[var(--ag-green-strong)]";
++const headerControl = "nx-workspace-button h-8 !min-h-8 whitespace-nowrap !px-2 !text-xs";
++type SettingsSection = "limits" | "channels" | "schedule";
++const settingsLabels: Record<SettingsSection, string> = { limits: "Loop limits", channels: "Reply channels", schedule: "Scheduled runs" };
+ 
+ function regexMode(definition: FlowDefinition | null) {
+   const starts = definition?.nodes.filter((node) => node.type === "START") ?? [];
+@@ -112,6 +115,25 @@
+   const [publishProblems, setPublishProblems] = useState<FlowProblem[]>([]);
+   const publishBlocked = publishProblems.some(problem => problem.severity === "error");
+   const publishDialog = useRef<HTMLDialogElement>(null);
++  const settingsDialog = useRef<HTMLDialogElement>(null);
++  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
++
++  useEffect(() => {
++    if (!flow?.id) return;
++    const openChannels = () => {
++      if (window.location.hash !== "#reply-channels") return;
++      setSettingsSection("channels");
++      if (!settingsDialog.current?.open) settingsDialog.current?.showModal();
++    };
++    openChannels();
++    window.addEventListener("hashchange", openChannels);
++    return () => window.removeEventListener("hashchange", openChannels);
++  }, [flow?.id]);
++
++  function openSettings(section: SettingsSection) {
++    setSettingsSection(section);
++    if (!settingsDialog.current?.open) settingsDialog.current?.showModal();
++  }
+ 
+   function setSettings(content: VersionContent) {
+     setTimeoutMinutes(content.timeoutMinutes);
+@@ -253,14 +275,14 @@
+ 
+   return (
+     <DashboardShell user={user} signOut={signOut}>
+-      <header className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2.5">
+-        <div className="flex min-w-0 items-center gap-3">
++      <header className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2">
++        <div className="flex min-w-0 flex-1 items-center gap-2">
+           <Link href="/chatbot" aria-label="Back to Automation" className="nx-workspace-button w-8 px-0">
+             <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+           </Link>
+           <div className="min-w-0">
+             <div className="flex flex-wrap items-center gap-2">
+-            <h1 className="break-words text-base font-semibold text-[var(--nx-text)]">{flow.name}</h1>
++            <h1 className="truncate text-sm font-semibold text-[var(--nx-text)]" title={flow.name}>{flow.name}</h1>
+             <span
+               className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                 isPublished
+@@ -272,20 +294,26 @@
+             </span>
+             {isPublished && flow.draft && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">Unpublished draft changes</span>}
+             </div>
+-            <p className="text-xs text-[var(--nx-muted)]">
++            <p className="mt-0.5 truncate text-[11px] text-[var(--nx-muted)]">
+             Trigger: <b>{flow.trigger}</b>
+             {flow.triggerKeywords.length > 0 &&
+               ` · keywords: ${flow.triggerKeywords.join(", ")}`}
+             </p>
+           </div>
+         </div>
+-        <div className="flex flex-wrap items-center gap-2">
++        <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="group" aria-label="Chatbot settings and status">
++          <button type="button" className={headerControl} aria-haspopup="dialog" aria-controls="flow-settings-dialog" aria-expanded={settingsSection === "limits"}
++            onClick={() => openSettings("limits")}><Repeat2 aria-hidden="true" className="size-3.5" />Loop limits</button>
++          <button type="button" className={headerControl} aria-haspopup="dialog" aria-controls="flow-settings-dialog" aria-expanded={settingsSection === "channels"}
++            onClick={() => openSettings("channels")}><Radio aria-hidden="true" className="size-3.5" />Reply channels</button>
++          <button type="button" className={headerControl} aria-haspopup="dialog" aria-controls="flow-settings-dialog" aria-expanded={settingsSection === "schedule"}
++            onClick={() => openSettings("schedule")}><CalendarClock aria-hidden="true" className="size-3.5" />Schedules</button>
+         {isPublished && (
+-          <button type="button" onClick={() => void unpublish()} disabled={changingStatus} className="nx-workspace-button">Unpublish</button>
++          <button type="button" onClick={() => void unpublish()} disabled={changingStatus} className={headerControl}>Unpublish</button>
+         )}
+         {isPublished && (
+           <button type="button" role="switch" aria-label="Flow active" aria-checked={flow.isActive} onClick={() => void toggleActive()} disabled={changingStatus}
+-            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] aria-checked:border-[var(--ag-green-strong)] aria-checked:bg-[var(--nx-live-soft)] aria-checked:text-[var(--ag-green-strong)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50">
++            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2 text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] aria-checked:border-[var(--ag-green-strong)] aria-checked:bg-[var(--nx-live-soft)] aria-checked:text-[var(--ag-green-strong)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50">
+             <span aria-hidden="true" className={`h-2 w-2 rounded-full ${flow.isActive ? "bg-[var(--nx-live)]" : "bg-[var(--nx-muted)]"}`} />
+             {flow.isActive ? "On" : "Off"}
+           </button>
+@@ -303,8 +331,17 @@
+       )}
+ 
+ 
+-      <details className="mb-2 max-h-52 shrink-0 overflow-y-auto rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-1.5">
+-        <summary className="cursor-pointer text-sm font-semibold text-[var(--nx-text)]">Loop limits</summary>
++      <dialog id="flow-settings-dialog" ref={settingsDialog} aria-labelledby="flow-settings-title" onClose={() => setSettingsSection(null)}
++        className="m-auto max-h-[85dvh] w-[calc(100vw-2rem)] max-w-2xl overflow-y-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-[var(--nx-text)] shadow-xl backdrop:bg-black/40">
++        <div className="mb-3 flex items-center justify-between gap-3">
++          <h2 id="flow-settings-title" className="text-sm font-semibold">{settingsSection ? settingsLabels[settingsSection] : "Chatbot settings"}</h2>
++          <button type="button" aria-label="Close chatbot settings" className={`${headerControl} w-8 !px-0`} onClick={() => settingsDialog.current?.close()}><X aria-hidden="true" className="size-4" /></button>
++        </div>
++        <div role="group" aria-label="Settings sections" className="mb-4 flex flex-wrap gap-1.5">
++          {(["limits", "channels", "schedule"] as const).map(section => <button key={section} type="button" className={headerControl}
++            aria-pressed={settingsSection === section} onClick={() => setSettingsSection(section)}>{settingsLabels[section]}</button>)}
++        </div>
++      <section hidden={settingsSection !== "limits"} aria-label="Loop limit settings">
+         <p className="mt-2 text-xs text-[var(--nx-muted)]">
+           Stop a chat that keeps going round in circles. Applies right away to this chatbot, without publishing.
+         </p>
+@@ -342,11 +379,17 @@
+         </div>
+         <p className="mt-2 text-xs text-[var(--nx-muted)]">&quot;Same step without a reply&quot; counts how often one step runs before the customer answers; a menu the customer keeps using is fine. Suggested: 3.</p>
+         {limitsNote && <p role="status" className="mt-1 text-xs text-[var(--nx-text)]">{limitsNote}</p>}
+-      </details>
+-
+-      <FlowChannelBindings key={flow.id} flowId={flow.id} published={isPublished} active={flow.isActive} />
++      </section>
++
++      <section hidden={settingsSection !== "channels"} aria-label="Reply channel settings">
++      <FlowChannelBindings key={flow.id} flowId={flow.id} published={isPublished} active={flow.isActive} embedded />
++      </section>
++      <section hidden={settingsSection !== "schedule"} aria-label="Scheduled run settings">
++      {flow.trigger !== "scheduled_date" && <p className="mb-3 text-xs text-[var(--nx-muted)]">Scheduling a new run requires the Scheduled date and time trigger. Any existing scheduled runs remain listed below.</p>}
+       <FlowSchedulePanel key={flow.id} flowId={flow.id} configured={flow.trigger === "scheduled_date"}
+         enabled={flow.trigger === "scheduled_date" && isPublished && flow.isActive} />
++      </section>
++      </dialog>
+ 
+       <FlowEditor
+         key={`${flow.id}:${canvasRevision}`}
+--- a/apps/web/src/components/FlowChannelBindings.tsx
++++ b/apps/web/src/components/FlowChannelBindings.tsx
+@@ -14,7 +14,7 @@
+ const signature = (whatsapp: boolean, rows: Binding[]) => JSON.stringify([whatsapp, rows.filter(row => row.enabled).map(row => [rowKey(row), row.priority]).sort()]);
+ 
+ /** Explicit assignments reuse the server's versioned native flow runtime. */
+-export function FlowChannelBindings({ flowId, published, active }: { flowId: string; published: boolean; active: boolean }) {
++export function FlowChannelBindings({ flowId, published, active, embedded = false }: { flowId: string; published: boolean; active: boolean; embedded?: boolean }) {
+   const [session] = useState(captureBrowserSession);
+   const [saved, setSaved] = useState<Saved | null>(null);
+   const [connections, setConnections] = useState<Connection[]>([]);
+@@ -91,8 +91,8 @@
+     } finally { savingRef.current = false; if (current(request)) setSaving(false); }
+   }
+ 
+-  return <details id="reply-channels" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)} className="mb-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-[var(--nx-text)]">
+-    <summary className="cursor-pointer text-sm font-semibold">Reply channels</summary>
++  return <details id="reply-channels" open={embedded || expanded} onToggle={event => setExpanded(event.currentTarget.open)} className={embedded ? "text-[var(--nx-text)]" : "mb-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-[var(--nx-text)]"}>
++    <summary className={embedded ? "hidden" : "cursor-pointer text-sm font-semibold"}>Reply channels</summary>
+     {accountChanged ? <p role="alert" className="nx-status-danger mt-3 rounded-lg border p-3 text-sm">The browser account changed. Reopen this chatbot before changing channels.</p> : <>
+       <p className="mt-3 text-sm text-[var(--nx-muted)]">Choose where this chatbot answers. Save channel settings separately from the canvas. New native connections stay off until you select them.</p>
+       {!published || !active ? <p className="mt-3 rounded-lg border border-[var(--nx-border)] p-3 text-sm">Publish and activate this chatbot before enabling a native reply channel. You can remove existing assignments.</p> : null}
+--- a/apps/web/src/components/FlowEditor.tsx
++++ b/apps/web/src/components/FlowEditor.tsx
+@@ -161,7 +161,7 @@
+ const MEDIA_MESSAGE_KINDS: Record<string, WaMediaKind> = { IMAGE: "image", VIDEO: "video", AUDIO: "audio", DOCUMENT: "document", STICKER: "sticker" };
+ const stopOutsideWindow = { fallbackTemplateId: null, fallbackBodyParams: [] };
+ const CONDITION_OUTPUTS = [{ key: "yes", label: "Yes" }, { key: "no", label: "No" }];
+-const editorControl = "inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-sm font-medium text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] aria-pressed:border-[var(--ag-green-strong)] aria-pressed:bg-[var(--nx-live-soft)] aria-pressed:text-[var(--ag-green-strong)] aria-expanded:border-[var(--ag-green-strong)] aria-expanded:bg-[var(--nx-live-soft)] aria-expanded:text-[var(--ag-green-strong)] disabled:opacity-50";
++const editorControl = "inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2 text-xs font-medium text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] aria-pressed:border-[var(--ag-green-strong)] aria-pressed:bg-[var(--nx-live-soft)] aria-pressed:text-[var(--ag-green-strong)] aria-expanded:border-[var(--ag-green-strong)] aria-expanded:bg-[var(--nx-live-soft)] aria-expanded:text-[var(--ag-green-strong)] disabled:opacity-50";
+ const triggerControl = "nodrag nopan grid size-7 shrink-0 place-items-center rounded-full border shadow-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current";
+ const triggerAddTone = "border-[#059669] bg-[#ecfdf5] text-[#065f46] hover:bg-[#d1fae5] dark:border-emerald-400 dark:bg-[#1c4938] dark:text-emerald-200 dark:hover:bg-[#285d47]";
+ const triggerRemoveTone = "border-[#ef4444] bg-[#fef2f2] text-[#b91c1c] hover:bg-[#fee2e2] dark:border-red-400 dark:bg-[#4a232a] dark:text-red-200 dark:hover:bg-[#623039]";
+@@ -1376,7 +1376,7 @@
+ 
+   return (
+     <section ref={editorRef} aria-label="Chatbot canvas" className="flex min-h-0 flex-col gap-2 xl:flex-1">
+-      <div role="group" aria-label="Chatbot builder controls" className="sticky top-14 z-10 flex shrink-0 flex-wrap items-center gap-1.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2">
++      <div role="group" aria-label="Chatbot builder controls" className="nx-scroll sticky top-0 z-10 flex min-w-0 shrink-0 items-center gap-1 overflow-x-auto overscroll-x-contain rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1.5 xl:flex-wrap xl:overflow-visible [&>button]:!min-h-8 [&>button]:!px-2 [&>button]:!text-xs">
+         {triggerSettings && <button ref={triggerButtonRef} type="button" aria-expanded={triggerOpen} onClick={() => {
+           if (triggerOpen) clearCanvasSelection();
+           else if (startNode) focusCanvasStep(startNode.id);
+@@ -1455,17 +1455,17 @@
+           <AlertTriangle aria-hidden="true" size={16} /> {errorCount ? `${errorCount} to fix` : `${readiness.length} to review`}
+         </button>}
+         {publishAction?.(dirty || saving, getDefinition)}
+-        <span role="status" className={`rounded-full px-2.5 py-1 text-xs font-medium ${dirty || triggerDirty ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>
++        <span role="status" className={`shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-medium ${dirty || triggerDirty ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>
+           {dirty || triggerDirty ? "Unsaved changes" : "Draft up to date"}
+         </span>
+         {saveError && <span role="alert" className="rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">{saveError}</span>}
+       </div>
+-      <div className="grid min-w-0 gap-2 xl:min-h-0 xl:flex-1 xl:grid-rows-[minmax(0,1fr)] xl:grid-cols-[14rem_minmax(0,1fr)_21rem]">
++      <div className="grid min-w-0 gap-2 xl:min-h-0 xl:flex-1 xl:grid-rows-[minmax(0,1fr)] xl:grid-cols-[12rem_minmax(0,1fr)_18rem]">
+       {/* Left palette */}
+-      <aside aria-label="Bot actions" className="flex max-h-52 min-h-0 flex-col overflow-hidden rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] xl:max-h-none">
+-        <div className="border-b border-[var(--nx-border)] p-3">
++      <aside aria-label="Bot actions" className="flex max-h-40 min-h-0 flex-col overflow-hidden rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] xl:max-h-none">
++        <div className="border-b border-[var(--nx-border)] p-2">
+           <div className="mb-2 flex items-center justify-between gap-2">
+-            <h2 className="text-sm font-semibold text-[var(--nx-text)]">Bot actions</h2>
++            <h2 className="text-xs font-semibold text-[var(--nx-text)]">Bot actions</h2>
+             {addingAfterId && <button type="button" onClick={cancelConnectedAdd} aria-label="Cancel connected add" title="Cancel connected add" className="grid size-7 shrink-0 place-items-center rounded-lg text-[var(--nx-text)] hover:bg-[var(--nx-control-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]"><X aria-hidden="true" className="size-4" /></button>}
+           </div>
+           <div className="relative">
+@@ -1479,7 +1479,7 @@
+             <p role="status" className="mt-2 rounded-lg border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] px-2 py-1.5 text-xs text-[var(--nx-text)]">Choose an action to connect.</p>
+           )}
+         </div>
+-        <div className="space-y-3 overflow-y-auto p-2">
++        <div className="space-y-2 overflow-y-auto p-1.5">
+             {PALETTE_GROUP_ORDER.flatMap((group) => {
+               const inGroup = visibleNodeTypes.filter((nt) => (nt.category ?? "Other") === group ||
+                 (group === "Other" && !PALETTE_GROUP_ORDER.includes(nt.category ?? "Other")));
+@@ -1492,16 +1492,17 @@
+                 {inGroup.map((nt) => {
+                   const Icon = ACTION_ICONS[nt.type] ?? GroupIcon;
+                   return <button key={nt.type} type="button" draggable aria-label={nt.label}
++                    title={ACTION_DESCRIPTIONS[nt.type] ? `${nt.label}: ${ACTION_DESCRIPTIONS[nt.type]}` : nt.label}
+                     onDragStart={(event) => {
+                       event.dataTransfer.setData("application/reactflow", nt.type);
+                       event.dataTransfer.effectAllowed = "move";
+                     }}
+                     onClick={() => addNodeOfType(nt.type)}
+-                    className="flex w-full cursor-grab items-center gap-2 rounded-lg px-2 py-1.5 text-start text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:cursor-grabbing active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
+-                    <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${GROUP_TONES[group] ?? GROUP_TONES.Data}`}><Icon aria-hidden="true" className="h-4 w-4" /></span>
++                    className="flex min-h-9 w-full cursor-grab items-center gap-2 rounded-lg px-2 py-1 text-start text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:cursor-grabbing active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
++                    <span className={`grid size-6 shrink-0 place-items-center rounded-md ${GROUP_TONES[group] ?? GROUP_TONES.Data}`}><Icon aria-hidden="true" className="size-3.5" /></span>
+                     <span className="min-w-0">
+-                      <span className="block text-xs font-semibold">{nt.label}</span>
+-                      {ACTION_DESCRIPTIONS[nt.type] && <span className="block text-[11px] leading-tight text-[var(--nx-muted)]">{ACTION_DESCRIPTIONS[nt.type]}</span>}
++                      <span className="block truncate text-xs font-medium">{nt.label}</span>
++                      {ACTION_DESCRIPTIONS[nt.type] && <span className="sr-only">{ACTION_DESCRIPTIONS[nt.type]}</span>}
+                     </span>
+                   </button>;
+                 })}
+@@ -1561,7 +1562,7 @@
+           fitView
+         >
+           <Background gap={18} size={1.25} />
+-          <MiniMap pannable zoomable className="hidden overflow-hidden rounded-lg border border-[var(--nx-border)] sm:block" />
++          <MiniMap pannable zoomable style={{ width: 144, height: 96 }} className="hidden overflow-hidden rounded-lg border border-[var(--nx-border)] sm:block" />
+           <Controls position="bottom-left" orientation="horizontal" aria-label="Canvas zoom and view"
+             className="gap-0.5 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 [&_.react-flow__controls-button]:!size-9 [&_.react-flow__controls-button]:!rounded-xl [&_.react-flow__controls-button]:!border-0 [&_.react-flow__controls-button:active]:!bg-[var(--nx-control-selected)] [&_.react-flow__controls-button:focus-visible]:outline [&_.react-flow__controls-button:focus-visible]:outline-2 [&_.react-flow__controls-button:focus-visible]:-outline-offset-2 [&_.react-flow__controls-button:focus-visible]:outline-[var(--ag-green-strong)] [&_.react-flow__controls-button_svg]:!max-h-4 [&_.react-flow__controls-button_svg]:!max-w-4" />
+         </ReactFlow>
+@@ -1745,7 +1746,7 @@
+       </div>
+ 
+       {/* Right config panel */}
+-      <aside aria-label="Step settings" className="min-h-0 overflow-y-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
++      <aside aria-label="Step settings" className="min-h-0 overflow-y-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
+         {triggerSettings && triggerOpen && <div className="mb-3 space-y-3 border-b border-[var(--nx-border)] pb-3">
+           <div className="flex items-center justify-between gap-2">
+             <h2 className="text-sm font-semibold text-[var(--nx-text)]">Trigger settings</h2>
+@@ -1758,7 +1759,7 @@
+         </div>}
+         {selectedNode ? (
+           <div className="space-y-3">
+-            <div className="sticky -top-4 z-10 -mx-4 -mt-4 flex flex-wrap items-start justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-3">
++            <div className="sticky -top-3 z-10 -mx-3 -mt-3 flex flex-wrap items-start justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2">
+               <div className="min-w-0 flex-1">
+                 <h2 className="text-xs font-medium text-[var(--nx-muted)]">Step settings</h2>
+                 <p className="mt-1 flex flex-wrap items-center gap-2 break-words text-sm font-semibold text-[var(--nx-text)]">{actionLabels.get(selectedNode.type) ?? selectedNode.type}

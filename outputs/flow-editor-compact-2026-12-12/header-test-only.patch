@@ -1,0 +1,81 @@
+--- a/apps/web/e2e/flow-channel-bindings.spec.ts
++++ b/apps/web/e2e/flow-channel-bindings.spec.ts
+@@ -46,7 +46,50 @@
+   });
+   return state;
+ }
+-async function open(page: Page) { await page.goto("/flows/sample/edit"); await page.getByText("Reply channels", { exact: true }).click(); await expect(page.getByRole("checkbox", { name: "WhatsApp", exact: true })).toBeVisible(); }
++const channelSettingsButton = (page: Page) => page.getByRole("group", { name: "Chatbot settings and status", exact: true }).getByRole("button", { name: "Reply channels", exact: true });
++async function open(page: Page) { await page.goto("/flows/sample/edit"); await channelSettingsButton(page).click(); await expect(page.getByRole("checkbox", { name: "WhatsApp", exact: true })).toBeVisible(); }
++
++test("compact channel settings preserve unsaved inputs and return focus without writing", async ({ page, baseURL }) => {
++  const state = await fixture(page, baseURL);
++  const flowWrites: string[] = [];
++  page.on("request", request => {
++    if (new URL(request.url()).pathname.startsWith("/api/v1/flows/") && !["GET", "OPTIONS"].includes(request.method())) flowWrites.push(request.url());
++  });
++  await open(page);
++  const dialog = page.locator("#flow-settings-dialog");
++  const checkbox = dialog.getByRole("checkbox", { name: "Instagram — Salon account", exact: true });
++  const priority = dialog.getByRole("spinbutton", { name: "Priority for Instagram — Salon account", exact: true });
++  await checkbox.check();
++  await priority.fill("37");
++  await dialog.getByRole("button", { name: "Loop limits", exact: true }).click();
++  await expect(dialog.getByRole("region", { name: "Loop limit settings", exact: true })).toBeVisible();
++  await dialog.getByRole("button", { name: "Close chatbot settings", exact: true }).click();
++  await expect(dialog).not.toBeVisible();
++  await expect(channelSettingsButton(page)).toBeFocused();
++  await channelSettingsButton(page).click();
++  await expect(checkbox).toBeChecked();
++  await expect(priority).toHaveValue("37");
++  await page.keyboard.press("Escape");
++  await expect(dialog).not.toBeVisible();
++  await expect(channelSettingsButton(page)).toBeFocused();
++  expect(flowWrites).toEqual([]);
++  expect(state.writes).toEqual([]);
++});
++
++test("reply-channels deep links open the compact settings dialog without writes", async ({ page, baseURL }) => {
++  const state = await fixture(page, baseURL);
++  await page.goto("/flows/sample/edit#reply-channels");
++  const dialog = page.locator("#flow-settings-dialog");
++  await expect(dialog).toBeVisible();
++  await expect(dialog.getByRole("checkbox", { name: "WhatsApp", exact: true })).toBeVisible();
++  await dialog.getByRole("button", { name: "Close chatbot settings", exact: true }).click();
++  await page.goto("/flows/sample/edit");
++  await expect(channelSettingsButton(page)).toBeVisible();
++  await page.evaluate(() => { window.location.hash = "reply-channels"; });
++  await expect(dialog).toBeVisible();
++  await expect(dialog.getByRole("checkbox", { name: "WhatsApp", exact: true })).toBeVisible();
++  expect(state.writes).toEqual([]);
++});
+ 
+ test("Telegram flow selection stays explicit and reports private text capability without a website session rule", async ({ page, baseURL }) => {
+   const state = await fixture(page, baseURL, false, true); await open(page);
+@@ -56,7 +99,7 @@
+   expect(state.writes).toEqual([{ expectedRevision: "a".repeat(64), whatsappEnabled: true, bindings: [{ channel: "TELEGRAM", accountId: "telegram-main", enabled: true, priority: 30 }] }]);
+   await page.getByText("Supported native content", { exact: true }).click();
+   const text = page.getByText(/^Telegram: up to 4096 text characters/); await expect(text).toContainText("no media"); await expect(text).toContainText("Observed authorized private chat"); await expect(text).not.toContainText("Active website session");
+-  await page.reload(); await page.getByText("Reply channels", { exact: true }).click(); await expect(page.getByRole("checkbox", { name: "Telegram — Customer Telegram bot", exact: true })).toBeChecked();
++  await page.reload(); await channelSettingsButton(page).click(); await expect(page.getByRole("checkbox", { name: "Telegram — Customer Telegram bot", exact: true })).toBeChecked();
+ });
+ 
+ test("unpublished chatbots cannot enable a newly connected Telegram bot", async ({ page, baseURL }) => {
+@@ -72,7 +115,7 @@
+   await page.getByRole("button", { name: "Save reply channels" }).click();
+   await expect(page.getByText("Reply channels saved.", { exact: true })).toBeVisible();
+   expect(state.writes).toEqual([{ expectedRevision: "a".repeat(64), whatsappEnabled: true, bindings: [{ channel: "INSTAGRAM", accountId: "ig-main", enabled: true, priority: 20 }] }]);
+-  await page.reload(); await page.getByText("Reply channels", { exact: true }).click();
++  await page.reload(); await channelSettingsButton(page).click();
+   await expect(page.getByRole("checkbox", { name: "Instagram — Salon account", exact: true })).toBeChecked();
+   await expect(page.getByRole("spinbutton", { name: "Priority for Instagram — Salon account" })).toHaveValue("20");
+   await page.getByRole("checkbox", { name: "WhatsApp", exact: true }).uncheck();
+@@ -114,7 +157,7 @@
+   await expect(page.getByRole("button", { name: "Save reply channels" })).toBeDisabled();
+   await page.getByRole("spinbutton", { name: "Priority for Instagram — Salon account" }).fill("5");
+   await expect(page.getByRole("button", { name: "Save reply channels" })).toBeEnabled();
+-  const panel = page.locator("details").filter({ has: page.getByText("Reply channels", { exact: true }) });
++  const panel = page.locator("#reply-channels");
+   expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+   await page.getByText("Supported native content", { exact: true }).click();
+   await expect(page.getByText(/1000 text characters, 3 reply buttons/)).toBeVisible();
