@@ -1,0 +1,59 @@
+{
+  "status": "api_deployed_and_live_preview_verified_raw_receipt_fingerprint_not_collected",
+  "runtimeFiles": 1,
+  "runtimeSourceChangedByPreparer": false,
+  "selectedSource": "apps/api/src/services/webchatWidget.service.ts",
+  "beforeSha256": "64143b824fa2367124f1cd43a1b2a732e8bfc28df1922d634efa06ccc7b482c4",
+  "afterSha256": "5aa0d0f91d94abbb5625157c3b53203db340fbaf5aca64d34f3089ee1e403471",
+  "installerTemplateSha256": "f943a1f431930a5c5ca5862f676fea7109f6ec92718d25df97ff88dce2830240",
+  "packagerSha256": "279d59c61e9d7c03412acfccdaa2a559bf7844246a1be9d68908bfda10bca8a7",
+  "independentReviewSha256": "17f99224e6d1c0f4662a3a6d3a10a834276894a9537d148bb2bd81112cdbad38",
+  "checks": {
+    "actualFunctionDisposableGuards": 24,
+    "pureCompiledProbeMutationTests": 21,
+    "wholeHarnessLocalIntegrationCases": 2,
+    "syntaxPassed": true,
+    "independentTransportCases": 23
+  },
+  "actualDockerExecuted": false,
+  "actualProviderOrBackendCalls": false,
+  "actualServerWrites": false,
+  "candidateGenerated": true,
+  "apiBuildStarted": true,
+  "apiDeployed": true,
+  "prerequisite": "Exact successful navigation UI R2 and actual post-web receipt/manifest/service snapshot reconciled; new web is pinned and preserved.",
+  "finalInstallerSha256": "80dfe495ddbaa049ccad6ea7e4af419a064bef6e307eaa909e98cc89f914d6a2",
+  "payloadSha256": "75e8a2b943372eca9b84025758139da95293aed6168cde0b2a47a9944e3fe376",
+  "freshPreflight": {
+    "status": "read_only_preflight_passed",
+    "provenance": "Root reported exact remote command output; not remotely executed by this preparer",
+    "rootReview": "approved",
+    "liveReadOnlyGuardsPassed": true,
+    "webWorkerCaddyApksPreserved": true,
+    "environmentPreserved": true
+  },
+  "remoteLaunch": {
+    "pid": 3923124,
+    "provenance": "Root reported actual launch; final result not yet collected",
+    "log": "/root/nexaflow-migration/webchat-launcher-ui-20261212.install.log"
+  },
+  "independentTransferReviewSha256": "584af3953cfd028ef5e85447f4e892e5c70cf4c89b3dc8bed8d214f992d47adb",
+  "preparerScope": "Local preparation only; actual server deployment and production browser checks were performed and reported by root.",
+  "rootObservedDeployment": {
+    "status": "deployed",
+    "payloadSha256": "75e8a2b943372eca9b84025758139da95293aed6168cde0b2a47a9944e3fe376",
+    "sourceManifestAfterSha256": "558f5a9b8e1648f4d66d2dc321ac318e11127f10ba3554de47b2e914c17a5ade",
+    "apiImage": "sha256:fde251ad28dc83ab40d9c7e4df33e3adc6c2882ade28f0bd6af04743b2a3857c",
+    "webWorkerCaddyApksPreserved": true,
+    "environmentPreserved": true,
+    "compiledProofStatus": "compiled_webchat_widget_verified",
+    "runtimeHttpWidgetVerified": true,
+    "provenance": "Actual remote installer poll and actual production browser acceptance reported by root. Signed terminal expired before optional final receipt metadata collection."
+  },
+  "finalReceiptFingerprintCollected": false,
+  "livePreviewAccepted": true,
+  "finalReceiptEvidenceKind": "SANITIZED_ROOT_OBSERVATION",
+  "rawReceiptSha256": null,
+  "rawReceiptFingerprintStatus": "not_collected_after_terminal_expired",
+  "completionBlocked": false
+}

@@ -1,0 +1,30 @@
+{
+  "status": "actual_deployment_poll_and_live_preview_verified_raw_fingerprint_unavailable",
+  "evidenceKind": "explicit_sanitized_root_observation_reconciliation",
+  "rawReceiptReconstructed": false,
+  "rawReceiptSha256": null,
+  "rawReceiptFingerprintStatus": "not_collected_after_terminal_expired",
+  "installer": {
+    "sha256": "80dfe495ddbaa049ccad6ea7e4af419a064bef6e307eaa909e98cc89f914d6a2",
+    "bytes": 439549,
+    "remoteStageExactMatchReportedByRoot": true,
+    "freshReadOnlyPreflightPassedReportedByRoot": true,
+    "launchedPidReportedByRoot": 3923124
+  },
+  "checks": {
+    "observedPayloadMatchesApprovedPackage": true,
+    "actualInstallerPollReportedDeployed": true,
+    "actualInstallerPollReportedCompiledWidgetVerified": true,
+    "actualInstallerPollReportedRuntimeHttpVerified": true,
+    "actualInstallerPollReportedWebWorkerCaddyApksPreserved": true,
+    "actualInstallerPollReportedEnvironmentPreserved": true,
+    "actualProductionBrowserPreviewAcceptedByRoot": true,
+    "providerMessagingTestPerformed": false,
+    "rawReceiptFingerprintVerified": false
+  },
+  "observedSourceManifestAfterSha256": "558f5a9b8e1648f4d66d2dc321ac318e11127f10ba3554de47b2e914c17a5ade",
+  "observedApiImage": "sha256:fde251ad28dc83ab40d9c7e4df33e3adc6c2882ade28f0bd6af04743b2a3857c",
+  "reviewedWidgetSourceAfterSha256": "5aa0d0f91d94abbb5625157c3b53203db340fbaf5aca64d34f3089ee1e403471",
+  "reviewedSourcePatchSha256": "0dfdee1c94bc2bc7ca4f91e6e67c855dc954274359c05bd3aae15ff3727420ca",
+  "limit": "No raw receipt fingerprint or full API five-field identity is asserted. The existing exact stage/preflight evidence, actual deployed poll and actual browser acceptance are retained without inventing unavailable metadata. No further server login is required for this optional fingerprint."
+}

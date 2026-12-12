@@ -1,0 +1,36 @@
+{
+  "evidenceKind": "SANITIZED_ROOT_OBSERVATION",
+  "status": "deployed",
+  "observedBy": "root",
+  "observationSource": "Actual remote installer poll after detached API-only installation; followed by actual production browser acceptance.",
+  "rawReceiptByteIdentical": false,
+  "rawReceiptSha256": null,
+  "rawReceiptBytes": null,
+  "rawReceiptMetadata": null,
+  "rawReceiptFingerprintStatus": "not_collected_after_terminal_expired",
+  "rawReceiptFingerprintLimitation": "The signed VPS terminal expired after the actual deployed result was read and production preview accepted. Optional metadata-only collector did not run. This document is an explicitly sanitized observation, not a copy or reconstruction of the private raw receipt.",
+  "payloadSha256": "75e8a2b943372eca9b84025758139da95293aed6168cde0b2a47a9944e3fe376",
+  "sourceManifestAfterSha256": "558f5a9b8e1648f4d66d2dc321ac318e11127f10ba3554de47b2e914c17a5ade",
+  "api": {
+    "image": "sha256:fde251ad28dc83ab40d9c7e4df33e3adc6c2882ade28f0bd6af04743b2a3857c"
+  },
+  "selectedFiles": {
+    "apps/api/src/services/webchatWidget.service.ts": "5aa0d0f91d94abbb5625157c3b53203db340fbaf5aca64d34f3089ee1e403471"
+  },
+  "webWorkerCaddyApksPreserved": true,
+  "environmentPreserved": true,
+  "compiledProof": {
+    "status": "compiled_webchat_widget_verified"
+  },
+  "runtimeProof": {
+    "runtimeHttpWidgetVerified": true
+  },
+  "unobservedApiIdentityFields": [
+    "id",
+    "startedAt",
+    "status",
+    "configSha256"
+  ],
+  "providerApprovalEstablished": false,
+  "messagesSentByBrowserAcceptance": false
+}

@@ -1,0 +1,37 @@
+{
+  "status": "root_verified_actual_production_widget_preview",
+  "verifiedBy": "root browser inspection after actual API-only deployment",
+  "provenance": "Parent root reported actual live production /webchat preview observations; this preparer did not operate browser or server.",
+  "path": "/webchat",
+  "payloadSha256": "75e8a2b943372eca9b84025758139da95293aed6168cde0b2a47a9944e3fe376",
+  "apiImage": "sha256:fde251ad28dc83ab40d9c7e4df33e3adc6c2882ade28f0bd6af04743b2a3857c",
+  "observed": {
+    "launcherPx": [
+      56,
+      56
+    ],
+    "svgPx": [
+      24,
+      24
+    ],
+    "iconCenterOffsetPx": [
+      0,
+      0
+    ],
+    "borderPx": 0,
+    "shadow": "rgba(15, 23, 42, 0.16) 0px 4px 14px 0px",
+    "configuredPurplePreserved": true,
+    "nativeTitleAttribute": null,
+    "openShowsCorrectGreeting": true,
+    "previewInputDisabled": true,
+    "previewSendDisabled": true,
+    "escapeClosesPanel": true,
+    "escapeRestoresLauncherFocus": true,
+    "headerTitleRestored": "Chat with us",
+    "previewState": "Preview ready",
+    "newSvgRemainsLiveAfterReset": true
+  },
+  "messagesSent": false,
+  "providerApprovalEstablished": false,
+  "scope": "Actual production widget preview acceptance; separate Meta approval or real messaging is not established by this UI check."
+}

@@ -1,0 +1,25 @@
+{
+  "status": "approved",
+  "reviewer": "root independent actual post-web baseline, selected source and API-only installer review",
+  "inputs": {
+    "webPredecessorDeclarationSha256": "4ae73d48c32f62dac20d2424313a5373600efee1f1f46ac7afc1fc547b973723",
+    "successfulWebInstallerSha256": "23f84b508c2409f5c2f4ee09b00b7c13409459391813d4d188f7741cdf23bf27",
+    "postWebObservationSha256": "eabde2fe1002660b6a67dad3d83254c9788fdcce1151b31e3f8227d31fb1279a",
+    "recordedBaselineSha256": "da90c882a9998bca290dbe3385f83630a6215e2687b923c306166af26cbb9fe1",
+    "sourcePatchSha256": "0dfdee1c94bc2bc7ca4f91e6e67c855dc954274359c05bd3aae15ff3727420ca",
+    "sourceBeforeSha256": "64143b824fa2367124f1cd43a1b2a732e8bfc28df1922d634efa06ccc7b482c4",
+    "sourceAfterSha256": "5aa0d0f91d94abbb5625157c3b53203db340fbaf5aca64d34f3089ee1e403471",
+    "templateSha256": "f943a1f431930a5c5ca5862f676fea7109f6ec92718d25df97ff88dce2830240",
+    "compiledProbeSha256": "022bf4814caf7ba8e96683c6c53702b1008095ec77eac4606ebfbb3bf42156ce",
+    "compiledHarnessSha256": "ca83b22eba613a8c84d106bb25e5f0af3616f7a682ba85a776ed7fbf16bfaa16",
+    "compiledProbeTestsSha256": "3968ce46cec67ca2ee53bf8c82b9ddb923be92ec5a706317dad69074345e8e67",
+    "compiledProbeResultsSha256": "2eb9e9815c3f3043b342253133d2e926e8ca1aefc6980a10329c18b5f894b406",
+    "packagerSha256": "279d59c61e9d7c03412acfccdaa2a559bf7844246a1be9d68908bfda10bca8a7",
+    "harnessIntegrationTestsSha256": "77103c269a1489386655d8eb3a7fde32d86c474f35db1a05a95551a15b59e641",
+    "harnessIntegrationResultsSha256": "bcacb065981fda974a5af5145cafb5f0b1fb3386cb957af4529711458214c9a2",
+    "guardResultsSha256": "658a273aaa69085939cfbd4449d2da0c35f5d53bbea3aa92caf24e6230d02006",
+    "guardTestsSha256": "b6407e782befef95d940cf95194376485880366ec3fa9583771ee93abd4337fb"
+  },
+  "candidateInstallerSha256": "02dfd9f8002693e6f8ab401c842ad169bcdcc700c11802a7f48ef852a3fc2b58",
+  "reason": "One reviewed widget source, exact successful web receipt and source manifest, strict source/runtime guard, API-only cutover and rollback; passing 24 guard tests and 21 compiled probe cases plus 2 actual harness integration cases. Real preflight and candidate/runtime proofs remain mandatory."
+}
