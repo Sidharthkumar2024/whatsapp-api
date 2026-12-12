@@ -1,0 +1,53 @@
+{
+  "runtimeFiles": 9,
+  "sourceOnly": true,
+  "files": {
+    "apps/web/app/flows/[id]/edit/page.tsx": {
+      "beforeSha256": "3f8011356e24803ac30874bca503af9d58be40ada0ecddbc94b0d8b5ca1ce476",
+      "afterSha256": "2f6ccb8610914585b87545808482e5107302008620e8f0b0dc2bc4f9336fe536",
+      "newFile": false
+    },
+    "apps/web/app/loading.tsx": {
+      "beforeSha256": null,
+      "afterSha256": "98efe31713f970af1b8bb1dd6db84863f6e95b53fba76fb2721c25773d6e1c85",
+      "newFile": true
+    },
+    "apps/web/app/templates/TemplateCategoryBadge.tsx": {
+      "beforeSha256": "28d19195d9bb39bd35a3f03da592165478788bcdbd20ce42a07488de947e6acd",
+      "afterSha256": "fc32da8d67d77d7f43cddf2f708896bbdceca6465621962151fffca7e1a1aaa1",
+      "newFile": false
+    },
+    "apps/web/src/components/AiCommandBar.tsx": {
+      "beforeSha256": "82fb284c939a752cc46a41801d43c4e941be2eccc7a41f3a4dca349c67324d0f",
+      "afterSha256": "dc0ea45e00b00cc09306bbce0840fe99ad4f6fd80e0885fa443178f3518e8a41",
+      "newFile": false
+    },
+    "apps/web/src/components/AppShell.tsx": {
+      "beforeSha256": "2e4b02255b1f00dd2ac58ffa9c6f448a957474cdf3c4e7893fcdf79f833ba8d7",
+      "afterSha256": "337b61dcda3e88e23d4021b940d1644058d317778ae1b092e6ea61bbe7d185b3",
+      "newFile": false
+    },
+    "apps/web/src/components/FlowChannelBindings.tsx": {
+      "beforeSha256": "023e37c1bc5aab726fcca574132b56c1b077e83869f7e01f9abff253704e9da6",
+      "afterSha256": "bcff5bb313de54ca3ed5839899d0ac31b0388a9c57afdecd89657aeff6b3f903",
+      "newFile": false
+    },
+    "apps/web/src/components/FlowEditor.tsx": {
+      "beforeSha256": "e1cab89289bdac292ec0fbed9416e69421c3f33b615d245dd821d42aab009990",
+      "afterSha256": "ffa56ae5772a18c1e535362b91676c628a0511e2ea7348b5b181c5e55153524a",
+      "newFile": false
+    },
+    "apps/web/src/components/NavigationPendingIcon.tsx": {
+      "beforeSha256": null,
+      "afterSha256": "5e1ac0f27128fd9887a88f77af38fde25a87d096a104a66ac6485d212dae8759",
+      "newFile": true
+    },
+    "apps/web/src/components/WhatsAppInbox.tsx": {
+      "beforeSha256": "cd432c8739d62aad3c4e9021aca06d5301f76a0229b1ef1d85ed0043e102fcbd",
+      "afterSha256": "fa25efd69f2e00cd4bb1b32d1352f11a2561d792fe145241c274c828091d3830",
+      "newFile": false
+    }
+  },
+  "rootObservedBaseline": "4385084df874af4d4cf306fb6c9f2450f14e82bc8e8d6f38853b8d98631adaa5",
+  "productionExecutedByPreparer": false
+}

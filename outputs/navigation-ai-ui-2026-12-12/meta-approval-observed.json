@@ -18,7 +18,8 @@
     "status": "Open",
     "unblockConfirmed": false
   },
-  "hosting": {
+  "credentialsIncluded": false,
+  "hostingSnapshotAtMetaObservation": {
     "sessionRestored": true,
     "vpsLabel": "nexadly.whatsapp",
     "status": "Online",
@@ -27,5 +28,10 @@
     "buildStarted": false,
     "deployed": false
   },
-  "credentialsIncluded": false
+  "currentHostingReleaseState": {
+    "release": "navigation-ai-ui-r2-20261212",
+    "deployed": true,
+    "rootLiveUiVerified": true,
+    "evidence": "release-r2/actual-deployment-observation.json"
+  }
 }

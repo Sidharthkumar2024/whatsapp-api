@@ -1,0 +1,90 @@
+{
+  "status": "root_observed_live_acceptance_passed",
+  "observedDateLocal": "2026-12-12",
+  "timezone": "Asia/Kolkata",
+  "release": "navigation-ai-ui-r2-20261212",
+  "actualUserFacingFlows": {
+    "aiDraft": {
+      "launcherHeight": 32,
+      "desktopPanelMaxWidth": 512,
+      "smallViewport": [
+        718,
+        854
+      ],
+      "panelHeight": 301.5,
+      "focusOnOpen": true,
+      "focusReturnOnClose": true,
+      "lightAndDarkChecked": true,
+      "documentOverflow": false
+    },
+    "templates": {
+      "liveCategories": [
+        "UTILITY",
+        "MARKETING"
+      ],
+      "dark": {
+        "utilityForeground": "rgb(167,243,208)",
+        "utilityBackground": "rgb(18,38,26)",
+        "marketingForeground": "rgb(221,214,254)",
+        "marketingBackground": "rgb(48,48,76)"
+      },
+      "light": {
+        "utilityForeground": "rgb(18,98,72)",
+        "utilityBackground": "rgb(236,253,243)",
+        "marketingForeground": "rgb(91,33,182)",
+        "marketingBackground": "rgb(238,237,255)"
+      },
+      "rowBadgeHeight": 24,
+      "authenticationCategoryLiveRowObserved": false
+    },
+    "flowEditor": {
+      "desktopViewport": [
+        1512,
+        900
+      ],
+      "settingsButtonHeight": 32,
+      "toolbarHeight": 46,
+      "canvas": [
+        998,
+        763.5
+      ],
+      "paletteWidth": 192,
+      "inspectorWidth": 288,
+      "nodes": 7,
+      "mobileViewport": [
+        390,
+        844
+      ],
+      "mobileDialogWidth": 358,
+      "mobileDialogBounds": [
+        16,
+        112,
+        374,
+        732
+      ],
+      "documentOverflow": false,
+      "escapeAndFocusReturn": true,
+      "saveDraftDisabled": true,
+      "graphOrPublishedStatusMutated": false
+    },
+    "inbox": {
+      "viewport": [
+        1280,
+        720
+      ],
+      "filterAndAssignmentHeight": 44,
+      "liveForeground": "rgb(18,98,72)",
+      "liveBackground": "rgb(232,245,237)",
+      "liveDot": "rgb(11,133,96)",
+      "documentOverflow": false
+    }
+  },
+  "originalThemeRestored": "Light",
+  "temporaryViewportOverridesReset": true,
+  "messagesSent": 0,
+  "credentialsIncluded": false,
+  "limitations": [
+    "This acceptance is UI verification, not proof of customer onboarding, message delivery or Meta form publication.",
+    "Navigation feedback is deployed; no claim of measured backend latency reduction."
+  ]
+}

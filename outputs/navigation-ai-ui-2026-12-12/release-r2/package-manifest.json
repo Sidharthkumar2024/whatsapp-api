@@ -1,0 +1,32 @@
+{
+  "status": "reviewed_ready_for_console_preflight",
+  "installerSha256": "23f84b508c2409f5c2f4ee09b00b7c13409459391813d4d188f7741cdf23bf27",
+  "installerBytes": 447641,
+  "compressedInstallerSha256": "9f09fa9b148d56170a3ed5c4a019354912ec4c24d7c219f8f50085f8d4d9af50",
+  "compressedInstallerBytes": 322738,
+  "payloadSha256": "6f577c8502b451ceaaeb12fee2168930a9be35058620fb1543ae9aeddb8deda2",
+  "runtimeFiles": 9,
+  "inputs": {
+    "serverObservationSha256": "4385084df874af4d4cf306fb6c9f2450f14e82bc8e8d6f38853b8d98631adaa5",
+    "predecessorInstallerSha256": "cfa6a270bc068efb57aee65c8f19c6a5b29895cde332bc27bda9f0abe786e8e1",
+    "recordedBaselineSha256": "7d8b19b5911088565205bc2c6f50fdec65704a5ac427d1a76b4c735db3f0cc1f",
+    "sourceProofSha256": "027d546ba193a3f9c16695db9d649156750a788066502eb0c17163e91ac24478",
+    "reviewedPatchSha256": "43960adba9f0a3e91e49562aefb02fdd3db302afa151ff1c5c08aff56cc3902a",
+    "installerTemplateSha256": "ef040464c7fb203b9dc090baf056a891f6215422f6098171cf6a9206da90276d",
+    "compiledProofSha256": "9899b4dc0653bde5ec0dd1589fd1bfc22091812c2be2a023cd136acbfdfad9be",
+    "packagerSha256": "f5ea4ca00f3f0989a34a5dec59f868694cf4a8cd39d00341d0f026cd831ad682",
+    "independent-ui-batch-review.jsonSha256": "f1a610b00d22d10fc44522cc02e4c9f1439c249933b6232359beb88cb58137a7",
+    "r1-failure-diagnosis.jsonSha256": "f7767121de617727d0fad6dea5627e1d40e4eb947830b47baae3d9c48ea892e7",
+    "test-loading-landmark.cjsSha256": "6581f2bf129aea4f51932e03158e5222afdd90bfeb835ae28b4008ed1c34e456",
+    "loading-landmark-test-results.jsonSha256": "bac801fd09e72456d55a08dfe856d7e78772266d5c855caf9b454af1ffae7767",
+    "compiled-ui-batch-probe.cjsSha256": "b9687a3b2984be4934ae7370f62b71441d74756a528d415e983b5fefab1daf17",
+    "test-compiled-ui-batch-probe.cjsSha256": "3c12a8eed0eca0c07b0247412c07b71b1610350c5df9a2201214512e6eaefe49",
+    "compiled-ui-probe-test-results.jsonSha256": "2b5cdbf4a3e9cf26d756733db186aae5ea4119ad90af748738357c2d9fd684eb",
+    "compiled-ui-probe-source-smoke.jsonSha256": "5390b4df1d3408046a91eb02967e4bfd711a688cf9fb875c1d5aca12b10aac3a",
+    "guardTestsSha256": "3bc8afc4e6d38de70ca35da40d3b435fc435b5e36e78fa8240130e66132e3930",
+    "guardResultsSha256": "918a0e480625d953b05992652b0d969477d14112b078576486d95f8adf48ad0a"
+  },
+  "freshServerPreflightExecuted": false,
+  "productionExecuted": false,
+  "credentialsIncluded": false
+}

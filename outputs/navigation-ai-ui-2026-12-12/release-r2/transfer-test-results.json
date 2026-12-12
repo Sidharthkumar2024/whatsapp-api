@@ -1,0 +1,24 @@
+{
+  "status": "all_transfer_guards_passed",
+  "cases": [
+    "exact standalone reconstruction from seven existing preimages plus two new sources",
+    "manifest map drift refuses before selected source read",
+    "inventory drift refuses before selected source read",
+    "selected preimage drift refuses reconstruction",
+    "selected path injection refused before read",
+    "invalid byte edit refused",
+    "different gzip stream refused without adopting new checksum",
+    "exclusive private staging and exact idempotence",
+    "foreign existing stage never overwritten",
+    "symlink stage target refused",
+    "writable stage parent refused",
+    "unknown dotenv membership refused before contents read",
+    "each console transfer command is one physical line below4096 bytes"
+  ],
+  "count": 13,
+  "installerSha256": "23f84b508c2409f5c2f4ee09b00b7c13409459391813d4d188f7741cdf23bf27",
+  "hydratorSha256": "970104fc5d14c70c74f22b5af0e3c4121b34d3e8e1e3b13974bef916a5be883d",
+  "noSshDockerProviderOrProductionExecution": true,
+  "installerExecuted": false,
+  "stageTestsUseDisposableLocalDirectoriesOnly": true
+}

@@ -1,0 +1,16 @@
+{
+  "status": "r2_scope_verified",
+  "runtimeFileCount": 9,
+  "changedRuntimeSinceR1": [
+    {
+      "path": "apps/web/app/loading.tsx",
+      "r1": "925b643031fc27061491672f7bc55617a7f7c6d8598f890ef079e1622fbdf53b",
+      "r2": "98efe31713f970af1b8bb1dd6db84863f6e95b53fba76fb2721c25773d6e1c85"
+    }
+  ],
+  "compiledHarnessOnlyCatchDiagnosticsChanged": true,
+  "allPriorProofAssertionsByteIdentical": true,
+  "guardCases": 65,
+  "loadingReactSsrCasesRootExecuted": 5,
+  "providerOrRemoteActionsByPreparer": false
+}

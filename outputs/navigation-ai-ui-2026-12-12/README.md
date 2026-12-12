@@ -1,17 +1,23 @@
-# Navigation feedback and compact AI drafting
+# Navigation feedback and compact AI drafting — live
 
-The Draft with AI launcher used a large rounded pill and the open panel occupied too much workspace. It now uses a 32px AI draft button and a compact 28px Hide control. The open nonmodal panel is capped at 512px, scrolls within the viewport, and allows interaction outside it. The launcher slot remains mounted to prevent page jumps. Close/Escape and repeated shortcuts restore the original focus target. Generation, draft handoff, storage, credits and error controllers are unchanged.
+The nine-file web UI batch is deployed and root verified the affected live screens. The 32px AI draft launcher and compact panel are live; the desktop/mobile flow editor has 32px header settings, a 46px toolbar and more canvas space. Inbox filters/assignment controls are 44px and Live uses a green dot. Utility and Marketing template category badges were checked in both light and dark themes. See `live-ui-acceptance.json` and `release-r2/actual-deployment-observation.json`.
 
-No artificial global page transition delay was found. The root loading boundary provides an immediate fallback and permits Next dynamic-route partial prefetch. Existing sidebar/mobile links use a same-size pending icon, color-only transitions and reduced-motion support. Authentication is still revalidated on page entry; no stale authorization cache was added. A measured production speedup is not claimed.
+Navigation now has a root loading fallback, same-size pending icons, color-only link transitions and reduced-motion support. No artificial global transition timer was found or removed. Required authentication revalidation is preserved; no measured backend latency improvement is claimed.
 
-## Reviewed source delivery
+The AI panel is capped at 512px and scrolls within the viewport. It preserves the launcher layout slot, retains focus behavior for open/close/Escape/repeated shortcuts and permits interaction outside it. Existing generation, handoff, storage, credit, session and tenant/permission controllers remain unchanged. Root exercised the live UI without sending messages or mutating the chatbot graph/published status.
 
-`web-ui-batch.patch` combines nine runtime files: current navigation/AI improvements plus the previously reviewed Inbox live/filter, template category contrast and compact flow editor fixes. It applies cleanly against the exact preimages recorded in `web-ui-batch-manifest.json`; the Inbox change uses the earliest snapshot so both prior patches are included once. Extensive unrelated dirty worktree changes are excluded. The website-chat launcher lives in the API service and is outside this web-only batch.
+## Source and verification
 
-Typecheck and scoped current-task lint passed. Local CUA acceptance exercised actual AI component/styles at 320/390/687/1512px in both themes, focus/shortcuts/hide/show, retained page position and zero API attempts. Full FlowEditor lint retains six existing errors, and full repository lint was not declared green. Prior flow acceptance was local/fictional, not provider verification.
+`web-ui-batch.patch` is the exact nine-runtime-file R2 patch. It applies cleanly against the recorded preimages in `web-ui-batch-manifest.json`; unrelated dirty worktree changes are excluded. The Inbox patch uses its earliest preimage so Live/filter changes are included once. The separate API website-chat launcher is outside this web release.
 
-## Deployment state
+Combined web typecheck and scoped current-task lint passed. Full FlowEditor lint retains six pre-existing errors and Inbox four pre-existing warnings; full repository lint is not declared green. Local CUA fixtures covered light/dark responsive controls, focus, shortcuts, retained page position and zero API attempts. R2 additionally has 65 actual-function disposable release guards, 21 UI-probe tests,13 transport guards and five root-executed actual React SSR/retained homepage regressions. Actual server compiled UI/CSS/root-loading proofs passed. These checks and live UI acceptance do not establish customer onboarding, message delivery or Meta form publication.
 
-NOT DEPLOYED. Bluehost hosting login/email verification was restored using existing credentials. The old terminal link expired and is closed. The correct Online nexadly.whatsapp VPS was opened through the hosting card, but its fresh terminal is at the root Password prompt. Existing root password entry is required before the read-only collector, fresh source/service reconciliation, installer guard tests and guarded web-only build/install. No installer/build/restart has run. The release scaffolding under `release/` is preparation only. Main remains unchanged.
+## Release evidence
 
-Current authenticated Meta App Review shows the December12,2026 12:58GMT+5:30 submission APPROVED, including both WhatsApp business permissions. The empty new submission card is separate. Flow Integrity support case29939505882341073 remains Open with no unblock confirmation. See `meta-approval-observed.json`.
+R2 installer `23f84b50…`, payload `6f577c85…`, server result `2f10088b…` (4678 bytes) and running web image `sha256:db0dec6c…` are recorded in sanitized deployment evidence. API, one worker, Caddy and environment were preserved. The preparer received root-observed selected fields and did not download the raw full server receipt.
+
+R1 built successfully but its isolated homepage proof found the loading placeholder as the first `main` landmark. It automatically rolled back. R2 changes only that placeholder tag to `div`; the actual page main and all legacy homepage assertions remain required. Private bounded command/proof diagnostics were also added. Exact R1 artifacts and the failed release directory remain preserved.
+
+## Meta status
+
+The authenticated App Review submission is **approved** for `whatsapp_business_messaging` and `whatsapp_business_management`. Flow Integrity support case 29939505882341073 remains **Open** without unblock confirmation. Permission approval and web UI deployment do not establish that a Meta Flow can now be published.

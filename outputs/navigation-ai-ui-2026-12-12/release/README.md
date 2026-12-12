@@ -1,17 +1,27 @@
-# Web UI release resume
+Current successor: **R2 deployed and root live UI verified**. See `../release-r2/actual-deployment-observation.json`. This directory preserves the R1 attempt.
 
-**Deployment not started — existing root login required.** Root recovered the Bluehost hosting session and opened a fresh terminal from the correct online VPS card (`nexadly.whatsapp`, `129.121.186.160`). The fresh terminal is at `Password:`. The user must enter the existing root password; no password reset or unrelated SSH key was used. The old expired terminal was closed, so its earlier unfinished heredoc is no longer the current blocker. No reconciliation output was obtained and no installer, build or service restart ran. The scripts here are preparation scaffolding only, not an approved release package.
+# Web UI release
 
-## Resume
+**R1 installation failed and automatically rolled back, as observed by root.** The candidate image exists, proving the build completed. The original installer lost the failed command stderr/stdout, so its exact failure cause is not yet confirmed. Root has prepared an isolated proof diagnostic against the immutable candidate image; its result must be read before constructing a retry. The failed release directory and result remain preserved. No new UI is claimed live.
 
-1. The user enters the existing root password in the fresh correct-VPS terminal. Confirm that a clean root shell prompt appears before sending any collector command. Do not reset credentials or use an unrelated project key.
-2. Paste the single physical line from `reconcile-console-one-line-clear.txt` and press Enter. This variant clears only the visible terminal display before printing results; it does not purge scrollback. The original `reconcile-console-one-line.txt` remains available without display clearing. It contains only a base64-encoded read-only Python collector; base64 is transport, not encryption. Its decoded source is the body of `reconcile-console-short.txt`. It prints only source hashes/metadata, receipt hash and safe web identity fields, environment hash/metadata, service identity comparisons, disk and public SSH fingerprint. It never prints env contents, credentials or signed terminal URLs.
-3. Transcribe the actual compact output into `server-observation.json`. No current production values may be inferred from historical observations. Full expected maps are derived from the exact checksum-pinned Auth predecessor payload, then enforced by a fresh strict installer preflight.
-4. Run `python3 prepare-release.py --candidate` from this directory after all nine runtime sources and source checks are frozen. Review the bounded patch and exact inputs, run adapted actual-function guard tests, then independently review the installer. Root must approve exactly `review-proposal.json.inputs` in `release-review.json` before generating the final installer. Do not call the candidate approved.
-5. Transfer the exact final installer through the clean console using a one-line transport, verify SHA-256, run `--preflight`, then default install. Keep the exact old web image and selected-file backups for `--rollback`. Root performs deployment and live UI verification.
+Historical preparation: Root supplied fresh authenticated console reconciliation for the correct VPS. The current manifest is `d6ba0925…`, Auth receipt is `b1a79dba…` (3412 bytes), and current web image is `sha256:e7744a30…`. All seven existing selected sources matched the current manifest with root0600 metadata; the two new files were absent. These actual fingerprints and metadata are in `server-observation.json`. The expected Auth payload hash is explicitly derived from the pinned preceding installer, rather than claimed as freshly printed.
 
-## Scope
+The nine-file candidate preserves API, one worker, Caddy, environment and three existing false flags, published APKs, Auth preview, WhatsApp popup, Approved badge and customer menu policy. It changes only the scoped UI sources. The API website-chat widget is excluded and requires a separate release.
 
-Nine runtime web files: Inbox (Live badge plus filters), template category badge, three flow-editor files, AppShell, AiCommandBar, and new loading/NavPendingIcon components. The source preimages match the recorded pre-Auth production map; this remains subject to current reconciliation and full preflight. Existing Auth copy, WhatsApp signup, Approved badge, menu policy, environment/three flags, API, one worker, Caddy and APKs remain protected. The API website-chat widget change is excluded and requires a separate API release.
+## Verification
 
-The candidate packager/template/guard-test files have syntax been checked only where documented; candidate generation and adapted guard test execution remain pending actual server observations. This directory contains no password/token.
+Independent candidate review passed. Sixty actual-function disposable release guards cover successful web-only installation, idempotence, failed builds/cutovers, exact rollback, source/manifest/metadata/environment/service drift and the additive compiled UI proof. Twenty-one UI probe mutation/selftests passed, and actual source plus actual Tailwind CSS smoke checks passed. The actual built-image probe remains mandatory: presence/CSS/root-loading checks do not establish browser behavior or provider acceptance. Thirteen staging-transport guards passed against the candidate. No child executed SSH, Docker, provider calls or production writes.
+
+## Finalize and deploy
+
+1. Root verifies `independent-installer-review.json` and approves exactly `review-proposal.json.inputs` in `release-review.json`. Run `python3 prepare-release.py` from this directory. This creates the final approved installer and new checksums; candidate checksums must not be reused for final transfer.
+2. Run `python3 prepare-transfer.py`, then `python3 test-transfer-hydrator.py`. The self-contained transport reconstructs the exact installer using pinned current server manifest/inventory and seven existing source preimages, plus two new files. Use the numbered files under `transfer-commands/` one physical command per Enter; each is below4096 bytes. The final `hydrate.txt` stages the exact installer, with checksum verification, and never executes it.
+3. Root confirms the staged installer SHA equals the final `package-manifest.json` and `transfer-package.json`. Run `python3 /root/nexaflow-migration/deploy-navigation-ai-ui-20261212.py --preflight`. This must report read-only preflight passed.
+4. Run the same reviewed installer without arguments. It snapshots the selected sources and manifest, builds only web, runs old and new isolated compiled proofs, cuts over only web, verifies runtime and restores the pinned previous web on guarded failures. Explicit recovery uses `--rollback`; foreign concurrent writes are refused rather than overwritten.
+5. Root captures the actual deployment receipt and checks the live affected screens in light/dark themes and narrow/desktop viewports. Publishing source or successfully staging the installer is not a live deployment.
+
+## Console input constraint
+
+Native terminal input strips literal newlines. Use only the prepared one-line commands, followed by a separate Enter. `reconcile-console-one-line-clear.txt` is available for future read-only reconciliation; it clears visible display only, not scrollback. Do not paste heredocs into this console.
+
+The old expired terminal and its incomplete input were closed. Root has authenticated the new correct-VPS console; `root_login_required` is historical, not the current blocker. No password or token is included in these files.

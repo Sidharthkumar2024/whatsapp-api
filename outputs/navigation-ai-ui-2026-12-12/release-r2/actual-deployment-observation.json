@@ -1,0 +1,57 @@
+{
+  "status": "deployed_and_root_live_ui_verified",
+  "observedDateLocal": "2026-12-12",
+  "timezone": "Asia/Kolkata",
+  "provenance": "Root supplied actual authenticated VPS result-file fingerprint and selected fields, then verified the live user-facing screens. The preparer did not execute remote commands and has not downloaded the raw complete server receipt.",
+  "serverReceipt": {
+    "path": "/root/nexaflow-migration/navigation-ai-ui-r2-20261212/result.json",
+    "sha256": "2f10088bf49569e592a47e96c3225211d1194b9d30c7e2629faa4c22ffae6034",
+    "bytes": 4678,
+    "mode": "0600",
+    "uid": 0,
+    "gid": 0,
+    "status": "deployed",
+    "rawReceiptDownloadedByPreparer": false
+  },
+  "installerSha256": "23f84b508c2409f5c2f4ee09b00b7c13409459391813d4d188f7741cdf23bf27",
+  "payloadSha256": "6f577c8502b451ceaaeb12fee2168930a9be35058620fb1543ae9aeddb8deda2",
+  "sourceManifestAfter": {
+    "sha256": "b6d624e86dce6370667bb1c117ef6271c8b5cdc224a9eea1e55b7743036a9a94",
+    "files": 2601
+  },
+  "web": {
+    "image": "sha256:db0dec6cd3e127e6b99a78e7b164364f0737f378f368c6e8c262ffd551c407f0",
+    "id": "a2b5dbfa41001f52e5d927dbc40911e5431069017f515c173f2b2170c6f23024",
+    "configSha256": "0ac01e1bf386eab8e66c8e5d924c75a31610f4eaefaae8c14a1fd18bdb5ff2bb",
+    "startedAt": "2026-12-12T10:23:17.853071394Z",
+    "status": "running"
+  },
+  "rootObservedServerChecks": {
+    "apiWorkerCaddyUnchanged": true,
+    "environmentPreserved": true,
+    "compiledUiBatch": true,
+    "compiledUiBatchCss": true,
+    "compiledRootLoading": true
+  },
+  "liveAcceptanceEvidence": "../live-ui-acceptance.json",
+  "liveAcceptanceSha256": "566228f8929b3179ffab6dc54afa757cde322188498fd0530326fce26a140a3e",
+  "selectedRuntimeAfter": {
+    "apps/web/app/flows/[id]/edit/page.tsx": "2f6ccb8610914585b87545808482e5107302008620e8f0b0dc2bc4f9336fe536",
+    "apps/web/app/loading.tsx": "98efe31713f970af1b8bb1dd6db84863f6e95b53fba76fb2721c25773d6e1c85",
+    "apps/web/app/templates/TemplateCategoryBadge.tsx": "fc32da8d67d77d7f43cddf2f708896bbdceca6465621962151fffca7e1a1aaa1",
+    "apps/web/src/components/AiCommandBar.tsx": "dc0ea45e00b00cc09306bbce0840fe99ad4f6fd80e0885fa443178f3518e8a41",
+    "apps/web/src/components/AppShell.tsx": "337b61dcda3e88e23d4021b940d1644058d317778ae1b092e6ea61bbe7d185b3",
+    "apps/web/src/components/FlowChannelBindings.tsx": "bcff5bb313de54ca3ed5839899d0ac31b0388a9c57afdecd89657aeff6b3f903",
+    "apps/web/src/components/FlowEditor.tsx": "ffa56ae5772a18c1e535362b91676c628a0511e2ea7348b5b181c5e55153524a",
+    "apps/web/src/components/NavigationPendingIcon.tsx": "5e1ac0f27128fd9887a88f77af38fde25a87d096a104a66ac6485d212dae8759",
+    "apps/web/src/components/WhatsAppInbox.tsx": "fa25efd69f2e00cd4bb1b32d1352f11a2561d792fe145241c274c828091d3830"
+  },
+  "r1Outcome": "Build succeeded; isolated homepage proof failed on loading placeholder main; automatic rollback preserved protected services/environment. Exact R1 artifacts and failed directory retained.",
+  "r2Correction": "Only loading.tsx runtime changed since R1: placeholder main becomes div; all retained proof assertions unchanged. Private bounded failure diagnostics added to installer/proof catch.",
+  "limitations": [
+    "No measured production backend latency reduction claimed.",
+    "Live UI acceptance does not establish customer onboarding, WhatsApp delivery, or Meta Flow publication.",
+    "Website-chat launcher remains a separate API release."
+  ],
+  "credentialsIncluded": false
+}

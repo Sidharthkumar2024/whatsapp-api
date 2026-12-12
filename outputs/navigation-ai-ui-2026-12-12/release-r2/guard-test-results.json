@@ -1,0 +1,5 @@
+{
+  "status": "all_mocked_release_guards_passed",
+  "cases": 65,
+  "noDockerSshProviderOrProductionExecution": true
+}

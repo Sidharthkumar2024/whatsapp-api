@@ -16,7 +16,9 @@
       "path": "apps/web/app/loading.tsx",
       "newFile": true,
       "preimageSha256": null,
-      "postimageSha256": "925b643031fc27061491672f7bc55617a7f7c6d8598f890ef079e1622fbdf53b"
+      "postimageSha256": "98efe31713f970af1b8bb1dd6db84863f6e95b53fba76fb2721c25773d6e1c85"
     }
-  ]
+  ],
+  "release": "navigation-ai-ui-r2-20261212",
+  "deployed": true
 }

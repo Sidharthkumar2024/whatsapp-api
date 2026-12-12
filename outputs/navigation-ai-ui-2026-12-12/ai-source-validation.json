@@ -1,5 +1,5 @@
 {
-  "status": "source_ready_browser_acceptance_pending",
+  "status": "deployed_and_root_live_ui_verified",
   "sourceFile": "apps/web/src/components/AiCommandBar.tsx",
   "preimageSha256": "82fb284c939a752cc46a41801d43c4e941be2eccc7a41f3a4dca349c67324d0f",
   "postimageSha256": "dc0ea45e00b00cc09306bbce0840fe99ad4f6fd80e0885fa443178f3518e8a41",
@@ -9,7 +9,6 @@
     "exitCode": 0
   },
   "typecheck": "Root runs combined web check",
-  "productionActionsExecuted": false,
   "externalAiCalls": 0,
   "unchangedControllers": [
     {
@@ -47,5 +46,9 @@
     "Opening preserves the launcher layout slot with invisible/aria-hidden toolbar; no page jump",
     "Repeated shortcut while open preserves original focus restoration target"
   ],
-  "newTestsAdded": 0
+  "newTestsAdded": 0,
+  "rootLiveAcceptanceEvidence": "live-ui-acceptance.json",
+  "rootDeploymentEvidence": "release-r2/actual-deployment-observation.json",
+  "authorSourceOnlyChecksPreserved": true,
+  "productionActionsExecutedBySourceAuthor": false
 }

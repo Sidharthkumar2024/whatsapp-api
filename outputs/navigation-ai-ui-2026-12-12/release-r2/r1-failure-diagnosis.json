@@ -1,0 +1,18 @@
+{
+  "failure": "R1isolatedhomepageproof asserted WhatsApp insidefirstmain but foundrootloadingplaceholder",
+  "actualCandidateBuilt": true,
+  "candidateImage": "sha256:9d52119e1152303eef74a65a92dfa5daf8dc5bb3c423cbcb241ebb88084882dd",
+  "actualDiagnosticExit": 1,
+  "exception": "AssertionError: The input did not match the regular expression /WhatsApp/",
+  "hostSourceDuringDiagnosticMutated": false,
+  "runtimeFix": {
+    "path": "apps/web/app/loading.tsx",
+    "change": "Loading placeholder uses div rather than claiming documentmain landmark; actualpage main and all existing homepage assertions retained.",
+    "r1Sha256": "925b643031fc27061491672f7bc55617a7f7c6d8598f890ef079e1622fbdf53b",
+    "r2Sha256": "98efe31713f970af1b8bb1dd6db84863f6e95b53fba76fb2721c25773d6e1c85"
+  },
+  "r1Deployment": "rolled_back",
+  "apiWorkerCaddyEnvironmentPreserved": true,
+  "diagnosticPath": "/root/nexaflow-migration/navigation-ai-ui-r1-proof-diagnostic.json",
+  "freshRetryRequires": "new reviewed package and path; no rollbackresult overwrite"
+}

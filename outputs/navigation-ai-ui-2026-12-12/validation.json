@@ -1,5 +1,5 @@
 {
-  "status": "source_and_local_ui_verified_deployment_blocked",
+  "status": "deployed_and_root_live_ui_verified",
   "typecheck": {
     "command": "npm run type-check --workspace @nexaflow/web -- --incremental false",
     "exitCode": 0
@@ -38,9 +38,20 @@
   "priorWebBatch": "Includes previously reviewed Inbox live/filter, category contrast and compact flow editor patches; see their exact local validation artifacts",
   "lintLimit": "FlowEditor still6pre-existing hook lint errors; Inbox4pre-existing warnings. No new baseline diagnostics introduced. Full repository lint is not green.",
   "deployment": {
-    "started": false,
-    "liveChanged": false,
-    "blocker": "Fresh correct-VPS terminal is at root Password prompt. Existing root password entry is required before read-only baseline reconciliation; no installer/build/restart has run."
+    "started": true,
+    "status": "deployed",
+    "release": "navigation-ai-ui-r2-20261212",
+    "evidence": "release-r2/actual-deployment-observation.json",
+    "installerSha256": "23f84b508c2409f5c2f4ee09b00b7c13409459391813d4d188f7741cdf23bf27",
+    "serverReceiptSha256": "2f10088bf49569e592a47e96c3225211d1194b9d30c7e2629faa4c22ffae6034",
+    "webImage": "sha256:db0dec6cd3e127e6b99a78e7b164364f0737f378f368c6e8c262ffd551c407f0",
+    "apiWorkerCaddyUnchanged": true,
+    "environmentPreserved": true,
+    "compiledUiBatch": true,
+    "compiledUiBatchCss": true,
+    "compiledRootLoading": true,
+    "liveUiAcceptance": "live-ui-acceptance.json",
+    "r1AutomaticRollbackPreserved": true
   },
   "metaAppReview": {
     "status": "Submission approved",
@@ -50,5 +61,15 @@
     ],
     "observedEvidence": "meta-approval-observed.json",
     "separateFlowIntegrityCase": "Open; unblock not confirmed"
-  }
+  },
+  "retryRegression": {
+    "r1FailureActual": "Loading placeholder claimed document main, masking actual homepage main in HTTP proof.",
+    "r2Change": "Only placeholder main becomes div; actual document main and all retained assertions remain required.",
+    "actualReactSsrAndRetainedHomepageCases": 5,
+    "actualFunctionReleaseGuardCases": 65,
+    "uiProbeSelfTests": 21,
+    "transportGuardCases": 13,
+    "evidence": "release-r2/loading-landmark-test-results.json"
+  },
+  "liveBrowser": "Root observed AI focus/close/light/dark; template category readability; desktop/mobile flow header32px+toolbar46px+7unchangednodes; Inbox44pxfilters+greenLive dot. See live-ui-acceptance.json. No sends or flow mutations."
 }

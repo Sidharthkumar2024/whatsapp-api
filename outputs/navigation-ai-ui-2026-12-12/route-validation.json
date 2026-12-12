@@ -1,5 +1,5 @@
 {
-  "status": "source_checked_not_deployed",
+  "status": "deployed_and_root_live_ui_verified",
   "causesObservedInSource": [
     "No loading.tsx fallback existed anywhere in App Router, leaving dynamic navigation waiting for server or route chunks without fallback",
     "Page-owned auth and shells remount; intentional auth checks repeat and were preserved",
@@ -30,12 +30,15 @@
     }
   ],
   "limitations": [
-    "No production/browser latency benchmark performed by this agent",
-    "Does not remove required auth network waits",
-    "Framework browser acceptance and deployment still belong to root release check"
+    "No measured production latency benchmark; intentional auth/network waits retained.",
+    "Live UI verification does not establish provider behavior."
   ],
   "newDependencies": false,
-  "productionActions": false,
   "risk": "low presentation/routing feedback; root loading fallback also applies to public/auth routes during route loading",
-  "rollback": "Restore AppShell exact preimage and remove the two newly added files."
+  "rollback": "Restore AppShell exact preimage and remove the two newly added files.",
+  "rootLiveAcceptanceEvidence": "live-ui-acceptance.json",
+  "rootDeploymentEvidence": "release-r2/actual-deployment-observation.json",
+  "authorSourceOnlyChecksPreserved": true,
+  "r2LandmarkCorrection": "Loading placeholder uses div rather than claiming main; root actual SSR/retained homepage regression5cases passed.",
+  "productionActionsBySourceAuthor": false
 }

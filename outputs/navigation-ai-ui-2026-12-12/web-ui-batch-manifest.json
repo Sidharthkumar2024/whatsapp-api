@@ -1,7 +1,7 @@
 {
   "runtimeFiles": 9,
   "sourceOnly": true,
-  "patchSha256": "e64fbeb2111cdfe179fda0ed9e175daa0801d708e9c6f73a23cc258ff5a85d78",
+  "patchSha256": "43960adba9f0a3e91e49562aefb02fdd3db302afa151ff1c5c08aff56cc3902a",
   "exactPreimageApplicationCheckPassed": true,
   "files": [
     {
@@ -56,9 +56,9 @@
     {
       "path": "apps/web/app/loading.tsx",
       "preimageSha256": null,
-      "postimageSha256": "925b643031fc27061491672f7bc55617a7f7c6d8598f890ef079e1622fbdf53b",
+      "postimageSha256": "98efe31713f970af1b8bb1dd6db84863f6e95b53fba76fb2721c25773d6e1c85",
       "beforeSnapshot": null,
-      "bytes": 878
+      "bytes": 876
     },
     {
       "path": "apps/web/src/components/NavigationPendingIcon.tsx",
@@ -67,5 +67,9 @@
       "beforeSnapshot": null,
       "bytes": 691
     }
-  ]
+  ],
+  "release": "navigation-ai-ui-r2-20261212",
+  "deployed": true,
+  "actualDeploymentEvidence": "release-r2/actual-deployment-observation.json",
+  "matchesExactRootReviewedReleasePatch": true
 }
