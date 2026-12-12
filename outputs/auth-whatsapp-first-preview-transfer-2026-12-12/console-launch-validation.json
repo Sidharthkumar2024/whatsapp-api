@@ -1,0 +1,18 @@
+{
+  "status": "local-launcher-guards-passed",
+  "checks": [
+    "already",
+    "bad-status",
+    "bad-review",
+    "bad-preserve",
+    "wrong-bytes",
+    "bad-host",
+    "right-host",
+    "approved-detached-start",
+    "duplicate-no-overwrite",
+    "original-transfer-unchanged-and-syntax"
+  ],
+  "remoteExecutionPerformed": false,
+  "combinedSha256": "14ca3a6244b29d27bdaab5707634625ad90466fad8786b42429855fdb651c519",
+  "installerSha256": "cfa6a270bc068efb57aee65c8f19c6a5b29895cde332bc27bda9f0abe786e8e1"
+}

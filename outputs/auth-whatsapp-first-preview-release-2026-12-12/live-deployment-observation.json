@@ -1,0 +1,36 @@
+{
+  "status": "deployed_and_live_auth_preview_verified",
+  "observedAtUtc": "2026-12-12T05:52:30.459053+00:00",
+  "serverEvidence": "Actual VPS console printed installer JSON status deployed, compiled proof and returned root prompt; shell exit success",
+  "installerSha256": "cfa6a270bc068efb57aee65c8f19c6a5b29895cde332bc27bda9f0abe786e8e1",
+  "selectedRuntimeFile": "apps/web/src/components/AuthFeaturePreview.tsx",
+  "selectedSourceSha256": "49a2f90a94b10a75bb78f52e737d3b5260ab90c0814eb04fac4c473a38eb65d0",
+  "compiledProofObserved": true,
+  "apiWorkerCaddyApksPreserved": true,
+  "unrelatedEnvironmentPreserved": true,
+  "liveBrowserChecks": [
+    {
+      "url": "https://login.nexadly.com/login",
+      "newCampaignsTabVisible": true,
+      "clickedCampaignsTab": true,
+      "expectedHeadingVisible": true,
+      "loginFormPresent": true,
+      "credentialsEntered": false,
+      "formSubmitted": false
+    },
+    {
+      "url": "https://signup.nexadly.com/signup",
+      "newCampaignsTabVisible": true,
+      "clickedCampaignsTab": true,
+      "expectedHeadingVisible": true,
+      "signupFormPresent": true,
+      "credentialsEntered": false,
+      "formSubmitted": false
+    }
+  ],
+  "rawServerReceiptDownloaded": false,
+  "fullExistingAuthE2eSuiteExecuted": false,
+  "freshProviderMessagesSent": false,
+  "metaApprovalGranted": false,
+  "metaReviewStatus": "Review in progress"
+}

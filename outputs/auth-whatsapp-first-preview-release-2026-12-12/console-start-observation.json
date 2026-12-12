@@ -1,0 +1,13 @@
+{
+  "observedAtUtc": "2026-12-12T05:49:59.123848+00:00",
+  "source": "actual authenticated VPS console screenshot after user pasted prepared command",
+  "transferStatus": "STAGED_EXACT_APPROVED_INSTALLER",
+  "installerSha256": "cfa6a270bc068efb57aee65c8f19c6a5b29895cde332bc27bda9f0abe786e8e1",
+  "preflightStatus": "read_only_preflight_passed",
+  "rootReview": "approved",
+  "allEnvironmentBytesUnchanged": true,
+  "apiWorkerCaddyApksPreserved": true,
+  "launcherStatus": "approved_web_installer_started",
+  "detachedFromConsole": true,
+  "deploymentCompleteConfirmed": false
+}

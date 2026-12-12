@@ -1,0 +1,49 @@
+{
+  "status": "SUBMITTED_REVIEW_IN_PROGRESS",
+  "source": "Root actual authenticated Safari UI after final submit",
+  "app": "Nexadly Technologies",
+  "appId": "1881606356200723",
+  "businessId": "1508397774451490",
+  "submissionId": "1881690212859004",
+  "observedStatusHeading": "Review in progress",
+  "requestPermissions": ["whatsapp_business_messaging", "public_profile", "whatsapp_business_management"],
+  "submissionDetailsUrl": "https://developers.facebook.com/apps/1881606356200723/app-review/submissions/feedback/?submission_id=1881690212859004",
+  "termsConsent": "User explicitly confirmed the final Meta Platform Terms/Developer Policies checkbox at action time; root checked it and clicked the final Submit",
+  "allFiveStepsBeforeSubmit": "100%, Auto-saved",
+  "reviewerAccess": {
+    "ownerExplicitlyRequestedExistingApplicationAccount": true,
+    "testedFreshPrivateSafariLogin": true,
+    "actualDestinationAfterLogin": "https://whatsapp.nexadly.com/dashboard",
+    "otpRequiredInTest": false,
+    "privateTestWindowClosed": true,
+    "applicationCredentialsSavedOnlyInMetaPrivateReviewerField": true,
+    "passwordStoredInThisArtifactOrCodeOrGit": false,
+    "personalFacebookOrGoogleCredentialsShared": false
+  },
+  "allowedUsage": {
+    "messagingUploadedScreencastObserved": true,
+    "managementUploadedScreencastObserved": true,
+    "bothWhatsAppApiTestBadges": "Completed",
+    "allThreeDataUseDeclarationsObservedChecked": true
+  },
+  "dataHandling": {
+    "controller": "Nexadly Technologies Private Limited",
+    "controllerCountry": "India",
+    "governmentDataHistory": "No, per explicit user confirmation",
+    "processes": ["Required review of legality", "Data minimization"],
+    "provider": "Bluehost",
+    "serviceCategory": "IT solutions and services, including cloud storage and processing",
+    "disclosedCountries": ["India", "United States of America", "Philippines"],
+    "confirmedHostLocation": "Mumbai, India",
+    "countryDisclosureBasis": "User-confirmed host location plus Newfold published international processing/support disclosure; basis and source URLs included in reviewer instructions",
+    "sources": ["https://www.newfold.com/privacy-center/privacy", "https://legal.newfold.com/DataProcessingAddendum.pdf"],
+    "scopeLimit": "Vendor-published locations were used; this work did not obtain an account-specific remote-access contract or a full production processor inventory"
+  },
+  "knownProviderLimitationDisclosed": "Current raw messaging health BLOCKED, separate connected/verified/green phone fields, existing successful recordings, and Open STANDARD-severity human-review support case; no new delivery or unblock claimed",
+  "approvalReceived": false,
+  "flowIntegrityUnblocked": false,
+  "reviewDuration": "Meta UI says most submissions within20days and may take longer; no completion date promised",
+  "providerSendOrPublishRetryPerformed": false,
+  "newReviewerAccountOrNewPhoneCreated": false,
+  "artifactContainsCredentials": false
+}
