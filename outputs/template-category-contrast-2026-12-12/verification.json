@@ -1,0 +1,38 @@
+{
+  "status": "reviewed_source_fix_not_deployed",
+  "runtimePath": "apps/web/app/templates/TemplateCategoryBadge.tsx",
+  "runtimePathsChanged": 1,
+  "runtimeLinesChanged": 3,
+  "sourcePatchSha256": "5e719bf44ed3a5284ce6002998afe9f2c0d6a0f38da28ed6ced50130edb2abfe",
+  "checks": {
+    "webTypesExitCode": 0,
+    "changedFileLintExitCode": 0,
+    "independentReviewApproved": true,
+    "actualSharedReactComponentRendered": true,
+    "actualTailwindGlobalConsoleCssUsed": true,
+    "rawTsxClassNamesIncludedInTailwindScan": true,
+    "fullTemplateE2eSuiteExecuted": false
+  },
+  "renderedContrast": {
+    "light": {
+      "Utility": 6.95,
+      "Marketing": 7.78,
+      "Authentication": 6.65,
+      "Other": 18.96
+    },
+    "dark": {
+      "Utility": 12.42,
+      "Marketing": 9.15,
+      "Authentication": 8.3,
+      "Other": 15.62
+    }
+  },
+  "labelsBackgroundsSizingAndFallbackPreserved": true,
+  "sharedConsumers": [
+    "Template list",
+    "Template details",
+    "Template starter library"
+  ],
+  "productionDeploymentPerformed": false,
+  "knownDeploymentBlocker": "Authorized direct SSH authentication unavailable; no production operation attempted for this change"
+}

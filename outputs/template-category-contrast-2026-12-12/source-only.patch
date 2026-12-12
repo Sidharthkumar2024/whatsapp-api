@@ -1,0 +1,13 @@
+--- a/apps/web/app/templates/TemplateCategoryBadge.tsx
++++ b/apps/web/app/templates/TemplateCategoryBadge.tsx
+@@ -1,7 +1,7 @@
+ const categoryStyles = {
+-  MARKETING: "bg-[var(--nx-brand-soft)] text-[#5b21b6] [[data-portal-appearance=dark]_&]:text-[#ddd6fe]",
+-  UTILITY: "bg-[var(--nx-live-soft)] text-[#126248]",
+-  AUTHENTICATION: "bg-[var(--nx-warning-soft)] text-amber-800",
++  MARKETING: "bg-[var(--nx-brand-soft)] text-[rgb(91,33,182)] [[data-portal-appearance=dark]_&]:text-[rgb(221,214,254)]",
++  UTILITY: "bg-[var(--nx-live-soft)] text-[rgb(18,98,72)] [[data-portal-appearance=dark]_&]:text-[rgb(167,243,208)]",
++  AUTHENTICATION: "bg-[var(--nx-warning-soft)] text-[rgb(146,64,14)] [[data-portal-appearance=dark]_&]:text-[rgb(252,211,77)]",
+ } as const;
+ 
+ const categoryLabels = { MARKETING: "Marketing", UTILITY: "Utility", AUTHENTICATION: "Authentication" } as const;
