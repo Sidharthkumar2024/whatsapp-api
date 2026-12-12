@@ -40,6 +40,15 @@
   "deployment": {
     "started": false,
     "liveChanged": false,
-    "blocker": "VPS console has incomplete shell input. Browser sends text but its documented keyboard paths cannot deliver Ctrl+C; manual console interruption is required. No installer, build or restart started."
+    "blocker": "Fresh correct-VPS terminal is at root Password prompt. Existing root password entry is required before read-only baseline reconciliation; no installer/build/restart has run."
+  },
+  "metaAppReview": {
+    "status": "Submission approved",
+    "permissions": [
+      "whatsapp_business_messaging",
+      "whatsapp_business_management"
+    ],
+    "observedEvidence": "meta-approval-observed.json",
+    "separateFlowIntegrityCase": "Open; unblock not confirmed"
   }
 }

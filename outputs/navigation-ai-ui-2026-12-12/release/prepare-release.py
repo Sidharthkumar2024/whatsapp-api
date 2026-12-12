@@ -101,11 +101,15 @@ def main():
   if p.exists():inputs[path+'Sha256']=sha(p.read_bytes())
  tests=O/'check-installer-guards.py'
  if tests.exists():inputs['guardTestsSha256']=sha(tests.read_bytes())
+ results=O/'guard-test-results.json'
+ if results.exists():
+  guard=json.loads(results.read_bytes());require(guard.get('status')=='all_mocked_release_guards_passed'and guard.get('noDockerSshProviderOrProductionExecution')is True,'Guard result must be actual local disposable success')
+  inputs['guardResultsSha256']=sha(results.read_bytes())
  proposal={'status':'pending','inputs':inputs,'runtimeFiles':len(files),'scope':'Nine scoped web UI sources only; preserve exact Auth predecessor, API, worker, Caddy, environment, three public flags, downloads and unrelated source. Actual preflight, isolated compiled proof, rollback and live UI acceptance required.'};(O/'review-proposal.json').write_text(json.dumps(proposal,indent=2)+'\n')
  review='pending'
  if not candidate:
   approved=json.loads((O/'release-review.json').read_bytes());require(approved.get('status')=='approved'and approved.get('inputs')==inputs,'Root must approve exact final inputs')
-  require('guardTestsSha256'in inputs,'Guard tests required');review='approved'
+  require('guardTestsSha256'in inputs and 'guardResultsSha256'in inputs,'Actual guard tests and passing result required');review='approved'
  context={**b['manifestFiles'],**b['buildInputs'],**{r['path']:r['after']for r in files}}
  p={'base':Path(b['release']).name,'rootReview':review,'reviewedPatchSha256':sha(patch),'sourceProofSha256':sha(proofraw),'inputs':inputs,'flags':FLAGS,'baseline':b,'files':files,'selectedSourceSha256':sha(canonical({r['path']:r['after']for r in files})),'buildContextSha256':sha(canonical(context)),'compiledProofSource':harness.decode(),'compiledProofSha256':sha(harness)}
  p['payloadSha256']=sha(canonical(p));raw=gzip.compress(canonical(p),mtime=0);(O/'payload.json.gz').write_bytes(raw)

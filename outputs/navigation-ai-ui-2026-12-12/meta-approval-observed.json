@@ -1,0 +1,31 @@
+{
+  "observedDateLocal": "2026-12-12",
+  "timezone": "Asia/Kolkata",
+  "source": "Authenticated Meta Developer App Review submissions UI after reload",
+  "appId": "1881606356200723",
+  "appName": "Nexadly Technologies",
+  "url": "https://developers.facebook.com/apps/1881606356200723/app-review/submissions/",
+  "submissionTimeDisplayed": "December 12, 2026 at 12:58 GMT+5:30",
+  "submissionStatus": "Submission approved",
+  "decisionText": "Our review is complete and your requests and app settings were approved.",
+  "approvedRequests": [
+    "whatsapp_business_messaging",
+    "whatsapp_business_management"
+  ],
+  "newDraftCard": "Not submitted refers to empty new submission card, not the approved previous submission",
+  "separateFlowIntegrityCase": {
+    "id": "29939505882341073",
+    "status": "Open",
+    "unblockConfirmed": false
+  },
+  "hosting": {
+    "sessionRestored": true,
+    "vpsLabel": "nexadly.whatsapp",
+    "status": "Online",
+    "freshTerminalState": "Password prompt; root login required",
+    "installerStarted": false,
+    "buildStarted": false,
+    "deployed": false
+  },
+  "credentialsIncluded": false
+}

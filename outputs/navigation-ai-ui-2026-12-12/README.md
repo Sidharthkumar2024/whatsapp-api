@@ -12,4 +12,6 @@ Typecheck and scoped current-task lint passed. Local CUA acceptance exercised ac
 
 ## Deployment state
 
-NOT DEPLOYED. The existing root console is authenticated, but an incomplete paste is awaiting shell input and browser keyboard control cannot interrupt it. No installer/build/restart ran. A manual Ctrl+C in that terminal is the remaining access step before fresh baseline reconciliation. Release scaffolding is staged under `release/`; it requires the actual server observation before it can produce an approved, guarded installer. Main is unchanged.
+NOT DEPLOYED. Bluehost hosting login/email verification was restored using existing credentials. The old terminal link expired and is closed. The correct Online nexadly.whatsapp VPS was opened through the hosting card, but its fresh terminal is at the root Password prompt. Existing root password entry is required before the read-only collector, fresh source/service reconciliation, installer guard tests and guarded web-only build/install. No installer/build/restart has run. The release scaffolding under `release/` is preparation only. Main remains unchanged.
+
+Current authenticated Meta App Review shows the December12,2026 12:58GMT+5:30 submission APPROVED, including both WhatsApp business permissions. The empty new submission card is separate. Flow Integrity support case29939505882341073 remains Open with no unblock confirmation. See `meta-approval-observed.json`.
