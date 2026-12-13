@@ -1,0 +1,80 @@
+{
+  "evidenceKind": "sanitized root-observed server/provider outcomes; raw receipts were not reconstructed",
+  "mainWebRelease": {
+    "status": "deployed_and_root_live_verified",
+    "runtimeFiles": 23,
+    "receiptSha256": "c76b83faa99e422e8731057670e34c66fce7b968c212c5e8c80e21261bfa7a62",
+    "receiptBytes": 6616,
+    "payloadSha256": "77b5e4413a964b123ed8818a07ae0c36f9c0cc2bdffb5c78092680fff7035115",
+    "compiledProofStatus": "compiled_web_and_homepage_verified",
+    "apiWorkerCaddyApksPreserved": true,
+    "unrelatedEnvironmentPreserved": true,
+    "liveAcceptance": {
+      "authenticatedFeaturePreview": true,
+      "allEightStatusesAndNavigation": true,
+      "lightTheme": true,
+      "darkTheme": true,
+      "restoredLightTheme": true,
+      "compactInboxControls": true,
+      "realLiveDotRGB": [
+        11,
+        133,
+        96
+      ],
+      "liveDotAnimationSeconds": 2.4,
+      "metaOnboardingPopupOpened": true,
+      "popupCancelRestoredButton": true,
+      "existingNumberUnchangedAfterCancel": true
+    },
+    "sourceObservationSha256": "2505a3f047573ac1c191f9574597f1cbbbe9ee11449e037058949f1bd5649328"
+  },
+  "androidPreview029": {
+    "status": "public_bytes_verified_by_root",
+    "publicPath": "/downloads/Nexa-Flow-Preview-0.2.9.apk",
+    "receiptSha256": "e6b53bbd9e6d49834771a2282acd14575b0ab8334b0f5b50c8f6a7720166e4ab",
+    "receiptBytes": 2961,
+    "headStatus": 200,
+    "rangeStatus": 206,
+    "bytes": 102649032,
+    "fullPublicSha256": "50224705e2013e4baf2b5cd4513316f2ce28e3b76c7c443c68044e00d3107273",
+    "mime": "application/vnd.android.package-archive",
+    "version": "0.2.9",
+    "versionCode": 10,
+    "package": "com.nexaflow.ai.preview",
+    "caddyEffectivePostimageSha256": "05f814be9d828139bf7b5c5a381666983490498bcedb412c7af6e94406e1dc83",
+    "old026027028Preserved": true,
+    "phoneAccepted": false
+  },
+  "downloadPointerWebSuccessor": {
+    "sourceVersion": "0.2.9",
+    "sourceApplied": true,
+    "runtimeFiles": 1,
+    "deployed": false,
+    "status": "guarded_web_successor_owned_by_release_agent; final live result not yet recorded here"
+  },
+  "providerOutcomes": {
+    "campaignObservedByRoot": {
+      "sent": 1,
+      "delivered": 1,
+      "read": 1,
+      "failed": 0
+    },
+    "whatsappForm": {
+      "sameFlowSinglePublishAttempt": true,
+      "published": false,
+      "errorCode": 139000,
+      "errorSubcode": 4233020,
+      "status": "still_blocked_by_Meta"
+    },
+    "metaSupport": {
+      "caseId": "29939505882341073",
+      "routineFollowupPostedByRoot": true,
+      "unblockConfirmed": false
+    },
+    "appReviewApprovalEstablishedByTheseResults": false,
+    "realIncomingCallingAccepted": false,
+    "outgoingCallingAvailable": false,
+    "physicalAndroidDeviceAccepted": false,
+    "nativeBackgroundCallingAvailable": false
+  }
+}

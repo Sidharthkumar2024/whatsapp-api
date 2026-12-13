@@ -24,10 +24,12 @@ export function InboxAudioRecorder({
   buttonClassName,
   disabled,
   onSend,
+  onPendingChange,
 }: {
   buttonClassName: string;
   disabled: boolean;
   onSend: (file: File) => Promise<boolean>;
+  onPendingChange?: (pending: boolean) => void;
 }) {
   const active = useRef<Capture | null>(null);
   const privatePreview = useRef<Preview | null>(null);
@@ -35,6 +37,11 @@ export function InboxAudioRecorder({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    onPendingChange?.(phase !== "idle");
+    return () => onPendingChange?.(false);
+  }, [phase, onPendingChange]);
 
   useEffect(() => () => {
     const capture = active.current;

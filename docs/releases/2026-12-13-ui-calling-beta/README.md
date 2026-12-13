@@ -1,20 +1,21 @@
-# Portal polish, safe feature discovery and Android Calling Beta
+# Portal polish, feature previews and Android preview 0.2.9
 
-This publication combines the reviewed portal and public UI with truthful feature previews and the public source/art for the signed Android preview 0.2.9 (version code 10). It preserves the already-live website chat launcher source when starting from the navigation branch.
+The main 23-file web update is deployed. Root verified the authenticated feature previews in light and dark themes, compact Inbox controls and the existing Meta connection popup. The signed Android preview 0.2.9 (version code 10, preview package identity) is publicly available, with its complete 102,649,032 bytes independently hashed by root. Older preview downloads remain available.
 
-The bounded source union contains 23 web paths, 84 mobile paths, and one already-live API widget service. All 129 public APK-manifest inputs match the proposed source tree. Six additional standard native build inputs are included from the current native project: two preview-package Kotlin entrypoints, the Gradle launchers and wrapper JAR, and ProGuard rules. Those six are current-source supplements, not retrospectively captured build-time evidence.
+The initial source publication contains the reviewed 23 web paths, complete public mobile source/art and the already-live website chat launcher source. This successor changes the shared download version to 0.2.9 and updates its existing mobile-page assertions. Its one-file guarded web deployment is tracked separately; a source push is not proof that the download label is live.
 
-## User-facing behavior
+## Source history and verification
 
-- Portal chrome and the Inbox use more compact, readable layouts while preserving role and white-label branding rules.
-- The public catalog and signed-in discovery pages identify planned features as Coming soon. Their informational previews do not enable disabled OAuth, provider routes, or Social/Ads flags.
-- WhatsApp Calling is an incoming human-audio Beta on eligible Meta-connected numbers, while the web or Android app is open. Outgoing business-initiated calling remains Coming soon. The Android phone dialer remains a separate action.
-- The website chat launcher uses the previously reviewed compact SVG button. This source publication does not redeploy the API.
+The old navigation Git base lacked already-deployed prerequisites. The bounded successor recovers only the reviewed missing import closure, required public entrypoints, export/render compatibility, three policy pages and the cumulative published Caddy download routes. These historical postimages match the verified production baseline; no legal text was rewritten. They do not widen the one-file production pointer installer. API authorization, backend middleware, schema and lockfile inputs are unchanged. Frontend auth/session and role presentation history received a separate independent review.
 
-## Validation and boundaries
+The isolated optimized Next.js 16.4.6 build passed, including TypeScript and 276 static outputs, on the reviewed 63-path source candidate. The final five policy/render compatibility postimages then passed the focused full-project typecheck and fixed-path import/route checks. Existing installed dependencies were reused; a clean lockfile install was not performed. Symlinked toolchain tracing warnings mean this isolated standalone output is build evidence rather than a deployable artifact. The published schema was retained unchanged, and the web build does not import Prisma or a current generated DB client.
 
-The source evidence records the existing 215 mobile unit checks, 50 isolated API Calling integration checks, 12 synthetic Calling browser cases, eight safe-feature source guards and 28 actual-component feature browser cases. It also verifies the exact Git source union and all public APK inputs. These runs are local evidence and were not repeated simply for publication.
+The source union is intentionally bounded and does not claim to reproduce every production file. Unlisted base paths stay unchanged. APK/AAB payloads, Firebase configuration, keystores, signing secrets, local credentials and environment files are excluded.
 
-This commit does not establish a VPS release, Meta approval, successful real-provider Calling, physical Android acceptance, background calling, or a production Play Store release. Production release and provider acceptance are checked separately. The 0.2.9 website download pointer is intentionally excluded until the matching public APK has been published and its server checksum verified.
+## Provider and device limits
 
-APK/AAB binaries, Firebase service configuration, keystores, signing secrets, local environment files and demo credentials are excluded. Existing paths outside the reviewed union are preserved from the pinned navigation base. See [source evidence](source-evidence.json) for the exact paths, hashes and limits.
+Root observed one campaign message Sent, Delivered and Read, with zero failures. That result does not establish App Review approval or incoming Calling acceptance. One publish attempt on the same WhatsApp form remains blocked with Meta error 139000 / 4233020. The existing support case remains the follow-up path; no unblock is claimed.
+
+WhatsApp Calling remains an incoming human-audio Beta on eligible Meta-connected numbers while the web or Android app is open. Outgoing calling is Coming soon. The separate Android phone-dialer action remains distinct. Physical-device, push and real-provider Calling acceptance are not established by this publication, and this is not a Play Store production AAB.
+
+See [source evidence](source-evidence.json) for exact paths/hashes and [deployment observations](deployment-observations.json) for the separately recorded receipts and outcomes.

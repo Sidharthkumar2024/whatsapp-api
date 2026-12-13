@@ -1,5 +1,3 @@
-import { NEXADLY_ORIGINS } from "@nexaflow/shared";
-
 function withoutTrailingSlash(value: string): string {
   return value.trim().replace(/\/+$/, "");
 }
@@ -22,10 +20,12 @@ export function customerPortalHref(path: string): string {
 export function partnerPortalHref(path: string): string {
   const configuredPortal = process.env.NEXT_PUBLIC_PARTNER_PORTAL_URL?.trim();
   const api = withoutTrailingSlash(process.env.NEXT_PUBLIC_API_URL ?? "");
-  const publicPortal = api === NEXADLY_ORIGINS.api ? NEXADLY_ORIGINS.partner : undefined;
+  const publicPortal = api === NEXADLY_ORIGINS.api ? "https://partner.nexadly.com" : undefined;
   return joinPortalPath(configuredPortal || publicPortal, path);
 }
 
-export const ANDROID_PREVIEW_VERSION = "0.2.4";
-export const ANDROID_PREVIEW_APK_URL = `https://whatsapp.nexadly.com/downloads/Nexa-Flow-Inbox-Preview-${ANDROID_PREVIEW_VERSION}.apk`;
+export const ANDROID_PREVIEW_VERSION = "0.2.9";
+export const ANDROID_PREVIEW_APK_URL = `https://whatsapp.nexadly.com/downloads/Nexa-Flow-Preview-${ANDROID_PREVIEW_VERSION}.apk`;
+
+import { NEXADLY_ORIGINS } from "@nexaflow/shared";
 
