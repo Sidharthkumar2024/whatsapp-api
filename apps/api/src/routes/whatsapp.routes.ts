@@ -45,7 +45,10 @@ import {
   downloadWhatsAppMedia,
 } from "../services/whatsappMediaDownload.service";
 import { persistFormSubmission } from "../services/whatsappFormResponse.service";
-import { emitWebhookEvent } from "../services/webhook.service";
+import { emitWebhookEvent, enqueueExactWebhookEvidence } from "../services/webhook.service";
+import { exactTemplateWebhookCorrelation, exactTemplateReplyCorrelation } from "../services/publicTemplateExactWebhook.service";
+import { createExactDeliveryEvidenceService, metaExactEventTime } from "../services/publicTemplateExactDelivery.service";
+import { createExactInboundEvidenceService } from "../services/publicTemplateExactInbound.service";
 import { fireAutomation } from "../services/automationRunner.service";
 import { sendToConversationViewers } from "../services/pushNotification.service";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
@@ -122,6 +125,7 @@ async function processDeliveryStatus(
   wabaId: string,
   phoneNumberId: string,
   attempt = 0,
+  exactMetaVerified = false,
 ): Promise<void> {
   const mapped: Record<string, MessageStatus | undefined> = {
     sent: MessageStatus.SENT,
@@ -131,6 +135,9 @@ async function processDeliveryStatus(
   };
   const incoming = mapped[status.status];
   if (!incoming) return;
+  // The verified sender's receipt can beat creation of the local Message or
+  // even the send HTTP response. Preserve it independently of that lookup.
+  if (exactMetaVerified) await createExactDeliveryEvidenceService(prisma, enqueueExactWebhookEvidence).record({ wabaId, phoneNumberId, providerMessageId: status.id, status: status.status, timestamp: status.timestamp });
   const existing = await prisma.message.findUnique({
     where: { metaMessageId: status.id, direction: MessageDirection.OUTBOUND },
     select: {
@@ -146,7 +153,7 @@ async function processDeliveryStatus(
           tenantId: true,
           contactId: true,
           tenant: { select: { wabaId: true, wabaPhoneNumber: true } },
-          wabaNumber: { select: { wabaId: true, phoneNumberId: true } },
+          wabaNumber: { select: { id: true, wabaId: true, phoneNumberId: true } },
         },
       },
     },
@@ -262,7 +269,7 @@ async function processDeliveryStatus(
   // won first, in which case this higher receipt still needs to be applied.
   if (!transitioned) {
     if (attempt >= 3) throw new Error("Concurrent WhatsApp delivery status could not be saved.");
-    return processDeliveryStatus(status, wabaId, phoneNumberId, attempt + 1);
+    return processDeliveryStatus(status, wabaId, phoneNumberId, attempt + 1, exactMetaVerified);
   }
 
   emitToConversation(existing.conversation.tenantId, existing.conversation.id, "message:status", {
@@ -270,11 +277,13 @@ async function processDeliveryStatus(
     messageId: existing.id,
     status: next,
   });
+  const exactCorrelation = exactMetaVerified ? await exactTemplateWebhookCorrelation(prisma, { tenantId: existing.conversation.tenantId, numberId: existing.conversation.wabaNumber?.id ?? null, providerMessageId: status.id, messageId: existing.id }) : null;
   void emitWebhookEvent(existing.conversation.tenantId, "MESSAGE_STATUS", {
     messageId: existing.id,
     conversationId: existing.conversation.id,
     providerMessageId: status.id,
     status: next,
+    ...(exactCorrelation ? { exactCorrelation } : {}),
     at: new Date(Number(status.timestamp) * 1000 || Date.now()).toISOString(),
     ...(status.errors?.[0] ? { error: { code: status.errors[0].code ?? null, title: status.errors[0].title ?? null } } : {}),
   });
@@ -317,6 +326,8 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
   const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
   const sig = req.headers["x-hub-signature-256"] as string | undefined;
   const configuredSecret = (await getMetaAppCredentials()).appSecret ?? undefined;
+  // Exact correlation never inherits the legacy development signature bypass.
+  const exactMetaVerified = verifyMetaSignature(rawBody, sig, { secret: configuredSecret, nodeEnv: "production" });
   if (!verifyMetaSignature(rawBody, sig, { secret: configuredSecret })) {
     console.warn("[whatsapp:webhook] signature mismatch — rejecting");
     res.status(403).send("Forbidden");
@@ -357,7 +368,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
           });
         }
         for (const status of change.value.statuses ?? []) {
-          await processDeliveryStatus(status, entry.id, phoneNumberId);
+          await processDeliveryStatus(status, entry.id, phoneNumberId, 0, exactMetaVerified);
         }
       }
     }
@@ -554,6 +565,8 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             });
             replyToId = quoted?.id ?? null;
           }
+          const exactInboundAt = exactMetaVerified ? metaExactEventTime(msg.timestamp) : null;
+          const exactCorrelation = exactInboundAt ? await exactTemplateReplyCorrelation(prisma, { tenantId: tenant.id, numberId: inboundWabaNumberId, conversationId: conversation.id, inboundAt: exactInboundAt, quotedProviderMessageId: quotedProviderId }) : null;
           const isOptOut = isOptOutKeyword(msg.text?.body);
           const inboundMessage = await createInboundMessageOnce({
             conversationId: conversation.id,
@@ -565,6 +578,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             whatsappScope: { tenantId: tenant.id, contactId: contact.id, phoneNumberId },
             // Persist an unsubscribe before starting customer-facing automation.
             optOut: isOptOut ? { tenantId: tenant.id, contactId: contact.id } : undefined,
+            exactBridge: exactCorrelation && exactInboundAt ? { ...exactCorrelation, occurredAt: exactInboundAt, recipientE164: `+${msg.from}` } : undefined,
           });
           if (!inboundMessage) {
             continue;
@@ -668,7 +682,8 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
           );
 
           // Emit MESSAGE_RECEIVED to subscribed webhooks (fire-and-forget).
-          void emitWebhookEvent(tenant.id, "MESSAGE_RECEIVED", realtimePayload);
+          if (exactCorrelation && msg.id) void createExactInboundEvidenceService(prisma, enqueueExactWebhookEvidence).replayBatch(1, { tenantId: tenant.id, numberId: exactCorrelation.numberId, providerMessageId: msg.id }).catch(() => undefined);
+          else void emitWebhookEvent(tenant.id, "MESSAGE_RECEIVED", { ...realtimePayload, ...(msg.id ? { providerMessageId: msg.id } : {}) });
 
           // Run tenant automation rules (Settings → Automation). Fire-and-forget
           // and fully error-swallowed so a misconfigured rule can never break

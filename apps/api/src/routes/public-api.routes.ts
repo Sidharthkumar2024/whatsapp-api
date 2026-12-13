@@ -12,6 +12,7 @@ import { dispatchFlowTriggers, dispatchLeadStageChange } from "../services/flow/
 import { startFlowRun } from "../services/flow/engine";
 import { acceptIncomingFlowWebhook, incomingTriggerNamePattern } from "../services/flow/incomingWebhook.service";
 import { sendTemplateToPhone } from "../services/templateSend.service";
+import exactTemplateRoutes from "./public-template-exact.routes";
 import { recordOptIn } from "../services/optIn.service";
 import { conversationNumberScope, resolveApiNumber, sendApiText } from "../services/publicApiSend.service";
 import { recordReminderEvent } from "../services/reminderEvents.service";
@@ -21,6 +22,7 @@ import { normalizePhone } from "../services/templateSend.service";
 const router = Router();
 
 router.use(requireApiKey);
+router.use(exactTemplateRoutes);
 
 const numberIdSchema = z.string().trim().min(1).max(40);
 

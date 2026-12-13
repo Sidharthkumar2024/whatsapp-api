@@ -222,6 +222,8 @@ export interface ProviderCapabilities {
  * interface stays stable.
  */
 export interface SendContext {
+  /** Explicit no-retry API callers may bound the one provider request. */
+  signal?: AbortSignal;
   /** Decrypted, JSON-parsed `ProviderRoute.config`. NULL when the
    *  caller is using env-only configuration (the Meta adapter never
    *  needs this; Gupshup / 360dialog / Twilio prefer it). */
