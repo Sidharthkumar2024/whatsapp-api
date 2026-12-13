@@ -1,12 +1,11 @@
 "use client";
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { LifeBuoy, Mail, MessageCircle, Send } from "lucide-react";
+import { ArrowLeft, LifeBuoy, MessageCircle, RefreshCw, Search, Send } from "lucide-react";
+import { Permissions } from "@nexaflow/shared";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
-import { api, ApiClientError } from "../../../src/lib/api";
-import { PLATFORM_SUPPORT_EMAIL } from "../../../src/lib/brand";
-import { isPlatformSessionOrigin } from "../../../src/lib/platformOrigins";
+import { api, ApiClientError, browserSessionIsCurrent, captureBrowserSession } from "../../../src/lib/api";
 import { CUSTOMER_ADD_ON_REQUEST_PARAM, CUSTOMER_ADD_ONS_ENDPOINT, type CustomerAddOn } from "../../../src/lib/customerAddOns";
 import { resellerPlanSupportParam } from "../../../src/lib/resellerPlanSupport";
 import { isWorkspaceNumberId, numberHealthReportParam } from "../../../src/lib/whatsappNumberSupport";
@@ -29,7 +28,6 @@ interface TicketRow {
   lastRepliedAt: string | null;
   updatedAt: string;
   createdAt: string;
-  _count: { messages: number };
 }
 interface Message {
   id: string;
@@ -66,6 +64,20 @@ const STATUS_LABEL: Record<Status, string> = {
   RESOLVED: "Resolved",
   CLOSED: "Closed",
 };
+const QUEUES = [
+  { key: "all", label: "All tickets", statuses: null },
+  { key: "active", label: "Active", statuses: ["NEW", "OPEN"] },
+  { key: "awaiting", label: "Awaiting you", statuses: ["PENDING_CUSTOMER"] },
+  { key: "resolved", label: "Resolved", statuses: ["RESOLVED"] },
+  { key: "closed", label: "Closed", statuses: ["CLOSED"] },
+] as const satisfies ReadonlyArray<{ key: string; label: string; statuses: readonly Status[] | null }>;
+type QueueKey = (typeof QUEUES)[number]["key"];
+const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "URGENT"] as const;
+const alertStyle = "rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200";
+
+function inQueue(status: Status, statuses: readonly Status[] | null) {
+  return statuses === null || statuses.includes(status);
+}
 
 function when(s: string | null): string {
   if (!s) return "—";
@@ -73,25 +85,46 @@ function when(s: string | null): string {
 }
 
 export default function SupportPage() {
-  const { user, features, loading, signOut } = useAuth({
+  const { user, access, features, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN", "WHITE_LABEL_ADMIN", "SUPER_ADMIN"],
   });
+  if (loading || !user) return <div className="p-5 text-sm text-[var(--nx-muted)]">Loading support…</div>;
+
+  return (
+    <DashboardShell user={user} features={features} signOut={signOut}>
+      <TicketWorkspace key={`${user.tenantId}:${user.id}`} businessSupport={user.role === "BUSINESS_ADMIN"}
+        canManage={!access || access.permissions.includes(Permissions.SUPPORT_TICKET_MANAGE)} />
+    </DashboardShell>
+  );
+}
+
+function TicketWorkspace({ businessSupport, canManage }: { businessSupport: boolean; canManage: boolean }) {
   const [tickets, setTickets] = useState<TicketRow[]>([]);
   const [listErr, setListErr] = useState<string | null>(null);
   const [listLoading, setListLoading] = useState(true);
+  const latestList = useRef(0);
+  const [search, setSearch] = useState("");
+  const [queue, setQueue] = useState<QueueKey>("all");
+  const [priorityFilter, setPriorityFilter] = useState<Priority | "ALL">("ALL");
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailRevision, setDetailRevision] = useState(0);
   const [composing, setComposing] = useState(false);
+  const [mobileDetail, setMobileDetail] = useState(false);
   const detailRequest = useRef(0);
+  const submitting = useRef(false);
   const subjectInput = useRef<HTMLInputElement | null>(null);
-  const path = user && selectedId ? `/api/v1/support-tickets/${encodeURIComponent(selectedId)}` : null;
+  const searchInput = useRef<HTMLInputElement | null>(null);
+  const threadSection = useRef<HTMLElement | null>(null);
+  const returnFocus = useRef(false);
+  const path = selectedId ? `/api/v1/support-tickets/${encodeURIComponent(selectedId)}` : null;
   const { detail, loadError, stream, rememberScroll } = useSupportThread<TicketDetail>(path, detailRevision, "Unable to open ticket.");
 
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   // new-ticket form
   const [subject, setSubject] = useState("");
@@ -100,26 +133,31 @@ export default function SupportPage() {
   const [creating, setCreating] = useState(false);
 
   async function loadTickets(selectFirst = false) {
+    const requestId = ++latestList.current;
+    const session = captureBrowserSession();
     setListLoading(true);
     try {
-      const rows = await api.get<TicketRow[]>("/api/v1/support-tickets");
+      const rows = await api.get<TicketRow[]>("/api/v1/support-tickets", { cache: "no-store" });
+      if (!browserSessionIsCurrent(session) || requestId !== latestList.current) return;
       setTickets(rows);
       setListErr(null);
-      if (selectFirst && rows.length > 0 && detailRequest.current === 0) void openTicket(rows[0].id);
+      if (selectFirst && rows.length > 0 && detailRequest.current === 0 && window.matchMedia("(min-width: 1024px)").matches) {
+        openTicket(rows[0].id, false);
+      }
     } catch (e) {
-      setListErr(e instanceof ApiClientError ? e.message : "Unable to load tickets.");
+      if (browserSessionIsCurrent(session) && requestId === latestList.current) {
+        setListErr(e instanceof ApiClientError ? e.message : "Unable to load tickets.");
+      }
     } finally {
-      setListLoading(false);
+      if (browserSessionIsCurrent(session) && requestId === latestList.current) setListLoading(false);
     }
   }
 
   useEffect(() => {
-    if (!user) return;
     const params = new URLSearchParams(window.location.search);
-    const businessAdmin = user.role === "BUSINESS_ADMIN";
-    const reportNumber = businessAdmin ? params.get(numberHealthReportParam) : null;
-    const addOnKey = businessAdmin ? params.get(CUSTOMER_ADD_ON_REQUEST_PARAM) : null;
-    const resellerPlanId = businessAdmin ? params.get(resellerPlanSupportParam) : null;
+    const reportNumber = businessSupport && canManage ? params.get(numberHealthReportParam) : null;
+    const addOnKey = businessSupport && canManage ? params.get(CUSTOMER_ADD_ON_REQUEST_PARAM) : null;
+    const resellerPlanId = businessSupport && canManage ? params.get(resellerPlanSupportParam) : null;
     if (addOnKey === "blue-tick" && reportNumber === null) {
       window.location.replace("/dashboard/billing/blue-tick");
       return;
@@ -194,81 +232,116 @@ export default function SupportPage() {
     });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+  }, [businessSupport, canManage]);
 
   useEffect(() => {
-    if (composing) subjectInput.current?.focus();
-  }, [composing]);
+    if (mobileDetail && composing) subjectInput.current?.focus();
+    else if (mobileDetail && selectedId) threadSection.current?.focus();
+    else if (!mobileDetail && returnFocus.current) searchInput.current?.focus();
+    returnFocus.current = false;
+  }, [composing, mobileDetail, selectedId]);
 
-  function openTicket(id: string) {
+  function openTicket(id: string, reveal = true) {
     ++detailRequest.current;
     setComposing(false);
     setSelectedId(id);
     if (selectedId !== id) setReply("");
     setErr(null);
+    setNotice(null);
     setDetailRevision((value) => value + 1);
+    if (reveal) setMobileDetail(true);
   }
 
   async function sendReply(e: FormEvent) {
     e.preventDefault();
-    if (!path || sending || !reply.trim()) return;
+    if (!canManage || !path || submitting.current || !reply.trim()) return;
+    const session = captureBrowserSession();
+    submitting.current = true;
     setSending(true);
     setErr(null);
+    setNotice(null);
     try {
       await api.post(`${path}/replies`, { content: reply.trim() });
+      if (!browserSessionIsCurrent(session)) return;
       setReply("");
+      setNotice("Reply sent.");
       setDetailRevision((value) => value + 1);
       void loadTickets();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to send reply.");
+      if (browserSessionIsCurrent(session)) setErr(e instanceof ApiClientError ? e.message : "Unable to send reply.");
     } finally {
+      submitting.current = false;
       setSending(false);
     }
   }
 
   async function createTicket(e: FormEvent) {
     e.preventDefault();
-    if (creating || !subject.trim() || !firstMessage.trim()) return;
+    if (!canManage || submitting.current || !subject.trim() || !firstMessage.trim()) return;
+    const session = captureBrowserSession();
+    submitting.current = true;
     setCreating(true);
     setErr(null);
+    setNotice(null);
     try {
       const t = await api.post<{ id: string }>("/api/v1/support-tickets", {
         subject: subject.trim(),
         initialMessage: firstMessage.trim(),
         priority,
       });
+      if (!browserSessionIsCurrent(session)) return;
       setSubject("");
       setFirstMessage("");
       setPriority("MEDIUM");
       await loadTickets();
-      openTicket(t.id);
+      if (browserSessionIsCurrent(session)) {
+        openTicket(t.id);
+        setNotice("Ticket submitted.");
+      }
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to create ticket.");
+      if (browserSessionIsCurrent(session)) setErr(e instanceof ApiClientError ? e.message : "Unable to create ticket.");
     } finally {
+      submitting.current = false;
       setCreating(false);
     }
   }
 
   function startCompose(question?: string, draftSubject?: string) {
-    if (creating || sending) return;
+    if (!canManage || submitting.current) return;
     ++detailRequest.current;
     setComposing(true);
+    setMobileDetail(true);
     setSelectedId(null);
     setErr(null);
+    setNotice(null);
     if (draftSubject) setSubject((current) => current.trim() ? current : draftSubject);
     if (question) setFirstMessage((current) => current.trim() ? current : question);
     if (composing) subjectInput.current?.focus();
   }
 
-  if (loading || !user) {
-    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading...</div>;
+  function showTicketList() {
+    returnFocus.current = true;
+    setMobileDetail(false);
   }
 
-  const businessSupport = user.role === "BUSINESS_ADMIN";
   const contactDisabled = creating || sending;
+  const normalizedSearch = search.trim().toLowerCase();
+  const matchingTickets = tickets.filter(ticket =>
+    (priorityFilter === "ALL" || ticket.priority === priorityFilter) &&
+    (ticket.subject.toLowerCase().includes(normalizedSearch) || ticket.id.toLowerCase().includes(normalizedSearch)),
+  );
+  const selectedQueue = QUEUES.find(item => item.key === queue) ?? QUEUES[0];
+  const visibleTickets = matchingTickets.filter(ticket => inQueue(ticket.status, selectedQueue.statuses));
+  const filtered = queue !== "all" || priorityFilter !== "ALL" || Boolean(normalizedSearch);
+
+  function clearFilters() {
+    setSearch("");
+    setQueue("all");
+    setPriorityFilter("ALL");
+  }
 
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
+    <>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Support</h1>
@@ -278,45 +351,75 @@ export default function SupportPage() {
               : "Raise a help request and follow the conversation with your provider."}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {businessSupport && isPlatformSessionOrigin() && (
-            <a href={`mailto:${PLATFORM_SUPPORT_EMAIL}`} className="nx-workspace-button min-h-11">
-              <Mail aria-hidden="true" className="h-4 w-4" /> Email Nexadly support
-            </a>
-          )}
-          <button
-            type="button"
-            onClick={() => startCompose()}
-            disabled={contactDisabled}
-            className="nx-workspace-button nx-workspace-button-primary min-h-11 shrink-0"
-          >
-            <MessageCircle aria-hidden="true" className="h-4 w-4" /> {businessSupport ? "Talk to a person" : "New ticket"}
-          </button>
-        </div>
+        {canManage && <button
+          type="button"
+          onClick={() => startCompose()}
+          disabled={contactDisabled}
+          className="nx-workspace-button nx-workspace-button-primary min-h-11 shrink-0"
+        >
+          <MessageCircle aria-hidden="true" className="h-4 w-4" /> New ticket
+        </button>}
       </div>
 
-      {businessSupport && <SupportGuides onContact={startCompose} contactDisabled={contactDisabled} />}
+      {businessSupport && canManage && <SupportGuides onContact={startCompose} contactDisabled={contactDisabled} />}
 
+      {err && !selectedId && !composing && <p role="alert" className={`mb-4 ${alertStyle}`}>{err}</p>}
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
-        {/* Ticket list */}
-        <aside aria-labelledby="support-tickets-heading" className="nx-surface min-w-0">
-          <h2 id="support-tickets-heading" className="border-b border-[var(--nx-border)] px-4 py-3 text-sm font-semibold text-[var(--nx-text)]">
-            Your tickets {tickets.length > 0 && <span className="text-[var(--nx-muted)]">· {tickets.length}</span>}
-          </h2>
-          {listErr && <div role="alert" className="m-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-200">{listErr}</div>}
-          {listLoading ? (
-            <div className="px-4 py-6 text-sm text-[var(--nx-muted)]">Loading…</div>
-          ) : tickets.length === 0 ? (
-            <div className="px-4 py-10 text-center">
-              <LifeBuoy className="mx-auto h-8 w-8 text-[var(--nx-muted)]" />
-              <p className="mt-3 text-sm text-[var(--nx-muted)]">No tickets yet.</p>
-              <button type="button" onClick={() => startCompose()} disabled={contactDisabled} className="nx-workspace-button mt-3 min-h-11">
-                Open your first ticket →
+        <aside aria-labelledby="support-tickets-heading" aria-busy={listLoading} className={`nx-surface min-w-0 ${mobileDetail ? "hidden lg:block" : ""}`}>
+          <div className="space-y-3 border-b border-[var(--nx-border)] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="support-tickets-heading" className="text-base font-semibold text-[var(--nx-text)]">Your tickets</h2>
+              <button type="button" onClick={() => void loadTickets()} disabled={listLoading || contactDisabled}
+                className="nx-workspace-button min-h-11">
+                <RefreshCw aria-hidden="true" className={`size-4 ${listLoading ? "motion-safe:animate-spin" : ""}`} />
+                {listLoading ? "Refreshing…" : "Refresh tickets"}
               </button>
             </div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
+              <label className="relative block min-w-0">
+                <span className="sr-only">Search tickets</span>
+                <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--nx-muted)]" />
+                <input ref={searchInput} type="search" value={search} onChange={event => setSearch(event.target.value)}
+                  placeholder="Search tickets" className="nx-workspace-field min-h-11 w-full min-w-0 pl-9" />
+              </label>
+              <select aria-label="Filter tickets by priority" value={priorityFilter} onChange={event => setPriorityFilter(event.target.value as Priority | "ALL")}
+                className="nx-workspace-field nx-workspace-select min-h-11 w-full min-w-0">
+                <option value="ALL">Any priority</option>
+                {PRIORITIES.map(option => <option key={option} value={option}>{option[0]}{option.slice(1).toLowerCase()}</option>)}
+              </select>
+            </div>
+            <div role="group" aria-label="Ticket status" className="flex flex-wrap gap-2">
+              {QUEUES.map(item => (
+                <button type="button" key={item.key} aria-pressed={queue === item.key} onClick={() => setQueue(item.key)}
+                  className={`nx-workspace-button min-h-11 px-3 text-xs ${queue === item.key ? "nx-workspace-button-primary" : ""}`}>
+                  {item.label}{(!listLoading || tickets.length > 0) && !listErr && <span className="tabular-nums"> {matchingTickets.filter(ticket => inQueue(ticket.status, item.statuses)).length}</span>}
+                </button>
+              ))}
+            </div>
+          </div>
+          {listErr && <div role="alert" className={`m-3 flex flex-wrap items-center justify-between gap-2 ${alertStyle}`}>
+            <span>{listErr}</span>
+            <button type="button" onClick={() => void loadTickets()} disabled={listLoading || contactDisabled}
+              className="nx-workspace-button min-h-11">Retry loading tickets</button>
+          </div>}
+          {listLoading && tickets.length === 0 ? (
+            <p role="status" className="px-4 py-6 text-sm text-[var(--nx-muted)]">Loading tickets…</p>
+          ) : listErr && tickets.length === 0 ? null : tickets.length === 0 ? (
+            <div className="px-4 py-10 text-center">
+              <LifeBuoy aria-hidden="true" className="mx-auto h-8 w-8 text-[var(--nx-muted)]" />
+              <p className="mt-3 text-sm text-[var(--nx-muted)]">No tickets yet.</p>
+              {canManage && <button type="button" onClick={() => startCompose()} disabled={contactDisabled} className="nx-workspace-button mt-3 min-h-11">
+                Open your first ticket
+              </button>}
+            </div>
+          ) : visibleTickets.length === 0 ? (
+            <div className="space-y-2 p-4 text-sm text-[var(--nx-muted)]">
+              <p role="status">No tickets match these filters.</p>
+              {filtered && <button type="button" className="nx-workspace-button min-h-11" onClick={clearFilters}>Clear filters</button>}
+            </div>
           ) : (
-            <ul className="max-h-[70vh] divide-y divide-[var(--nx-border)] overflow-y-auto">
-              {tickets.map((t) => (
+            <ul className="divide-y divide-[var(--nx-border)] lg:max-h-[64vh] lg:overflow-y-auto">
+              {visibleTickets.map((t) => (
                 <li key={t.id}>
                   <button
                     type="button"
@@ -334,8 +437,6 @@ export default function SupportPage() {
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--nx-muted)]">
                       <span className={`font-medium ${PRIORITY_STYLE[t.priority]}`}>{t.priority.toLowerCase()}</span>
                       <span>·</span>
-                      <span>{t._count.messages} msg</span>
-                      <span>·</span>
                       <span>{when(t.lastRepliedAt ?? t.updatedAt)}</span>
                     </div>
                   </button>
@@ -345,12 +446,18 @@ export default function SupportPage() {
           )}
         </aside>
 
-        {/* Detail / compose */}
-        <section className="nx-surface min-w-0">
-          {(err || loadError) && <div role="alert" className="m-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
+        <section aria-label="Ticket workspace" tabIndex={-1} ref={threadSection}
+          className={`nx-surface min-w-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] ${mobileDetail ? "" : "hidden lg:block"}`}>
+          {mobileDetail && <div className="border-b border-[var(--nx-border)] p-3 lg:hidden">
+            <button type="button" className="nx-workspace-button min-h-11" onClick={showTicketList} disabled={contactDisabled}>
+              <ArrowLeft aria-hidden="true" className="size-4" /> Back to tickets
+            </button>
+          </div>}
+          {((err && (selectedId || composing)) || loadError) && <div role="alert" className={`m-4 flex flex-wrap items-center justify-between gap-2 ${alertStyle}`}>
             <span>{err || loadError}</span>
             {loadError && <button type="button" onClick={() => setDetailRevision((value) => value + 1)} className="nx-workspace-button min-h-11">Retry conversation</button>}
           </div>}
+          {notice && <p role="status" className="border-b border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-5 py-3 text-sm text-[var(--nx-text)]">{notice}</p>}
 
           {composing ? (
             <form onSubmit={createTicket} className="p-5">
@@ -401,7 +508,7 @@ export default function SupportPage() {
                 >
                   {creating ? "Submitting…" : "Submit ticket"}
                 </button>
-                <button type="button" disabled={creating} onClick={() => setComposing(false)} className="nx-workspace-button min-h-11">
+                <button type="button" disabled={creating} onClick={() => { setComposing(false); showTicketList(); }} className="nx-workspace-button min-h-11">
                   Cancel
                 </button>
               </div>
@@ -409,10 +516,10 @@ export default function SupportPage() {
           ) : !selectedId ? (
             <div className="flex h-full min-h-[320px] flex-col items-center justify-center px-6 py-16 text-center">
               <LifeBuoy className="h-9 w-9 text-[var(--nx-muted)]" />
-              <p className="mt-3 text-sm text-[var(--nx-muted)]">Select a ticket to read the conversation, or open a new one.</p>
+              <p className="mt-3 text-sm text-[var(--nx-muted)]">{canManage ? "Select a ticket to read the conversation, or open a new one." : "Select a ticket to read the conversation."}</p>
             </div>
           ) : !detail ? (
-            !loadError && <div className="px-5 py-10 text-sm text-[var(--nx-muted)]">Loading conversation…</div>
+            !loadError && <p role="status" className="px-5 py-10 text-sm text-[var(--nx-muted)]">Loading conversation…</p>
           ) : (
             <div className="flex h-full flex-col">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--nx-border)] px-5 py-4">
@@ -447,7 +554,7 @@ export default function SupportPage() {
 
               {detail.status === "CLOSED" ? (
                 <div className="border-t border-[var(--nx-border)] px-5 py-4 text-sm text-[var(--nx-muted)]">This ticket is closed. Open a new ticket if you need more help.</div>
-              ) : (
+              ) : canManage ? (
                 <form onSubmit={sendReply} className="flex items-end gap-2 border-t border-[var(--nx-border)] px-5 py-4">
                   <textarea
                     aria-label="Write a reply"
@@ -464,14 +571,14 @@ export default function SupportPage() {
                     disabled={sending || !reply.trim()}
                     className="nx-workspace-button nx-workspace-button-primary min-h-11 shrink-0"
                   >
-                    <Send className="h-4 w-4" /> {sending ? "Sending…" : "Send"}
+                    <Send aria-hidden="true" className="h-4 w-4" /> {sending ? "Sending…" : "Send"}
                   </button>
                 </form>
-              )}
+              ) : null}
             </div>
           )}
         </section>
       </div>
-    </DashboardShell>
+    </>
   );
 }

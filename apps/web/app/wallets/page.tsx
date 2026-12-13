@@ -324,7 +324,9 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
   const [usage, setUsage] = useState<WalletUsageSummary | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
 
-  const canManage = user.role === "WHITE_LABEL_ADMIN";
+  const canManage = user.role === "WHITE_LABEL_ADMIN" && (!user.partnerRole || user.partnerRole === "OWNER");
+  const canAdjustBalances = user.role === "SUPER_ADMIN";
+  const canTransferCredits = canManage && selectedWalletType !== "PARTNER_CREDIT";
   const canSelfRecharge = user?.role === "BUSINESS_ADMIN";
   const selected = useMemo(
     () => rows.find((row) => row.tenant.id === selectedTenantId) ?? rows[0],
@@ -477,7 +479,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
 
   async function adjust(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected || !canManage) return;
+    if (!selected || !canAdjustBalances) return;
     setErr(null);
     setNotice(null);
     try {
@@ -505,9 +507,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
     try {
       await api.patch(`/api/v1/wallets/${selected.tenant.id}/settings`, {
         walletType: selectedWalletType,
-        status,
-        billingMode,
-        creditLimit: Number(creditLimit),
+        ...(canAdjustBalances ? { status, billingMode, creditLimit: Number(creditLimit) } : {}),
         lowBalanceThreshold: Number(lowBalanceThreshold),
       });
       setNotice("Wallet settings saved.");
@@ -788,7 +788,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
 
   async function transfer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected || !canManage) return;
+    if (!selected || !canTransferCredits) return;
     setErr(null);
     setNotice(null);
     try {
@@ -1774,7 +1774,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
 
               {canManage && (
                 <section className="grid gap-6 lg:grid-cols-3">
-                  <form
+                  {canAdjustBalances && <form
                     onSubmit={adjust}
                     className="rounded-lg border border-slate-200 bg-white p-5"
                   >
@@ -1807,18 +1807,20 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                     <button className="mt-3 w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white">
                       Record adjustment
                     </button>
-                  </form>
+                  </form>}
 
                   <form
                     onSubmit={saveSettings}
                     className="rounded-lg border border-slate-200 bg-white p-5"
                   >
                     <h2 className="text-sm font-semibold">Settings</h2>
+                    {!canAdjustBalances && <p className="mt-2 text-xs text-[var(--nx-muted)]">Wallet status, billing mode and credit limit are managed by platform Finance. You can update the low-balance alert.</p>}
                     <p className="mt-1 text-xs text-slate-500">
                       Applies to {walletLabel(selectedWalletType)}.
                     </p>
                     <select
                       value={status}
+                      aria-label="Wallet status" disabled={!canAdjustBalances}
                       onChange={(event) =>
                         setStatus(event.target.value as "ACTIVE" | "SUSPENDED")
                       }
@@ -1829,6 +1831,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                     </select>
                     <select
                       value={billingMode}
+                      aria-label="Wallet billing mode" disabled={!canAdjustBalances}
                       onChange={(event) =>
                         setBillingMode(
                           event.target.value as "PREPAID" | "POSTPAID",
@@ -1841,6 +1844,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                     </select>
                     <input
                       value={creditLimit}
+                      aria-label="Wallet credit limit" disabled={!canAdjustBalances}
                       onChange={(event) => setCreditLimit(event.target.value)}
                       type="number"
                       min={0}
@@ -1992,8 +1996,8 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                       }
                       className="mt-3 h-20 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
                     />
-                    <button className="mt-3 w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white">
-                      Transfer
+                    <button disabled={!canTransferCredits} className="mt-3 w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white">
+                      {canTransferCredits ? "Transfer" : "Managed by platform Finance"}
                     </button>
                   </form>
                 </section>

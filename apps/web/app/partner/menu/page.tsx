@@ -26,6 +26,7 @@ const DEFAULTS: MenuItem[] = [
   { key: "PartnerPlan", label: "Partner plan", icon: "🏷️", enabled: true, category: "Core" },
   { key: "Coupons", label: "Coupons", icon: "🏷️", enabled: true, category: "Growth" },
   { key: "Whitelabel", label: "White-label Setup", icon: "🏷️", enabled: true, category: "Settings" },
+  { key: "AndroidApp", label: "Branded Android app", icon: "📱", enabled: true, category: "Settings" },
   { key: "Theme", label: "Theme Builder", icon: "🎨", enabled: true, category: "Settings" },
   { key: "Menu", label: "UI/Menu Manager", icon: "⚙️", enabled: true, category: "Settings" },
   { key: "Products", label: "Portfolio Catalog", icon: "📦", enabled: true, category: "Growth" },

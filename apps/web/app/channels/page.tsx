@@ -8,6 +8,7 @@ import { Permissions, RolePermissions, type Permission } from "@nexaflow/shared"
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { BrandIcon } from "../../src/components/marketing/v3/brandIcons";
 import { MetaPublishingConnect } from "../../src/components/MetaPublishingConnect";
+import { isMetaPublicConnectPaused, isMetaPublicRouteVisible } from "../../src/lib/metaPublicAvailability";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, AUTH_TOKEN_CHANGED_EVENT, browserSessionIsCurrent, captureBrowserSession } from "../../src/lib/api";
 import { resolveApiBase } from "../../src/lib/apiBase";
@@ -106,6 +107,7 @@ function ConnectionTable({ rows, checking, unavailable }: { rows: ConnectionRow[
 }
 
 function ChannelsWorkspace({ access }: { access: Access }) {
+  const socialPending = isMetaPublicConnectPaused("social");
   const [states, setStates] = useState(() => initialStates(access));
   const [signup, setSignup] = useState<"loading" | "ready" | "missing" | "unknown">("loading");
   const [sessionChanged, setSessionChanged] = useState(false);
@@ -221,13 +223,14 @@ function ChannelsWorkspace({ access }: { access: Access }) {
   ];
   return <div className="space-y-6">
     <ConnectionTable rows={connectionRows} checking={connectionChecking} unavailable={connectionUnavailable} />
+    {socialPending && <p role="status" className="text-sm text-[var(--nx-muted)]">Facebook and Instagram setup is coming soon. Existing saved connections can still be reviewed.</p>}
     <section aria-labelledby="inbox-channels-heading" className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h2 id="inbox-channels-heading" className="text-lg font-semibold text-[var(--nx-text)]">Available gateways</h2><p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--nx-muted)]">Open each provider’s setup page to add or review a connection. Nothing is connected or sent automatically when you open this screen.</p></div>
         <button type="button" onClick={() => void refresh()} disabled={checking} className={action}><RefreshCw size={15} aria-hidden="true" />{checking ? "Checking channels…" : "Refresh channels"}</button>
       </div>
       <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-        {channelCards.filter(card => access.visible[card.key]).map(card => {
+        {channelCards.filter(card => access.visible[card.key] && (card.key === "whatsapp" || !socialPending || ["saved", "attention"].includes(states[card.key].status))).map(card => {
           const state = states[card.key];
           const canManage = access[card.key];
           return <section key={card.key} aria-labelledby={`${card.key}-heading`} className="nx-surface flex min-w-0 flex-col p-4 sm:p-5">
@@ -263,7 +266,7 @@ function ChannelsWorkspace({ access }: { access: Access }) {
       <p className="flex items-start gap-2 text-xs leading-5 text-[var(--nx-muted)]"><ShieldCheck size={16} className="mt-0.5 shrink-0" aria-hidden="true" />Saved settings are separate from provider approval and live delivery. Review permissions and send a test message before relying on a channel.</p>
     </section>
     {access.publishing && (access.visible.facebook || access.visible.instagram) && <MetaPublishingConnect platforms={(["FACEBOOK", "INSTAGRAM"] as const).filter(platform => access.visible[platform === "FACEBOOK" ? "facebook" : "instagram"])} returnTo="channels" onConnected={() => refresh()} />}
-    {tools.length > 0 && <section aria-labelledby="other-connection-tools-heading" className="space-y-4"><div><h2 id="other-connection-tools-heading" className="text-lg font-semibold text-[var(--nx-text)]">Publishing, voice & outreach</h2><p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">These tools have separate setup and delivery checks. They are not additional shared Inbox channels.</p></div><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">{tools.map(tool => <section key={tool.key} aria-labelledby={`${tool.key}-tool-heading`} className="nx-surface flex min-w-0 flex-col p-4 sm:p-5"><span className="mb-3 grid size-11 place-items-center rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-[var(--ag-green-strong)]"><tool.icon size={23} aria-hidden="true" /></span><h3 id={`${tool.key}-tool-heading`} className="font-semibold text-[var(--nx-text)]">{tool.name}</h3><p className="mt-3 flex-1 text-sm leading-6 text-[var(--nx-muted)]">{tool.description}</p><Link href={tool.href} className={`${action} mt-4 self-start`}>{tool.label}<ArrowUpRight size={14} aria-hidden="true" /></Link></section>)}</div></section>}
+    {tools.length > 0 && <section aria-labelledby="other-connection-tools-heading" className="space-y-4"><div><h2 id="other-connection-tools-heading" className="text-lg font-semibold text-[var(--nx-text)]">Publishing, voice & outreach</h2><p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">These tools have separate setup and delivery checks. They are not additional shared Inbox channels.</p></div><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">{tools.filter(tool => isMetaPublicRouteVisible(tool.href)).map(tool => <section key={tool.key} aria-labelledby={`${tool.key}-tool-heading`} className="nx-surface flex min-w-0 flex-col p-4 sm:p-5"><span className="mb-3 grid size-11 place-items-center rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-[var(--ag-green-strong)]"><tool.icon size={23} aria-hidden="true" /></span><h3 id={`${tool.key}-tool-heading`} className="font-semibold text-[var(--nx-text)]">{tool.name}</h3><p className="mt-3 flex-1 text-sm leading-6 text-[var(--nx-muted)]">{tool.description}</p><Link href={tool.href} className={`${action} mt-4 self-start`}>{tool.label}<ArrowUpRight size={14} aria-hidden="true" /></Link></section>)}</div></section>}
     <section aria-labelledby="store-integrations-heading" className="nx-surface space-y-4 p-4 sm:p-5">
       <div className="flex items-center gap-2"><ShoppingBag size={20} aria-hidden="true" className="text-[var(--ag-green-strong)]" /><h2 id="store-integrations-heading" className="text-lg font-semibold text-[var(--nx-text)]">Ecommerce & store integrations</h2></div>
       <p className="text-sm leading-6 text-[var(--nx-muted)]">Keep your store connected alongside your messaging channels. Store connections provide commerce events and tools; they are not additional inbox channels.</p>

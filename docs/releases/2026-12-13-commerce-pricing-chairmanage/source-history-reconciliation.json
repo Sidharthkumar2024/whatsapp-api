@@ -1,0 +1,1800 @@
+{
+  "status": "exact_already_live_source_history_restored_and_locally_verified",
+  "predecessor": "50b7d1769f78c1c5383b5ff4c3a4e42f2c7b6178",
+  "newVpsRuntimeInputs": 0,
+  "historyFileCount": 214,
+  "acceptedEffectiveWebSource": "Successful0.2.9pointer payload baseline including all23 preceding discovery changes; no stale-baseline restoration.",
+  "effective209ManifestSha256": "a0bafeb1aae5912d299c14fe6f2c8f0e13fbff0928fc5bab85d5539a0a00d84e",
+  "guarded7ManifestSha256": "59b17f309196adb14c8ffe9773ede3a10a0d8d8c8cc572aed779802028384746",
+  "union214ManifestSha256": "3faedc2590f226b2b1e7e764254a8369ce1a450cc6cc65e821b4aedf3a7a31f6",
+  "builtSourceTree": "768889513de1cc06d8dadf7f2434085f43ed878a",
+  "authoredPricingChairLabelSourcesPreserved": true,
+  "excluded": "131 nonruntime tests/e2e and all secrets, private environment files, node_modules/build output and APK/signing material. Existing reviewed tests and0.2.9 assertions are retained.",
+  "validation": {
+    "optimizedBuildExitCode": 0,
+    "generatedStaticPages": 303,
+    "apiSourceUnchangedFromPredecessor": true,
+    "compiledWebProofSha256": "16bac6b5748699e28c9f90f8071c7ecf0d843c71cc519492100228121966fc83",
+    "compiledWebProofExitCode": 0,
+    "harnessSelfTestsPassed": 25,
+    "compiledAndStandaloneProof": {
+      "status": "compiled_web_and_homepage_verified",
+      "compiledChairManageSetup": true,
+      "compiledChairManageDraftSafeguards": true,
+      "compiledFeatureMarquee": true,
+      "compiledFeatureMarqueeTransform": true,
+      "compiledFeatureMarqueeReducedMotion": true,
+      "compiledEcommerceHero": true,
+      "compiledSeoShareCard": true,
+      "compiledHomepageCanonicalMetadata": true,
+      "compiledCompactAiDraft": true,
+      "compiledCompactFlowHeader": true,
+      "compiledCompactFlowCanvas": true,
+      "compiledEmbeddedReplyChannels": true,
+      "compiledInboxUi": true,
+      "compiledTemplateCategoryContrast": true,
+      "compiledPortalShellPolish": true,
+      "compiledSuperAdminPolish": true,
+      "compiledStaticPreview": true,
+      "compiledFeatureDiscovery": true,
+      "compiledPublicRefresh": true,
+      "compiledNavigationFeedback": true,
+      "compiledRootLoading": true,
+      "compiledUiBatchCss": true,
+      "compiledUiBatch": true,
+      "compiledUiProofKind": "actual-image-markers-and-css",
+      "actualProviderAcceptance": false,
+      "compiledAvailability": true,
+      "relevantChunks": 27,
+      "compiledTemplatePickerOptIn": true,
+      "compiledSignupHookCases": 5,
+      "whatsappSignupPreparedDespiteLegacyFalseFlag": true,
+      "compiledExtraNumberSynchronousPopup": true,
+      "compiledCancelDoesNotSave": true,
+      "controlledDependenciesOnly": true,
+      "actualMetaAcceptance": false,
+      "compiledApprovedTemplateContrast": true,
+      "compiledApprovedTemplateContrastModules": 1,
+      "compiledApprovedTemplateLightColor": true,
+      "compiledApprovedTemplateDarkColor": true,
+      "compiledCustomerToolPolicy": true,
+      "compiledCustomerToolPublicRead": true,
+      "compiledCustomerToolHookCases": 6,
+      "compiledCustomerToolDefaultHidden": true,
+      "compiledCustomerToolEditorPresent": true,
+      "compiledCustomerToolScopedCss": true,
+      "controlledCustomerToolCmsWrites": false,
+      "compiledAuthPreview": true,
+      "compiledAuthPreviewModules": 1,
+      "authPreviewLegacyPromotionsAbsent": true,
+      "homepageWhatsAppFirst": true,
+      "plannedHomepageCardsVerified": 7,
+      "homepageEcommerceCopyVerified": true,
+      "homepageAccessibleFeatureStripVerified": true,
+      "featureCatalogVerified": true,
+      "channelsIndependentToolsPreserved": true,
+      "plannedPublicDetailsVerified": 8,
+      "callingBetaPresentationVerified": true,
+      "previewRoutePresent": true,
+      "directoryAndSitemapVerified": true,
+      "mobilePreviewDownloadVerified": true,
+      "androidPreviewVersion": "0.2.9",
+      "physicalPushVerified": false,
+      "authPreviewMarkupVerified": true,
+      "authPreviewTemplateIconVerified": true,
+      "publicWorkflowsPaused": 2,
+      "networkIsolationRequired": true
+    },
+    "cleanDockerOrVpsExecutionClaimed": false,
+    "fullTestSourceParityClaimed": false
+  },
+  "history": [
+    {
+      "path": "apps/web/AGENTS.md",
+      "sha256": "063098f6cb31bb44c6f8fbea25b3876de7ee1e5f7d00a50dbab506f6415eb7f0",
+      "acceptedLiveSha256": "063098f6cb31bb44c6f8fbea25b3876de7ee1e5f7d00a50dbab506f6415eb7f0",
+      "bytes": 679,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/(auth)/AuthEntryHeader.tsx",
+      "sha256": "533d79d7e35b3cbb941e5b4e577e46e9c56d1f7942ba6d77dc77799ee2a35abc",
+      "acceptedLiveSha256": "533d79d7e35b3cbb941e5b4e577e46e9c56d1f7942ba6d77dc77799ee2a35abc",
+      "bytes": 878,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/(auth)/login/LoginForm.tsx",
+      "sha256": "dba7acd48e880e3b8bdf7fbf384f328ff7349949c46dcf315f97e0576341936e",
+      "acceptedLiveSha256": "dba7acd48e880e3b8bdf7fbf384f328ff7349949c46dcf315f97e0576341936e",
+      "bytes": 12799,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/(auth)/signup/SignupForm.tsx",
+      "sha256": "09ad8a3e2a3c0f0fbada003bde3e5eebc56a59cf10511dae4efd55c6a7e492c5",
+      "acceptedLiveSha256": "09ad8a3e2a3c0f0fbada003bde3e5eebc56a59cf10511dae4efd55c6a7e492c5",
+      "bytes": 9878,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/admin-review-requests/page.tsx",
+      "sha256": "da880a32a555465fe26b061a840d6a3d5f9ae1096dd88b3bdae5d9cd010aefba",
+      "acceptedLiveSha256": "da880a32a555465fe26b061a840d6a3d5f9ae1096dd88b3bdae5d9cd010aefba",
+      "bytes": 6645,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/ads-planner/AdImageVariants.tsx",
+      "sha256": "13e958942815a63a16bb2e45b3a05f070deb7f7d2aa911a4add3b84331839775",
+      "acceptedLiveSha256": "13e958942815a63a16bb2e45b3a05f070deb7f7d2aa911a4add3b84331839775",
+      "bytes": 5989,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/ads-planner/MetaDraftSetup.tsx",
+      "sha256": "39031bdcbac343d0215facfb1dcb303f97336b298eb5d2727935bbae5df5bee1",
+      "acceptedLiveSha256": "39031bdcbac343d0215facfb1dcb303f97336b298eb5d2727935bbae5df5bee1",
+      "bytes": 9985,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/ads-planner/MetaTargetingPicker.tsx",
+      "sha256": "eed43a0d929125475e819b900312c75521ff4394952ec13d70676925e0bc43eb",
+      "acceptedLiveSha256": "eed43a0d929125475e819b900312c75521ff4394952ec13d70676925e0bc43eb",
+      "bytes": 6265,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/ads-planner/page.tsx",
+      "sha256": "6bbe890074619e4588678b8c1e7dd0554be6ece4ce019937115b10de80438dc3",
+      "acceptedLiveSha256": "6bbe890074619e4588678b8c1e7dd0554be6ece4ce019937115b10de80438dc3",
+      "bytes": 34086,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/agent-tasks/page.tsx",
+      "sha256": "e54e4ba0e8a8a4b143db4ab5344eec6b9db2cfbe4bcd2eef61a62dc298c2057a",
+      "acceptedLiveSha256": "e54e4ba0e8a8a4b143db4ab5344eec6b9db2cfbe4bcd2eef61a62dc298c2057a",
+      "bytes": 16492,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/agent/appointments/page.tsx",
+      "sha256": "24d31ef4d2c58c7ac231f54bfe6865657a383d469f318330e51d07ab383ee362",
+      "acceptedLiveSha256": "24d31ef4d2c58c7ac231f54bfe6865657a383d469f318330e51d07ab383ee362",
+      "bytes": 19380,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/agent/home/page.tsx",
+      "sha256": "62f2088bf9e8b94041045b3808ebdc0f08bd80d49a0d9bd6a0421da5a5f1a2f1",
+      "acceptedLiveSha256": "62f2088bf9e8b94041045b3808ebdc0f08bd80d49a0d9bd6a0421da5a5f1a2f1",
+      "bytes": 10334,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/agent/leads/page.tsx",
+      "sha256": "d0ea8904294f14538e831f52e846b87a0fcbc7a4d8163b590b61ef97b65beab4",
+      "acceptedLiveSha256": "d0ea8904294f14538e831f52e846b87a0fcbc7a4d8163b590b61ef97b65beab4",
+      "bytes": 11492,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/ai-agents/page.tsx",
+      "sha256": "9db1b1725fbd410a1c33434c38521d56fe0ec8fe1505cc43f2c9990542d72b2e",
+      "acceptedLiveSha256": "9db1b1725fbd410a1c33434c38521d56fe0ec8fe1505cc43f2c9990542d72b2e",
+      "bytes": 58499,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/ai-prompts/page.tsx",
+      "sha256": "babe0ce7f8d3ce28a7093e040c26579b0fa9c82324a96603366aebec5c21a222",
+      "acceptedLiveSha256": "babe0ce7f8d3ce28a7093e040c26579b0fa9c82324a96603366aebec5c21a222",
+      "bytes": 14256,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/ai-providers/page.tsx",
+      "sha256": "1ddee9789c3b80aca8ab7106ee5aaed9e116ea111fb6cb28602b44245e058365",
+      "acceptedLiveSha256": "1ddee9789c3b80aca8ab7106ee5aaed9e116ea111fb6cb28602b44245e058365",
+      "bytes": 32980,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/ai-routing/page.tsx",
+      "sha256": "456129113f4f978a5b1aab7cbbbfd0f8c18f88256242db72f17df2beee62b7fe",
+      "acceptedLiveSha256": "456129113f4f978a5b1aab7cbbbfd0f8c18f88256242db72f17df2beee62b7fe",
+      "bytes": 21466,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/ai-studio/page.tsx",
+      "sha256": "41c203de05f8cd8112e2bea2ee59efc25d234143b498f7edeb4ebb1893ef19a7",
+      "acceptedLiveSha256": "41c203de05f8cd8112e2bea2ee59efc25d234143b498f7edeb4ebb1893ef19a7",
+      "bytes": 8882,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/ai-template-categories/page.tsx",
+      "sha256": "434ac0904ee43e720d32629a4fa4185c04a5892ad2256529401039bacd10a516",
+      "acceptedLiveSha256": "434ac0904ee43e720d32629a4fa4185c04a5892ad2256529401039bacd10a516",
+      "bytes": 12632,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/api-docs/page.tsx",
+      "sha256": "b6a1c537ff23343e21f099cd0dd6d5085d720e053a1a4ebf794a2b6f84793236",
+      "acceptedLiveSha256": "b6a1c537ff23343e21f099cd0dd6d5085d720e053a1a4ebf794a2b6f84793236",
+      "bytes": 32710,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/appointments/page.tsx",
+      "sha256": "9cdaa0c96ee2e5d8b2e597970fb4c2a62239a91db9d3959ba412439cf9fe2aee",
+      "acceptedLiveSha256": "9cdaa0c96ee2e5d8b2e597970fb4c2a62239a91db9d3959ba412439cf9fe2aee",
+      "bytes": 26545,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/billing/page.tsx",
+      "sha256": "14cb45e1d5859fcf4f2d9b7182a68386e82fc0bc4d9bbfd1235cc26e1a8c1b65",
+      "acceptedLiveSha256": "14cb45e1d5859fcf4f2d9b7182a68386e82fc0bc4d9bbfd1235cc26e1a8c1b65",
+      "bytes": 42759,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/book/[tenantId]/page.tsx",
+      "sha256": "716a10cdd8a2a55484ecd14922acfc1fe2acfa5b4a0d2945dd1a8b3973367652",
+      "acceptedLiveSha256": "716a10cdd8a2a55484ecd14922acfc1fe2acfa5b4a0d2945dd1a8b3973367652",
+      "bytes": 20793,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/broadcast/create/page.tsx",
+      "sha256": "5b61702191d91d957624fbd9f56f4f097f810daf72403cc67981c843156369dd",
+      "acceptedLiveSha256": "5b61702191d91d957624fbd9f56f4f097f810daf72403cc67981c843156369dd",
+      "bytes": 106326,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/call-assistants/page.tsx",
+      "sha256": "954297238d770c08f00f17fc9496f97c55fe69a314c3382ccbbb17ff753303d9",
+      "acceptedLiveSha256": "954297238d770c08f00f17fc9496f97c55fe69a314c3382ccbbb17ff753303d9",
+      "bytes": 17345,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/calling/CallRecords.tsx",
+      "sha256": "52c940f6527bf18bf9be904ae7e6516ac5180eb9b2f9842178e4289bae50a954",
+      "acceptedLiveSha256": "52c940f6527bf18bf9be904ae7e6516ac5180eb9b2f9842178e4289bae50a954",
+      "bytes": 3424,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/calling/call-log-view.ts",
+      "sha256": "2078933b1acb085626d5b2af8fe179150b0ffaceec857e82ea86d7d59917ed1c",
+      "acceptedLiveSha256": "2078933b1acb085626d5b2af8fe179150b0ffaceec857e82ea86d7d59917ed1c",
+      "bytes": 2488,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/calling/page.tsx",
+      "sha256": "3168c7638c3b8d837d714a1c84bc8faa05baf603afb983b7c88bf7ddf78aec12",
+      "acceptedLiveSha256": "3168c7638c3b8d837d714a1c84bc8faa05baf603afb983b7c88bf7ddf78aec12",
+      "bytes": 37518,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/campaigns/CampaignsWorkspace.tsx",
+      "sha256": "fe44844c71c83eb34f2eadd8869ddebd50e60094e468b9b852b850c53e13120c",
+      "acceptedLiveSha256": "fe44844c71c83eb34f2eadd8869ddebd50e60094e468b9b852b850c53e13120c",
+      "bytes": 40568,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/canned-replies/page.tsx",
+      "sha256": "2796dd82755f12fadddfe3d247cf76b8741928c5851a030e8215e95000d8c616",
+      "acceptedLiveSha256": "2796dd82755f12fadddfe3d247cf76b8741928c5851a030e8215e95000d8c616",
+      "bytes": 47199,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/channels/page.tsx",
+      "sha256": "e61c5ecda58cc23f0af3ac48a35808dabdd37705b90dc9421608fd92c933eb93",
+      "acceptedLiveSha256": "e61c5ecda58cc23f0af3ac48a35808dabdd37705b90dc9421608fd92c933eb93",
+      "bytes": 34329,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/chatbot-starters/page.tsx",
+      "sha256": "c6e3efab4c678e62298c091a3c2d4c4fe5138fd5905c765b594f6353b265f5bb",
+      "acceptedLiveSha256": "c6e3efab4c678e62298c091a3c2d4c4fe5138fd5905c765b594f6353b265f5bb",
+      "bytes": 11179,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/chatbot/page.tsx",
+      "sha256": "d5576f800a05c2f8fa9f5c333c701d5f05ec24b16cfc58d9a950da6cb0fc6492",
+      "acceptedLiveSha256": "d5576f800a05c2f8fa9f5c333c701d5f05ec24b16cfc58d9a950da6cb0fc6492",
+      "bytes": 37268,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/cms/page.tsx",
+      "sha256": "5983d83e2f3b4f062422d9a0dc2fe23cfc235ad61cfa51faa2aad1e65a2a88b5",
+      "acceptedLiveSha256": "5983d83e2f3b4f062422d9a0dc2fe23cfc235ad61cfa51faa2aad1e65a2a88b5",
+      "bytes": 21405,
+      "provenance": "approved_source_manifest_r3",
+      "purpose": "Exact effective already-live web source history with separately approved guarded postimage; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/commerce/CatalogProductViews.tsx",
+      "sha256": "68232482107dec1acc61a84a172ddc1edab2ba167d1e893a51324d79c0b81c31",
+      "acceptedLiveSha256": "68232482107dec1acc61a84a172ddc1edab2ba167d1e893a51324d79c0b81c31",
+      "bytes": 8284,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/commerce/CommerceTabs.tsx",
+      "sha256": "85286f6fdc70222dcfc4310df77cd4e68717820b10737b0b754fe71c821765c1",
+      "acceptedLiveSha256": "85286f6fdc70222dcfc4310df77cd4e68717820b10737b0b754fe71c821765c1",
+      "bytes": 1697,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/commerce/orders/OrderDetails.tsx",
+      "sha256": "568a360c30bdbdb2a0bb232c2dcd0b6f38546b2a646f9563cbac483999483f0a",
+      "acceptedLiveSha256": "568a360c30bdbdb2a0bb232c2dcd0b6f38546b2a646f9563cbac483999483f0a",
+      "bytes": 9573,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/commerce/orders/page.tsx",
+      "sha256": "f5b956de858657857198b7b0c06c95cea5f1cfbf4635073ea54a1c5191e77171",
+      "acceptedLiveSha256": "f5b956de858657857198b7b0c06c95cea5f1cfbf4635073ea54a1c5191e77171",
+      "bytes": 24964,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/commerce/page.tsx",
+      "sha256": "d1e3b868c47bd9738031da55f1466d40f28385adb2a46eef0c611b2c1a26e0cc",
+      "acceptedLiveSha256": "d1e3b868c47bd9738031da55f1466d40f28385adb2a46eef0c611b2c1a26e0cc",
+      "bytes": 22178,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/commerce/stores/page.tsx",
+      "sha256": "0d4cce516a24d9b8c7c110186dfcab2f37c29486595302d4a05e3625e81e3d3f",
+      "acceptedLiveSha256": "0d4cce516a24d9b8c7c110186dfcab2f37c29486595302d4a05e3625e81e3d3f",
+      "bytes": 14043,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/compare/page.tsx",
+      "sha256": "7bc2d97e2b0262d7fe665040ffef18a6bae774f487ef04efaa7f7282b9e246bb",
+      "acceptedLiveSha256": "7bc2d97e2b0262d7fe665040ffef18a6bae774f487ef04efaa7f7282b9e246bb",
+      "bytes": 11463,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/contact-groups/page.tsx",
+      "sha256": "51c656fac4370a718a40ce6e340e37b060035e959441f4783b5126832cb3e6bc",
+      "acceptedLiveSha256": "51c656fac4370a718a40ce6e340e37b060035e959441f4783b5126832cb3e6bc",
+      "bytes": 14254,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/contacts/page.tsx",
+      "sha256": "fb61fa74ed35e55a9eff8964598c7dd509431ad0d4287870a155f48c03551157",
+      "acceptedLiveSha256": "fb61fa74ed35e55a9eff8964598c7dd509431ad0d4287870a155f48c03551157",
+      "bytes": 64075,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/credit-rules/page.tsx",
+      "sha256": "60eb0ede75f79b05f51c2f5cfd596637fa6c92924fb4fa57782f6c98d7adc80a",
+      "acceptedLiveSha256": "60eb0ede75f79b05f51c2f5cfd596637fa6c92924fb4fa57782f6c98d7adc80a",
+      "bytes": 10484,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/currency-rates/page.tsx",
+      "sha256": "99a0d49a62ecbba3d384d669d493c86f7dbff20eef8a4e90e432f558c3f1436f",
+      "acceptedLiveSha256": "99a0d49a62ecbba3d384d669d493c86f7dbff20eef8a4e90e432f558c3f1436f",
+      "bytes": 16837,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/customer-referrals/page.tsx",
+      "sha256": "9da04030e04187134f68b210a820e8c3ae06697815ab1cca86775b9bc8548337",
+      "acceptedLiveSha256": "9da04030e04187134f68b210a820e8c3ae06697815ab1cca86775b9bc8548337",
+      "bytes": 11989,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/dashboard/analytics/page.tsx",
+      "sha256": "62c6c15cb40116fcbcd771484ff11ae72e1266c788236a46adcd163faa615ffb",
+      "acceptedLiveSha256": "62c6c15cb40116fcbcd771484ff11ae72e1266c788236a46adcd163faa615ffb",
+      "bytes": 27155,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/dashboard/support/page.tsx",
+      "sha256": "ce757934f8bb8e14fb72ab33e480f6508b1113e1e438a4d658ffa0f480c960af",
+      "acceptedLiveSha256": "ce757934f8bb8e14fb72ab33e480f6508b1113e1e438a4d658ffa0f480c960af",
+      "bytes": 29169,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/developer/page.tsx",
+      "sha256": "9a8c504c1240003548ddbfa51641397dabd1f6b28751f84dea03accfc91d0d1a",
+      "acceptedLiveSha256": "9a8c504c1240003548ddbfa51641397dabd1f6b28751f84dea03accfc91d0d1a",
+      "bytes": 24757,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/display-name-status/page.tsx",
+      "sha256": "f4221c8357fd8127e501169cf8e7c40383968bb80e98613769f838f32249bd48",
+      "acceptedLiveSha256": "f4221c8357fd8127e501169cf8e7c40383968bb80e98613769f838f32249bd48",
+      "bytes": 15233,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/docs/page.tsx",
+      "sha256": "4baecd6bd2bcfd024bd03db05b01005da388084f80b78ca279800f6f41ecc127",
+      "acceptedLiveSha256": "4baecd6bd2bcfd024bd03db05b01005da388084f80b78ca279800f6f41ecc127",
+      "bytes": 23985,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/domains/page.tsx",
+      "sha256": "d930de69a606a38268e9f4e1a69b890a60207302ab74d67652c2a0a4c3964b79",
+      "acceptedLiveSha256": "d930de69a606a38268e9f4e1a69b890a60207302ab74d67652c2a0a4c3964b79",
+      "bytes": 17689,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/drip-sequences/page.tsx",
+      "sha256": "695782894f6a44e5c0c9d4e385e8f5197959a615c69c005b74e1865d67fb10c7",
+      "acceptedLiveSha256": "695782894f6a44e5c0c9d4e385e8f5197959a615c69c005b74e1865d67fb10c7",
+      "bytes": 23777,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/email-marketing/EmailCampaignHistory.tsx",
+      "sha256": "38f92f2be58eb19cc045f2bcc8e706d802f35d6768d96ae0e0977691ed793366",
+      "acceptedLiveSha256": "38f92f2be58eb19cc045f2bcc8e706d802f35d6768d96ae0e0977691ed793366",
+      "bytes": 9297,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/email-marketing/EmailDesignEditor.tsx",
+      "sha256": "35f3c7c7e450b3b47b0c0995daaf2180a171c3f05ab9131fe60d79daa81aadbe",
+      "acceptedLiveSha256": "35f3c7c7e450b3b47b0c0995daaf2180a171c3f05ab9131fe60d79daa81aadbe",
+      "bytes": 10357,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/email-marketing/EmailTemplateLibrary.tsx",
+      "sha256": "2217b6d3b7ee2ddf26a2d20a0cfccfbc1c6be709b7bd63d9f9430114cf466a4d",
+      "acceptedLiveSha256": "2217b6d3b7ee2ddf26a2d20a0cfccfbc1c6be709b7bd63d9f9430114cf466a4d",
+      "bytes": 12854,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/email-marketing/page.tsx",
+      "sha256": "628322ecae11ff4e3b4d1ee6818675f0c5483c8b109fb463a80482bd4ebb1352",
+      "acceptedLiveSha256": "628322ecae11ff4e3b4d1ee6818675f0c5483c8b109fb463a80482bd4ebb1352",
+      "bytes": 19722,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/flows/[id]/edit/page.tsx",
+      "sha256": "2f6ccb8610914585b87545808482e5107302008620e8f0b0dc2bc4f9336fe536",
+      "bytes": 35962,
+      "productionSha256": "2f6ccb8610914585b87545808482e5107302008620e8f0b0dc2bc4f9336fe536",
+      "purpose": "Exact already-live compact Flow and template category contrast source history; no VPS runtime input change."
+    },
+    {
+      "path": "apps/web/app/flows/page.tsx",
+      "sha256": "821506f6601ccac32cdadc8f71b095ed5e2bbad5988ae9fc75251ecd29a275e7",
+      "acceptedLiveSha256": "821506f6601ccac32cdadc8f71b095ed5e2bbad5988ae9fc75251ecd29a275e7",
+      "bytes": 33023,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/google-ads/page.tsx",
+      "sha256": "c0124ad3a942b94998fc76cd1c04446717d41ab3ffb72f90e0cae67d62215e53",
+      "acceptedLiveSha256": "c0124ad3a942b94998fc76cd1c04446717d41ab3ffb72f90e0cae67d62215e53",
+      "bytes": 21879,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/industries/[slug]/page.tsx",
+      "sha256": "9fafb9887767abee0d7bcbfefcf8aed376b77219aa93768d15ca2bd3a42b3109",
+      "acceptedLiveSha256": "9fafb9887767abee0d7bcbfefcf8aed376b77219aa93768d15ca2bd3a42b3109",
+      "bytes": 9339,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/industries/page.tsx",
+      "sha256": "04a11a9b730d779167074fe6bc446144fea2997dade5a795c3e37cf539fb7469",
+      "acceptedLiveSha256": "04a11a9b730d779167074fe6bc446144fea2997dade5a795c3e37cf539fb7469",
+      "bytes": 3101,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/integrations/shopify/ShopifyAutomationShortcuts.tsx",
+      "sha256": "1db4b7118aadfdce35eb9084299e18ef8f9f0961dfa6d89d4e39551f31331ea3",
+      "acceptedLiveSha256": "1db4b7118aadfdce35eb9084299e18ef8f9f0961dfa6d89d4e39551f31331ea3",
+      "bytes": 4013,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/integrations/shopify/ShopifyCatalogImport.tsx",
+      "sha256": "39c83998668d97f2565dfcbca3287f9e9ed4719a7b7ad8446cfb1d2f34214318",
+      "acceptedLiveSha256": "39c83998668d97f2565dfcbca3287f9e9ed4719a7b7ad8446cfb1d2f34214318",
+      "bytes": 7864,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/integrations/shopify/ShopifyWebhookSetup.tsx",
+      "sha256": "457d07f24b8530afca1c6bba5cf77a93d2ad43037fcd5109ae534c11b37a4f37",
+      "acceptedLiveSha256": "457d07f24b8530afca1c6bba5cf77a93d2ad43037fcd5109ae534c11b37a4f37",
+      "bytes": 9394,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/integrations/shopify/page.tsx",
+      "sha256": "dacee7ad301c41b0bbb670ed29f9f83f1d707294a8a9a8e64691d840f3ed7077",
+      "acceptedLiveSha256": "dacee7ad301c41b0bbb670ed29f9f83f1d707294a8a9a8e64691d840f3ed7077",
+      "bytes": 10844,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/kanban/page.tsx",
+      "sha256": "78901dd0d2c598c43e1fc77304a5da0bd01692ca658976948420ca0576bf75e1",
+      "acceptedLiveSha256": "78901dd0d2c598c43e1fc77304a5da0bd01692ca658976948420ca0576bf75e1",
+      "bytes": 11682,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/knowledge-base/page.tsx",
+      "sha256": "3540e6b8b50c8f9ee4d49667bdc912b1d9c497b26270ecc0bcf2a577f02d686b",
+      "acceptedLiveSha256": "3540e6b8b50c8f9ee4d49667bdc912b1d9c497b26270ecc0bcf2a577f02d686b",
+      "bytes": 32316,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/landing-classic/page.tsx",
+      "sha256": "822053fe420d886286ad0f0e03e5d907cbf37860f3ce29c531831263a6151570",
+      "acceptedLiveSha256": "822053fe420d886286ad0f0e03e5d907cbf37860f3ce29c531831263a6151570",
+      "bytes": 31963,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/landing-preview/page.tsx",
+      "sha256": "4fdaa767de116e51a727c876e1c8c5d9289ec966803f4820ac508910471069ef",
+      "acceptedLiveSha256": "4fdaa767de116e51a727c876e1c8c5d9289ec966803f4820ac508910471069ef",
+      "bytes": 199,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/languages/page.tsx",
+      "sha256": "ec233b92669fd781bd594bc13d7714aab28e65e5b768eab9658524fc213415cd",
+      "acceptedLiveSha256": "ec233b92669fd781bd594bc13d7714aab28e65e5b768eab9658524fc213415cd",
+      "bytes": 32425,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/learn/LearnHub.tsx",
+      "sha256": "bccc11c884e925048331a579730c3230a703917ddf2393b69707bd87b88db779",
+      "acceptedLiveSha256": "bccc11c884e925048331a579730c3230a703917ddf2393b69707bd87b88db779",
+      "bytes": 15667,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/learn/guide/[id]/page.tsx",
+      "sha256": "11971a050b76598530a885e8d1b86a7eb56591f1cb121d5bea39ad6d1803a712",
+      "acceptedLiveSha256": "11971a050b76598530a885e8d1b86a7eb56591f1cb121d5bea39ad6d1803a712",
+      "bytes": 914,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/learn/guideDetails.ts",
+      "sha256": "017df632bd260bf20463565c5aebe4ec6c5ed9c5b82a8853c11c48681781516c",
+      "acceptedLiveSha256": "017df632bd260bf20463565c5aebe4ec6c5ed9c5b82a8853c11c48681781516c",
+      "bytes": 40535,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/learn/guides.ts",
+      "sha256": "51b48a478753c70ead7497063480e24622383edc059316c391bd2e921583d028",
+      "acceptedLiveSha256": "51b48a478753c70ead7497063480e24622383edc059316c391bd2e921583d028",
+      "bytes": 42526,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/learn/page.tsx",
+      "sha256": "4fff07aac6ed7a879f59b705aed950f4f240a338df506f6e34f7776fa326c03b",
+      "acceptedLiveSha256": "4fff07aac6ed7a879f59b705aed950f4f240a338df506f6e34f7776fa326c03b",
+      "bytes": 411,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/loading.tsx",
+      "sha256": "98efe31713f970af1b8bb1dd6db84863f6e95b53fba76fb2721c25773d6e1c85",
+      "bytes": 876,
+      "productionSha256": "98efe31713f970af1b8bb1dd6db84863f6e95b53fba76fb2721c25773d6e1c85",
+      "purpose": "Exact already-live prefetchable root loading fallback required by inherited compiled UI guard; no VPS runtime change."
+    },
+    {
+      "path": "apps/web/app/managed-services/page.tsx",
+      "sha256": "963a4f2cc6c071524f31e4134f65d17ffdb12ad1c4d3fe6d402cb7553a350ed4",
+      "acceptedLiveSha256": "963a4f2cc6c071524f31e4134f65d17ffdb12ad1c4d3fe6d402cb7553a350ed4",
+      "bytes": 10355,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/meta-ads/page.tsx",
+      "sha256": "48f9f2b58c369a585f646453c26e0ca9f34c17e93c0449dbe48e70df4670ba22",
+      "acceptedLiveSha256": "48f9f2b58c369a585f646453c26e0ca9f34c17e93c0449dbe48e70df4670ba22",
+      "bytes": 76982,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/needs-attention/page.tsx",
+      "sha256": "be101051e89ca877a8928696bb8f046578e63b08ebba44ed2cc73fd3970a5b44",
+      "acceptedLiveSha256": "be101051e89ca877a8928696bb8f046578e63b08ebba44ed2cc73fd3970a5b44",
+      "bytes": 6565,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/number-migrations/page.tsx",
+      "sha256": "990a6b5e5610693523b7b4856d3faa75c613343e733a9790bc0aac87dde1783c",
+      "acceptedLiveSha256": "990a6b5e5610693523b7b4856d3faa75c613343e733a9790bc0aac87dde1783c",
+      "bytes": 21210,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/onboarding/page.tsx",
+      "sha256": "fc9c80f223eed5acb168b9d68f0982d02755090a4791b14b00ecfebcf07cd8c5",
+      "acceptedLiveSha256": "fc9c80f223eed5acb168b9d68f0982d02755090a4791b14b00ecfebcf07cd8c5",
+      "bytes": 15315,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/partner-applications/page.tsx",
+      "sha256": "1cb08f0a9902464014902d64ce2bbf8ea32f14edecd3148adf70b5b31795ff29",
+      "acceptedLiveSha256": "1cb08f0a9902464014902d64ce2bbf8ea32f14edecd3148adf70b5b31795ff29",
+      "bytes": 11386,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/partner-commissions/page.tsx",
+      "sha256": "ec356465474a917a96c4e3e79da1c67f4b755a728ebe41076457fe19588cd6c8",
+      "acceptedLiveSha256": "ec356465474a917a96c4e3e79da1c67f4b755a728ebe41076457fe19588cd6c8",
+      "bytes": 21013,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/partner-health/page.tsx",
+      "sha256": "fb5e265c5c025af9e96c84dab38333cb845ca284a12f9934a6a8987fcdab5380",
+      "acceptedLiveSha256": "fb5e265c5c025af9e96c84dab38333cb845ca284a12f9934a6a8987fcdab5380",
+      "bytes": 13798,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/partner-overview/page.tsx",
+      "sha256": "f076c07944deaff1459d086faba9c765073328dc2d8e6f0e6b735dea90547474",
+      "acceptedLiveSha256": "f076c07944deaff1459d086faba9c765073328dc2d8e6f0e6b735dea90547474",
+      "bytes": 10122,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/partner-tiers/page.tsx",
+      "sha256": "3037fc22ab7ffe12f12e619ad4d762c4f8e6808510e38aed4f48e5b78dd94565",
+      "acceptedLiveSha256": "3037fc22ab7ffe12f12e619ad4d762c4f8e6808510e38aed4f48e5b78dd94565",
+      "bytes": 17037,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/partner/dashboard/page.tsx",
+      "sha256": "53d9e5553199247c8eafada37000d7f6bf8dbd9db889fd21a6a3754f0c7715f8",
+      "acceptedLiveSha256": "53d9e5553199247c8eafada37000d7f6bf8dbd9db889fd21a6a3754f0c7715f8",
+      "bytes": 21267,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/partner/demos/page.tsx",
+      "sha256": "3ee3b383313c3d2b7fa9fb1e17c46b8e912f59540884842add80be41cef9b71c",
+      "acceptedLiveSha256": "3ee3b383313c3d2b7fa9fb1e17c46b8e912f59540884842add80be41cef9b71c",
+      "bytes": 25090,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/partner/menu/page.tsx",
+      "sha256": "83564a70fac624d0dea3018cfe64c84c1647e5572037efeae807cc3337e252ba",
+      "acceptedLiveSha256": "83564a70fac624d0dea3018cfe64c84c1647e5572037efeae807cc3337e252ba",
+      "bytes": 10327,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/partner/payment-gateways/page.tsx",
+      "sha256": "60dd7f417816f10320d18421c94e704ae744869d049fb53fb5fb80dfb6bca9d9",
+      "acceptedLiveSha256": "60dd7f417816f10320d18421c94e704ae744869d049fb53fb5fb80dfb6bca9d9",
+      "bytes": 8493,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/partner/plan/page.tsx",
+      "sha256": "dd8685608435706ba7a0b2c1ad465095225b4a5bf658422993621f97d7b90013",
+      "acceptedLiveSha256": "dd8685608435706ba7a0b2c1ad465095225b4a5bf658422993621f97d7b90013",
+      "bytes": 20834,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/partner/review-requests/page.tsx",
+      "sha256": "b5e47ebe02000680b5316b82f29931c2d1dc71d32bc352282aecbb76c5279629",
+      "acceptedLiveSha256": "b5e47ebe02000680b5316b82f29931c2d1dc71d32bc352282aecbb76c5279629",
+      "bytes": 5015,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/partner/support/page.tsx",
+      "sha256": "fcb099173b47bd218d70ce063277f509265b5cfcda6704200055dc64ee07c1ba",
+      "acceptedLiveSha256": "fcb099173b47bd218d70ce063277f509265b5cfcda6704200055dc64ee07c1ba",
+      "bytes": 6882,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/partner/team-members/page.tsx",
+      "sha256": "53048bbd033076be7e003661b0f5e4c571a4ed13b6d94a246477382a80cc5cbb",
+      "acceptedLiveSha256": "53048bbd033076be7e003661b0f5e4c571a4ed13b6d94a246477382a80cc5cbb",
+      "bytes": 27605,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/partner/tickets/page.tsx",
+      "sha256": "6b194e93a4febf4d159ffd6609b16afe72b2c1afc908b27a7e1f961974750893",
+      "acceptedLiveSha256": "6b194e93a4febf4d159ffd6609b16afe72b2c1afc908b27a7e1f961974750893",
+      "bytes": 17581,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/partner/tickets/usePartnerTickets.ts",
+      "sha256": "479402838786cba4c5fb54c667711470c809dd61a902ff203bc1fb5fb32291d4",
+      "acceptedLiveSha256": "479402838786cba4c5fb54c667711470c809dd61a902ff203bc1fb5fb32291d4",
+      "bytes": 7541,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/partner/whitelabel/page.tsx",
+      "sha256": "da1cd35cb0977a2ce1d510ce028b3c2f73022eb3700127080435bcbfeac2c773",
+      "acceptedLiveSha256": "da1cd35cb0977a2ce1d510ce028b3c2f73022eb3700127080435bcbfeac2c773",
+      "bytes": 27500,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/partners/page.tsx",
+      "sha256": "de2189d7380befcdd6cb9f9bea0f6a0ad914b94ee79366424fe2b8cc62e82fc6",
+      "acceptedLiveSha256": "de2189d7380befcdd6cb9f9bea0f6a0ad914b94ee79366424fe2b8cc62e82fc6",
+      "bytes": 20680,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/payments/CheckoutTaxRateCard.tsx",
+      "sha256": "86d06a37a2bfdad5a94cf6bd994e78edf997628c4c076cc30f7dad4e9c637a1f",
+      "acceptedLiveSha256": "86d06a37a2bfdad5a94cf6bd994e78edf997628c4c076cc30f7dad4e9c637a1f",
+      "bytes": 4265,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/payments/SwiftUpiGatewayCard.tsx",
+      "sha256": "7d62dd6f2ee94150a6bc4218549cd9b4978e81a4f90be2b89d87c31df3a735cb",
+      "acceptedLiveSha256": "7d62dd6f2ee94150a6bc4218549cd9b4978e81a4f90be2b89d87c31df3a735cb",
+      "bytes": 10277,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/payments/page.tsx",
+      "sha256": "b12c9751bb55aed02698bce3fcbb7a7a0cfe35f05993ae3507abb64b418df181",
+      "acceptedLiveSha256": "b12c9751bb55aed02698bce3fcbb7a7a0cfe35f05993ae3507abb64b418df181",
+      "bytes": 26194,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/pipelines/page.tsx",
+      "sha256": "0c986556321fcbc1523554c0613bcb665c3c803e77fa6f0b8c5ad117b03db67b",
+      "acceptedLiveSha256": "0c986556321fcbc1523554c0613bcb665c3c803e77fa6f0b8c5ad117b03db67b",
+      "bytes": 30488,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/plan-pricing/page.tsx",
+      "sha256": "7afa96c4b6e51f3e52c17fd889111283a1d865cd3ac254aa1dc41d2fb9d23332",
+      "acceptedLiveSha256": "7afa96c4b6e51f3e52c17fd889111283a1d865cd3ac254aa1dc41d2fb9d23332",
+      "bytes": 12147,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/platform-monitor/page.tsx",
+      "sha256": "b674f2f766d5d9b9f0b3476ef7aea8fbfc9d39b6746e03b5b70633bac1d75759",
+      "acceptedLiveSha256": "b674f2f766d5d9b9f0b3476ef7aea8fbfc9d39b6746e03b5b70633bac1d75759",
+      "bytes": 20319,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/platform-operations/page.tsx",
+      "sha256": "deefc9e1053ed800ac7a53ba26ea5531847a1f8c3042e16998a241a5cb3cf95a",
+      "acceptedLiveSha256": "deefc9e1053ed800ac7a53ba26ea5531847a1f8c3042e16998a241a5cb3cf95a",
+      "bytes": 19069,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/platform-settings/ChannelAvailabilitySettings.tsx",
+      "sha256": "f44059d17f152572f913f6809f060179f14bde06689aefa19e4c8c934752bcc9",
+      "acceptedLiveSha256": "f44059d17f152572f913f6809f060179f14bde06689aefa19e4c8c934752bcc9",
+      "bytes": 6909,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/platform-settings/page.tsx",
+      "sha256": "07284d873630952f318c752968e9636b9cbb900b3c4edb0a5295b471349128e3",
+      "acceptedLiveSha256": "07284d873630952f318c752968e9636b9cbb900b3c4edb0a5295b471349128e3",
+      "bytes": 31069,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/platform-staff/page.tsx",
+      "sha256": "798b473101db0448a03864d0a6962423d3f750a565745d0494f928ae0203edb5",
+      "acceptedLiveSha256": "798b473101db0448a03864d0a6962423d3f750a565745d0494f928ae0203edb5",
+      "bytes": 20194,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/platform-support/page.tsx",
+      "sha256": "22cb72ff5fca6eeb6636e8046dcb65c14111cc842311497c62ee5e7b554f5460",
+      "acceptedLiveSha256": "22cb72ff5fca6eeb6636e8046dcb65c14111cc842311497c62ee5e7b554f5460",
+      "bytes": 27407,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/privacy-policy/page.tsx",
+      "sha256": "2d6d9167af85d7f0f50bdf3f7edf1528d3be9aa3706bd7040ecfb9563b295b43",
+      "acceptedLiveSha256": "2d6d9167af85d7f0f50bdf3f7edf1528d3be9aa3706bd7040ecfb9563b295b43",
+      "bytes": 749,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/products/page.tsx",
+      "sha256": "66952da0a169014bb215af364ab14c24fe7632e852bf1e0bdc12b61e3840ad3b",
+      "acceptedLiveSha256": "66952da0a169014bb215af364ab14c24fe7632e852bf1e0bdc12b61e3840ad3b",
+      "bytes": 31823,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/provider-routes/page.tsx",
+      "sha256": "cd5030026adb4092a55b012d2f7eef3430edd918f2f49d59c61f5cc16241f921",
+      "acceptedLiveSha256": "cd5030026adb4092a55b012d2f7eef3430edd918f2f49d59c61f5cc16241f921",
+      "bytes": 25849,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/qr-codes/page.tsx",
+      "sha256": "16b581fefa1fa581def51697088603b341d8fd4f1a9990e8987e2fdedb542e30",
+      "acceptedLiveSha256": "16b581fefa1fa581def51697088603b341d8fd4f1a9990e8987e2fdedb542e30",
+      "bytes": 14884,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/rates/page.tsx",
+      "sha256": "5647a3b78c515fbb6c6e0ab3c6a5970cff920a54211fd5b3428dec9dd186d86e",
+      "acceptedLiveSha256": "5647a3b78c515fbb6c6e0ab3c6a5970cff920a54211fd5b3428dec9dd186d86e",
+      "bytes": 19871,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/recharge-requests/page.tsx",
+      "sha256": "f83826ba26f38b14ed74eb280336f3f51e984cfa53d2dc01674522de8a3b8e0f",
+      "acceptedLiveSha256": "f83826ba26f38b14ed74eb280336f3f51e984cfa53d2dc01674522de8a3b8e0f",
+      "bytes": 14023,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/review-requests/page.tsx",
+      "sha256": "cfcccff218c6927f7c10c2c8dcd846033f2012a314f6689959979e955ed27b0f",
+      "acceptedLiveSha256": "cfcccff218c6927f7c10c2c8dcd846033f2012a314f6689959979e955ed27b0f",
+      "bytes": 24646,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/robots.ts",
+      "sha256": "b1788dd4d5c13bc64d2087c975139c285163281364eb46878627c470baaf751d",
+      "acceptedLiveSha256": "b1788dd4d5c13bc64d2087c975139c285163281364eb46878627c470baaf751d",
+      "bytes": 349,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/secret-vault/page.tsx",
+      "sha256": "a2facf7eed9adc9182a54da62bb8776ab47f640c926293e1847c5e51ff61f1ed",
+      "acceptedLiveSha256": "a2facf7eed9adc9182a54da62bb8776ab47f640c926293e1847c5e51ff61f1ed",
+      "bytes": 11544,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/settings/teams/page.tsx",
+      "sha256": "7e18a4f29d3cbbfc313a7abc987afa29f9f918fb955ed79d9c29c64ace71828b",
+      "acceptedLiveSha256": "7e18a4f29d3cbbfc313a7abc987afa29f9f918fb955ed79d9c29c64ace71828b",
+      "bytes": 39800,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/sitemap.ts",
+      "sha256": "2e6edb342f0b13da375776f05891c5fc003a86b0d16a10d06dfee300c0ac37ca",
+      "acceptedLiveSha256": "2e6edb342f0b13da375776f05891c5fc003a86b0d16a10d06dfee300c0ac37ca",
+      "bytes": 682,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/sms/SmsMarketingTools.tsx",
+      "sha256": "475fb515989e692d62e634b24f85c8fec7f3e91e8c5dab20c163f939c5115300",
+      "acceptedLiveSha256": "475fb515989e692d62e634b24f85c8fec7f3e91e8c5dab20c163f939c5115300",
+      "bytes": 15787,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/sms/page.tsx",
+      "sha256": "1affa6a50b8c84816042c55ab19db4c80884fadb86380bedd4258c802db4b3a1",
+      "acceptedLiveSha256": "1affa6a50b8c84816042c55ab19db4c80884fadb86380bedd4258c802db4b3a1",
+      "bytes": 31447,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/social/comment-replies/page.tsx",
+      "sha256": "fe7174801ec7ff1d08d9d72136192d2268cd9a6035d84f92e5dab2548303b72e",
+      "acceptedLiveSha256": "fe7174801ec7ff1d08d9d72136192d2268cd9a6035d84f92e5dab2548303b72e",
+      "bytes": 19372,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/storage-config/page.tsx",
+      "sha256": "a2f32b134567397b5458171719a6dc7e0450ed462817efe6f827b758d3c966e6",
+      "acceptedLiveSha256": "a2f32b134567397b5458171719a6dc7e0450ed462817efe6f827b758d3c966e6",
+      "bytes": 18412,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/telegram/page.tsx",
+      "sha256": "c1ca9831d1ebac7d538f40c63f80056a68b14248f892e1af980c22d38d63a6c2",
+      "acceptedLiveSha256": "c1ca9831d1ebac7d538f40c63f80056a68b14248f892e1af980c22d38d63a6c2",
+      "bytes": 26499,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/template-starters/page.tsx",
+      "sha256": "2ef545d00fba7415df939e88e3f41ac4e590812827a4b77c03e835591a5f7537",
+      "acceptedLiveSha256": "2ef545d00fba7415df939e88e3f41ac4e590812827a4b77c03e835591a5f7537",
+      "bytes": 22996,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/templates/TemplateCategoryBadge.tsx",
+      "sha256": "fc32da8d67d77d7f43cddf2f708896bbdceca6465621962151fffca7e1a1aaa1",
+      "bytes": 874,
+      "productionSha256": "fc32da8d67d77d7f43cddf2f708896bbdceca6465621962151fffca7e1a1aaa1",
+      "purpose": "Exact already-live compact Flow and template category contrast source history; no VPS runtime input change."
+    },
+    {
+      "path": "apps/web/app/templates/create/page.tsx",
+      "sha256": "b167843159098352134ba660095c3ab1a1444a30448e845a66369cba0097b72b",
+      "acceptedLiveSha256": "b167843159098352134ba660095c3ab1a1444a30448e845a66369cba0097b72b",
+      "bytes": 104003,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/templates/page.tsx",
+      "sha256": "c3e312e79613364666c69cae577c8487c5555ac8af24c1fef147fc4e61d9f6b4",
+      "bytes": 58481,
+      "productionSha256": "c3e312e79613364666c69cae577c8487c5555ac8af24c1fef147fc4e61d9f6b4",
+      "purpose": "Exact already-live compact Flow and template category contrast source history; no VPS runtime input change."
+    },
+    {
+      "path": "apps/web/app/tenants/[id]/page.tsx",
+      "sha256": "97331ba623f9184acda160d7652fe4f3508069a092b2d821e4a86b76dd91c3d5",
+      "acceptedLiveSha256": "97331ba623f9184acda160d7652fe4f3508069a092b2d821e4a86b76dd91c3d5",
+      "bytes": 45541,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/tenants/new/page.tsx",
+      "sha256": "9decaea5e3e9ab80afc9fcaaf1b93a0305d77bf128836c528c2c349cf6c68792",
+      "acceptedLiveSha256": "9decaea5e3e9ab80afc9fcaaf1b93a0305d77bf128836c528c2c349cf6c68792",
+      "bytes": 12162,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/tenants/page.tsx",
+      "sha256": "8c16bd8eedeb763504239f84a3bd53d68c21e34eef996d68e917e9a2c09c913c",
+      "acceptedLiveSha256": "8c16bd8eedeb763504239f84a3bd53d68c21e34eef996d68e917e9a2c09c913c",
+      "bytes": 190,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/trials/page.tsx",
+      "sha256": "27c5dde6a2ac0d1004580bce3c87cb18a61652940ea9853437ad9d1291a1682f",
+      "acceptedLiveSha256": "27c5dde6a2ac0d1004580bce3c87cb18a61652940ea9853437ad9d1291a1682f",
+      "bytes": 7746,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/wallets/PlatformWalletActionDialog.tsx",
+      "sha256": "edd3aa7d53b36e89bc87e39dd4c7135cbadc0f0acedf460f0f7d8490d7f53b9d",
+      "acceptedLiveSha256": "edd3aa7d53b36e89bc87e39dd4c7135cbadc0f0acedf460f0f7d8490d7f53b9d",
+      "bytes": 17584,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/wallets/PlatformWallets.tsx",
+      "sha256": "5686deb66bf625ee6dc6f7a9c497a93c6dd7d6cb387d3e8b0bd93741ff0ca5d6",
+      "acceptedLiveSha256": "5686deb66bf625ee6dc6f7a9c497a93c6dd7d6cb387d3e8b0bd93741ff0ca5d6",
+      "bytes": 20180,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/wallets/page.tsx",
+      "sha256": "80e52c0b668b7ab94ea976b50b60a8c30a110da42af5a615f9a93a6db0bf8bab",
+      "acceptedLiveSha256": "80e52c0b668b7ab94ea976b50b60a8c30a110da42af5a615f9a93a6db0bf8bab",
+      "bytes": 90711,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/webhooks/page.tsx",
+      "sha256": "1a881e0127fbecf8f54d9797cd003ce465ee040fc6ca1fe2598a3aeffb682cd9",
+      "acceptedLiveSha256": "1a881e0127fbecf8f54d9797cd003ce465ee040fc6ca1fe2598a3aeffb682cd9",
+      "bytes": 28118,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/whatsapp-ads/WhatsAppAdFollowUpUnavailable.tsx",
+      "sha256": "aa57b3cd8709344d26a2c98a449def9a95c7ec701ab23a11b0f4f68f05d27a05",
+      "acceptedLiveSha256": "aa57b3cd8709344d26a2c98a449def9a95c7ec701ab23a11b0f4f68f05d27a05",
+      "bytes": 651,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/whatsapp-ads/WhatsAppAdResultsPanel.tsx",
+      "sha256": "52c084ead053375fa8385d2c6e97bb155bde148dac25bde8c97628e05040d15e",
+      "acceptedLiveSha256": "52c084ead053375fa8385d2c6e97bb155bde148dac25bde8c97628e05040d15e",
+      "bytes": 9989,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/whatsapp-ads/WhatsAppAdSetupPanel.tsx",
+      "sha256": "ffcd2151e0d2a234871b1a988c211598928c1e5cb2ad8f68959cfdf294bdb90c",
+      "acceptedLiveSha256": "ffcd2151e0d2a234871b1a988c211598928c1e5cb2ad8f68959cfdf294bdb90c",
+      "bytes": 15495,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/whatsapp-ads/page.tsx",
+      "sha256": "bed1615ca8a59e1ae908a648375553911434d674c7f2568f82734ddf36fb3dc1",
+      "acceptedLiveSha256": "bed1615ca8a59e1ae908a648375553911434d674c7f2568f82734ddf36fb3dc1",
+      "bytes": 8603,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/whatsapp-cost-calculator/page.tsx",
+      "sha256": "e94c6b83864b91c7d339f720bdd2e825d63c8e2832d8266092cdbb20831fb93d",
+      "acceptedLiveSha256": "e94c6b83864b91c7d339f720bdd2e825d63c8e2832d8266092cdbb20831fb93d",
+      "bytes": 5648,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/app/youtube/page.tsx",
+      "sha256": "62545ede1abdfa359fe905669fe766a1dc74fae2c49cd8ac9f42a7be01f55f19",
+      "acceptedLiveSha256": "62545ede1abdfa359fe905669fe766a1dc74fae2c49cd8ac9f42a7be01f55f19",
+      "bytes": 24990,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/next-env.d.ts",
+      "sha256": "4a60641bc203a59d0cd4c627ca48f3e9af09984c307dd26e92bcb40b8811631e",
+      "acceptedLiveSha256": "4a60641bc203a59d0cd4c627ca48f3e9af09984c307dd26e92bcb40b8811631e",
+      "bytes": 354,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/public/integrations/google-ads.png",
+      "sha256": "439c49452a212d2465516233cba4ec265a66c7eb49edf66dfde06af17685c74c",
+      "acceptedLiveSha256": "439c49452a212d2465516233cba4ec265a66c7eb49edf66dfde06af17685c74c",
+      "bytes": 4308,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/public/integrations/meta.svg",
+      "sha256": "bd0e76c68aa4af5b07e874c70a8318677f0d19610c764fadb4f7823d0cc7e21d",
+      "acceptedLiveSha256": "bd0e76c68aa4af5b07e874c70a8318677f0d19610c764fadb4f7823d0cc7e21d",
+      "bytes": 1339,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/AiDeleteButton.tsx",
+      "sha256": "56018578b9003a79f1ac15ce52c14a3cc90fafb54d9704184a6d2d5034f3e9ae",
+      "acceptedLiveSha256": "56018578b9003a79f1ac15ce52c14a3cc90fafb54d9704184a6d2d5034f3e9ae",
+      "bytes": 1552,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/ApiUsageMeter.tsx",
+      "sha256": "ed7afb27d85d4326e3a0900523d59bb2704878badc75fdec64ae99afe0d2c0f5",
+      "acceptedLiveSha256": "ed7afb27d85d4326e3a0900523d59bb2704878badc75fdec64ae99afe0d2c0f5",
+      "bytes": 3195,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/AppointmentMonth.tsx",
+      "sha256": "408e3343b34fbaaa34fc47ce8c8ebda388f2ab13debb642469aceacacad7fead",
+      "acceptedLiveSha256": "408e3343b34fbaaa34fc47ce8c8ebda388f2ab13debb642469aceacacad7fead",
+      "bytes": 5126,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/AppointmentTools.tsx",
+      "sha256": "e16331e7cee684aab4e9a78441671828328f35794f5a8a3eedc741781038d044",
+      "acceptedLiveSha256": "e16331e7cee684aab4e9a78441671828328f35794f5a8a3eedc741781038d044",
+      "bytes": 30627,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/AuthFeaturePreview.module.css",
+      "sha256": "5a1a4cce21e9a9f2ed93d8ec4f3a06f6ee44c29fef0dc86b0ec58678070bb7e7",
+      "acceptedLiveSha256": "5a1a4cce21e9a9f2ed93d8ec4f3a06f6ee44c29fef0dc86b0ec58678070bb7e7",
+      "bytes": 3887,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/AuthFeaturePreview.tsx",
+      "sha256": "49a2f90a94b10a75bb78f52e737d3b5260ab90c0814eb04fac4c473a38eb65d0",
+      "acceptedLiveSha256": "49a2f90a94b10a75bb78f52e737d3b5260ab90c0814eb04fac4c473a38eb65d0",
+      "bytes": 7948,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/BookingLinksDialog.tsx",
+      "sha256": "ed341266f4cd58753f5fcd5686d9b0b90b39c8b3be2b67db61209fec7641895c",
+      "acceptedLiveSha256": "ed341266f4cd58753f5fcd5686d9b0b90b39c8b3be2b67db61209fec7641895c",
+      "bytes": 4083,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/BookingStaffDialog.tsx",
+      "sha256": "a7c160314c55824864bfc26a96f0f11c692c65331d7f7d0c11bcbe9d1b5ea892",
+      "acceptedLiveSha256": "a7c160314c55824864bfc26a96f0f11c692c65331d7f7d0c11bcbe9d1b5ea892",
+      "bytes": 16317,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/CallingNumberSettings.tsx",
+      "sha256": "d5f1619b0a485284ed7559edfa60441384f21a406fdad8696072aa01ae87618f",
+      "acceptedLiveSha256": "d5f1619b0a485284ed7559edfa60441384f21a406fdad8696072aa01ae87618f",
+      "bytes": 16377,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/CodeTabs.tsx",
+      "sha256": "e8827d302b7e312f6312271fd191dce569be3b75eb57080f0d2493a9d86df706",
+      "acceptedLiveSha256": "e8827d302b7e312f6312271fd191dce569be3b75eb57080f0d2493a9d86df706",
+      "bytes": 3108,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/CustomerToolAvailabilityEditor.tsx",
+      "sha256": "b7774156c2705b99178a9df5c3e26ba65b2be23707e9a097d2fb0b543d2652b8",
+      "acceptedLiveSha256": "b7774156c2705b99178a9df5c3e26ba65b2be23707e9a097d2fb0b543d2652b8",
+      "bytes": 7638,
+      "provenance": "approved_source_manifest_r3",
+      "purpose": "Exact effective already-live web source history with separately approved guarded postimage; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/FlowEditor.tsx",
+      "sha256": "ffa56ae5772a18c1e535362b91676c628a0511e2ea7348b5b181c5e55153524a",
+      "bytes": 193534,
+      "productionSha256": "ffa56ae5772a18c1e535362b91676c628a0511e2ea7348b5b181c5e55153524a",
+      "purpose": "Exact already-live compact Flow and template category contrast source history; no VPS runtime input change."
+    },
+    {
+      "path": "apps/web/src/components/HeaderAccountActions.tsx",
+      "sha256": "719b6dbe7524fffe8755865fefd4a69792f84756646b02adc97a1f557c8032c8",
+      "acceptedLiveSha256": "719b6dbe7524fffe8755865fefd4a69792f84756646b02adc97a1f557c8032c8",
+      "bytes": 6665,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/InboxAssignment.tsx",
+      "sha256": "8c8b325c33a605b07c7848ea52c758e3d198870476a00a1a70fa8cfa24a3cdae",
+      "acceptedLiveSha256": "8c8b325c33a605b07c7848ea52c758e3d198870476a00a1a70fa8cfa24a3cdae",
+      "bytes": 4251,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/KnowledgeTestSearch.tsx",
+      "sha256": "1a23df5e1aa21459c7171690b8a4d407aac2fa274c487462ade50bd03b71ade0",
+      "acceptedLiveSha256": "1a23df5e1aa21459c7171690b8a4d407aac2fa274c487462ade50bd03b71ade0",
+      "bytes": 4415,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/MyBookingTimeOff.tsx",
+      "sha256": "af896c11800460adf4ed45673224903c5aa194e72ffedc1a5f27312a311d2e69",
+      "acceptedLiveSha256": "af896c11800460adf4ed45673224903c5aa194e72ffedc1a5f27312a311d2e69",
+      "bytes": 6452,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/PlanEntitlementsPanel.tsx",
+      "sha256": "3664bf94053f9d67f298825fe9d49f07350306dca6039a4c23bc43cc7756a26d",
+      "acceptedLiveSha256": "3664bf94053f9d67f298825fe9d49f07350306dca6039a4c23bc43cc7756a26d",
+      "bytes": 12598,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/SettingsConsoleFrame.tsx",
+      "sha256": "b89c38853103703b7ee246dc53cf497d0fee60943ea32094ff2814b4626680b2",
+      "acceptedLiveSha256": "b89c38853103703b7ee246dc53cf497d0fee60943ea32094ff2814b4626680b2",
+      "bytes": 6231,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/WebhookHealthBadge.tsx",
+      "sha256": "429c721e1dde1812a4e1c9cb2c06f2ad2577c007eadc6ceb37077abc8b158283",
+      "acceptedLiveSha256": "429c721e1dde1812a4e1c9cb2c06f2ad2577c007eadc6ceb37077abc8b158283",
+      "bytes": 1949,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/WhatsAppCalling.tsx",
+      "sha256": "5a51ddba6982450269535ba2f7f9054099a50e1e5e9f778223b726921cb73364",
+      "acceptedLiveSha256": "5a51ddba6982450269535ba2f7f9054099a50e1e5e9f778223b726921cb73364",
+      "bytes": 27928,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/console/KpiCard.tsx",
+      "sha256": "8bba363390e161aa0c4457223d3868c430e582023e23125f9ff6907b0397b739",
+      "acceptedLiveSha256": "8bba363390e161aa0c4457223d3868c430e582023e23125f9ff6907b0397b739",
+      "bytes": 3192,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/marketing/MarketingShell.tsx",
+      "sha256": "1e65fb8bd11be56b6226beda9e8cef393356d248846931b72c4d33306f05b271",
+      "acceptedLiveSha256": "1e65fb8bd11be56b6226beda9e8cef393356d248846931b72c4d33306f05b271",
+      "bytes": 12209,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/marketing/PricingPlans.tsx",
+      "sha256": "75ad6b3176f38d27602dc9cd97c998649bbab317c4cdbeb479248f2e658063c3",
+      "acceptedLiveSha256": "75ad6b3176f38d27602dc9cd97c998649bbab317c4cdbeb479248f2e658063c3",
+      "bytes": 4188,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/marketing/home/LandingExperience.module.css",
+      "sha256": "a6b58971f38819aa769d592361397991033654d252b02efd8289913039e82a90",
+      "acceptedLiveSha256": "a6b58971f38819aa769d592361397991033654d252b02efd8289913039e82a90",
+      "bytes": 16064,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/marketing/industries.ts",
+      "sha256": "098e015e4998860a667dbec14359bf3902a3fcc364cd70580ab759f07da92939",
+      "acceptedLiveSha256": "098e015e4998860a667dbec14359bf3902a3fcc364cd70580ab759f07da92939",
+      "bytes": 20366,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/marketing/v3/SiteShell.tsx",
+      "sha256": "24c2a3b9328cf8e07bfebdf328bb9eaa7c153f9f47e3b216c082d0f07c89357f",
+      "acceptedLiveSha256": "24c2a3b9328cf8e07bfebdf328bb9eaa7c153f9f47e3b216c082d0f07c89357f",
+      "bytes": 1230,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/marketing/v3/site.module.css",
+      "sha256": "4084ed1ccf0fc0efcd1a9367ef014bd3d20a177a265b6df3aa6f695515bd174a",
+      "acceptedLiveSha256": "4084ed1ccf0fc0efcd1a9367ef014bd3d20a177a265b6df3aa6f695515bd174a",
+      "bytes": 5725,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/partner/ManagedResellerAddress.tsx",
+      "sha256": "73e283d627142f167d90c57290e8d4cee231b320042a7472b01187b14bfacb93",
+      "acceptedLiveSha256": "73e283d627142f167d90c57290e8d4cee231b320042a7472b01187b14bfacb93",
+      "bytes": 4863,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/partner/PartnerSmtpForm.tsx",
+      "sha256": "1693ef98676a658bd327761369e0154b8ef82a5ddd01249c5c70f77813b6d1f4",
+      "acceptedLiveSha256": "1693ef98676a658bd327761369e0154b8ef82a5ddd01249c5c70f77813b6d1f4",
+      "bytes": 9867,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/partner/WhiteLabelLaunch.tsx",
+      "sha256": "bda2e6cf96243e1ee2499e02469eda2b574d44a340de4808eacc08c847de5da6",
+      "acceptedLiveSha256": "bda2e6cf96243e1ee2499e02469eda2b574d44a340de4808eacc08c847de5da6",
+      "bytes": 12168,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/components/ui/ModernUI.tsx",
+      "sha256": "7ef644aec297f3bb9d0b28fbc2ebf2b4030f85a79270e0f9d1e9c08e359fa952",
+      "acceptedLiveSha256": "7ef644aec297f3bb9d0b28fbc2ebf2b4030f85a79270e0f9d1e9c08e359fa952",
+      "bytes": 10786,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/globals.css",
+      "sha256": "00b006666c0e8ea20d1d525083b3428c65f6f24278b11494de98b6181bd25265",
+      "acceptedLiveSha256": "00b006666c0e8ea20d1d525083b3428c65f6f24278b11494de98b6181bd25265",
+      "bytes": 26075,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/lib/bookingLinks.ts",
+      "sha256": "9ce44c8b98162d11a3b81ded5944b2e8bc4997bbeb08f70a78df3c5a7663b0e7",
+      "acceptedLiveSha256": "9ce44c8b98162d11a3b81ded5944b2e8bc4997bbeb08f70a78df3c5a7663b0e7",
+      "bytes": 2567,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/lib/bookingStaff.ts",
+      "sha256": "be1a33a5d37cff61aae471ad168d5f9f0d3a9bf666db1b31d7b38ae46e6fcde8",
+      "acceptedLiveSha256": "be1a33a5d37cff61aae471ad168d5f9f0d3a9bf666db1b31d7b38ae46e6fcde8",
+      "bytes": 1879,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/lib/brand.ts",
+      "sha256": "54f4de46b3903f89a9b0d3cff1ed2b621c8938bf0bea6958f763b1b81c7c157e",
+      "acceptedLiveSha256": "54f4de46b3903f89a9b0d3cff1ed2b621c8938bf0bea6958f763b1b81c7c157e",
+      "bytes": 218,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/lib/campaignRates.ts",
+      "sha256": "0382b24e06dfbbc168433efb01204e4773b075a6989180edeb1b2d848313b0d9",
+      "acceptedLiveSha256": "0382b24e06dfbbc168433efb01204e4773b075a6989180edeb1b2d848313b0d9",
+      "bytes": 528,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/lib/codeSamples.ts",
+      "sha256": "8041d1507e5ca46cd8a29fa8c72814d9e293f37449167a668462a0855766200e",
+      "acceptedLiveSha256": "8041d1507e5ca46cd8a29fa8c72814d9e293f37449167a668462a0855766200e",
+      "bytes": 6827,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/lib/contactIdentity.ts",
+      "sha256": "e545f575e632b8aedfc322c7e6b94ee97eeb518985d2448b9bec32a7a68ae2f6",
+      "acceptedLiveSha256": "e545f575e632b8aedfc322c7e6b94ee97eeb518985d2448b9bec32a7a68ae2f6",
+      "bytes": 1411,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/lib/i18n/messages.ts",
+      "sha256": "68952b893ee565874dc46062dfc7bf0e1044d5ed33f8d03c5ffda346a49eeca4",
+      "acceptedLiveSha256": "68952b893ee565874dc46062dfc7bf0e1044d5ed33f8d03c5ffda346a49eeca4",
+      "bytes": 91118,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/lib/monthGrid.ts",
+      "sha256": "28805e2a58e167226bee806b73da566832718bdaab578a4549a542c678772b2f",
+      "acceptedLiveSha256": "28805e2a58e167226bee806b73da566832718bdaab578a4549a542c678772b2f",
+      "bytes": 1614,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/lib/pipelineKpis.ts",
+      "sha256": "f7306fa1665a1a3ffd7ab2deb4315a2f07b0755cc36a5cbe85612382470c1542",
+      "acceptedLiveSha256": "f7306fa1665a1a3ffd7ab2deb4315a2f07b0755cc36a5cbe85612382470c1542",
+      "bytes": 1433,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "apps/web/src/lib/whatsappAds.ts",
+      "sha256": "ae1539b5efe7d719f4bcdf12981e765eff6e22e6639409eee0b14fbc10ddfe39",
+      "acceptedLiveSha256": "ae1539b5efe7d719f4bcdf12981e765eff6e22e6639409eee0b14fbc10ddfe39",
+      "bytes": 6028,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "deploy/vps/docker-compose.prod.yml",
+      "sha256": "ad42765c3cf7a9299814502dbb95b59ffbc34b68af4b632f506468878e9b2228",
+      "acceptedLiveSha256": "ad42765c3cf7a9299814502dbb95b59ffbc34b68af4b632f506468878e9b2228",
+      "bytes": 14690,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261126190000_booking_staff/migration.sql",
+      "sha256": "12ddc5599a755b110eb578f9ec7168bb2149bb807111237587883b67766ba546",
+      "acceptedLiveSha256": "12ddc5599a755b110eb578f9ec7168bb2149bb807111237587883b67766ba546",
+      "bytes": 900,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261127100000_webhook_log_index/migration.sql",
+      "sha256": "4b9092e18e269b0112d697ef7df1fa27af28ad9fda60694c09bc73f81bd53a07",
+      "acceptedLiveSha256": "4b9092e18e269b0112d697ef7df1fa27af28ad9fda60694c09bc73f81bd53a07",
+      "bytes": 108,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261127110000_quick_reply_usage/migration.sql",
+      "sha256": "e2fe11fe9bd6215580b3d3a5ed37d2c982665cbf204d2d422e0beed1e5be0f74",
+      "acceptedLiveSha256": "e2fe11fe9bd6215580b3d3a5ed37d2c982665cbf204d2d422e0beed1e5be0f74",
+      "bytes": 128,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261127120000_comment_to_dm/migration.sql",
+      "sha256": "c405992567844313d86cb3c8310d9cde11d67a8d5cb50fec4ec75758048636ac",
+      "acceptedLiveSha256": "c405992567844313d86cb3c8310d9cde11d67a8d5cb50fec4ec75758048636ac",
+      "bytes": 947,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261127130000_comment_to_dm_intent/migration.sql",
+      "sha256": "5e12637740888c5493ddb0e0a1b097202abc728ef47c08130c7b2f677cba30f8",
+      "acceptedLiveSha256": "5e12637740888c5493ddb0e0a1b097202abc728ef47c08130c7b2f677cba30f8",
+      "bytes": 129,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261127143000_ad_plans/migration.sql",
+      "sha256": "3dee4bb7f9dd9692ab80adbbf5841c5a5439cf5e43a3b2461a6074032a8194df",
+      "acceptedLiveSha256": "3dee4bb7f9dd9692ab80adbbf5841c5a5439cf5e43a3b2461a6074032a8194df",
+      "bytes": 1599,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261127190000_channel_availability/migration.sql",
+      "sha256": "d795c6435158c36c7fa4af262f2cada64d84c7da5a92d6a8d86aed74b649c11a",
+      "acceptedLiveSha256": "d795c6435158c36c7fa4af262f2cada64d84c7da5a92d6a8d86aed74b649c11a",
+      "bytes": 69,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261128120000_comment_reply_rotation/migration.sql",
+      "sha256": "725963527a1926908a7e6d2b8752e3197694aeefd45aa05646eb159f7a72f265",
+      "acceptedLiveSha256": "725963527a1926908a7e6d2b8752e3197694aeefd45aa05646eb159f7a72f265",
+      "bytes": 107,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261128123500_email_campaign_templates/migration.sql",
+      "sha256": "dab65ea972f6da089987c7e8bb8034c6d9888b145ad5450e312bb27254b3fba5",
+      "acceptedLiveSha256": "dab65ea972f6da089987c7e8bb8034c6d9888b145ad5450e312bb27254b3fba5",
+      "bytes": 749,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261128130000_comment_reply_once_per_sender/migration.sql",
+      "sha256": "c79fc3667f97a321167f37255745fdef8d1cfdb670c0b9d5656b75fcb940cad4",
+      "acceptedLiveSha256": "c79fc3667f97a321167f37255745fdef8d1cfdb670c0b9d5656b75fcb940cad4",
+      "bytes": 252,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261128131000_conversation_label_parents/migration.sql",
+      "sha256": "556d86992ab26f729b5c1636f90b3f4935f20f40627bbfaef0637ab67f4f2d1b",
+      "acceptedLiveSha256": "556d86992ab26f729b5c1636f90b3f4935f20f40627bbfaef0637ab67f4f2d1b",
+      "bytes": 384,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261128132000_ad_plan_meta_objectives/migration.sql",
+      "sha256": "f3bf9ee3e353374f75641253f81887d4458fb4fb7e33d3d889e0a9e818c7dc07",
+      "acceptedLiveSha256": "f3bf9ee3e353374f75641253f81887d4458fb4fb7e33d3d889e0a9e818c7dc07",
+      "bytes": 161,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261128133000_social_post_location/migration.sql",
+      "sha256": "e23c3ee479fb9fc8cac01064102fa1fd3844108f187a0920a9a650e15c395984",
+      "acceptedLiveSha256": "e23c3ee479fb9fc8cac01064102fa1fd3844108f187a0920a9a650e15c395984",
+      "bytes": 55,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261202143000_social_video_posts/migration.sql",
+      "sha256": "8e0224ac1e6a94db9cf38f848eb61e25c5e252ad79eb5a46c489b0e4c522b3e2",
+      "acceptedLiveSha256": "8e0224ac1e6a94db9cf38f848eb61e25c5e252ad79eb5a46c489b0e4c522b3e2",
+      "bytes": 226,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261202150000_social_connected_publishers/migration.sql",
+      "sha256": "5a57fb9a50931a58d6eb0fa2463745d1db5e6384aa866a7d8fc4c6511397fee5",
+      "acceptedLiveSha256": "5a57fb9a50931a58d6eb0fa2463745d1db5e6384aa866a7d8fc4c6511397fee5",
+      "bytes": 173,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261202200000_native_ai_channel_bindings/migration.sql",
+      "sha256": "676a45ade8d5d52d6cdbcb41e42137caebc010f8056b8b4cf7a35cf817362380",
+      "acceptedLiveSha256": "676a45ade8d5d52d6cdbcb41e42137caebc010f8056b8b4cf7a35cf817362380",
+      "bytes": 2848,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261202220000_native_visual_chatbots/migration.sql",
+      "sha256": "6c82a21abaac2953bc00c1b5f54bcadabfd3bb9613cedfaca72a970be28ff975",
+      "acceptedLiveSha256": "6c82a21abaac2953bc00c1b5f54bcadabfd3bb9613cedfaca72a970be28ff975",
+      "bytes": 6656,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261202233000_whatsapp_account_updates/migration.sql",
+      "sha256": "eb9d3409d9ab314a79f4d51114004592363755af9f77b4e9f8201867c5a2afb4",
+      "acceptedLiveSha256": "eb9d3409d9ab314a79f4d51114004592363755af9f77b4e9f8201867c5a2afb4",
+      "bytes": 1234,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261203010000_marketing_templates_schedules/migration.sql",
+      "sha256": "db3dad4852729b803f9c08ebf789155f6945aba234c542821b21a9a5ba2f517c",
+      "acceptedLiveSha256": "db3dad4852729b803f9c08ebf789155f6945aba234c542821b21a9a5ba2f517c",
+      "bytes": 1466,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261203020000_plan_policy_email_outbox/migration.sql",
+      "sha256": "01e99ad6f3d0b38889f1f8cf440142b44010b6085ceb3d3c79b42c5500b66b95",
+      "acceptedLiveSha256": "01e99ad6f3d0b38889f1f8cf440142b44010b6085ceb3d3c79b42c5500b66b95",
+      "bytes": 2816,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261204010000_whatsapp_ad_setups/migration.sql",
+      "sha256": "b0593f067537e2914d5c33f7a1fb94e0120f59547dd20a5b8f16c76230cd0e0b",
+      "acceptedLiveSha256": "b0593f067537e2914d5c33f7a1fb94e0120f59547dd20a5b8f16c76230cd0e0b",
+      "bytes": 1466,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261204020000_social_comment_automation/migration.sql",
+      "sha256": "0d3874dd228d31fb614df1e4d2869319bd67c9dbbd3a6c859ded790f1e4d459e",
+      "acceptedLiveSha256": "0d3874dd228d31fb614df1e4d2869319bd67c9dbbd3a6c859ded790f1e4d459e",
+      "bytes": 4897,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261204030000_telegram_bot_pipeline/migration.sql",
+      "sha256": "60ac862be21cb7faa10afe3eb76fda14eb938bf79c94b05d2f0578b558540c5d",
+      "acceptedLiveSha256": "60ac862be21cb7faa10afe3eb76fda14eb938bf79c94b05d2f0578b558540c5d",
+      "bytes": 8892,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    },
+    {
+      "path": "packages/db/prisma/production-migrations/20261205010000_youtube_live_chat/migration.sql",
+      "sha256": "3929d05ff54afe232d27ada00dc8ba95c1792d7507f68682b37c41d8de2b80eb",
+      "acceptedLiveSha256": "3929d05ff54afe232d27ada00dc8ba95c1792d7507f68682b37c41d8de2b80eb",
+      "bytes": 3307,
+      "provenance": "current_worktree_exact_target_hash",
+      "purpose": "Exact effective already-live web source history; not a new VPS runtime input."
+    }
+  ]
+}

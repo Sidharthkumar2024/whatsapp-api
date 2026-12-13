@@ -26,6 +26,18 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
 import { canEditPlatformOperations, showPlatformLink } from "../../src/lib/platformNavigation";
 import { MetaCreditLineSetup } from "./MetaCreditLineSetup";
+import { ChannelAvailabilitySettings } from "./ChannelAvailabilitySettings";
+
+const platformTools = [
+  { href: "/provider-routes", label: "Provider incidents" },
+  { href: "/platform-monitor", label: "Security monitor" },
+  { href: "/platform-operations", label: "Backups & releases" },
+  { href: "/secret-vault", label: "API keys" },
+  { href: "/storage-config", label: "Media storage" },
+  { href: "/domains", label: "White-label domains" },
+  { href: "/cms", label: "Website content" },
+  { href: "/languages", label: "Platform languages" },
+] as const;
 
 interface SettingsView {
   webUrl: string | null;
@@ -34,13 +46,6 @@ interface SettingsView {
   metaConfigId: string | null;
   hasMetaWebhookVerifyToken: boolean;
   hasMetaAppSecret: boolean;
-  reviewRequest: {
-    enabled: boolean;
-    wabaId: string | null;
-    phoneNumberId: string | null;
-    hasAccessToken: boolean;
-    templateIds: string[];
-  };
   whatsappNotifications: {
     enabled: boolean;
     loginAlertTemplateId: string | null;
@@ -67,15 +72,6 @@ interface TemplateLite {
   headerType?: string | null;
   buttons?: unknown;
   offer?: unknown;
-}
-
-interface ReviewConnectionResult {
-  connected: true;
-  displayPhoneNumber: string | null;
-  verifiedName: string | null;
-  qualityRating: string | null;
-  codeVerificationStatus: string | null;
-  enabledTemplates: number;
 }
 
 interface WhatsAppApiOverview {
@@ -132,11 +128,6 @@ export default function PlatformSettingsPage() {
     metaConfigId: "",
     metaWebhookVerifyToken: "",
     metaAppSecret: "",
-    reviewRequestEnabled: false,
-    reviewWabaId: "",
-    reviewWabaPhoneNumberId: "",
-    reviewWabaAccessToken: "",
-    reviewTemplateIds: [] as string[],
     whatsappNotificationsEnabled: false,
     loginAlertTemplateId: "",
     inboundReplyTemplateId: "",
@@ -153,13 +144,11 @@ export default function PlatformSettingsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [loadingSettings, setLoadingSettings] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [testBusy, setTestBusy] = useState(false);
   const [appTestBusy, setAppTestBusy] = useState(false);
-  const [connection, setConnection] = useState<ReviewConnectionResult | null>(null);
   const [appConnection, setAppConnection] =
     useState<MetaAppConnectionResult | null>(null);
   const canConfigure = canEditPlatformOperations(user?.platformRole);
-  const canEdit = canConfigure && data !== null && !loadingSettings && !busy && !testBusy && !appTestBusy;
+  const canEdit = canConfigure && data !== null && !loadingSettings && !busy && !appTestBusy;
 
   const load = useCallback(async () => {
     setLoadingSettings(true);
@@ -181,11 +170,6 @@ export default function PlatformSettingsPage() {
         metaConfigId: d.metaConfigId ?? "",
         metaWebhookVerifyToken: "",
         metaAppSecret: "",
-        reviewRequestEnabled: d.reviewRequest.enabled,
-        reviewWabaId: d.reviewRequest.wabaId ?? "",
-        reviewWabaPhoneNumberId: d.reviewRequest.phoneNumberId ?? "",
-        reviewWabaAccessToken: "",
-        reviewTemplateIds: d.reviewRequest.templateIds,
         whatsappNotificationsEnabled: d.whatsappNotifications.enabled,
         loginAlertTemplateId: d.whatsappNotifications.loginAlertTemplateId ?? "",
         inboundReplyTemplateId: d.whatsappNotifications.inboundReplyTemplateId ?? "",
@@ -222,10 +206,6 @@ export default function PlatformSettingsPage() {
         apiUrl: form.apiUrl.trim() || null,
         metaAppId: form.metaAppId.trim() || null,
         metaConfigId: form.metaConfigId.trim() || null,
-        reviewRequestEnabled: form.reviewRequestEnabled,
-        reviewWabaId: form.reviewWabaId.trim() || null,
-        reviewWabaPhoneNumberId: form.reviewWabaPhoneNumberId.trim() || null,
-        reviewTemplateIds: form.reviewTemplateIds,
         whatsappNotificationsEnabled: form.whatsappNotificationsEnabled,
         loginAlertTemplateId: form.loginAlertTemplateId || null,
         inboundReplyTemplateId: form.inboundReplyTemplateId || null,
@@ -241,19 +221,14 @@ export default function PlatformSettingsPage() {
       if (form.metaWebhookVerifyToken.trim()) {
         body.metaWebhookVerifyToken = form.metaWebhookVerifyToken.trim();
       }
-      if (form.reviewWabaAccessToken.trim()) {
-        body.reviewWabaAccessToken = form.reviewWabaAccessToken.trim();
-      }
       const d = await api.put<SettingsView>("/api/v1/admin/platform-settings", body);
       setData(d);
       setForm((f) => ({
         ...f,
         metaAppSecret: "",
         metaWebhookVerifyToken: "",
-        reviewWabaAccessToken: "",
       }));
       setAppConnection(null);
-      setConnection(null);
       try {
         setOverview(await api.get<WhatsAppApiOverview>("/api/v1/admin/platform-settings/whatsapp-overview"));
         setNotice("WhatsApp API settings saved.");
@@ -265,23 +240,6 @@ export default function PlatformSettingsPage() {
       setErr(e instanceof ApiClientError ? e.message : "Save failed.");
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function testConnection() {
-    if (!canEdit) return;
-    setErr(null);
-    setConnection(null);
-    setTestBusy(true);
-    try {
-      setConnection(await api.post<ReviewConnectionResult>(
-        "/api/v1/admin/platform-settings/review-request/test",
-        {},
-      ));
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Meta connection test failed.");
-    } finally {
-      setTestBusy(false);
     }
   }
 
@@ -348,7 +306,7 @@ export default function PlatformSettingsPage() {
               <button
                 type="button"
                 onClick={() => void load()}
-                disabled={loadingSettings || busy || testBusy || appTestBusy}
+                disabled={loadingSettings || busy || appTestBusy}
                 className="inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-2 text-sm font-semibold hover:bg-white/10 disabled:opacity-50"
               >
                 <RefreshCw className="h-4 w-4" /> Refresh
@@ -412,19 +370,23 @@ export default function PlatformSettingsPage() {
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <h2 className="font-semibold text-slate-950">Manage connections</h2>
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
-              {[
-                { href: "/tenants", label: "Customer connections" },
-                { href: "/white-label-customers", label: "White-label customer connections" },
-                { href: "/display-name-status", label: "Display name status" },
-                { href: "/number-migrations", label: "Number migrations" },
-              ].filter(({ href }) => showPlatformLink(user.platformRole, href)).map(({ href, label }) => (
-                <QuickLink key={href} href={href} label={label} />
-              ))}
+              <QuickLink href="/tenants" label="Customer connections" />
+              <QuickLink href="/display-name-status" label="Display name status" />
+              <QuickLink href="/number-migrations" label="Number migrations" />
             </div>
+            <details className="mt-4 border-t border-slate-200 pt-3">
+              <summary className="cursor-pointer text-sm font-medium text-slate-700">Advanced platform tools</summary>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {platformTools.filter(({ href }) => showPlatformLink(user.platformRole, href)).map(({ href, label }) => (
+                  <QuickLink key={href} href={href} label={label} />
+                ))}
+              </div>
+            </details>
           </section>
         </div>
 
       {(!user.platformRole || user.platformRole === "OWNER") && <MetaCreditLineSetup />}
+      <ChannelAvailabilitySettings canEdit={canEditPlatformOperations(user.platformRole)} />
 
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>
@@ -584,7 +546,7 @@ export default function PlatformSettingsPage() {
           <div className="mt-4 space-y-4">
             <section className="rounded-lg border border-slate-200 bg-white p-5">
               <div className="flex items-start justify-between gap-4">
-                <div><h2 className="text-sm font-semibold text-slate-900">Paid customer notifications</h2><p className="mt-1 text-xs leading-5 text-slate-500">Uses the platform review sender configured below. Choose an approved utility template for each alert. Accepted sends debit the customer&apos;s WhatsApp wallet.</p></div>
+                <div><h2 className="text-sm font-semibold text-slate-900">Paid customer notifications</h2><p className="mt-1 text-xs leading-5 text-slate-500">Choose approved utility templates for optional platform notifications. These settings are separate from customer-owned review-request delivery.</p></div>
                 <label className="flex items-center gap-2 text-xs font-medium text-slate-600"><input type="checkbox" checked={form.whatsappNotificationsEnabled} onChange={(e) => setForm({ ...form, whatsappNotificationsEnabled: e.target.checked })} className="h-4 w-4 rounded border-slate-300 text-indigo-600" />Enabled</label>
               </div>
               <div className="mt-4 grid gap-4">
@@ -600,70 +562,6 @@ export default function PlatformSettingsPage() {
               </div>
             </section>
 
-            <section className="rounded-lg border border-slate-200 bg-white p-5">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h2 className="text-sm font-semibold text-slate-900">Ask for Reviews — platform sender</h2>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Customers using platform-managed WhatsApp send from this Meta number. The token is
-                    encrypted and write-only. Activate up to four Meta-approved templates.
-                  </p>
-                </div>
-                <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-                  <input type="checkbox" checked={form.reviewRequestEnabled}
-                    onChange={(e) => setForm({ ...form, reviewRequestEnabled: e.target.checked })}
-                    className="h-4 w-4 rounded border-slate-300 text-indigo-600" />
-                  Enabled
-                </label>
-              </div>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <label className="block text-xs font-medium text-slate-600">WABA ID
-                  <input value={form.reviewWabaId}
-                    onChange={(e) => setForm({ ...form, reviewWabaId: e.target.value })}
-                    className={input} />
-                </label>
-                <label className="block text-xs font-medium text-slate-600">Phone number ID
-                  <input value={form.reviewWabaPhoneNumberId}
-                    onChange={(e) => setForm({ ...form, reviewWabaPhoneNumberId: e.target.value })}
-                    className={input} />
-                </label>
-              </div>
-              <label className="mt-3 block text-xs font-medium text-slate-600">
-                Permanent access token {data?.reviewRequest.hasAccessToken && <span className="text-emerald-600">(stored)</span>}
-                <input type="password" value={form.reviewWabaAccessToken}
-                  onChange={(e) => setForm({ ...form, reviewWabaAccessToken: e.target.value })}
-                  placeholder={data?.reviewRequest.hasAccessToken ? "•••••• (leave blank to keep)" : "Paste system-user token"}
-                  className={input} />
-              </label>
-              <div className="mt-4">
-                <p className="text-xs font-medium text-slate-600">Active approved templates ({form.reviewTemplateIds.length}/4)</p>
-                <div className="mt-2 space-y-2">
-                  {templates.length === 0 && <p className="rounded-md bg-amber-50 p-3 text-xs text-amber-800">No approved templates in this admin account. Sync or approve templates first.</p>}
-                  {templates.map((template) => {
-                    const checked = form.reviewTemplateIds.includes(template.id);
-                    const compatible = templateVariableCount(template.bodyText) >= 2;
-                    return <label key={template.id} className="flex gap-3 rounded-md border border-slate-200 p-3 text-xs">
-                      <input type="checkbox" checked={checked} disabled={!compatible || (!checked && form.reviewTemplateIds.length >= 4)}
-                        onChange={() => setForm({ ...form, reviewTemplateIds: checked
-                          ? form.reviewTemplateIds.filter((id) => id !== template.id)
-                          : [...form.reviewTemplateIds, template.id] })}
-                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600" />
-                      <span><strong className="text-slate-900">{template.name}</strong> · {template.language}{!compatible && <span className="ml-2 font-semibold text-amber-700">Needs {"{{1}}"} + {"{{2}}"}</span>}<br />
-                        <span className="text-slate-500">{template.bodyText}</span></span>
-                    </label>;
-                  })}
-                </div>
-              </div>
-              <div className="mt-4 flex flex-col gap-3 rounded-md border border-emerald-200 bg-emerald-50 p-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="text-xs text-emerald-900">
-                  {connection ? <><strong>{connection.verifiedName || "Meta sender connected"}</strong><br />{connection.displayPhoneNumber || "Phone verified"} · quality {connection.qualityRating || "unknown"} · {connection.enabledTemplates} template(s) enabled</> : "Test the saved token and phone-number ID directly against Meta Graph API."}
-                </div>
-                <button type="button" onClick={() => void testConnection()} disabled={testBusy}
-                  className="shrink-0 rounded-md bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
-                  {testBusy ? "Testing…" : "Test Meta connection"}
-                </button>
-              </div>
-            </section>
           </div>
         </details>
 

@@ -1,5 +1,5 @@
 import { PlatformCustomerDirectory } from "../../src/components/PlatformCustomerDirectory";
 
-export default function CustomersPage() {
+export default function TenantsPage() {
   return <PlatformCustomerDirectory scope="direct" />;
 }

@@ -15,6 +15,8 @@ import { useAutoSave } from "../../src/hooks/useAutoSave";
 import { api, ApiClientError, API_BASE, tokenStore } from "../../src/lib/api";
 import { QUICK_REPLY_VARIABLES, renderQuickReply } from "../../src/lib/quickReplyVariables";
 import { platformAppHref } from "../../src/lib/platformOrigins";
+import { formatRelativeTime } from "../../src/lib/utils";
+import { takeAiDraft } from "../../src/lib/aiDraftHandoff";
 
 type StepType = "text" | "image" | "video" | "document" | "audio" | "buttons" | "list" | "contact" | "location" | "location_request";
 interface Step {
@@ -25,6 +27,8 @@ interface Step {
 interface Reply {
   id: string; shortcut: string; title: string; body: string; additionalMessages: string[];
   steps: Step[] | null; mode: "EDIT" | "SEND"; wabaNumberIds: string[];
+  /** Times used in the inbox (sent, or put in the composer), and when last. */
+  useCount?: number; lastUsedAt?: string | null;
 }
 type DraftStep = Step & { editorId: number };
 interface Draft {
@@ -74,6 +78,12 @@ const sample = (text = "") => renderQuickReply(text, sampleContext);
 const emptyDraft: Draft = {
   shortcut: "/", title: "", mode: "EDIT", numberScope: "ALL", wabaNumberIds: [], steps: [{ ...blank("text"), editorId: 0 }],
 };
+
+function isEmptyDraft(value: StoredDraft) {
+  const draft = restoreDraft(value);
+  return draft.shortcut === "/" && !draft.title.trim() && draft.mode === "EDIT" && draft.numberScope === "ALL"
+    && !draft.wabaNumberIds.length && draft.steps.length === 1 && draft.steps[0].type === "text" && !draft.steps[0].text?.trim();
+}
 
 function draftFromReply(reply: Reply): Draft {
   const wabaNumberIds = reply.wabaNumberIds ?? [];
@@ -151,16 +161,13 @@ export default function QuickRepliesPage() {
   const numbers = availableNumbers?.numbers;
   const [numberLoadFailed, setNumberLoadFailed] = useState(false);
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<"shortcut" | "most" | "recent">("shortcut");
   const [editor, setEditor] = useState<Editor | null>(null);
   const [inboxHref, setInboxHref] = useState<string | null>(null);
   const [storedDraft, saveDraft, draftStatus, clearDraft] = useAutoSave<StoredDraft>(
     `canned-replies-form:${user?.tenantId ?? "anon"}:${user?.id ?? "anon"}`,
     emptyDraft,
-    { isEmpty: (value) => {
-      const draft = restoreDraft(value as StoredDraft);
-      return draft.shortcut === "/" && !draft.title.trim() && draft.mode === "EDIT" && draft.numberScope === "ALL"
-        && !draft.wabaNumberIds.length && draft.steps.length === 1 && draft.steps[0].type === "text" && !draft.steps[0].text?.trim();
-    } },
+    { isEmpty: (value) => isEmptyDraft(value as StoredDraft) },
   );
   const editorDraft = editor?.kind === "edit" ? editor.draft : restoreDraft(storedDraft);
   const numberScope = availableNumbers?.canUseAll === false ? "CHOOSE" : editorDraft.numberScope;
@@ -192,6 +199,17 @@ export default function QuickRepliesPage() {
       window.history.replaceState(window.history.state, "", url);
     }
   }, [user]);
+
+  // AI command bar handoff (ADR-094): open the new-reply editor with the draft.
+  useEffect(() => {
+    if (!user) return;
+    const ai = takeAiDraft("quick_reply");
+    if (!ai) return;
+    if (!isEmptyDraft(storedDraft) && !window.confirm("Replace your unsaved quick reply with the AI draft?")) return;
+    saveDraft({ ...emptyDraft, shortcut: ai.shortcut || "/", title: ai.title, steps: [{ type: "text", text: ai.body, editorId: 0 }] });
+    opener.current = newReplyButton.current;
+    setEditor({ kind: "new" });
+  }, [user, storedDraft, saveDraft]);
 
   const load = useCallback(async () => {
     try {
@@ -356,6 +374,8 @@ export default function QuickRepliesPage() {
   const q = search.trim().toLowerCase();
   const shown = (items ?? []).filter((reply) => !q || [reply.shortcut, reply.title, ...stepsOf(reply).flatMap(({ text, caption }) => [text, caption])]
     .some((value) => value?.toLowerCase().includes(q)));
+  if (sort === "most") shown.sort((a, b) => (b.useCount ?? 0) - (a.useCount ?? 0) || a.shortcut.localeCompare(b.shortcut));
+  if (sort === "recent") shown.sort((a, b) => (b.lastUsedAt ?? "").localeCompare(a.lastUsedAt ?? "") || a.shortcut.localeCompare(b.shortcut));
   const numberName = (id: string) => {
     const number = numbers?.find((option) => option.id === id);
     return [number?.label, number?.displayPhoneNumber].filter(Boolean).join(" · ") || "Saved WhatsApp number";
@@ -599,6 +619,11 @@ export default function QuickRepliesPage() {
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <input ref={searchInput} type="search" aria-label="Search quick replies" placeholder="Search by /shortcut, name or text" value={search} onChange={(e) => setSearch(e.target.value)} className="nx-workspace-field w-full max-w-sm py-2" />
         {search && <button type="button" className="nx-workspace-button" onClick={() => { setSearch(""); searchInput.current?.focus(); }}>Clear search</button>}
+        <select aria-label="Sort quick replies" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className="nx-workspace-field nx-workspace-select ms-auto py-2 text-sm">
+          <option value="shortcut">Sort by shortcut</option>
+          <option value="most">Most used</option>
+          <option value="recent">Recently used</option>
+        </select>
       </div>
       {!items ? <p className="text-sm text-slate-500">Loading…</p> : shown.length === 0 ? (
         <p className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">{q ? "No replies match your search." : "No quick replies yet."}</p>
@@ -619,6 +644,11 @@ export default function QuickRepliesPage() {
                     {steps.length} {steps.length === 1 ? "message" : "messages"}{steps.some((s) => s.type !== "text") ? ` · ${[...new Set(steps.map((s) => TYPES.find(([k]) => k === s.type)?.[1]))].join(", ")}` : ""}
                     {" · "}{r.mode === "SEND" ? "Sends as is" : "Edit before sending"}
                     {!!r.wabaNumberIds?.length && ` · ${r.wabaNumberIds.map(numberName).join(", ")}`}
+                  </p>
+                  <p className="mt-0.5 text-xs font-medium text-[var(--nx-muted)]">
+                    {r.useCount
+                      ? `Used ${r.useCount.toLocaleString()} ${r.useCount === 1 ? "time" : "times"}${r.lastUsedAt ? ` · last ${formatRelativeTime(r.lastUsedAt)}` : ""}`
+                      : "Not used yet"}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2 text-sm">

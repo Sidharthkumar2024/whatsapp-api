@@ -1,3 +1,4 @@
+import { publicPageMetadata } from "../../src/lib/publicSeo";
 import Link from "next/link";
 import { ArrowRight, BadgePercent, KeyRound, MessageCircle, Receipt } from "lucide-react";
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
@@ -5,10 +6,7 @@ import { CostCalculator } from "../../src/components/marketing/CostCalculator";
 import { PRODUCT_NAME } from "../../src/lib/brand";
 import { customerPortalHref } from "../../src/lib/portalLinks";
 
-export const metadata = {
-  title: "WhatsApp cost calculator",
-  description: "Estimate your monthly WhatsApp Business API charges by country and message type, using the same rates we bill from.",
-};
+export const metadata = publicPageMetadata("/whatsapp-cost-calculator", "WhatsApp cost calculator", "Estimate your monthly WhatsApp Business API charges by country and message type, using the same rates we bill from.");
 
 const kinds = [
   { Icon: BadgePercent, title: "Marketing", text: "Anything that promotes: offers, new stock, festive greetings, reminders to come back. The highest rate in most countries." },

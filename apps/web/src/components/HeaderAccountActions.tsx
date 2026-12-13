@@ -128,7 +128,7 @@ export function UserMenu({ user, signOut, workspace, allowedAccountLinks = [] }:
             </Popover.Close>
           ))}
           <Popover.Close asChild>
-            <button type="button" onClick={signOut} className={profileItem}>
+            <button type="button" onClick={signOut} className={`${profileItem} nx-button-danger`}>
               <LogOut aria-hidden="true" className="h-4 w-4" /> Log out
             </button>
           </Popover.Close>

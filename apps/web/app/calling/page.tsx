@@ -1,28 +1,23 @@
 "use client";
 
-// Calling (Complete Planning PDF §2.21). Virtual-number registry + call log
-// with AI summaries. Live placement/transcription via a telephony provider
-// is a follow-up; this surfaces logging + numbers.
+// Persisted call snapshots and existing Twilio click-to-call controls.
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { Download, History, Radio, RefreshCw, Settings } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
-import { api, ApiClientError } from "../../src/lib/api";
+import { api, ApiClientError, AUTH_TOKEN_CHANGED_EVENT, browserSessionIsCurrent, captureBrowserSession } from "../../src/lib/api";
+import { CallRecords } from "./CallRecords";
+import { ACTIVE_CALL_STATUSES, CALL_STATUSES, callsCsv, filterCalls, type CallRecord } from "./call-log-view";
 
-interface CallLog {
-  id: string;
-  direction: string;
-  status: string;
-  fromNumber: string;
-  toNumber: string;
-  durationLabel: string;
-  aiSummary: string | null;
-  startedAt: string | null;
-  provider: string | null;
-  providerCallId: string | null;
-  providerError: string | null;
-}
+const VIEWS = [
+  { id: "monitor", label: "Live Monitor", icon: Radio },
+  { id: "logs", label: "Call Logs", icon: History },
+  { id: "setup", label: "Provider setup", icon: Settings },
+] as const;
+type View = (typeof VIEWS)[number]["id"];
+const PAGE_SIZE = 20;
 
 interface VirtualNumber {
   id: string;
@@ -45,7 +40,29 @@ interface CallFlow {
 
 export default function CallingPage() {
   const { user, features, loading, signOut } = useAuth({ required: true });
-  const [calls, setCalls] = useState<CallLog[]>([]);
+  if (loading || !user) return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+  return <DashboardShell user={user} features={features} signOut={signOut}>
+    <CallingWorkspace key={`${user.tenantId}:${user.id}`} />
+  </DashboardShell>;
+}
+
+function CallingWorkspace() {
+  const [workspaceSession] = useState(captureBrowserSession);
+  const [sessionChanged, setSessionChanged] = useState(false);
+  const [calls, setCalls] = useState<CallRecord[]>([]);
+  const [view, setView] = useState<View>("monitor");
+  const [callsLoaded, setCallsLoaded] = useState(false);
+  const [callsRefreshing, setCallsRefreshing] = useState(false);
+  const [callsError, setCallsError] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [directionFilter, setDirectionFilter] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [page, setPage] = useState(1);
+  const [cancellingCall, setCancellingCall] = useState<string | null>(null);
+  const callRequest = useRef<AbortController | null>(null);
   const [numbers, setNumbers] = useState<VirtualNumber[]>([]);
   const [flows, setFlows] = useState<CallFlow[]>([]);
   const [flowName, setFlowName] = useState("");
@@ -76,20 +93,47 @@ export default function CallingPage() {
   }>({ enabled: false, message: "", cooldownMinutes: 60 });
   const [savingTextBack, setSavingTextBack] = useState(false);
 
-  async function refresh() {
+  const refreshCalls = useCallback(async () => {
+    if (!browserSessionIsCurrent(workspaceSession)) { setSessionChanged(true); return; }
+    callRequest.current?.abort();
+    const controller = new AbortController();
+    callRequest.current = controller;
+    setCallsRefreshing(true);
+    setCallsError(null);
+    try {
+      const result = await api.get<CallRecord[]>("/api/v1/calling/calls", { signal: controller.signal });
+      if (!controller.signal.aborted && browserSessionIsCurrent(workspaceSession)) {
+        setCalls(result);
+        setCallsLoaded(true);
+        setUpdatedAt(new Date());
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) setCallsError(error instanceof ApiClientError ? error.message : "Unable to refresh call records. Try again.");
+    } finally {
+      if (!controller.signal.aborted) setCallsRefreshing(false);
+    }
+  }, [workspaceSession]);
+
+  const refreshSettings = useCallback(async (signal?: AbortSignal) => {
+    if (!browserSessionIsCurrent(workspaceSession)) { setSessionChanged(true); return; }
     try {
       setErr(null);
-      setCalls(await api.get<CallLog[]>("/api/v1/calling/calls"));
-      setNumbers(await api.get<VirtualNumber[]>("/api/v1/calling/numbers"));
-      setFlows(await api.get<CallFlow[]>("/api/v1/calling/flows"));
-      setTextBack(
-        await api.get<{ enabled: boolean; message: string; cooldownMinutes: number }>(
-          "/api/v1/calling/text-back-config",
-        ),
-      );
+      const [nextNumbers, nextFlows, nextTextBack] = await Promise.all([
+        api.get<VirtualNumber[]>("/api/v1/calling/numbers", { signal }),
+        api.get<CallFlow[]>("/api/v1/calling/flows", { signal }),
+        api.get<{ enabled: boolean; message: string; cooldownMinutes: number }>("/api/v1/calling/text-back-config", { signal }),
+      ]);
+      if (signal?.aborted || !browserSessionIsCurrent(workspaceSession)) return;
+      setNumbers(nextNumbers);
+      setFlows(nextFlows);
+      setTextBack(nextTextBack);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to load calling data.");
+      if (!signal?.aborted) setErr(e instanceof ApiClientError ? e.message : "Unable to load calling settings.");
     }
+  }, [workspaceSession]);
+
+  async function refresh() {
+    await Promise.all([refreshCalls(), refreshSettings()]);
   }
 
   async function saveTextBack(e: FormEvent<HTMLFormElement>) {
@@ -117,8 +161,22 @@ export default function CallingPage() {
   }
 
   useEffect(() => {
-    if (user) void refresh();
-  }, [user]);
+    const controller = new AbortController();
+    const checkSession = () => {
+      if (!browserSessionIsCurrent(workspaceSession)) {
+        controller.abort(); callRequest.current?.abort(); setSessionChanged(true);
+      }
+    };
+    window.addEventListener(AUTH_TOKEN_CHANGED_EVENT, checkSession);
+    window.addEventListener("storage", checkSession);
+    void refreshCalls();
+    void refreshSettings(controller.signal);
+    return () => {
+      controller.abort(); callRequest.current?.abort();
+      window.removeEventListener(AUTH_TOKEN_CHANGED_EVENT, checkSession);
+      window.removeEventListener("storage", checkSession);
+    };
+  }, [refreshCalls, refreshSettings, workspaceSession]);
 
   async function addNumber(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -209,12 +267,15 @@ export default function CallingPage() {
   }
 
   async function cancelLiveCall(id: string) {
+    setCancellingCall(id);
     try {
       await api.post(`/api/v1/calling/calls/${id}/cancel`);
       setNotice("Live call cancelled.");
-      await refresh();
+      await refreshCalls();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to cancel call.");
+    } finally {
+      setCancellingCall(null);
     }
   }
 
@@ -282,28 +343,150 @@ export default function CallingPage() {
     }
   }
 
-  if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+  const liveCalls = calls.filter(call => call.provider === "TWILIO" && ACTIVE_CALL_STATUSES.has(call.status));
+  const invalidDates = !!dateFrom && !!dateTo && dateFrom > dateTo;
+  const filteredCalls = invalidDates ? [] : filterCalls(calls, { search, status: statusFilter, direction: directionFilter, dateFrom, dateTo });
+  const pages = Math.max(1, Math.ceil(filteredCalls.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pages);
+  const visibleCalls = filteredCalls.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const filtersActive = !!(search || statusFilter || directionFilter || dateFrom || dateTo);
+
+  function downloadCsv() {
+    if (!browserSessionIsCurrent(workspaceSession)) { setSessionChanged(true); return; }
+    const url = URL.createObjectURL(new Blob([callsCsv(filteredCalls)], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "call-logs.csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
+  function clearFilters() {
+    setSearch(""); setStatusFilter(""); setDirectionFilter(""); setDateFrom(""); setDateTo(""); setPage(1);
+  }
+
+  if (sessionChanged) return <div role="alert" className="nx-surface p-5 text-sm">The browser account changed. Reopen Calling to load the current workspace.</div>;
+
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
-      <div className="mb-6">
-        <p className="text-sm font-medium text-emerald-700">Calling</p>
-        <h1 className="text-2xl font-semibold text-slate-950">Calls &amp; numbers</h1>
-        <p className="mt-1 max-w-2xl text-sm text-slate-500">
-          Manage your virtual numbers and review call history with AI summaries.
-        </p>
+    <div className="min-w-0" onClickCapture={event => {
+      if (!browserSessionIsCurrent(workspaceSession)) { event.preventDefault(); event.stopPropagation(); setSessionChanged(true); }
+    }} onSubmitCapture={event => {
+      if (!browserSessionIsCurrent(workspaceSession)) { event.preventDefault(); event.stopPropagation(); setSessionChanged(true); }
+    }}>
+      <header className="mb-5 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-sm font-medium text-[var(--nx-muted)]">Voice workspace</p>
+          <h1 className="mt-1 text-2xl font-semibold">Calls &amp; numbers</h1>
+          <p className="mt-2 max-w-2xl text-sm text-[var(--nx-muted)]">Review recorded call activity, place agent-assisted calls and manage your voice connection.</p>
+        </div>
+        <div className="flex flex-col items-start gap-2 sm:items-end">
+          <button type="button" onClick={() => void refreshCalls()} disabled={callsRefreshing} className="nx-workspace-button min-h-11 gap-2">
+            <RefreshCw className={`size-4 ${callsRefreshing ? "animate-spin" : ""}`} aria-hidden="true" />
+            {callsRefreshing ? "Refreshing calls…" : "Refresh calls"}
+          </button>
+          <p className="text-xs text-[var(--nx-muted)]">{updatedAt ? `Snapshot updated ${updatedAt.toLocaleTimeString()}` : "Call snapshot not loaded"}</p>
+        </div>
+      </header>
+      <div role="tablist" aria-label="Calling workspace" className="nx-workspace-tabs mb-5 max-w-full">
+        {VIEWS.map(({ id, label, icon: Icon }, index) => <button key={id} id={`calling-tab-${id}`} type="button" role="tab" aria-selected={view === id} aria-controls={`calling-panel-${id}`} tabIndex={view === id ? 0 : -1}
+          onClick={() => setView(id)} onKeyDown={event => {
+            let next = index;
+            if (event.key === "ArrowRight") next = (index + 1) % VIEWS.length;
+            else if (event.key === "ArrowLeft") next = (index + VIEWS.length - 1) % VIEWS.length;
+            else if (event.key === "Home") next = 0;
+            else if (event.key === "End") next = VIEWS.length - 1;
+            else return;
+            event.preventDefault(); setView(VIEWS[next].id); document.getElementById(`calling-tab-${VIEWS[next].id}`)?.focus();
+          }} className="nx-workspace-tab min-h-11 shrink-0 gap-2 px-3">
+          <Icon className="size-4" aria-hidden="true" />{label}
+        </button>)}
       </div>
+      {err && <div role="alert" className="nx-surface nx-action-danger mb-4 px-4 py-3 text-sm">{err}</div>}
+      {notice && <div role="status" className="nx-surface nx-status-success mb-4 px-4 py-3 text-sm">{notice}</div>}
+      {callsError && <div role="alert" className="nx-surface nx-action-danger mb-4 px-4 py-3 text-sm">{callsError} {callsLoaded && "The previous snapshot is still shown."}</div>}
+      <p className="mb-5 text-xs text-[var(--nx-muted)]">This workspace shows the latest 200 recorded calls. Refresh to check provider updates; filters and totals apply to this snapshot, not the full call history.</p>
 
-      {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>
-      )}
-      {notice && (
-        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>
-      )}
+      {view === "monitor" && <section id="calling-panel-monitor" role="tabpanel" aria-labelledby="calling-tab-monitor" className="min-w-0 space-y-5">
+        <div>
+          <h2 className="text-lg font-semibold">Live Monitor</h2>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">Active Twilio statuses saved by the provider callbacks. Manual logs are listed in Call Logs.</p>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Recorded active call totals">
+          {[{ label: "Active calls", count: liveCalls.length }, ...["QUEUED", "RINGING", "IN_PROGRESS"].map(status => ({ label: status === "IN_PROGRESS" ? "In progress" : status === "QUEUED" ? "Queued" : "Ringing", count: liveCalls.filter(call => call.status === status).length }))].map(metric => <div key={metric.label} className="nx-surface p-4"><p className="text-xs text-[var(--nx-muted)]">{metric.label}</p><p className="mt-2 text-2xl font-semibold">{callsLoaded ? metric.count : "—"}</p></div>)}
+        </div>
+        <div className="nx-surface min-w-0 p-3" aria-busy={callsRefreshing}>
+          {callsLoaded ? <CallRecords calls={liveCalls} emptyMessage="No active Twilio calls in the latest snapshot." cancellingCall={cancellingCall} onCancel={id => void cancelLiveCall(id)} /> : <p role="status" className="p-4 text-sm text-[var(--nx-muted)]">{callsError ? "Call activity is unavailable. Refresh calls to retry." : "Loading call activity…"}</p>}
+        </div>
 
-      <section className="mb-6 grid gap-4 xl:grid-cols-2">
+        <aside className="nx-surface p-4" aria-labelledby="voice-campaign-readiness">
+          <h3 id="voice-campaign-readiness" className="font-semibold">Voice campaigns</h3>
+          <p className="mt-2 text-sm text-[var(--nx-muted)]">Automated dialling campaigns, answering-machine detection and live AI calling are not available here. The click-to-call form below rings your agent first and may incur your provider’s charges.</p>
+          <Link href="/call-assistants" className="mt-3 inline-block text-sm underline underline-offset-2">Open assistant settings and browser voice preview</Link>
+        </aside>
+        <form onSubmit={placeLiveCall} className="rounded-xl border border-emerald-200 bg-white p-5 shadow-sm">
+          <h2 className="text-base font-semibold text-slate-950">Live click-to-call</h2>
+          <p className="mt-1 text-xs text-slate-500">The provider rings the agent first, then securely bridges the customer.</p>
+          <div className="mt-3 space-y-3">
+            <div className="block text-sm text-slate-700"><label htmlFor="calling-number">Calling number</label><select id="calling-number" required value={liveNumberId} onChange={(e) => setLiveNumberId(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"><option value="">Choose a connected voice number</option>{numbers.filter((number) => number.provider === "TWILIO" && number.status === "ACTIVE").map((number) => <option key={number.id} value={number.id}>{number.phoneNumber} · {number.label ?? "Twilio"}</option>)}</select></div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-sm text-slate-700">Agent phone<input required value={agentNumber} onChange={(e) => setAgentNumber(e.target.value)} placeholder="+91…" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" /></label>
+              <label className="text-sm text-slate-700">Customer phone<input required value={customerNumber} onChange={(e) => setCustomerNumber(e.target.value)} placeholder="+91…" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" /></label>
+            </div>
+          </div>
+          <button disabled={liveBusy || !liveNumberId} className="mt-3 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{liveBusy ? "Placing…" : "Call agent & bridge customer"}</button>
+        </form>
+      </section>}
+
+      {view === "logs" && <section id="calling-panel-logs" role="tabpanel" aria-labelledby="calling-tab-logs" className="min-w-0 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><h2 className="text-lg font-semibold">Call Logs</h2><p className="mt-1 text-sm text-[var(--nx-muted)]">Provider calls and manually recorded calls. Summaries use saved call details or transcript excerpts; they are not an AI analysis.</p></div>
+          <button type="button" disabled={!callsLoaded || invalidDates || !filteredCalls.length} onClick={downloadCsv} className="nx-workspace-button min-h-11 gap-2"><Download className="size-4" aria-hidden="true" />Export filtered CSV</button>
+        </div>
+        <div className="nx-surface grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-5" aria-label="Call log filters">
+          <label className="text-xs font-medium">Search calls<input value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} placeholder="Number, provider, summary…" className="nx-workspace-field mt-1 w-full" /></label>
+          <div className="text-xs font-medium"><label htmlFor="calling-status">Call status</label><select id="calling-status" value={statusFilter} onChange={event => { setStatusFilter(event.target.value); setPage(1); }} className="nx-workspace-field mt-1 w-full"><option value="">All statuses</option>{CALL_STATUSES.map(status => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}</select></div>
+          <div className="text-xs font-medium"><label htmlFor="calling-direction">Call direction</label><select id="calling-direction" value={directionFilter} onChange={event => { setDirectionFilter(event.target.value); setPage(1); }} className="nx-workspace-field mt-1 w-full"><option value="">All directions</option><option value="INBOUND">Inbound</option><option value="OUTBOUND">Outbound</option></select></div>
+          <label className="text-xs font-medium">From date<input type="date" value={dateFrom} max={dateTo || undefined} onChange={event => { setDateFrom(event.target.value); setPage(1); }} className="nx-workspace-field mt-1 w-full" aria-describedby="calling-date-help" /></label>
+          <label className="text-xs font-medium">To date<input type="date" value={dateTo} min={dateFrom || undefined} onChange={event => { setDateTo(event.target.value); setPage(1); }} className="nx-workspace-field mt-1 w-full" aria-describedby="calling-date-help" /></label>
+          <p id="calling-date-help" className="text-xs text-[var(--nx-muted)] sm:col-span-2 xl:col-span-5">Dates use this browser’s local time. Filters apply to the latest loaded records only.</p>
+          {invalidDates && <p role="alert" className="nx-action-danger text-sm sm:col-span-2 xl:col-span-5">From date must be on or before To date.</p>}
+          {filtersActive && <button type="button" onClick={clearFilters} className="nx-workspace-button min-h-10 justify-self-start">Clear filters</button>}
+        </div>
+        <div className="nx-surface min-w-0 p-3" aria-busy={callsRefreshing}>
+          {callsLoaded ? <CallRecords calls={visibleCalls} emptyMessage={invalidDates ? "Correct the date range to view call records." : filtersActive ? "No recorded calls match these filters." : "No calls recorded yet."} cancellingCall={cancellingCall} onCancel={id => void cancelLiveCall(id)} /> : <p role="status" className="p-4 text-sm text-[var(--nx-muted)]">{callsError ? "Call records are unavailable. Refresh calls to retry." : "Loading call records…"}</p>}
+          {callsLoaded && <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--nx-border)] px-3 pt-3">
+            <p role="status" className="text-xs text-[var(--nx-muted)]">{filteredCalls.length} matching {filteredCalls.length === 1 ? "call" : "calls"} · Page {currentPage} of {pages}</p>
+            <nav aria-label="Call log pages" className="flex gap-2"><button type="button" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)} className="nx-workspace-button min-h-10">Previous</button><button type="button" disabled={currentPage >= pages} onClick={() => setPage(currentPage + 1)} className="nx-workspace-button min-h-10">Next</button></nav>
+          </div>}
+        </div>
+        <details className="nx-surface p-4"><summary className="cursor-pointer rounded font-medium">Add a manual call record</summary><p className="mt-2 text-xs text-[var(--nx-muted)]">This saves a historical record. It does not dial a number or generate a recording.</p>
+        <form onSubmit={logCall} className="mt-3 flex flex-wrap items-end gap-2">
+          <div className="text-sm font-medium text-slate-700">
+            <label htmlFor="manual-call-direction">Direction</label>
+            <select id="manual-call-direction" value={direction} onChange={(e) => setDirection(e.target.value)} className="mt-1 block rounded-md border border-slate-300 px-3 py-2 text-sm">
+              <option value="OUTBOUND">OUTBOUND</option>
+              <option value="INBOUND">INBOUND</option>
+            </select>
+          </div>
+          <label className="text-sm font-medium text-slate-700">
+            From
+            <input value={from} onChange={(e) => setFrom(e.target.value)} required className="mt-1 block w-40 rounded-md border border-slate-300 px-3 py-2 text-sm" />
+          </label>
+          <label className="text-sm font-medium text-slate-700">
+            To
+            <input value={to} onChange={(e) => setTo(e.target.value)} required className="mt-1 block w-40 rounded-md border border-slate-300 px-3 py-2 text-sm" />
+          </label>
+          <label className="text-sm font-medium text-slate-700">
+            Duration (s)
+            <input type="number" min={0} value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="mt-1 block w-24 rounded-md border border-slate-300 px-3 py-2 text-sm" />
+          </label>
+          <button type="submit" className="rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white">Log call</button>
+        </form>
+        </details>
+      </section>}
+
+      {view === "setup" && <section id="calling-panel-setup" role="tabpanel" aria-labelledby="calling-tab-setup" className="min-w-0 space-y-5">
+        <div><h2 className="text-lg font-semibold">Provider setup</h2><p className="mt-1 text-sm text-[var(--nx-muted)]">Manage your existing voice numbers, routing and missed-call settings.</p></div>
         <form onSubmit={configureTwilio} className="rounded-xl border border-sky-200 bg-white p-5 shadow-sm">
           <h2 className="text-base font-semibold text-slate-950">Connect Twilio Voice</h2>
           <p className="mt-1 text-xs text-slate-500">Credentials are encrypted in the customer vault and never returned.</p>
@@ -315,21 +498,6 @@ export default function CallingPage() {
           </div>
           <button disabled={twilioBusy} className="mt-3 rounded-md bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{twilioBusy ? "Connecting…" : "Encrypt & connect"}</button>
         </form>
-
-        <form onSubmit={placeLiveCall} className="rounded-xl border border-emerald-200 bg-white p-5 shadow-sm">
-          <h2 className="text-base font-semibold text-slate-950">Live click-to-call</h2>
-          <p className="mt-1 text-xs text-slate-500">The provider rings the agent first, then securely bridges the customer.</p>
-          <div className="mt-3 space-y-3">
-            <label className="block text-sm text-slate-700">Calling number<select required value={liveNumberId} onChange={(e) => setLiveNumberId(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"><option value="">Choose a connected voice number</option>{numbers.filter((number) => number.provider === "TWILIO" && number.status === "ACTIVE").map((number) => <option key={number.id} value={number.id}>{number.phoneNumber} · {number.label ?? "Twilio"}</option>)}</select></label>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-sm text-slate-700">Agent phone<input required value={agentNumber} onChange={(e) => setAgentNumber(e.target.value)} placeholder="+91…" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" /></label>
-              <label className="text-sm text-slate-700">Customer phone<input required value={customerNumber} onChange={(e) => setCustomerNumber(e.target.value)} placeholder="+91…" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" /></label>
-            </div>
-          </div>
-          <button disabled={liveBusy || !liveNumberId} className="mt-3 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{liveBusy ? "Placing…" : "Call agent & bridge customer"}</button>
-        </form>
-      </section>
-
       {providerSetup && (
         <section className="mb-6 rounded-xl border border-violet-200 bg-violet-50 p-4">
           <p className="text-xs font-semibold uppercase tracking-wide text-violet-700">Twilio incoming-call webhook · POST</p>
@@ -445,7 +613,7 @@ export default function CallingPage() {
         <h2 className="text-base font-semibold text-slate-950">Call flows (IVR)</h2>
         <p className="mt-1 text-sm text-slate-500">
           Route inbound calls with a menu — greeting, keypad options, forward to an agent,
-          voicemail, or an AI assistant.
+          or voicemail. Linked AI assistant preferences do not enable live AI calling.
         </p>
         <form onSubmit={createFlow} className="mt-3 flex flex-wrap items-end gap-2">
           <label className="text-sm font-medium text-slate-700">
@@ -503,59 +671,8 @@ export default function CallingPage() {
         </ul>
       </section>
 
-      <section className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
-        <h2 className="text-base font-semibold text-slate-950">Call log</h2>
-        <form onSubmit={logCall} className="mt-3 flex flex-wrap items-end gap-2">
-          <label className="text-sm font-medium text-slate-700">
-            Direction
-            <select value={direction} onChange={(e) => setDirection(e.target.value)} className="mt-1 block rounded-md border border-slate-300 px-3 py-2 text-sm">
-              <option value="OUTBOUND">OUTBOUND</option>
-              <option value="INBOUND">INBOUND</option>
-            </select>
-          </label>
-          <label className="text-sm font-medium text-slate-700">
-            From
-            <input value={from} onChange={(e) => setFrom(e.target.value)} required className="mt-1 block w-40 rounded-md border border-slate-300 px-3 py-2 text-sm" />
-          </label>
-          <label className="text-sm font-medium text-slate-700">
-            To
-            <input value={to} onChange={(e) => setTo(e.target.value)} required className="mt-1 block w-40 rounded-md border border-slate-300 px-3 py-2 text-sm" />
-          </label>
-          <label className="text-sm font-medium text-slate-700">
-            Duration (s)
-            <input type="number" min={0} value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="mt-1 block w-24 rounded-md border border-slate-300 px-3 py-2 text-sm" />
-          </label>
-          <button type="submit" className="rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white">Log call</button>
-        </form>
-        <div className="mt-4 overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-sm">
-            <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="px-3 py-2 font-semibold">When</th>
-                <th className="px-3 py-2 font-semibold">Direction</th>
-                <th className="px-3 py-2 font-semibold">Parties</th>
-                <th className="px-3 py-2 font-semibold">Duration</th>
-                <th className="px-3 py-2 font-semibold">Status</th>
-                <th className="px-3 py-2 font-semibold">Control</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {calls.length === 0 ? (
-                <tr><td colSpan={6} className="px-3 py-4 text-center text-slate-500">No calls logged yet.</td></tr>
-              ) : calls.map((c) => (
-                <tr key={c.id}>
-                  <td className="px-3 py-2 text-slate-600">{c.startedAt ? new Date(c.startedAt).toLocaleString() : "—"}</td>
-                  <td className="px-3 py-2 text-slate-700">{c.direction}</td>
-                  <td className="px-3 py-2 font-mono text-xs text-slate-600">{c.fromNumber} → {c.toNumber}</td>
-                  <td className="px-3 py-2 text-slate-600">{c.durationLabel}</td>
-                  <td className="px-3 py-2 text-slate-600">{c.status}</td>
-                  <td className="px-3 py-2">{c.provider === "TWILIO" && ["QUEUED", "RINGING", "IN_PROGRESS"].includes(c.status) ? <button onClick={() => void cancelLiveCall(c.id)} className="text-xs font-semibold text-rose-600">Cancel</button> : <span className="text-xs text-slate-400">{c.providerCallId ? `Twilio · ${c.providerCallId.slice(-8)}` : "Manual"}</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </DashboardShell>
+
+      </section>}
+    </div>
   );
 }

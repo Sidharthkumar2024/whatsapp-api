@@ -1,9 +1,11 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { useScopedPlatformApi } from "../../src/hooks/useScopedPlatformApi";
 import { useAuth } from "../../src/hooks/useAuth";
+import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import { api, ApiClientError } from "../../src/lib/api";
+import { ApiClientError } from "../../src/lib/api";
 
 // SuperAdmin UI for ProviderRoute (T-005e). Lists routes across the
 // platform, lets the operator create a new route per (tenant,
@@ -70,11 +72,17 @@ interface ProviderIncident {
 }
 
 export default function ProviderRoutesPage() {
-  const { user, loading, signOut } = useAuth({
-    required: true,
-    roles: ["SUPER_ADMIN"],
-  });
+  const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
+  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  return <ProviderRoutesWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
+}
 
+function ProviderRoutesWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
+  const { user, features, signOut } = auth;
+  const { api, isCurrent, invalidated } = useScopedPlatformApi();
+
+  const canOperate = canEditPlatformOperations(user?.platformRole) && !invalidated;
+  const loadSequence = useRef(0);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [incidents, setIncidents] = useState<ProviderIncident[]>([]);
   const [tenantFilter, setTenantFilter] = useState("");
@@ -93,6 +101,8 @@ export default function ProviderRoutesPage() {
   const [newConfigJson, setNewConfigJson] = useState("");
 
   async function load() {
+    if (!isCurrent()) return;
+    const sequence = ++loadSequence.current;
     setErr(null);
     try {
       const params = tenantFilter.trim()
@@ -104,9 +114,11 @@ export default function ProviderRoutesPage() {
           `/api/v1/admin/provider-routes/incidents${params}`,
         ),
       ]);
+      if (!isCurrent() || sequence !== loadSequence.current) return;
       setRoutes(routeData);
       setIncidents(incidentData);
     } catch (e) {
+      if (!isCurrent() || sequence !== loadSequence.current) return;
       setErr(
         e instanceof ApiClientError ? e.message : "Failed to load routes",
       );
@@ -114,6 +126,7 @@ export default function ProviderRoutesPage() {
   }
 
   async function scanHealth() {
+    if (!canOperate || !isCurrent()) return;
     setIncidentBusy("scan");
     setErr(null);
     setInfo(null);
@@ -125,18 +138,22 @@ export default function ProviderRoutesPage() {
       }>("/api/v1/admin/provider-routes/incidents/scan", {
         tenantId: tenantFilter.trim() || undefined,
       });
+      if (!isCurrent()) return;
       setInfo(
         `Health scan checked ${result.checked} routes · ${result.opened} opened · ${result.resolved} resolved.`,
       );
       await load();
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Provider health scan failed");
     } finally {
+      if (!isCurrent()) return;
       setIncidentBusy(null);
     }
   }
 
   async function acknowledgeIncident(incident: ProviderIncident) {
+    if (!canOperate || !isCurrent()) return;
     const note = incidentNotes[incident.id]?.trim();
     if (!note) {
       setErr("Add an operator note before acknowledging the incident.");
@@ -149,16 +166,20 @@ export default function ProviderRoutesPage() {
         `/api/v1/admin/provider-routes/incidents/${incident.id}/acknowledge`,
         { note },
       );
+      if (!isCurrent()) return;
       setInfo("Incident acknowledged and audit logged.");
       await load();
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Acknowledgment failed");
     } finally {
+      if (!isCurrent()) return;
       setIncidentBusy(null);
     }
   }
 
   async function recoverIncident(incident: ProviderIncident) {
+    if (!canOperate || !isCurrent()) return;
     const action = recoveryActions[incident.id] ?? "RECHECK";
     const note = incidentNotes[incident.id]?.trim();
     if (!note) {
@@ -172,11 +193,14 @@ export default function ProviderRoutesPage() {
         `/api/v1/admin/provider-routes/incidents/${incident.id}/recover`,
         { action, note },
       );
+      if (!isCurrent()) return;
       setInfo(`Recovery action ${action.replace(/_/g, " ").toLowerCase()} completed.`);
       await load();
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Recovery action failed");
     } finally {
+      if (!isCurrent()) return;
       setIncidentBusy(null);
     }
   }
@@ -188,6 +212,7 @@ export default function ProviderRoutesPage() {
 
   async function onCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canOperate || !isCurrent()) return;
     setBusy(true);
     setErr(null);
     setInfo(null);
@@ -206,6 +231,7 @@ export default function ProviderRoutesPage() {
         phoneNumberId: newPhoneNumberId.trim() || null,
         config,
       });
+      if (!isCurrent()) return;
       setInfo("Route created.");
       setNewTenantId("");
       setNewPhoneNumberId("");
@@ -214,15 +240,18 @@ export default function ProviderRoutesPage() {
       setCreateOpen(false);
       await load();
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(
         e instanceof ApiClientError ? e.message : (e as Error).message,
       );
     } finally {
+      if (!isCurrent()) return;
       setBusy(false);
     }
   }
 
   async function toggleActive(route: Route) {
+    if (!canOperate || !isCurrent()) return;
     setBusy(true);
     setErr(null);
     setInfo(null);
@@ -232,13 +261,16 @@ export default function ProviderRoutesPage() {
       });
       await load();
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Update failed");
     } finally {
+      if (!isCurrent()) return;
       setBusy(false);
     }
   }
 
   async function onDelete(route: Route) {
+    if (!canOperate || !isCurrent()) return;
     if (
       !confirm(
         `Delete route for tenant ${route.tenantId}${route.phoneNumberId ? ` / phone ${route.phoneNumberId}` : ""}? This cannot be undone.`,
@@ -250,21 +282,21 @@ export default function ProviderRoutesPage() {
     setErr(null);
     try {
       await api.delete(`/api/v1/admin/provider-routes/${route.id}`);
+      if (!isCurrent()) return;
       setInfo("Route deleted.");
       await load();
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Delete failed");
     } finally {
+      if (!isCurrent()) return;
       setBusy(false);
     }
   }
 
-  if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
-  }
+  if (invalidated || !user) return <p role="status" className="p-5 text-sm">The browser account changed. Reopen this page to continue.</p>;
 
-  const platformRole = user.platformRole ?? "OWNER";
-  const canOperate = platformRole === "OWNER" || platformRole === "OPERATIONS";
+
 
   return (
     <DashboardShell user={user} signOut={signOut}>
@@ -292,6 +324,7 @@ export default function ProviderRoutesPage() {
           {canOperate && (
             <button
               onClick={() => setCreateOpen((v) => !v)}
+              disabled={busy}
               className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
             >
               {createOpen ? "Cancel" : "+ New route"}
@@ -425,6 +458,7 @@ export default function ProviderRoutesPage() {
           onSubmit={onCreate}
           className="mb-6 grid gap-3 rounded-lg border border-slate-200 bg-white p-4"
         >
+          <fieldset disabled={busy || !canOperate} className="contents">
           <div className="grid gap-3 md:grid-cols-3">
             <label className="text-sm">
               <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -496,6 +530,7 @@ export default function ProviderRoutesPage() {
               {busy ? "Saving…" : "Create route"}
             </button>
           </div>
+          </fieldset>
         </form>
       )}
 

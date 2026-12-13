@@ -1,3 +1,5 @@
+"use client";
+
 import { NEXADLY_ORIGINS } from "@nexaflow/shared";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiClientError, browserSessionIsCurrent, captureBrowserSession } from "../../lib/api";

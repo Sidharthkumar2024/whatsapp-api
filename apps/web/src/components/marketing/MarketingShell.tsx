@@ -1,13 +1,17 @@
+import { PUBLIC_POLICY_LINKS } from "../../lib/publicPolicies";
 import Image from "next/image";
 import Link from "next/link";
 import {
+  ArrowRight,
   ChevronDown,
   Menu,
+  Users,
 } from "lucide-react";
-import { COMPANY_BRAND, LEGAL_OPERATOR, PLATFORM_SUPPORT_EMAIL, PUBLIC_BRAND } from "../../lib/brand";
+import { COMPANY_BRAND, LEGAL_OPERATOR, PUBLIC_BRAND } from "../../lib/brand";
 import { customerPortalHref, partnerPortalHref } from "../../lib/portalLinks";
 import { MarketingMenu } from "./MarketingMenu";
 import { PublicBrandLockup } from "./PublicBrandLockup";
+import { SiteShell } from "./v3/SiteShell";
 
 export { CheckList } from "./CheckList";
 
@@ -17,11 +21,9 @@ const resourceItems = [
   { label: "Cost calculator", href: "/whatsapp-cost-calculator", description: "Estimate your WhatsApp messaging charges" },
   { label: "Compare options", href: "/compare", description: "Find the right WhatsApp setup for your team" },
   { label: "Android & iPhone", href: "/mobile", description: "Set up the team inbox on your phone" },
-  { label: "Partner program", href: "/partners", description: "Compare partner plans and apply" },
 ] as const;
 
 const navigationLink = "rounded-xl px-3 py-2.5 transition hover:bg-[#eef4e9] hover:text-[#233c15] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]";
-export const marketingSecondaryAction = "inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-xl border border-[#d5e2cc] bg-white px-4 py-2.5 text-center text-sm font-semibold text-[#34571b] transition-colors hover:border-[#a8c495] hover:bg-[#eef4e9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b] [&>svg]:shrink-0";
 
 const featureItems = [
   ["Shared inbox", "/features/inbox", "Route and resolve every conversation"],
@@ -41,7 +43,6 @@ const featureItems = [
 export function MarketingHeader() {
   const loginHref = customerPortalHref("/login");
   const signupHref = customerPortalHref("/signup");
-  const partnerHref = partnerPortalHref("/partner/dashboard");
   const demoHref = "/contact-us";
 
   return (
@@ -62,9 +63,9 @@ export function MarketingHeader() {
                   <span className="mt-1 block text-xs font-normal leading-5 text-[#5f5f6b]">{description}</span>
                 </Link>
               ))}
-              <div className="col-span-3 flex flex-wrap gap-2 border-t border-[#ececf2] px-3 py-2">
-                <Link href="/#product" className={marketingSecondaryAction}>Product overview</Link>
-                <Link href="/industries" className={marketingSecondaryAction}>Solutions by industry</Link>
+              <div className="col-span-3 flex flex-wrap gap-4 border-t border-[#ececf2] px-3 py-2 text-xs text-[#5147c3]">
+                <Link href="/#product" className="hover:underline">Product overview</Link>
+                <Link href="/industries" className="hover:underline">Solutions by industry</Link>
               </div>
             </div>
           </MarketingMenu>
@@ -83,49 +84,56 @@ export function MarketingHeader() {
               ))}
             </div>
           </MarketingMenu>
-          <Link href={partnerHref} prefetch={false} className={navigationLink}>Partner Portal</Link>
+          <Link href="/partners" className={navigationLink}>Partners</Link>
         </nav>
-        <div className="hidden shrink-0 items-center gap-2 lg:flex">
-          <a href={loginHref} className={`${navigationLink} text-sm font-semibold text-[#555560]`}>Login</a>
-          <Link href={demoHref}
-            className="hidden rounded-xl border border-[#d9d9e2] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#555560] hover:border-[#bdb9f2] hover:text-[#17171f] xl:inline-flex">
+        <div className="flex items-center gap-2">
+          <a
+            href={loginHref}
+            className="hidden rounded-xl px-3.5 py-2.5 text-sm font-semibold text-[#555560] hover:bg-[#f4f4f8] hover:text-[#17171f] sm:inline-flex"
+          >
+            Log in
+          </a>
+          <Link
+            href={demoHref}
+            className="hidden rounded-xl border border-[#d9d9e2] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#555560] hover:border-[#bdb9f2] hover:text-[#17171f] xl:inline-flex"
+          >
             Book demo
           </Link>
-          <a href={signupHref}
-            className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-[#34571b] px-3 py-2.5 text-sm font-bold text-white transition hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b] sm:px-4">
-            Create an account
+          <a
+            href={signupHref}
+            className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-[#34571b] px-3 py-2.5 text-sm font-bold text-white transition hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b] sm:px-4"
+          >
+            Start free
+            <ArrowRight aria-hidden="true" className="hidden h-4 w-4 sm:block" />
           </a>
-        </div>
-        <MarketingMenu className="group relative lg:hidden">
-          <summary className="inline-flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-xl border border-[#e4e4eb] text-[#5c5c68] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]" aria-label="Site navigation">
-            <Menu aria-hidden="true" className="h-5 w-5" />
-          </summary>
-          <nav aria-label="Mobile navigation" className="absolute end-0 top-12 max-h-[calc(100dvh-5rem)] w-[min(88vw,340px)] overflow-y-auto rounded-2xl border border-[#e4e4eb] bg-white p-3 shadow-[0_24px_70px_rgba(31,29,73,.16)]">
-            {[
-              { label: "Product", href: "/#product" },
-              { label: "Industries", href: "/industries" },
-              { label: "Pricing", href: "/pricing" },
-              ...resourceItems,
-              { label: "Book demo", href: demoHref },
-            ].map((item) => (
-              <Link key={`${item.label}-${item.href}`} href={item.href} className="block rounded-xl px-3 py-3 text-sm font-semibold text-[#555560] hover:bg-[#f7f7fa] hover:text-[#17171f]">
-                {item.label}
+          <MarketingMenu className="group relative lg:hidden">
+            <summary className="inline-flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-xl border border-[#e4e4eb] text-[#5c5c68] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]" aria-label="Site navigation">
+              <Menu aria-hidden="true" className="h-5 w-5" />
+            </summary>
+            <nav aria-label="Mobile navigation" className="absolute end-0 top-12 max-h-[calc(100dvh-5rem)] w-[min(88vw,340px)] overflow-y-auto rounded-2xl border border-[#e4e4eb] bg-white p-3 shadow-[0_24px_70px_rgba(31,29,73,.16)]">
+              {[
+                { label: "Product", href: "/#product" },
+                { label: "Industries", href: "/industries" },
+                { label: "Pricing", href: "/pricing" },
+                ...resourceItems,
+                { label: "Partners", href: "/partners" },
+                { label: "Book demo", href: demoHref },
+              ].map((item) => (
+                <Link key={`${item.label}-${item.href}`} href={item.href} className="block rounded-xl px-3 py-3 text-sm font-semibold text-[#555560] hover:bg-[#f7f7fa] hover:text-[#17171f]">
+                  {item.label}
+                </Link>
+              ))}
+              <div className="my-2 h-px bg-[#ececf2]" />
+              <a href={loginHref} className="block rounded-xl px-3 py-3 text-sm font-semibold text-[#555560] hover:bg-[#f7f7fa]">
+                Log in
+              </a>
+              <Link href={partnerPortalHref("/login")} className="flex items-center gap-2 rounded-xl px-3 py-3 text-sm font-semibold text-[#5147c3] hover:bg-[#eeedff]">
+                <Users className="h-4 w-4" /> Partner login
               </Link>
-            ))}
-          </nav>
-        </MarketingMenu>
+            </nav>
+          </MarketingMenu>
+        </div>
       </div>
-      <nav aria-label="Account access" className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.65fr)] items-stretch gap-2 px-4 pb-3 sm:px-6 lg:hidden">
-        <a href={signupHref} className="flex min-h-11 items-center justify-center rounded-xl bg-[#34571b] px-2 text-center text-xs font-bold leading-4 text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b] sm:text-sm">
-          Create an account
-        </a>
-        <Link href={partnerHref} prefetch={false} className="flex min-h-11 items-center justify-center rounded-xl border border-[#d5e2cc] px-2 text-center text-xs font-semibold leading-4 text-[#34571b] hover:bg-[#eef4e9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b] sm:text-sm">
-          Partner Portal
-        </Link>
-        <a href={loginHref} className="flex min-h-11 items-center justify-center rounded-xl border border-[#e4e4eb] px-2 text-center text-xs font-semibold text-[#555560] hover:bg-[#f7f7fa] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b] sm:text-sm">
-          Login
-        </a>
-      </nav>
     </header>
   );
 }
@@ -172,7 +180,7 @@ export function MarketingFooter() {
             links={[
               ["Customer login", customerPortalHref("/login")],
               ["Create account", customerPortalHref("/signup")],
-              ["Partner login", partnerPortalHref("/partner/dashboard")],
+              ["Partner login", partnerPortalHref("/login")],
               ["Account support", customerPortalHref("/dashboard/support")],
             ]}
           />
@@ -180,8 +188,7 @@ export function MarketingFooter() {
             title="Company"
             links={[
               ["Contact us", "/contact-us"],
-              ["Email support", `mailto:${PLATFORM_SUPPORT_EMAIL}`],
-              ["Privacy policy", "/privacy-policy"],
+              ...PUBLIC_POLICY_LINKS,
               ["Partner program", "/partners"],
               ["Become a partner", "/partners#apply"],
             ]}
@@ -195,17 +202,9 @@ export function MarketingFooter() {
   );
 }
 
+/** Every public page uses the home page's header, footer and look (ADR-092). */
 export function MarketingPageShell({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="min-h-full bg-[#f7f7fa] text-[#17171f]">
-      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:font-semibold">
-        Skip to content
-      </a>
-      <MarketingHeader />
-      <main id="main-content" tabIndex={-1}>{children}</main>
-      <MarketingFooter />
-    </div>
-  );
+  return <SiteShell>{children}</SiteShell>;
 }
 
 export function SectionHeader({
@@ -236,7 +235,7 @@ function FooterColumn({
   links,
 }: {
   title: string;
-  links: Array<[string, string]>;
+  links: ReadonlyArray<readonly [string, string]>;
 }) {
   return (
     <div>

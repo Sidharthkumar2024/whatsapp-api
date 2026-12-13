@@ -203,6 +203,8 @@ function TemplatesWorkspace() {
   );
   const canManageTemplates = user !== null && RolePermissions[user.role].includes(Permissions.TEMPLATE_SUBMIT)
     && (!access || access.permissions.includes(Permissions.TEMPLATE_SUBMIT));
+  const canManageEmail = user !== null && RolePermissions[user.role].includes(Permissions.TEAM_MANAGE)
+    && (!access || access.permissions.includes(Permissions.TEAM_MANAGE));
   const canEditSelected = Boolean(canManageTemplates && selected && isEditableDraft(selected));
   const userId = user?.id;
   const tenantId = user?.tenantId ?? null;
@@ -576,6 +578,9 @@ function TemplatesWorkspace() {
           </p>
         </div>
         <div aria-label="Template actions" role="group" className="flex flex-wrap items-center gap-2">
+          {canManageEmail && <Link href="/email-marketing#email-templates" className="nx-workspace-button min-h-10 rounded-xl px-3.5">
+            Email templates
+          </Link>}
           <button type="button" onClick={() => setStarterLibraryOpen(true)} className="nx-workspace-button min-h-10 rounded-xl px-3.5">
             <LayoutTemplate className="h-4 w-4" aria-hidden="true" /> Library
           </button>
@@ -1212,7 +1217,7 @@ function StatusPill({ status }: { status: TemplateStatus }) {
   const styles: Record<TemplateStatus, string> = {
     DRAFT: "border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-[var(--nx-text)]",
     SUBMITTED: "border-transparent bg-[var(--nx-brand-soft)] text-[#4338ca] [[data-portal-appearance=dark]_&]:text-[#ddd6fe]",
-    APPROVED: "border-transparent bg-[var(--nx-live-soft)] text-[#126248]",
+    APPROVED: "border-transparent bg-[var(--nx-live-soft)] text-[rgb(18,98,72)] [[data-portal-appearance=dark]_&]:text-emerald-200",
     REJECTED: "border-transparent bg-red-100 text-red-800",
     FLAGGED: "border-transparent bg-[var(--nx-warning-soft)] text-amber-800",
   };

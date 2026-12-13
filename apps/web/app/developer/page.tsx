@@ -8,6 +8,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { API_BASE, api, ApiClientError } from "../../src/lib/api";
 import { ApiExplorer, CopyButton } from "./ApiExplorer";
 import { DEFAULT_API_KEY_RATE_LIMIT } from "@nexaflow/shared";
+import { ApiUsageMeter } from "../../src/components/ApiUsageMeter";
 
 interface WaNumber { id: string; label: string | null; displayPhoneNumber: string | null; isPrimary: boolean }
 const numberName = (n: WaNumber) => `${n.label || n.displayPhoneNumber || "WhatsApp number"}${n.isPrimary ? " (main)" : ""}`;
@@ -54,6 +55,9 @@ function formatDate(value: string | null): string {
 const DEVELOPER_RESOURCES = [
   { href: "/api-docs", title: "API reference", description: "Browse endpoints, parameters and request examples.", icon: BookOpen },
   { href: "/docs#api", title: "Integration quickstart", description: "Authenticate and verify a key before sending.", icon: ArrowUpRight },
+  { href: "/docs#channel-workflows", title: "Channel workflow guides", description: "SMS, email, Instagram and YouTube setup and public API scope.", icon: BookOpen },
+  { href: "/docs#meta-connections", title: "Meta connection setup", description: "Home connection, customer Meta billing and separate publishing or messaging setup.", icon: BookOpen },
+  { href: "/docs#youtube-authorization", title: "YouTube authorization", description: "Publishing, comment and live-chat consent, with External Testing limits.", icon: BookOpen },
   { href: "/webhooks", title: "Outgoing webhooks", description: "Subscribe to events and inspect deliveries.", icon: Webhook },
 ];
 
@@ -457,6 +461,7 @@ export default function DeveloperPage() {
         )}
       </section>
       <div className="mt-6">
+        <ApiUsageMeter />
         {usage && (
           <div className="mb-5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-sm shadow-sm">
             <div className="font-semibold text-[var(--nx-text)]">API usage (7 days)</div>

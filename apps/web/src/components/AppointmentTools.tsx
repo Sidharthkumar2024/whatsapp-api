@@ -22,8 +22,11 @@ export interface Availability {
   holdMinutes: number;
   defaultServiceId: string | null;
 }
-export interface Slot { startsAt: string; localDate: string; localTime: string; remaining: number }
-export interface BlockedTime { id: string; startsAt: string; endsAt: string; reason: string | null }
+export interface Slot { startsAt: string; localDate: string; localTime: string; remaining: number; staffUserIds?: string[] }
+/** staffUserId: one person's time off (ADR-091); null = the whole business. */
+export interface BlockedTime { id: string; startsAt: string; endsAt: string; reason: string | null; staffUserId?: string | null }
+/** A bookable person as the slots endpoint returns them. */
+export interface SlotStaff { id: string; userId: string; displayName: string }
 interface Service { id: string; name: string; durationMinutes: number; isActive: boolean }
 interface ContactOption { id: string; name: string; phoneNumber: string }
 
@@ -45,7 +48,7 @@ function useDialog(open: boolean) {
   return ref;
 }
 
-function Dialog({ open, title, onClose, children, wide = false }: { open: boolean; title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+export function Dialog({ open, title, onClose, children, wide = false }: { open: boolean; title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   const ref = useDialog(open);
   return (
     <dialog ref={ref} onClose={onClose} aria-label={title}
@@ -225,7 +228,12 @@ export function AvailabilityDialog({ open, onClose, onSaved, services }: {
   );
 }
 
-export function BlockTimeDialog({ open, onClose, onSaved, timezone }: { open: boolean; onClose: () => void; onSaved: () => void; timezone: string }) {
+export function BlockTimeDialog({ open, onClose, onSaved, timezone, people = [] }: {
+  open: boolean; onClose: () => void; onSaved: () => void; timezone: string;
+  /** Booking staff (ADR-091); empty = blocks always close the business. */
+  people?: Array<{ userId: string; name: string }>;
+}) {
+  const [who, setWho] = useState("");
   const [wholeDays, setWholeDays] = useState(true);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -246,10 +254,11 @@ export function BlockTimeDialog({ open, onClose, onSaved, timezone }: { open: bo
     try {
       await api.post("/api/v1/appointments/blocks", {
         from, through: end, ...(wholeDays ? {} : { startTime: fromTime, endTime: toTime }), reason: reason || undefined,
+        ...(who ? { staffUserId: who } : {}),
       });
       onSaved();
       onClose();
-      setFrom(""); setTo(""); setReason("");
+      setFrom(""); setTo(""); setReason(""); setWho("");
     } catch (e) {
       setErr(message(e, "Unable to block this time."));
     } finally {
@@ -262,6 +271,14 @@ export function BlockTimeDialog({ open, onClose, onSaved, timezone }: { open: bo
       <p className="mb-3 text-sm text-slate-600">Block a holiday or a busy hour in {timezone}. Existing bookings stay on the calendar.</p>
       {err && <p role="alert" className="mb-3 rounded-md bg-red-50 p-2 text-sm text-red-700">{err}</p>}
       <div className="space-y-3">
+        {people.length > 0 && (
+          <label className="block text-xs font-medium text-slate-600">Who
+            <select value={who} onChange={(e) => setWho(e.target.value)} className={selectField}>
+              <option value="">Everyone (close the business)</option>
+              {people.map((p) => <option key={p.userId} value={p.userId}>{p.name} only</option>)}
+            </select>
+          </label>
+        )}
         <label className="flex items-center gap-2 text-sm text-slate-700">
           <input type="checkbox" checked={wholeDays} onChange={(e) => setWholeDays(e.target.checked)} /> Whole days
         </label>
@@ -308,6 +325,9 @@ export function NewAppointmentDialog({ open, onClose, onSaved, services, default
   const [walkIn, setWalkIn] = useState({ name: "", phoneNumber: "" });
   const [slots, setSlots] = useState<Slot[] | null>(null);
   const [configured, setConfigured] = useState(true);
+  /** ADR-091: people who do this service; "" = anyone free. */
+  const [people, setPeople] = useState<SlotStaff[]>([]);
+  const [withUserId, setWithUserId] = useState("");
   const [startsAt, setStartsAt] = useState("");
   const [manualTime, setManualTime] = useState("");
   const [notes, setNotes] = useState("");
@@ -325,11 +345,16 @@ export function NewAppointmentDialog({ open, onClose, onSaved, services, default
     setSlots(null);
     setErr(null);
     setStartsAt("");
-    api.get<{ configured: boolean; slots: Slot[] }>(`/api/v1/appointments/slots?serviceId=${encodeURIComponent(serviceId)}&days=14`, { signal: controller.signal })
+    const person = withUserId ? `&staffUserId=${encodeURIComponent(withUserId)}` : "";
+    api.get<{ configured: boolean; slots: Slot[]; staff?: SlotStaff[]; staffMode?: boolean }>(`/api/v1/appointments/slots?serviceId=${encodeURIComponent(serviceId)}&days=14${person}`, { signal: controller.signal })
       .then((result) => {
         if (controller.signal.aborted) return;
+        const staff = result.staff ?? [];
+        // The chosen person doesn't do this service: go back to anyone free.
+        if (withUserId && !staff.some((p) => p.userId === withUserId)) { setWithUserId(""); return; }
+        setPeople(staff);
         setSlots(result.slots);
-        setConfigured(result.configured);
+        setConfigured(result.configured || result.staffMode === true);
       })
       .catch((error) => {
         if (controller.signal.aborted) return;
@@ -338,7 +363,7 @@ export function NewAppointmentDialog({ open, onClose, onSaved, services, default
         setErr(message(error, "Unable to load free times."));
       });
     return () => controller.abort();
-  }, [open, serviceId]);
+  }, [open, serviceId, withUserId]);
 
   useEffect(() => {
     if (!open || query.trim().length < 2) { setMatches([]); return; }
@@ -364,11 +389,12 @@ export function NewAppointmentDialog({ open, onClose, onSaved, services, default
     try {
       await api.post("/api/v1/appointments", {
         serviceId, scheduledAt: when, notes: notes || undefined,
+        ...(withUserId ? { assignedAgentId: withUserId } : {}),
         ...(contact ? { contactId: contact.id } : { walkIn: { name: walkIn.name.trim(), phoneNumber: walkIn.phoneNumber.replace(/[\s-]/g, "") } }),
       });
       onSaved();
       onClose();
-      setContact(null); setQuery(""); setWalkIn({ name: "", phoneNumber: "" }); setNotes(""); setStartsAt("");
+      setContact(null); setQuery(""); setWalkIn({ name: "", phoneNumber: "" }); setNotes(""); setStartsAt(""); setWithUserId("");
     } catch (e) {
       setErr(message(e, "Unable to book this time."));
     } finally {
@@ -387,6 +413,14 @@ export function NewAppointmentDialog({ open, onClose, onSaved, services, default
             {active.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.durationMinutes} min</option>)}
           </select>
         </label>
+        {(people.length > 0 || withUserId) && (
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">With
+            <select value={withUserId} onChange={(e) => setWithUserId(e.target.value)} className={selectField}>
+              <option value="">Anyone free (fairest share)</option>
+              {people.map((p) => <option key={p.userId} value={p.userId}>{p.displayName}</option>)}
+            </select>
+          </label>
+        )}
         <div>
           <p className="text-xs font-medium text-[var(--nx-muted)]">Customer</p>
           {contact ? (
@@ -452,7 +486,10 @@ export function NewAppointmentDialog({ open, onClose, onSaved, services, default
   );
 }
 
-export interface WeekAppointment { id: string; scheduledAt: string; durationMinutes: number; status: string; contact: { name: string }; service: { name: string } }
+export interface WeekAppointment {
+  id: string; scheduledAt: string; durationMinutes: number; status: string; contact: { name: string }; service: { name: string };
+  assignedAgent?: { name: string } | null;
+}
 
 export function appointmentDateAt(instant: Date, timeZone: string) {
   return instant.toLocaleDateString("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
@@ -464,7 +501,11 @@ export function moveAppointmentDate(date: string, days: number) {
   return utc.toISOString().slice(0, 10);
 }
 
-export function AppointmentCalendar({ start, count, timezone, appointments, blocks }: { start: string; count: number; timezone: string; appointments: WeekAppointment[]; blocks: BlockedTime[] }) {
+export function AppointmentCalendar({ start, count, timezone, appointments, blocks, staffNames }: {
+  start: string; count: number; timezone: string; appointments: WeekAppointment[]; blocks: BlockedTime[];
+  /** ADR-091: names for one person's time off. */
+  staffNames?: ReadonlyMap<string, string>;
+}) {
   const days = Array.from({ length: count }, (_, index) => moveAppointmentDate(start, index));
   return (
     <div className={count === 7 ? "grid gap-2 sm:grid-cols-7" : "grid gap-2"}>
@@ -478,12 +519,15 @@ export function AppointmentCalendar({ start, count, timezone, appointments, bloc
           <section key={day} className="min-h-28 rounded-lg border border-slate-200 bg-white p-2">
             <h3 className="text-xs font-semibold text-[var(--nx-text)]">{new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" })}</h3>
             {dayBlocks.map((b) => (
-              <p key={b.id} className="mt-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-[var(--nx-muted)]">Blocked{b.reason ? ` · ${b.reason}` : ""}</p>
+              <p key={b.id} className="mt-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-[var(--nx-muted)]">
+                {b.staffUserId ? `${staffNames?.get(b.staffUserId) ?? "Staff"} off` : "Blocked"}{b.reason ? ` · ${b.reason}` : ""}
+              </p>
             ))}
             {items.length === 0 && dayBlocks.length === 0 && <p className="mt-1 text-[11px] text-slate-400">No bookings</p>}
             {items.map((a) => (
               <p key={a.id} className={`mt-1 rounded px-1.5 py-0.5 text-[11px] ${a.status === "CANCELLED" ? "bg-slate-50 text-slate-400 line-through" : "bg-emerald-50 text-emerald-800"}`}>
                 {new Date(a.scheduledAt).toLocaleTimeString(undefined, { timeZone: timezone, hour: "2-digit", minute: "2-digit" })} · {a.contact.name} · {a.service.name}
+                {a.assignedAgent ? ` · ${a.assignedAgent.name}` : ""}
               </p>
             ))}
           </section>

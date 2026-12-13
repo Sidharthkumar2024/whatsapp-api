@@ -161,7 +161,7 @@ const FALLBACK_MESSAGE_TYPES = new Set(["MESSAGE", "IMAGE", "VIDEO", "AUDIO", "D
 const MEDIA_MESSAGE_KINDS: Record<string, WaMediaKind> = { IMAGE: "image", VIDEO: "video", AUDIO: "audio", DOCUMENT: "document", STICKER: "sticker" };
 const stopOutsideWindow = { fallbackTemplateId: null, fallbackBodyParams: [] };
 const CONDITION_OUTPUTS = [{ key: "yes", label: "Yes" }, { key: "no", label: "No" }];
-const editorControl = "inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-sm font-medium text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] aria-pressed:border-[var(--ag-green-strong)] aria-pressed:bg-[var(--nx-live-soft)] aria-pressed:text-[var(--ag-green-strong)] aria-expanded:border-[var(--ag-green-strong)] aria-expanded:bg-[var(--nx-live-soft)] aria-expanded:text-[var(--ag-green-strong)] disabled:opacity-50";
+const editorControl = "inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2 text-xs font-medium text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] aria-pressed:border-[var(--ag-green-strong)] aria-pressed:bg-[var(--nx-live-soft)] aria-pressed:text-[var(--ag-green-strong)] aria-expanded:border-[var(--ag-green-strong)] aria-expanded:bg-[var(--nx-live-soft)] aria-expanded:text-[var(--ag-green-strong)] disabled:opacity-50";
 const triggerControl = "nodrag nopan grid size-7 shrink-0 place-items-center rounded-full border shadow-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current";
 const triggerAddTone = "border-[#059669] bg-[#ecfdf5] text-[#065f46] hover:bg-[#d1fae5] dark:border-emerald-400 dark:bg-[#1c4938] dark:text-emerald-200 dark:hover:bg-[#285d47]";
 const triggerRemoveTone = "border-[#ef4444] bg-[#fef2f2] text-[#b91c1c] hover:bg-[#fee2e2] dark:border-red-400 dark:bg-[#4a232a] dark:text-red-200 dark:hover:bg-[#623039]";
@@ -1376,7 +1376,7 @@ export function FlowEditor({
 
   return (
     <section ref={editorRef} aria-label="Chatbot canvas" className="flex min-h-0 flex-col gap-2 xl:flex-1">
-      <div role="group" aria-label="Chatbot builder controls" className="sticky top-14 z-10 flex shrink-0 flex-wrap items-center gap-1.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2">
+      <div role="group" aria-label="Chatbot builder controls" className="nx-scroll sticky top-0 z-10 flex min-w-0 shrink-0 items-center gap-1 overflow-x-auto overscroll-x-contain rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1.5 xl:flex-wrap xl:overflow-visible [&>button]:!min-h-8 [&>button]:!px-2 [&>button]:!text-xs">
         {triggerSettings && <button ref={triggerButtonRef} type="button" aria-expanded={triggerOpen} onClick={() => {
           if (triggerOpen) clearCanvasSelection();
           else if (startNode) focusCanvasStep(startNode.id);
@@ -1455,17 +1455,17 @@ export function FlowEditor({
           <AlertTriangle aria-hidden="true" size={16} /> {errorCount ? `${errorCount} to fix` : `${readiness.length} to review`}
         </button>}
         {publishAction?.(dirty || saving, getDefinition)}
-        <span role="status" className={`rounded-full px-2.5 py-1 text-xs font-medium ${dirty || triggerDirty ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>
+        <span role="status" className={`shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-medium ${dirty || triggerDirty ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>
           {dirty || triggerDirty ? "Unsaved changes" : "Draft up to date"}
         </span>
         {saveError && <span role="alert" className="rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">{saveError}</span>}
       </div>
-      <div className="grid min-w-0 gap-2 xl:min-h-0 xl:flex-1 xl:grid-rows-[minmax(0,1fr)] xl:grid-cols-[14rem_minmax(0,1fr)_21rem]">
+      <div className="grid min-w-0 gap-2 xl:min-h-0 xl:flex-1 xl:grid-rows-[minmax(0,1fr)] xl:grid-cols-[12rem_minmax(0,1fr)_18rem]">
       {/* Left palette */}
-      <aside aria-label="Bot actions" className="flex max-h-52 min-h-0 flex-col overflow-hidden rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] xl:max-h-none">
-        <div className="border-b border-[var(--nx-border)] p-3">
+      <aside aria-label="Bot actions" className="flex max-h-40 min-h-0 flex-col overflow-hidden rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] xl:max-h-none">
+        <div className="border-b border-[var(--nx-border)] p-2">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[var(--nx-text)]">Bot actions</h2>
+            <h2 className="text-xs font-semibold text-[var(--nx-text)]">Bot actions</h2>
             {addingAfterId && <button type="button" onClick={cancelConnectedAdd} aria-label="Cancel connected add" title="Cancel connected add" className="grid size-7 shrink-0 place-items-center rounded-lg text-[var(--nx-text)] hover:bg-[var(--nx-control-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]"><X aria-hidden="true" className="size-4" /></button>}
           </div>
           <div className="relative">
@@ -1479,7 +1479,7 @@ export function FlowEditor({
             <p role="status" className="mt-2 rounded-lg border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] px-2 py-1.5 text-xs text-[var(--nx-text)]">Choose an action to connect.</p>
           )}
         </div>
-        <div className="space-y-3 overflow-y-auto p-2">
+        <div className="space-y-2 overflow-y-auto p-1.5">
             {PALETTE_GROUP_ORDER.flatMap((group) => {
               const inGroup = visibleNodeTypes.filter((nt) => (nt.category ?? "Other") === group ||
                 (group === "Other" && !PALETTE_GROUP_ORDER.includes(nt.category ?? "Other")));
@@ -1492,16 +1492,17 @@ export function FlowEditor({
                 {inGroup.map((nt) => {
                   const Icon = ACTION_ICONS[nt.type] ?? GroupIcon;
                   return <button key={nt.type} type="button" draggable aria-label={nt.label}
+                    title={ACTION_DESCRIPTIONS[nt.type] ? `${nt.label}: ${ACTION_DESCRIPTIONS[nt.type]}` : nt.label}
                     onDragStart={(event) => {
                       event.dataTransfer.setData("application/reactflow", nt.type);
                       event.dataTransfer.effectAllowed = "move";
                     }}
                     onClick={() => addNodeOfType(nt.type)}
-                    className="flex w-full cursor-grab items-center gap-2 rounded-lg px-2 py-1.5 text-start text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:cursor-grabbing active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
-                    <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${GROUP_TONES[group] ?? GROUP_TONES.Data}`}><Icon aria-hidden="true" className="h-4 w-4" /></span>
+                    className="flex min-h-9 w-full cursor-grab items-center gap-2 rounded-lg px-2 py-1 text-start text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:cursor-grabbing active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
+                    <span className={`grid size-6 shrink-0 place-items-center rounded-md ${GROUP_TONES[group] ?? GROUP_TONES.Data}`}><Icon aria-hidden="true" className="size-3.5" /></span>
                     <span className="min-w-0">
-                      <span className="block text-xs font-semibold">{nt.label}</span>
-                      {ACTION_DESCRIPTIONS[nt.type] && <span className="block text-[11px] leading-tight text-[var(--nx-muted)]">{ACTION_DESCRIPTIONS[nt.type]}</span>}
+                      <span className="block truncate text-xs font-medium">{nt.label}</span>
+                      {ACTION_DESCRIPTIONS[nt.type] && <span className="sr-only">{ACTION_DESCRIPTIONS[nt.type]}</span>}
                     </span>
                   </button>;
                 })}
@@ -1561,7 +1562,7 @@ export function FlowEditor({
           fitView
         >
           <Background gap={18} size={1.25} />
-          <MiniMap pannable zoomable className="hidden overflow-hidden rounded-lg border border-[var(--nx-border)] sm:block" />
+          <MiniMap pannable zoomable style={{ width: 144, height: 96 }} className="hidden overflow-hidden rounded-lg border border-[var(--nx-border)] sm:block" />
           <Controls position="bottom-left" orientation="horizontal" aria-label="Canvas zoom and view"
             className="gap-0.5 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 [&_.react-flow__controls-button]:!size-9 [&_.react-flow__controls-button]:!rounded-xl [&_.react-flow__controls-button]:!border-0 [&_.react-flow__controls-button:active]:!bg-[var(--nx-control-selected)] [&_.react-flow__controls-button:focus-visible]:outline [&_.react-flow__controls-button:focus-visible]:outline-2 [&_.react-flow__controls-button:focus-visible]:-outline-offset-2 [&_.react-flow__controls-button:focus-visible]:outline-[var(--ag-green-strong)] [&_.react-flow__controls-button_svg]:!max-h-4 [&_.react-flow__controls-button_svg]:!max-w-4" />
         </ReactFlow>
@@ -1745,7 +1746,7 @@ export function FlowEditor({
       </div>
 
       {/* Right config panel */}
-      <aside aria-label="Step settings" className="min-h-0 overflow-y-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+      <aside aria-label="Step settings" className="min-h-0 overflow-y-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
         {triggerSettings && triggerOpen && <div className="mb-3 space-y-3 border-b border-[var(--nx-border)] pb-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-[var(--nx-text)]">Trigger settings</h2>
@@ -1758,7 +1759,7 @@ export function FlowEditor({
         </div>}
         {selectedNode ? (
           <div className="space-y-3">
-            <div className="sticky -top-4 z-10 -mx-4 -mt-4 flex flex-wrap items-start justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-3">
+            <div className="sticky -top-3 z-10 -mx-3 -mt-3 flex flex-wrap items-start justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2">
               <div className="min-w-0 flex-1">
                 <h2 className="text-xs font-medium text-[var(--nx-muted)]">Step settings</h2>
                 <p className="mt-1 flex flex-wrap items-center gap-2 break-words text-sm font-semibold text-[var(--nx-text)]">{actionLabels.get(selectedNode.type) ?? selectedNode.type}
@@ -3305,15 +3306,18 @@ function BookingStepForm({
   patch: (p: Record<string, unknown>) => void;
 }) {
   const [services, setServices] = useState<Array<{ id: string; name: string; durationMinutes: number; isActive: boolean }>>([]);
+  // ADR-091: booking staff for the optional "With" person.
+  const [staff, setStaff] = useState<Array<{ userId: string; displayName: string; active: boolean; memberActive: boolean }>>([]);
   useEffect(() => {
     api.get<typeof services>("/api/v1/services").then((list) => setServices(list.filter((s) => s.isActive))).catch(() => setServices([]));
+    api.get<{ staff: typeof staff }>("/api/v1/appointments/staff").then((r) => setStaff(r.staff.filter((s) => s.active && s.memberActive))).catch(() => setStaff([]));
   }, []);
   const str = (k: string) => (typeof config[k] === "string" ? (config[k] as string) : "");
   return (
     <div className="space-y-2">
       <p className="text-[11px] text-[var(--nx-muted)]">
         Offers up to 10 free times from Appointments → Availability, holds the chosen one while the customer confirms, then books it without double-booking.
-        Use {"{{appointment_day}}"}, {"{{appointment_time}}"} and {"{{appointment_service}}"} after Booked.
+        Use {"{{appointment_day}}"}, {"{{appointment_time}}"}, {"{{appointment_service}}"} and {"{{appointment_staff}}"} (who it is with) after Booked.
       </p>
       <label className="block text-xs font-medium text-[var(--nx-muted)]">Message above the list
         <textarea rows={2} value={str("question")} onChange={(e) => patch({ question: e.target.value })} className={fieldInput} />
@@ -3324,6 +3328,17 @@ function BookingStepForm({
           {services.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.durationMinutes} min</option>)}
         </select>
       </label>
+      {(staff.length > 0 || str("staffUserId")) && (
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">With
+          <select value={str("staffUserId")} onChange={(e) => patch({ staffUserId: e.target.value })} className={fieldInput}>
+            <option value="">Anyone free (fairest share)</option>
+            {staff.map((s) => <option key={s.userId} value={s.userId}>{s.displayName}</option>)}
+            {str("staffUserId") && !staff.some((s) => s.userId === str("staffUserId")) && (
+              <option value={str("staffUserId")}>Someone no longer taking bookings (anyone free is offered)</option>
+            )}
+          </select>
+        </label>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <label className="block text-xs font-medium text-[var(--nx-muted)]">Offer days ahead
           <input type="number" min={1} max={30} value={Number(config.days ?? 7)} onChange={(e) => patch({ days: Math.min(30, Math.max(1, Number(e.target.value) || 1)) })} className={fieldInput} />

@@ -6,7 +6,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowUpRight, RefreshCw } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -109,33 +108,33 @@ export default function PartnerHealthPage() {
     }
   }
 
-  if (loading || !user) return <p role="status" className="p-8 text-sm text-slate-600">Loading…</p>;
+  if (loading || !user) return null;
 
   return (
     <DashboardShell user={user} signOut={signOut}>
       <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-950">Partner health</h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">Review tier fees, customers, trials, domains, email and wallet balances.</p>
+          <h1 className="text-2xl font-semibold text-slate-950">Partner health</h1>
+          <p className="mt-1 max-w-3xl text-sm text-slate-500">Review tier fees, customers, trials, domains, email and wallet balances.</p>
         </div>
-        <button type="button" className="nx-button nx-button-secondary min-h-11" disabled={refreshing || Boolean(busy)} onClick={() => void load()}>
-          <RefreshCw aria-hidden="true" className="size-4" />{refreshing ? "Refreshing…" : "Refresh partner health"}
+        <button type="button" className="nx-button nx-button-secondary" disabled={refreshing || Boolean(busy)} onClick={() => void load()}>
+          {refreshing ? "Refreshing…" : "Refresh partner health"}
         </button>
       </header>
 
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
         <div role="group" aria-label="Filter partners by health" className="flex flex-wrap gap-2">
           <button aria-pressed={onlyAttention} type="button" onClick={() => setOnlyAttention(true)}
-            className={`nx-button min-h-11 ${onlyAttention ? "nx-button-primary" : "nx-button-secondary"}`}>
+            className={`nx-button ${onlyAttention ? "nx-button-primary" : "nx-button-secondary"}`}>
             Needs attention{rows && ` (${needCount})`}
           </button>
           <button aria-pressed={!onlyAttention} type="button" onClick={() => setOnlyAttention(false)}
-            className={`nx-button min-h-11 ${!onlyAttention ? "nx-button-primary" : "nx-button-secondary"}`}>
+            className={`nx-button ${!onlyAttention ? "nx-button-primary" : "nx-button-secondary"}`}>
             All partners{rows && ` (${rows.length})`}
           </button>
         </div>
         <input type="search" aria-label="Search partners" placeholder="Search partners" value={query} onChange={(e) => setQuery(e.target.value)}
-          className="nx-input min-h-11 w-full sm:max-w-xs" />
+          className="nx-input h-10 max-w-xs" />
       </div>
 
       {loadError && <p role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{loadError}{rows && " Showing the last loaded results."}</p>}
@@ -147,20 +146,20 @@ export default function PartnerHealthPage() {
           {query.trim() ? "No partners match your search." : onlyAttention ? "No partner needs attention right now." : "No partners found."}
         </p>
       ) : (
-        <div role="region" aria-label="Partner health results" aria-busy={refreshing} tabIndex={0} className="min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-          <table className="block w-full text-sm 2xl:table">
-            <thead className="hidden bg-slate-50 text-left text-xs font-semibold text-slate-600 2xl:table-header-group">
+        <div role="region" aria-label="Partner health results" tabIndex={0} className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+          <table className="w-full min-w-[1080px] text-sm">
+            <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
                 <th className="px-3 py-2">Partner</th><th className="px-3 py-2">Tier and fee</th><th className="px-3 py-2">Customers</th>
                 <th className="px-3 py-2">Custom domain</th><th className="px-3 py-2">Email server</th><th className="px-3 py-2">Wallet</th>
                 <th className="px-3 py-2">Actions</th>
               </tr>
             </thead>
-            <tbody className="block divide-y divide-slate-200 2xl:table-row-group">
+            <tbody>
               {shown.map((r) => (
-                <tr key={r.id} className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 2xl:table-row 2xl:align-top 2xl:p-0">
-                  <td className="col-span-full min-w-0 2xl:px-4 2xl:py-3">
-                    <p className="wrap-break-word font-semibold text-slate-950">{r.name}</p>
+                <tr key={r.id} className="border-t border-slate-100 align-top">
+                  <td className="px-3 py-2">
+                    <Link href={`/tenants/${r.id}`} className="font-semibold text-slate-900 underline-offset-2 hover:underline">{r.name}</Link>
                     {r.status !== "ACTIVE" && <span className="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-700">{r.status}</span>}
                     {r.attention.length > 0 && (
                       <ul className="mt-1 space-y-0.5">
@@ -168,8 +167,7 @@ export default function PartnerHealthPage() {
                       </ul>
                     )}
                   </td>
-                  <td className="min-w-0 wrap-break-word 2xl:px-4 2xl:py-3">
-                    <p className="mb-1 text-xs font-medium text-slate-500 2xl:hidden">Tier and fee</p>
+                  <td className="px-3 py-2">
                     <p>{r.tier?.name ?? <span className="text-slate-400">No tier</span>}</p>
                     {r.fee.feePaise > 0 && (
                       <p className={`text-xs ${r.fee.overdue ? "font-semibold text-red-700" : "text-slate-500"}`}>
@@ -177,36 +175,29 @@ export default function PartnerHealthPage() {
                       </p>
                     )}
                   </td>
-                  <td className="min-w-0 wrap-break-word 2xl:px-4 2xl:py-3">
-                    <p className="mb-1 text-xs font-medium text-slate-500 2xl:hidden">Customers</p>
+                  <td className="px-3 py-2">
                     <p>{r.livePaidCustomers} paid</p>
                     <p className="text-xs text-slate-500">{r.openTrials}{r.tier ? ` of ${r.tier.maxTrials}` : ""} trials{r.referredCustomers ? ` · ${r.referredCustomers} referred` : ""}</p>
                   </td>
-                  <td className="min-w-0 wrap-break-word 2xl:px-4 2xl:py-3">
-                    <p className="mb-1 text-xs font-medium text-slate-500 2xl:hidden">Custom domain</p>
+                  <td className="px-3 py-2">
                     {r.domain.asleep ? <p className="font-semibold text-red-700">Asleep since {day(r.domain.asleepSince)}</p>
                       : r.domain.sleepsAt ? <p>Sleeps {day(r.domain.sleepsAt)}</p>
                       : <p className="text-slate-500">{r.tier?.requiresLivePaidCustomer ? "Open" : "No rule"}</p>}
                     <p className="text-xs text-slate-500">{r.domain.liveDomains} live domain{r.domain.liveDomains === 1 ? "" : "s"}</p>
                   </td>
-                  <td className="min-w-0 wrap-break-word 2xl:px-4 2xl:py-3">
-                    <p className="mb-1 text-xs font-medium text-slate-500 2xl:hidden">Email server</p>
+                  <td className="px-3 py-2">
                     {r.smtp.state === "none" ? <span className="text-slate-500">Platform email</span>
                       : <span className={r.smtp.failing ? "font-semibold text-red-700" : ""}>{r.smtp.state === "on" ? "Own server" : "Own server (off)"}</span>}
                     {r.smtp.failing && r.smtp.lastError && <p className="max-w-[220px] truncate text-xs text-red-700" title={r.smtp.lastError}>{r.smtp.lastError}</p>}
                   </td>
-                  <td className={`min-w-0 2xl:px-4 2xl:py-3 ${r.walletBalancePaise !== null && r.walletBalancePaise <= 0 ? "font-semibold text-red-700" : ""}`}>
-                    <p className="mb-1 text-xs font-medium text-slate-500 2xl:hidden">Wallet</p>
+                  <td className={`px-3 py-2 ${r.walletBalancePaise !== null && r.walletBalancePaise <= 0 ? "font-semibold text-red-700" : ""}`}>
                     {r.walletBalancePaise === null ? <span className="text-slate-400">—</span> : rupees(r.walletBalancePaise)}
                   </td>
-                  <td className="col-span-full min-w-0 2xl:px-4 2xl:py-3">
-                    <div className="flex flex-wrap items-end gap-2 2xl:flex-col 2xl:items-start">
-                      <Link href={`/tenants/${r.id}`} className="nx-button nx-button-secondary min-h-11">
-                        Open partner <ArrowUpRight aria-hidden="true" className="size-4" />
-                      </Link>
+                  <td className="px-3 py-2">
+                    <div className="flex flex-col items-start gap-2">
                       {canManageDomains && r.tier?.requiresLivePaidCustomer && (r.domain.asleep || r.domain.sleepsAt) && (
                         <button type="button" disabled={Boolean(busy) || refreshing} onClick={() => void restartCountdown(r)}
-                          className="nx-button nx-button-secondary min-h-11">
+                          className="rounded-md border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-700 disabled:opacity-60">
                           {busy === `domain:${r.id}` ? "Updating…" : r.domain.asleep ? "Wake domain" : "Restart countdown"}
                         </button>
                       )}
@@ -245,10 +236,10 @@ function FeeDateForm({ partner, disabled, saving, onSave }: {
       <label className="text-xs text-slate-600">
         Fee paid until (India)
         <input type="date" required aria-label={`Tier fee paid until for ${partner.name}`} disabled={disabled}
-          value={date} onChange={(event) => setDate(event.target.value)} className="nx-input mt-1 block min-h-11" />
+          value={date} onChange={(event) => setDate(event.target.value)} className="nx-input mt-1 block h-8" />
       </label>
       <button type="submit" disabled={disabled || !date || date === currentDate}
-        className="nx-button nx-button-secondary min-h-11">
+        className="rounded-md border border-slate-300 px-2 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-60">
         {saving ? "Saving…" : "Save fee date"}
       </button>
     </form>

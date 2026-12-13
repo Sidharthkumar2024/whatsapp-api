@@ -1,9 +1,9 @@
 "use client";
 
-import { type ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Check, ClipboardPaste, Download, FileSpreadsheet, FileUp, Layers, Link2, MessageCircle, Pencil, Plus, Sheet, Trash2, Upload, X } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft, ArrowRight, Check, ClipboardPaste, Download, FileSpreadsheet, FileUp, Layers, Link2, MessageCircle, Pencil, Plus, Search, Sheet, Trash2, Upload, X } from "lucide-react";
 import { Permissions } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -11,6 +11,7 @@ import { ListPagination } from "../../src/components/ListPagination";
 import { api, ApiClientError, API_BASE, getBrowserAccessToken } from "../../src/lib/api";
 import { inboxDestination, navigatePlatform, platformAppHref } from "../../src/lib/platformOrigins";
 import { formatRelativeTime } from "../../src/lib/utils";
+import { contactChannel, contactDisplayName, contactIdentityLabel } from "../../src/lib/contactIdentity";
 import { contactsRequest } from "./contactRequests";
 
 type LifecycleStage =
@@ -42,6 +43,7 @@ const STAGE_LABELS: Record<LifecycleStage, string> = {
 interface Contact {
   id: string;
   phoneNumber: string;
+  channel?: string;
   name: string;
   email: string | null;
   tags: string[];
@@ -63,9 +65,13 @@ const controlClass = "inline-flex min-h-10 items-center justify-center gap-1.5 w
 const primaryControlClass = "inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-700 px-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 active:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50";
 const fieldClass = "min-h-9 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-1.5 text-sm text-[var(--nx-text)]";
 
-function contactQuery(source: string, callback: boolean, page: number, limit: number) {
+interface ContactFilters { source: string; stage: string; search: string }
+
+function contactQuery({ source, stage, search }: ContactFilters, callback: boolean, page: number, limit: number) {
   const query = new URLSearchParams({ limit: String(limit), page: String(page) });
   if (source) query.set("source", source);
+  if (stage) query.set("lifecycleStage", stage);
+  if (search) query.set("search", search);
   if (callback) query.set("tag", CALLBACK_TAG);
   return `/api/v1/contacts?${query}`;
 }
@@ -99,12 +105,27 @@ const SOURCE_LABELS: Record<string, string> = {
   EMAIL_MARKETING: "Email Marketing",
   SMS_MARKETING: "SMS Marketing",
   WHATSAPP: "WhatsApp",
+  CTWA: "Click-to-WhatsApp Ad",
+  INSTAGRAM: "Instagram",
+  FACEBOOK: "Facebook Messenger",
+  WEBCHAT: "Website Chat",
+  TELEGRAM: "Telegram",
   MANUAL: "Manual",
   IMPORT: "Import",
   API: "API",
 };
 
 export default function ContactsPage() {
+  return <Suspense fallback={<p role="status" className="p-6 text-sm text-[var(--nx-muted)]">Loading contacts…</p>}><ContactsRoute /></Suspense>;
+}
+
+function ContactsRoute() {
+  const params = useSearchParams();
+  const initialSearch = (params?.get("search") ?? "").trim().slice(0, 80);
+  return <ContactsWorkspace key={initialSearch} initialSearch={initialSearch} />;
+}
+
+function ContactsWorkspace({ initialSearch }: { initialSearch: string }) {
   const router = useRouter();
   const { user, access, features, loading, signOut } = useAuth({
     required: true,
@@ -117,6 +138,9 @@ export default function ContactsPage() {
   const [showBulkImport, setShowBulkImport] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [sourceFilter, setSourceFilter] = useState("");
+  const [stageFilter, setStageFilter] = useState("");
+  const [searchInput, setSearchInput] = useState(initialSearch);
+  const [search, setSearch] = useState(searchInput);
   const [callbackOnly, setCallbackOnly] = useState(false);
   const [callbackCount, setCallbackCount] = useState<number | null>(null);
   const [total, setTotal] = useState<number | null>(null);
@@ -133,13 +157,27 @@ export default function ContactsPage() {
     setRevision((current) => current + 1);
   }
 
+  // Search waits until typing pauses, so each key press is not a request.
+  useEffect(() => {
+    const next = searchInput.trim().slice(0, 80);
+    if (next === search) return;
+    const timer = window.setTimeout(() => {
+      setListLoading(true);
+      setCallbackCount(null);
+      setPage(1);
+      setSearch(next);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, search]);
+
   useEffect(() => {
     if (!user) return;
+    const filters = { source: sourceFilter, stage: stageFilter, search };
     const request = new AbortController();
     const options = { signal: request.signal };
     setErr(null);
     setListLoading(true);
-    void contactsRequest<Contact[]>(contactQuery(sourceFilter, callbackOnly, page, pageSize), options)
+    void contactsRequest<Contact[]>(contactQuery(filters, callbackOnly, page, pageSize), options)
       .then(({ data, pagination }) => {
         if (request.signal.aborted) return;
         const nextTotal = pagination?.total ?? null;
@@ -161,7 +199,7 @@ export default function ContactsPage() {
         setErr(error instanceof Error ? error.message : "Could not load contacts.");
       });
     if (!callbackOnly) {
-      void contactsRequest(contactQuery(sourceFilter, true, 1, 1), options)
+      void contactsRequest(contactQuery(filters, true, 1, 1), options)
         .then(({ pagination }) => {
           if (!request.signal.aborted) setCallbackCount(pagination?.total ?? null);
         })
@@ -170,7 +208,7 @@ export default function ContactsPage() {
         });
     }
     return () => request.abort();
-  }, [user, sourceFilter, callbackOnly, page, pageSize, revision]);
+  }, [user, sourceFilter, stageFilter, search, callbackOnly, page, pageSize, revision]);
 
   function chooseCallbackFilter(next: boolean) {
     if (next === callbackOnly) return;
@@ -189,15 +227,18 @@ export default function ContactsPage() {
       const { conversations } = await api.get<{
         conversations: Array<{ id: string; channel: string }>;
       }>(`/api/v1/contacts/${encodeURIComponent(contact.id)}`);
-      const conversation = conversations.find((chat) => chat.channel === "WHATSAPP");
+      const conversation = conversations.find((chat) => chat.channel === contactChannel(contact));
       if (!conversation) {
-        setErr(`No WhatsApp conversation is available for ${contact.name}.`);
+        setErr(`No conversation is available for ${contactDisplayName(contact)}.`);
         return;
       }
       const query = new URLSearchParams({ conversation: conversation.id });
+      // Explicit social scope prevents a saved WhatsApp-number default from
+      // filtering the requested conversation out of the shared Inbox.
+      if (conversation.channel !== "WHATSAPP") query.set("channel", conversation.channel);
       navigatePlatform(platformAppHref(`${destination}?${query}`), router.push);
     } catch (error) {
-      setErr(error instanceof ApiClientError ? error.message : "Could not open the WhatsApp conversation.");
+      setErr(error instanceof ApiClientError ? error.message : "Could not open the conversation.");
     } finally {
       setOpeningContact(null);
     }
@@ -342,22 +383,45 @@ export default function ContactsPage() {
               {callback && callbackCount !== null && <span className="ml-1.5 tabular-nums">{callbackCount.toLocaleString()}</span>}
             </button>)}
           </div>
-          <select value={sourceFilter} title="Filter by lead source" aria-label="Filter by lead source" className={controlClass} onChange={(event) => {
-            setSourceFilter(event.target.value);
-            setCallbackCount(null);
-            setListLoading(true);
-            setPage(1);
-          }}>
-            <option value="">All sources</option>
-            {Object.entries(SOURCE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+          <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
+            <label className="relative min-w-[12rem] flex-1 sm:max-w-xs">
+              <span className="sr-only">Search contacts</span>
+              <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-[var(--nx-subtle)]" />
+              <input
+                type="search"
+                value={searchInput}
+                maxLength={80}
+                placeholder="Search name, phone or email"
+                onChange={(event) => setSearchInput(event.target.value)}
+                className={`${fieldClass} min-h-10 ps-9`}
+              />
+            </label>
+            <select value={stageFilter} title="Filter by stage" aria-label="Filter by stage" className={controlClass} onChange={(event) => {
+              setStageFilter(event.target.value);
+              setCallbackCount(null);
+              setListLoading(true);
+              setPage(1);
+            }}>
+              <option value="">All stages</option>
+              {(Object.keys(STAGE_LABELS) as LifecycleStage[]).map((stage) => <option key={stage} value={stage}>{STAGE_LABELS[stage]}</option>)}
+            </select>
+            <select value={sourceFilter} title="Filter by lead source" aria-label="Filter by lead source" className={controlClass} onChange={(event) => {
+              setSourceFilter(event.target.value);
+              setCallbackCount(null);
+              setListLoading(true);
+              setPage(1);
+            }}>
+              <option value="">All sources</option>
+              {Object.entries(SOURCE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </div>
         </div>
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Scrollable contacts">
         <table className="w-full min-w-[54rem] text-sm" aria-busy={listLoading}>
           <thead className="sticky top-0 z-10 bg-[var(--nx-surface-raised)] text-left text-xs text-[var(--nx-muted)]">
             <tr>
               <th className="px-4 py-3">Name</th>
-              <th className="px-4 py-3">Phone</th>
+              <th className="px-4 py-3">Phone / channel</th>
               <th className="px-4 py-3">Stage</th>
               <th className="px-4 py-3">Source</th>
               <th className="px-4 py-3">Tags</th>
@@ -371,7 +435,7 @@ export default function ContactsPage() {
               <tr key={c.id}>
                 <td className="px-4 py-3 font-medium">
                   <div className="flex items-center gap-1.5">
-                    <span>{c.name}</span>
+                    <span>{contactDisplayName(c)}</span>
                     {canMerge && (
                       <Link
                         href={`/contacts/${encodeURIComponent(c.id)}/merge`}
@@ -387,7 +451,7 @@ export default function ContactsPage() {
                     <div className="text-[11px] text-[var(--nx-muted)]">{c.email}</div>
                   )}
                 </td>
-                <td className="px-4 py-3 font-mono text-xs">{c.phoneNumber}</td>
+                <td className={`px-4 py-3 text-xs ${contactChannel(c) === "WHATSAPP" ? "font-mono" : "text-[var(--nx-muted)]"}`}>{contactIdentityLabel(c)}</td>
                 <td className="px-4 py-3">
                   {user.role !== "AGENT" ? (
                     <select
@@ -491,7 +555,7 @@ export default function ContactsPage() {
             {!listLoading && contacts.length === 0 && !err && (
               <tr>
                 <td colSpan={8} className="px-4 py-10 text-center text-sm text-[var(--nx-muted)]">
-                  {callbackOnly ? "No contacts marked for callback." : sourceFilter ? "No contacts from this source." : "No contacts yet."}
+                  {search || stageFilter ? "No contacts match these filters." : callbackOnly ? "No contacts marked for callback." : sourceFilter ? "No contacts from this source." : "No contacts yet."}
                 </td>
               </tr>
             )}

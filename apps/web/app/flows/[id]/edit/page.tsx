@@ -4,10 +4,11 @@ import { checkFlow, type FlowProblem } from "../../../../src/lib/flowTools";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Rocket, Zap } from "lucide-react";
+import { ArrowLeft, CalendarClock, Radio, Repeat2, Rocket, X, Zap } from "lucide-react";
 import { useAuth } from "../../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../../src/components/DashboardShell";
 import { FlowSchedulePanel } from "../../../../src/components/FlowSchedulePanel";
+import { FlowChannelBindings } from "../../../../src/components/FlowChannelBindings";
 import { FlowVersionsPanel, type VersionContent } from "../../../../src/components/FlowVersionsPanel";
 import { api, ApiClientError } from "../../../../src/lib/api";
 import {
@@ -69,6 +70,9 @@ const FLOW_TRIGGERS = [
 const triggerLabels = new Map<string, string>(FLOW_TRIGGERS.map(({ value, label }) => [value, label]));
 const inboundTriggers = new Set<string>(["keyword", "message_received", "ad_referral", "first_message", "outside_business_hours", "unmatched_message"]);
 const triggerField = "mt-1 block w-full rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-2 py-1.5 text-sm text-[var(--nx-text)] outline-none focus:border-[var(--ag-green-strong)] focus:ring-1 focus:ring-[var(--ag-green-strong)]";
+const headerControl = "nx-workspace-button h-8 !min-h-8 whitespace-nowrap !px-2 !text-xs";
+type SettingsSection = "limits" | "channels" | "schedule";
+const settingsLabels: Record<SettingsSection, string> = { limits: "Loop limits", channels: "Reply channels", schedule: "Scheduled runs" };
 
 function regexMode(definition: FlowDefinition | null) {
   const starts = definition?.nodes.filter((node) => node.type === "START") ?? [];
@@ -111,6 +115,25 @@ export default function FlowEditPage() {
   const [publishProblems, setPublishProblems] = useState<FlowProblem[]>([]);
   const publishBlocked = publishProblems.some(problem => problem.severity === "error");
   const publishDialog = useRef<HTMLDialogElement>(null);
+  const settingsDialog = useRef<HTMLDialogElement>(null);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+
+  useEffect(() => {
+    if (!flow?.id) return;
+    const openChannels = () => {
+      if (window.location.hash !== "#reply-channels") return;
+      setSettingsSection("channels");
+      if (!settingsDialog.current?.open) settingsDialog.current?.showModal();
+    };
+    openChannels();
+    window.addEventListener("hashchange", openChannels);
+    return () => window.removeEventListener("hashchange", openChannels);
+  }, [flow?.id]);
+
+  function openSettings(section: SettingsSection) {
+    setSettingsSection(section);
+    if (!settingsDialog.current?.open) settingsDialog.current?.showModal();
+  }
 
   function setSettings(content: VersionContent) {
     setTimeoutMinutes(content.timeoutMinutes);
@@ -252,14 +275,14 @@ export default function FlowEditPage() {
 
   return (
     <DashboardShell user={user} signOut={signOut}>
-      <header className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2.5">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <Link href="/chatbot" aria-label="Back to Automation" className="nx-workspace-button w-8 px-0">
             <ArrowLeft aria-hidden="true" className="h-4 w-4" />
           </Link>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-            <h1 className="break-words text-base font-semibold text-[var(--nx-text)]">{flow.name}</h1>
+            <h1 className="truncate text-sm font-semibold text-[var(--nx-text)]" title={flow.name}>{flow.name}</h1>
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                 isPublished
@@ -271,20 +294,26 @@ export default function FlowEditPage() {
             </span>
             {isPublished && flow.draft && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">Unpublished draft changes</span>}
             </div>
-            <p className="text-xs text-[var(--nx-muted)]">
+            <p className="mt-0.5 truncate text-[11px] text-[var(--nx-muted)]">
             Trigger: <b>{flow.trigger}</b>
             {flow.triggerKeywords.length > 0 &&
               ` · keywords: ${flow.triggerKeywords.join(", ")}`}
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="group" aria-label="Chatbot settings and status">
+          <button type="button" className={headerControl} aria-haspopup="dialog" aria-controls="flow-settings-dialog" aria-expanded={settingsSection === "limits"}
+            onClick={() => openSettings("limits")}><Repeat2 aria-hidden="true" className="size-3.5" />Loop limits</button>
+          <button type="button" className={headerControl} aria-haspopup="dialog" aria-controls="flow-settings-dialog" aria-expanded={settingsSection === "channels"}
+            onClick={() => openSettings("channels")}><Radio aria-hidden="true" className="size-3.5" />Reply channels</button>
+          <button type="button" className={headerControl} aria-haspopup="dialog" aria-controls="flow-settings-dialog" aria-expanded={settingsSection === "schedule"}
+            onClick={() => openSettings("schedule")}><CalendarClock aria-hidden="true" className="size-3.5" />Schedules</button>
         {isPublished && (
-          <button type="button" onClick={() => void unpublish()} disabled={changingStatus} className="nx-workspace-button">Unpublish</button>
+          <button type="button" onClick={() => void unpublish()} disabled={changingStatus} className={headerControl}>Unpublish</button>
         )}
         {isPublished && (
           <button type="button" role="switch" aria-label="Flow active" aria-checked={flow.isActive} onClick={() => void toggleActive()} disabled={changingStatus}
-            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] aria-checked:border-[var(--ag-green-strong)] aria-checked:bg-[var(--nx-live-soft)] aria-checked:text-[var(--ag-green-strong)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50">
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2 text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] aria-checked:border-[var(--ag-green-strong)] aria-checked:bg-[var(--nx-live-soft)] aria-checked:text-[var(--ag-green-strong)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50">
             <span aria-hidden="true" className={`h-2 w-2 rounded-full ${flow.isActive ? "bg-[var(--nx-live)]" : "bg-[var(--nx-muted)]"}`} />
             {flow.isActive ? "On" : "Off"}
           </button>
@@ -302,8 +331,17 @@ export default function FlowEditPage() {
       )}
 
 
-      <details className="mb-2 max-h-52 shrink-0 overflow-y-auto rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-1.5">
-        <summary className="cursor-pointer text-sm font-semibold text-[var(--nx-text)]">Loop limits</summary>
+      <dialog id="flow-settings-dialog" ref={settingsDialog} aria-labelledby="flow-settings-title" onClose={() => setSettingsSection(null)}
+        className="m-auto max-h-[85dvh] w-[calc(100vw-2rem)] max-w-2xl overflow-y-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-[var(--nx-text)] shadow-xl backdrop:bg-black/40">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 id="flow-settings-title" className="text-sm font-semibold">{settingsSection ? settingsLabels[settingsSection] : "Chatbot settings"}</h2>
+          <button type="button" aria-label="Close chatbot settings" className={`${headerControl} w-8 !px-0`} onClick={() => settingsDialog.current?.close()}><X aria-hidden="true" className="size-4" /></button>
+        </div>
+        <div role="group" aria-label="Settings sections" className="mb-4 flex flex-wrap gap-1.5">
+          {(["limits", "channels", "schedule"] as const).map(section => <button key={section} type="button" className={headerControl}
+            aria-pressed={settingsSection === section} onClick={() => setSettingsSection(section)}>{settingsLabels[section]}</button>)}
+        </div>
+      <section hidden={settingsSection !== "limits"} aria-label="Loop limit settings">
         <p className="mt-2 text-xs text-[var(--nx-muted)]">
           Stop a chat that keeps going round in circles. Applies right away to this chatbot, without publishing.
         </p>
@@ -341,10 +379,17 @@ export default function FlowEditPage() {
         </div>
         <p className="mt-2 text-xs text-[var(--nx-muted)]">&quot;Same step without a reply&quot; counts how often one step runs before the customer answers; a menu the customer keeps using is fine. Suggested: 3.</p>
         {limitsNote && <p role="status" className="mt-1 text-xs text-[var(--nx-text)]">{limitsNote}</p>}
-      </details>
+      </section>
 
+      <section hidden={settingsSection !== "channels"} aria-label="Reply channel settings">
+      <FlowChannelBindings key={flow.id} flowId={flow.id} published={isPublished} active={flow.isActive} embedded />
+      </section>
+      <section hidden={settingsSection !== "schedule"} aria-label="Scheduled run settings">
+      {flow.trigger !== "scheduled_date" && <p className="mb-3 text-xs text-[var(--nx-muted)]">Scheduling a new run requires the Scheduled date and time trigger. Any existing scheduled runs remain listed below.</p>}
       <FlowSchedulePanel key={flow.id} flowId={flow.id} configured={flow.trigger === "scheduled_date"}
         enabled={flow.trigger === "scheduled_date" && isPublished && flow.isActive} />
+      </section>
+      </dialog>
 
       <FlowEditor
         key={`${flow.id}:${canvasRevision}`}

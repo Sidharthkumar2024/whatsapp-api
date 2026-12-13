@@ -7,6 +7,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 import { useI18n } from "../../src/i18n/I18nProvider";
+import { shareOfSent } from "../../src/lib/campaignRates";
 
 interface Campaign {
   id: string;
@@ -118,6 +119,13 @@ interface ExperimentResult {
   variants: ExperimentVariant[];
 }
 
+/** Small "95%" under a count in the campaign table; nothing before sending. */
+function RateNote({ count, sent }: { count: number; sent: number }) {
+  const rate = shareOfSent(count, sent);
+  if (!rate) return null;
+  return <span className="block text-[11px] font-medium text-[var(--nx-muted)]">{rate}</span>;
+}
+
 function percent(value: number) {
   return `${(value * 100).toFixed(1)}%`;
 }
@@ -169,9 +177,9 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
   }), { sent: 0, delivered: 0, read: 0, failed: 0, scheduled: 0 });
   const metrics = [
     { label: "Messages sent", value: totals.sent, icon: Send },
-    { label: "Delivered", value: totals.delivered, icon: CheckCheck },
-    { label: "Read", value: totals.read, icon: Eye },
-    { label: "Failed", value: totals.failed, icon: AlertCircle, warning: true },
+    { label: "Delivered", value: totals.delivered, icon: CheckCheck, rate: shareOfSent(totals.delivered, totals.sent) },
+    { label: "Read", value: totals.read, icon: Eye, rate: shareOfSent(totals.read, totals.sent) },
+    { label: "Failed", value: totals.failed, icon: AlertCircle, warning: true, rate: shareOfSent(totals.failed, totals.sent) },
     { label: "Scheduled", value: totals.scheduled, icon: CalendarClock },
   ];
 
@@ -385,7 +393,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
       </header>
 
       <dl aria-label="Campaign totals" className="mb-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5 lg:gap-3">
-        {metrics.map(({ label, value, icon: Icon, warning }) => (
+        {metrics.map(({ label, value, icon: Icon, warning, rate }) => (
           <div key={label} className="min-w-0 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 shadow-sm sm:p-4">
             <dt className="flex min-w-0 items-center gap-2.5 text-xs font-medium text-[var(--nx-muted)] sm:gap-3">
               <span className={`grid size-8 shrink-0 place-items-center rounded-xl sm:size-9 ${warning ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300" : "bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"}`}>
@@ -393,7 +401,10 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
               </span>
               <span>{label}</span>
             </dt>
-            <dd className="mt-2 break-words text-xl font-semibold tabular-nums tracking-tight text-[var(--nx-text)]">{busy ? "—" : value.toLocaleString()}</dd>
+            <dd className="mt-2 break-words text-xl font-semibold tabular-nums tracking-tight text-[var(--nx-text)]">
+              {busy ? "—" : value.toLocaleString()}
+              {!busy && rate && <span className="ms-2 text-xs font-medium text-[var(--nx-muted)]">{rate} of sent</span>}
+            </dd>
           </div>
         ))}
       </dl>
@@ -529,9 +540,18 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                   <td className="whitespace-nowrap px-3 py-3.5 text-right tabular-nums">
                     {c.sentCount} / {c.totalContacts || (c.status === "DRAFT" || c.status === "SCHEDULED" ? "—" : 0)}
                   </td>
-                  <td className="px-3 py-3.5 text-right tabular-nums">{c.deliveredCount}</td>
-                  <td className="px-3 py-3.5 text-right tabular-nums">{c.readCount}</td>
-                  <td className={`px-3 py-3.5 text-right tabular-nums ${c.failedCount ? "text-red-700 dark:text-red-200" : ""}`}>{c.failedCount ?? 0}</td>
+                  <td className="px-3 py-3.5 text-right tabular-nums">
+                    {c.deliveredCount}
+                    <RateNote count={c.deliveredCount} sent={c.sentCount} />
+                  </td>
+                  <td className="px-3 py-3.5 text-right tabular-nums">
+                    {c.readCount}
+                    <RateNote count={c.readCount} sent={c.sentCount} />
+                  </td>
+                  <td className={`px-3 py-3.5 text-right tabular-nums ${c.failedCount ? "text-red-700 dark:text-red-200" : ""}`}>
+                    {c.failedCount ?? 0}
+                    {!!c.failedCount && <RateNote count={c.failedCount} sent={c.sentCount} />}
+                  </td>
                   <td className="whitespace-nowrap px-3 py-3.5 text-[var(--nx-muted)]">
                     {c.recurrence && c.scheduledFor ? (
                       <>

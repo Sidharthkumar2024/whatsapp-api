@@ -6,6 +6,7 @@ import { signup, ApiClientError } from "../../../src/lib/api";
 import { billingIntentHref, type BillingIntent } from "../../../src/lib/billingIntent";
 import { consumeGoogleSignupIntent, getGoogleSignupAvailability, googleSignupBillingIntent, saveGoogleSignupIntent } from "../../../src/lib/googleLogin";
 import { useI18n } from "../../../src/i18n/I18nProvider";
+import { AuthEntryHeader } from "../AuthEntryHeader";
 import { GoogleAuthIcon } from "../GoogleAuthIcon";
 import { PasswordInput } from "../PasswordInput";
 import { usePartnerPortal } from "../../../src/hooks/usePartnerPortal";
@@ -140,16 +141,12 @@ export function SignupForm({
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">{t("auth.signup.title")}</h1>
-        <Link
-          href={signInHref}
-          className="inline-flex min-h-10 items-center rounded-lg border border-[#ccd9c5] px-3 text-sm font-semibold text-[#34571b] hover:bg-[#f5f8ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]"
-        >
-          {t("auth.login.title")}
-        </Link>
-      </div>
-      <p className="mt-2 text-sm leading-6 text-[#526053]">{t("auth.signup.subtitle")}</p>
+      <AuthEntryHeader
+        title={t("auth.signup.title")}
+        description={t("auth.signup.subtitle")}
+        actionLabel={t("auth.login.title")}
+        actionHref={signInHref}
+      />
       <div className="mt-4 rounded-xl border border-[#dce7d5] bg-[#f5f8ef] p-3 text-sm text-[#34571b]">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <p className="font-semibold">Start on Free</p>
@@ -159,7 +156,7 @@ export function SignupForm({
           <p className="mt-1 break-words">{t("auth.signup.selectedPlanNamed", { plan: billingIntent.plan })}</p>
         )}
         <p className="mt-1 leading-5">
-          Verify your email to access your account. You can request a paid upgrade in Subscription after signing in.
+          Verify your email to access your workspace. You can review upgrades in Subscription.
         </p>
       </div>
 

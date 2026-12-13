@@ -76,11 +76,11 @@ export function PricingPlans({
                 href={custom ? "/contact-us" : customerPortalHref(plan.priceInPaisa === 0 ? "/signup" : pricingSignupHref(plan.name))}
                 className="mt-6 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#34571b] px-4 py-3 text-center text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]"
               >
-                {custom ? "Talk to sales" : plan.priceInPaisa === 0 ? "Create free account" : "Start free to request this plan"}
+                {custom ? "Talk to sales" : plan.priceInPaisa === 0 ? "Create free account" : "Buy now"}
                 <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
               </a>
               {!custom && plan.priceInPaisa > 0 && (
-                <p className="mt-2 text-xs leading-5 text-slate-500">Create a free account first, then request this paid plan from Billing for platform review.</p>
+                <p className="mt-2 text-xs leading-5 text-slate-500">Create your account, then review the selected plan, tax and payment total in Billing.</p>
               )}
               <div className="mt-6">
                 <CheckList items={plan.features} />

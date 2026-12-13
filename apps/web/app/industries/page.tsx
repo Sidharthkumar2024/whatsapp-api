@@ -1,13 +1,11 @@
+import { publicPageMetadata } from "../../src/lib/publicSeo";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
 import { INDUSTRIES } from "../../src/components/marketing/industries";
 import { TEMPLATE_STARTERS } from "../templates/templateStarters";
 
-export const metadata = {
-  title: "WhatsApp for your industry",
-  description: "How clinics, salons, schools, online stores, restaurants and more use the WhatsApp Business API for bookings, reminders, orders and payments.",
-};
+export const metadata = publicPageMetadata("/industries", "WhatsApp for your industry", "How clinics, salons, schools, online stores, restaurants and more use the WhatsApp Business API for bookings, reminders, orders and payments.");
 
 export default function IndustriesPage() {
   return (
@@ -40,12 +38,8 @@ export default function IndustriesPage() {
             );
           })}
         </ul>
-        <p className="mx-auto mt-8 flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 text-sm text-[#565663]">
-          <span>Don&apos;t see yours? The same chatbots, reminders and campaigns work for any business.</span>
-          <Link href="/contact-us" className="inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-lg bg-[#34571b] px-4 py-2 font-semibold text-white transition hover:bg-[#294616] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b]">
-            Tell us what you need
-            <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
-          </Link>
+        <p className="mx-auto mt-8 max-w-7xl text-sm text-[#565663]">
+          Don&apos;t see yours? The same chatbots, reminders and campaigns work for any business. <Link href="/contact-us" className="font-semibold text-[#34571b] underline underline-offset-4">Tell us what you need</Link>.
         </p>
       </section>
     </MarketingPageShell>

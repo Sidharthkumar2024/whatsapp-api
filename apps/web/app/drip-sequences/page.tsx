@@ -433,7 +433,7 @@ export default function DripSequencesPage() {
                                 <tr key={e.id} className="bg-white">
                                   <td className="px-2 py-1.5">
                                     <Link
-                                      href={`/contacts/${e.contact.id}`}
+                                      href={`/dashboard/contacts?search=${encodeURIComponent(e.contact.phoneNumber)}`}
                                       className="font-medium text-emerald-700 hover:text-emerald-800"
                                     >
                                       {e.contact.name}

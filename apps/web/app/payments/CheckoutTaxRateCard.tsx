@@ -56,13 +56,13 @@ export function CheckoutTaxRateCard() {
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5" aria-labelledby="checkout-tax-heading">
       <h2 id="checkout-tax-heading" className="text-base font-semibold text-slate-950">Checkout tax rate</h2>
-      <p id="checkout-tax-help" className="mt-1 text-sm leading-6 text-slate-600">
-        Set the approved tax percentage for new direct paid-plan orders. Existing checkout totals are preserved.
+      <p id="checkout-tax-help" className="mt-1 text-sm leading-5 text-slate-600">
+        Applies to new direct paid-plan orders.
       </p>
       {tax !== null ? (
         <>
           <p className="mt-3 text-sm font-medium text-slate-950">
-            {tax.taxBps == null ? "No rate configured. Direct checkout is unavailable." : `Current rate ${savedRate}%`}
+            {tax.taxBps == null ? "Direct checkout needs a tax rate." : `Current rate ${savedRate}%`}
             {tax.source === "deployment" && <span className="ml-2 font-normal text-slate-600">From deployment settings</span>}
           </p>
           {tax.canManage && (
@@ -78,7 +78,7 @@ export function CheckoutTaxRateCard() {
                   value={value}
                   onChange={event => { setDraft(event.target.value); setError(null); setSaved(false); }}
                   disabled={saving}
-                  className="min-h-11 w-32 rounded-lg border border-slate-300 px-3"
+                  className="nx-workspace-field min-h-11 w-32 rounded-lg border border-slate-300 px-3"
                 />
               </label>
               <button type="submit" disabled={saving || (tax.source === "saved" && value.trim() === savedRate)} className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">

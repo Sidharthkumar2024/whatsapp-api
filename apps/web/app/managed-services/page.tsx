@@ -1,33 +1,32 @@
 "use client";
 
-import { ArrowUpRight, Plus, Search } from "lucide-react";
-import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+// NexaFlow — Managed Services (planning: agency service packages). SUPER_ADMIN
+// curates the package catalog and runs customer engagements through their
+// status lifecycle. Backed by module 9: /api/v1/admin/managed-services.
+
+import { FormEvent, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import {
-  PartnerOpsBadge, PartnerOpsDialog, PartnerOpsEmpty, PartnerOpsFeedback,
-  PartnerOpsField, PartnerOpsHeader, partnerOpsButton, partnerOpsField, partnerOpsLabel, partnerOpsMoney, partnerOpsPrimary,
-} from "../../src/components/PartnerOperationsUI";
 import { useAuth } from "../../src/hooks/useAuth";
-import { api, ApiClientError, browserSessionIsCurrent, captureBrowserSession } from "../../src/lib/api";
+import { api, ApiClientError } from "../../src/lib/api";
 
-const intervals = { ONE_TIME: "One-time", MONTHLY: "Monthly", YEARLY: "Yearly" };
-const statuses = {
-  REQUESTED: { tone: "warning", action: "", next: ["ACTIVE", "CANCELLED"] },
-  ACTIVE: { tone: "good", action: "Activate", next: ["PAUSED", "COMPLETED", "CANCELLED"] },
-  PAUSED: { tone: "neutral", action: "Pause", next: ["ACTIVE", "CANCELLED"] },
-  COMPLETED: { tone: "good", action: "Complete", next: [] },
-  CANCELLED: { tone: "bad", action: "Cancel", next: [] },
-} as const;
+const INTERVALS = ["ONE_TIME", "MONTHLY", "YEARLY"] as const;
 
-type Status = keyof typeof statuses;
-interface Package {
+// Allowed status transitions (mirrors managedService.service canTransition).
+const NEXT: Record<string, string[]> = {
+  REQUESTED: ["ACTIVE", "CANCELLED"],
+  ACTIVE: ["PAUSED", "COMPLETED", "CANCELLED"],
+  PAUSED: ["ACTIVE", "CANCELLED"],
+  COMPLETED: [],
+  CANCELLED: [],
+};
+
+interface Pkg {
   id: string;
   key: string;
   name: string;
   priceCents: number | null;
   currency: string;
-  interval: keyof typeof intervals;
+  interval: string;
   deliverables: string[];
   isActive: boolean;
 }
@@ -36,270 +35,194 @@ interface Engagement {
   id: string;
   tenantId: string;
   packageId: string;
-  status: Status;
+  status: string;
   priceCentsSnapshot: number | null;
   currency: string | null;
 }
 
-type Operation = { kind: "package" | "engagement" }
-  | { kind: "availability"; pack: Package }
-  | { kind: "transition"; engagement: Engagement; status: Status };
-const base = "/api/v1/admin/managed-services";
+const STATUS_STYLES: Record<string, string> = {
+  REQUESTED: "bg-amber-50 text-amber-700 border-amber-200",
+  ACTIVE: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  PAUSED: "bg-sky-50 text-sky-700 border-sky-200",
+  COMPLETED: "bg-slate-100 text-slate-600 border-slate-200",
+  CANCELLED: "bg-red-50 text-red-700 border-red-200",
+};
+
+const money = (cents: number | null, currency: string | null) =>
+  cents == null ? "—" : `${(cents / 100).toFixed(2)} ${currency ?? "USD"}`;
 
 export default function ManagedServicesPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
-  const [catalog, setCatalog] = useState<{ packages: Package[]; engagements: Engagement[] } | null>(null);
-  const [operation, setOperation] = useState<Operation | null>(null);
-  const [status, setStatus] = useState("");
-  const [panel, setPanel] = useState<"packages" | "engagements">("packages");
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [loadError, setLoadError] = useState("");
-  const [actionError, setActionError] = useState("");
-  const writeLock = useRef(false);
-  const userId = user?.id;
-  const role = user?.platformRole ?? "OWNER";
-  const canManage = role === "OWNER" || role === "OPERATIONS";
+  const { user, features, loading, signOut } = useAuth({ required: true });
+  const [packages, setPackages] = useState<Pkg[]>([]);
+  const [engagements, setEngagements] = useState<Engagement[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
+  const [key, setKey] = useState("");
+  const [name, setName] = useState("");
+  const [price, setPrice] = useState("");
+  const [interval, setInterval] = useState<string>("MONTHLY");
+  const [deliverables, setDeliverables] = useState("");
+
+  const [engTenantId, setEngTenantId] = useState("");
+  const [engPackageId, setEngPackageId] = useState("");
+
+  async function refresh() {
     try {
-      const [packages, engagements] = await Promise.all([
-        api.get<Package[]>(`${base}/packages`, { signal }),
-        api.get<Engagement[]>(`${base}/engagements`, { signal }),
+      setErr(null);
+      const [pkgs, engs] = await Promise.all([
+        api.get<Pkg[]>("/api/v1/admin/managed-services/packages"),
+        api.get<Engagement[]>("/api/v1/admin/managed-services/engagements"),
       ]);
-      if (!signal?.aborted) {
-        setCatalog({ packages, engagements });
-        setLoadError("");
-      }
-    } catch (error) {
-      if (!signal?.aborted) setLoadError(error instanceof ApiClientError ? error.message : "Unable to load managed services.");
+      setPackages(pkgs);
+      setEngagements(engs);
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to load (Super Admin only).");
     }
-  }, []);
+  }
 
   useEffect(() => {
-    if (!userId) return;
-    const abort = new AbortController();
-    void refresh(abort.signal);
-    return () => abort.abort();
-  }, [refresh, userId]);
+    if (user) void refresh();
+  }, [user]);
 
-  function open(next: Operation) {
-    setActionError("");
-    setNotice("");
-    setOperation(next);
-  }
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!canManage || !operation || writeLock.current) return;
-    const fields = new FormData(event.currentTarget);
-    const session = captureBrowserSession();
-    writeLock.current = true;
-    setBusy(true);
-    setActionError("");
+  async function createPackage(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setErr(null);
+    setNotice(null);
     try {
-      let message: string;
-      if (operation.kind === "package") {
-        const price = String(fields.get("price") ?? "").trim();
-        await api.post(`${base}/packages`, {
-          key: String(fields.get("key") ?? "").trim(),
-          name: String(fields.get("name") ?? "").trim(),
-          priceCents: price ? Math.round(Number(price) * 100) : undefined,
-          interval: fields.get("interval"),
-          deliverables: String(fields.get("deliverables") ?? "").split(",").map((item) => item.trim()).filter(Boolean),
-        });
-        message = "Service package created.";
-      } else if (operation.kind === "engagement") {
-        await api.post(`${base}/engagements`, {
-          tenantId: String(fields.get("tenantId") ?? "").trim(),
-          packageId: fields.get("packageId"),
-        });
-        message = "Customer engagement created.";
-      } else if (operation.kind === "availability") {
-        await api.patch(`${base}/packages/${operation.pack.id}`, { isActive: !operation.pack.isActive });
-        message = operation.pack.isActive ? "Service package deactivated." : "Service package activated.";
-      } else if (operation.kind === "transition") {
-        await api.patch(`${base}/engagements/${operation.engagement.id}`, { status: operation.status });
-        message = `Engagement updated to ${partnerOpsLabel(operation.status).toLowerCase()}.`;
-      } else {
-        return;
-      }
-      if (!browserSessionIsCurrent(session)) return;
-      setOperation(null);
-      setNotice(message);
+      await api.post("/api/v1/admin/managed-services/packages", {
+        key: key.trim(),
+        name: name.trim(),
+        priceCents: price ? Math.round(Number(price) * 100) : undefined,
+        interval,
+        deliverables: deliverables.split(",").map((d) => d.trim()).filter(Boolean),
+      });
+      setKey("");
+      setName("");
+      setPrice("");
+      setDeliverables("");
+      setNotice("Package created.");
       await refresh();
-    } catch (error) {
-      if (browserSessionIsCurrent(session)) setActionError(error instanceof ApiClientError ? error.message : "Unable to save changes.");
-    } finally {
-      writeLock.current = false;
-      setBusy(false);
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to create package.");
     }
   }
 
-  if (loading || !user) return <p className="p-8 text-sm text-[var(--nx-muted)]">Loading managed services…</p>;
+  async function togglePackage(p: Pkg) {
+    try {
+      await api.patch(`/api/v1/admin/managed-services/packages/${p.id}`, { isActive: !p.isActive });
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to toggle.");
+    }
+  }
 
-  const packages = catalog?.packages ?? [];
-  const activePackages = packages.filter((entry) => entry.isActive);
-  const packageNames = new Map(packages.map((entry) => [entry.id, entry.name]));
-  const engagements = catalog?.engagements.filter((entry) => !status || entry.status === status) ?? [];
-  const title = operation?.kind === "package" ? "Create service package"
-    : operation?.kind === "engagement" ? "Create engagement"
-    : operation?.kind === "availability" ? `${operation.pack.isActive ? "Deactivate" : "Activate"} package`
-    : operation?.kind === "transition" ? `${statuses[operation.status].action} engagement` : "";
+  async function createEngagement(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setErr(null);
+    setNotice(null);
+    try {
+      await api.post("/api/v1/admin/managed-services/engagements", {
+        tenantId: engTenantId.trim(),
+        packageId: engPackageId.trim(),
+      });
+      setEngTenantId("");
+      setEngPackageId("");
+      setNotice("Engagement created.");
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to create engagement.");
+    }
+  }
+
+  async function moveEngagement(id: string, status: string) {
+    try {
+      await api.patch(`/api/v1/admin/managed-services/engagements/${id}`, { status });
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to update engagement.");
+    }
+  }
+
+  if (loading || !user) {
+    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+  }
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <PartnerOpsHeader title="Managed services" description="Manage the service catalog and track active customer engagements.">
-        {!canManage && <PartnerOpsBadge>Read-only access</PartnerOpsBadge>}
-      </PartnerOpsHeader>
-      <PartnerOpsFeedback error={loadError} message={notice} />
-      {loadError && <button type="button" onClick={() => void refresh()} className={`${partnerOpsButton} mb-4`}>Retry</button>}
-      <div role="group" aria-label="Managed services view" className="mb-5 flex flex-wrap gap-2">
-        <button type="button" aria-pressed={panel === "packages"} onClick={() => setPanel("packages")} className={partnerOpsButton}>Service packages</button>
-        <button type="button" aria-pressed={panel === "engagements"} onClick={() => setPanel("engagements")} className={partnerOpsButton}>Customer engagements</button>
+      <div className="mb-6">
+        <p className="text-sm font-medium text-emerald-700">Super Admin</p>
+        <h1 className="text-2xl font-semibold text-slate-950">Managed Services</h1>
+        <p className="mt-1 max-w-2xl text-sm text-slate-500">
+          Curate done-for-you service packages and run customer engagements through their lifecycle.
+        </p>
       </div>
 
-      {!catalog && !loadError && <PartnerOpsEmpty>Loading managed services…</PartnerOpsEmpty>}
-      {catalog && panel === "packages" && (
-        <section aria-labelledby="service-packages-heading">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h2 id="service-packages-heading" className="text-lg font-semibold text-[var(--nx-text)]">Service packages</h2>
-            {canManage && <button type="button" onClick={() => open({ kind: "package" })} className={partnerOpsPrimary}><Plus size={16} aria-hidden="true" /> New package</button>}
-          </div>
-          {!packages.length && <PartnerOpsEmpty>No service packages yet.</PartnerOpsEmpty>}
-          <ul className="grid gap-4 xl:grid-cols-2">
-            {packages.map((entry) => (
-              <li key={entry.id} className="nx-surface min-w-0 p-4 sm:p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h3 className="break-words font-semibold text-[var(--nx-text)]">{entry.name}</h3>
-                    <p className="mt-1 break-words text-sm text-[var(--nx-muted)]">{entry.key}</p>
-                  </div>
-                  <PartnerOpsBadge tone={entry.isActive ? "good" : "neutral"}>{entry.isActive ? "Active" : "Inactive"}</PartnerOpsBadge>
-                </div>
-                <p className="mt-4 text-lg font-semibold text-[var(--nx-text)]">{partnerOpsMoney(entry.priceCents, entry.currency)} <span className="text-sm font-normal text-[var(--nx-muted)]">· {intervals[entry.interval] ?? partnerOpsLabel(entry.interval)}</span></p>
-                {entry.deliverables.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-[var(--nx-muted)]">{entry.deliverables.map((item, index) => <li key={index} className="break-words">{item}</li>)}</ul>}
-                {canManage && <button type="button" onClick={() => open({ kind: "availability", pack: entry })} className={`${partnerOpsButton} mt-4`}>{entry.isActive ? "Deactivate" : "Activate"}</button>}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
+      {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
-      {catalog && panel === "engagements" && (
-        <section aria-labelledby="service-engagements-heading">
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 id="service-engagements-heading" className="mb-3 text-lg font-semibold text-[var(--nx-text)]">Customer engagements</h2>
-              <PartnerOpsField label="Engagement status">
-                <select value={status} onChange={(event) => setStatus(event.target.value)} className={partnerOpsField}>
-                  <option value="">All statuses</option>
-                  {Object.keys(statuses).map((entry) => <option key={entry} value={entry}>{partnerOpsLabel(entry)}</option>)}
-                </select>
-              </PartnerOpsField>
+      <div className="grid gap-6 lg:grid-cols-2">
+        {/* Packages */}
+        <div>
+          <h2 className="mb-2 text-base font-semibold text-slate-950">Service packages</h2>
+          <form onSubmit={createPackage} className="mb-3 rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="grid grid-cols-2 gap-3">
+              <input value={key} onChange={(e) => setKey(e.target.value)} required placeholder="key (whatsapp-management)" className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Name" className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              <input type="number" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Price" className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              <select value={interval} onChange={(e) => setInterval(e.target.value)} className="rounded-md border border-slate-300 px-2 py-2 text-sm">
+                {INTERVALS.map((i) => <option key={i} value={i}>{i}</option>)}
+              </select>
             </div>
-            {canManage && <button type="button" onClick={() => open({ kind: "engagement" })} disabled={!activePackages.length} className={partnerOpsPrimary}><Plus size={16} aria-hidden="true" /> New engagement</button>}
-          </div>
-          {!engagements.length && <PartnerOpsEmpty>{status ? "No engagements match this status." : "No engagements yet."}</PartnerOpsEmpty>}
-          <ul className="grid gap-4 xl:grid-cols-2">
-            {engagements.map((entry) => (
-              <li key={entry.id} className="nx-surface min-w-0 p-4 sm:p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <h3 className="min-w-0 break-words font-semibold text-[var(--nx-text)]">{packageNames.get(entry.packageId) ?? "Service engagement"}</h3>
-                  <PartnerOpsBadge tone={statuses[entry.status]?.tone}>{partnerOpsLabel(entry.status)}</PartnerOpsBadge>
-                </div>
-                <p className="mt-3 text-sm font-semibold text-[var(--nx-text)]">{partnerOpsMoney(entry.priceCentsSnapshot, entry.currency)}</p>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <Link href={`/tenants/${entry.tenantId}`} className={partnerOpsButton}>Open customer <ArrowUpRight size={16} aria-hidden="true" /></Link>
-                  {canManage && (statuses[entry.status]?.next ?? []).map((next) => (
-                    <button key={next} type="button" onClick={() => open({ kind: "transition", engagement: entry, status: next })} className={partnerOpsButton}>{statuses[next].action}</button>
-                  ))}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {operation && (
-        <PartnerOpsDialog title={title}
-          details={operation.kind === "availability" ? operation.pack.name : operation.kind === "transition" ? packageNames.get(operation.engagement.packageId) ?? "Customer engagement" : operation.kind === "package" ? "New catalog entry" : "Assign an active service package to a customer."}
-          busy={busy} error={actionError} onClose={() => setOperation(null)}>
-          <form onSubmit={submit} className="space-y-4">
-            {operation.kind === "package" && <>
-              <PartnerOpsField label="Package name"><input name="name" required maxLength={160} className={partnerOpsField} /></PartnerOpsField>
-              <PartnerOpsField label="Package key"><input name="key" required minLength={2} maxLength={80} pattern="[a-zA-Z0-9][a-zA-Z0-9_\.\-]*" placeholder="whatsapp-management" className={partnerOpsField} /></PartnerOpsField>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <PartnerOpsField label="Price in USD"><input name="price" type="number" step="0.01" min={0} max={1_000_000} placeholder="Optional" className={partnerOpsField} /></PartnerOpsField>
-                <PartnerOpsField label="Billing cadence">
-                  <select name="interval" defaultValue="MONTHLY" className={partnerOpsField}>
-                    {Object.entries(intervals).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                  </select>
-                </PartnerOpsField>
-              </div>
-              <PartnerOpsField label="Deliverables, separated by commas">
-                <textarea name="deliverables" rows={3} className={`${partnerOpsField} py-2`} />
-              </PartnerOpsField>
-            </>}
-            {operation.kind === "engagement" && <>
-              <WorkspacePicker />
-              <PartnerOpsField label="Service package">
-                <select name="packageId" defaultValue="" required className={partnerOpsField}>
-                  <option value="">Choose package</option>
-                  {activePackages.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-                </select>
-              </PartnerOpsField>
-            </>}
-            {operation.kind === "transition" && <p className="text-sm text-[var(--nx-muted)]">{partnerOpsLabel(operation.engagement.status)} → {partnerOpsLabel(operation.status)}</p>}
-            <footer className="flex flex-wrap justify-end gap-2.5 border-t border-[var(--nx-border)] pt-4">
-              <button type="button" onClick={() => setOperation(null)} disabled={busy} className={partnerOpsButton}>Close</button>
-              <button type="submit" disabled={busy} className={partnerOpsPrimary}>{busy ? "Saving…" : title}</button>
-            </footer>
+            <input value={deliverables} onChange={(e) => setDeliverables(e.target.value)} placeholder="Deliverables, comma-separated" className="mt-3 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <button type="submit" className="mt-3 rounded-md bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Create package</button>
           </form>
-        </PartnerOpsDialog>
-      )}
+          <div className="space-y-2">
+            {packages.length === 0 && <p className="text-sm text-slate-500">No packages.</p>}
+            {packages.map((p) => (
+              <div key={p.id} className="rounded-md border border-slate-200 bg-white p-3 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium text-slate-800">{p.name}</span>
+                  <button onClick={() => void togglePackage(p)} className={`rounded-full border px-2 py-0.5 text-xs font-medium ${p.isActive ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-100 text-slate-500"}`}>
+                    {p.isActive ? "active" : "inactive"}
+                  </button>
+                </div>
+                <p className="mt-1 text-xs text-slate-400">{p.key} · {money(p.priceCents, p.currency)} / {p.interval}</p>
+                {p.deliverables.length > 0 && <p className="mt-1 text-xs text-slate-500">{p.deliverables.join(" · ")}</p>}
+                <code className="mt-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">{p.id}</code>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Engagements */}
+        <div>
+          <h2 className="mb-2 text-base font-semibold text-slate-950">Engagements</h2>
+          <form onSubmit={createEngagement} className="mb-3 rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+            <input value={engTenantId} onChange={(e) => setEngTenantId(e.target.value)} required placeholder="Customer (tenant) ID" className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input value={engPackageId} onChange={(e) => setEngPackageId(e.target.value)} required placeholder="Package ID" className="mt-3 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <button type="submit" className="mt-3 rounded-md bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Create engagement</button>
+          </form>
+          <div className="space-y-2">
+            {engagements.length === 0 && <p className="text-sm text-slate-500">No engagements.</p>}
+            {engagements.map((en) => (
+              <div key={en.id} className="rounded-md border border-slate-200 bg-white p-3 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-slate-500">tenant {en.tenantId.slice(0, 10)}… · {money(en.priceCentsSnapshot, en.currency)}</span>
+                  <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[en.status]}`}>{en.status}</span>
+                </div>
+                {NEXT[en.status]?.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {NEXT[en.status].map((s) => (
+                      <button key={s} onClick={() => void moveEngagement(en.id, s)} className="rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">→ {s}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
     </DashboardShell>
-  );
-}
-
-function WorkspacePicker() {
-  const [query, setQuery] = useState("");
-  const [value, setValue] = useState("");
-  const [matches, setMatches] = useState<{ id: string; name: string }[]>([]);
-  const [error, setError] = useState("");
-  const [searched, setSearched] = useState(false);
-  const [searching, setSearching] = useState(false);
-
-  async function search() {
-    if (searching || !query.trim()) return;
-    setSearching(true);
-    setSearched(true);
-    setError("");
-    try {
-      const params = new URLSearchParams({ limit: "10", search: query.trim() });
-      setMatches(await api.get<typeof matches>(`/api/v1/tenants?${params}`));
-    } catch (caught) {
-      setMatches([]);
-      setError(caught instanceof ApiClientError ? caught.message : "Workspace search failed.");
-    } finally {
-      setSearching(false);
-    }
-  }
-
-  return (
-    <div className="space-y-2.5">
-      <PartnerOpsField label="Search for a customer">
-        <input type="search" value={query} maxLength={80} onChange={(event) => setQuery(event.target.value)} className={partnerOpsField} />
-      </PartnerOpsField>
-      <button type="button" className={partnerOpsButton} onClick={() => void search()} disabled={searching || !query.trim()}><Search size={16} aria-hidden="true" /> {searching ? "Searching…" : "Search customers"}</button>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      {searched && !searching && !error && !matches.length && <p role="status" className="text-sm text-[var(--nx-muted)]">No matching workspaces.</p>}
-      {matches.length > 0 && <ul className="grid max-h-36 gap-1.5 overflow-y-auto">
-        {matches.map((match) => <li key={match.id}><button type="button" aria-pressed={value === match.id} onClick={() => setValue(match.id)} className={partnerOpsButton}>{match.name}</button></li>)}
-      </ul>}
-      <PartnerOpsField label="Customer workspace ID">
-        <input name="tenantId" value={value} onChange={(event) => setValue(event.target.value)} required maxLength={64} className={partnerOpsField} />
-      </PartnerOpsField>
-    </div>
   );
 }

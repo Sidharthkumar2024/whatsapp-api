@@ -13,6 +13,8 @@ import { api, ApiClientError } from "../../src/lib/api";
 import { DealPanel } from "../../src/components/pipeline/DealPanel";
 import { PipelineSettings } from "../../src/components/pipeline/PipelineSettings";
 import { LOST_REASONS, inr, shortDate, type BoardStage, type DealCard, type DealField, type Member, type Pipeline } from "../../src/components/pipeline/types";
+import { KpiRow } from "../../src/components/console/KpiCard";
+import { pipelineKpis } from "../../src/lib/pipelineKpis";
 
 type View = "board" | "list" | "reports";
 const VIEWS = [
@@ -160,6 +162,19 @@ export default function PipelinesPage() {
         </div>
       </header>
 
+      {board && view !== "reports" && (() => {
+        const k = pipelineKpis(board.stages);
+        return (
+          <KpiRow label="Pipeline summary" items={[
+            { label: "Open pipeline", value: inr(k.openValue), note: "Value of open deals", series: k.openValueByStage },
+            { label: "Weighted value", value: inr(k.weightedValue), note: "Open value × stage win %" },
+            { label: "Active deals", value: String(k.openDeals), note: "Deals in open stages", series: k.dealsByStage },
+            { label: "Won", value: inr(k.wonValue), note: `${k.wonDeals} deal${k.wonDeals === 1 ? "" : "s"} won`, accentLast: true },
+            { label: "Win rate", value: k.winRate === null ? "—" : `${k.winRate}%`, note: "Won ÷ closed deals" },
+          ]} />
+        );
+      })()}
+
       <div className="nx-surface mb-4 flex flex-wrap items-center gap-2 p-2.5 sm:p-3">
         <div ref={viewTabs} role="tablist" aria-label="Pipeline view" className="nx-workspace-tabs"
           onKeyDown={(event) => {
@@ -224,7 +239,7 @@ export default function PipelinesPage() {
           {board.stages.map((s) => (
             <section key={s.id} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={(e) => onDrop(e, s.id)}
               className="flex min-h-64 w-[17rem] min-w-[15rem] flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)]">
-              <div className="border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-3.5 py-3" style={{ borderTop: `3px solid ${s.color}` }}>
+              <div className="border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-3.5 py-3" style={{ borderTop: `3px solid ${s.color}`, backgroundImage: `linear-gradient(180deg, color-mix(in srgb, ${s.color} 14%, transparent), transparent)` }}>
                 <h2 className="flex items-center justify-between gap-2 text-sm font-semibold text-[var(--nx-text)]">{s.name}<span className="rounded-full bg-[var(--nx-surface-raised)] px-2 py-0.5 text-xs font-medium text-[var(--nx-muted)]" aria-label={`${s.count} deals`}>{s.count}</span></h2>
                 <p className="mt-1 text-xs text-[var(--nx-muted)]">{inr(s.totalValue)}{s.kind === "OPEN" ? ` · ${s.winPercent}% win probability` : ""}</p>
               </div>

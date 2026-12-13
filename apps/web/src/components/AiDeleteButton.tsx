@@ -14,7 +14,7 @@ export function AiDeleteButton({ name, disabled, onDelete }: {
   return <>
     <button type="button" disabled={disabled} aria-haspopup="dialog"
       onClick={() => dialog.current?.showModal()}
-      className="nx-workspace-button nx-action-danger rounded-lg border-red-300 px-3 dark:border-red-800">
+      className="nx-workspace-button nx-button-danger nx-action-danger rounded-lg px-3">
       <Trash2 size={15} aria-hidden="true" /> Delete
     </button>
     <dialog ref={dialog} aria-labelledby={titleId}
@@ -22,9 +22,9 @@ export function AiDeleteButton({ name, disabled, onDelete }: {
       <h2 id={titleId} className="text-lg font-semibold">Delete {name}?</h2>
       <p className="mt-2 text-sm text-[var(--nx-muted)]">This action is permanent.</p>
       <div className="mt-5 flex justify-end gap-2">
-        <button autoFocus type="button" className="nx-workspace-button rounded-lg"
+        <button autoFocus type="button" className="nx-workspace-button nx-action-neutral nx-semantic-close rounded-lg"
           onClick={() => dialog.current?.close()}>Cancel</button>
-        <button type="button" disabled={disabled} className="nx-workspace-button nx-action-danger rounded-lg"
+        <button type="button" disabled={disabled} className="nx-workspace-button nx-button-danger nx-action-danger rounded-lg"
           onClick={() => { dialog.current?.close(); void onDelete(); }}>
           <Trash2 size={15} aria-hidden="true" /> Confirm delete
         </button>

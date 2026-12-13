@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ChevronDown, ChevronUp, Copy, ExternalLink } from "lucide-react";
-import { SettingsStatusPill } from "../../src/components/SettingsStatusPill";
+import { SettingsStatusPill } from "../../src/components/SettingsConsoleFrame";
 import {
   API_BASE, api, ApiClientError, browserSessionIsCurrent, captureBrowserSession, type BrowserSessionSnapshot,
 } from "../../src/lib/api";
@@ -159,7 +159,7 @@ function SwiftUpiForm({ settings, onSettings, loadedSession }: {
   const activatingLive = enabled && mode === "live" && (!settings.enabled || settings.mode !== mode);
 
   return (
-    <form onSubmit={save} className="min-w-0 space-y-4 rounded-lg border border-slate-200 p-4">
+    <form onSubmit={save} className="min-w-0 space-y-4 rounded-lg border border-slate-200 p-4 text-[var(--nx-text)]">
       <h3 className="text-sm font-semibold text-slate-950">SwiftUPI credentials</h3>
       <p className="text-sm text-slate-600">
         {settings.apiKeyLast4 ? `API key ending in ${settings.apiKeyLast4}.` : "No API key saved."}{" "}

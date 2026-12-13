@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { IndianRupee, Search, Target, Trophy } from "lucide-react";
 import { AgentShell } from "../../../src/components/AgentShell";
 import { useAuth } from "../../../src/hooks/useAuth";
-import { api, ApiClientError } from "../../../src/lib/api";
+import { ApiClientError } from "../../../src/lib/api";
+import { useScopedPlatformApi } from "../../../src/hooks/useScopedPlatformApi";
+import { platformActorUiKey } from "../../../src/lib/platformNavigation";
 
 type LeadStatus =
   | "NEW"
@@ -66,24 +68,34 @@ function currency(value: number | null): string {
 }
 
 export default function AgentLeadsPage() {
-  const { user, loading, signOut } = useAuth({ required: true, roles: ["AGENT"] });
+  const auth = useAuth({ required: true, roles: ["AGENT"] });
+  if (auth.loading || !auth.user) return <p className="p-10 text-sm text-[var(--nx-muted)]">Loading…</p>;
+  return <AgentLeadsWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} user={auth.user} signOut={auth.signOut} />;
+}
+
+function AgentLeadsWorkspace({ user, signOut }: { user: NonNullable<ReturnType<typeof useAuth>["user"]>; signOut: () => void }) {
+  const { api, isCurrent, invalidated } = useScopedPlatformApi();
   const [board, setBoard] = useState<Partial<Record<LeadStatus, Lead[]>>>({});
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      setBoard(await api.get<Record<LeadStatus, Lead[]>>("/api/v1/leads"));
-    } catch (error) {
-      setError(error instanceof ApiClientError ? error.message : "Unable to load your leads.");
-    }
-  }, []);
+  const statusPending = useRef(false);
+  const [readState, setReadState] = useState<"loading" | "loaded" | "error">("loading");
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    if (user) void load();
-  }, [load, user]);
+    const controller = new AbortController();
+    setReadState("loading"); setError(null);
+    void api.get<Record<LeadStatus, Lead[]>>("/api/v1/leads", { signal: controller.signal }).then(data => {
+      if (controller.signal.aborted || !isCurrent()) return;
+      if (!data || typeof data !== "object" || Array.isArray(data) || Object.values(data).some(rows => !Array.isArray(rows))) throw new Error("Invalid lead response");
+      setBoard(data); setReadState("loaded");
+    }).catch(error => {
+      if (controller.signal.aborted || !isCurrent()) return;
+      setError(error instanceof ApiClientError ? error.message : "Unable to load your leads."); setReadState("error");
+    });
+    return () => controller.abort();
+  }, [api, isCurrent, revision]);
 
   const allLeads = useMemo(
     () => STATUSES.flatMap((status) => board[status] ?? []),
@@ -108,7 +120,8 @@ export default function AgentLeadsPage() {
   const wonCount = board.CLOSED_WON?.length ?? 0;
 
   async function changeStatus(lead: Lead, status: LeadStatus) {
-    if (lead.status === status) return;
+    if (lead.status === status || statusPending.current || readState !== "loaded" || !isCurrent()) return;
+    statusPending.current = true;
     setBusyId(lead.id);
     setError(null);
     const previous = board;
@@ -121,26 +134,26 @@ export default function AgentLeadsPage() {
     try {
       await api.patch(`/api/v1/leads/${lead.id}`, { status });
     } catch (error) {
+      if (!isCurrent()) return;
       setBoard(previous);
       setError(error instanceof ApiClientError ? error.message : "Unable to move the lead.");
     } finally {
-      setBusyId(null);
+      statusPending.current = false;
+      if (isCurrent()) setBusyId(null);
     }
   }
 
-  if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
-  }
+  if (invalidated) return <p role="status" className="p-6">The browser account changed. Reopen My leads to continue.</p>;
 
   return (
     <AgentShell user={user} signOut={signOut}>
       <header className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary-700">Personal pipeline</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--ag-green-strong)]">Personal pipeline</p>
           <h1 className="mt-1 text-2xl font-semibold text-slate-950">My leads</h1>
           <p className="mt-1 text-sm text-slate-500">Only leads assigned to you are visible here.</p>
         </div>
-        <label className="relative block sm:w-72">
+        <div className="flex flex-wrap items-end gap-2"><button type="button" disabled={readState === "loading" || busyId !== null} onClick={() => setRevision(value => value + 1)} className="nx-workspace-button min-h-11">{readState === "loading" ? "Refreshing…" : "Refresh leads"}</button><label className="relative block flex-1 sm:w-72">
           <span className="sr-only">Search leads</span>
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" aria-hidden="true" />
           <input
@@ -149,29 +162,31 @@ export default function AgentLeadsPage() {
             placeholder="Search leads…"
             className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
           />
-        </label>
+        </label></div>
       </header>
 
       <div className="mb-5 grid gap-3 sm:grid-cols-3">
-        <Metric icon={Target} label="Assigned leads" value={allLeads.length} />
-        <Metric icon={IndianRupee} label="Pipeline value" value={currency(pipelineValue)} compact />
-        <Metric icon={Trophy} label="Won" value={wonCount} />
+        <Metric icon={Target} label="Assigned leads" value={readState === "loaded" ? allLeads.length : "—"} />
+        <Metric icon={IndianRupee} label="Pipeline value" value={readState === "loaded" ? currency(pipelineValue) : "—"} compact />
+        <Metric icon={Trophy} label="Won" value={readState === "loaded" ? wonCount : "—"} />
       </div>
 
       {error && (
-        <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
-          {error}
+        <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-[var(--nx-danger-border)] bg-[var(--nx-danger-surface)] p-4 text-sm text-[var(--nx-danger-text)]">
+          <p>{error}</p>{readState === "error" && <button type="button" onClick={() => setRevision(value => value + 1)} className="nx-workspace-button min-h-11">Retry leads</button>}
         </div>
       )}
 
+      {readState === "loading" && <p role="status" className="py-8 text-center text-sm text-[var(--nx-muted)]">Loading your leads…</p>}
+      {readState === "error" && <p className="py-8 text-center text-sm text-[var(--nx-muted)]">Lead details are unavailable. Retry to check your pipeline.</p>}
       <div className="grid gap-4 xl:grid-cols-4">
-        {STATUSES.map((status) => {
+        {readState === "loaded" && STATUSES.map((status) => {
           const leads = filtered[status] ?? [];
           return (
-            <section key={status} className="min-w-0 rounded-xl border border-slate-200 bg-slate-100/70 p-3">
+            <section key={status} className="min-w-0 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
               <header className="mb-3 flex items-center justify-between">
-                <h2 className="text-xs font-bold uppercase tracking-wide text-slate-600">{STATUS_LABEL[status]}</h2>
-                <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-500">{leads.length}</span>
+                <h2 className="text-xs font-bold uppercase tracking-wide text-[var(--nx-text)]">{STATUS_LABEL[status]}</h2>
+                <span className="rounded-full bg-[var(--nx-surface)] px-2 py-0.5 text-xs font-semibold text-[var(--nx-muted)]">{leads.length}</span>
               </header>
               <div className="space-y-3">
                 {leads.map((lead) => (
@@ -194,7 +209,7 @@ export default function AgentLeadsPage() {
                       <span className="sr-only">Move {lead.title}</span>
                       <select
                         value={lead.status}
-                        disabled={busyId === lead.id}
+                        disabled={busyId !== null}
                         onChange={(event) => void changeStatus(lead, event.target.value as LeadStatus)}
                         className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 outline-none focus:border-primary-500 disabled:opacity-50"
                       >
@@ -203,7 +218,7 @@ export default function AgentLeadsPage() {
                     </label>
                   </article>
                 ))}
-                {leads.length === 0 && <div className="rounded-lg border border-dashed border-slate-300 bg-white/50 px-3 py-6 text-center text-xs text-slate-400">No leads</div>}
+                {leads.length === 0 && <div className="rounded-lg border border-dashed border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-6 text-center text-xs text-[var(--nx-muted)]">No leads</div>}
               </div>
             </section>
           );

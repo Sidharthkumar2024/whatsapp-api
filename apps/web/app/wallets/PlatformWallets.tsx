@@ -263,14 +263,14 @@ function WalletLedger({ tenantId, type, label, revision }: { tenantId: string; t
           <h2 className="text-base font-semibold text-[var(--nx-text)]">Transactions</h2>
           <p className="mt-1 text-sm text-[var(--nx-muted)]">{label} ledger · amounts in credits</p>
         </div>
-        <label className="grid gap-1 text-xs font-medium text-[var(--nx-muted)]">
-          Direction
-          <select value={direction} onChange={(event) => { setDirection(event.target.value); setPage(1); }} className="nx-workspace-field min-h-10">
+        <div className="grid gap-1 text-xs font-medium text-[var(--nx-muted)]">
+          <label htmlFor="platform-wallet-ledger-direction">Direction</label>
+          <select id="platform-wallet-ledger-direction" value={direction} onChange={(event) => { setDirection(event.target.value); setPage(1); }} className="nx-workspace-field min-h-10">
             <option value="">All transactions</option>
             <option value="CREDIT">Credits</option>
             <option value="DEBIT">Debits</option>
           </select>
-        </label>
+        </div>
       </header>
       {!current && <p role="status" className="p-6 text-sm text-[var(--nx-muted)]">Loading transactions…</p>}
       {current?.error && <LoadError message={current.error} retry={() => setAttempt((value) => value + 1)} />}

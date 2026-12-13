@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "CannedReply" ADD COLUMN "useCount" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN "lastUsedAt" TIMESTAMP(3);

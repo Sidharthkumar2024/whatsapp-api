@@ -5,12 +5,14 @@ import { ChevronDown, RefreshCw } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
+import { WebhookHealthBadge, type WebhookHealth } from "../../src/components/WebhookHealthBadge";
 
 interface Webhook {
   id: string;
   url: string;
   events: string[];
   isActive: boolean;
+  health?: WebhookHealth;
   secret: string;
   createdAt: string;
 }
@@ -397,6 +399,7 @@ export default function WebhooksPage() {
                   <th className="px-4 py-3">URL</th>
                   <th className="px-4 py-3">Events</th>
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Health</th>
                   <th className="px-4 py-3 text-right"></th>
                 </tr>
               </thead>
@@ -443,6 +446,9 @@ export default function WebhooksPage() {
                       >
                         {w.isActive ? "Active" : "Paused"}
                       </button>
+                    </td>
+                    <td className="px-4 py-3">
+                      <WebhookHealthBadge health={w.health} />
                     </td>
                     <td className="px-4 py-3 text-right">
                       {testResult?.id === w.id && (
@@ -499,7 +505,7 @@ export default function WebhooksPage() {
                 {items.length === 0 && (
                   <tr>
                     <td
-                      colSpan={4}
+                      colSpan={5}
                       className="px-4 py-10 text-center text-sm text-[var(--nx-muted)]"
                     >
                       No webhooks yet. Add one to receive event notifications.

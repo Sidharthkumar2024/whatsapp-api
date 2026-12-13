@@ -1,7 +1,7 @@
 "use client";
 
 import { Search, X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiClientError, browserSessionIsCurrent, captureBrowserSession } from "../../src/lib/api";
 import type { TenantSummary, Wallet, WalletListResponse, WalletType } from "./walletTypes";
 
@@ -289,7 +289,12 @@ export function PlatformWalletActionDialog({ action, tenant, wallet, type, label
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="grid gap-1.5 text-sm font-medium text-[var(--nx-text)]">{label}{children}</label>;
+  const id = useId();
+  const controlId = isValidElement<{ id?: string }>(children) ? children.props.id ?? id : id;
+  return <div className="grid gap-1.5 text-sm font-medium text-[var(--nx-text)]">
+    <label htmlFor={controlId}>{label}</label>
+    {isValidElement<{ id?: string }>(children) ? cloneElement(children, { id: controlId }) : children}
+  </div>;
 }
 
 function DestinationPicker({ source, selected, onSelect }: {

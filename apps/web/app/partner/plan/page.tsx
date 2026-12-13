@@ -7,15 +7,13 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
+import { ManagedResellerAddress } from "../../../src/components/partner/ManagedResellerAddress";
 import { api, ApiClientError } from "../../../src/lib/api";
 import { SignupPlanPicker } from "../../../src/components/partner/SignupPlanPicker";
 import { AccountBundleCapacity, type AccountBundleCapacityStatus } from "../../../src/components/partner/AccountBundleCapacity";
-import { ManagedResellerAddress } from "../../../src/components/partner/ManagedResellerAddress";
 
 interface Tier {
-  id: string;
-  code?: string;
-  isActive?: boolean;
+  id: string; code?: string; isActive?: boolean;
   name: string; description: string | null; feePaise: number; termMonths: number; whiteLabel: boolean;
   basicPricePaise: number; fullPricePaise: number; freeAccounts: number; maxTrials: number; trialDays: number;
   includedFullAccounts?: number;
@@ -75,12 +73,7 @@ export default function PartnerPlanPage() {
     const tier = status?.tier;
     const fee = status?.tierFee;
     if (paying || !tier?.id || tier.isActive === false || !fee?.canPay) return;
-    const quote = {
-      tierId: tier.id,
-      amountPaise: fee.feePaise,
-      termMonths: tier.termMonths,
-      paidUntil: fee.paidUntil,
-    };
+    const quote = { tierId: tier.id, amountPaise: fee.feePaise, termMonths: tier.termMonths, paidUntil: fee.paidUntil };
     if (!window.confirm(`Pay ${rupees(quote.amountPaise)} from your partner wallet for ${tier.name} (${quote.termMonths} months)? Your tier will be paid until ${day(fee.nextPaidUntil)}.`)) return;
     setErr(null); setNotice(null); setPaying(true);
     try {
@@ -106,9 +99,7 @@ export default function PartnerPlanPage() {
 
   if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
   const tier = status?.tier;
-  const tierFee = status?.tierFee;
-  const whiteLabelPaymentLabel = tierFee?.paidUntil ? "Renew plan" : "Buy now";
-  const firstPaymentRequired = tierFee?.firstPaymentRequired === true;
+  const firstPaymentRequired = status?.tierFee?.firstPaymentRequired === true;
 
   return (
     <PartnerShell user={user} signOut={signOut}>
@@ -117,66 +108,46 @@ export default function PartnerPlanPage() {
           <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Partner plan</h1>
           <p className="mt-1 text-sm text-[var(--nx-muted)]">Your tier, account pricing and upcoming renewals.</p>
         </div>
-        {tier && !firstPaymentRequired && (tier.whiteLabel || tier.code === "RESELLER") && (
-          <div className="flex flex-wrap gap-2">
-            {(user.partnerRole ?? "OWNER") === "OWNER" ? (
-              <Link href="/partner/pricing" className="nx-button nx-button-secondary nx-header-action">{tier.whiteLabel ? "Customer pricing" : "Reseller pricing"}</Link>
-            ) : null}
-            {tier.whiteLabel ? <Link href="/partner/whitelabel" className="nx-button nx-button-secondary nx-header-action">White-label setup</Link> : null}
-            {tier.whiteLabel && tier.isActive && (user.partnerRole ?? "OWNER") === "OWNER" ? (
-              <Link href="/partner/android-app" className="nx-button nx-button-secondary nx-header-action">Branded Android app</Link>
-            ) : null}
-          </div>
-        )}
+        {tier?.whiteLabel && !firstPaymentRequired && <Link href="/partner/whitelabel" className="nx-button nx-button-secondary nx-header-action">White-label setup</Link>}
       </header>
-      {err && <p role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</p>}
+      {status?.tier?.code === "RESELLER" && <div className="mb-6"><ManagedResellerAddress key={`${user.tenantId}:${user.id}`} /></div>}
+      {err && <p role="alert" className="mb-4 rounded-md border border-red-500 bg-[var(--nx-surface)] p-3 text-sm text-[var(--nx-text)]">{err}</p>}
       {err && !status && (
         <button type="button" onClick={() => { setErr(null); void loadStatus(); }} className="nx-button nx-button-secondary nx-header-action">Retry loading plan</button>
       )}
       {!err && !status && <p role="status" className="text-sm text-[var(--nx-muted)]">Loading partner plan…</p>}
-      {notice && <p role="status" className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      {notice && <p role="status" className="mb-4 rounded-md border border-emerald-500 bg-[var(--nx-surface)] p-3 text-sm text-[var(--nx-text)]">{notice}</p>}
       {status && !tier && (
-        <p className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">No partner tier is assigned yet. Customers you create are not charged per account until NexaFlow assigns your tier.</p>
+        <p className="rounded-md border border-amber-500 bg-[var(--nx-surface)] p-4 text-sm text-[var(--nx-text)]">No partner tier is assigned yet. Customers you create are not charged per account until NexaFlow assigns your tier.</p>
       )}
       {tier && status && (
         <div className="space-y-6">
-          {tier.code === "RESELLER" && <ManagedResellerAddress key={`${user.tenantId}:${user.id}`} />}
-          {tierFee && tierFee.feePaise > 0 && (
-            <section aria-labelledby="tier-fee-heading" className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--nx-border)] p-4 ${tierFee.overdue ? "bg-[var(--nx-warning-soft)]" : "bg-[var(--nx-surface)]"}`}>
+          {status.tierFee && status.tierFee.feePaise > 0 && (
+            <section aria-labelledby="tier-fee-heading" className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-[var(--nx-surface)] p-4 ${status.tierFee.overdue ? "border-red-500" : "border-[var(--nx-border)]"}`}>
               <div>
-                <h2 id="tier-fee-heading" className="text-sm font-semibold text-[var(--nx-text)]">Tier fee · {rupees(tierFee.feePaise)} per {tier.termMonths} months</h2>
-                <p className={`text-sm ${tierFee.overdue ? "font-medium text-[var(--nx-text)]" : "text-[var(--nx-muted)]"}`}>
+                <h2 id="tier-fee-heading" className="text-sm font-semibold text-[var(--nx-text)]">Tier fee · {rupees(status.tierFee.feePaise)} per {tier.termMonths} months</h2>
+                <p className={`text-sm ${status.tierFee.overdue ? "font-medium text-[var(--nx-text)]" : "text-[var(--nx-muted)]"}`}>
                   {firstPaymentRequired
-                    ? "Pay your first term to unlock White-label setup, customer accounts and retail pricing."
-                    : tierFee.overdue
-                      ? "Overdue. Activating and renewing customers is paused until it's paid."
-                      : tierFee.paidUntil
-                        ? `Paid until ${day(tierFee.paidUntil)}.`
-                        : `First payment due by ${day(tierFee.dueBy)}. After that, activating and renewing customers pauses until it's paid.`}
+                    ? "Buy your first term to unlock branding, customer accounts and domain setup. Recharge your wallet, then pay once below."
+                    : status.tierFee.overdue
+                    ? "Overdue. Activating and renewing customers is paused until it's paid."
+                    : status.tierFee.paidUntil
+                      ? `Paid until ${day(status.tierFee.paidUntil)}.`
+                      : `First payment due by ${day(status.tierFee.dueBy)}. After that, activating and renewing customers pauses until it's paid.`}
                 </p>
               </div>
-              {tier.isActive === false && <p className="text-sm text-[var(--nx-muted)]">Contact support to switch to an active plan.</p>}
-              {tier.id && tier.isActive !== false && tierFee.canPay && (
-                <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    disabled={paying}
-                    onClick={() => void payFee()}
-                    aria-describedby={tier.whiteLabel ? "tier-fee-heading tier-fee-method" : undefined}
-                    className="min-h-12 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
-                  >
-                    {paying ? "Paying…" : tier.whiteLabel ? whiteLabelPaymentLabel : `Pay ${rupees(tierFee.feePaise)} from wallet`}
-                  </button>
-                  {tier.whiteLabel && <span id="tier-fee-method" className="text-xs text-[var(--nx-muted)]">Pay from your partner wallet</span>}
-                  {firstPaymentRequired && (
-                    <Link href="/partner/wallet" className="nx-button nx-button-secondary nx-header-action">Fund partner wallet</Link>
-                  )}
-                </div>
+              <div className="flex flex-wrap items-center gap-3">
+              {status.tierFee.canPay && (
+                <button type="button" disabled={paying || tier.isActive === false} onClick={() => void payFee()} className="min-h-12 rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+                  {paying ? "Paying…" : tier.whiteLabel ? `${status.tierFee.paidUntil ? "Renew plan" : "Buy now"} · ${rupees(status.tierFee.feePaise)} from wallet` : `Pay ${rupees(status.tierFee.feePaise)} from wallet`}
+                </button>
               )}
+              <Link href="/partner/wallet" className="text-sm font-semibold text-[var(--ag-green-strong)] underline">Recharge wallet</Link>
+              </div>
             </section>
           )}
-          {!firstPaymentRequired && status.domainSleep?.requiresLivePaidCustomer && (status.domainSleep.asleep || status.domainSleep.sleepsAt) && (
-            <section role="status" className={`rounded-lg border p-4 ${status.domainSleep.asleep ? "border-red-200 bg-red-50" : "border-amber-200 bg-amber-50"}`}>
+          {status.domainSleep?.requiresLivePaidCustomer && (status.domainSleep.asleep || status.domainSleep.sleepsAt) && (
+            <section role="status" className={`rounded-lg border bg-[var(--nx-surface)] p-4 ${status.domainSleep.asleep ? "border-red-500" : "border-amber-500"}`}>
               <h2 className="text-sm font-semibold text-[var(--nx-text)]">
                 {status.domainSleep.asleep ? "Your custom domain is paused" : `Your custom domain pauses on ${day(status.domainSleep.sleepsAt)}`}
               </h2>
@@ -185,12 +156,12 @@ export default function PartnerPlanPage() {
                   ? "Activate one paid customer to reopen branded sign-in and sign-ups."
                   : "Activate a paid customer before this date to keep your domain open."}
               </p>
-              <Link href="/partner/customers" className="mt-2 inline-block text-sm font-semibold text-emerald-700 underline">Manage customers</Link>
+              <Link href="/partner/customers" className="mt-2 inline-block text-sm font-semibold text-[var(--ag-green-strong)] underline">Manage customers</Link>
             </section>
           )}
           <section className="grid gap-4 md:grid-cols-3">
             <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 md:col-span-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">{tier.whiteLabel ? "White-label" : "NexaFlow brand"}</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--ag-green-strong)]">{tier.whiteLabel ? "White-label" : "NexaFlow brand"}</p>
               <h2 className="text-xl font-semibold text-[var(--nx-text)]">{tier.name}</h2>
               {tier.description && <p className="text-sm text-[var(--nx-muted)]">{tier.description}</p>}
               <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
@@ -210,7 +181,7 @@ export default function PartnerPlanPage() {
               <p className="text-sm text-[var(--nx-muted)]">Partner wallet</p>
               <p className="text-2xl font-semibold text-[var(--nx-text)]">{rupees(status.wallet?.balanceCredits ?? 0)}</p>
               <p className="mt-1 text-xs text-[var(--nx-muted)]">Account prices are debited from this wallet when you activate or renew a customer.</p>
-              <Link href="/partner/wallet" className="mt-2 inline-block text-sm font-semibold text-emerald-700 underline">Wallet & recharge</Link>
+              <Link href="/partner/wallet" className="mt-2 inline-block text-sm font-semibold text-[var(--ag-green-strong)] underline">Wallet & recharge</Link>
             </div>
           </section>
 
@@ -229,19 +200,17 @@ export default function PartnerPlanPage() {
           </section>
 
           {!firstPaymentRequired && status.accountBundles && <AccountBundleCapacity value={status.accountBundles} onPurchased={loadStatus} />}
-          {!firstPaymentRequired && status.activationPolicy?.enabled && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">New customer accounts must be activated within {status.activationPolicy.graceDays} days. An unpaid account pauses at its saved deadline; funded activation restores an automatic payment pause. Paid accounts and saved customer data are preserved.</p>}
+          {status.activationPolicy?.enabled && <p role="status" className="rounded-lg border border-amber-500 bg-[var(--nx-surface)] p-4 text-sm text-[var(--nx-text)]">New customer accounts must be activated within {status.activationPolicy.graceDays} days. An unpaid account pauses at its saved deadline; funded activation restores an automatic payment pause. Paid accounts and saved customer data are preserved.</p>}
 
-          {!firstPaymentRequired && status.prices && (
+          {status.prices && (
             <p className="text-sm text-[var(--nx-muted)]">
               Your next account costs {rupees(status.prices.BASIC.chargedPaise)} (basic) or {rupees(status.prices.FULL.chargedPaise)} (full) for a year
               {status.prices.FULL.discountPercent > 0 ? `, including your ${status.prices.FULL.discountPercent}% volume discount` : ""}.
-              New customers start with a {status.activationPolicy?.enabled ? status.activationPolicy.graceDays : tier.trialDays}-day trial; activate them from <Link href="/partner/customers" className="font-semibold text-emerald-700 underline">Customers</Link>.
+              New customers start with a {status.activationPolicy?.enabled ? status.activationPolicy.graceDays : tier.trialDays}-day trial; activate them from <Link href="/partner/customers" className="font-semibold text-[var(--ag-green-strong)] underline">Customers</Link>.
             </p>
           )}
 
-          {!firstPaymentRequired && (
-            <SignupPlanPicker trialDays={status.activationPolicy?.enabled ? status.activationPolicy.graceDays : tier.trialDays} />
-          )}
+          {!firstPaymentRequired && <SignupPlanPicker trialDays={status.activationPolicy?.enabled ? status.activationPolicy.graceDays : tier.trialDays} />}
 
           {referrals?.eligible && referrals.link && (
             <section aria-labelledby="referrals-heading" className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
@@ -258,8 +227,8 @@ export default function PartnerPlanPage() {
                 <a className="rounded-md border border-[var(--nx-border)] px-3 py-1.5 text-sm font-semibold text-[var(--nx-text)]"
                   href={`https://wa.me/?text=${encodeURIComponent(`Try WhatsApp for your business: ${referrals.link}`)}`} target="_blank" rel="noreferrer">Share on WhatsApp</a>
               </div>
-              {copyStatus === "copied" && <p role="status" className="mt-2 text-sm text-emerald-700">Referral link copied.</p>}
-              {copyStatus === "error" && <p role="alert" className="mt-2 text-sm text-red-700">Clipboard access failed. Select the link to copy it.</p>}
+              {copyStatus === "copied" && <p role="status" className="mt-2 text-sm text-[var(--ag-green-strong)]">Referral link copied.</p>}
+              {copyStatus === "error" && <p role="alert" className="mt-2 text-sm text-[var(--nx-text)]">Clipboard access failed. Select the link to copy it.</p>}
               <div className="mt-4 overflow-x-auto">
                 <table className="w-full min-w-[520px] text-sm">
                   <thead className="text-left text-xs text-[var(--nx-muted)]">
@@ -292,7 +261,7 @@ export default function PartnerPlanPage() {
                   {chargesStatus === "loading" && <tr><td colSpan={5} className="px-3 py-6 text-center text-[var(--nx-muted)]">Loading account charges…</td></tr>}
                   {chargesStatus === "error" && <tr><td colSpan={5} className="px-3 py-6 text-center text-[var(--nx-muted)]">
                     <p role="alert">Account charges could not load.</p>
-                    <button type="button" className="mt-2 font-semibold text-emerald-700 underline" onClick={() => void loadCharges()}>Retry loading charges</button>
+                    <button type="button" className="mt-2 font-semibold text-[var(--ag-green-strong)] underline" onClick={() => void loadCharges()}>Retry loading charges</button>
                   </td></tr>}
                   {chargesStatus === "ready" && charges.length === 0 && <tr><td colSpan={5} className="px-3 py-6 text-center text-[var(--nx-muted)]">No account charges yet.</td></tr>}
                   {charges.map((c) => (

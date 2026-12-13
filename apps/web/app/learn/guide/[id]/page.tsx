@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { LEARN_GUIDES } from "../../guides";
 import { LearnGuideArticle } from "../../LearnGuideArticle";
+import { publicPageMetadata } from "../../../../src/lib/publicSeo";
 
 type PageProps = { params: Promise<{ id: string }> };
 
@@ -12,7 +13,7 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params;
   const guide = LEARN_GUIDES.find(item => item.id === id);
-  return guide ? { title: guide.title, description: guide.summary } : {};
+  return guide ? publicPageMetadata(`/learn/guide/${id}`, guide.title, guide.summary) : {};
 }
 
 export default async function LearnGuidePage({ params }: PageProps) {

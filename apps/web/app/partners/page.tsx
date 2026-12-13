@@ -1,10 +1,11 @@
+import { publicPageMetadata } from "../../src/lib/publicSeo";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowDown, ArrowRight, Building2, Check, Layers, Mail, Users } from "lucide-react";
 import { z } from "zod";
 import { resolveApiBase } from "../../src/lib/apiBase";
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
-import { PLATFORM_SUPPORT_EMAIL, PRODUCT_NAME, PUBLIC_BRAND } from "../../src/lib/brand";
+import { PRODUCT_NAME, PUBLIC_BRAND } from "../../src/lib/brand";
 import { partnerPortalHref } from "../../src/lib/portalLinks";
 import { PartnerApplyForm } from "../../src/components/marketing/PartnerApplyForm";
 
@@ -83,7 +84,7 @@ const resellerPortal = partnerPortalHref("/partner/dashboard?portal=reseller");
 
 const models = [
   { title: "Referral", description: "Introduce businesses that can benefit from a shared WhatsApp inbox.", Icon: Users, action: null },
-  { title: "Reseller account", description: "Create a partner workspace and manage client accounts under the Nexa Flow brand.", Icon: Layers, action: { label: "Create a reseller account", href: "/partners/reseller" } },
+  { title: "Reseller account", description: "Create a partner account and manage client accounts under the Nexa Flow brand.", Icon: Layers, action: { label: "Create a reseller account", href: "/partners/reseller" } },
   { title: "White-label account", description: "Set up a customer portal on your own brand and domain.", Icon: Building2, action: { label: "Create a White-label account", href: "/partners/white-label" } },
 ] as const;
 
@@ -130,7 +131,7 @@ function enquiryHref(plan?: string) {
     "",
     "Thank you.",
   ].join("\n");
-  return `mailto:${PLATFORM_SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  return `mailto:${"hello@nexadly.com"}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
 function PartnerPlanCard({ plan, terms, termsLoaded }: { plan: PartnerPlan; terms?: TierTerms; termsLoaded: boolean }) {
@@ -187,10 +188,7 @@ function PartnerPlanCard({ plan, terms, termsLoaded }: { plan: PartnerPlan; term
   );
 }
 
-export const metadata: Metadata = {
-  title: "Partner Program",
-  description: `Explore ${PRODUCT_NAME} referral, reseller and white-label proposals for agencies, consultants and implementation partners.`,
-};
+export const metadata: Metadata = publicPageMetadata("/partners", "Partner Program", `Explore ${PRODUCT_NAME} referral, reseller and white-label proposals for agencies, consultants and implementation partners.`);
 
 export default async function PartnersPage({ searchParams }: { searchParams: Promise<{ tier?: string | string[] }> }) {
   const [{ tier }, tierTerms] = await Promise.all([searchParams, loadPartnerTierTerms()]);
@@ -312,7 +310,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
             <a href={enquiryHref()} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#34571b] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]">
               <Mail aria-hidden="true" className="h-4 w-4" /> Email partner enquiries
             </a>
-            <p className="mt-2 text-sm text-[#5f5f6b]">{PLATFORM_SUPPORT_EMAIL}</p>
+            <p className="mt-2 text-sm text-[#5f5f6b]">{"hello@nexadly.com"}</p>
           </div>
           <div className="divide-y divide-[#e4e4eb] rounded-3xl border border-[#e4e4eb] bg-white px-5 sm:px-6">
             {questions.map(({ question, answer }) => (

@@ -22,6 +22,8 @@ import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError, browserSessionIsCurrent, captureBrowserSession } from "../../src/lib/api";
 import { metaAdsAuthorizationUrl, waitForMetaAdsPopup } from "../../src/lib/metaAdsPopup";
 
+import { isMetaPublicConnectPaused, META_APPROVAL_PENDING_MESSAGE } from "../../src/lib/metaPublicAvailability";
+
 interface Connection {
   adAccountId: string;
   adAccountName: string | null;
@@ -208,6 +210,7 @@ function statusColor(s: string): string {
 }
 
 export default function MetaAdsPage() {
+  const approvalPending = isMetaPublicConnectPaused("ads");
   const { user, access, features, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
@@ -383,7 +386,7 @@ export default function MetaAdsPage() {
   useEffect(() => {
     if (user) {
       void loadConnection();
-      void api
+      if (!approvalPending) void api
         .get<{ metaAds: boolean; googleAds: boolean }>(
           "/api/v1/ads-oauth/readiness",
         )
@@ -445,7 +448,7 @@ export default function MetaAdsPage() {
   }
 
   async function handleOAuthConnect() {
-    if (oauthAttempt.current || saving || oauthReady !== true) return;
+    if (approvalPending || oauthAttempt.current || saving || oauthReady !== true) return;
     if (!adAccountId.trim()) {
       setSaveErr("Enter the Meta ad account ID before continuing.");
       return;
@@ -806,6 +809,7 @@ export default function MetaAdsPage() {
       )}
 
       {oauthNotice && <p role="status" className="nx-surface mb-4 p-3 text-sm text-[var(--nx-text)]">{oauthNotice}</p>}
+      {approvalPending && <p role="status" className="nx-surface mb-4 p-3 text-sm text-[var(--nx-text)]">{META_APPROVAL_PENDING_MESSAGE}</p>}
       {/* Connection card */}
       {!connBusy && !connErr && !conn && !showForm && (
         <section className="mb-6 rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center shadow-sm">
@@ -862,10 +866,10 @@ export default function MetaAdsPage() {
           <button
             type="button"
             onClick={() => void handleOAuthConnect()}
-            disabled={saving || oauthReady !== true}
+            disabled={approvalPending || saving || oauthReady !== true}
             className="mb-4 w-full rounded-md bg-blue-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
           >
-            {oauthReady === false ? "Meta OAuth not configured" : saving ? "Opening Meta…" : "Continue with Meta"}
+            {approvalPending ? "Coming soon" : oauthReady === false ? "Meta OAuth not configured" : saving ? "Opening Meta…" : "Continue with Meta"}
           </button>
           {oauthPending && <div role="status" className="mb-4 space-y-2 text-sm text-[var(--nx-muted)]"><p>Continue in the Meta sign-in window. No new connection is claimed until its saved status is checked.</p><button type="button" className="nx-workspace-button min-h-10" onClick={() => {
             oauthAttempt.current?.controller.abort(); try { oauthAttempt.current?.popup.close(); } catch { /* Browser isolated the popup. */ }

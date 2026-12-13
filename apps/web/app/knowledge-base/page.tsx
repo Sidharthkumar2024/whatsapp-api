@@ -6,6 +6,7 @@ import { AiDeleteButton } from "../../src/components/AiDeleteButton";
 import { AiKnowledgeNav } from "../../src/components/AiKnowledgeNav";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
+import { KnowledgeTestSearch } from "../../src/components/KnowledgeTestSearch";
 
 type Category =
   | "FAQ"
@@ -357,6 +358,7 @@ export default function KnowledgeBasePage() {
                 className="nx-workspace-button nx-workspace-button-primary min-h-11">+ Add source</button>
             </div>
           </div>
+          <KnowledgeTestSearch knowledgeBaseId={currentBase.id} className="mt-4" />
         </section>
       )}
 

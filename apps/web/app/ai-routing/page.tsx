@@ -7,7 +7,11 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import { SettingsStatusPill } from "../../src/components/SettingsStatusPill";
+import {
+  ADMIN_SETTINGS_NAV,
+  SettingsConsoleFrame,
+  SettingsStatusPill,
+} from "../../src/components/SettingsConsoleFrame";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
 import { canEditPlatformOperations } from "../../src/lib/platformNavigation";
@@ -206,13 +210,7 @@ export default function AiRoutingPage() {
       products={products}
       signOut={signOut}
     >
-      <div className="space-y-6">
-        <header>
-          <h1 className="text-2xl font-semibold text-[var(--nx-text)]">AI routing</h1>
-          <p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">
-            Manage the models and providers used by platform AI features.
-          </p>
-        </header>
+      <SettingsConsoleFrame activeKey="ai" navItems={ADMIN_SETTINGS_NAV}>
         {err && (
           <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             {err}
@@ -522,7 +520,7 @@ export default function AiRoutingPage() {
             })}
           </fieldset>
         </section>
-      </div>
+      </SettingsConsoleFrame>
     </DashboardShell>
   );
 }

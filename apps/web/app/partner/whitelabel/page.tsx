@@ -20,7 +20,7 @@ import { PartnerShell } from "../../../src/components/PartnerShell";
 import { api, ApiClientError } from "../../../src/lib/api";
 import { PublicProfileForm } from "../../../src/components/partner/PublicProfileForm";
 import { PartnerSmtpForm } from "../../../src/components/partner/PartnerSmtpForm";
-import { WhiteLabelLaunch, type WhiteLabelPartnerPlan } from "../../../src/components/partner/WhiteLabelLaunch";
+import { WhiteLabelLaunch } from "../../../src/components/partner/WhiteLabelLaunch";
 
 interface Branding {
   id: string;
@@ -34,6 +34,11 @@ interface Branding {
   fontFamily: string;
   fontUrl: string | null;
   customCss: string | null;
+}
+
+interface SetupPlan {
+  tier: { name: string; whiteLabel: boolean; isActive?: boolean } | null;
+  tierFee?: { firstPaymentRequired?: boolean };
 }
 
 interface DomainSummary {
@@ -62,14 +67,14 @@ interface DomainCheckResult {
 }
 
 const DOMAIN_STATUS_LABEL: Record<string, { label: string; cls: string }> = {
-  PENDING_DNS: { label: "Pending DNS", cls: "text-[var(--nx-text)] bg-[var(--nx-warning-soft)] border-[var(--nx-border)]" },
-  DNS_FOUND: { label: "DNS found", cls: "text-[var(--nx-text)] bg-[var(--nx-warning-soft)] border-[var(--nx-border)]" },
-  TXT_VERIFIED: { label: "TXT verified", cls: "text-[var(--nx-text)] bg-[var(--nx-warning-soft)] border-[var(--nx-border)]" },
-  SSL_PENDING: { label: "SSL pending", cls: "text-[var(--nx-text)] bg-[var(--nx-warning-soft)] border-[var(--nx-border)]" },
-  SSL_ACTIVE: { label: "SSL active", cls: "text-[var(--ag-green-strong)] bg-[var(--nx-live-soft)] border-[var(--nx-border)]" },
-  LIVE: { label: "Live", cls: "text-[var(--ag-green-strong)] bg-[var(--nx-live-soft)] border-[var(--nx-border)]" },
-  FAILED: { label: "Failed", cls: "text-[var(--nx-text)] bg-[var(--nx-warning-soft)] border-[var(--nx-border)]" },
-  SUSPENDED: { label: "Suspended", cls: "text-[var(--nx-text)] bg-[var(--nx-warning-soft)] border-[var(--nx-border)]" },
+  PENDING_DNS: { label: "Pending DNS", cls: "text-amber-800 bg-amber-50 border-amber-200" },
+  DNS_FOUND: { label: "DNS found", cls: "text-amber-800 bg-amber-50 border-amber-200" },
+  TXT_VERIFIED: { label: "TXT verified", cls: "text-amber-800 bg-amber-50 border-amber-200" },
+  SSL_PENDING: { label: "SSL pending", cls: "text-amber-800 bg-amber-50 border-amber-200" },
+  SSL_ACTIVE: { label: "SSL active", cls: "text-emerald-700 bg-emerald-50 border-emerald-200" },
+  LIVE: { label: "Live", cls: "text-emerald-700 bg-emerald-50 border-emerald-200" },
+  FAILED: { label: "Failed", cls: "text-rose-700 bg-rose-50 border-rose-200" },
+  SUSPENDED: { label: "Suspended", cls: "text-rose-700 bg-rose-50 border-rose-200" },
 };
 
 function previewTextColor(hex: string): string {
@@ -91,15 +96,6 @@ export default function WhitelabelPage() {
     required: true,
     roles: ["WHITE_LABEL_ADMIN"],
   });
-
-  const tenantId = user?.tenantId;
-  const isOwner = !user?.partnerRole || user.partnerRole === "OWNER";
-  const [planStatus, setPlanStatus] = useState<{ tenantId: string; data: WhiteLabelPartnerPlan } | null>(null);
-  const [failedPlanTenantId, setFailedPlanTenantId] = useState<string | null>(null);
-  const [planRequest, setPlanRequest] = useState(0);
-  const plan = planStatus?.tenantId === tenantId ? planStatus?.data : undefined;
-  const firstPaymentRequired = plan?.tierFee?.firstPaymentRequired === true;
-  const canConfigure = !isOwner || Boolean(plan && !firstPaymentRequired);
 
   // Branding — draft mirrors the loaded record; only sent fields change.
   const [branding, setBranding] = useState<Branding | null>(null);
@@ -125,10 +121,14 @@ export default function WhitelabelPage() {
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [check, setCheck] = useState<DomainCheckResult | null>(null);
+  const [plan, setPlan] = useState<SetupPlan | null>(null);
+  const [planLoaded, setPlanLoaded] = useState(false);
+  const [planReload, setPlanReload] = useState(0);
 
-  async function refreshBranding() {
+  async function refreshBranding(signal?: AbortSignal) {
     try {
-      const data = await api.get<Branding>("/api/v1/partner/whitelabel");
+      const data = await api.get<Branding>("/api/v1/partner/whitelabel", { signal });
+      if (signal?.aborted) return;
       setBranding(data);
       setLogoUrl(data.logoUrl ?? "");
       setLogoSquareUrl(data.logoSquareUrl ?? "");
@@ -138,6 +138,7 @@ export default function WhitelabelPage() {
       setAccentColor(data.accentColor);
       setFontFamily(data.fontFamily);
     } catch (e) {
+      if (signal?.aborted) return;
       setErr(
         e instanceof ApiClientError
           ? `Failed to load branding: ${e.message}`
@@ -146,24 +147,28 @@ export default function WhitelabelPage() {
     }
   }
 
-  async function refreshDomains() {
+  async function refreshDomains(signal?: AbortSignal) {
     setDomainLoad("loading");
     try {
-      const data = await api.get<DomainSummary[]>("/api/v1/domains");
+      const data = await api.get<DomainSummary[]>("/api/v1/domains", { signal });
+      if (signal?.aborted) return;
       setDomains(data);
       setDomainLoad("ready");
     } catch {
+      if (signal?.aborted) return;
       setDomainLoad("error");
     }
   }
 
-  async function refreshEmailSender() {
+  async function refreshEmailSender(signal?: AbortSignal) {
     try {
-      const data = await api.get<EmailSender>("/api/v1/partner/whitelabel/email-sender");
+      const data = await api.get<EmailSender>("/api/v1/partner/whitelabel/email-sender", { signal });
+      if (signal?.aborted) return;
       setSender(data);
       setDraftAddress(data.emailFromAddress ?? "");
       setDraftName(data.emailFromName ?? "");
     } catch (e) {
+      if (signal?.aborted) return;
       setErr(
         e instanceof ApiClientError
           ? `Failed to load email sender settings: ${e.message}`
@@ -176,22 +181,27 @@ export default function WhitelabelPage() {
   }
 
   useEffect(() => {
-    if (!tenantId || !isOwner) return;
+    if (!user?.id || !user.tenantId) return;
     const controller = new AbortController();
-    void api.get<WhiteLabelPartnerPlan>("/api/v1/partner/program", { signal: controller.signal })
-      .then((data) => setPlanStatus({ tenantId, data }))
-      .catch(() => {
-        if (!controller.signal.aborted) setFailedPlanTenantId(tenantId);
-      });
+    setPlan(null);
+    setPlanLoaded(false);
+    setErr(null);
+    setBranding(null);
+    setDomains(null);
+    setSender(null);
+    void api.get<SetupPlan>("/api/v1/partner/program", { signal: controller.signal }).then(async (data) => {
+      if (controller.signal.aborted) return;
+      setPlan(data);
+      setPlanLoaded(true);
+      if (!data.tier?.whiteLabel || data.tier.isActive === false || data.tierFee?.firstPaymentRequired) return;
+      await Promise.all([refreshBranding(controller.signal), refreshDomains(controller.signal), refreshEmailSender(controller.signal)]);
+    }).catch((error) => {
+      if (controller.signal.aborted) return;
+      setPlanLoaded(true);
+      setErr(error instanceof ApiClientError ? error.message : "Unable to check your White-label plan.");
+    });
     return () => controller.abort();
-  }, [isOwner, tenantId, planRequest]);
-
-  useEffect(() => {
-    if (!user || !canConfigure) return;
-    void refreshBranding();
-    void refreshDomains();
-    void refreshEmailSender();
-  }, [user, canConfigure]);
+  }, [user?.id, user?.tenantId, planReload]);
 
   async function saveBranding(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -268,25 +278,38 @@ export default function WhitelabelPage() {
     return <div className="p-10 text-center text-sm text-[var(--nx-muted)]">Loading Configuration Panel…</div>;
   }
 
+  if (!plan?.tier?.whiteLabel || plan.tier.isActive === false || plan.tierFee?.firstPaymentRequired) {
+    const unpaid = plan?.tierFee?.firstPaymentRequired === true;
+    return (
+      <PartnerShell user={user} signOut={signOut}>
+        <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">White-label setup and domains</h1>
+        {!planLoaded ? <p role="status" className="mt-4 text-sm text-[var(--nx-muted)]">Checking your plan…</p> : (
+          <section className="nx-surface mt-6 space-y-3 p-5">
+            <h2 className="text-lg font-semibold text-[var(--nx-text)]">{unpaid ? "Buy your White-label plan to begin" : err ? "Your plan could not load" : "White-label plan required"}</h2>
+            <p role={err ? "alert" : undefined} className="text-sm text-[var(--nx-muted)]">
+              {err ?? (unpaid ? "Recharge your partner wallet and pay your first term. Branding, customer domains and email settings unlock after payment." : "Choose an active White-label plan to configure your own customer portal and sender branding.")}
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <Link href="/partner/plan" className="nx-button nx-button-primary">{unpaid ? "Buy plan" : "View partner plan"}</Link>
+              {unpaid && <Link href="/partner/wallet" className="nx-button nx-button-secondary">Recharge wallet</Link>}
+              {err && <button type="button" className="nx-button nx-button-secondary" onClick={() => setPlanReload(value => value + 1)}>Retry plan check</button>}
+            </div>
+          </section>
+        )}
+      </PartnerShell>
+    );
+  }
+
   const senderHasEdits = (sender?.emailFromAddress ?? "") !== draftAddress.trim() ||
     (sender?.emailFromName ?? "") !== draftName.trim();
 
   return (
     <PartnerShell user={user} signOut={signOut}>
-      <header className="nx-surface mb-5 flex flex-wrap items-start justify-between gap-4 p-5 sm:p-6">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">White-label setup and domains</h1>
-          <p className="mt-1.5 text-sm leading-6 text-[var(--nx-muted)]">
-            Set up your customer-facing brand, website and email.
-          </p>
-        </div>
-        {canConfigure && (
-          <div className="flex flex-wrap gap-2">
-            <a href="#white-label-launch" className="nx-workspace-button min-h-11 px-4">DNS instructions and setup status</a>
-            <Link href="/partner/domains" className="nx-workspace-button min-h-11 px-4">Domain health</Link>
-            <a href="#partner-smtp" className="nx-workspace-button min-h-11 px-4">Email server and notifications</a>
-          </div>
-        )}
+      <header className="mb-8">
+        <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">White-label setup and domains</h1>
+        <p className="text-sm text-[var(--nx-muted)]">
+          Configure branding visuals, custom domains, and transactional emails for your customer portals.
+        </p>
       </header>
 
       {notice && (
@@ -300,20 +323,7 @@ export default function WhitelabelPage() {
         </div>
       )}
 
-      {isOwner && !plan && (
-        failedPlanTenantId === tenantId ? (
-          <div className="nx-surface mb-6 flex flex-wrap items-center gap-3 p-4">
-            <p role="alert" className="text-sm">Your Partner plan could not load.</p>
-            <button type="button" className="nx-workspace-button min-h-11 px-4" onClick={() => {
-              setFailedPlanTenantId(null);
-              setPlanRequest((request) => request + 1);
-            }}>Retry</button>
-            <Link href="/partner/plan" className="nx-workspace-button min-h-11 px-4">Partner plan</Link>
-          </div>
-        ) : <p role="status" className="mb-6 text-sm text-[var(--nx-muted)]">Loading Partner plan…</p>
-      )}
-
-      {canConfigure && <div className="grid gap-6 lg:grid-cols-2 mb-8">
+      <div className="grid gap-6 lg:grid-cols-2 mb-8">
         {/* Branding — real fields, real API */}
         <section className="nx-surface p-4 sm:p-6">
           <h2 className="text-base font-semibold text-[var(--nx-text)] mb-4">Branding</h2>
@@ -469,13 +479,12 @@ export default function WhitelabelPage() {
             Updates as you edit the form above — save to apply it to your live customer portals.
           </p>
         </section>
-      </div>}
+      </div>
 
-      {tenantId && isOwner && plan && (
+      {user.tenantId && (!user.partnerRole || user.partnerRole === "OWNER") && (
         <WhiteLabelLaunch
-          key={tenantId}
-          tenantId={tenantId}
-          initialPlan={plan}
+          key={user.tenantId}
+          tenantId={user.tenantId}
           initialBrandName={branding?.brandName ?? ""}
           branding={{
             logoUrl: logoUrl.trim() || undefined,
@@ -486,29 +495,14 @@ export default function WhitelabelPage() {
             accentColor,
             fontFamily: fontFamily.trim() || undefined,
           }}
-          disabled={brandingBusy || (!branding && !firstPaymentRequired)}
-          onSave={(brandName, paidUntil) => {
+          disabled={!branding || brandingBusy}
+          onSave={(brandName) => {
             if (brandName !== undefined) setBranding((current) => current && { ...current, brandName });
-            if (firstPaymentRequired && paidUntil) {
-              setPlanStatus((current) => {
-                const fee = current?.data.tierFee;
-                if (!current || current.tenantId !== tenantId || !fee) return current;
-                return {
-                  tenantId,
-                  data: {
-                    ...current.data,
-                    tierFee: { ...fee, firstPaymentRequired: false, overdue: false, canPay: false, paidUntil },
-                  },
-                };
-              });
-            } else {
-              void refreshDomains();
-            }
+            void refreshDomains();
           }}
         />
       )}
 
-      {canConfigure && <>
       <PublicProfileForm brandName={branding?.brandName} onSave={(brandName) => setBranding((current) => current && { ...current, brandName })} />
 
       <PartnerSmtpForm />
@@ -544,7 +538,7 @@ export default function WhitelabelPage() {
             {domains.map((d) => {
               const s = DOMAIN_STATUS_LABEL[d.status] ?? {
                 label: d.status,
-                cls: "text-[var(--nx-muted)] bg-[var(--nx-surface-raised)] border-[var(--nx-border)]",
+                cls: "text-[var(--nx-muted)] bg-[var(--nx-surface-raised)]0/10 border-slate-500/20",
               };
               return (
                 <li
@@ -643,7 +637,6 @@ export default function WhitelabelPage() {
           </div>
         )}
       </section>
-      </>}
     </PartnerShell>
   );
 }

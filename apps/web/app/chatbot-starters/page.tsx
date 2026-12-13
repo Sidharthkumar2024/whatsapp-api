@@ -173,11 +173,12 @@ export default function ChatbotStartersPage() {
             <label className="block text-sm font-medium">Description
               <input maxLength={500} className={field} value={draft.description} onChange={(event) => change({ description: event.target.value })} />
             </label>
-            <label className="block text-sm font-medium">Trigger
-              <select className={`${field} nx-workspace-select`} value={draft.trigger} onChange={(event) => change({ trigger: event.target.value as Draft["trigger"] })}>
+            <div>
+              <label htmlFor="starter-trigger" className="block text-sm font-medium">Trigger</label>
+              <select id="starter-trigger" className={`${field} nx-workspace-select`} value={draft.trigger} onChange={(event) => change({ trigger: event.target.value as Draft["trigger"] })}>
                 {Object.entries(triggerLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
-            </label>
+            </div>
             {draft.trigger === "keyword" && <div>
               <label htmlFor="starter-keywords" className="block text-sm font-medium">Keywords</label>
               <input id="starter-keywords" required aria-describedby="starter-keywords-hint" className={field} value={draft.keywords} onChange={(event) => change({ keywords: event.target.value })} />

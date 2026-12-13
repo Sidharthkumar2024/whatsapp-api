@@ -12,6 +12,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { API_BASE } from "../../src/lib/api";
 import { DEFAULT_API_KEY_RATE_LIMIT, PUBLIC_API_ERRORS } from "@nexaflow/shared";
+import { CodeTabs } from "../../src/components/CodeTabs";
 
 const BASE = `${API_BASE}/api/public/v1`;
 // Checks X-NexaFlow-Signature-256 ("t=<seconds>,v1=<hex>"), signed over "<t>.<raw body>".
@@ -34,6 +35,9 @@ const REFERENCE_RESOURCES = [
   { href: "/developer", label: "Manage API keys and download OpenAPI", icon: KeyRound, ownerOnly: true },
   { href: "/docs#api", label: "Integration quickstart", icon: BookOpen },
   { href: "/docs#incoming-webhook", label: "Incoming webhook guide", icon: Webhook },
+  { href: "/docs#channel-workflows", label: "Channel workflow guides", icon: BookOpen },
+  { href: "/docs#meta-connections", label: "Meta connection setup", icon: BookOpen },
+  { href: "/docs#youtube-authorization", label: "YouTube authorization", icon: BookOpen },
 ];
 const SECTION_LINK = "nx-workspace-button min-h-11 min-w-0 px-3 py-2 text-center";
 
@@ -402,6 +406,8 @@ export default function ApiDocsPage() {
           Programmatic access to contacts, leads, conversations, template
           messaging and chatbot flows. Try the read-only API key check before sending a message.
         </p>
+        <p className="mt-3 max-w-3xl text-sm leading-6 text-[var(--nx-muted)]">This reference covers workspace-key endpoints under <code>/api/public/v1</code>. SMS and email campaigns, Instagram reply bindings and YouTube publishing or bots use signed-in dashboard workflows. Internal <code>/api/v1</code> routes are not public API-key operations; follow Channel workflow guides for setup.</p>
+        <p className="mt-3 max-w-3xl text-sm leading-6 text-[var(--nx-muted)]">Home → Connect now starts customer Meta authorization; a workspace key cannot replace it. Phone registration and the customer&apos;s own Meta payment method remain separate checks. Facebook/Instagram publishing does not connect DM/Messenger bots. YouTube publishing, comments and live chat each require their documented channel consent; External Testing access is not provider verification.</p>
         <nav aria-label="API reference resources" className="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
           {REFERENCE_RESOURCES.filter((resource) => !resource.ownerOnly || user.role === "BUSINESS_ADMIN").map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href} className="flex min-h-12 min-w-0 items-center gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm font-semibold text-[var(--nx-text)] transition-colors hover:border-[var(--nx-border-strong)] hover:bg-[var(--nx-surface-raised)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)]">
@@ -520,7 +526,7 @@ export default function ApiDocsPage() {
                     <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
                       Example request
                     </div>
-                    <CodeBlock code={e.curl} />
+                    <CodeTabs curl={e.curl} />
                   </div>
                   <div className="min-w-0">
                     <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -569,6 +575,7 @@ export default function ApiDocsPage() {
           <li><code>X-NexaFlow-Delivery</code> is the same on every retry of one delivery: use it to ignore repeats. Delivery is at least once and not in order.</li>
           <li>Answer with any 2xx within 8 seconds. Redirects count as failures. Failed deliveries are retried after 1 min, 5 min, 30 min, 2 h, 6 h and 12 h (about 21 hours).</li>
           <li>Events: {WEBHOOK_EVENTS.map((e, i) => <span key={e}>{i ? ", " : ""}<code>{e}</code></span>)}. Send test delivers a <code>TEST</code> event.</li>
+          <li><code>APPOINTMENT_BOOKED</code> data: <code>appointmentId</code>, <code>contactId</code>, <code>serviceId</code>, <code>serviceName</code>, <code>scheduledAt</code>, <code>source</code>, and who the booking is with: <code>staffUserId</code> and <code>staffName</code> (both <code>null</code> when no one is assigned).</li>
         </ul>
         {user.role === "BUSINESS_ADMIN" && <Link href="/webhooks" className={`${SECTION_LINK} mt-3 max-w-full`}>Manage outgoing webhooks and delivery logs</Link>}
         <div className="mt-3">

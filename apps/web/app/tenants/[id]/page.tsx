@@ -3,6 +3,9 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import type { AuthUserPublic } from "@nexaflow/shared";
+import { canEditPlatformOperations, canManagePlatformFinance, canUsePlatformSupport, canManagePlatformFeatureOverrides, platformActorUiKey } from "../../../src/lib/platformNavigation";
+import { useScopedUiSession } from "../../../src/hooks/useScopedUiSession";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { CustomerWhatsAppConnectionDialog } from "../../../src/components/CustomerWhatsAppConnectionDialog";
@@ -97,25 +100,27 @@ function parseColors(raw: string | null): BrandColors {
 }
 
 export default function TenantDetailPage() {
-  const router = useRouter();
   const params = useParams<{ id: string }>();
-  const id = params?.id;
+  const { user, access, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
+  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  return <TenantDetailWorkspace key={`${platformActorUiKey(user, access?.permissions)}:${params?.id}`} id={params?.id} user={user} signOut={signOut} />;
+}
 
-  const {
-    user,
-    loading: authLoading,
-    signOut,
-  } = useAuth({
-    required: true,
-    roles: ["SUPER_ADMIN"],
-  });
+function TenantDetailWorkspace({ id, user, signOut }: { id?: string; user: AuthUserPublic; signOut: ReturnType<typeof useAuth>["signOut"] }) {
+  const router = useRouter();
+  const { isCurrent, invalidated } = useScopedUiSession();
+  const canEditTenant = canEditPlatformOperations(user.platformRole);
+  const canFinance = canManagePlatformFinance(user.platformRole);
+  const canAssignPlan = (user.platformRole ?? "OWNER") === "OWNER";
+  const canSupport = canUsePlatformSupport(user.platformRole);
+  const canOverrideFeatures = canManagePlatformFeatureOverrides(user.platformRole);
   const [tenant, setTenant] = useState<TenantDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showWhatsAppConnection, setShowWhatsAppConnection] = useState(false);
   const [supportCustomer, setSupportCustomer] =
     useState<SupportAccessCustomer | null>(null);
-  const [showWhatsAppConnection, setShowWhatsAppConnection] = useState(false);
   const [featureRegistry, setFeatureRegistry] = useState<
     Array<{ key: string; label: string }>
   >([]);
@@ -150,10 +155,11 @@ export default function TenantDetailPage() {
   });
 
   const load = useCallback(async () => {
-    if (!id) return;
+    if (!id || !isCurrent()) return;
     setErr(null);
     try {
       const data = await api.get<TenantDetail>(`/api/v1/tenants/${id}`);
+      if (!isCurrent()) return;
       setTenant(data);
       const colors = parseColors(data.brandColors);
       setForm({
@@ -173,12 +179,12 @@ export default function TenantDetailPage() {
         partnerMarginEnabled: data.partnerMarginEnabled,
       });
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to load tenant");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Failed to load tenant");
     }
-  }, [id]);
+  }, [id, isCurrent]);
 
   const loadFeatures = useCallback(async () => {
-    if (!id) return;
+    if (!id || !isCurrent()) return;
     try {
       const [reg, current] = await Promise.all([
         api.get<Array<{ key: string; label: string }>>(
@@ -188,28 +194,30 @@ export default function TenantDetailPage() {
           `/api/v1/admin/tenants/${id}/features`,
         ),
       ]);
+      if (!isCurrent()) return;
       setFeatureRegistry(reg);
       setFeatures(current.features);
     } catch {
       // Non-fatal — UI just doesn't show the section
     }
-  }, [id]);
+  }, [id, isCurrent]);
 
   async function toggleFeature(key: string) {
+    if (!canOverrideFeatures || !isCurrent()) return;
     const next = !features[key];
     setFeatureSaving(true);
     try {
       const result = await api.patch<{ features: Record<string, boolean> }>(
         `/api/v1/admin/tenants/${id}/features`,
-        { features: {[key]: next } },
+        { features: { [key]: next } },
       );
-      setFeatures(result.features);
+      if (isCurrent()) setFeatures(result.features);
     } catch (e) {
-      setErr(
+      if (isCurrent()) setErr(
         e instanceof ApiClientError ? e.message : "Failed to toggle feature",
       );
     } finally {
-      setFeatureSaving(false);
+      if (isCurrent()) setFeatureSaving(false);
     }
   }
 
@@ -219,34 +227,37 @@ export default function TenantDetailPage() {
    * we want the full history for the audit panel.
    */
   const loadCreditLines = useCallback(async () => {
-    if (!id) return;
+    if (!id || !isCurrent()) return;
     try {
       const lines = await api.get<CreditLine[]>(
         `/api/v1/admin/credit-lines?tenantId=${id}&limit=50`,
       );
+      if (!isCurrent()) return;
       setCreditLines(lines);
     } catch {
-      setCreditLines([]);
+      if (isCurrent()) setCreditLines([]);
     }
-  }, [id]);
+  }, [id, isCurrent]);
 
   const loadTemplates = useCallback(async () => {
-    if (!id) return;
+    if (!id || !isCurrent()) return;
     try {
       const data = await api.get<{ templates: AdminTemplateRow[] }>(
         `/api/v1/admin/tenants/${id}/templates`,
       );
+      if (!isCurrent()) return;
       setWaTemplates(data.templates);
     } catch {
-      setWaTemplates([]);
+      if (isCurrent()) setWaTemplates([]);
     }
-  }, [id]);
+  }, [id, isCurrent]);
 
   async function openCreditLine() {
-    if (!id) return;
+    if (!id || !isCurrent()) return;
+    if (!canFinance) return;
     const limit = Number(newLineLimit);
     if (!Number.isInteger(limit) || limit < 1) {
-      setErr("Limit must be a positive integer (credits).");
+      if (isCurrent()) setErr("Limit must be a positive integer (credits).");
       return;
     }
     setCreditLineBusy(true);
@@ -263,17 +274,18 @@ export default function TenantDetailPage() {
       }
       if (newLineNotes.trim()) body.notes = newLineNotes.trim();
       await api.post("/api/v1/admin/credit-lines", body);
+      if (!isCurrent()) return;
       setInfo("Credit line opened. Wallet flipped to POSTPAID.");
       setNewLineLimit("");
       setNewLineDueDate("");
       setNewLineNotes("");
       await loadCreditLines();
     } catch (e) {
-      setErr(
+      if (isCurrent()) setErr(
         e instanceof ApiClientError ? e.message : "Failed to open credit line.",
       );
     } finally {
-      setCreditLineBusy(false);
+      if (isCurrent()) setCreditLineBusy(false);
     }
   }
 
@@ -281,11 +293,13 @@ export default function TenantDetailPage() {
     lineId: string,
     kind: "suspend" | "reactivate" | "close",
   ) {
+    if (!canFinance || !isCurrent()) return;
     setCreditLineBusy(true);
     setErr(null);
     setInfo(null);
     try {
       await api.post(`/api/v1/admin/credit-lines/${lineId}/${kind}`, {});
+      if (!isCurrent()) return;
       setInfo(
         kind === "close"
           ? "Credit line closed. Wallet reset to PREPAID."
@@ -295,13 +309,13 @@ export default function TenantDetailPage() {
       );
       await loadCreditLines();
     } catch (e) {
-      setErr(
+      if (isCurrent()) setErr(
         e instanceof ApiClientError
           ? e.message
           : `Failed to ${kind} credit line.`,
       );
     } finally {
-      setCreditLineBusy(false);
+      if (isCurrent()) setCreditLineBusy(false);
     }
   }
 
@@ -314,36 +328,19 @@ export default function TenantDetailPage() {
     }
   }, [id, load, loadCreditLines, loadFeatures, loadTemplates, user]);
 
-  if (authLoading || !user)
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
-  if (!tenant) {
-    return (
-      <DashboardShell user={user} signOut={signOut}>
-        <p role={err ? "alert" : "status"} className="p-5 text-sm text-[var(--nx-muted)]">
-          {err ?? "Loading workspace…"}
-        </p>
-        {err && <button type="button" onClick={() => void load()} className="nx-workspace-button min-h-11 px-4">Retry</button>}
-      </DashboardShell>
-    );
-  }
+  if (invalidated) return <p role="status">The browser account changed. Reopen the tenant to continue.</p>;
+  if (!tenant && !err)
+    return <div className="p-10 text-sm text-slate-500">Loading tenant…</div>;
 
-  const isPartner = tenant.type === "WHITE_LABEL";
-  const isWhiteLabelCustomer = tenant.customerScope === "white-label";
-  const canEditBranding = isPartner || isWhiteLabelCustomer;
-  const directory = isPartner
+  const directory = tenant?.type === "WHITE_LABEL"
     ? { href: "/partner-overview", label: "Partners" }
-    : isWhiteLabelCustomer
+    : tenant?.customerScope === "white-label"
       ? { href: "/white-label-customers", label: "White-label customers" }
       : { href: "/tenants", label: "Customers" };
-  const accountType = isPartner
-    ? "Partner workspace"
-    : isWhiteLabelCustomer
-      ? "White-label customer"
-      : tenant.type === "DIRECT" ? "Direct customer" : "Partner customer";
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!id) return;
+    if (!id || !canEditTenant || !isCurrent()) return;
     setErr(null);
     setInfo(null);
     setBusy(true);
@@ -352,105 +349,112 @@ export default function TenantDetailPage() {
         name: form.name,
         status: form.status,
         domain: form.domain || undefined,
+        logoUrl: form.logoUrl || undefined,
+        brandColors: {
+          primary: form.primary,
+          secondary: form.secondary,
+          accent: form.accent,
+        },
+        customCss: form.customCss || undefined,
         messageQuotaPerMonth: form.messageQuotaPerMonth,
         contactLimit: form.contactLimit,
         agentLimit: form.agentLimit,
         aiCreditsPerMonth: form.aiCreditsPerMonth,
       };
-      if (canEditBranding) {
-        payload.logoUrl = form.logoUrl || undefined;
-        payload.brandColors = {
-          primary: form.primary,
-          secondary: form.secondary,
-          accent: form.accent,
-        };
-        payload.customCss = form.customCss || undefined;
-      }
-      if (isPartner) {
+      if (tenant?.type === "WHITE_LABEL") {
         payload.partnerModel = form.partnerModel;
         payload.partnerMarginEnabled = form.partnerMarginEnabled;
       }
       await api.patch(`/api/v1/tenants/${id}`, payload);
+      if (!isCurrent()) return;
       setInfo("Tenant updated.");
       await load();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Update failed");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Update failed");
     } finally {
-      setBusy(false);
+      if (isCurrent()) setBusy(false);
     }
   }
 
   async function suspend() {
-    if (!id || !tenant) return;
-    if (!confirm(`Suspend ${tenant.name}? Users will be locked out.`)) return;
+    if (!id || !tenant || !canEditTenant || !isCurrent()) return;
+    if (!confirm(`Suspend ${tenant.name}? Users will be locked out.`) || !isCurrent()) return;
     try {
       await api.patch(`/api/v1/tenants/${id}`, { status: "SUSPENDED" });
       await load();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Suspend failed");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Suspend failed");
     }
   }
 
   async function activate() {
-    if (!id) return;
+    if (!id || !canEditTenant || !isCurrent()) return;
     try {
       await api.patch(`/api/v1/tenants/${id}`, { status: "ACTIVE" });
       await load();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Activate failed");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Activate failed");
     }
   }
 
   async function softDelete() {
-    if (!id || !tenant) return;
-    if (!confirm(`Soft-delete ${tenant.name}? This sets status to DELETED.`))
+    if (!id || !tenant || !canEditTenant || !isCurrent()) return;
+    if (!confirm(`Soft-delete ${tenant.name}? This sets status to DELETED.`) || !isCurrent())
       return;
     try {
       await api.delete(`/api/v1/tenants/${id}`);
-      router.push(directory.href);
+      if (isCurrent()) router.push(directory.href);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Delete failed");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Delete failed");
     }
   }
 
   return (
     <DashboardShell user={user} signOut={signOut}>
-      <header className="nx-surface mb-7 flex flex-col gap-5 p-5 sm:p-6 xl:flex-row xl:items-end xl:justify-between">
-        <div className="min-w-0">
+      <header className="nx-surface mb-6 flex flex-col gap-4 bg-gradient-to-br from-white to-[#f8f7ff] p-5 lg:flex-row lg:items-start lg:justify-between">
+        <div>
           <Link
             href={directory.href}
-            className="nx-workspace-button inline-flex min-h-10 items-center gap-2 px-3"
+            className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-[#5c52d6]"
           >
-            <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-            {directory.label}
+            <ArrowLeft className="h-4 w-4" />
+            Customers
           </Link>
-          <h1 className="mt-4 break-words text-2xl font-semibold text-[var(--nx-text)]">{tenant.name}</h1>
-          <p className="mt-1 text-sm text-[var(--nx-muted)]">
-            {accountType} · Created {new Date(tenant.createdAt).toLocaleDateString()}
+          <h1 className="mt-1 text-2xl font-semibold">
+            {tenant?.name ?? "Tenant"}
+          </h1>
+          <p className="text-sm text-slate-500">
+            {tenant?.type} · created{" "}
+            {tenant && new Date(tenant.createdAt).toLocaleDateString()}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {["BUSINESS", "DIRECT"].includes(tenant.type) && tenant.status !== "DELETED" && (
+        <div className="flex flex-wrap gap-2">
+          {canAssignPlan && tenant && tenant.status !== "DELETED" && <Link href={`/billing?tenant=${encodeURIComponent(tenant.id)}#assign-plan`} className="nx-workspace-button inline-flex min-h-11 items-center gap-2 px-3"><CreditCard aria-hidden="true" className="h-4 w-4" /> Assign/change plan</Link>}
+          {tenant && ["BUSINESS", "DIRECT"].includes(tenant.type) && tenant.status !== "DELETED" && (
             <button type="button" onClick={() => setShowWhatsAppConnection(true)} className="nx-workspace-button inline-flex min-h-11 items-center gap-2 px-3">
               <MessageCircle aria-hidden="true" className="h-4 w-4" /> WhatsApp connection
             </button>
           )}
-          {tenant?.status === "ACTIVE" && tenant.type === "BUSINESS" && (
+          {canSupport && tenant?.type === "BUSINESS" && tenant.status === "ACTIVE" && (
             <button
               type="button"
-              onClick={() => setSupportCustomer({ id: tenant.id, name: tenant.name })}
-              className="nx-button nx-button-brand min-h-11"
+              onClick={() =>
+                tenant
+                  ? setSupportCustomer({ id: tenant.id, name: tenant.name })
+                  : undefined
+              }
+              className="nx-button nx-button-brand"
               title="Enter the one-time support PIN supplied by this customer."
             >
               <ArrowUpRight className="h-4 w-4" />
               Open with customer PIN
             </button>
           )}
-          {tenant?.status === "ACTIVE" ? (
+          {canEditTenant && (tenant?.status === "ACTIVE" ? (
             <button
               type="button"
               onClick={suspend}
-              className="nx-button min-h-11 border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+              className="nx-button border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
             >
               <PauseCircle className="h-4 w-4" />
               Suspend
@@ -459,34 +463,25 @@ export default function TenantDetailPage() {
             <button
               type="button"
               onClick={activate}
-              className="nx-button min-h-11 border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+              className="nx-button border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
             >
               <PlayCircle className="h-4 w-4" />
               Reactivate
             </button>
-          ) : null}
-          <button
+          ) : null)}
+          {canEditTenant && <button
             type="button"
             onClick={softDelete}
-            className="nx-button nx-button-danger min-h-11"
+            className="nx-button nx-button-danger"
           >
             <Trash2 className="h-4 w-4" />
             Delete
-          </button>
+          </button>}
         </div>
       </header>
 
-      {tenant && showWhatsAppConnection && (
-        <CustomerWhatsAppConnectionDialog
-          key={tenant.id}
-          name={tenant.name}
-          endpoint={`/api/v1/tenants/${encodeURIComponent(tenant.id)}/whatsapp-connection`}
-          onClose={() => setShowWhatsAppConnection(false)}
-        />
-      )}
-
       {tenant?._count && (
-        <div className="mb-7 grid grid-cols-2 gap-4 md:grid-cols-4">
+        <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
           <StatBox label="Users" value={tenant._count.users} />
           <StatBox label="Contacts" value={tenant._count.contacts} />
           <StatBox label="Campaigns" value={tenant._count.campaigns} />
@@ -505,11 +500,14 @@ export default function TenantDetailPage() {
         </div>
       )}
 
-      <form onSubmit={save} className="space-y-7">
-        <section className="nx-surface p-5 sm:p-6">
-          <h2 className="mb-5 text-base font-semibold text-[var(--nx-text)]">Workspace details</h2>
+      {!canEditTenant && <p role="status" className="nx-surface mb-4 p-3 text-sm">Customer account details are read-only for your platform role. Available support and finance actions retain their own permissions.</p>}
+      <form onSubmit={save} className="space-y-6"><fieldset disabled={!canEditTenant || busy} className="space-y-6">
+        <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <h2 className="mb-4 text-sm font-medium uppercase tracking-wide text-slate-500">
+            Identity
+          </h2>
           <div className="grid gap-4 md:grid-cols-2">
-            <Field label="Workspace name">
+            <Field label="Tenant name">
               <input
                 value={form.name}
                 onChange={(e) =>
@@ -544,12 +542,80 @@ export default function TenantDetailPage() {
           </div>
         </section>
 
-        <section className="nx-surface p-5 sm:p-6">
-          <h2 className="mb-5 text-base font-semibold text-[var(--nx-text)]">Usage limits</h2>
+        <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <h2 className="mb-1 text-sm font-medium uppercase tracking-wide text-slate-500">
+            White-label branding
+          </h2>
+          <p className="mb-4 text-xs text-slate-500">
+            Applied to the tenant's portal and outbound emails.
+          </p>
+          <div className="grid gap-4 md:grid-cols-2">
+            <Field label="Logo URL">
+              <input
+                value={form.logoUrl}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, logoUrl: e.target.value }))
+                }
+                className="input"
+                placeholder="https://…/logo.png"
+              />
+            </Field>
+            <div /> {/* spacer */}
+            <Field label="Primary color">
+              <ColorInput
+                value={form.primary}
+                onChange={(v) => setForm((f) => ({ ...f, primary: v }))}
+              />
+            </Field>
+            <Field label="Secondary color">
+              <ColorInput
+                value={form.secondary}
+                onChange={(v) => setForm((f) => ({ ...f, secondary: v }))}
+              />
+            </Field>
+            <Field label="Accent color">
+              <ColorInput
+                value={form.accent}
+                onChange={(v) => setForm((f) => ({ ...f, accent: v }))}
+              />
+            </Field>
+            <div /> {/* spacer */}
+            <div className="md:col-span-2">
+              <BrandPreview
+                logoUrl={form.logoUrl}
+                primary={form.primary}
+                secondary={form.secondary}
+                accent={form.accent}
+                tenantName={form.name}
+              />
+            </div>
+            <div className="md:col-span-2">
+              <Field
+                label="Custom CSS"
+                hint="Optional. Applied at the bottom of the cascade for fine-tuning."
+              >
+                <textarea
+                  rows={4}
+                  value={form.customCss}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, customCss: e.target.value }))
+                  }
+                  className="input font-mono text-xs"
+                  placeholder=".nx-sidebar { background: var(--brand-primary); }"
+                />
+              </Field>
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <h2 className="mb-4 text-sm font-medium uppercase tracking-wide text-slate-500">
+            Limits
+          </h2>
           <div className="grid gap-4 md:grid-cols-2">
             <Field
               label="WhatsApp safety cap / month"
-              hint="Optional operational guardrail only. Plans use wallet/rates and Meta/provider limits."
+              hint="Optional operational guardrail. Meta/provider limits still apply. Direct Meta customers pay Meta for messaging."
             >
               <input
                 type="number"
@@ -607,7 +673,7 @@ export default function TenantDetailPage() {
         </section>
 
         {tenant?.type === "WHITE_LABEL" && (
-          <section className="nx-surface p-5 sm:p-6">
+          <section className="rounded-lg border border-slate-200 bg-white p-5">
             <h2 className="mb-1 text-sm font-medium uppercase tracking-wide text-slate-500">
               Partner commercial model
             </h2>
@@ -664,7 +730,7 @@ export default function TenantDetailPage() {
         )}
 
         {featureRegistry.length > 0 && (
-          <section className="nx-surface p-5 sm:p-6">
+          <section className="rounded-lg border border-slate-200 bg-white p-5">
             <h2 className="mb-1 text-sm font-medium uppercase tracking-wide text-slate-500">
               Feature flags
             </h2>
@@ -693,7 +759,7 @@ export default function TenantDetailPage() {
                     <input
                       type="checkbox"
                       checked={on}
-                      disabled={featureSaving}
+                      disabled={featureSaving || !canOverrideFeatures}
                       onChange={() => toggleFeature(f.key)}
                       className="h-4 w-4"
                     />
@@ -705,7 +771,7 @@ export default function TenantDetailPage() {
         )}
 
         {tenant?.subscriptions && tenant.subscriptions.length > 0 && (
-          <section className="nx-surface p-5 sm:p-6">
+          <section className="rounded-lg border border-slate-200 bg-white p-5">
             <h2 className="mb-4 text-sm font-medium uppercase tracking-wide text-slate-500">
               Subscriptions
             </h2>
@@ -730,7 +796,7 @@ export default function TenantDetailPage() {
           </section>
         )}
 
-        <section className="nx-surface p-5 sm:p-6">
+        <section className="rounded-lg border border-slate-200 bg-white p-5">
           <h2 className="mb-1 text-sm font-medium uppercase tracking-wide text-slate-500">
             WhatsApp Templates
           </h2>
@@ -808,89 +874,21 @@ export default function TenantDetailPage() {
           )}
         </section>
 
-        {canEditBranding && (
-          <section className="nx-surface p-5 sm:p-6">
-            <h2 className="text-base font-semibold text-[var(--nx-text)]">
-              White-label branding
-            </h2>
-            <p className="mb-5 mt-1 text-sm text-[var(--nx-muted)]">
-              Branding applied to this workspace.
-            </p>
-            <div className="grid gap-5 sm:grid-cols-2 2xl:grid-cols-3">
-              <div className="sm:col-span-2 2xl:col-span-3">
-                <Field label="Logo URL">
-                  <input
-                    value={form.logoUrl}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, logoUrl: e.target.value }))
-                    }
-                    className="input"
-                    placeholder="https://…/logo.png"
-                  />
-                </Field>
-              </div>
-              <Field label="Primary color">
-                <ColorInput
-                  value={form.primary}
-                  onChange={(v) => setForm((f) => ({ ...f, primary: v }))}
-                />
-              </Field>
-              <Field label="Secondary color">
-                <ColorInput
-                  value={form.secondary}
-                  onChange={(v) => setForm((f) => ({ ...f, secondary: v }))}
-                />
-              </Field>
-              <Field label="Accent color">
-                <ColorInput
-                  value={form.accent}
-                  onChange={(v) => setForm((f) => ({ ...f, accent: v }))}
-                />
-              </Field>
-              <div className="sm:col-span-2 2xl:col-span-3">
-                <BrandPreview
-                  logoUrl={form.logoUrl}
-                  primary={form.primary}
-                  secondary={form.secondary}
-                  accent={form.accent}
-                  tenantName={form.name}
-                />
-              </div>
-              <div className="sm:col-span-2 2xl:col-span-3">
-                <Field
-                  label="Custom CSS"
-                  hint="Optional. Applied at the bottom of the cascade for fine-tuning."
-                >
-                  <textarea
-                    rows={4}
-                    value={form.customCss}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, customCss: e.target.value }))
-                    }
-                    className="input font-mono text-xs"
-                    placeholder=".nx-sidebar { background: var(--brand-primary); }"
-                  />
-                </Field>
-              </div>
-            </div>
-          </section>
-        )}
-
-        <div className="flex flex-wrap justify-end gap-3">
+        <div className="flex justify-end gap-2">
           <Link href={directory.href} className="nx-button nx-button-secondary">
             <XCircle className="h-4 w-4" />
             Cancel
           </Link>
-          <button
+          {canEditTenant && <button
             type="submit"
             disabled={busy}
             className="nx-button nx-button-primary"
           >
             <Save className="h-4 w-4" />
             {busy ? "Saving…" : "Save changes"}
-          </button>
+          </button>}
         </div>
-      </form>
+      </fieldset></form>
 
       <style jsx global>{`
         .input {
@@ -956,7 +954,7 @@ export default function TenantDetailPage() {
                     onClick={() =>
                       void transitionCreditLine(active.id, "suspend")
                     }
-                    disabled={creditLineBusy}
+                    disabled={creditLineBusy || !canFinance}
                     className="nx-button min-h-8 border-amber-300 bg-amber-50 px-3 py-1 text-xs text-amber-800 hover:bg-amber-100"
                   >
                     <PauseCircle className="h-3.5 w-3.5" />
@@ -967,7 +965,7 @@ export default function TenantDetailPage() {
                     onClick={() =>
                       void transitionCreditLine(active.id, "close")
                     }
-                    disabled={creditLineBusy}
+                    disabled={creditLineBusy || !canFinance}
                     className="nx-button nx-button-danger min-h-8 px-3 py-1 text-xs"
                   >
                     <XCircle className="h-3.5 w-3.5" />
@@ -998,7 +996,7 @@ export default function TenantDetailPage() {
                 onChange={(e) => setNewLineLimit(e.target.value)}
                 className="mt-1 w-full rounded-md border border-purple-200 bg-white px-3 py-2 text-sm"
                 placeholder="100000"
-                disabled={creditLineBusy}
+                disabled={creditLineBusy || !canFinance}
               />
             </label>
             <label className="block">
@@ -1010,7 +1008,7 @@ export default function TenantDetailPage() {
                 value={newLineDueDate}
                 onChange={(e) => setNewLineDueDate(e.target.value)}
                 className="mt-1 w-full rounded-md border border-purple-200 bg-white px-3 py-2 text-sm"
-                disabled={creditLineBusy}
+                disabled={creditLineBusy || !canFinance}
               />
             </label>
             <label className="block md:col-span-2">
@@ -1023,14 +1021,14 @@ export default function TenantDetailPage() {
                 rows={2}
                 maxLength={1024}
                 className="mt-1 w-full rounded-md border border-purple-200 bg-white px-3 py-2 text-sm"
-                disabled={creditLineBusy}
+                disabled={creditLineBusy || !canFinance}
               />
             </label>
             <div className="md:col-span-2">
               <button
                 type="button"
                 onClick={() => void openCreditLine()}
-                disabled={creditLineBusy || !newLineLimit}
+                disabled={creditLineBusy || !canFinance || !newLineLimit}
                 className="nx-button nx-button-brand"
               >
                 <CreditCard className="h-4 w-4" />
@@ -1082,7 +1080,7 @@ export default function TenantDetailPage() {
                           onClick={() =>
                             void transitionCreditLine(line.id, "reactivate")
                           }
-                          disabled={creditLineBusy}
+                          disabled={creditLineBusy || !canFinance}
                           className="nx-button min-h-7 border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800 hover:bg-emerald-100"
                         >
                           <PlayCircle className="h-3 w-3" />
@@ -1093,7 +1091,7 @@ export default function TenantDetailPage() {
                           onClick={() =>
                             void transitionCreditLine(line.id, "close")
                           }
-                          disabled={creditLineBusy}
+                          disabled={creditLineBusy || !canFinance}
                           className="nx-button nx-button-danger min-h-7 px-2 py-0.5 text-[11px]"
                         >
                           <XCircle className="h-3 w-3" />
@@ -1107,8 +1105,17 @@ export default function TenantDetailPage() {
           </div>
         )}
       </section>
+      {tenant && showWhatsAppConnection && (
+        <CustomerWhatsAppConnectionDialog
+          key={tenant.id}
+          name={tenant.name}
+          endpoint={`/api/v1/tenants/${encodeURIComponent(tenant.id)}/whatsapp-connection`}
+          onClose={() => setShowWhatsAppConnection(false)}
+        />
+      )}
       <SupportAccessDialog
-        customer={supportCustomer}
+        key={platformActorUiKey(user)}
+        customer={canSupport && tenant?.type === "BUSINESS" && tenant.status === "ACTIVE" ? supportCustomer : null}
         onClose={() => setSupportCustomer(null)}
       />
     </DashboardShell>
@@ -1117,9 +1124,11 @@ export default function TenantDetailPage() {
 
 function StatBox({ label, value }: { label: string; value: number }) {
   return (
-    <div className="nx-surface p-4 sm:p-5">
-      <div className="text-sm text-[var(--nx-muted)]">{label}</div>
-      <div className="mt-2 text-xl font-semibold tabular-nums text-[var(--nx-text)]">{value.toLocaleString()}</div>
+    <div className="rounded-lg border border-slate-200 bg-white p-4">
+      <div className="text-xs uppercase tracking-wide text-slate-500">
+        {label}
+      </div>
+      <div className="mt-1 text-xl font-semibold">{value}</div>
     </div>
   );
 }

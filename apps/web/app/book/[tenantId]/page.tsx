@@ -4,6 +4,8 @@ import { FormEvent, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { API_BASE } from "../../../src/lib/api";
 import { PUBLIC_BRAND } from "../../../src/lib/brand";
+import { peopleForService } from "../../../src/lib/bookingStaff";
+import { applyBookingLink, readBookingLink } from "../../../src/lib/bookingLinks";
 
 interface TenantPublic {
   id: string;
@@ -22,6 +24,8 @@ interface Service {
 
 interface PublicAvailability { configured: boolean; timezone: string }
 interface BookingSlot { startsAt: string; localDate: string; localTime: string }
+/** ADR-091: a bookable person (public id; empty serviceIds = every service). */
+interface PublicStaff { id: string; name: string; serviceIds: string[] }
 
 function dateAt(instant: Date, timeZone: string) {
   return instant.toLocaleDateString("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
@@ -65,9 +69,16 @@ export default function PublicBookingPage() {
   const [tenant, setTenant] = useState<TenantPublic | null>(null);
   const [services, setServices] = useState<Service[]>([]);
   const [availability, setAvailability] = useState<PublicAvailability | null>(null);
+  const [staff, setStaff] = useState<PublicStaff[]>([]);
   const [loadErr, setLoadErr] = useState<string | null>(null);
 
   const [serviceId, setServiceId] = useState("");
+  const [staffId, setStaffId] = useState("");
+  // Booking links (?service= / ?person=): a fixed person, and whether the
+  // business has booking staff at all (times then come from their calendars).
+  const [lockedPerson, setLockedPerson] = useState("");
+  const [hasStaff, setHasStaff] = useState(false);
+  const [staleLink, setStaleLink] = useState(false);
   const [scheduledAtLocal, setScheduledAtLocal] = useState(defaultSlotIso);
   const [slotDate, setSlotDate] = useState("");
   const [selectedSlot, setSelectedSlot] = useState("");
@@ -84,6 +95,7 @@ export default function PublicBookingPage() {
   const [confirmation, setConfirmation] = useState<{
     scheduledAt: string;
     serviceName: string;
+    staffName: string | null;
     message: string;
   } | null>(null);
 
@@ -99,11 +111,18 @@ export default function PublicBookingPage() {
           setLoadErr(json.error?.message ?? "Could not load booking page.");
           return;
         }
+        const allStaff: PublicStaff[] = Array.isArray(json.data.staff) ? json.data.staff : [];
+        const link = applyBookingLink(json.data.services as Service[], allStaff, readBookingLink(window.location.search));
         setTenant(json.data.tenant);
-        setServices(json.data.services);
+        setServices(link.services);
         setAvailability(json.data.availability ?? null);
-        if (json.data.services.length > 0) {
-          setServiceId(json.data.services[0].id);
+        setStaff(link.staff);
+        setHasStaff(allStaff.length > 0);
+        setStaffId(link.personId);
+        setLockedPerson(link.personId);
+        setStaleLink(link.stale);
+        if (link.services.length > 0) {
+          setServiceId(link.services[0].id);
         }
       } catch {
         if (!controller.signal.aborted) setLoadErr("Network error. Try again in a moment.");
@@ -112,17 +131,20 @@ export default function PublicBookingPage() {
     return () => controller.abort();
   }, [tenantId]);
 
-  const useSlots = availability?.configured === true;
-  const workspaceToday = useSlots ? dateAt(new Date(), availability.timezone) : "";
+  // With booking staff, times always come from their calendars.
+  const useSlots = availability?.configured === true || hasStaff;
+  const timezone = availability?.timezone ?? "UTC";
+  const workspaceToday = useSlots ? dateAt(new Date(), timezone) : "";
   const day = slotDate || workspaceToday;
-  const slotKey = `${tenantId}:${serviceId}:${day}:${slotRetry}`;
+  const people = peopleForService(staff, serviceId);
+  const slotKey = `${tenantId}:${serviceId}:${staffId}:${day}:${slotRetry}`;
   const currentSlots = slotResult?.key === slotKey ? slotResult : null;
   const slots = currentSlots?.slots ?? [];
 
   useEffect(() => {
     if (!tenantId || !useSlots || !serviceId || !day) return;
     const controller = new AbortController();
-    const query = new URLSearchParams({ serviceId, from: day, days: "1" });
+    const query = new URLSearchParams({ serviceId, from: day, days: "1", ...(staffId ? { staffId } : {}) });
     void (async () => {
       try {
         const res = await fetch(`${API_BASE}/public/booking/${encodeURIComponent(tenantId)}/slots?${query}`, { signal: controller.signal });
@@ -139,7 +161,7 @@ export default function PublicBookingPage() {
       }
     })();
     return () => controller.abort();
-  }, [tenantId, useSlots, serviceId, day, slotKey]);
+  }, [tenantId, useSlots, serviceId, staffId, day, slotKey]);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -159,6 +181,7 @@ export default function PublicBookingPage() {
           email: email.trim() || undefined,
           notes: notes.trim() || undefined,
           reviewRequestOptIn,
+          ...(staffId ? { staffId } : {}),
         }),
       });
       const json = await res.json();
@@ -173,6 +196,7 @@ export default function PublicBookingPage() {
       setConfirmation({
         scheduledAt: json.data.scheduledAt,
         serviceName: json.data.serviceName,
+        staffName: typeof json.data.staffName === "string" ? json.data.staffName : null,
         message: json.data.message,
       });
     } catch {
@@ -245,7 +269,7 @@ export default function PublicBookingPage() {
             <h2 className="text-xl font-semibold">Booking received</h2>
             <p className="mt-2 text-sm text-slate-600">{confirmation.message}</p>
             <div className="mt-6 rounded-md border border-slate-200 bg-slate-50 p-4 text-sm">
-              <div className="font-medium">{confirmation.serviceName}</div>
+              <div className="font-medium">{confirmation.serviceName}{confirmation.staffName ? ` with ${confirmation.staffName}` : ""}</div>
               <div className="mt-1 text-slate-600">
                 {new Date(confirmation.scheduledAt).toLocaleString(undefined, {
                   weekday: "long",
@@ -253,7 +277,7 @@ export default function PublicBookingPage() {
                   month: "long",
                   hour: "numeric",
                   minute: "2-digit",
-                  ...(useSlots ? { timeZone: availability.timezone, timeZoneName: "short" as const } : {}),
+                  ...(useSlots ? { timeZone: timezone, timeZoneName: "short" as const } : {}),
                 })}
               </div>
             </div>
@@ -267,6 +291,11 @@ export default function PublicBookingPage() {
             onSubmit={submit}
             className="space-y-5 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
           >
+            {staleLink && (
+              <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                Part of this booking link is no longer offered, so all available choices are shown.
+              </p>
+            )}
             <div>
               <label className="block text-sm font-medium text-slate-700">
                 Service
@@ -285,7 +314,11 @@ export default function PublicBookingPage() {
                       type="radio"
                       name="service"
                       checked={serviceId === s.id}
-                      onChange={() => { setServiceId(s.id); setSelectedSlot(""); setError(null); }}
+                      onChange={() => {
+                        setServiceId(s.id); setSelectedSlot(""); setError(null);
+                        // Keep the chosen person only if they do the new service.
+                        if (staffId && !peopleForService(staff, s.id).some((p) => p.id === staffId)) setStaffId("");
+                      }}
                       className="mt-1"
                     />
                     <div className="flex-1">
@@ -307,6 +340,18 @@ export default function PublicBookingPage() {
 
             {useSlots ? (
               <div className="space-y-3">
+                {lockedPerson && people.length > 0 ? (
+                  <p className="text-sm font-medium text-slate-700">With <span className="font-semibold">{people.find((p) => p.id === lockedPerson)?.name}</span></p>
+                ) : people.length > 0 && (
+                  <label className="block text-sm font-medium text-slate-700">
+                    With
+                    <select value={staffId} onChange={(event) => { setStaffId(event.target.value); setSelectedSlot(""); setError(null); }}
+                      className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                      <option value="">Anyone available</option>
+                      {people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+                    </select>
+                  </label>
+                )}
                 <label className="block text-sm font-medium text-slate-700">
                   Date
                   <input type="date" required min={workspaceToday} value={day} onChange={(event) => {
@@ -321,7 +366,7 @@ export default function PublicBookingPage() {
                     {slots.map((slot) => <option key={slot.startsAt} value={slot.startsAt}>{slot.localTime}</option>)}
                   </select>
                 </label>
-                <p className="text-xs text-slate-600">Times shown in {availability.timezone}.</p>
+                <p className="text-xs text-slate-600">Times shown in {timezone}.</p>
                 {!currentSlots && <p role="status" className="text-sm text-slate-600">Loading available times…</p>}
                 {currentSlots?.error && <p role="alert" className="text-sm text-red-700">{currentSlots.error} <button type="button" className="underline" onClick={() => setSlotRetry((current) => current + 1)}>Retry</button></p>}
                 {currentSlots && !currentSlots.error && !slots.length && <p role="status" className="text-sm text-slate-600">No times available on this date. Choose another day.</p>}

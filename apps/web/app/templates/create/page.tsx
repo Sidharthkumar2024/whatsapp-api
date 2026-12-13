@@ -24,6 +24,7 @@ import { DashboardShell } from "../../../src/components/DashboardShell";
 import { API_BASE, api, ApiClientError, getBrowserAccessToken } from "../../../src/lib/api";
 import { TEMPLATE_STARTERS, type TemplateStarter } from "../templateStarters";
 import { TemplatePhoneFrame } from "../TemplatePhoneFrame";
+import { takeAiDraft } from "../../../src/lib/aiDraftHandoff";
 
 type Category = "MARKETING" | "UTILITY" | "AUTHENTICATION";
 type TemplateType = "CUSTOM" | "CATALOGUE" | "FLOWS" | "ORDER_DETAILS" | "CAROUSEL" | "LIMITED_TIME_OFFER" | "OTP";
@@ -432,6 +433,19 @@ export default function CreateTemplatePage() {
       if (!controller.signal.aborted) setStarterLoading(false);
     });
     return () => controller.abort();
+  }, [user]);
+
+  // AI command bar handoff (ADR-094): open with the drafted template filled in.
+  useEffect(() => {
+    if (!user) return;
+    const ai = takeAiDraft("template");
+    if (!ai) return;
+    setCategory(ai.category);
+    setTemplateType("CUSTOM");
+    if (ai.name) setName(ai.name);
+    setBodyText(ai.body);
+    setSamples(Object.fromEntries(ai.examples.map((value, index) => [String(index + 1), value])));
+    setStep(2);
   }, [user]);
 
   const types = TEMPLATE_TYPES[category];

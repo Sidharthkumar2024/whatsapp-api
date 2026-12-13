@@ -21,9 +21,9 @@ const TOOLS: Record<string, string> = {
   ANSWER_FAQ: "Answer FAQ",
 };
 const STATUS_STYLE: Record<string, string> = {
-  LIVE: "bg-emerald-100 text-emerald-700",
-  DRAFT: "bg-slate-100 text-slate-600",
-  PAUSED: "bg-amber-100 text-amber-700",
+  LIVE: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
+  DRAFT: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
+  PAUSED: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
 };
 
 interface Assistant {
@@ -175,7 +175,7 @@ export default function CallAssistantsPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
 
   const canManageProviders = RolePermissions[user.role].includes(Permissions.AI_PROVIDER_MANAGE) &&
     (!access || access.permissions.includes(Permissions.AI_PROVIDER_MANAGE));
@@ -187,8 +187,8 @@ export default function CallAssistantsPage() {
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-950">AI Call Assistants</h1>
-          <p className="mt-1 text-sm text-slate-600">Save the assistant’s greeting, model, voice and tools.</p>
+          <h1 className="text-2xl font-semibold text-[var(--nx-text)]">AI Call Assistants</h1>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">Save the assistant’s greeting, model, voice and tools.</p>
         </div>
         {!form && (
           <button
@@ -217,9 +217,9 @@ export default function CallAssistantsPage() {
           ["Drafts", stats.draft],
           ["Paused", stats.paused],
         ].map(([label, value]) => (
-          <div key={label} className="rounded-lg border border-slate-200 bg-white p-4">
-            <p className="text-xs uppercase tracking-wide text-slate-400">{label}</p>
-            <p className="mt-1 text-2xl font-semibold text-slate-900">{value}</p>
+          <div key={label} className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+            <p className="text-xs uppercase tracking-wide text-[var(--nx-muted)]">{label}</p>
+            <p className="mt-1 text-2xl font-semibold text-[var(--nx-text)]">{value}</p>
           </div>
         ))}
       </div>
@@ -325,9 +325,9 @@ export default function CallAssistantsPage() {
         />
       )}
 
-      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)]">
         <table className="w-full text-sm">
-          <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+          <thead className="bg-[var(--nx-surface-raised)] text-left text-xs uppercase tracking-wide text-[var(--nx-muted)]">
             <tr>
               <th className="px-4 py-3">Name</th>
               <th className="px-4 py-3">Voice</th>
@@ -336,13 +336,13 @@ export default function CallAssistantsPage() {
               <th className="px-4 py-3"></th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-[var(--nx-border)]">
             {assistants.map((a) => (
               <tr key={a.id}>
                 <td className="px-4 py-3">
-                  <p className="font-medium text-slate-900">{a.name}</p>
-                  {a.role && <p className="text-xs text-slate-500">{a.role}</p>}
-                  {a.model && <p className="text-xs text-slate-500">{a.model}</p>}
+                  <p className="font-medium text-[var(--nx-text)]">{a.name}</p>
+                  {a.role && <p className="text-xs text-[var(--nx-muted)]">{a.role}</p>}
+                  {a.model && <p className="text-xs text-[var(--nx-muted)]">{a.model}</p>}
                   <button
                     type="button"
                     aria-label={`Test voice for ${a.name}`}
@@ -366,11 +366,11 @@ export default function CallAssistantsPage() {
                     Test voice
                   </button>
                 </td>
-                <td className="px-4 py-3 text-xs text-slate-600">
+                <td className="px-4 py-3 text-xs text-[var(--nx-muted)]">
                   {VOICE_PROVIDERS[a.voiceProvider as keyof typeof VOICE_PROVIDERS] ?? a.voiceProvider}
                   {a.voiceId ? ` · ${a.voiceId}` : ""}
                 </td>
-                <td className="px-4 py-3 text-xs text-slate-500">{a.tools.length} tools</td>
+                <td className="px-4 py-3 text-xs text-[var(--nx-muted)]">{a.tools.length} tools</td>
                 <td className="px-4 py-3">
                   <select aria-label={`Configuration status for ${a.name}`} value={a.status} onChange={(e) => changeStatus(a.id, e.target.value)}
                     className={`rounded-full border-0 px-2 py-0.5 text-xs ${STATUS_STYLE[a.status]}`}>
@@ -384,7 +384,7 @@ export default function CallAssistantsPage() {
             ))}
             {assistants.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-10 text-center text-sm text-slate-400">
+                <td colSpan={5} className="px-4 py-10 text-center text-sm text-[var(--nx-muted)]">
                   No assistant configurations yet.
                 </td>
               </tr>

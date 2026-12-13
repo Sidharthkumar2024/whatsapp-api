@@ -3,6 +3,9 @@
 import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import type { AuthUserPublic } from "@nexaflow/shared";
+import { canEditPlatformOperations, platformActorUiKey } from "../../../src/lib/platformNavigation";
+import { useScopedUiSession } from "../../../src/hooks/useScopedUiSession";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../../src/lib/api";
@@ -11,12 +14,19 @@ type TenantType = "DIRECT" | "WHITE_LABEL" | "BUSINESS";
 type PartnerModel = "RESELLER" | "BRING_YOUR_OWN_META" | "HYBRID";
 
 export default function NewTenantPage() {
-  const router = useRouter();
-  const { user, loading, signOut } = useAuth({
+  const { user, access, loading, signOut } = useAuth({
     required: true,
     roles: ["SUPER_ADMIN"],
   });
 
+  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  return <NewTenantWorkspace key={platformActorUiKey(user, access?.permissions)} user={user} signOut={signOut} />;
+}
+
+function NewTenantWorkspace({ user, signOut }: { user: AuthUserPublic; signOut: ReturnType<typeof useAuth>["signOut"] }) {
+  const router = useRouter();
+  const { isCurrent, invalidated } = useScopedUiSession();
+  const canCreate = canEditPlatformOperations(user.platformRole);
   const [name, setName] = useState("");
   const [type, setType] = useState<TenantType>("DIRECT");
   const [domain, setDomain] = useState("");
@@ -32,10 +42,11 @@ export default function NewTenantPage() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (invalidated) return <p role="status">The browser account changed. Reopen tenant creation to continue.</p>;
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!canCreate || busy || !isCurrent()) return;
     setErr(null);
     setBusy(true);
     try {
@@ -59,11 +70,11 @@ export default function NewTenantPage() {
         "/api/v1/tenants",
         payload,
       );
-      router.push(`/tenants/${created.tenant.id}`);
+      if (isCurrent()) router.push(`/tenants/${created.tenant.id}`);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Create failed");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Create failed");
     } finally {
-      setBusy(false);
+      if (isCurrent()) setBusy(false);
     }
   }
 
@@ -79,7 +90,8 @@ export default function NewTenantPage() {
         </p>
       </header>
 
-      <form onSubmit={submit} className="max-w-3xl space-y-6">
+      {!canCreate && <p role="status" className="nx-surface p-4 text-sm">Your platform role can review customer accounts. Creating a tenant requires Owner or Operations.</p>}
+      {canCreate && <form onSubmit={submit} className="max-w-3xl space-y-6">
         <section className="rounded-lg border border-slate-200 bg-white p-5">
           <h2 className="mb-4 text-sm font-medium uppercase tracking-wide text-slate-500">
             Customer details
@@ -192,7 +204,8 @@ export default function NewTenantPage() {
               hint="Minimum 8 characters. The admin should change this on first login."
             >
               <input
-                type="text"
+                type="password"
+                autoComplete="new-password"
                 value={adminPassword}
                 onChange={(e) => setAdminPassword(e.target.value)}
                 required
@@ -210,7 +223,7 @@ export default function NewTenantPage() {
           <div className="grid gap-4 md:grid-cols-2">
             <Field
               label="WhatsApp safety cap / month"
-              hint="Optional operational guardrail only. Plans use wallet/rates and Meta/provider limits."
+              hint="Optional operational guardrail. Meta/provider limits still apply. Direct Meta customers pay Meta for messaging."
             >
               <input
                 type="number"
@@ -271,7 +284,7 @@ export default function NewTenantPage() {
             {busy ? "Creating…" : "Create tenant"}
           </button>
         </div>
-      </form>
+      </form>}
 
       <style jsx global>{`
         .input {

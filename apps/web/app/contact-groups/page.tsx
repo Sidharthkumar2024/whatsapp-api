@@ -6,6 +6,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
+import { contactDisplayName, contactIdentityLabel } from "../../src/lib/contactIdentity";
 
 interface Group {
   id: string;
@@ -18,11 +19,13 @@ interface Member {
   contactId: string;
   name: string;
   phoneNumber: string;
+  channel?: string;
 }
 interface Contact {
   id: string;
   name: string;
   phoneNumber: string;
+  channel?: string;
 }
 
 const COLORS = ["#64748b", "#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#8b5cf6", "#ec4899"];
@@ -42,9 +45,41 @@ export default function ContactGroupsPage() {
   // member management
   const [manage, setManage] = useState<Group | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
-  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [contactResults, setContactResults] = useState<{ key: string; contacts: Contact[]; error?: string } | null>(null);
   const [pick, setPick] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
+  const [searchAttempt, setSearchAttempt] = useState(0);
+  const groupId = manage?.id;
+  const searchTerm = search.trim();
+  const searchKey = `${user?.tenantId ?? ""}:${user?.id ?? ""}:${groupId ?? ""}:${searchAttempt}:${searchTerm}`;
+
+  useEffect(() => {
+    if (!groupId || !user?.id) return;
+    const request = new AbortController();
+    void api.get<Member[]>(`/api/v1/contact-groups/${groupId}/members`, { signal: request.signal })
+      .then(items => { if (!request.signal.aborted) setMembers(items); })
+      .catch(error => {
+        if (!request.signal.aborted) setErr(error instanceof ApiClientError ? error.message : "Unable to load members.");
+      });
+    return () => request.abort();
+  }, [groupId, user?.id, user?.tenantId]);
+
+  useEffect(() => {
+    if (!groupId || !user?.tenantId) return;
+    const request = new AbortController();
+    const params = new URLSearchParams({ limit: "100" });
+    if (searchTerm) params.set("search", searchTerm);
+    const timer = window.setTimeout(() => {
+      void api.get<Contact[]>(`/api/v1/contacts?${params}`, { signal: request.signal })
+        .then(contacts => {
+          if (!request.signal.aborted) setContactResults({ key: searchKey, contacts });
+        })
+        .catch(error => {
+          if (!request.signal.aborted) setContactResults({ key: searchKey, contacts: [], error: error instanceof ApiClientError ? error.message : "Unable to search contacts." });
+        });
+    }, searchTerm ? 250 : 0);
+    return () => { window.clearTimeout(timer); request.abort(); };
+  }, [groupId, user?.tenantId, searchKey, searchTerm]);
 
   async function refresh() {
     try {
@@ -96,20 +131,12 @@ export default function ContactGroupsPage() {
     }
   }
 
-  async function openManage(g: Group) {
+  function openManage(g: Group) {
     setManage(g);
+    setMembers([]);
     setPick(new Set());
     setSearch("");
-    try {
-      const [mem, con] = await Promise.all([
-        api.get<Member[]>(`/api/v1/contact-groups/${g.id}/members`),
-        api.get<Contact[]>("/api/v1/contacts"),
-      ]);
-      setMembers(mem);
-      setContacts(con);
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to load members.");
-    }
+    setContactResults(null);
   }
 
   async function addPicked() {
@@ -139,11 +166,8 @@ export default function ContactGroupsPage() {
   if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
 
   const memberIds = new Set(members.map((m) => m.contactId));
-  const pickable = contacts.filter(
-    (c) =>
-      !memberIds.has(c.id) &&
-      (c.name.toLowerCase().includes(search.toLowerCase()) || c.phoneNumber.includes(search)),
-  );
+  const currentResults = contactResults?.key === searchKey ? contactResults : null;
+  const pickable = currentResults?.contacts.filter(c => !memberIds.has(c.id)) ?? [];
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
@@ -260,7 +284,7 @@ export default function ContactGroupsPage() {
               {members.map((m) => (
                 <div key={m.contactId} className="flex items-center justify-between px-3 py-2 text-sm">
                   <span>
-                    {m.name} <span className="text-slate-400">{m.phoneNumber}</span>
+                    {contactDisplayName(m)} <span className="text-[var(--nx-muted)]">{contactIdentityLabel(m)}</span>
                   </span>
                   <button onClick={() => removeMember(m.contactId)} className="text-xs text-red-600 hover:underline">
                     Remove
@@ -272,13 +296,16 @@ export default function ContactGroupsPage() {
 
             <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Add contacts</h3>
             <input
+              type="search"
+              aria-label="Search contacts to add"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              maxLength={80}
               placeholder="Search contacts…"
               className="mb-2 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
             />
             <div className="max-h-48 divide-y divide-slate-100 overflow-auto rounded-md border border-slate-200">
-              {pickable.slice(0, 100).map((c) => (
+              {pickable.map((c) => (
                 <label key={c.id} className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-slate-50">
                   <input
                     type="checkbox"
@@ -292,10 +319,12 @@ export default function ContactGroupsPage() {
                       })
                     }
                   />
-                  {c.name} <span className="text-slate-400">{c.phoneNumber}</span>
+                  {contactDisplayName(c)} <span className="text-[var(--nx-muted)]">{contactIdentityLabel(c)}</span>
                 </label>
               ))}
-              {pickable.length === 0 && <p className="px-3 py-2 text-sm text-slate-400">No matching contacts.</p>}
+              {!currentResults && <p role="status" className="px-3 py-2 text-sm text-[var(--nx-muted)]">Searching contacts…</p>}
+              {currentResults?.error && <div className="flex items-center justify-between gap-2 px-3 py-2 text-sm"><p role="alert">{currentResults.error}</p><button type="button" className="nx-workspace-button min-h-9" onClick={() => setSearchAttempt(value => value + 1)}>Retry search</button></div>}
+              {currentResults && !currentResults.error && pickable.length === 0 && <p className="px-3 py-2 text-sm text-[var(--nx-muted)]">No matching contacts.</p>}
             </div>
             <button
               onClick={addPicked}

@@ -1,9 +1,11 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { useScopedUiSession } from "../../src/hooks/useScopedUiSession";
+import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
 
 const CATEGORIES = [
   "CORE",
@@ -78,11 +80,21 @@ function categoryBadge(category: string): string {
   return map[category] ?? "bg-slate-100 text-slate-700";
 }
 
+type PageAuth = ReturnType<typeof useAuth> & { user: NonNullable<ReturnType<typeof useAuth>["user"]> };
 export default function ProductsAdminPage() {
-  const { user, features, products, loading, signOut } = useAuth({
+  const auth = useAuth({
     required: true,
     roles: ["SUPER_ADMIN"],
   });
+  if (auth.loading || !auth.user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  return <ProductsAdminWorkspace key={platformActorUiKey(auth.user)} auth={{ ...auth, user: auth.user }} />;
+}
+function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
+  const { user, features, products, signOut } = auth;
+  const { isCurrent, invalidated } = useScopedUiSession();
+  const [readReady, setReadReady] = useState(false);
+  const canManage = canEditPlatformOperations(user.platformRole) && readReady && !invalidated;
+
   const [data, setData] = useState<AdminProductsResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -106,25 +118,26 @@ export default function ProductsAdminPage() {
     featureKey: "",
   });
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
+    if (!isCurrent()) return; setReadReady(false);
     setBusy(true);
     setError(null);
     try {
-      setData(await api.get<AdminProductsResponse>("/api/v1/admin/products"));
+      const next = await api.get<AdminProductsResponse>("/api/v1/admin/products");
+      if (!isCurrent()) return; setData(next); setReadReady(true);
     } catch (err) {
+      if (!isCurrent()) return;
       setError(
         err instanceof ApiClientError
           ? err.message
           : "Could not load product catalog.",
       );
     } finally {
-      setBusy(false);
+      if (isCurrent()) setBusy(false);
     }
-  }
+  }, [isCurrent]);
 
-  useEffect(() => {
-    if (user) void refresh();
-  }, [user]);
+  useEffect(() => { void refresh(); }, [refresh]);
 
   const selectedProductKey =
     accessTarget.productKey || data?.products[0]?.key || "";
@@ -140,26 +153,30 @@ export default function ProductsAdminPage() {
   );
 
   async function toggleProduct(product: ProductRow) {
+    if (!canManage || !isCurrent()) return;
     setBusy(true);
     setError(null);
     try {
       await api.patch(`/api/v1/admin/products/${product.key}`, {
         isGlobalEnabled: !product.isGlobalEnabled,
       });
+      if (!isCurrent()) return;
       await refresh();
     } catch (err) {
+      if (!isCurrent()) return;
       setError(
         err instanceof ApiClientError
           ? err.message
           : "Could not update product.",
       );
     } finally {
-      setBusy(false);
+      if (isCurrent()) setBusy(false);
     }
   }
 
   async function createProduct(event: FormEvent) {
     event.preventDefault();
+    if (!canManage || !isCurrent()) return;
     setBusy(true);
     setError(null);
     try {
@@ -170,6 +187,7 @@ export default function ProductsAdminPage() {
         routeHref: newProduct.routeHref.trim() || null,
         featureKey: newProduct.featureKey.trim() || null,
       });
+      if (!isCurrent()) return;
       setNewProduct({
         key: "",
         name: "",
@@ -179,18 +197,20 @@ export default function ProductsAdminPage() {
       });
       await refresh();
     } catch (err) {
+      if (!isCurrent()) return;
       setError(
         err instanceof ApiClientError
           ? err.message
           : "Could not create product.",
       );
     } finally {
-      setBusy(false);
+      if (isCurrent()) setBusy(false);
     }
   }
 
   async function patchAccess(kind: "partner" | "customer", enabled: boolean) {
     if (!selectedProductKey) return;
+    if (!canManage || !isCurrent()) return;
     const targetId =
       kind === "partner" ? accessTarget.partnerId : accessTarget.customerId;
     if (!targetId) {
@@ -205,20 +225,23 @@ export default function ProductsAdminPage() {
           ? `/api/v1/admin/products/partners/${targetId}/${selectedProductKey}`
           : `/api/v1/admin/products/customers/${targetId}/${selectedProductKey}`;
       await api.patch(path, { enabled });
+      if (!isCurrent()) return;
       await refresh();
     } catch (err) {
+      if (!isCurrent()) return;
       setError(
         err instanceof ApiClientError
           ? err.message
           : "Could not update access.",
       );
     } finally {
-      setBusy(false);
+      if (isCurrent()) setBusy(false);
     }
   }
 
   async function createAddOn(event: FormEvent) {
     event.preventDefault();
+    if (!canManage || !isCurrent()) return;
     if (!selectedProductKey) return;
     setBusy(true);
     setError(null);
@@ -230,6 +253,7 @@ export default function ProductsAdminPage() {
         priceInPaisa: Number.parseInt(addOnDraft.priceInPaisa, 10) || 0,
         billingCycle: addOnDraft.billingCycle.trim() || "monthly",
       });
+      if (!isCurrent()) return;
       setAddOnDraft({
         key: "",
         name: "",
@@ -239,17 +263,19 @@ export default function ProductsAdminPage() {
       });
       await refresh();
     } catch (err) {
+      if (!isCurrent()) return;
       setError(
         err instanceof ApiClientError
           ? err.message
           : "Could not create add-on.",
       );
     } finally {
-      setBusy(false);
+      if (isCurrent()) setBusy(false);
     }
   }
 
   async function toggleAddOn(addOn: ProductAddOn) {
+    if (!canManage || !isCurrent()) return;
     if (!selectedProductKey) return;
     setBusy(true);
     setError(null);
@@ -258,21 +284,20 @@ export default function ProductsAdminPage() {
         `/api/v1/admin/products/${selectedProductKey}/add-ons/${addOn.key}`,
         { isActive: !addOn.isActive },
       );
+      if (!isCurrent()) return;
       await refresh();
     } catch (err) {
+      if (!isCurrent()) return;
       setError(
         err instanceof ApiClientError
           ? err.message
           : "Could not update add-on.",
       );
     } finally {
-      setBusy(false);
+      if (isCurrent()) setBusy(false);
     }
   }
 
-  if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
-  }
 
   return (
     <DashboardShell
@@ -308,11 +333,13 @@ export default function ProductsAdminPage() {
           </div>
         )}
 
+        {!canEditPlatformOperations(user.platformRole) && <p role="status" className="text-sm text-slate-500">Read-only: product changes require Owner or Operations access.</p>}
         <section className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
           <form
             onSubmit={createProduct}
             className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm"
           >
+            <fieldset disabled={!canManage} className="min-w-0">
             <div className="mb-3">
               <h2 className="text-sm font-black text-slate-950">
                 Create product
@@ -401,12 +428,12 @@ export default function ProductsAdminPage() {
             </div>
             <button
               type="submit"
-              disabled={busy || !newProduct.key || !newProduct.name}
+              disabled={!canManage || busy || !newProduct.key || !newProduct.name}
               className="mt-4 inline-flex h-10 items-center rounded-lg bg-slate-950 px-4 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
             >
               Create product
             </button>
-          </form>
+          </fieldset></form>
 
           <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
             <h2 className="text-sm font-black text-slate-950">
@@ -415,6 +442,10 @@ export default function ProductsAdminPage() {
             <p className="mt-1 text-xs text-slate-500">
               A partner can only grant products enabled for that partner.
               Customer overrides are stored separately.
+            </p>
+            <p id="product-access-selection" className="mt-2 text-xs text-slate-500">
+              Choose a product, then select a partner or customer to change access.
+              {readReady && productOptions.length === 0 ? " No products are available yet." : ""}
             </p>
             <div className="mt-4 space-y-3">
               <label className="block text-xs font-semibold text-slate-600">
@@ -429,6 +460,7 @@ export default function ProductsAdminPage() {
                   }
                   className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm"
                 >
+                  {productOptions.length === 0 && <option value="">No products available</option>}
                   {productOptions.map((product) => (
                     <option key={product.key} value={product.key}>
                       {product.name}
@@ -459,7 +491,8 @@ export default function ProductsAdminPage() {
                   <button
                     type="button"
                     onClick={() => void patchAccess("partner", true)}
-                    disabled={busy}
+                    aria-describedby="product-access-selection"
+                    disabled={!canManage || busy || !selectedProduct || !accessTarget.partnerId}
                     className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
                   >
                     Enable partner
@@ -467,7 +500,8 @@ export default function ProductsAdminPage() {
                   <button
                     type="button"
                     onClick={() => void patchAccess("partner", false)}
-                    disabled={busy}
+                    aria-describedby="product-access-selection"
+                    disabled={!canManage || busy || !selectedProduct || !accessTarget.partnerId}
                     className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 disabled:opacity-50"
                   >
                     Disable partner
@@ -500,7 +534,8 @@ export default function ProductsAdminPage() {
                   <button
                     type="button"
                     onClick={() => void patchAccess("customer", true)}
-                    disabled={busy}
+                    aria-describedby="product-access-selection"
+                    disabled={!canManage || busy || !selectedProduct || !accessTarget.customerId}
                     className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
                   >
                     Enable customer
@@ -508,7 +543,8 @@ export default function ProductsAdminPage() {
                   <button
                     type="button"
                     onClick={() => void patchAccess("customer", false)}
-                    disabled={busy}
+                    aria-describedby="product-access-selection"
+                    disabled={!canManage || busy || !selectedProduct || !accessTarget.customerId}
                     className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 disabled:opacity-50"
                   >
                     Disable customer
@@ -524,6 +560,7 @@ export default function ProductsAdminPage() {
             onSubmit={createAddOn}
             className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm"
           >
+            <fieldset disabled={!canManage} className="min-w-0">
             <div className="mb-3">
               <h2 className="text-sm font-black text-slate-950">
                 Add-on manager
@@ -630,12 +667,12 @@ export default function ProductsAdminPage() {
             </div>
             <button
               type="submit"
-              disabled={busy || !selectedProductKey || !addOnDraft.key || !addOnDraft.name}
+              disabled={!canManage || busy || !selectedProductKey || !addOnDraft.key || !addOnDraft.name}
               className="mt-4 inline-flex h-10 items-center rounded-lg bg-slate-950 px-4 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
             >
               Create add-on
             </button>
-          </form>
+          </fieldset></form>
 
           <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -680,7 +717,7 @@ export default function ProductsAdminPage() {
                     <button
                       type="button"
                       onClick={() => void toggleAddOn(addOn)}
-                      disabled={busy}
+                      disabled={!canManage || busy}
                       className={`rounded-lg px-3 py-1.5 text-xs font-black ${
                         addOn.isActive
                           ? "bg-emerald-100 text-emerald-800"
@@ -764,7 +801,7 @@ export default function ProductsAdminPage() {
                       <button
                         type="button"
                         onClick={() => void toggleProduct(product)}
-                        disabled={busy}
+                        disabled={!canManage || busy}
                         className={`rounded-lg px-3 py-1.5 text-xs font-black ${
                           product.isGlobalEnabled
                             ? "bg-emerald-100 text-emerald-800"

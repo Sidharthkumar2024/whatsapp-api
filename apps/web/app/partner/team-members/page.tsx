@@ -2,6 +2,7 @@
 
 import {
   FormEvent,
+  type KeyboardEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -22,7 +23,9 @@ import {
 } from "lucide-react";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { useAuth } from "../../../src/hooks/useAuth";
-import { api, ApiClientError } from "../../../src/lib/api";
+import { ApiClientError } from "../../../src/lib/api";
+import { useScopedPlatformApi } from "../../../src/hooks/useScopedPlatformApi";
+import { platformActorUiKey } from "../../../src/lib/platformNavigation";
 
 type PartnerRole = "OWNER" | "ADMIN" | "STAFF";
 type RoleFilter = "ALL" | PartnerRole;
@@ -83,20 +86,54 @@ function statusTone(status: string): string {
   return "border-amber-400/20 bg-amber-400/10 text-amber-800";
 }
 
+function keepInviteFocus(event: KeyboardEvent<HTMLDialogElement>) {
+  if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
+  const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+    "button,input,select,textarea,a[href],[tabindex]",
+  )).filter(element => !element.matches(":disabled") && !element.hidden && element.tabIndex >= 0 &&
+    element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible");
+  const first = controls[0];
+  const last = controls.at(-1);
+  if (!first || !last) return;
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
 export default function PartnerTeamMembersPage() {
-  const { user, loading, signOut } = useAuth({
+  const auth = useAuth({
     required: true,
     roles: ["WHITE_LABEL_ADMIN"],
   });
+  if (auth.loading || !auth.user) {
+    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading partner team…</div>;
+  }
+  return <PartnerTeamMembersWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} user={auth.user} signOut={auth.signOut} />;
+}
+
+function PartnerTeamMembersWorkspace({ user, signOut }: {
+  user: NonNullable<ReturnType<typeof useAuth>["user"]>;
+  signOut: () => void;
+}) {
+  const { api, isCurrent, invalidated } = useScopedPlatformApi();
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("ALL");
   const [showInvite, setShowInvite] = useState(false);
   const [forbidden, setForbidden] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [membersReady, setMembersReady] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const inviteNameRef = useRef<HTMLInputElement>(null);
+  const inviteDialogRef = useRef<HTMLDialogElement>(null);
+  const readRevision = useRef(0);
+  const mutationPending = useRef(false);
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -104,42 +141,52 @@ export default function PartnerTeamMembersPage() {
     partnerRole: "STAFF" as PartnerRole,
   });
 
-  const loadMembers = useCallback(async () => {
+  const loadMembers = useCallback(async (signal?: AbortSignal) => {
+    if (!isCurrent() || signal?.aborted) return;
+    const revision = ++readRevision.current;
+    const current = () => isCurrent() && !signal?.aborted && revision === readRevision.current;
     setBusy(true);
+    setMembersReady(false);
+    setLoadError(null);
     setError(null);
     try {
-      const data = await api.get<TeamMember[]>("/api/v1/partner/team");
+      const data = await api.get<TeamMember[]>("/api/v1/partner/team", { signal });
+      if (!current()) return;
+      if (!Array.isArray(data)) throw new Error("Invalid team response");
       setMembers(data);
+      setMembersReady(true);
       setForbidden(false);
     } catch (cause) {
+      if (!current()) return;
       if (cause instanceof ApiClientError && cause.status === 403) {
         setForbidden(true);
       } else {
-        setError(
+        setLoadError(
           cause instanceof ApiClientError
             ? cause.message
             : "Could not load partner team members.",
         );
       }
     } finally {
-      setBusy(false);
+      if (current()) setBusy(false);
     }
-  }, []);
-
-  const userId = user?.id;
+  }, [api, isCurrent]);
 
   useEffect(() => {
-    if (userId) void loadMembers();
-  }, [loadMembers, userId]);
+    const controller = new AbortController();
+    void loadMembers(controller.signal);
+    return () => controller.abort();
+  }, [loadMembers]);
 
   useEffect(() => {
-    if (!showInvite) return;
-    inviteNameRef.current?.focus();
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setShowInvite(false);
-    };
-    document.addEventListener("keydown", closeOnEscape);
-    return () => document.removeEventListener("keydown", closeOnEscape);
+    const dialog = inviteDialogRef.current;
+    if (!dialog) return;
+    if (showInvite) {
+      if (!dialog.open) dialog.showModal();
+      inviteNameRef.current?.focus();
+    } else if (dialog.open) {
+      dialog.close();
+    }
   }, [showInvite]);
 
   const filteredMembers = useMemo(() => {
@@ -170,6 +217,8 @@ export default function PartnerTeamMembersPage() {
 
   async function inviteMember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || !membersReady || mutationPending.current || !isCurrent()) return;
+    mutationPending.current = true;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -180,6 +229,7 @@ export default function PartnerTeamMembersPage() {
         password: form.password,
         partnerRole: form.partnerRole,
       });
+      if (!isCurrent()) return;
       setNotice(
         "Member created. Share the temporary password securely and ask them to rotate it after sign-in.",
       );
@@ -187,17 +237,21 @@ export default function PartnerTeamMembersPage() {
       setShowInvite(false);
       await loadMembers();
     } catch (cause) {
+      if (!isCurrent()) return;
       setError(
         cause instanceof ApiClientError
           ? cause.message
           : "Could not create the team member.",
       );
     } finally {
-      setBusy(false);
+      mutationPending.current = false;
+      if (isCurrent()) setBusy(false);
     }
   }
 
   async function changeRole(memberId: string, partnerRole: PartnerRole) {
+    if (busy || !membersReady || mutationPending.current || !isCurrent()) return;
+    mutationPending.current = true;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -205,44 +259,50 @@ export default function PartnerTeamMembersPage() {
       await api.patch("/api/v1/partner/team/" + memberId + "/role", {
         partnerRole,
       });
+      if (!isCurrent()) return;
       setNotice("Access role updated.");
       await loadMembers();
     } catch (cause) {
+      if (!isCurrent()) return;
       setError(
         cause instanceof ApiClientError
           ? cause.message
           : "Could not update the access role.",
       );
     } finally {
-      setBusy(false);
+      mutationPending.current = false;
+      if (isCurrent()) setBusy(false);
     }
   }
 
   async function removeMember(member: TeamMember) {
+    if (busy || !membersReady || mutationPending.current || !isCurrent()) return;
     if (!window.confirm("Remove " + member.name + " from this partner account?")) {
       return;
     }
+    mutationPending.current = true;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
       await api.delete("/api/v1/partner/team/" + member.id);
+      if (!isCurrent()) return;
       setNotice("Member removed.");
       await loadMembers();
     } catch (cause) {
+      if (!isCurrent()) return;
       setError(
         cause instanceof ApiClientError
           ? cause.message
           : "Could not remove the team member.",
       );
     } finally {
-      setBusy(false);
+      mutationPending.current = false;
+      if (isCurrent()) setBusy(false);
     }
   }
 
-  if (loading || !user) {
-    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading partner team…</div>;
-  }
+  if (invalidated) return <p role="status" className="p-6">The browser account changed. Reopen Team &amp; access to continue.</p>;
 
   return (
     <PartnerShell user={user} signOut={signOut}>
@@ -263,7 +323,8 @@ export default function PartnerTeamMembersPage() {
           <button
             type="button"
             onClick={() => setShowInvite(true)}
-            className="min-h-12 inline-flex w-fit items-center gap-2 rounded-xl bg-[#0b8560] px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-black/5 transition hover:bg-[#0b7454]"
+            disabled={busy || !membersReady}
+            className="min-h-12 inline-flex w-fit items-center gap-2 rounded-xl bg-[#0b8560] px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-black/5 transition hover:bg-[#0b7454] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Add team member
@@ -271,6 +332,14 @@ export default function PartnerTeamMembersPage() {
         ) : null}
       </div>
 
+      {loadError ? (
+        <div role="alert" className="mb-5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700">
+          <p>{loadError}</p>
+          <button type="button" onClick={() => void loadMembers()} disabled={busy} className="mt-2 min-h-10 rounded-lg border border-[var(--nx-border)] px-3 py-2 font-semibold text-[var(--nx-text)] disabled:opacity-50">
+            Retry loading team members
+          </button>
+        </div>
+      ) : null}
       {error ? (
         <div className="mb-5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700">
           {error}
@@ -364,7 +433,7 @@ export default function PartnerTeamMembersPage() {
               <div className="p-10 text-center text-sm text-[var(--nx-muted)]">Loading members…</div>
             ) : null}
 
-            {!busy && filteredMembers.length === 0 ? (
+            {!busy && membersReady && filteredMembers.length === 0 ? (
               <div className="p-10 text-center">
                 <UserCog className="mx-auto h-7 w-7 text-[var(--nx-muted)]" aria-hidden="true" />
                 <p className="mt-3 text-sm font-semibold text-[var(--nx-text)]">
@@ -418,7 +487,7 @@ export default function PartnerTeamMembersPage() {
                               onChange={(event) =>
                                 void changeRole(member.id, event.target.value as PartnerRole)
                               }
-                              disabled={busy || isSelf}
+                              disabled={busy || !membersReady || isSelf}
                               aria-label={"Change role for " + member.name}
                               className="min-h-12 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--nx-text)] outline-none focus:border-indigo-400 disabled:cursor-not-allowed disabled:opacity-50"
                             >
@@ -447,7 +516,7 @@ export default function PartnerTeamMembersPage() {
                             <button
                               type="button"
                               onClick={() => void removeMember(member)}
-                              disabled={busy || isSelf}
+                              disabled={busy || !membersReady || isSelf}
                               aria-label={"Remove " + member.name}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/20 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/10 disabled:cursor-not-allowed disabled:opacity-35"
                             >
@@ -466,16 +535,18 @@ export default function PartnerTeamMembersPage() {
         </div>
       )}
 
-      {showInvite ? (
-        <div
-          role="dialog"
+      <dialog
+          ref={inviteDialogRef}
           aria-modal="true"
           aria-labelledby="invite-partner-title"
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/40 p-4 backdrop-blur-sm"
+          onClose={() => setShowInvite(false)}
+          onKeyDown={keepInviteFocus}
+          className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-0 text-[var(--nx-text)] shadow-2xl backdrop:bg-black/40 backdrop:backdrop-blur-sm"
         >
+        {showInvite ? (
           <form
             onSubmit={inviteMember}
-            className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-2xl"
+            className="p-5"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -500,7 +571,7 @@ export default function PartnerTeamMembersPage() {
               </button>
             </div>
 
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+            <fieldset disabled={busy || !membersReady} className="mt-5 grid gap-4 sm:grid-cols-2">
               <label className="text-xs font-semibold text-[var(--nx-text)]">
                 Full name
                 <input
@@ -549,7 +620,7 @@ export default function PartnerTeamMembersPage() {
                   <option value="OWNER">Owner</option>
                 </select>
               </label>
-            </div>
+            </fieldset>
 
             <div className="mt-4 rounded-xl border border-indigo-400/15 bg-indigo-400/10 p-3 text-xs leading-5 text-indigo-700">
               <strong className="text-indigo-700">
@@ -568,15 +639,15 @@ export default function PartnerTeamMembersPage() {
               </button>
               <button
                 type="submit"
-                disabled={busy}
+                disabled={busy || !membersReady}
                 className="min-h-12 rounded-xl bg-[#0b8560] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#0b7454] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {busy ? "Creating…" : "Create member"}
               </button>
             </div>
           </form>
-        </div>
-      ) : null}
+        ) : null}
+      </dialog>
     </PartnerShell>
   );
 }
