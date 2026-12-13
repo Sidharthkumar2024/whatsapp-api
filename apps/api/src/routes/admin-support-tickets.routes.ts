@@ -16,6 +16,7 @@ import { notifyTenantRoles } from "../services/notification.service";
 import {
   getPlatformTicket,
   listPlatformTickets,
+  listPlatformTicketWorkspaces,
   platformReplyToTicket,
   updatePlatformTicket,
 } from "../services/supportTicket.service";
@@ -34,6 +35,13 @@ const listSchema = z.object({
   search: z.string().trim().max(160).optional(),
   page: z.coerce.number().int().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+router.get("/workspaces", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const query = z.object({ search: z.string().trim().max(120).optional() }).parse(req.query);
+    res.json({ success: true, data: await listPlatformTicketWorkspaces(query.search) });
+  } catch (error) { next(error); }
 });
 
 const replySchema = z.object({

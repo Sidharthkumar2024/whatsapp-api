@@ -10,7 +10,9 @@ import {
 import { saveGoogleAdsConnection } from "./googleAds.service";
 import { saveMetaAdsConnection } from "./metaAds.service";
 
-const META_GRAPH_VERSION = process.env.META_GRAPH_VERSION ?? "v20.0";
+// Keep new Ads consent/token requests on the same default generation as the
+// platform Meta Graph client. An explicitly reviewed override remains honored.
+const META_GRAPH_VERSION = process.env.META_GRAPH_VERSION || "v25.0";
 const META_GRAPH_BASE = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
 const META_AUTH_BASE = `https://www.facebook.com/${META_GRAPH_VERSION}/dialog/oauth`;
 const GOOGLE_AUTH_BASE = "https://accounts.google.com/o/oauth2/v2/auth";

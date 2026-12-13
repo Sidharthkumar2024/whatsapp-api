@@ -10,7 +10,7 @@ import {
 import { requireExportAllowed, requirePermission, requireRole } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import { conversationAssignmentScope } from "../services/conversationAccess";
-import { legacyFields, parseQuickReplyCsv, sendQuickReply, stepsSchema, toCsv } from "../services/quickReply.service";
+import { legacyFields, parseQuickReplyCsv, recordQuickReplyUse, sendQuickReply, stepsSchema, toCsv } from "../services/quickReply.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
@@ -231,6 +231,24 @@ router.post(
       });
       // A step can fail after earlier ones went out; report how far it got.
       res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// POST /canned-replies/:id/used — the inbox put this reply in the composer
+// to edit. Sends through /:id/send are counted there, after they go out.
+router.post(
+  "/:id/used",
+  requirePermission(Permissions.CONVERSATION_REPLY),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const id = z.string().min(1).max(40).parse(req.params.id);
+      if (!(await recordQuickReplyUse(req.tenantId!, id))) {
+        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Quick reply not found.");
+      }
+      res.json({ success: true, data: { counted: true } });
     } catch (err) {
       next(err);
     }

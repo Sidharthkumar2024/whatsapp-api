@@ -223,3 +223,27 @@ export async function reconcilePendingPartnerWalletTopUps() {
     }
   }));
 }
+
+
+let fundingTimer: ReturnType<typeof setInterval> | null = null;
+let checkingFunding = false;
+
+/** Lost callbacks are recovered independently of the six-hour ledger drift scan. */
+export function startPartnerWalletTopUpWorker() {
+  if (fundingTimer) return;
+  const check = async () => {
+    if (checkingFunding) return;
+    checkingFunding = true;
+    try { await reconcilePendingPartnerWalletTopUps(); }
+    catch (error) { console.warn("[partner-wallet] funding recovery failed", error instanceof Error ? error.name : "UnknownError"); }
+    finally { checkingFunding = false; }
+  };
+  fundingTimer = setInterval(() => { void check(); }, 120_000);
+  fundingTimer.unref();
+  void check();
+}
+
+export function stopPartnerWalletTopUpWorker() {
+  if (fundingTimer) clearInterval(fundingTimer);
+  fundingTimer = null;
+}

@@ -13,9 +13,15 @@ import { pingRedis } from "../lib/redis";
 import {
   getAppointmentQueue,
   getCampaignQueue,
+  getCommentAutomationQueue,
+  getSocialCommentAutomationQueue,
+  getTelegramWorkQueue,
   getFlowQueue,
   getLeadFollowUpQueue,
   getKnowledgeBaseEmbeddingQueue,
+  getNativeAiReplyQueue,
+  getSmsScheduleQueue,
+  getEmailMarketingQueue,
   getSlaQueue,
   getWabaTokenExpiryQueue,
   getWalletReconciliationQueue,
@@ -69,10 +75,26 @@ const planUpdateSchema = z.object({
 const subscriptionCreateSchema = z.object({
   tenantId: z.string().cuid(),
   planId: z.string().cuid(),
+  planRequestId: z.string().cuid().optional(),
   status: z.nativeEnum(SubscriptionStatus).default(SubscriptionStatus.ACTIVE),
   currentPeriodStart: z.coerce.date().optional(),
   currentPeriodEnd: z.coerce.date().optional(),
 });
+
+function billingRequestSnapshot(raw: string | null): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(raw ?? "null");
+    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  } catch { return null; }
+}
+
+function billingRequestSourceMatches(
+  request: { tenantId: string | null; resourceId: string | null; oldValues: string | null; createdAt: Date },
+  subscription: { id: string; planId: string; updatedAt: Date } | null | undefined,
+): boolean {
+  if (!subscription) return request.resourceId === request.tenantId && request.oldValues === null;
+  return request.resourceId === subscription.id && billingRequestSnapshot(request.oldValues)?.planId === subscription.planId && subscription.updatedAt <= request.createdAt;
+}
 
 const subscriptionUpdateSchema = z.object({
   planId: z.string().cuid().optional(),
@@ -142,6 +164,9 @@ const queueFailedQuerySchema = z.object({
 function getManagedQueues() {
   return [
     getCampaignQueue(),
+    getCommentAutomationQueue(),
+    getSocialCommentAutomationQueue(),
+    getTelegramWorkQueue(),
     getAppointmentQueue(),
     getFlowQueue(),
     getSlaQueue(),
@@ -149,6 +174,9 @@ function getManagedQueues() {
     getLeadFollowUpQueue(),
     getWabaTokenExpiryQueue(),
     getKnowledgeBaseEmbeddingQueue(),
+    getNativeAiReplyQueue(),
+    getSmsScheduleQueue(),
+    getEmailMarketingQueue(),
     getWalletReconciliationQueue(),
   ];
 }
@@ -804,13 +832,41 @@ router.get("/billing", async (_req: RequestWithAuth, res: Response, next: NextFu
       prisma.auditLog.findMany({
         where: { action: "BILLING_PLAN_REQUEST" },
         take: 20,
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         include: {
           tenant: { select: { id: true, name: true, status: true } },
           user: { select: { id: true, name: true, email: true } },
         },
       }),
     ]);
+
+    const requestTenantIds = [...new Set(planRequests.map(request => request.tenantId).filter((id): id is string => Boolean(id)))];
+    const now = new Date();
+    const [requestSubscriptions, activations] = await Promise.all([requestTenantIds.length ? prisma.subscription.findMany({
+      where: { tenantId: { in: requestTenantIds }, status: SubscriptionStatus.ACTIVE },
+      orderBy: [{ tenantId: "asc" }, { updatedAt: "desc" }, { id: "desc" }], distinct: ["tenantId"],
+      select: { id: true, tenantId: true, planId: true, currentPeriodStart: true, currentPeriodEnd: true, updatedAt: true, plan: { select: { name: true, displayName: true } } },
+    }) : Promise.resolve([]), planRequests.length ? prisma.auditLog.findMany({
+      where: { action: "CREATE", resource: "BillingPlanRequestActivation", resourceId: { in: planRequests.map(request => request.id) }, tenantId: { in: requestTenantIds } },
+      select: { resourceId: true, newValues: true },
+    }) : Promise.resolve([])]);
+    const currentRequests = new Set<string>(), availablePlans = new Set(plans.map(plan => plan.id));
+    const requests = planRequests.map(request => {
+      const requestedPlan = billingRequestSnapshot(request.newValues);
+      const sourceSubscription = requestSubscriptions.find(subscription => subscription.tenantId === request.tenantId);
+      const current = sourceSubscription && sourceSubscription.currentPeriodStart <= now && sourceSubscription.currentPeriodEnd > now ? sourceSubscription : null;
+      const activation = activations.find(entry => entry.resourceId === request.id);
+      const activatedSubscriptionId = activation ? billingRequestSnapshot(activation.newValues)?.subscriptionId : null;
+      const latest = Boolean(request.tenantId && !currentRequests.has(request.tenantId));
+      if (request.tenantId) currentRequests.add(request.tenantId);
+      return {
+        id: request.id, tenant: request.tenant, user: request.user, resourceId: request.resourceId, requestedPlan, createdAt: request.createdAt,
+        currentPlan: current ? { planId: current.planId, planName: current.plan.name, displayName: current.plan.displayName } : null,
+        activationStatus: !request.tenant || request.tenant.status === "DELETED" || typeof requestedPlan?.requestedPlanId !== "string" || !availablePlans.has(requestedPlan.requestedPlanId)
+          ? "UNAVAILABLE" : !latest || (activation && activatedSubscriptionId !== current?.id) ? "SUPERSEDED" : current?.planId === requestedPlan.requestedPlanId ? "ACTIVE"
+            : !billingRequestSourceMatches(request, sourceSubscription) ? "SUPERSEDED" : "REQUESTED",
+      };
+    });
 
     const billingOverview = summarizeAdminBillingSubscriptions(
       subscriptions.map((subscription) => ({
@@ -849,15 +905,7 @@ router.get("/billing", async (_req: RequestWithAuth, res: Response, next: NextFu
           planCount: plans.length,
         },
         partnerSummaries: billingOverview.partnerSummaries,
-        planRequests: planRequests.map((request) => ({
-          id: request.id,
-          tenant: request.tenant,
-          user: request.user,
-          resourceId: request.resourceId,
-          currentPlan: request.oldValues ? JSON.parse(request.oldValues) : null,
-          requestedPlan: request.newValues ? JSON.parse(request.newValues) : null,
-          createdAt: request.createdAt,
-        })),
+        planRequests: requests,
       },
     });
   } catch (err) {
@@ -910,6 +958,9 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = subscriptionCreateSchema.parse(req.body);
+      if (body.planRequestId && body.status !== SubscriptionStatus.ACTIVE) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Plan requests can only activate the requested plan.");
+      }
       const tenant = await prisma.tenant.findUnique({ where: { id: body.tenantId } });
       if (!tenant) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
@@ -924,8 +975,42 @@ router.post(
         body.currentPeriodEnd ??
         defaultSubscriptionEnd(start, plan.billingCycle);
 
-      const subscription = await prisma.$transaction(async (tx) => {
+      const result = await prisma.$transaction(async (tx) => {
         await lockTenantPlans(tx, body.tenantId);
+        if (body.planRequestId) {
+          const now = new Date();
+          const [request, latest, currentTenant, activation] = await Promise.all([
+            tx.auditLog.findFirst({ where: { id: body.planRequestId, tenantId: body.tenantId, action: "BILLING_PLAN_REQUEST", resource: "Subscription" } }),
+            tx.auditLog.findFirst({ where: { tenantId: body.tenantId, action: "BILLING_PLAN_REQUEST", resource: "Subscription" }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true } }),
+            tx.tenant.findUnique({ where: { id: body.tenantId }, select: { status: true, parentTenantId: true } }),
+            tx.auditLog.findFirst({ where: { tenantId: body.tenantId, action: "CREATE", resource: "BillingPlanRequestActivation", resourceId: body.planRequestId } }),
+          ]);
+          const snapshot = request ? billingRequestSnapshot(request.newValues) : null;
+          const requestedParent = snapshot?.catalogSource === "PARTNER" ? snapshot.partnerTenantId : null;
+          if (!request || request.tenantId !== body.tenantId || request.action !== "BILLING_PLAN_REQUEST" || request.resource !== "Subscription" ||
+            snapshot?.requestedPlanId !== body.planId || latest?.id !== request.id || !currentTenant || currentTenant.status === "DELETED" ||
+            (requestedParent ?? null) !== (currentTenant.parentTenantId ?? null) || (snapshot.catalogSource === "PARTNER" && typeof requestedParent !== "string")) {
+            throw new ApiError(ErrorCodes.CONFLICT, 409, "This plan request changed or was superseded. Refresh Billing before choosing a plan.");
+          }
+          const current = await tx.subscription.findFirst({
+            where: { tenantId: body.tenantId, status: SubscriptionStatus.ACTIVE },
+            orderBy: [{ updatedAt: "desc" }, { id: "desc" }], include: { plan: true, tenant: { select: { id: true, name: true, type: true, status: true, parentTenantId: true } } },
+          });
+          const active = current?.planId === body.planId && current.currentPeriodStart <= now && current.currentPeriodEnd > now ? current : null;
+          if (activation && (!active || billingRequestSnapshot(activation.newValues)?.subscriptionId !== active.id)) {
+            throw new ApiError(ErrorCodes.CONFLICT, 409, "This request was already activated. Refresh Billing before changing the customer's plan.");
+          }
+          if (active) {
+            if (!activation) await tx.auditLog.create({ data: {
+              tenantId: body.tenantId, userId: req.userId!, action: "CREATE", resource: "BillingPlanRequestActivation", resourceId: body.planRequestId,
+              newValues: JSON.stringify({ subscriptionId: active.id, planId: body.planId }), ...extractRequestMeta(req),
+            } });
+            return { subscription: active, created: false };
+          }
+          if (!billingRequestSourceMatches(request, current)) {
+            throw new ApiError(ErrorCodes.CONFLICT, 409, "The customer's subscription changed after this request. Refresh Billing before choosing a plan.");
+          }
+        }
         if (body.status === SubscriptionStatus.ACTIVE) {
           await tx.subscription.updateMany({
             where: {
@@ -961,8 +1046,18 @@ router.post(
           await queueSubscriptionLifecycleEmail(tx, created, "ACTIVATED");
         }
 
-        return created;
+        if (body.planRequestId) await tx.auditLog.create({ data: {
+          tenantId: body.tenantId, userId: req.userId!, action: "CREATE", resource: "BillingPlanRequestActivation", resourceId: body.planRequestId,
+          newValues: JSON.stringify({ subscriptionId: created.id, planId: body.planId }), ...extractRequestMeta(req),
+        } });
+
+        return { subscription: created, created: true };
       });
+      const { subscription } = result;
+      if (!result.created) {
+        res.json({ success: true, data: subscription });
+        return;
+      }
 
       if (body.status === SubscriptionStatus.ACTIVE) {
         await logAudit({
@@ -994,6 +1089,7 @@ router.post(
           status: subscription.status,
           currentPeriodEnd: subscription.currentPeriodEnd,
           limitsApplied: body.status === SubscriptionStatus.ACTIVE,
+          ...(body.planRequestId ? { planRequestId: body.planRequestId } : {}),
         },
         ...extractRequestMeta(req),
       });

@@ -107,15 +107,18 @@ router.use(
 
 const requireFinanceCapability = requirePlatformCapability(PlatformCapabilities.FINANCE_MUTATE);
 
-function requireWalletAdjustmentFinance(req: RequestWithAuth, res: Response, next: NextFunction) {
+function requireWalletTransferFinance(req: RequestWithAuth, res: Response, next: NextFunction) {
   if (req.userRole === UserRole.SUPER_ADMIN || req.body?.walletType === WalletType.PARTNER_CREDIT) {
     return requireFinanceCapability(req, res, next);
   }
   next();
 }
 
-function requireWalletSettingsFinance(req: RequestWithAuth, res: Response, next: NextFunction) {
-  if (req.userRole === UserRole.SUPER_ADMIN) return requireFinanceCapability(req, res, next);
+function requireWalletFinancialSettings(req: RequestWithAuth, res: Response, next: NextFunction) {
+  if (req.userRole === UserRole.SUPER_ADMIN ||
+      ["status", "billingMode", "creditLimit"].some(field => Object.prototype.hasOwnProperty.call(req.body ?? {}, field))) {
+    return requireFinanceCapability(req, res, next);
+  }
   next();
 }
 
@@ -360,7 +363,7 @@ router.get(
 router.patch(
   "/:tenantId/settings",
   requirePermission(Permissions.WALLET_MANAGE),
-  requireWalletSettingsFinance,
+  requireWalletFinancialSettings,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       await assertTenantAccess(req, req.params.tenantId);
@@ -392,7 +395,7 @@ router.patch(
 router.post(
   "/:tenantId/adjust",
   requirePermission(Permissions.WALLET_MANAGE),
-  requireWalletAdjustmentFinance,
+  requireFinanceCapability,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       await assertTenantAccess(req, req.params.tenantId);
@@ -429,7 +432,7 @@ router.post(
 router.post(
   "/transfer",
   requirePermission(Permissions.WALLET_MANAGE),
-  requireWalletAdjustmentFinance,
+  requireWalletTransferFinance,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = transferSchema.parse(req.body);

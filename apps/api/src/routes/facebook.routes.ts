@@ -3,10 +3,14 @@ import {
   parseFacebookWebhook,
   processFacebookEvents,
 } from "../services/facebook.service";
+import { handleCommentEvents, parseFacebookComments } from "../services/commentAutomation.service";
+import { verifyMetaSignature } from "../services/whatsappWebhook.service";
+import { getMetaAppCredentials } from "../services/platformSettings.service";
 
 // Facebook Messenger webhook (T-042). Public — Meta calls it. Inbound Page
 // DMs are mirrored into the unified inbox (channel FACEBOOK) via
-// facebook.service. No auth; verification is the hub.challenge handshake.
+// facebook.service; Page comments go to Comment to DM (ADR-095). No user
+// auth: POSTs must carry Meta's X-Hub-Signature-256.
 
 const router = Router();
 
@@ -26,14 +30,25 @@ router.get("/webhook", async (req: Request, res: Response) => {
   res.sendStatus(403);
 });
 
+/** ADR-095: reject anything Meta didn't sign (same rule as the WhatsApp webhook). */
+async function signedByMeta(req: Request): Promise<boolean> {
+  const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+  const signature = req.headers["x-hub-signature-256"] as string | undefined;
+  const secret = (await getMetaAppCredentials()).appSecret ?? undefined;
+  return verifyMetaSignature(rawBody, signature, { secret });
+}
+
 router.post("/webhook", async (req: Request, res: Response) => {
-  // Ack immediately (Meta retries on non-200); process best-effort after.
-  res.sendStatus(200);
   try {
+    if (!(await signedByMeta(req))) { res.sendStatus(403); return; }
     const events = parseFacebookWebhook(req.body);
     if (events.length > 0) await processFacebookEvents(events);
+    // ADR-095: Page comments (feed) → Comment to DM.
+    const comments = parseFacebookComments(req.body);
+    if (comments.length > 0) await handleCommentEvents(comments);
+    res.sendStatus(200);
   } catch {
-    // Meta already got its 200.
+    res.sendStatus(503);
   }
 });
 

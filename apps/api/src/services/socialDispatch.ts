@@ -4,12 +4,7 @@ import { publishToFacebook } from "./socialFacebook";
 import { publishToInstagram } from "./socialInstagram";
 
 // =====================================================================
-// Social dispatch boundary — the single seam where a post is handed to a
-// platform's publishing API. The registry is intentionally empty: real per-
-// platform publishers require live OAuth credentials and are wired in later
-// behind config. Until then dispatch returns a clear, non-throwing result so
-// the scheduling pipeline runs end-to-end and the operator sees exactly why a
-// target didn't publish. Dependency-free + unit-tested.
+// Resolve one provider publishing operation and preserve its delivery outcome.
 // =====================================================================
 
 export interface DispatchAccount {
@@ -24,6 +19,10 @@ export interface DispatchAccount {
 
 export interface DispatchPost {
   caption: string;
+  title?: string | null;
+  format?: "FEED" | "VIDEO" | "REEL";
+  pendingProviderId?: string;
+  locationId?: string | null;
   mediaUrls: string[];
 }
 
@@ -53,12 +52,13 @@ export async function dispatchOne(
     };
   }
   try {
-    return await publisher(account, post);
-  } catch (err) {
+    return await publisher(account, account.platform === "INSTAGRAM" && post.format === "VIDEO" ? { ...post, format: "REEL" } : post);
+  } catch {
     return {
       accountId: account.id,
       ok: false,
-      error: err instanceof Error ? err.message : "dispatch failed",
+      outcomeUncertain: true,
+      error: "Publishing confirmation is unavailable. Check the provider before trying again.",
     };
   }
 }

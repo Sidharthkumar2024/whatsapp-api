@@ -32,6 +32,7 @@ import { getCustomerPlanCheckoutTax } from "../services/customerPlanCheckoutTax.
 import customerBlueTickRouter from "./customer-blue-tick.routes";
 import { cancelCustomerPlanDowngrade, getCustomerPlanDowngrade, scheduleCustomerPlanDowngrade } from "../services/customerPlanDowngrade.service";
 import { readUpgradeFunding } from "../services/customerPlanUpgrade.service";
+import { selectCurrentCustomerCatalogPlans } from "../services/customerCatalogRevision";
 
 const router = Router();
 
@@ -52,8 +53,15 @@ function normalizePlanName(value: string | undefined): PlanName | null {
     : null;
 }
 
-async function findRequestedPlan(input: { planId?: string; planName?: string }) {
+async function findRequestedPlan(input: { planId?: string; planName?: string }, directCatalog: boolean) {
   const requestedEnum = normalizePlanName(input.planName);
+  if (directCatalog) {
+    const plans = selectCurrentCustomerCatalogPlans(await prisma.plan.findMany({
+      orderBy: [{ priceInPaisa: "asc" }, { name: "asc" }, { id: "asc" }],
+    }));
+    if (input.planId) return plans.find(plan => plan.id === input.planId) ?? null;
+    return plans.find(plan => plan.name === requestedEnum || plan.displayName.toLowerCase() === input.planName?.toLowerCase()) ?? null;
+  }
   return prisma.plan.findFirst({
     where: {
       OR: [
@@ -198,9 +206,10 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
     if (!tenant) {
       throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
     }
+    const directPlans = tenant.parentTenantId ? [] : selectCurrentCustomerCatalogPlans(plans);
     const catalog = tenant.parentTenantId
       ? await resolveCustomerPlanCatalog(tenantId, prismaRead)
-      : { source: "DIRECT" as const, plans: plans.map(publicPlan).filter(Boolean) };
+      : { source: "DIRECT" as const, plans: directPlans.map(publicPlan).filter(Boolean) };
     const previousSubscription = currentSubscription ? null : await prismaRead.subscription.findFirst({
       where: { tenantId, status: { not: SubscriptionStatus.ACTIVE } },
       orderBy: [{ currentPeriodEnd: "desc" }, { updatedAt: "desc" }],
@@ -233,6 +242,7 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
       ? await readUpgradeFunding(prismaRead, tenantId, currentSubscription, now)
       : null;
 
+    res.setHeader("Cache-Control", "private, no-store");
     res.json({
       success: true,
       data: {
@@ -265,7 +275,7 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
         } : null,
         plans: catalog.plans,
         planCheckoutGateways,
-        planCheckoutOffers: availableCustomerPlanCheckouts(tenant, plans, currentSubscription, checkoutTaxBps, now, planCheckoutGateways, upgradeFunding),
+        planCheckoutOffers: availableCustomerPlanCheckouts(tenant, directPlans, currentSubscription, checkoutTaxBps, now, planCheckoutGateways, upgradeFunding),
         pendingPlanCheckout: checkoutAccess ? await getOpenCustomerPlanCheckout(tenantId) : null,
       },
     });
@@ -283,12 +293,12 @@ router.post(
     try {
       const body = planRequestSchema.parse(req.body);
       const tenantId = req.tenantId!;
-      const requestedPlan = await findRequestedPlan(body);
+      const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { parentTenantId: true } });
+      if (!tenant) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
+      const requestedPlan = await findRequestedPlan(body, !tenant.parentTenantId);
       if (!requestedPlan) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Requested plan not found.");
       }
-      const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { parentTenantId: true } });
-      if (!tenant) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
       const retailOffer = tenant.parentTenantId
         ? await resolvePartnerRetailOfferForCustomer(tenantId, requestedPlan.id)
         : null;

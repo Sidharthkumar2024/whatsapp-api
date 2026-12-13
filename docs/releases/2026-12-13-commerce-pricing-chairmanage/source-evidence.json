@@ -1,0 +1,2471 @@
+{
+  "status": "reviewed_source_and_local_tests_passed_new_runtime_deployment_pending",
+  "predecessorCommit": "37fa4dad122081b555b44a8ed63a9e16da284503",
+  "builtSourceTree": "bb617c2d7ffcb40f48bad8a9e70194cb22e77666",
+  "sourceLayers": [
+    {
+      "layer": "web-import-history",
+      "path": "outputs/ecommerce-pricing-seo-2026-12-13/api-source-audit/web-import-history-manifest.json",
+      "sha256": "6a347c5190cd683233347ef111f63900edafa3ac68375a498d21fbf615f8e467"
+    },
+    {
+      "layer": "build-history",
+      "path": "outputs/ecommerce-pricing-seo-2026-12-13/api-source-audit/build-input-history-manifest.json",
+      "sha256": "ca3660ab032dec1774ffe6b090178c27d6f3d3ac0f74f6349807c8f1462dbfd5"
+    },
+    {
+      "layer": "history",
+      "path": "outputs/ecommerce-pricing-seo-2026-12-13/api-source-audit/history-recovery-manifest.json",
+      "sha256": "bd874e8a6655674cc89cc0169d92f089bbd2884595aad4db61cb8df558d1246f"
+    },
+    {
+      "layer": "pricing-seo",
+      "path": "outputs/ecommerce-pricing-seo-2026-12-13/source-manifest.json",
+      "sha256": "0d15bb68fa5cd8d2fa6b0c5fb380eefedee2eb37f0331cf8c7ed66995b119693"
+    },
+    {
+      "layer": "chair",
+      "path": "outputs/chairmanage-connector-2026-12-13/source-manifest.json",
+      "sha256": "b71a086ccd641fd898d559ffe99a37c97b5677a6de1bb1c983fc6f324e749d9b"
+    },
+    {
+      "layer": "labels",
+      "path": "outputs/commerce-chairmanage-release-2026-12-13/auto-labels/source-manifest.json",
+      "sha256": "c560b9ca3ebeb624dc0ec3bcde519a66014421966310f3ef1eb4f2f0b010d606"
+    }
+  ],
+  "newAuthoredRuntimeManifests": {
+    "pricingSeo": "0d15bb68fa5cd8d2fa6b0c5fb380eefedee2eb37f0331cf8c7ed66995b119693",
+    "chair": "b71a086ccd641fd898d559ffe99a37c97b5677a6de1bb1c983fc6f324e749d9b",
+    "labels": "c560b9ca3ebeb624dc0ec3bcde519a66014421966310f3ef1eb4f2f0b010d606"
+  },
+  "localValidation": {
+    "financialUnitPassed": 75,
+    "financialRealPostgresPassed": 4,
+    "financialDatabaseRemoved": true,
+    "motionBrowserGroupedChecksPassed": 8,
+    "motionBrowserLayouts": 8,
+    "isolatedApiCompilePassed": true,
+    "isolatedWebOptimizedBuildPassed": true,
+    "directDependencyVersionsMatchedToProductionLock": 86,
+    "sourceClosureMissingWebImports": 0,
+    "cleanDockerBuildClaimed": false,
+    "productionMutationPerformedBySourcePreparation": false
+  },
+  "financialRollbackRequirement": "Retain tested selector-capable API image before publishing revised plans; never restore pre-selector listing behavior afterward.",
+  "earlyRenewalLimit": "Historical active Plan IDs require Support for early same-tier renewal until expiry.",
+  "files": [
+    {
+      "path": "apps/api/Dockerfile",
+      "sha256": "2b881100d4e61d9049ec36bb65f7da5d606afc20b04e51dd508d218015bc99a5",
+      "bytes": 5527,
+      "layers": [
+        "build-history"
+      ]
+    },
+    {
+      "path": "apps/api/src/index.ts",
+      "sha256": "49f10456f7e241cf4f4f2026dee60d5bf8fd91f105c757a1bfa00ed2d098c9a7",
+      "bytes": 40155,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/lib/aiProviderModules.ts",
+      "sha256": "663fd29d5e0cfce267fc88cbcca34b3774fab8da1fff084cea7a073fbad7e381",
+      "bytes": 647,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/lib/channelMessageIdentity.ts",
+      "sha256": "c6e59322a302ddd157209f6500644535aa1f2be4d1348d086fdfa1d371b4a2b2",
+      "bytes": 868,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/lib/emailAcceptance.ts",
+      "sha256": "b1c86270405aa316386901e0e065a51655c69a52647e5cefbebdf0226d839eba",
+      "bytes": 1005,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/lib/logger.ts",
+      "sha256": "e499f9fc4c2407a62777363a4e4396f63174ec600fef8576a9c7fd78fbe540b1",
+      "bytes": 2670,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/lib/mediaStorage.ts",
+      "sha256": "61099c28096e9ad5a6af212d45b1ef6292e648c9303789f55d03039152aa1f7a",
+      "bytes": 4879,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/lib/observabilityPrivacy.ts",
+      "sha256": "a3690742863d7c44c05930aa6b9b585b401e61152f1db97fc21adf2acc8a55ee",
+      "bytes": 1778,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/lib/queue.ts",
+      "sha256": "97d09a9c8a8dfa5e29d5cfa0bc26865974814ff872b54657639a981306631546",
+      "bytes": 12364,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/lib/resellerManagedHost.ts",
+      "sha256": "302a15832a5a5db4b9ef0c073206fcf9918294f0bcd76f60a86b82479d43c98a",
+      "bytes": 2053,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/lib/tenantPublic.ts",
+      "sha256": "8036ff4c0b4ad32f0628d64c09372b1dbefd7be971e41878f52fc67cd2622f30",
+      "bytes": 4255,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/lib/webhookHealth.ts",
+      "sha256": "7cb8532d0fdf5aaec6a0477721ed496f5a9fe98dde9344826479b0b09e17e7a4",
+      "bytes": 1239,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/middleware/channelAvailability.ts",
+      "sha256": "4b09d90ee925e8a5e93c1935ff99f248b1c4420edeef1c8c73a6a5b555c2cdec",
+      "bytes": 674,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/middleware/rbac.ts",
+      "sha256": "475333a34589aeaab6ebcaf7bc3aa7198bee07074add291a1b924edef369375d",
+      "bytes": 11533,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/middleware/telegramWebhookJson.ts",
+      "sha256": "eb4ae8fc2935a19993a1101ed84c71fcdb4cedd73690e8462a3e3be37219f263",
+      "bytes": 701,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/ad-creative.routes.ts",
+      "sha256": "aa72da296fd1c7095f7ff502b7ea8e9d1575e44eb24c1c355e07c4ccff93db0b",
+      "bytes": 3197,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/ad-plans.routes.ts",
+      "sha256": "b26f41231efd57fec0c8490ac05962de29317f11ddf69b6ac3c36f8ccad41722",
+      "bytes": 2487,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/admin-payments.routes.ts",
+      "sha256": "50d3e7c8c6bfff0d8ebdf7bc6d6663ae6b78f96a933dd19f9f261d0e719ebf9b",
+      "bytes": 9065,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/admin-plan-entitlements.routes.ts",
+      "sha256": "1bec09bb52dabca47d40578b56ccaeec222ca90d86d844bc10459c23e72a79ff",
+      "bytes": 3009,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/admin-recharge-requests.routes.ts",
+      "sha256": "05fb0380ca7a6cada514b354d854ce9fea1a8db25e4eccacb946ecc1e34818ae",
+      "bytes": 4554,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/admin-review-requests.routes.ts",
+      "sha256": "a32c54481edf062e7a10c26e52184ad80bd624dff7e353ca536243511f793ae2",
+      "bytes": 1542,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/admin-support-tickets.routes.ts",
+      "sha256": "8ed87eb440d5a5575d41a85ceff6399f3fc0f0c38f4896625970a2c8800e1994",
+      "bytes": 4933,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/admin.routes.ts",
+      "sha256": "3bfd4834a62cc6b27900e30fa9675a5581bd250715204fabce980a37d2f226b0",
+      "bytes": 48273,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/agent-tasks.routes.ts",
+      "sha256": "7340f8124ffea36ebb8eaac00645e6f7cab588f22c283db1329f8398fdc755b5",
+      "bytes": 5181,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/ai-agents.routes.ts",
+      "sha256": "ff1d0f13b55e63d66858c3e317985c0cf9e5a105f10740eda0a94cc7f969f3d5",
+      "bytes": 13751,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/ai.routes.ts",
+      "sha256": "5eec08d35545a5672435f9f5d39f4455ab1bfab5712af4bbc364fa3143820831",
+      "bytes": 23387,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/appointments.routes.ts",
+      "sha256": "1b78d59db83af69f439e3635a2a4d4ed0ff303d2469b6d0b5027015e3ecc03e0",
+      "bytes": 38334,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/automation-rules.routes.test.ts",
+      "sha256": "fe270c3fb91bffb8bf43d37f40865f54f898539f11268421519054d656d22d73",
+      "bytes": 7486,
+      "layers": [
+        "labels"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/automation-rules.routes.ts",
+      "sha256": "5e178274781622e95da3306fc0b7e074388adfcac5553ee987ceb62d28179313",
+      "bytes": 4579,
+      "layers": [
+        "labels"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/billing.routes.ts",
+      "sha256": "85a8f25c53add2857af718b18eae4bd0dce68db573c6b675060a822af8be0c46",
+      "bytes": 15244,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/canned-replies.routes.ts",
+      "sha256": "ecbea4015f2329f0bbb0ef6fac9f275e5594cb4909545322a48cf05240909e3a",
+      "bytes": 15354,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/channel-availability.routes.ts",
+      "sha256": "fe8847ae8f9a843e7796343a4bcfe3081fad070c57b9dae365639b6aed42099b",
+      "bytes": 3354,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/contacts.routes.ts",
+      "sha256": "894212a8240bd7a97aadc6c5473038462c8e2b70a85bd4ec76f43f1340ff2af4",
+      "bytes": 23862,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/conversations.routes.ts",
+      "sha256": "690cd33748968e9667afda8e6c97f14beb9182df19da4472a8a7afd7979f43c8",
+      "bytes": 63990,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/domains.routes.ts",
+      "sha256": "74ba254e9c8876502e42a245a29b03ed67640f88ad90050e42e6cf0c5713e032",
+      "bytes": 16191,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/email-marketing.routes.ts",
+      "sha256": "c95e4092ed2000d8b62df0395ea6bd627ff699d2dcbae07f46c1214291b008f6",
+      "bytes": 9999,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/email-unsubscribe.routes.ts",
+      "sha256": "d26d8fa99a10baf5a80d814822d034ae0e0696a3ca875b169ec6c1f8e7e7f98a",
+      "bytes": 2543,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/facebook.routes.ts",
+      "sha256": "178a9564544f47a23767bb1a1a3a9ac7cef5fc5e07eb92e6fe8a00a90a492198",
+      "bytes": 2141,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/flows.routes.ts",
+      "sha256": "1c7921d5bce0f60319f5f4422ba46a97a77f6ef9dd263a0e16d237f5a81377ad",
+      "bytes": 26522,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/inbox-commerce.routes.ts",
+      "sha256": "660df94e045eefdf03d6adb72fa180bd081d117e7564ede2882b59aae6a185d1",
+      "bytes": 6122,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/instagram.routes.ts",
+      "sha256": "e3b56cc7990e7ef3af71de06937fd3a95e2ad28acaa52f0a9d4a869d943247b8",
+      "bytes": 11138,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/integrations.routes.ts",
+      "sha256": "63f204504cff67c4c16141519d89b1fdafde79a3ed9094724f3dcb51d0576ddc",
+      "bytes": 17520,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/kanban.routes.ts",
+      "sha256": "87dd5e618878965d248d1c2b75b3cebcc59c73cd145b6c0497242257409a455d",
+      "bytes": 1902,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/labels.routes.ts",
+      "sha256": "e63e9c3c0871e3b58bf406a077b690d9d69fae31733077f1e3556f0cc249d9cd",
+      "bytes": 2443,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/media.routes.ts",
+      "sha256": "e3fcd7bca06205b737bdd697bfe63645df13ddd278f1878d276181744998cc57",
+      "bytes": 12567,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/meta-ads.routes.ts",
+      "sha256": "5cd2f039e7ccd6d7aeba95c8b9cc38c5fb8af0db7d898a0785a5f5901d4a9775",
+      "bytes": 17798,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/needs-attention.routes.ts",
+      "sha256": "332ccd40a3fb3f670f55744455755a4af2e1e14ea524e697caeee0242b4a7837",
+      "bytes": 507,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/partner-review-requests.routes.ts",
+      "sha256": "7d25b3dd03e21962973a0cbdceafdd7a6688fc9a4e5b5894e25111cbd9cf7555",
+      "bytes": 2226,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/pricing.routes.ts",
+      "sha256": "9069fe4971945a21dabecd28f9f2b9cc72a0d0453c989bd5335f028a6c6b7866",
+      "bytes": 2852,
+      "layers": [
+        "history",
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/public-api.routes.ts",
+      "sha256": "88fe3c40da912444493e5ed63f9bd7475236033b025bb3b228ae683ec66629b3",
+      "bytes": 26631,
+      "layers": [
+        "chair"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/qr-codes.routes.ts",
+      "sha256": "2b33fe763bf2abacf495d6112d75493ea8ef8050cd5957b8bde7d39689d68d3b",
+      "bytes": 3024,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/review-requests.routes.ts",
+      "sha256": "967e03edbf067d06619569b6b4acdf99297571041624df82759d9a861e5dd011",
+      "bytes": 8488,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/shopify-commerce.routes.ts",
+      "sha256": "f70d969bb6f1d3209488f6c248827ca530954c71a5892913337b5871b3b39f31",
+      "bytes": 1570,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/sms.routes.ts",
+      "sha256": "a09a97f1d22e24d30dc07e113f2fe59890ddb04bd0e19ea1a014cc22a7b7c547",
+      "bytes": 7159,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/social-comment-automation.routes.ts",
+      "sha256": "190bd54ad5908a0359ea245e65f103dbb6b2a643ff584ca22ee3924d271a0bf0",
+      "bytes": 4843,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/social-linkedin-oauth.routes.ts",
+      "sha256": "08b53edb2629aa1051f303fca4ebfaada2d9ffa579ef33d9c02aa9711e98c849",
+      "bytes": 3317,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/social-meta-oauth.routes.ts",
+      "sha256": "685570e39f90ee7dd55d86e97e774d5ccf0bee8b505c5fc585f2f338084b321a",
+      "bytes": 4344,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/social-youtube-oauth.routes.ts",
+      "sha256": "13c2e934d7d3171f86504e1fc3cf07eb9834d05138022b1ff3285bb232e6bae3",
+      "bytes": 3848,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/social.routes.ts",
+      "sha256": "fbbc0cb1f0d0b4ef4254a966b7d2a7e4e46412f9444cde8cc66d47fbc06141d4",
+      "bytes": 6626,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/telegram.routes.ts",
+      "sha256": "86e4a08fdd7f54a26cc1a30eecec877eef0b3bad13f43cd5f245c19dccfed195",
+      "bytes": 5930,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/tenants.routes.ts",
+      "sha256": "fae8a32fdceb588af6e6ca58cdedc21482fbb32db4f5012166f10351f66ed48b",
+      "bytes": 12465,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/wallets.routes.ts",
+      "sha256": "7b5cc595c032d8f1ba35bac7af875d2cb5e167e992fdbd6d57300f0205b8993c",
+      "bytes": 14290,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/webhooks.routes.ts",
+      "sha256": "8cf3d17b0173e4bcdfa13073b5aea80de5be00c3e90520711b8f4541ad1e90a1",
+      "bytes": 9552,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/whatsapp-ads.routes.ts",
+      "sha256": "7bd522f255219cb2e22dc427cbaeb63f003a0b7a2cf3f1c6ffad0473e4f96e4c",
+      "bytes": 3220,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/whatsapp-calls.routes.ts",
+      "sha256": "534cbc6e20a0deaea0db898c710141e4bbe23f6f8a6beef95e658b2cd30ed8cb",
+      "bytes": 5939,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/whatsapp.routes.ts",
+      "sha256": "6153eb71026a5d664a69f08738e553def49179f1a44cb7259497c75d215ddf94",
+      "bytes": 74147,
+      "layers": [
+        "history",
+        "chair"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/whitelabel.routes.ts",
+      "sha256": "04c3d26d1ec74290208a71a112d4442fa4f7c2a3db26ff20e70f3e69c51fbf48",
+      "bytes": 21018,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/routes/youtube-live-chat.routes.ts",
+      "sha256": "656137c0cf3215bbb0e552818ac45de87f337d76700ac01f1731eb1ddafb087f",
+      "bytes": 3474,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/scripts/reprice-customer-plans.ts",
+      "sha256": "dc5e9d508561ddf733752d0dc279f18bb21369e8ec0e74f1f307c6982a3b4206",
+      "bytes": 2802,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/adCreative.service.ts",
+      "sha256": "53ec5cabf4f24628f612b970e88d5d90882af6849a6f09bd881ffe7aa05361c2",
+      "bytes": 11138,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/adPlan.service.ts",
+      "sha256": "4a0c4862dc7b2968d963e00393b73e58670e54583a39dbb09cbd79370ec4543b",
+      "bytes": 17302,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/adsOAuth.service.ts",
+      "sha256": "8224f6550b9e3d95bdd9fc1ea73ee05f505b03eb061467790508d0e97ee9bf6a",
+      "bytes": 11921,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/ai.service.ts",
+      "sha256": "281a7f8452624a57e151bc2d6883cf62425a6392ff192725ae8e8bb783e349d8",
+      "bytes": 52439,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/aiAgentChannelBinding.service.ts",
+      "sha256": "d7a3749c0f4ef6d1af326ff5b773df27248aae2fb3ff80f436c86b6d58eab0c6",
+      "bytes": 9865,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/aiAgentRunner.service.ts",
+      "sha256": "0181fcbf27144a145f87181f460afee7f85c281634b0809f2c19a9a69357a121",
+      "bytes": 19250,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/aiAgentTool.service.ts",
+      "sha256": "7f7380f9881e639ac38477363f0dd17be3a69293dcc99e86c4aca39bc9df9a66",
+      "bytes": 12705,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/aiCommand.service.ts",
+      "sha256": "0335abce1cfcb61ca62ee348ea512a0f04b1c8a0a1acc9e14e929dd7388883b8",
+      "bytes": 7017,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/aiLimits.service.ts",
+      "sha256": "5651eecbcd98546160d91cf70e95cf189c4d17fb9bab3f38ae09cf598d9fbf8e",
+      "bytes": 6728,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/aiProviderHub.service.ts",
+      "sha256": "1e4e9e7f09123cfe23849adaf93378e24891e8098dfda0c24856bfa938a30811",
+      "bytes": 14788,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/apiUsageMonth.service.ts",
+      "sha256": "d3b15c238b28080e2fbd18ab1c1a1ac43286c96fe5d6d830ca150af5941df43f",
+      "bytes": 1498,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/appointment.service.ts",
+      "sha256": "4ca14ae4290de53bfcc98ba6ed4a51e3c529878454d7137deaba02a4dc1e9bfa",
+      "bytes": 16797,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/autoLabelPresets.service.test.ts",
+      "sha256": "b70a00c8cae894841f23ab9dbc5558f798b92df9caa78efd74a18932dc139ae8",
+      "bytes": 7013,
+      "layers": [
+        "labels"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/autoLabelPresets.service.ts",
+      "sha256": "eb80fa801e6409c861198eccd722154597ff617f2af0d8d407a9572ad483bd43",
+      "bytes": 5360,
+      "layers": [
+        "labels"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/automationConnector.service.ts",
+      "sha256": "cb452a98c4eed4d3f71a0d92a2c08608c2aa59f065018a04c3c3646f447a86b4",
+      "bytes": 3339,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/automationRunner.service.test.ts",
+      "sha256": "662a4dc23c931e43dbe531f13e1e6c64668395e8beeeb4cfe018eb35ccf8c78d",
+      "bytes": 12501,
+      "layers": [
+        "labels"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/automationRunner.service.ts",
+      "sha256": "4785a91a417807c63dcf2e153f46403fbfbe9934e43b43c7cf90d2fa59979ac3",
+      "bytes": 12738,
+      "layers": [
+        "labels"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/automationWorkspaceAccess.service.ts",
+      "sha256": "d0f2239dd9fe4d3b1a3da121940644372dcff3f62f00e77e2d5fda84353d3561",
+      "bytes": 1413,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/booking.service.ts",
+      "sha256": "d08042ec0642aa1aebc4db9523cd50827b579b7f93fd81b961d089fbb7934488",
+      "bytes": 29650,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/bookingSlots.ts",
+      "sha256": "09a26c9ea9b402d94d9832a421d04794abfdd62a9d466da4c6f686312c827f96",
+      "bytes": 10147,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/channelAvailability.service.ts",
+      "sha256": "860934aa36f2d0470e88dbf44e3cecbd057db21e16d7fb417568556d060fb08c",
+      "bytes": 5158,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/channelIngest.service.ts",
+      "sha256": "6a28e3fd84ff07ead75355b05f96383fbee8d742c8bbd589d3c36a82fa7ac119",
+      "bytes": 10545,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/chatbot.service.ts",
+      "sha256": "8a3f67b39fd92f7abc5beb5cc46f02a1366d54f8892dff16f241132875fa10a3",
+      "bytes": 4016,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/chatbotCore.ts",
+      "sha256": "b5b89131b34cc0e775e43ddb7c4babd679a9fba7419ed479677e59d32268975d",
+      "bytes": 4176,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/chatbotPause.service.ts",
+      "sha256": "5ede90dab4da1011a8fef1b5fe44f27f858f3db5762e62bdd98067196a34c92a",
+      "bytes": 4012,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/commentAutomation.service.ts",
+      "sha256": "aa7ddd664ccff8c0fd14fe87f75b6c91d01401e9e4c4eaf37295a7b5f2028b6b",
+      "bytes": 21711,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/commentAutomation.worker.ts",
+      "sha256": "4509ea0c0e93819a9766b6dcefd72915a8d60925c23a8314b111dce500c09d26",
+      "bytes": 2322,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/commentAutomationOptions.ts",
+      "sha256": "301007e1c9889f5803b581e9da7cab92cdd918b4723cabf6e1c2634d66fdf4a5",
+      "bytes": 2904,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/commentAutomationSummary.service.ts",
+      "sha256": "1561f0d4e478b169f079dcde91c80e17c3c743e9c0a1341b4ba0a2862bf4294c",
+      "bytes": 1621,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/commentContinuation.service.ts",
+      "sha256": "5c8b3d37e2388f41870b068c7a98b82da9017d4f064ca83514c2028206607183",
+      "bytes": 9708,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/commentIntentAi.service.ts",
+      "sha256": "e34fd77644af560104434d01433020a5a985ad06484f368bccbdd3c669870813",
+      "bytes": 3538,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/commentSenderClaim.ts",
+      "sha256": "beac48798322db21665594cbd7f7db3bda09c49b5426f8a5cf5b316cf8991fc4",
+      "bytes": 432,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/contactGroup.service.ts",
+      "sha256": "9f9d73f4de8d4b3f3a7acf725861434f063d6580e34b49db5f57c0dc580ddb7f",
+      "bytes": 5437,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/contactRetention.service.ts",
+      "sha256": "aad6f71a63f93f7d2ec03a2df686c8c403277d17fdb2550bc0823cd4f5382311",
+      "bytes": 25964,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/contactSegment.service.ts",
+      "sha256": "1b543554012ba6526cbcac57692762510ac9f34dae7fcf708fa5f1e1ae23787c",
+      "bytes": 5986,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/conversationAccess.ts",
+      "sha256": "661135d62edd628f64b0593067f6a975b30f54707793e43431ba3bce76282555",
+      "bytes": 6327,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/conversationDiscovery.service.ts",
+      "sha256": "2ef083d00ac636577a3ff80454f12351840a71f2fc4f306fae804bed568ae0f5",
+      "bytes": 5787,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/conversationSend.service.ts",
+      "sha256": "d57609252b66469da6f19f752bb2670a2e934d6fa4e23b631d632d7010ff5267",
+      "bytes": 23217,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/crmSync.service.ts",
+      "sha256": "0c7c42fcbcd7ba86141b5d0676c41a6bebec0e93717c7fa0a8921414269501fd",
+      "bytes": 13221,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/customerAnnualReprice.integration.test.ts",
+      "sha256": "0a8ba7401ddaf93b9d9073aa431fd4fa861f494b6b09fe1ed0a3f587529f875b",
+      "bytes": 14741,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/customerAnnualReprice.service.test.ts",
+      "sha256": "17a35e07f41fc28490f592cbae434d0fdc7f035b8affef47160fb58ebb87ddd1",
+      "bytes": 8533,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/customerAnnualReprice.service.ts",
+      "sha256": "96ebb82f73d7774f7a3d6bed5ffcc94321523643e8b0376174c569e2faf744d7",
+      "bytes": 6952,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/customerCatalogCompatibility.test.ts",
+      "sha256": "2b2e5b54d63d4198a05513e4bd67ad400f0f487bd0fdb7da5c2e540146a15fb0",
+      "bytes": 1661,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/customerCatalogCompatibility.ts",
+      "sha256": "1cf96a788e565f475d0264a5dbbd115057f4cfce22d053ddc5c55aea31cad718",
+      "bytes": 1056,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/customerCatalogRevision.test.ts",
+      "sha256": "e4acc5de2221d4bec7be0a757a8ad0a523b70212b9b8ad94fdcca8abd9f5fa81",
+      "bytes": 2951,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/customerCatalogRevision.ts",
+      "sha256": "819a4d5a1c70597a75205844032dbc73cf317b370539a121aca5c73568e282cb",
+      "bytes": 2188,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/customerLaunchPlans.service.test.ts",
+      "sha256": "7d8eb35d1c6f66890736fdda378680571cd74e3e1da95907bd4829db60965b0e",
+      "bytes": 7118,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/customerLaunchPlans.service.ts",
+      "sha256": "cde086881b26e655deed0fe5035adc1a29543764bf756b3dede079799c67fc3f",
+      "bytes": 6319,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/customerPlanCheckout.service.ts",
+      "sha256": "bb13308930178a773b52a7ba79d1251169a8ee126934535c0673b0bb2bb73e35",
+      "bytes": 25443,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/customerPlanCheckout.swiftupi.test.ts",
+      "sha256": "ad7a5bce6ee7c5bfe2b3c764647eb8ab22406b859e3d184972ea115909ea75f0",
+      "bytes": 6970,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/customerPlanDowngrade.service.ts",
+      "sha256": "fabca94b7a93c00e2910f8675e8332d1658ec1967ee0c2fe5c0e9a18121a4854",
+      "bytes": 8858,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/customerPlanLock.service.ts",
+      "sha256": "1f2a7f82eba6b3327d54672afc1ac64731b99afea993b628a4fbfaeead25e303",
+      "bytes": 508,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/customerTextAi.service.ts",
+      "sha256": "e103d9a661a6342e638dd73b9caa22c9c9a60989002803cc9d274bc96511b19c",
+      "bytes": 4352,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/demo.service.ts",
+      "sha256": "75c5d87cb526d49b0c4445cdd8a263f88689c738ed12237c7b18ff4579b666bc",
+      "bytes": 18082,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/dripSequence.service.ts",
+      "sha256": "430502d88d962809e0cb3eeca5836b6f3e9b74b43ad6d938b74c74bec198e7f2",
+      "bytes": 29558,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/email.service.ts",
+      "sha256": "0907c806e6c1b6e4220c8f0590a47792b1eaf32655c4ea277bf701629220c87c",
+      "bytes": 22570,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/emailCampaign.service.ts",
+      "sha256": "4ecadce51c240e0604ab4a6e3f52216df683b5f660736fab7f79335e3d618d7b",
+      "bytes": 14434,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/emailCampaign.worker.ts",
+      "sha256": "936a68763f21953b2952db90066cb1eea7ae4ddecb6946398f281b90120ee902",
+      "bytes": 2137,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/emailMarketing.service.ts",
+      "sha256": "c0bb7ce1bbd16a71fc1c4c183417b8f586135166770b63eb79e2cafa5ae5085e",
+      "bytes": 4199,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/emailUnsubscribe.service.ts",
+      "sha256": "cffd54131aefef228322a858c4a9c1b5be1a0bc75d3e776cba0369bb95d992d7",
+      "bytes": 3907,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/enhancedCommentAutomation.service.ts",
+      "sha256": "eb20d8f29014963b197eb8c884dcce266f00d546e3fbab0e98c62a37fadb464d",
+      "bytes": 14290,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/exactTemplateApi.integration.test.ts",
+      "sha256": "4b67ff2ad5c172d2f2623018c694166f5c1412d0d7f5fac2a358d3138cc87bf3",
+      "bytes": 14322,
+      "layers": [
+        "chair"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/exactTemplateApi.service.ts",
+      "sha256": "8863cdc5ac5c9699ab505cc020fa4c6a9aec33dfb73f14c7ed6bfc9d01f60f31",
+      "bytes": 19291,
+      "layers": [
+        "chair"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/exactTemplateApiContract.test.ts",
+      "sha256": "004ff39e4ad1566f03ad34eb5e2dfbe4ab01c5b99f12ee8822ad045e7c217cc2",
+      "bytes": 2538,
+      "layers": [
+        "chair"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/exactTemplateApiContract.ts",
+      "sha256": "a2f05273d83522f9e6625ec2dccab40cb37e57683b386ec629dcc1fb5923a98d",
+      "bytes": 2565,
+      "layers": [
+        "chair"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/facebook.service.ts",
+      "sha256": "45eafcffa03cd89acee5af424cba04e544f82e4b6602be667711811efd99d9f2",
+      "bytes": 12048,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/features.service.ts",
+      "sha256": "4fec3e117870c8b7b5e641f9a799b0efba92942d272e45da2b6ac85d52798a96",
+      "bytes": 13019,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/flow/bookingResume.ts",
+      "sha256": "d9d753c594478f5e122587f9135e4ad8907f3349302876efdf2c4ec5629fefb5",
+      "bytes": 10104,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/flow/engine.ts",
+      "sha256": "ffd8dd4ef078bdda14deb90ee37af686c94e1c65f89264a002178d56ff87cab3",
+      "bytes": 31900,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/flow/flowHttp.ts",
+      "sha256": "518430c456c26241581cc4eee01277d4da340a7ad598637336bac47dce3a2922",
+      "bytes": 4853,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/flow/flowTrigger.service.ts",
+      "sha256": "da62ca3b5250d3f5913161b3753afda6231a1c58c27f4b957667e655ddffb98d",
+      "bytes": 8552,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/flow/flowValidation.ts",
+      "sha256": "b9530c3f91f8fd4cd0d6b2b38e5c1d0aa08ea6bc0f32682a90bbf399124286af",
+      "bytes": 8916,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/flow/flowVersions.service.ts",
+      "sha256": "7b99a7a9c969a822f33d01ac4c2fc3d76c768adfc8e794b670b97cc588aac5b2",
+      "bytes": 6861,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/flow/nativeFlowBinding.service.ts",
+      "sha256": "c9484c30f327bd27bde2bfaa216983d81a81bec63a7ac8c6a7f22ff5d4cc0467",
+      "bytes": 6688,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/flow/nativeFlowCapabilities.ts",
+      "sha256": "30dcab71d9809ed9a3b767651ea9aba815110c4e7d95f253caf054bae9c8dd04",
+      "bytes": 4286,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/flow/nativeFlowEffects.service.ts",
+      "sha256": "31e31cc6b029286488b6f8caed9a2d37936895478ce56e40ff37b0ebc59d9653",
+      "bytes": 2779,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/flow/nativeFlowGuard.service.ts",
+      "sha256": "7580b315d70da4504fd0f90c17388d63fd00a4baea2db1026cd7d407274785a2",
+      "bytes": 3650,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/flow/nativeFlowNodes.ts",
+      "sha256": "46452fd7be688ef22cafaacc91161d59d318dc0e8278565531fd4e2cfa225087",
+      "bytes": 6646,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/flow/nativeFlowRouter.service.ts",
+      "sha256": "a92d2fcd5ef92b6ebd5a4064b4138aeefadf7741e417be27def1216a0b46d48e",
+      "bytes": 17099,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/flow/nativeFlowSend.service.ts",
+      "sha256": "2d9b661e430b4e6385c94bdfa3a2d4357fa51657e7c3d1bbea249eea0fe19725",
+      "bytes": 6085,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/flow/nodes.ts",
+      "sha256": "bc573158ec2c66cfbb115fc82a9899562ec5362b48e703e82c2c353f2f39edad",
+      "bytes": 69313,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/flow/types.ts",
+      "sha256": "c8220f9b080308d4ff14cdb92c95fd8665a1027c3ff20ffd075f0146244b6bae",
+      "bytes": 2864,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/googleSheetsSync.service.ts",
+      "sha256": "dd257f9eb9b48f7b19f22edb36c386f1e279ff595eb15518654964f092366350",
+      "bytes": 7882,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/googleWorkspaceSync.service.ts",
+      "sha256": "324edb54d2a22e8bbb2d9d7e5a92983ccc63429736e3fab47d758344ea68bd22",
+      "bytes": 12480,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/igSend.service.ts",
+      "sha256": "25357f9942b2704b7e2c20e25486bfff062950de4b7a4f98efc7709a2436fac8",
+      "bytes": 6833,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/inboxCommerce.service.ts",
+      "sha256": "f2485290bcbb1bd3d0dbfdc9e46d72604315b9550da19af4efc010eebc5ab510",
+      "bytes": 18556,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/inboxShopifyOffers.service.ts",
+      "sha256": "d020b8939fd67291c7662eedb6098e951db46ca43cde231970d3749c0a621b2a",
+      "bytes": 22328,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/instagram.service.ts",
+      "sha256": "6845e3dcbd7bf8c2d102fdefdeb4057faf4d6963d6e1dcec0244f9d5be3a5b60",
+      "bytes": 19785,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/integrationCatalog.ts",
+      "sha256": "710df58703a448a5a4d5fbd8812117aa6e543978d25eeac35e21a6f4bbb36f71",
+      "bytes": 3120,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/integrationCredential.service.ts",
+      "sha256": "a9bb77fe63a5cd2aa87b9d2a9647b8cc172fefbff8eabc798b4230c1cd93c436",
+      "bytes": 7673,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/integrationEvents.service.ts",
+      "sha256": "925c38a6d22e5b2db90a60b248236ce1aa22e2415312004a8b86900a053f22cf",
+      "bytes": 44079,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/integrationOAuth.service.ts",
+      "sha256": "e1fa40987d6c80dc3ee7a155c67c23c739ca89aaea6ee92488fb342b72b2ed55",
+      "bytes": 25532,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/integrationSync.service.ts",
+      "sha256": "31a1b117aea7d0a7338e8ccb9a3e42917b1309cd0b8272b5e018115f6c4b5bd5",
+      "bytes": 6679,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/integrations.service.ts",
+      "sha256": "5286639292261eeb69f6f44fde582513a602ffe030def383593106348c1b6a89",
+      "bytes": 7695,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/invoice.service.ts",
+      "sha256": "12e5e16ef3dccaa3f66d57d430bac9181d9d11e293b335d51e4e90c01057d170",
+      "bytes": 22125,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/kanban.service.ts",
+      "sha256": "fa3877e9931e2465b7e0d1c9790d3c7c193f8d36aa0aea09e1c642440b78f492",
+      "bytes": 5655,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/label.service.ts",
+      "sha256": "6c0b61b65ab2273fba4bb2e9ee1445a16bb3a3c29b2199d6f4c215e798789480",
+      "bytes": 6163,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/metaAds.service.ts",
+      "sha256": "40de3e0e5c2884494af51349e085da27fa082b1582e53341a2c8d269ba8c8d4f",
+      "bytes": 54153,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/nativeAiReply.service.ts",
+      "sha256": "4484188fadeaad5d72e1763dbfb42e3a7bb5c4f194dc9cb19c2a1b54c4734802",
+      "bytes": 11670,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/nativeAiReply.worker.ts",
+      "sha256": "df42477241b0034e8191fb7ada0b0aedaf96760a1b3e795f685d3d620ff052f2",
+      "bytes": 5542,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/nativeAiReplyOutbox.service.ts",
+      "sha256": "a562c2b0bbd45386f59db5c4664024365b806a745f89d7b6443f678e7749381b",
+      "bytes": 3330,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/needsAttention.service.ts",
+      "sha256": "0681be2c81bfb522c25d9955fda11c4bbf15e80433e5388cd5c7d2bca6c23f95",
+      "bytes": 13707,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/openApi.service.test.ts",
+      "sha256": "14717d2e95a2ee9b4b7fba8f6ad57d167972a99295c867bb80b824d2d3101dd2",
+      "bytes": 4159,
+      "layers": [
+        "chair"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/openApi.service.ts",
+      "sha256": "985ccd02303c2026d91f02c3ded5f3e88c52b28bb3b9775caa02a8e7d1cba595",
+      "bytes": 35037,
+      "layers": [
+        "chair"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/optIn.service.ts",
+      "sha256": "5702b3d0eb8e55cddc026f633cbfb7f6b85ee4471231accbb3742433fc42b21d",
+      "bytes": 5782,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/partnerPricingCatalog.service.test.ts",
+      "sha256": "f2e0f5f71850670e8abede65b9f4338fbfeda58611dc0f2f7d0de4de6e9294d7",
+      "bytes": 4526,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/partnerPricingCatalog.service.ts",
+      "sha256": "b403767db8036fff450f9a8a66fca5e42e235f1256ac1f18f6a4ae35996580d5",
+      "bytes": 3677,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/partnerProgram.service.ts",
+      "sha256": "66d8f35dc826f960a0c12f83daba3143cd71522f1f607383f23d3a81a9de4404",
+      "bytes": 32169,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/partnerRetailPricing.service.test.ts",
+      "sha256": "7a6530b6ec37a6fbb44aa1037d197e9a6b944934903942a8279072b02901ccfd",
+      "bytes": 14339,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/partnerRetailPricing.service.ts",
+      "sha256": "5f4a2758c13be9573c094693857fb02ec93d6ce0736da2208dd7726e25f1401a",
+      "bytes": 9130,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/partnerSmtp.service.ts",
+      "sha256": "81e282cdf0d255704599d1956ca12a147c4a43c6162c122edd3dcb9f6edf9a8c",
+      "bytes": 9599,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/partnerWalletTopUp.service.ts",
+      "sha256": "10a41020b21c8730ee3e30caa7ed7dd29b03f2fe2666abb06608b4cdaea61660",
+      "bytes": 12095,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/paymentOps.service.ts",
+      "sha256": "7965977d46a7949ea7d90d1ae39a6e23af9dafbe7758d71753fc423c96b8a6ba",
+      "bytes": 18236,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/planConnectionLimits.service.ts",
+      "sha256": "588b7a82c96942c22f4791ce2c74d88081eb6f142e2d3aaa17e119fc8b967dbc",
+      "bytes": 3596,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/planEntitlements.service.ts",
+      "sha256": "8a7323c0f01413161e7053fa8fb7542f3742ae55f877910ffb9a012b7eb86dde",
+      "bytes": 6073,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/planIntegrationAccess.service.ts",
+      "sha256": "a0ba0af7124b5accfc151238877e879a9b6870d6fbe1a0122f7a2f38b65ee2b7",
+      "bytes": 1927,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/quickReply.service.ts",
+      "sha256": "340ab04a365298803b4449693b69d76126b3f703627ced6bddfe37aeb675a26c",
+      "bytes": 14786,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/reportsInbox.service.ts",
+      "sha256": "9f2b0b5982c22fd880d27f02d3473798ac506502cc9257ced37b6e8a2e8355af",
+      "bytes": 7708,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/reviewRequest.service.ts",
+      "sha256": "2fca824c4535fff2b2b24064246523efb41c9c70eb7ac2b7064ba3cd47e56d02",
+      "bytes": 16707,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/sheetRowSend.service.ts",
+      "sha256": "1dac9092e0686a8eb79f0e7e5c9cfc8979db30bf5a08e2f1b4b34a3ad1aa88e6",
+      "bytes": 24700,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/shopifyCatalog.service.ts",
+      "sha256": "9103f4cf1de48a8426fd90163617468bc928ba1d6f724b530c694299e9469a2d",
+      "bytes": 18631,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/shopifyWebhookSetup.service.ts",
+      "sha256": "7ce0cb06c3fe39244478ac1e6387718d0a0f2298abf10b3591f6e88bfa485fe9",
+      "bytes": 13637,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/sms.service.ts",
+      "sha256": "1be633e0810958e80625b28e07e786eca139b0f6067aaa2753e95fe1a329faed",
+      "bytes": 16181,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/smsAccess.service.ts",
+      "sha256": "625161b762dc18f055630fcf627f88ba1dc8e8f3d1ddf2b510855ac67d9b9632",
+      "bytes": 2765,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/smsRecipient.ts",
+      "sha256": "c28f97e3b49acf29779b8d3342cff84db4bd526194ab820b4408f9cb27352345",
+      "bytes": 401,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/smsSchedule.service.ts",
+      "sha256": "b753feb50771921772c84761501004d349291744281d6c832983b8f35d5a44ea",
+      "bytes": 7715,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/smsSchedule.worker.ts",
+      "sha256": "1b3a13a1a2464b07b81a2d9135aa9a6071e3919e37dc302214cf03a27ff7820f",
+      "bytes": 2061,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/social.service.ts",
+      "sha256": "3864f5d2e2fbf13f4ac953c1bc5737f26621bd68acc167e9efd5ca76767358f6",
+      "bytes": 18980,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialCommentActor.service.ts",
+      "sha256": "e023929712b797bf9cb900a401e3551378172fae427cda6f687b37781c71d7d5",
+      "bytes": 2160,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialCommentAutomation.service.ts",
+      "sha256": "5a8f9f997ef23b38824c7acfac79ebb2693baf1c8b4a5ca60480784abf1cb851",
+      "bytes": 14551,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialCommentAutomation.worker.ts",
+      "sha256": "b03cf30f5e264e37bde89e7b329c6a1be9c26a7d1feb513b4cb51f7c9f4f4edc",
+      "bytes": 1556,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialCommentCore.ts",
+      "sha256": "fd41b87e299dd87b1abbd35e83f48e35955401f11587714a2a41d787b1d5eca5",
+      "bytes": 2620,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialCommentRuntime.service.ts",
+      "sha256": "d5eb62b6b44a2405215d2396ab73008a8f281b5985f740a87e500c887f87ab53",
+      "bytes": 16563,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialDispatch.ts",
+      "sha256": "64759f23afdb08d92941c1c71815efe8769a05e4cec61be769921edb1f974e40",
+      "bytes": 2188,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialFacebook.ts",
+      "sha256": "379b0fc5400607d2d4218859fb72b7208259d79452b7baabad2d5c1f23ed458a",
+      "bytes": 4434,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialInstagram.ts",
+      "sha256": "68777701aeb9c00d1c2dbd995542971d737555ab1d5e9151f97e9df90262cb47",
+      "bytes": 5692,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialLinkedIn.ts",
+      "sha256": "2c13c03b6ad5c9beedca785f79b6ff1468856ac3d8c43d44b90db5eb1c1e8de7",
+      "bytes": 3803,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialLinkedInMedia.ts",
+      "sha256": "684871347edbf26fa5d553e348e777e10abbaec941ae43f040802efb448f3398",
+      "bytes": 6293,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialLinkedInOAuth.service.ts",
+      "sha256": "93b62a95f94b16fed56891c69d45d0db6b95e7f00bfeeb1d0929f17c28179348",
+      "bytes": 7787,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialLinkedInPost.ts",
+      "sha256": "5018701c333d5d85158a2b42e356b865b829a77e51d4e7eabf833f8f0c47bcca",
+      "bytes": 2177,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialMetaOAuth.service.ts",
+      "sha256": "0077f0ff3ee564ee2bf5e1f351adcbbc19be4f0032bac28dcb69212dce37c160",
+      "bytes": 18181,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialPostCore.ts",
+      "sha256": "e814926afd398156c47cc63e57d1556f89129674d55af895f595dc389c3390bd",
+      "bytes": 3919,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialPublish.service.ts",
+      "sha256": "bdb3c940468b4613455916e863b99866f3a552c5ad99806a1334bbac818bc4d1",
+      "bytes": 14796,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialPublishAccess.service.ts",
+      "sha256": "bd521c151cdd2ce405f15c79c3fac0dc5ae2bbafd4fc7fb4b4403b5e1d950f6e",
+      "bytes": 1397,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialYouTube.ts",
+      "sha256": "2e09ad1e426d2429e7eb79f242f0d65e1ee5a1aebc84db47d03834adaff11c81",
+      "bytes": 4049,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialYouTubeComments.ts",
+      "sha256": "0f69c618c37ef0a9e530d79dfeae52bcde9ac62d9c05c2a37867df3b800e7850",
+      "bytes": 7634,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialYouTubeOAuth.service.ts",
+      "sha256": "0d9fac7786a662590fe9cd55a4dd7f0bc8501c7a5d2ce6e41ae7dec8db4a60f6",
+      "bytes": 13414,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/socialYouTubePost.ts",
+      "sha256": "c8e55e999cea145e7254844134f81b21d5d27e54cc298bc54b1b9566f18799cc",
+      "bytes": 1806,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/supportTicket.service.ts",
+      "sha256": "a35150c367bc7c41a1f501004f6b4f00a16b372ef627e45422b5a044cbc06fba",
+      "bytes": 13585,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/telegram.worker.ts",
+      "sha256": "5b5446f2883ae45202696187abdf8dd93bacd0bdc5487bba599babe956095b7c",
+      "bytes": 1472,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/telegramAccess.service.ts",
+      "sha256": "a5c3402298bca533e58c5fc6aaa49946652b7129c489ab5f19ac0104dcc53b42",
+      "bytes": 4924,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/telegramAudit.service.ts",
+      "sha256": "f013aadd12c6077474cd211051f09eff646b723068d8c625d8ba434ff7bf03c3",
+      "bytes": 703,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/telegramBotApi.service.ts",
+      "sha256": "ecc23ac4b1027ea5de9085d6d015cd768c70b6eccddd0df630e79adb639bf563",
+      "bytes": 10291,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/telegramConnection.service.ts",
+      "sha256": "16841efb97ca7656764ebcf3ff944300f20ac665c64a8724f8d05aad3f1764d5",
+      "bytes": 12262,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/telegramInbound.service.ts",
+      "sha256": "9740e19d2b9ed04bff2aad7a4de4ca19327539548c56598ef369019753f05924",
+      "bytes": 9891,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/telegramNative.service.ts",
+      "sha256": "c4a20cbbf1d015535ec529f0718a145dc8a66964bce24d2accd23b5fdfd2dc66",
+      "bytes": 222,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/telegramNativeAccess.service.ts",
+      "sha256": "38ff7462a2dab87dd30235f25c8313dd2783c7e749112e3289ac8598c302a05d",
+      "bytes": 1406,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/telegramOutbound.service.ts",
+      "sha256": "d8a99dea910fb26eb4f5c65ae47008f959704369373fb17edf75f8fe045fda0d",
+      "bytes": 20343,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/telegramWork.service.ts",
+      "sha256": "61fe03d6e3ae0432fe01f6bb265ab97f0e9c1cf7cc609e3a1c83cf9da2e320ac",
+      "bytes": 1214,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/templateSend.service.ts",
+      "sha256": "a7004d6bcef28df1c2acaa551adba5d7cb98fbfc85e1c2a1048cbd3055ed550f",
+      "bytes": 5812,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/webchatStream.service.ts",
+      "sha256": "e542d2062729a3d964401b40b45ae995ee51babd0a94de8f6d155d9d08a5ca46",
+      "bytes": 6615,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/whatsapp/index.ts",
+      "sha256": "1d1d313c824d5e28b3d6bdffe1cee8bdc767e709052097b2dcfb6ff1a7658d50",
+      "bytes": 29201,
+      "layers": [
+        "history",
+        "chair"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/whatsapp/types.ts",
+      "sha256": "3df91a0d80ba24b02139f4eee97e482fa0e9157ab3db9f919561e09cb427759f",
+      "bytes": 10814,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/whatsappAccountUpdate.service.ts",
+      "sha256": "f3484225aa07d7575a055a075ba1900997cabad515e047268851715f5b4de914",
+      "bytes": 7675,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/whatsappAdsAccess.service.ts",
+      "sha256": "b660a7490f3ae1744bb0480f717bb4c0fc6dac010edb2714d8b593c4f7844760",
+      "bytes": 6724,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/whatsappAdsReport.service.ts",
+      "sha256": "ca26cb61c3e3dd7974d3300d4a4dfff755399d2fe84f28fad4f93a69473fdc3a",
+      "bytes": 9638,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/whatsappAdsSetup.service.ts",
+      "sha256": "4096fa10a81ee20bb3f7550ac8a1d03e34b8b6e85acd85edbbb454045102c98e",
+      "bytes": 11404,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/whatsappCalling.service.ts",
+      "sha256": "31e6902dd55cf89925da6606e4a217a945cd782180b561762463e08373013fee",
+      "bytes": 28985,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/whatsappNumberEntitlement.service.ts",
+      "sha256": "9c897140fb33f42b5af2352971a20acec2d0fa90a31433ad981d3de329da00fe",
+      "bytes": 3161,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/whatsappReadReceipt.service.ts",
+      "sha256": "c51e3e257f13440069dccf6ad9d9b837ccfe9b0a0a0624f46edbfa2d60aa90d3",
+      "bytes": 1647,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/whatsappWebhook.service.ts",
+      "sha256": "ff6db17265c95420d758403fbfa48ab54b0d88b404d2d57a44ccc02c6efa7988",
+      "bytes": 5925,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/youtubeLiveChat.service.ts",
+      "sha256": "7031988a83b45166ab8af6aeae2d0f6f562462600a2430edbb5c2d5a8b505d70",
+      "bytes": 8972,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/youtubeLiveChat.worker.ts",
+      "sha256": "ae90af058a4b2e49784e5b5e22a41954a9ade2de640f49be36098e90e642157a",
+      "bytes": 1484,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/youtubeLiveChatCore.ts",
+      "sha256": "caa8818414a74baed29f4fac8583ef384396c4139a45636da3646ace4318d1ec",
+      "bytes": 2220,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/youtubeLiveChatRuntime.service.ts",
+      "sha256": "58e93faca65ab39fac0ea411d147ef40056d15471c1cdd986bf83af3e8345856",
+      "bytes": 12609,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/api/src/services/youtubeLiveChatTransport.ts",
+      "sha256": "3f2801011744035da2008f14bd6dd9b3ab69349afc01b397fbc5157f0b7c0fd0",
+      "bytes": 7499,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "apps/web/Dockerfile",
+      "sha256": "129b24f1398f63c81ef945d28278a31fb01b1ebff1d4df9262c04d04ed5cdb3c",
+      "bytes": 3816,
+      "layers": [
+        "build-history"
+      ]
+    },
+    {
+      "path": "apps/web/app/dashboard/integrations/ChairManagePacks.tsx",
+      "sha256": "3339dc2acd1d27e76658dfa47cb699d0009dbc0f51efaf6d41b4e41e541ea583",
+      "bytes": 3781,
+      "layers": [
+        "chair"
+      ]
+    },
+    {
+      "path": "apps/web/app/dashboard/integrations/page.tsx",
+      "sha256": "8740fbc33678d0bea21dfd2edbf20e5c024f8541fc9634c55d28db9bde2bf31f",
+      "bytes": 41199,
+      "layers": [
+        "chair"
+      ]
+    },
+    {
+      "path": "apps/web/app/features/[slug]/page.tsx",
+      "sha256": "2702f79bd168f924c04f334301e85948afd91e749f0d0fb5de3b149b8dd8229d",
+      "bytes": 8328,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/web/app/features/page.tsx",
+      "sha256": "fca9cd525452e8a408078a186acd457d05ab60e39426e4a6bbd76934fbce53c8",
+      "bytes": 3004,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/web/app/opengraph-image.tsx",
+      "sha256": "caef522cae05287b6fa3961632cf4419b30b1b7b02e3fe37ace1246d1872caee",
+      "bytes": 1791,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/web/app/page.tsx",
+      "sha256": "ce4c8c2d4777b4186c4b6eef5bb0e7d4863a598e9db8d5c488dd7304b6a7928a",
+      "bytes": 693,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/web/app/partner/pricing/page.tsx",
+      "sha256": "43802cd9a3c666d78c350b7e15ef2fdca9e3845289f0030cc0c16c8b9249ad95",
+      "bytes": 14077,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/web/app/pricing/page.tsx",
+      "sha256": "cda6f4fe38f66715a0aab5e4f890322da0b5ed3ef99b2269f119d6a97cf03026",
+      "bytes": 7487,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/web/app/settings/automation/page.tsx",
+      "sha256": "0238ac2cff0b7cd008d9da405cd9b43bbbae17b8eabbad6b0445459bf1ebdd41",
+      "bytes": 26147,
+      "layers": [
+        "labels"
+      ]
+    },
+    {
+      "path": "apps/web/app/settings/labels/page.tsx",
+      "sha256": "f1fd0eeb0516505d3a33ad827a6af1d38b3bb998e2c4112d7dc0ace088bb8727",
+      "bytes": 12924,
+      "layers": [
+        "labels"
+      ]
+    },
+    {
+      "path": "apps/web/src/components/marketing/PublicChannelCapabilities.tsx",
+      "sha256": "96103c5259f3acf5d7138b96508c7704345f0881cca4c56840a121397b472c94",
+      "bytes": 3980,
+      "layers": [
+        "web-import-history"
+      ]
+    },
+    {
+      "path": "apps/web/src/components/marketing/PublicStructuredData.tsx",
+      "sha256": "2563e8960b030f1c8f8f479cb5fd0578c51fb737894e94be28282fae710380cd",
+      "bytes": 1342,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/web/src/components/marketing/data.tsx",
+      "sha256": "24f594fd9c6541197e3be2a8a3af5d4a47861cd2917dc88b1276963064f0dd68",
+      "bytes": 14524,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/web/src/components/marketing/v2/landingContent.ts",
+      "sha256": "1a62a537f4cbe75fffc04c46e2e01d6722c770274f2adffaaebd373d3b2086fd",
+      "bytes": 12301,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/web/src/components/marketing/v3/FeatureMarquee.tsx",
+      "sha256": "da1dd0d2cd8008b9827e25756e0951b5099d33e3ee3f4e26a960b86be83a2107",
+      "bytes": 2131,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/web/src/components/marketing/v3/LandingPage.tsx",
+      "sha256": "f0357b2d23ed7fe53736a8c871092fae7d859e3050d6a6655cdbbdfb52382019",
+      "bytes": 19067,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/web/src/components/marketing/v3/content.ts",
+      "sha256": "1054dfd9eb34f6b0c80faa83525f2e0d5b662a8f66296a3e1b0cb16c5fd5b7b3",
+      "bytes": 9226,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/web/src/components/marketing/v3/landing.module.css",
+      "sha256": "e2e423d72b070e66f8454d37ff4d4bed0be4abe39b1d922b78cdcedbcb380b14",
+      "bytes": 17487,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "apps/web/src/lib/publicSeo.ts",
+      "sha256": "300ccc942f01e52fbc666a604cfb1104e22e2f52abb98d878342ec7d6342f04d",
+      "bytes": 1974,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "docs/AUTOMATIC_LABELS.md",
+      "sha256": "414ec1837af2a53eb24efa66f1972819b7c32d95b723f97112e3c93d0de1da34",
+      "bytes": 2308,
+      "layers": [
+        "labels"
+      ]
+    },
+    {
+      "path": "docs/CHAIRMANAGE_CONNECTOR.md",
+      "sha256": "d784f20f9963c9e39cb6d964da85f4968240c14672eb8535fd86af0633c7a4ef",
+      "bytes": 9904,
+      "layers": [
+        "chair"
+      ]
+    },
+    {
+      "path": "docs/DECISIONS.md",
+      "sha256": "bb82837e8a75be4c57f2e445dbf31f20eca1c07fd0efba1da0f2b48f963b7346",
+      "bytes": 281670,
+      "layers": [
+        "chair"
+      ]
+    },
+    {
+      "path": "docs/DEPLOY_VPS.md",
+      "sha256": "cdf6bb7d61e101dc1ab574cdfc8d032b186d3bbf24eedf260ebe2e79dab34452",
+      "bytes": 27521,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "package-lock.json",
+      "sha256": "36930da85a52dde5872e2a0b43f643e0db9b23c808c3775c80c469d9193367f6",
+      "bytes": 1033084,
+      "layers": [
+        "build-history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261127100000_webhook_log_index/migration.sql",
+      "sha256": "4b9092e18e269b0112d697ef7df1fa27af28ad9fda60694c09bc73f81bd53a07",
+      "bytes": 108,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261127110000_quick_reply_usage/migration.sql",
+      "sha256": "e2fe11fe9bd6215580b3d3a5ed37d2c982665cbf204d2d422e0beed1e5be0f74",
+      "bytes": 128,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261127120000_comment_to_dm/migration.sql",
+      "sha256": "c405992567844313d86cb3c8310d9cde11d67a8d5cb50fec4ec75758048636ac",
+      "bytes": 947,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261127130000_comment_to_dm_intent/migration.sql",
+      "sha256": "5e12637740888c5493ddb0e0a1b097202abc728ef47c08130c7b2f677cba30f8",
+      "bytes": 129,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261127143000_ad_plans/migration.sql",
+      "sha256": "3dee4bb7f9dd9692ab80adbbf5841c5a5439cf5e43a3b2461a6074032a8194df",
+      "bytes": 1599,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261127190000_channel_availability/migration.sql",
+      "sha256": "d795c6435158c36c7fa4af262f2cada64d84c7da5a92d6a8d86aed74b649c11a",
+      "bytes": 69,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261128120000_comment_reply_rotation/migration.sql",
+      "sha256": "725963527a1926908a7e6d2b8752e3197694aeefd45aa05646eb159f7a72f265",
+      "bytes": 107,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261128123500_email_campaign_templates/migration.sql",
+      "sha256": "dab65ea972f6da089987c7e8bb8034c6d9888b145ad5450e312bb27254b3fba5",
+      "bytes": 749,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261128130000_comment_reply_once_per_sender/migration.sql",
+      "sha256": "c79fc3667f97a321167f37255745fdef8d1cfdb670c0b9d5656b75fcb940cad4",
+      "bytes": 252,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261128131000_conversation_label_parents/migration.sql",
+      "sha256": "556d86992ab26f729b5c1636f90b3f4935f20f40627bbfaef0637ab67f4f2d1b",
+      "bytes": 384,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261128132000_ad_plan_meta_objectives/migration.sql",
+      "sha256": "f3bf9ee3e353374f75641253f81887d4458fb4fb7e33d3d889e0a9e818c7dc07",
+      "bytes": 161,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261128133000_social_post_location/migration.sql",
+      "sha256": "e23c3ee479fb9fc8cac01064102fa1fd3844108f187a0920a9a650e15c395984",
+      "bytes": 55,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261202143000_social_video_posts/migration.sql",
+      "sha256": "8e0224ac1e6a94db9cf38f848eb61e25c5e252ad79eb5a46c489b0e4c522b3e2",
+      "bytes": 226,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261202150000_social_connected_publishers/migration.sql",
+      "sha256": "5a57fb9a50931a58d6eb0fa2463745d1db5e6384aa866a7d8fc4c6511397fee5",
+      "bytes": 173,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261202200000_native_ai_channel_bindings/migration.sql",
+      "sha256": "676a45ade8d5d52d6cdbcb41e42137caebc010f8056b8b4cf7a35cf817362380",
+      "bytes": 2848,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261202220000_native_visual_chatbots/migration.sql",
+      "sha256": "6c82a21abaac2953bc00c1b5f54bcadabfd3bb9613cedfaca72a970be28ff975",
+      "bytes": 6656,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261202233000_whatsapp_account_updates/migration.sql",
+      "sha256": "eb9d3409d9ab314a79f4d51114004592363755af9f77b4e9f8201867c5a2afb4",
+      "bytes": 1234,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261203010000_marketing_templates_schedules/migration.sql",
+      "sha256": "db3dad4852729b803f9c08ebf789155f6945aba234c542821b21a9a5ba2f517c",
+      "bytes": 1466,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261203020000_plan_policy_email_outbox/migration.sql",
+      "sha256": "01e99ad6f3d0b38889f1f8cf440142b44010b6085ceb3d3c79b42c5500b66b95",
+      "bytes": 2816,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261204010000_whatsapp_ad_setups/migration.sql",
+      "sha256": "b0593f067537e2914d5c33f7a1fb94e0120f59547dd20a5b8f16c76230cd0e0b",
+      "bytes": 1466,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261204020000_social_comment_automation/migration.sql",
+      "sha256": "0d3874dd228d31fb614df1e4d2869319bd67c9dbbd3a6c859ded790f1e4d459e",
+      "bytes": 4897,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261204030000_telegram_bot_pipeline/migration.sql",
+      "sha256": "60ac862be21cb7faa10afe3eb76fda14eb938bf79c94b05d2f0578b558540c5d",
+      "bytes": 8892,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261205010000_youtube_live_chat/migration.sql",
+      "sha256": "3929d05ff54afe232d27ada00dc8ba95c1792d7507f68682b37c41d8de2b80eb",
+      "bytes": 3307,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/migrations/20261213010000_exact_template_api_attempt/migration.sql",
+      "sha256": "a1cdc5cacc2d550d78d71f04f1f88f59fcdf0cc23a5adabb66ec42e86b2ce0a8",
+      "bytes": 1312,
+      "layers": [
+        "chair"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/schema.prisma",
+      "sha256": "932059dd7564c294a9ef5cae29d411925a13813b027b07fed9ac5b3d0e00a781",
+      "bytes": 263609,
+      "layers": [
+        "history",
+        "chair"
+      ]
+    },
+    {
+      "path": "packages/db/prisma/seed.ts",
+      "sha256": "6692a605d4ab9e02a28e43e85d92b85cb13ca53dc1572555a39f22f4bbc12426",
+      "bytes": 18658,
+      "layers": [
+        "pricing-seo"
+      ]
+    },
+    {
+      "path": "packages/shared/src/commerceStarters.ts",
+      "sha256": "b4c0537eebca04057bad56eabf14061f2a8a5956cbff461974ad19f31eb0a3d9",
+      "bytes": 30593,
+      "layers": [
+        "chair"
+      ]
+    },
+    {
+      "path": "packages/shared/src/emailDesign.ts",
+      "sha256": "0f994fa9c2bb40578b94405e5421217a1a8b06a365e96198a97fb9c5ae0271c7",
+      "bytes": 6614,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/shared/src/index.ts",
+      "sha256": "f29c88ad14d2460e7ca9bdd5898de126c6f854559d1075cd80b96185366d3d3c",
+      "bytes": 25499,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/shared/src/smsEncoding.ts",
+      "sha256": "838abc40315b155b19659445e509f9527fa0538b7a4bf59e2286c49571eb6df6",
+      "bytes": 1133,
+      "layers": [
+        "history"
+      ]
+    },
+    {
+      "path": "packages/shared/src/supportGuides.ts",
+      "sha256": "6552ecd8d0174d4ad81980b53fa4e2689d6dfc6699f6e2dfb3fa200203ecab84",
+      "bytes": 5237,
+      "layers": [
+        "history"
+      ]
+    }
+  ]
+}

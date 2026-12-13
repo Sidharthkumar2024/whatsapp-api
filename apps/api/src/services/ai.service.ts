@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import crypto from "node:crypto";
+import { z } from "zod";
 import {
   ApiError,
   ErrorCodes,
@@ -17,7 +18,7 @@ const INPUT_USD_PER_TOKEN = 3 / 1_000_000;
 const OUTPUT_USD_PER_TOKEN = 15 / 1_000_000;
 
 let client: Anthropic | null = null;
-function hasConfiguredAiClient(): boolean {
+export function hasConfiguredAiClient(): boolean {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   return Boolean(apiKey && !apiKey.startsWith("your_") && apiKey !== "sk-ant-placeholder");
 }
@@ -142,6 +143,7 @@ const CHANNEL_GUIDANCE: Record<GenerateCopyPayload["channel"], string> = {
 export async function generateCopy(
   tenantId: string,
   payload: GenerateCopyPayload,
+  userId?: string,
 ): Promise<GeneratedCopyVariant[]> {
   const lines = [
     `Generate ${payload.variantCount ?? 3} distinct copy variants.`,
@@ -156,9 +158,13 @@ export async function generateCopy(
     'Return JSON: {"variants":[{"text":"..."}]}',
   ].filter(Boolean);
 
-  const parsed = await callLlmJson<{ variants: Array<{ text: string }> }>({
+  const { runCustomerTextAiJson } = await import("./customerTextAi.service");
+  const parsed = await runCustomerTextAiJson({
     tenantId,
-    feature: "copywriting",
+    userId,
+    module: "COPYWRITING",
+    feature: "copywriting_byok",
+    schema: z.object({ variants: z.array(z.object({ text: z.string().trim().min(1).max(12_000) }).strict()).min(1).max(payload.variantCount ?? 3) }).strict(),
     system:
       "You are a senior performance marketing copywriter for a multi-tenant SaaS called NexaFlow.",
     prompt: lines.join("\n"),

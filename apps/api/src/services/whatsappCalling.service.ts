@@ -210,6 +210,10 @@ async function currentReceivingNumber(call: WhatsAppCallSession) {
   return number;
 }
 async function providerAction(call: WhatsAppCallSession, action: "pre_accept" | "accept" | "reject" | "terminate", sdp?: string) {
+  if (action === "pre_accept" || action === "accept") {
+    const { assertChannelAvailable } = await import("./channelAvailability.service");
+    await assertChannelAvailable("WHATSAPP", call.tenantId);
+  }
   if (!call.wabaNumberId) throw failure(409, "The receiving WhatsApp number is no longer available.");
   let accessToken: string | null = null;
   if (action === "terminate") {

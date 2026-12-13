@@ -1,4 +1,4 @@
-import { prisma, type Prisma } from "@nexaflow/db";
+import { prisma, type Prisma, type ConversationChannel } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 
 // =====================================================================
@@ -119,6 +119,7 @@ export interface GroupMemberPublic {
   contactId: string;
   name: string;
   phoneNumber: string;
+  channel: ConversationChannel;
 }
 
 export async function listMembers(tenantId: string, groupId: string): Promise<GroupMemberPublic[]> {
@@ -131,9 +132,9 @@ export async function listMembers(tenantId: string, groupId: string): Promise<Gr
   if (ids.length === 0) return [];
   const contacts = await prisma.contact.findMany({
     where: { tenantId, id: { in: ids } },
-    select: { id: true, name: true, phoneNumber: true },
+    select: { id: true, name: true, phoneNumber: true, channel: true },
   });
-  return contacts.map((c) => ({ contactId: c.id, name: c.name, phoneNumber: c.phoneNumber }));
+  return contacts.map((c) => ({ contactId: c.id, name: c.name, phoneNumber: c.phoneNumber, channel: c.channel }));
 }
 
 /** Add contacts (only those that belong to the tenant) to a group; dups ignored. */

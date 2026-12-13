@@ -12,7 +12,6 @@ import {
   requireRole,
 } from "../middleware/rbac";
 import {
-  getReviewRefundTotalsByTenant,
   getReviewStatusCountsByTenant,
   rollupReviewStatuses,
 } from "../services/reviewRequest.service";
@@ -32,7 +31,6 @@ router.get("/", async (req: RequestWithAuth, res, next) => {
       select: {
         id: true,
         name: true,
-        providerOwnership: true,
         _count: {
           select: {
             campaigns: { where: { type: CampaignType.REVIEW_REQUEST } },
@@ -42,10 +40,7 @@ router.get("/", async (req: RequestWithAuth, res, next) => {
       orderBy: { name: "asc" },
     });
     const childIds = children.map((item) => item.id);
-    const [grouped, refunds] = await Promise.all([
-      getReviewStatusCountsByTenant(childIds),
-      getReviewRefundTotalsByTenant(childIds),
-    ]);
+    const grouped = await getReviewStatusCountsByTenant(childIds);
     const statuses = Object.fromEntries(
       Object.values(MessageStatus).map((status) => [
         status,
@@ -65,10 +60,7 @@ router.get("/", async (req: RequestWithAuth, res, next) => {
       return {
         tenantId: child.id,
         tenantName: child.name,
-        ownership: child.providerOwnership,
         batches: child._count.campaigns,
-        refundedCredits:
-          refunds.find((row) => row.tenantId === child.id)?.amountCredits ?? 0,
         ...rollup,
       };
     });
@@ -78,7 +70,6 @@ router.get("/", async (req: RequestWithAuth, res, next) => {
         totals: {
           customers: children.length,
           batches: customers.reduce((n, c) => n + c.batches, 0),
-          refundedCredits: customers.reduce((n, c) => n + c.refundedCredits, 0),
           ...totalsRollup,
         },
         customers,

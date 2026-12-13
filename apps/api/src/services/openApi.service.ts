@@ -421,6 +421,30 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
           },
         },
       },
+      "/api/public/v1/templates/{templateId}/exact": {
+        get: {
+          tags: ["Messages"], summary: "Verify an exact body-only template for Chair Manage",
+          description: "Requires an active operator-owned API key with campaign-send access, its verified primary Meta number and a currently approved Utility/Marketing body-only template. Reads Meta; never sends or changes approval. Proofs include the exact NEXADLY_EXACT_TEMPLATE_V1 hash tuple and should be verified immediately before use.",
+          parameters: [
+            { name: "templateId", in: "path", required: true, schema: { type: "string", maxLength: 191 } },
+            { name: "wabaNumberId", in: "query", required: true, schema: { type: "string", maxLength: 191 } },
+            { name: "language", in: "query", required: true, schema: { type: "string", example: "en_US" } },
+          ],
+          responses: { "200": { description: "Current exact proof. No recipient delivery is implied.", content: { "application/json": { schema: successResponse("#/components/schemas/ExactTemplateProof") } } }, ...errorResponses(400, 401, 403, 409, 429), "503": { description: "Meta verification unavailable; no send attempted.", content: errorContent } },
+        },
+      },
+      "/api/public/v1/messages/template-exact": {
+        post: {
+          tags: ["Messages"], summary: "Conditionally submit one exact business-event template",
+          description: "NEXADLY_EXACT_TEMPLATE_V1. Requires an existing contact with recorded WhatsApp consent, no opt-out, a matching current template proof and active primary Meta connection. The tenant/clientEventId is permanently reserved before provider I/O; altered replays conflict. ACCEPTED is provider acceptance, never delivery. SENDING/UNCERTAIN/CANCELLED do not authorize retry with another event ID. No text/media/footer/button input is supported.",
+          requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/ExactTemplateSend" } } } },
+          responses: {
+            "202": { description: "Durable submission outcome; inspect status.", content: { "application/json": { schema: successResponse("#/components/schemas/ExactTemplateAttempt") } } },
+            "200": { description: "Original immutable attempt on a matching replay; no new send.", content: { "application/json": { schema: successResponse("#/components/schemas/ExactTemplateAttempt") } } },
+            ...errorResponses(400, 401, 402, 403, 409, 429), "503": { description: "Verification or reservation unavailable. Preserve the same event/request for reconciliation.", content: errorContent },
+          },
+        },
+      },
       "/api/public/v1/messages/text": {
         post: {
           tags: ["Messages"],
@@ -608,6 +632,32 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
             startsReminders: { type: "integer", description: "Enabled reminders this event starts." },
             stopsReminders: { type: "integer", description: "Enabled reminders this event stops." },
           },
+        },
+        ExactTemplateProof: {
+          type: "object", additionalProperties: false,
+          required: ["contract", "origin", "providerTenantId", "apiKeyId", "numberId", "templateId", "metaTemplateId", "revision", "status", "category", "name", "language", "headerFormat", "body", "footer", "buttons", "contentSha256", "observedAt"],
+          properties: {
+            contract: { type: "string", enum: ["NEXADLY_EXACT_TEMPLATE_V1"] }, origin: { type: "string", enum: ["https://api.nexadly.com"] },
+            providerTenantId: { type: "string" }, apiKeyId: { type: "string" }, numberId: { type: "string" }, templateId: { type: "string" }, metaTemplateId: { type: "string" }, revision: { type: "string" },
+            status: { type: "string", enum: ["APPROVED"] }, category: { type: "string", enum: ["UTILITY", "MARKETING"] }, name: { type: "string" }, language: { type: "string" },
+            headerFormat: { type: "string", enum: ["NONE"] }, body: { type: "string", maxLength: 1024 }, footer: { type: "string", enum: [""] }, buttons: { type: "array", maxItems: 0, items: { type: "object" } },
+            contentSha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, observedAt: { type: "string", format: "date-time" },
+          },
+        },
+        ExactTemplateSend: {
+          type: "object", additionalProperties: false,
+          required: ["wabaNumberId", "templateId", "language", "expectedRevision", "expectedContentSha256", "clientEventId", "expiresAt", "phoneNumber", "bodyParams"],
+          properties: {
+            wabaNumberId: { type: "string", maxLength: 191 }, templateId: { type: "string", maxLength: 191 }, language: { type: "string", example: "en_US" },
+            expectedRevision: { type: "string", maxLength: 191 }, expectedContentSha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
+            clientEventId: { type: "string", pattern: "^[A-Za-z0-9_.:-]{1,191}$", description: "Stable business event ID, unique within the workspace across keys and numbers. Never regenerate it to retry an uncertain submission." },
+            expiresAt: { type: "string", format: "date-time", description: "Original source expiry, in the future and no more than 24 hours ahead. Do not extend it on replay." },
+            phoneNumber: { type: "string", pattern: "^\\+[1-9][0-9]{7,14}$" }, bodyParams: { type: "array", maxItems: 20, items: { type: "string", minLength: 1, maxLength: 1000 }, description: "One nonblank value per contiguous positional body variable; control/format characters are rejected." },
+          },
+        },
+        ExactTemplateAttempt: {
+          type: "object", required: ["contract", "attemptId", "status", "duplicate", "delivered"],
+          properties: { contract: { type: "string", enum: ["NEXADLY_EXACT_TEMPLATE_V1"] }, attemptId: { type: "string" }, status: { type: "string", enum: ["ACCEPTED", "SENDING", "UNCERTAIN", "CANCELLED"] }, duplicate: { type: "boolean" }, delivered: { type: "boolean", enum: [false] }, metaMessageId: { type: "string", description: "Only when the exact provider ID has been persisted." } },
         },
         SendResult: {
           type: "object",

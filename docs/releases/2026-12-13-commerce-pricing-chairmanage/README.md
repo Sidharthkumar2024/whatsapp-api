@@ -1,0 +1,17 @@
+# Commerce catalog, customer discovery and Chair Manage connector
+
+This source release separates already-live history recovery from new authored changes. It is based on37fa4dad122081b555b44a8ed63a9e16da284503. Local source builds and tests passed; this record does not claim that the new API/web release or annual catalog publication has run on the VPS.
+
+The customer annual catalog adds immutable Solo₹4,999, Growth₹6,999 and Pro₹8,499 revisions while retaining old financial references and configured monthly offers. The same selector supplies Public Pricing, Business Billing and new direct checkout choices. Existing pending payment snapshots and current paid terms are preserved. Historical active Plan IDs need Support for an early same-tier renewal until expiry; settlement behavior was not widened.
+
+Deploy and verify the selector-capable API before publishing any revised rows. Keep its tested image as the financial-safe rollback checkpoint. The guarded publisher first produces an exact read-only proposal, then applies only its reviewed hash in a serializable transaction, creating three plan rows and their audit entries atomically. Do not remove the original linked-subscription guards, rewrite existing plans, delete historical revisions or restore a pre-selector API after publication. See the deployment guide for commands and checks.
+
+The public experience now explains Shopify/WooCommerce customer journeys, retains Beta/Coming soon states and uses an accessible right-to-left feature strip with pause controls and a static reduced-motion layout. Official-logo sharing artwork and canonical metadata accompany the pages. Store connections, consent, published automation and provider eligibility remain prerequisites. Actual live metadata still needs post-deploy acceptance.
+
+Chair Manage adds an exact approved-template API contract, an additive attempt ledger and separate Salon versus Restaurant/Café starter guidance. Automatic enquiry-label presets are explicit workspace configuration. Neither preparation enables a provider or sends messages on its own. Their exact reviewed source manifests are bound in source-evidence.json.
+
+The source-history layer restores240 exact accepted production API/shared/schema/migration files, the accepted production package-lock and two Dockerfiles, plus one already-live Pricing helper missing from the earlier branch. These records restore build coherence; they are not new production migrations or dependency resolutions. Only the precise new Chair ledger migration is authored database work. Dirty working lock changes, local API bind settings, credentials, native private files, binaries and unrelated changes are excluded.
+
+Local validation:75 financial unit cases;4 actual disposable PostgreSQL contract cases with synthetic payment providers;8 grouped browser checks across8 viewport/motion layouts; all passed. The isolated candidate regenerated Prisma/shared/db/API output and passed an optimized Next16.4.6 web build. All86 declared installed dependency versions matched the recovered production lock. Existing installed packages were reused, so this is not a clean Docker image acceptance result. No production financial writes or provider sends were performed by source preparation.
+
+The earlier0.2.9 Android preview download and its one-file web pointer are already live, as recorded in the prior release observations. Physical-device incoming-call acceptance, outgoing calling, background calling and Play Store production publication remain separate.

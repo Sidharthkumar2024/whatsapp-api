@@ -11,6 +11,7 @@ import { createClient } from "redis";
 // =====================================================================
 
 const REDIS_URL = process.env.REDIS_URL ?? "redis://localhost:6379";
+const STREAM_TIMEOUT_MS = 1500;
 
 export interface WebchatStreamMessage {
   id: string;
@@ -18,6 +19,7 @@ export interface WebchatStreamMessage {
   text: string;
   mediaUrl?: string | null;
   at: string | Date;
+  payload?: { type: "quick_replies"; choices: Array<{ id: string; title: string }> };
 }
 
 /** Redis channel for one visitor session. */
@@ -29,20 +31,73 @@ type Listener = (raw: string) => void;
 
 let pub: ReturnType<typeof createClient> | null = null;
 let sub: ReturnType<typeof createClient> | null = null;
+let connecting: Promise<void> | null = null;
+let generation = 0;
 // One Redis subscription per channel; fan out to N local SSE listeners.
 const listeners = new Map<string, Set<Listener>>();
+const registrations = new Map<string, Promise<void>>();
+
+async function bounded<T>(operation: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([operation, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Website stream unavailable")), STREAM_TIMEOUT_MS);
+    })]);
+  } finally { if (timer) clearTimeout(timer); }
+}
+
+function disconnect(client: ReturnType<typeof createClient> | null) {
+  if (client?.isOpen) void client.disconnect().catch(() => undefined);
+}
+
+function invalidate() {
+  generation += 1;
+  const previous = [pub, sub];
+  pub = null; sub = null; connecting = null;
+  registrations.clear();
+  for (const client of new Set(previous)) disconnect(client);
+}
+
+function fanOut(channel: string, raw: string) {
+  for (const listener of listeners.get(channel) ?? []) listener(raw);
+}
+
+function register(client: ReturnType<typeof createClient>, channel: string) {
+  const existing = registrations.get(channel);
+  if (existing) return existing;
+  const attempt = bounded(client.subscribe(channel, raw => fanOut(channel, raw))).catch(error => {
+    if (sub === client) invalidate();
+    throw error;
+  });
+  registrations.set(channel, attempt);
+  return attempt;
+}
 
 async function ensureClients(): Promise<void> {
-  if (!pub) {
-    pub = createClient({ url: REDIS_URL });
-    pub.on("error", (e) => console.error("[webchat-stream:pub]", (e as Error).message));
-    await pub.connect();
-  }
-  if (!sub) {
-    sub = pub.duplicate();
-    sub.on("error", (e) => console.error("[webchat-stream:sub]", (e as Error).message));
-    await sub.connect();
-  }
+  if (connecting) return connecting;
+  if (pub?.isReady && sub?.isReady) return;
+  invalidate();
+  const revision = generation;
+  const nextPub = createClient({ url: REDIS_URL, disableOfflineQueue: true,
+    socket: { connectTimeout: STREAM_TIMEOUT_MS, reconnectStrategy: false } });
+  const nextSub = nextPub.duplicate();
+  nextPub.on("error", () => undefined);
+  nextSub.on("error", () => undefined);
+  pub = nextPub; sub = nextSub;
+  const attempt = (async () => {
+    try {
+      await bounded(Promise.all([nextPub.connect(), nextSub.connect()]));
+      if (revision !== generation) throw new Error("Website stream stopped");
+      // Preserve existing SSE listeners if a transient outage replaced Redis.
+      await Promise.all([...listeners.keys()].map(channel => register(nextSub, channel)));
+    } catch (error) {
+      if (revision === generation) invalidate();
+      disconnect(nextPub); disconnect(nextSub);
+      throw error;
+    }
+  })();
+  connecting = attempt;
+  try { await attempt; } finally { if (connecting === attempt) connecting = null; }
 }
 
 /** Publish an outbound message to a visitor's live stream. No-throw. */
@@ -51,14 +106,18 @@ export async function publishWebchatMessage(
   sessionId: string,
   message: WebchatStreamMessage,
 ): Promise<void> {
+  let client: ReturnType<typeof createClient> | null = null;
   try {
     await ensureClients();
-    await pub!.publish(
+    client = pub;
+    if (!client) return;
+    await bounded(client.publish(
       webchatChannel(tenantId, sessionId),
       JSON.stringify({ ...message, at: new Date(message.at).toISOString() }),
-    );
-  } catch (err) {
-    console.error("[webchat-stream] publish failed:", (err as Error).message);
+    ));
+  } catch {
+    if (client && pub === client) invalidate();
+    console.warn("[webchat-stream] live delivery unavailable; saved messages remain available to polling.");
   }
 }
 
@@ -67,13 +126,17 @@ export async function publishWebchatTyping(
   tenantId: string,
   sessionId: string,
 ): Promise<void> {
+  let client: ReturnType<typeof createClient> | null = null;
   try {
     await ensureClients();
-    await pub!.publish(
+    client = pub;
+    if (!client) return;
+    await bounded(client.publish(
       webchatChannel(tenantId, sessionId),
       JSON.stringify({ type: "typing" }),
-    );
+    ));
   } catch {
+    if (client && pub === client) invalidate();
     /* Redis down — typing is best-effort, ignore. */
   }
 }
@@ -89,26 +152,34 @@ export async function subscribeWebchat(
   listener: Listener,
 ): Promise<() => Promise<void>> {
   await ensureClients();
+  const client = sub;
+  if (!client) throw new Error("Website stream unavailable");
   const channel = webchatChannel(tenantId, sessionId);
   let set = listeners.get(channel);
   if (!set) {
     set = new Set();
     listeners.set(channel, set);
-    await sub!.subscribe(channel, (raw) => {
-      const s = listeners.get(channel);
-      if (s) for (const l of s) l(raw);
-    });
   }
   set.add(listener);
+  const subscribedSet = set;
+  try {
+    await register(client, channel);
+    if (sub !== client) throw new Error("Website stream stopped");
+  } catch (error) {
+    subscribedSet.delete(listener);
+    if (listeners.get(channel) === subscribedSet && subscribedSet.size === 0) listeners.delete(channel);
+    throw error;
+  }
 
   return async () => {
     const s = listeners.get(channel);
-    if (!s) return;
+    if (!s || s !== subscribedSet) return;
     s.delete(listener);
     if (s.size === 0) {
       listeners.delete(channel);
+      registrations.delete(channel);
       try {
-        await sub!.unsubscribe(channel);
+        if (sub) await bounded(sub.unsubscribe(channel));
       } catch {
         /* connection may already be gone */
       }
@@ -119,7 +190,5 @@ export async function subscribeWebchat(
 /** Test/shutdown helper. */
 export async function closeWebchatStream(): Promise<void> {
   listeners.clear();
-  await Promise.allSettled([pub?.quit(), sub?.quit()]);
-  pub = null;
-  sub = null;
+  invalidate();
 }

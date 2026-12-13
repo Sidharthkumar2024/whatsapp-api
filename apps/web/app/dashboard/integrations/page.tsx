@@ -15,6 +15,7 @@ import { api, ApiClientError } from "../../../src/lib/api";
 import { resolveApiBase } from "../../../src/lib/apiBase";
 import { CommerceStarterPack } from "./CommerceStarterPack";
 import { ShiprocketShipmentBindings } from "./ShiprocketShipmentBindings";
+import { ChairManagePacks } from "./ChairManagePacks";
 
 const apiBase = resolveApiBase();
 
@@ -68,11 +69,6 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 const CATEGORY_ORDER = ["ecommerce", "crm", "productivity", "automation", "payments", "custom"];
-const AI_PROVIDERS = [
-  { id: "GEMINI", name: "Google Gemini", icon: "gemini" },
-  { id: "OPENAI", name: "OpenAI", icon: "openai" },
-  { id: "ANTHROPIC", name: "Claude", icon: "claude" },
-];
 const STARTER_PROVIDERS: Partial<Record<string, CommerceStarterProvider>> = {
   SHOPIFY: "shopify",
   WOOCOMMERCE: "woocommerce",
@@ -86,7 +82,7 @@ const COMMERCE_EVENTS: Partial<Record<string, { heading: string; labels: string[
 const STORE_SETUP_STEPS: Partial<Record<string, string[]>> = {
   SHOPIFY: [
     "Connect your store using its myshopify.com domain and approve access in Shopify.",
-    "Copy the signed webhook URL from the connected store below. In Shopify, register it for order creation, payment, fulfillment, or order transactions, depending on the trigger.",
+    "Open the Shopify hub to check and set up supported order and checkout webhooks. The signed webhook URL below remains available for manual setup.",
     "Open Automation, choose a chatbot, and set the matching Shopify trigger.",
   ],
   WOOCOMMERCE: [
@@ -219,6 +215,9 @@ export default function IntegrationsPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [oauthReadiness, setOauthReadiness] = useState<Record<string, boolean>>({});
   const [runsByIntegration, setRunsByIntegration] = useState<Record<string, SyncRun[]>>({});
+  const [historyState, setHistoryState] = useState<Record<string, { loading: boolean; error: string | null }>>({});
+  const historyRequests = useRef(new Set<string>());
+  const [copyState, setCopyState] = useState<Record<string, "copying" | "copied" | "error">>({});
 
   // Connect-form state
   const [label, setLabel] = useState("");
@@ -397,11 +396,27 @@ export default function IntegrationsPage() {
   }
 
   async function loadHistory(id: string) {
+    if (historyRequests.current.has(id)) return;
+    historyRequests.current.add(id);
+    setHistoryState((current) => ({ ...current, [id]: { loading: true, error: null } }));
     try {
       const runs = await api.get<SyncRun[]>(`/api/v1/integrations/${id}/sync-runs?take=5`);
       setRunsByIntegration((current) => ({ ...current, [id]: runs }));
+      setHistoryState((current) => ({ ...current, [id]: { loading: false, error: null } }));
     } catch (e) {
-      setError(e instanceof ApiClientError ? e.message : "Unable to load sync history.");
+      setHistoryState((current) => ({ ...current, [id]: { loading: false, error: e instanceof ApiClientError ? e.message : "Unable to load sync history." } }));
+    } finally {
+      historyRequests.current.delete(id);
+    }
+  }
+
+  async function copyWebhookUrl(id: string, provider: string) {
+    setCopyState((current) => ({ ...current, [id]: "copying" }));
+    try {
+      await navigator.clipboard.writeText(`${apiBase}/webhooks/integrations/${INBOUND_WEBHOOK_PATH[provider]}/${id}`);
+      setCopyState((current) => ({ ...current, [id]: "copied" }));
+    } catch {
+      setCopyState((current) => ({ ...current, [id]: "error" }));
     }
   }
 
@@ -427,14 +442,14 @@ export default function IntegrationsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">Integrations</h1>
           <p className="mt-1 max-w-2xl text-sm text-[var(--nx-muted)]">
-            Connect AI providers, stores, spreadsheets, calendars and automation tools. Manage your connections and check sync history here.
+            Connect your store, spreadsheets, calendars and automation tools. Manage each connection and its sync history here.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Link href="/incoming-webhooks" className="nx-workspace-button min-h-11">Incoming webhooks <ArrowUpRight size={14} aria-hidden="true" /></Link>
             <Link href="/razorpay-payment-links" className="nx-workspace-button min-h-11">Razorpay payment links <ArrowUpRight size={14} aria-hidden="true" /></Link>
             <Link href="/sheet-rows" className="nx-workspace-button min-h-11">Google Sheets row messages <ArrowUpRight size={14} aria-hidden="true" /></Link>
-            {can(Permissions.AI_PROVIDER_MANAGE) && (
-              <Link href="/ai-providers" className="nx-workspace-button min-h-11">AI providers <ArrowUpRight size={14} aria-hidden="true" /></Link>
+            {features?.aiStudio !== false && can(Permissions.AI_PROVIDER_MANAGE) && (
+              <Link href="/ai-providers" className="nx-workspace-button min-h-11">AI creative providers <ArrowUpRight size={14} aria-hidden="true" /></Link>
             )}
           </div>
         </div>
@@ -451,28 +466,7 @@ export default function IntegrationsPage() {
         </div>
       )}
 
-      {can(Permissions.AI_PROVIDER_MANAGE) && (
-        <section aria-labelledby="integrations-ai-providers" className="mb-8">
-          <h2 id="integrations-ai-providers" className="text-lg font-semibold text-[var(--nx-text)]">AI providers</h2>
-          <p className="mt-1 text-sm text-[var(--nx-muted)]">Connect a workspace API key and choose which modules can use the model.</p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {AI_PROVIDERS.map(({ id, name, icon }) => (
-              <article key={id} className="nx-surface flex min-w-0 flex-wrap items-center justify-between gap-3 p-4">
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-[var(--nx-border)] bg-white">
-                    <Image src={`/ai-providers/${icon}.svg`} alt="" width={23} height={23} unoptimized />
-                  </span>
-                  <h3 className="break-words text-sm font-semibold text-[var(--nx-text)]">{name}</h3>
-                </div>
-                <Link href={`/ai-providers?provider=${id}`} aria-label={`Set up ${name}`} className="nx-workspace-button min-h-11 gap-2">
-                  Set up <ArrowUpRight size={14} aria-hidden="true" />
-                </Link>
-              </article>
-            ))}
-          </div>
-          <p className="mt-3 text-xs text-[var(--nx-muted)]">Sarvam handles speech in Voice Preview. Speech access is managed by the platform.</p>
-        </section>
-      )}
+      {features?.integrations !== false && <ChairManagePacks kinds={starterKinds} />}
 
       {connectors === null ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -498,6 +492,7 @@ export default function IntegrationsPage() {
                   return (
                     <section
                       key={connector.provider}
+                      id={connector.provider === "SHOPIFY" ? "shopify" : undefined}
                       className="nx-surface flex min-w-0 flex-col p-4 sm:p-5"
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -518,6 +513,7 @@ export default function IntegrationsPage() {
                           ? "Use signed order events to start a chatbot flow for a consenting customer."
                           : connector.description}
                       </p>
+                      {connector.provider === "SHOPIFY" && <Link href="/integrations/shopify" className="nx-workspace-button mt-3 min-h-11 self-start">Open Shopify hub <ArrowUpRight size={14} aria-hidden="true" /></Link>}
                       {commerceEvents && (
                         <div className="mt-3 space-y-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-xs">
                           <p className="font-semibold text-[var(--nx-text)]">{commerceEvents.heading}</p>
@@ -597,16 +593,24 @@ export default function IntegrationsPage() {
                               {INBOUND_WEBHOOK_PATH[connector.provider] && (
                                 <div className="mt-2 rounded-md border border-slate-200 bg-white p-2">
                                   <p className="font-medium text-slate-600">Signed inbound webhook</p>
-                                  <code className="mt-1 block break-all font-mono text-[10px] text-slate-500">
-                                    {apiBase}/webhooks/integrations/{INBOUND_WEBHOOK_PATH[connector.provider]}/{integration.id}
-                                  </code>
+                                  <input
+                                    readOnly
+                                    aria-label={`Signed webhook URL for ${integration.label}`}
+                                    value={`${apiBase}/webhooks/integrations/${INBOUND_WEBHOOK_PATH[connector.provider]}/${integration.id}`}
+                                    onFocus={(event) => event.currentTarget.select()}
+                                    className="nx-workspace-field mt-1 block min-h-10 w-full min-w-0 font-mono text-[11px]"
+                                  />
                                   <button
                                     type="button"
-                                    onClick={() => void navigator.clipboard.writeText(`${apiBase}/webhooks/integrations/${INBOUND_WEBHOOK_PATH[connector.provider]}/${integration.id}`)}
-                                    className="mt-1 font-semibold text-indigo-600 hover:underline"
+                                    onClick={() => void copyWebhookUrl(integration.id, connector.provider)}
+                                    disabled={copyState[integration.id] === "copying"}
+                                    aria-label={`Copy webhook URL for ${integration.label}`}
+                                    className="nx-workspace-button mt-2 min-h-10"
                                   >
-                                    Copy URL
+                                    {copyState[integration.id] === "copying" ? "Copying…" : "Copy URL"}
                                   </button>
+                                  {copyState[integration.id] === "copied" && <p role="status" className="mt-2 text-[var(--nx-muted)]">Webhook URL copied.</p>}
+                                  {copyState[integration.id] === "error" && <p role="alert" className="mt-2 text-[var(--nx-muted)]">Could not copy. Select the webhook URL above and copy it manually, or try again.</p>}
                                 </div>
                               )}
                               <p className="mt-1 text-slate-400">
@@ -626,10 +630,15 @@ export default function IntegrationsPage() {
                                   </button>
                                 ))}
                                 <button
+                                  type="button"
                                   onClick={() => void loadHistory(integration.id)}
-                                  className="rounded-md border border-slate-300 px-2 py-1 font-medium text-slate-600 hover:bg-white"
+                                  disabled={historyState[integration.id]?.loading}
+                                  aria-controls={`integration-history-${integration.id}`}
+                                  aria-expanded={Boolean(historyState[integration.id])}
+                                  aria-label={`View sync history for ${integration.label}`}
+                                  className="nx-workspace-button min-h-10"
                                 >
-                                  History
+                                  {historyState[integration.id]?.loading ? "Loading history…" : historyState[integration.id] ? "Refresh history" : "History"}
                                 </button>
                                 {commerceEvents && integration.status !== "ERROR" && (
                                   <button type="button" onClick={() => void setConnectionActive(integration)}
@@ -646,8 +655,17 @@ export default function IntegrationsPage() {
                                   Disconnect
                                 </button>
                               </div>
+                              {historyState[integration.id] && <section id={`integration-history-${integration.id}`} aria-label={`Sync history for ${integration.label}`} aria-busy={historyState[integration.id].loading} className="mt-3 border-t border-[var(--nx-border)] pt-3 text-[var(--nx-muted)]">
+                                <h4 className="font-semibold text-[var(--nx-text)]">Recent sync history</h4>
+                                {historyState[integration.id].loading && <p role="status" className="mt-2">Loading sync history…</p>}
+                                {historyState[integration.id].error && <div className="mt-2 space-y-2">
+                                  <p role="alert">{historyState[integration.id].error}</p>
+                                  {runsByIntegration[integration.id] !== undefined && <p>Previously loaded history is shown below.</p>}
+                                  <button type="button" onClick={() => void loadHistory(integration.id)} className="nx-workspace-button min-h-10">Retry history</button>
+                                </div>}
+                                {!historyState[integration.id].loading && !historyState[integration.id].error && runsByIntegration[integration.id]?.length === 0 && <p className="mt-2">No sync runs recorded for this connection.</p>}
                               {runsByIntegration[integration.id]?.length > 0 && (
-                                <ul className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-[11px] text-slate-500">
+                                <ul className="mt-2 space-y-2 text-[11px]">
                                   {runsByIntegration[integration.id].map((run) => (
                                     <li key={run.id} className="flex items-center justify-between gap-2">
                                       <span>{run.direction.toLowerCase()} · {new Date(run.startedAt).toLocaleString()}</span>
@@ -658,6 +676,7 @@ export default function IntegrationsPage() {
                                   ))}
                                 </ul>
                               )}
+                              </section>}
                             </li>
                           ))}
                         </ul>

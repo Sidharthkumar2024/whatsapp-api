@@ -1,10 +1,12 @@
 import type { Prisma } from "@nexaflow/db";
+import { selectCurrentCustomerCatalogPlans } from "./customerCatalogRevision";
+import { lockCustomerPlanCatalog } from "./customerPlanLock.service";
 
 const paidPlans = [
   {
     name: "SOLO",
     displayName: "Solo",
-    priceInPaisa: 399_900,
+    priceInPaisa: 499_900,
     billingCycle: "annual",
     connectedNumberLimit: 1,
     agentLimit: 1,
@@ -18,7 +20,7 @@ const paidPlans = [
   {
     name: "GROWTH",
     displayName: "Growth",
-    priceInPaisa: 599_900,
+    priceInPaisa: 699_900,
     billingCycle: "annual",
     connectedNumberLimit: 5,
     agentLimit: 3,
@@ -31,7 +33,7 @@ const paidPlans = [
   {
     name: "PRO",
     displayName: "Pro",
-    priceInPaisa: 749_900,
+    priceInPaisa: 849_900,
     billingCycle: "annual",
     connectedNumberLimit: 10,
     agentLimit: 8,
@@ -45,14 +47,16 @@ const paidPlans = [
 ] as const satisfies readonly Prisma.PlanCreateInput[];
 
 const previousPaidTerms = {
-  SOLO: [{ priceInPaisa: 279_900, connectedNumberLimit: 1 }],
+  SOLO: [{ priceInPaisa: 279_900, connectedNumberLimit: 1 }, { priceInPaisa: 399_900, connectedNumberLimit: 1 }],
   GROWTH: [
     { priceInPaisa: 399_900, connectedNumberLimit: 3 },
     { priceInPaisa: 399_900, connectedNumberLimit: 5 },
+    { priceInPaisa: 599_900, connectedNumberLimit: 5 },
   ],
   PRO: [
     { priceInPaisa: 699_900, connectedNumberLimit: 10 },
     { priceInPaisa: 499_900, connectedNumberLimit: 10 },
+    { priceInPaisa: 749_900, connectedNumberLimit: 10 },
   ],
 } as const;
 
@@ -66,7 +70,8 @@ function termsMatch(
 
 /** Called inside the production initializer's serializable transaction. */
 export async function publishCustomerLaunchPlans(tx: Prisma.TransactionClient, userId: string) {
-  const plans = await tx.plan.findMany({
+  await lockCustomerPlanCatalog(tx);
+  const allPlans = await tx.plan.findMany({
     where: { name: { in: ["STARTER", ...paidPlans.map(({ name }) => name)] } },
     select: {
       id: true,
@@ -75,9 +80,10 @@ export async function publishCustomerLaunchPlans(tx: Prisma.TransactionClient, u
       billingCycle: true,
       priceInPaisa: true,
       connectedNumberLimit: true,
-      _count: { select: { subscriptions: true } },
+      _count: { select: { subscriptions: true, planCheckouts: true, partnerRetailPrices: true, partnerRetailCheckouts: true } },
     },
   });
+  const plans = selectCurrentCustomerCatalogPlans(allPlans);
   const freePlans = plans.filter(({ name, priceInPaisa }) => name === "STARTER" && priceInPaisa === 0);
   if (freePlans.length !== 1 || paidPlans.some(({ name }) => plans.filter((plan) => plan.name === name).length > 1)) {
     throw new Error("Review the Free, Solo, Growth and Pro catalog entries before publishing launch plans.");
@@ -121,6 +127,9 @@ export async function publishCustomerLaunchPlans(tx: Prisma.TransactionClient, u
     if (existing._count.subscriptions > 0) {
       throw new Error(`${existing.displayName} has linked subscriptions. Review their existing terms before publishing.`);
     }
+    if (existing._count.planCheckouts > 0 || existing._count.partnerRetailPrices > 0 || existing._count.partnerRetailCheckouts > 0) {
+      throw new Error(`${existing.displayName} has linked billing records. Use the reviewed additive catalog repricer to preserve their terms.`);
+    }
   }
 
   for (const { existing, data } of updates) {
@@ -132,6 +141,9 @@ export async function publishCustomerLaunchPlans(tx: Prisma.TransactionClient, u
         priceInPaisa: existing.priceInPaisa,
         connectedNumberLimit: existing.connectedNumberLimit,
         subscriptions: { none: {} },
+        planCheckouts: { none: {} },
+        partnerRetailPrices: { none: {} },
+        partnerRetailCheckouts: { none: {} },
       },
       data,
     });

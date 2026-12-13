@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   teamFindMany: vi.fn(),
   noteCreate: vi.fn(),
   sendReply: vi.fn(),
+  emitConversation: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
@@ -23,6 +24,7 @@ vi.mock("@nexaflow/db", () => ({
 vi.mock("./conversationSend.service", () => ({
   sendConversationReply: mocks.sendReply,
 }));
+vi.mock("../lib/realtime", () => ({ emitToConversation: mocks.emitConversation }));
 
 import { fireAutomation, runAutomationRules, testRule } from "./automationRunner.service";
 
@@ -131,6 +133,25 @@ describe("testRule", () => {
 });
 
 describe("runAutomationRules", () => {
+  it("refreshes only the scoped conversation after an automatic label is saved", async () => {
+    mocks.ruleFindMany.mockResolvedValue([dbRule()]);
+    mocks.convFindFirst.mockResolvedValue(dbConvo());
+    await runAutomationRules({ tenantId: "t1", eventType: "MESSAGE_CREATED", conversationId: "c1" });
+    expect(mocks.emitConversation).toHaveBeenCalledWith("t1", "c1", "conversation:updated", { conversationId: "c1", labels: ["vip", "urgent"] });
+    expect(mocks.convUpdate.mock.invocationCallOrder[0]).toBeLessThan(mocks.emitConversation.mock.invocationCallOrder[0]);
+    expect(mocks.sendReply).not.toHaveBeenCalled();
+  });
+
+  it("does not broadcast a dry-run or a label that is already present", async () => {
+    mocks.ruleFindMany.mockResolvedValue([dbRule()]);
+    mocks.convFindFirst.mockResolvedValue(dbConvo());
+    await runAutomationRules({ tenantId: "t1", eventType: "MESSAGE_CREATED", conversationId: "c1", apply: false });
+    expect(mocks.emitConversation).not.toHaveBeenCalled();
+    mocks.convFindFirst.mockResolvedValue(dbConvo({ labels: ["vip", "urgent"] }));
+    await runAutomationRules({ tenantId: "t1", eventType: "MESSAGE_CREATED", conversationId: "c1" });
+    expect(mocks.emitConversation).not.toHaveBeenCalled();
+  });
+
   it("applies only matching rules' actions in one update", async () => {
     const assign = { type: "ASSIGN_TEAM", value: "team_1" };
     const rejected = { type: "ASSIGN_TEAM", value: "other-tenant-team" };

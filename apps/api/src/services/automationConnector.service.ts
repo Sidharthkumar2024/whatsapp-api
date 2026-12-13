@@ -1,3 +1,4 @@
+import { assertOwnedIntegrationDispatchAllowed } from "./planIntegrationAccess.service";
 import crypto from "node:crypto";
 import { IntegrationProvider, SecretScope, prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
@@ -27,6 +28,7 @@ export async function dispatchAutomationEvent(args: {
     select: { id: true, provider: true, config: true, secretId: true },
   });
   if (!integration) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Automation connector not found.");
+  await assertOwnedIntegrationDispatchAllowed(args.tenantId, args.integrationId, integration.provider);
   const config = (integration.config ?? {}) as Record<string, unknown>;
   const configuredUrl = typeof config.webhookUrl === "string" ? config.webhookUrl.trim() : "";
   const secret = await resolveSecretValue(
@@ -67,6 +69,7 @@ export async function dispatchAutomationEvent(args: {
     body: payload,
     redirect: "manual",
     signal: AbortSignal.timeout(15_000),
+    beforeRequest: () => assertOwnedIntegrationDispatchAllowed(args.tenantId, args.integrationId, integration.provider),
   });
   if (response.status < 200 || response.status >= 300) {
     throw new ApiError(

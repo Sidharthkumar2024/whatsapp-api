@@ -68,6 +68,7 @@ export const createFlowSchema = z.object({
   triggerKeywords: z.array(z.string().min(1).max(40)).max(20).default([]),
   definition: flowDefinitionSchema,
   isActive: z.boolean().default(false),
+  whatsappEnabled: z.boolean().default(true),
   isPublished: z.boolean().default(false),
   timeoutMinutes: z.number().int().min(1).max(1440).default(5),
   fallbackMessage: z.string().max(2000).optional(),

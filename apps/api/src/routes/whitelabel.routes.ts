@@ -152,7 +152,12 @@ router.get("/setup/:id", requirePartnerFirstTermPaid, async (req: RequestWithAut
   }
 });
 
-router.post("/setup", async (req: RequestWithAuth, res, next) => {
+router.post("/setup", (req: RequestWithAuth, res, next) => {
+  // Existing paid accounts and the current plan-first UI keep the early gate.
+  // An explicit legacy setup payment is validated and settled atomically below.
+  if (req.body?.payment !== undefined) return next();
+  return requirePartnerFirstTermPaid(req, res, next);
+}, async (req: RequestWithAuth, res, next) => {
   try {
     if (req.userRole !== UserRole.WHITE_LABEL_ADMIN || !req.tenantId) {
       throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Partner owner access is required.");

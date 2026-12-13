@@ -16,6 +16,8 @@ import {
   RequestWithAuth,
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { redisRateLimit } from "../middleware/redisRateLimit";
+import { COMMAND_KINDS, draftFromCommand, guessCommandKind, type CommandKind } from "../services/aiCommand.service";
 import {
   analyzeSentiment,
   describeSegmentFilter,
@@ -27,6 +29,7 @@ import {
 import { listTenantTags, specToWhere } from "../services/segment.service";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { requireFeature } from "../services/features.service";
+import { assertCustomerTextAiActor, customerTextAiCapability } from "../services/customerTextAi.service";
 import { conversationAssignmentScope } from "../services/conversationAccess";
 import {
   ComplianceScope,
@@ -43,7 +46,7 @@ router.use(requireAuth, requireTenantScope);
 // ----------------------------------------------------------------------------
 
 const copySchema = z.object({
-  prompt: z.string().min(5).max(2000),
+  prompt: z.string().trim().min(5).max(2000),
   channel: z.enum([
     "whatsapp",
     "facebook_ad",
@@ -58,6 +61,13 @@ const copySchema = z.object({
   variantCount: z.number().int().min(1).max(5).optional(),
   brandName: z.string().max(80).optional(),
   audienceDescription: z.string().max(400).optional(),
+}).strict();
+
+router.get("/copy/capabilities", requireFeature("aiStudio"), requirePermission(Permissions.CAMPAIGN_CREATE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    assertCustomerTextAiActor(req.userRole, req.actorUserId, req.impersonating);
+    res.set("Cache-Control", "private, no-store").json({ success: true, data: await customerTextAiCapability(req.tenantId!, "COPYWRITING") });
+  } catch (error) { next(error); }
 });
 
 router.post(
@@ -66,9 +76,58 @@ router.post(
   requirePermission(Permissions.CAMPAIGN_CREATE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      assertCustomerTextAiActor(req.userRole, req.actorUserId, req.impersonating);
       const payload = copySchema.parse(req.body);
-      const variants = await generateCopy(req.tenantId!, payload);
+      const variants = await generateCopy(req.tenantId!, payload, req.userId);
       res.json({ success: true, data: { variants } });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// ----------------------------------------------------------------------------
+// AI command bar (ADR-094): drafts only, nothing is sent or saved here.
+// Chatbot requests come back as { kind: "flow" } without a model call; the
+// console hands them to the flow builder's own generator.
+// ----------------------------------------------------------------------------
+
+const commandSchema = z.object({
+  prompt: z.string().trim().min(5).max(1000),
+  kind: z.enum(["auto", ...COMMAND_KINDS]).default("auto"),
+}).strict();
+
+const COMMAND_PERMISSION: Record<CommandKind, (typeof Permissions)[keyof typeof Permissions]> = {
+  broadcast: Permissions.CAMPAIGN_CREATE,
+  quick_reply: Permissions.CONVERSATION_REPLY,
+  template: Permissions.TEMPLATE_SUBMIT,
+};
+
+const commandLimiter = redisRateLimit({
+  name: "ai-command",
+  windowMs: 60_000,
+  max: 10,
+  key: (req) => `tenant:${(req as RequestWithAuth).tenantId}`,
+});
+
+router.post(
+  "/command",
+  requireFeature("aiStudio"),
+  commandLimiter,
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const { prompt, kind } = commandSchema.parse(req.body);
+      const chosen = kind === "auto" ? guessCommandKind(prompt) : kind;
+      if (chosen === "flow") {
+        res.json({ success: true, data: { kind: "flow", prompt } });
+        return;
+      }
+      // Same rule as the screen the draft is for.
+      await new Promise<void>((resolve, reject) =>
+        requirePermission(COMMAND_PERMISSION[chosen])(req, res, (err?: unknown) => (err ? reject(err) : resolve())));
+      const tenant = await prisma.tenant.findFirst({ where: { id: req.tenantId! }, select: { name: true } });
+      const result = await draftFromCommand(req.tenantId!, tenant?.name || "the business", prompt, chosen);
+      res.json({ success: true, data: result });
     } catch (err) {
       next(err);
     }

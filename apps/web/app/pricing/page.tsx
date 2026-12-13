@@ -1,42 +1,40 @@
+import { publicPageMetadata } from "../../src/lib/publicSeo";
 import Link from "next/link";
-import { ArrowRight, Calculator } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import {
   MarketingPageShell,
   SectionHeader,
-  marketingSecondaryAction,
 } from "../../src/components/marketing/MarketingShell";
 import { PricingComparison } from "../../src/components/marketing/PricingComparison";
 import { PricingPlans } from "../../src/components/marketing/PricingPlans";
 import { PublicPricingCatalog } from "../../src/components/marketing/PublicPricingCatalog";
 import { CustomerAddOns } from "../../src/components/marketing/CustomerAddOns";
+import { PublicChannelCapabilities } from "../../src/components/marketing/PublicChannelCapabilities";
 import { PRODUCT_NAME } from "../../src/lib/brand";
 import { customerPortalHref } from "../../src/lib/portalLinks";
 
 const questions = [
   {
     q: "When does my paid plan start?",
-    a: "You start on Free after email verification. If you select a paid plan, open Subscription in your account to review and submit your upgrade request.",
+    a: "Your account opens on Free after email verification. Your selected paid plan is carried into Billing, where you review the price and tax. Paid access starts after payment is confirmed.",
   },
   {
     q: "Can I connect more than one number?",
     a: "Each plan lists how many numbers it supports. An account administrator can add another number in WhatsApp Setup while capacity is available.",
   },
   {
-    q: "How do I get a reseller or white-label quote?",
-    a: "Open the partner program to compare the options and send an enquiry for the plan that fits your business.",
+    q: "Where do I buy a reseller or White-label plan?",
+    a: "Open the partner program to compare the available terms and create your Partner account. Your Partner plan shows the activation fee, included accounts and wallet balance before you pay.",
   },
 ];
 
 const billingItems = [
-  { title: "Account subscription", description: "Choose a plan for your team, connected numbers, and tools. Start free and request an upgrade when you need it." },
+  { title: "Account subscription", description: "Choose a plan for your team, connected numbers and tools. Billing shows your plan, payment total and renewal date." },
   { title: "WhatsApp messaging from Meta", description: "For eligible direct connections, add your own payment method in WhatsApp Manager. Meta bills your messaging usage directly." },
   { title: "Template delivery fee", description: `When enabled, ${PRODUCT_NAME} charges ₹0.08 for each eligible template confirmed delivered. Your Billing page shows the rate and recorded deliveries.` },
 ];
 
-export const metadata = {
-  title: "Pricing",
-  description: `${PRODUCT_NAME} pricing for WhatsApp CRM, campaigns, AI agents, workflows, compliance, and partner operations.`,
-};
+export const metadata = publicPageMetadata("/pricing", "WhatsApp Plans for E-commerce Teams", `Compare ${PRODUCT_NAME} plans for Shopify, WooCommerce and e-commerce teams. Review connected numbers, team capacity, configured tax and payment totals in Billing.`);
 
 export default function PricingPage() {
   const signupHref = customerPortalHref("/signup");
@@ -51,7 +49,7 @@ export default function PricingPage() {
             Start free. Upgrade when your team needs more.
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-slate-600">
-            Create an account without adding a card. Use Billing after signup to request a plan with more team capacity, automation or API access.
+            Start your Shopify, WooCommerce or e-commerce team on Free without adding a card. Choose the connected numbers and team capacity you need, then review the current price, tax and payment total in Billing.
           </p>
         </div>
       </section>
@@ -67,13 +65,10 @@ export default function PricingPage() {
               </article>
             ))}
           </div>
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <p className="text-sm text-slate-600">Want a number for Meta&apos;s side?</p>
-            <Link href="/whatsapp-cost-calculator" className={marketingSecondaryAction}>
-              <Calculator aria-hidden="true" className="h-4 w-4 shrink-0" />
-              Estimate your monthly WhatsApp charges
-            </Link>
-          </div>
+          <p className="mt-4 text-sm text-slate-600">
+            Want a number for Meta&apos;s side?{" "}
+            <Link href="/whatsapp-cost-calculator" className="font-semibold text-[#34571b] underline underline-offset-4">Estimate your monthly WhatsApp charges</Link>.
+          </p>
         </div>
       </section>
 
@@ -112,6 +107,8 @@ export default function PricingPage() {
         </section>
       </PublicPricingCatalog>
 
+      <PublicChannelCapabilities />
+
       <section className="border-y border-slate-200 bg-slate-950 px-4 py-16 text-white sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-7xl flex-col justify-between gap-8 md:flex-row md:items-center">
           <div>
@@ -144,10 +141,7 @@ export default function PricingPage() {
               </div>
             ))}
           </div>
-          <Link href="/partners" className={`mt-5 ${marketingSecondaryAction}`}>
-            View partner program
-            <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
-          </Link>
+          <Link href="/partners" className="mt-5 inline-block text-sm font-semibold text-[#5147c3] underline">View partner program</Link>
         </div>
       </section>
     </MarketingPageShell>

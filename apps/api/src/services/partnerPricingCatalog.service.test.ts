@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getPartnerPricingCatalog } from "./partnerPricingCatalog.service";
+import { CUSTOMER_ANNUAL_PRICE_REVISION } from "./customerCatalogRevision";
 
 const mocks = vi.hoisted(() => ({
   findPlans: vi.fn(), readProgram: vi.fn(), retail: vi.fn(), gateways: vi.fn(), checkoutEnabled: vi.fn(),
@@ -58,5 +59,15 @@ describe("partner sales pricing catalog", () => {
       customerCheckout: { onlineCheckoutEnabled: true, liveGatewayReady: true },
     });
     expect(JSON.stringify(result)).not.toContain("never returned");
+  });
+
+  it("retains an existing partner offer and distinguishes it from the current platform revision", async () => {
+    mocks.findPlans.mockResolvedValue([plan, ...Object.entries(CUSTOMER_ANNUAL_PRICE_REVISION).map(([name, terms]) => ({ ...plan, ...terms, name }))]);
+    mocks.readProgram.mockResolvedValue(program(true));
+    mocks.retail.mockResolvedValue({ plans: [{ id: plan.id, retailPrice: { id: "retained-offer", priceInPaisa: 456_700 } }] });
+    mocks.gateways.mockResolvedValue([]); mocks.checkoutEnabled.mockReturnValue(false);
+    const result = await getPartnerPricingCatalog(partner);
+    expect(result.plans.find(row => row.id === plan.id)).toMatchObject({ platformCatalogStatus: "RETAINED", retailPrice: { priceInPaisa: 456_700 } });
+    expect(result.plans.filter(row => row.platformCatalogStatus === "CURRENT")).toHaveLength(3);
   });
 });

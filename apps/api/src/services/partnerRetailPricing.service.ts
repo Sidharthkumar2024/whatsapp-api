@@ -4,6 +4,7 @@ import { z } from "zod";
 import { logAudit } from "./audit.service";
 import { assertPartnerFirstTermPaid, firstTermPaymentRequired, firstTermPaymentSelect } from "./partnerFirstTerm.service";
 import { publicPlan, type PublicPlan } from "./planCatalog.service";
+import { selectCurrentCustomerCatalogPlans } from "./customerCatalogRevision";
 
 /** Retail prices are partner-owned offers; Plan still owns entitlements and direct prices. */
 export const partnerRetailPriceInput = z.object({
@@ -121,7 +122,7 @@ export async function resolveCustomerPlanCatalog(tenantId: string, db: PricingDb
   if (!["DIRECT", "BUSINESS"].includes(tenant.type)) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "A customer workspace is required.");
   if (!tenant.parentTenantId) {
     const plans = await db.plan.findMany({ orderBy: [{ priceInPaisa: "asc" }, { name: "asc" }] });
-    return { source: "DIRECT", partnerTenantId: null, plans: plans.map((plan) => ({
+    return { source: "DIRECT", partnerTenantId: null, plans: selectCurrentCustomerCatalogPlans(plans).map((plan) => ({
       ...publicPlan(plan)!, catalogSource: "DIRECT", currency: "INR", retailPriceId: null, retailPriceUpdatedAt: null,
     })) };
   }
@@ -135,7 +136,7 @@ export async function resolveCustomerPlanCatalog(tenantId: string, db: PricingDb
     const plans = await db.plan.findMany({ orderBy: [{ priceInPaisa: "asc" }, { name: "asc" }, { id: "asc" }] });
     return {
       source: "PARTNER", partnerTenantId, partnerCatalogMode: "RESELLER",
-      plans: plans.filter((plan) => supportedCycle(plan.billingCycle)).map((plan) => ({
+      plans: selectCurrentCustomerCatalogPlans(plans).filter((plan) => supportedCycle(plan.billingCycle)).map((plan) => ({
         ...publicPlan(plan)!, catalogSource: "PARTNER", currency: "INR", retailPriceId: null, retailPriceUpdatedAt: null,
       })),
     };

@@ -7,16 +7,16 @@ import { FeatureStatusBadge } from "../../src/components/FeatureStatusBadge";
 import { featurePages } from "../../src/components/marketing/data";
 import { customerPortalHref } from "../../src/lib/portalLinks";
 
-export const metadata: Metadata = publicPageMetadata("/features", "Platform features", "Explore Nexa Flow inbox, AI, automation, channels, campaigns, commerce, bookings and team tools.");
+export const metadata: Metadata = publicPageMetadata("/features", "WhatsApp & E-commerce Features", "Explore WhatsApp inbox, AI assistance, campaigns and Shopify or WooCommerce workflows, with clear Beta and Coming soon availability.");
 
 export default function FeaturesPage() {
   return (
     <MarketingPageShell>
       <section className="px-4 py-16 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl">
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-500">Nexa Flow platform</p>
-          <h1 className="mt-5 max-w-3xl text-4xl font-semibold tracking-tight sm:text-6xl">From the first message to the next customer.</h1>
-          <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-600">Explore workspace tools, Beta features and planned capabilities. Coming soon previews do not enable connections or provider access.</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-600">For Shopify, WooCommerce &amp; e-commerce teams</p>
+          <h1 className="mt-5 max-w-3xl text-4xl font-semibold tracking-tight sm:text-6xl">From a store question to a useful next step.</h1>
+          <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-600">Bring customer conversations, configured store events and consent-based follow-ups into one team workflow. Explore the details and check availability: Beta has stated limits, and Coming soon tools remain previews.</p>
           <Link href={customerPortalHref("/signup")} className="mt-8 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white">
             Create your account <ArrowRight aria-hidden="true" className="h-4 w-4" />
           </Link>

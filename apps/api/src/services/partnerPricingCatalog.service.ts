@@ -5,6 +5,7 @@ import { publicPlan } from "./planCatalog.service";
 import { listPartnerRetailPrices } from "./partnerRetailPricing.service";
 import { listMerchantGateways } from "./partnerMerchantGateway.service";
 import { partnerRetailCheckoutEnabled } from "./partnerRetailCheckout.service";
+import { selectCurrentCustomerCatalogPlans } from "./customerCatalogRevision";
 
 function salesModel(tier: { code: string; whiteLabel: boolean; isActive: boolean } | null) {
   if (!tier?.isActive) return "UNASSIGNED" as const;
@@ -25,6 +26,12 @@ export async function getPartnerPricingCatalog(partner: { id: string; name: stri
     listMerchantGateways(partner.id),
   ]) : [null, []] as const;
   const retailPrices = new Map(retailCatalog?.plans.map(row => [row.id, row.retailPrice]));
+  const currentPlans = selectCurrentCustomerCatalogPlans(platformPlans);
+  const currentIds = new Set(currentPlans.map(plan => plan.id));
+  // Keep an existing partner-owned offer on its immutable entitlement row.
+  const visiblePlans = model === "WHITE_LABEL"
+    ? platformPlans.filter(plan => currentIds.has(plan.id) || retailPrices.get(plan.id))
+    : currentPlans;
   const wholesale = (() => {
     if (!program.tier || !["RESELLER", "WHITE_LABEL"].includes(model)) return null;
     const tier = program.tier;
@@ -50,10 +57,11 @@ export async function getPartnerPricingCatalog(partner: { id: string; name: stri
   return {
     model, partnerName: partner.name, currency: "INR" as const,
     tier: program.tier && { name: program.tier.name, feePaise: program.tier.feePaise, termMonths: program.tier.termMonths },
-    plans: platformPlans.map(plan => {
+    plans: visiblePlans.map(plan => {
       const price = retailPrices.get(plan.id);
       return {
         ...publicPlan(plan)!,
+        platformCatalogStatus: currentIds.has(plan.id) ? "CURRENT" as const : "RETAINED" as const,
         wholesaleLevel: levelOf(plan),
         retailPrice: price ? {
           id: price.id, displayName: price.displayName, priceInPaisa: price.priceInPaisa,

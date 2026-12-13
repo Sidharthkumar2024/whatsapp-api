@@ -89,8 +89,8 @@ export default async function FeaturePage({ params }: { params: Promise<{ slug: 
       <section className="bg-slate-50 px-4 py-20 sm:px-6 lg:px-8">
         <div className="mx-auto grid max-w-7xl gap-12 lg:grid-cols-[0.9fr_1.1fr]">
           <SectionHeader
-            title="Built for daily operators"
-            description="The feature is designed for teams that need clear controls, predictable state, and enough automation to reduce repetitive work without losing visibility."
+            title={slug === "commerce" || slug === "integrations" ? "Connect the store, then choose the workflow" : "Clear controls for your team"}
+            description="Review the capabilities and setup requirements below. Availability follows your plan, permissions, connected services and any Meta requirements."
           />
           <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
             <CheckList items={feature.bullets} />
@@ -103,7 +103,7 @@ export default async function FeaturePage({ params }: { params: Promise<{ slug: 
           <SectionHeader
             align="center"
             title={feature.status === "beta" ? "How the Beta works" : "How the workflow works"}
-            description="Each module follows the same pattern: capture signal, apply rules or AI, route the next action, then record the outcome."
+            description={feature.status === "beta" ? "Beta access depends on account eligibility and configuration. Review each step before testing with a real customer." : "Configure the connection, test the steps and review the recorded result. Creating an account does not start a live campaign."}
           />
           <div className="mt-12 grid gap-3 md:grid-cols-5">
             {feature.workflow.map((step, index) => (

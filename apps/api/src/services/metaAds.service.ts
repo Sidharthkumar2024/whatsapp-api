@@ -10,6 +10,7 @@ import {
 } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { decryptTokenIfNeeded, encryptToken } from "../lib/tokenCrypto";
+import { META_GRAPH_BASE } from "../lib/metaGraph";
 import {
   getMetaLeadSyncQueue,
   getQueueConnection,
@@ -39,8 +40,9 @@ import {
 // timeout, auth-header injection, 400/401/403 error parsing, retry caps.
 // ----------------------------------------------------------------------------
 
-const GRAPH_VERSION = process.env.META_GRAPH_VERSION ?? "v19.0";
-const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
+const GRAPH_BASE = process.env.META_GRAPH_VERSION
+  ? `https://graph.facebook.com/${process.env.META_GRAPH_VERSION}`
+  : META_GRAPH_BASE;
 const REQUEST_TIMEOUT_MS = 15_000;
 
 function stripActPrefix(id: string): string {
@@ -226,6 +228,7 @@ export async function deleteMetaAdsConnection(tenantId: string): Promise<void> {
 async function getDecryptedToken(tenantId: string): Promise<{
   token: string;
   adAccountId: string;
+  savedToken: string;
 }> {
   const conn = await prisma.metaAdsConnection.findUnique({
     where: { tenantId },
@@ -245,7 +248,95 @@ async function getDecryptedToken(tenantId: string): Promise<{
       "Meta access token failed to decrypt.",
     );
   }
-  return { token, adAccountId: conn.adAccountId };
+  return { token, adAccountId: conn.adAccountId, savedToken: conn.accessToken };
+}
+
+export const TARGETING_SEARCH_KINDS = ["LOCATION", "INTEREST", "DEMOGRAPHIC"] as const;
+export type TargetingSearchKind = (typeof TARGETING_SEARCH_KINDS)[number];
+export interface MetaTargetingChoice {
+  id: string;
+  name: string;
+  kind: TargetingSearchKind;
+  countryCode?: string;
+  category?: string;
+}
+
+// Bounded read using the existing tenant connection. Never follow Graph's
+// paging URLs or return raw upstream errors; auth stays in the header.
+// https://developers.facebook.com/documentation/ads-commerce/marketing-api/audiences/reference/targeting-search
+export async function searchMetaTargeting(input: { tenantId: string; kind: TargetingSearchKind; q: string }): Promise<{
+  choices: MetaTargetingChoice[]; accountId: string; truncated: boolean;
+}> {
+  const query = input.q.trim();
+  if (!TARGETING_SEARCH_KINDS.includes(input.kind) || query.length < 2 || query.length > 100) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a targeting category and search using 2 to 100 characters.");
+  const { token, adAccountId } = await getDecryptedToken(input.tenantId);
+  const choices: MetaTargetingChoice[] = [], seen = new Set<string>(), cursors = new Set<string>();
+  const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const maxResults = 25, pageSize = 100, maxPages = 3, maxBytes = 512 * 1024;
+  let after: string | undefined, truncated = false;
+  const searchable = (text: string) => text.normalize("NFKC").toLocaleLowerCase();
+  const needle = searchable(query);
+  try {
+    for (let page = 0; page < maxPages; page++) {
+      const url = new URL(`${GRAPH_BASE}/search`);
+      url.searchParams.set("type", input.kind === "LOCATION" ? "adgeolocation" : input.kind === "INTEREST" ? "adinterest" : "adTargetingCategory");
+      url.searchParams.set("limit", String(pageSize));
+      if (input.kind === "DEMOGRAPHIC") url.searchParams.set("class", "demographics");
+      else url.searchParams.set("q", query);
+      if (input.kind === "LOCATION") url.searchParams.set("location_types", JSON.stringify(["city", "region", "country"]));
+      if (after) url.searchParams.set("after", after);
+      const response = await fetch(url, { method: "GET", headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, signal, redirect: "error" });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new ApiError(response.status === 401 || response.status === 403 ? ErrorCodes.UNAUTHORIZED : ErrorCodes.INTERNAL_SERVER_ERROR, response.status === 401 || response.status === 403 ? 401 : 502,
+          response.status === 401 || response.status === 403 ? "Meta targeting search was not authorized. Reconnect your ad account and check its permissions." : "Meta targeting search is unavailable for this connection. Try again or check the account in Meta.");
+      }
+      if (!response.body || Number(response.headers.get("content-length")) > maxBytes) throw new Error("Invalid targeting response");
+      const reader = response.body.getReader(), chunks: Uint8Array[] = [];
+      let length = 0;
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          length += value.byteLength;
+          if (length > maxBytes) throw new Error("Targeting response too large");
+          chunks.push(value);
+        }
+      } catch (error) { await reader.cancel().catch(() => undefined); throw error; }
+      finally { reader.releaseLock(); }
+      const data = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+        data?: unknown; error?: unknown; paging?: { cursors?: { after?: unknown }; next?: unknown };
+      };
+      if (data.error || !Array.isArray(data.data)) throw new Error("Invalid targeting response");
+      if (data.data.length > pageSize) truncated = true;
+      for (const candidate of data.data.slice(0, pageSize)) {
+        if (!candidate || typeof candidate !== "object") continue;
+        const row = candidate as Record<string, unknown>;
+        const rawId = input.kind === "LOCATION" ? row.key ?? row.id : row.id;
+        const id = typeof rawId === "string" ? rawId.trim() : typeof rawId === "number" && Number.isSafeInteger(rawId) && rawId > 0 ? String(rawId) : "";
+        const name = typeof row.name === "string" ? row.name.trim().replace(/\s+/g, " ").slice(0, 256) : "";
+        if (!id || id.length > 100 || !name || seen.has(id)) continue;
+        const path = Array.isArray(row.path) ? row.path.filter((part): part is string => typeof part === "string").slice(0, 8).join(" / ").slice(0, 256) : "";
+        const category = input.kind === "LOCATION" ? typeof row.type === "string" ? row.type.slice(0, 80) : "" : path || (typeof row.type === "string" ? row.type.slice(0, 80) : "");
+        if (input.kind === "DEMOGRAPHIC" && !searchable(`${name} ${category}`).includes(needle)) continue;
+        seen.add(id);
+        if (choices.length === maxResults) { truncated = true; continue; }
+        const country = typeof row.country_code === "string" ? row.country_code : row.type === "country" ? id : "";
+        choices.push({ id, name, kind: input.kind, ...(/^[A-Za-z]{2}$/.test(country) ? { countryCode: country.toUpperCase() } : {}), ...(category ? { category } : {}) });
+      }
+      const nextCursor = data.paging?.cursors?.after;
+      // A final page can carry cursors without a next link.
+      if (!data.paging?.next) break;
+      if (typeof nextCursor !== "string" || !nextCursor || nextCursor.length > 2048 || cursors.has(nextCursor)) { truncated = true; break; }
+      if (choices.length >= maxResults || page === maxPages - 1) { truncated = true; break; }
+      cursors.add(nextCursor); after = nextCursor;
+    }
+    return { choices, accountId: adAccountId, truncated };
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, signal.aborted ? 504 : 502,
+      signal.aborted ? "Meta targeting search timed out. Try again." : "Meta targeting search could not be verified. Try again or check the connected ad account.");
+  }
 }
 
 // ----------------------------------------------------------------------------
@@ -363,6 +454,70 @@ export async function getAccountInsightsByCampaign(args: {
     }
   }
   return map;
+}
+
+export type MetaAdsDailyDatePreset = "today" | "yesterday" | "last_7d" | "last_28d" | "this_month";
+export interface MetaAdsDailyInsight {
+  dateStart: string;
+  dateStop: string;
+  spend: number | null;
+  clicks: number | null;
+  impressions: number | null;
+}
+export interface MetaAdsDailyInsights {
+  accountId: string;
+  datePreset: MetaAdsDailyDatePreset;
+  rows: MetaAdsDailyInsight[];
+  truncated: boolean;
+}
+
+/** Account totals per returned Meta day. Missing values and omitted days are not zero. */
+export async function getAccountDailyInsights(args: { tenantId: string; datePreset: MetaAdsDailyDatePreset }): Promise<MetaAdsDailyInsights> {
+  if (!["today", "yesterday", "last_7d", "last_28d", "this_month"].includes(args.datePreset)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose an available daily-insights date range.");
+  const { token, adAccountId, savedToken } = await getDecryptedToken(args.tenantId);
+  const cleanId = stripActPrefix(adAccountId);
+  if (!/^[0-9]{1,40}$/.test(cleanId)) throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 502, "The saved Meta ad account is unavailable for daily insights.");
+  const rows = new Map<string, MetaAdsDailyInsight>(), cursors = new Set<string>();
+  let after: string | undefined, truncated = false;
+  const day = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value + "T00:00:00Z")) && new Date(value + "T00:00:00Z").toISOString().slice(0, 10) === value;
+  const metric = (value: unknown, integer = false): number | null => {
+    if (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value.trim())) return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed <= Number.MAX_SAFE_INTEGER && (!integer || Number.isSafeInteger(parsed)) ? parsed : null;
+  };
+  try {
+    for (let page = 0; page < 3; page++) {
+      const result = await callMeta<{ data?: unknown; error?: unknown; paging?: { cursors?: { after?: unknown }; next?: unknown } }>({
+        path: `/act_${cleanId}/insights`, accessToken: token,
+        query: { fields: "date_start,date_stop,spend,clicks,impressions", level: "account", time_increment: 1, date_preset: args.datePreset, limit: 100, after },
+      });
+      if (!result || result.error || !Array.isArray(result.data)) throw new Error("Invalid daily-insights response");
+      if (result.data.length > 100) truncated = true;
+      for (const candidate of result.data.slice(0, 100)) {
+        if (!candidate || typeof candidate !== "object") throw new Error("Invalid daily-insights row");
+        const row = candidate as Record<string, unknown>;
+        if (!day(row.date_start) || !day(row.date_stop) || row.date_start !== row.date_stop) throw new Error("Invalid daily date bucket");
+        const normalized = { dateStart: row.date_start, dateStop: row.date_stop, spend: metric(row.spend), clicks: metric(row.clicks, true), impressions: metric(row.impressions, true) };
+        const prior = rows.get(normalized.dateStart);
+        if (prior && JSON.stringify(prior) !== JSON.stringify(normalized)) throw new Error("Conflicting daily date bucket");
+        if (rows.size >= 100 && !prior) { truncated = true; continue; }
+        rows.set(normalized.dateStart, normalized);
+      }
+      if (!result.paging?.next) break;
+      const cursor = result.paging.cursors?.after;
+      // Never follow paging.next: reconstruct only this saved account's fixed edge.
+      if (typeof cursor !== "string" || !cursor || cursor.length > 2048 || cursors.has(cursor) || page === 2 || rows.size >= 100) { truncated = true; break; }
+      cursors.add(cursor); after = cursor;
+    }
+    const current = await prisma.metaAdsConnection.findUnique({ where: { tenantId: args.tenantId }, select: { adAccountId: true, accessToken: true } });
+    if (!current || current.adAccountId !== adAccountId || current.accessToken !== savedToken) throw new ApiError(ErrorCodes.CONFLICT, 409, "The saved Meta ad account changed while daily insights were loading. Reopen Meta Ads and load the report again.");
+    return { accountId: adAccountId, datePreset: args.datePreset, rows: [...rows.values()].sort((a, b) => a.dateStart.localeCompare(b.dateStart)), truncated };
+  } catch (error) {
+    if (error instanceof ApiError && error.statusCode === 409) throw error;
+    // Do not expose raw provider text, pagination URLs or the saved access token.
+    if (error instanceof ApiError && error.statusCode === 401) throw new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Meta daily insights were not authorized. Reconnect the ad account and review its permissions.");
+    throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, error instanceof ApiError && error.statusCode === 504 ? 504 : 502, "Meta daily insights could not be verified. Try again or check the connected ad account.");
+  }
 }
 
 // ----------------------------------------------------------------------------
@@ -1204,11 +1359,15 @@ export interface CampaignOptimizerResult {
 
 export async function runMetaCampaignOptimizer(args: {
   tenantId: string;
+  userId?: string;
   datePreset?: "today" | "yesterday" | "last_7d" | "last_28d" | "this_month";
 }): Promise<CampaignOptimizerResult> {
   // Lazy import to avoid a circular service edge (ai.service may eventually
   // depend on metaAds, e.g. for cross-channel autopilot suggestions).
-  const { runTenantLlmJson } = await import("./ai.service");
+  const { customerTextAiCapability, runCustomerTextAiJson } = await import("./customerTextAi.service");
+  if (!(await customerTextAiCapability(args.tenantId, "ADS_OPTIMIZER")).available) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Connect your own text AI provider and enable Ads optimizer in AI providers before running this analysis.");
+  }
 
   const datePreset = args.datePreset ?? "last_7d";
   const [campaigns, insightsByCampaign] = await Promise.all([
@@ -1317,14 +1476,13 @@ export async function runMetaCampaignOptimizer(args: {
     "}",
   ].join("\n");
 
-  type LlmOut = {
-    summary: string;
-    findings: CampaignOptimizerFinding[];
-  };
-
-  const parsed = await runTenantLlmJson<LlmOut>({
+  const { z } = await import("zod");
+  const parsed = await runCustomerTextAiJson({
     tenantId: args.tenantId,
-    feature: "meta_ads_optimizer",
+    userId: args.userId,
+    module: "ADS_OPTIMIZER",
+    feature: "meta_ads_optimizer_byok",
+    schema: z.object({ summary: z.string().trim().min(1).max(4000), findings: z.array(z.object({ campaignId: z.string().min(1).max(200), campaignName: z.string().min(1).max(300), severity: z.enum(["low", "medium", "high"]), issue: z.string().min(1).max(500), suggestion: z.string().min(1).max(1000), reasoning: z.string().min(1).max(2000) }).strict()).max(6) }).strict(),
     system:
       "You are NexaFlow's Meta Ads optimizer. You return strict JSON, never invent metric values, and only recommend tactics with clear evidence in the data provided.",
     prompt,
@@ -1337,6 +1495,7 @@ export async function runMetaCampaignOptimizer(args: {
     // Defensive: drop any findings that reference a campaign we didn't
     // send (the LLM can occasionally fabricate ids when uncertain).
     .filter((f) => f && validIds.has(f.campaignId))
+    .map(f => ({ ...f, campaignName: analyzed.find(campaign => campaign.id === f.campaignId)!.name }))
     .slice(0, 6);
 
   return {

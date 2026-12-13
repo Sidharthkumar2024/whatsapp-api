@@ -49,8 +49,12 @@
     "sourceVersion": "0.2.9",
     "sourceApplied": true,
     "runtimeFiles": 1,
-    "deployed": false,
-    "status": "guarded_web_successor_owned_by_release_agent; final live result not yet recorded here"
+    "deployed": true,
+    "status": "deployed_and_root_live_verified",
+    "receiptSha256": "29972e331225d00a3144dd3d4fce2859ec2bb8f058655f73afa69a07898c388e",
+    "receiptBytes": 3925,
+    "payloadSha256": "3a7ccc9df43dcce3b644cc3a38ae86b35171f7438e89ec59189a98fcaf84b92a",
+    "liveMobileDownloadVersion": "0.2.9"
   },
   "providerOutcomes": {
     "campaignObservedByRoot": {

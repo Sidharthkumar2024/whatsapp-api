@@ -4,14 +4,15 @@
 // ../v2/landingContent.ts; every claim there maps to a shipped feature.
 
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, Clock, MessageCircle, Phone } from "lucide-react";
-import { FEATURE_DISCOVERY, featureDiscoveryStatus } from "../../../lib/featureDiscovery";
+import { ArrowRight, CheckCircle2, Clock, FileText, MessageCircle, Phone, ShoppingBag, Sparkles, Tag, type LucideIcon } from "lucide-react";
+import { FEATURE_DISCOVERY, featureDiscoveryStatus, featureStatusLabel, type FeatureDiscoveryStatus } from "../../../lib/featureDiscovery";
 import { FeatureStatusBadge } from "../../FeatureStatusBadge";
 import { PRODUCT_NAME } from "../../../lib/brand";
 import { customerPortalHref } from "../../../lib/portalLinks";
 import { FAQS, MARQUEE, STORIES, type Story } from "../v2/landingContent";
 import { Reveal } from "../v2/Reveal";
-import { CHANNEL_STRIP, CHIP_GLYPHS, STORY_ART, STORY_PAGES, CLOSING, FAQ_COPY, GRID, GRID_COPY, HERO, ORBIT_INNER, PRICING_COPY } from "./content";
+import { CHANNEL_STRIP, CHIP_GLYPHS, STORY_ART, STORY_PAGES, CLOSING, ECOMMERCE_JOURNEYS, FAQ_COPY, GRID, GRID_COPY, HERO, ORBIT_INNER, PRICING_COPY } from "./content";
+import { FeatureMarquee } from "./FeatureMarquee";
 import { Faq } from "./Faq";
 import { Glyph } from "./Glyph";
 import { HubOrbit } from "./HubOrbit";
@@ -25,6 +26,15 @@ import styles from "./landing.module.css";
 
 const SIGN_IN = customerPortalHref("/login");
 const START = customerPortalHref("/signup");
+const featureStrip: ReadonlyArray<{ label: string; Icon: LucideIcon; status?: FeatureDiscoveryStatus }> = [
+  ...MARQUEE,
+  { label: "Shopify workflows", Icon: ShoppingBag },
+  { label: "WooCommerce workflows", Icon: ShoppingBag },
+  { label: "Tags & segments", Icon: Tag },
+  { label: "PDF Q&A", Icon: FileText },
+  ...FEATURE_DISCOVERY.map(item => ({ label: item.title, Icon: item.slug === "calling" ? Phone : Sparkles,
+    status: featureDiscoveryStatus(item.slug) ?? item.status })),
+];
 const CALLING: Story = {
   id: "calling", eyebrow: "WhatsApp Calling · Beta", title: "Your customer calls.", highlight: "Your team answers.",
   text: "Incoming human voice calls on eligible Meta-connected WhatsApp numbers. Your team answers in the web or Android app while it is open. Meta eligibility and calling enablement apply.",
@@ -130,7 +140,7 @@ export function LandingPage() {
         <section aria-labelledby="hero-title" className={styles.hero}>
           <div className={styles.heroGrid}>
             <div className={styles.heroCopy}>
-              <p className={styles.heroEyebrow}><MessageCircle aria-hidden="true" size={15} />WhatsApp-first customer automation</p>
+              <p className={styles.heroEyebrow}><MessageCircle aria-hidden="true" size={15} />WhatsApp for Shopify &amp; WooCommerce teams</p>
               <h1 id="hero-title" className={`${styles.heading} text-[clamp(2.2rem,5.4vw,4.75rem)]`}>
                 <span className="block [text-wrap:balance]">{HERO.lead}</span>
                 <span className={`block [text-wrap:balance] ${styles.heroHighlight}`}>{HERO.rest}</span>
@@ -144,7 +154,29 @@ export function LandingPage() {
             </div>
             <div className={styles.heroPreview}><ProductWorkspacePreview /></div>
           </div>
-          <ul className={styles.heroRail}>{MARQUEE.map(({ label, Icon }) => <li key={label}><Icon aria-hidden="true" size={16} />{label}</li>)}</ul>
+          <FeatureMarquee itemCount={featureStrip.length}>
+            <ul className={styles.featureRailItems} aria-label="Features and availability">
+              {featureStrip.map(({ label, Icon, status }) => <li key={label} data-feature-status={status}>
+                <Icon aria-hidden="true" size={16} />{label}{status && <span className={styles.featureRailStatus}>{featureStatusLabel(status)}</span>}
+              </li>)}
+            </ul>
+          </FeatureMarquee>
+        </section>
+
+        <section aria-labelledby="ecommerce-title" className="border-b border-[#e3ece5] bg-white px-4 py-16 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-7xl">
+            <p className={styles.sectionEyebrow}>For e-commerce teams</p>
+            <h2 id="ecommerce-title" className="text-balance text-3xl font-semibold tracking-tight text-[#0a0a0b] sm:text-4xl">WhatsApp workflows for the customer journey.</h2>
+            <p className="mt-4 max-w-3xl text-pretty text-base leading-7 text-[#55555f]">Bring Shopify and WooCommerce enquiries, order events and customer groups into a deliberate team workflow. Available actions depend on your connected accounts, plan, customer consent and Meta requirements.</p>
+            <div className="mt-8 grid gap-5 lg:grid-cols-3">
+              {ECOMMERCE_JOURNEYS.map(({ Icon, title, text, href, label }) => <article key={title} className="flex flex-col rounded-2xl border border-[#dfe9e2] bg-[#f5faf6] p-6">
+                <Icon aria-hidden="true" className="h-6 w-6 text-[#18703c]" />
+                <h3 className="mt-4 text-lg font-semibold text-[#162b1d]">{title}</h3>
+                <p className="mt-3 flex-1 text-sm leading-6 text-[#506157]">{text}</p>
+                <Link href={href} className="mt-5 inline-flex min-h-11 items-center gap-2 self-start rounded-lg text-sm font-semibold text-[#166534] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#166534]">{label}<ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
+              </article>)}
+            </div>
+          </div>
         </section>
 
         {/* Channels */}

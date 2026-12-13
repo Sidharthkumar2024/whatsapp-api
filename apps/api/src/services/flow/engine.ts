@@ -1,4 +1,5 @@
 import { Worker } from "bullmq";
+import { randomUUID } from "node:crypto";
 import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { nodeRegistry } from "./nodes";
@@ -7,6 +8,10 @@ import { eligibleScheduledConversation, isInitialScheduledRun, isSchedulableFlow
 import { ensureFlowRuntimeVersion, findFlowVersion } from "./flowVersions.service";
 import { CHATBOT_PAUSED_REASON, isConversationChatbotPaused } from "../chatbotPause.service";
 import { loadConditionFields, matchesConditionGroups, matchesTriggerKeyword, storedTriggerOptions } from "./conditionGroups";
+import { isNativeAiChannel, getNativeAccountFingerprint } from "../aiAgentChannelBinding.service";
+import { nativeFlowContextAvailable } from "./nativeFlowGuard.service";
+import { assertNativeGraph } from "./nativeFlowCapabilities";
+import { handChatToTeam } from "../aiLimits.service";
 import {
   FlowDefinition,
   FlowExecutionContext,
@@ -107,13 +112,28 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
   if (run.status === "COMPLETED" || run.status === "FAILED" || run.status === "ABORTED") {
     return;
   }
-  const scope = { id: run.id, tenantId: run.tenantId, status: run.status };
+  const nativeChannel = isNativeAiChannel(run.channel) ? run.channel : null;
+  if (nativeChannel) {
+    if (run.status !== "RUNNING") return;
+    const token = randomUUID();
+    const lock = await prisma.flowRun.updateMany({ where: { id: run.id, tenantId: run.tenantId, status: "RUNNING", nativeExecutionToken: null }, data: { nativeExecutionToken: token } });
+    if (!lock.count) return;
+    run.nativeExecutionToken = token;
+  }
+  const scope = { id: run.id, tenantId: run.tenantId, status: run.status, ...(nativeChannel ? { nativeExecutionToken: run.nativeExecutionToken } : {}) };
   // The Inbox can cancel a run while a node is awaiting a dependency. Never
   // let its old executor overwrite that terminal state or hand off afterward.
-  const persist = (data: Prisma.FlowRunUncheckedUpdateManyInput) => prisma.flowRun.updateMany({ where: scope, data });
+  const persist = (data: Prisma.FlowRunUncheckedUpdateManyInput) => prisma.flowRun.updateMany({ where: scope, data: { ...data,
+    ...(nativeChannel && typeof data.status === "string" && data.status !== "RUNNING" ? { nativeExecutionToken: null } : {}) } });
+  const nativeContext = nativeChannel && run.receivingAccountId && run.nativeSourceMessageId && run.nativeInboundAt && run.nativeBindingId && run.nativeBindingUpdatedAt && run.nativeAccountFingerprint
+    ? { channel: nativeChannel, accountId: run.receivingAccountId, sourceMessageId: run.nativeSourceMessageId, inboundAt: run.nativeInboundAt,
+      bindingId: run.nativeBindingId, bindingUpdatedAt: run.nativeBindingUpdatedAt, accountFingerprint: run.nativeAccountFingerprint, executionToken: run.nativeExecutionToken! } : undefined;
   const stopIfPaused = async () => {
-    if (!(await isConversationChatbotPaused(run))) return false;
-    await persist({ status: "ABORTED", resumeAt: null, completedAt: new Date(), error: CHATBOT_PAUSED_REASON });
+    const stopped = nativeChannel
+      ? !nativeContext || !await nativeFlowContextAvailable({ tenantId: run.tenantId, flowId: run.flowId, runId: run.id, contactId: run.contactId, conversationId: run.conversationId, vars: {}, native: nativeContext })
+      : await isConversationChatbotPaused({ tenantId: run.tenantId, conversationId: run.conversationId, contactId: run.contactId });
+    if (!stopped) return false;
+    await persist({ status: "ABORTED", resumeAt: null, completedAt: new Date(), error: nativeChannel ? "Native chat, account, session or settings changed." : CHATBOT_PAUSED_REASON });
     return true;
   };
   if (await stopIfPaused()) return;
@@ -136,6 +156,7 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
     await persist({ status: "FAILED", error: "flow not found", completedAt: new Date() });
     return;
   }
+  if (!nativeChannel && flow.whatsappEnabled === false) { await persist({ status: "ABORTED", resumeAt: null, completedAt: new Date(), error: "WhatsApp is disabled for this chatbot." }); return; }
 
   // Due jobs choose the current version on their first execution. Every later
   // reply or delay must resume the same graph, even after publication changes.
@@ -156,6 +177,7 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
   }
 
   const def = parseDefinition(content);
+  if (nativeChannel) assertNativeGraph(def.nodes, nativeChannel, content.trigger);
   const nodeById = new Map(def.nodes.map((n) => [n.id, n]));
 
   let vars = (() => {
@@ -202,7 +224,7 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
       where: { id: run.contactId, tenantId: run.tenantId, optedOut: false },
       select: { id: true },
     }));
-    const recentInbound = eligible && !askTimedOut && run.conversationId && run.contactId
+    const recentInbound = !nativeChannel && eligible && !askTimedOut && run.conversationId && run.contactId
       ? await prisma.message.findFirst({
           where: {
             conversationId: run.conversationId,
@@ -299,10 +321,13 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
       conversationId: run.conversationId,
       vars,
       triggerText: vars.triggerText as string | undefined,
+      ...(nativeContext ? { native: nativeContext } : {}),
     };
 
     try {
-      const result = await handler.run(node, ctx);
+      const result = nativeContext
+        ? await (await import("./nativeFlowNodes")).executeNativeNode(node, ctx, trail.filter(step => step.nodeId === node.id && !isReplyRecord(step, isReplyWait)).length + 1)
+        : await handler.run(node, ctx);
       if (result.vars) vars = { ...vars, ...result.vars };
 
       trail.push({
@@ -359,17 +384,35 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
           typeof vars.__linkDepth === "number" ? (vars.__linkDepth as number) : 0;
         if (linkDepth < limits.maxJumps) {
           try {
-            await startFlowRun({
+            const linkedRunId = await startFlowRun({
               tenantId: run.tenantId,
               flowId: result.linkToFlowId,
               contactId: run.contactId,
               conversationId: run.conversationId,
               initialVars: { ...vars, __linkDepth: linkDepth + 1 },
+              ...(nativeContext ? { native: { ...nativeContext, turnId: run.nativeTurnId ?? "" } } : {}),
             });
-          } catch {
+            if (nativeContext) {
+              const linked = await prisma.flowRun.findFirst({ where: { id: linkedRunId, tenantId: run.tenantId }, select: { status: true } });
+              if (linked?.status === "FAILED" || linked?.status === "ABORTED") await prisma.flowRun.updateMany({
+                where: { id: run.id, tenantId: run.tenantId, status: "COMPLETED", nativeTurnId: run.nativeTurnId },
+                data: { status: linked.status, error: "The linked native chatbot did not complete its turn." },
+              });
+            }
+          } catch (error) {
+            if (nativeContext) {
+              const superseded = error instanceof ApiError && /Native turn was superseded/.test(error.message);
+              await prisma.flowRun.updateMany({ where: { id: run.id, tenantId: run.tenantId, status: "COMPLETED", nativeTurnId: run.nativeTurnId },
+                data: { status: superseded ? "ABORTED" : "FAILED", error: superseded ? "A newer native turn owns this conversation." : "The linked native chatbot is unavailable. Inspect the conversation before restarting." } });
+              if (!superseded && run.conversationId) await handChatToTeam(run.tenantId, run.conversationId, "agent_failed", nativeContext.channel);
+            }
             // Target flow missing/inactive — this run already completed, so the
             // handoff is best-effort; swallow rather than fail the finished run.
           }
+        } else if (nativeContext) {
+          await prisma.flowRun.updateMany({ where: { id: run.id, tenantId: run.tenantId, status: "COMPLETED", nativeTurnId: run.nativeTurnId },
+            data: { status: "FAILED", error: "Native chatbot link limit reached." } });
+          if (run.conversationId) await handChatToTeam(run.tenantId, run.conversationId, "agent_failed", nativeContext.channel);
         }
         return;
       }
@@ -384,6 +427,10 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
         return;
       }
       currentNodeId = result.nextNodeId;
+      if (nativeContext) {
+        const checkpoint = await persist({ currentNodeId, context: JSON.stringify(vars), trail: JSON.stringify(trail), nativeRevision: { increment: 1 } });
+        if (!checkpoint.count) return;
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "unknown error";
       trail.push({
@@ -426,6 +473,7 @@ export async function startFlowRun(args: {
   conversationId?: string | null;
   initialVars?: Record<string, unknown>;
   triggerText?: string;
+  native?: { channel: "INSTAGRAM" | "FACEBOOK" | "WEBCHAT" | "TELEGRAM"; accountId: string; sourceMessageId: string; inboundAt: Date; accountFingerprint: string; turnId: string };
 }): Promise<string> {
   const flow = await prisma.chatbotFlow.findFirst({
     where: { id: args.flowId, tenantId: args.tenantId },
@@ -433,7 +481,16 @@ export async function startFlowRun(args: {
   if (!flow) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Flow not found.");
   }
-  if (await isConversationChatbotPaused(args)) {
+  if (!args.native) {
+    if (flow.whatsappEnabled === false) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "WhatsApp is disabled for this chatbot.");
+    if (args.conversationId) {
+      const chat = await prisma.conversation.findFirst({ where: { id: args.conversationId, tenantId: args.tenantId, channel: "WHATSAPP", ...(args.contactId ? { contactId: args.contactId } : {}) }, select: { id: true } });
+      if (!chat) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "An explicit native channel context is required for this conversation.");
+    } else if (args.contactId && !await prisma.contact.findFirst({ where: { id: args.contactId, tenantId: args.tenantId, channel: "WHATSAPP" }, select: { id: true } })) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This contact requires an explicit native channel context.");
+    }
+  }
+  if (await isConversationChatbotPaused({ ...args, channel: args.native?.channel ?? "WHATSAPP" })) {
     throw new ApiError(ErrorCodes.CONFLICT, 409, CHATBOT_PAUSED_REASON);
   }
 
@@ -443,9 +500,13 @@ export async function startFlowRun(args: {
   };
 
   const runtime = flow.runtimeVersion === null ? await ensureFlowRuntimeVersion(args.tenantId, args.flowId) : flow;
+  const nativeBinding = args.native ? await prisma.nativeFlowBinding.findFirst({ where: { tenantId: args.tenantId, flowId: flow.id, channel: args.native.channel, accountId: args.native.accountId, enabled: true } }) : null;
+  if (args.native) {
+    if (!flow.isPublished || !flow.isActive || !nativeBinding || !args.conversationId || !args.contactId || await getNativeAccountFingerprint(args.tenantId, args.native.channel, args.native.accountId) !== args.native.accountFingerprint) throw new ApiError(ErrorCodes.CONFLICT, 409, "The native chatbot or connection is unavailable.");
+    assertNativeGraph(parseDefinition(runtime).nodes, args.native.channel, runtime.trigger);
+  }
 
-  const run = await prisma.flowRun.create({
-    data: {
+  const data: Prisma.FlowRunUncheckedCreateInput = {
       tenantId: args.tenantId,
       flowId: flow.id,
       ...(runtime.runtimeVersion != null ? { flowVersion: runtime.runtimeVersion } : {}),
@@ -454,11 +515,33 @@ export async function startFlowRun(args: {
       status: "RUNNING",
       context: JSON.stringify(vars),
       trail: "[]",
-    },
-  });
+      ...(args.native && nativeBinding ? { channel: args.native.channel, receivingAccountId: args.native.accountId, nativeBindingId: nativeBinding.id,
+        nativeBindingUpdatedAt: nativeBinding.updatedAt, nativeAccountFingerprint: args.native.accountFingerprint, nativeSourceMessageId: args.native.sourceMessageId,
+        nativeInboundAt: args.native.inboundAt, nativeTurnId: args.native.turnId } : {}),
+  };
+  const native = args.native;
+  const run = native ? await prisma.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`native-flow-turn:${args.tenantId}:${args.conversationId}`}, 0))`;
+    const [latest, active] = await Promise.all([
+      tx.message.findFirst({ where: { conversationId: args.conversationId!, conversation: { tenantId: args.tenantId, contactId: args.contactId!, channel: native.channel, isActive: true }, direction: "INBOUND" }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true } }),
+      tx.flowRun.findFirst({ where: { tenantId: args.tenantId, conversationId: args.conversationId, channel: native.channel, status: { in: ["RUNNING", "WAITING"] } }, select: { id: true } }),
+    ]);
+    if (latest?.id !== native.sourceMessageId || active) throw new ApiError(ErrorCodes.CONFLICT, 409, "Native turn was superseded by another conversation event.");
+    const created = await tx.flowRun.create({ data });
+    await tx.nativeAiReplyJob.updateMany({ where: { id: native.turnId, tenantId: args.tenantId, status: "RUNNING" }, data: { flowRunId: created.id } });
+    return created;
+  }) : await prisma.flowRun.create({ data });
 
   // Fire-and-forget; the caller doesn't need to await full execution.
-  void executeFlowRun(run.id);
+  if (args.native) {
+    try { await executeFlowRun(run.id); }
+    catch (error) {
+      await prisma.flowRun.updateMany({ where: { id: run.id, tenantId: args.tenantId, nativeTurnId: args.native.turnId, status: { in: ["RUNNING", "WAITING"] } },
+        data: { status: "FAILED", nativeExecutionToken: null, resumeAt: null, completedAt: new Date(), error: "Native execution stopped; inspect the conversation before restarting." } });
+      throw error;
+    }
+  }
+  else void executeFlowRun(run.id);
   return run.id;
 }
 
@@ -475,7 +558,7 @@ export async function findFlowForInbound(
   inboundLabel?: string,
 ): Promise<string | null> {
   const flows = await prisma.chatbotFlow.findMany({
-    where: { tenantId, isActive: true, trigger: "keyword" },
+    where: { tenantId, isActive: true, whatsappEnabled: true, trigger: "keyword" },
     select: { id: true, triggerKeywords: true, nodes: true },
   });
   const candidates = flows.flatMap((flow) => {
@@ -504,6 +587,9 @@ const SCAN_INTERVAL_MS = 30_000;
 const SCAN_JOB_NAME = "scan";
 
 let flowWorker: Worker<FlowJobData> | null = null;
+let flowStartup: Promise<void> | null = null;
+let flowRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let flowLifecycle = 0;
 
 async function tickResumeDue(): Promise<void> {
   const due = await prisma.flowRun.findMany({
@@ -511,11 +597,17 @@ async function tickResumeDue(): Promise<void> {
       status: "WAITING",
       resumeAt: { lte: new Date() },
     },
-    select: { id: true, tenantId: true, resumeAt: true, currentNodeId: true, trail: true },
+    select: { id: true, tenantId: true, resumeAt: true, currentNodeId: true, trail: true, channel: true, conversationId: true },
     orderBy: [{ resumeAt: "asc" }, { id: "asc" }],
     take: 25,
   });
   for (const r of due) {
+    // A signed reply received before the deadline belongs to its queued turn;
+    // the timeout scanner must not consume it independently of that claim.
+    let replyWait = false;
+    try { replyWait = JSON.parse(r.trail).at(-1)?.result?.waiting === true; } catch { /* malformed trail is handled by execution */ }
+    if (replyWait && isNativeAiChannel(r.channel) && r.conversationId && await prisma.nativeAiReplyJob.findFirst({ where: { tenantId: r.tenantId, status: { in: ["PENDING", "RUNNING"] },
+      inboundMessage: { conversationId: r.conversationId }, inboundAt: { lte: r.resumeAt! } }, select: { id: true } })) continue;
     // Atomic claim: only flip RUNNING if still WAITING.
     const claim = await prisma.flowRun.updateMany({
       where: { id: r.id, tenantId: r.tenantId, status: "WAITING", resumeAt: r.resumeAt },
@@ -536,51 +628,56 @@ async function tickResumeDue(): Promise<void> {
 
 export async function startFlowWorker(): Promise<void> {
   if (flowWorker) return;
-  try {
-    await prisma.$queryRaw`SELECT 1`;
-  } catch {
-    console.warn("[flow-worker] database unavailable; worker not started.");
-    return;
+  if (flowStartup) return flowStartup;
+  const generation = flowLifecycle;
+  const attempt = (async () => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      if (generation !== flowLifecycle) return;
+      const q = getFlowQueue();
+      await q.removeJobScheduler(SCAN_JOB_NAME).catch(() => undefined);
+      if (generation !== flowLifecycle) return;
+      await q.upsertJobScheduler(
+        SCAN_JOB_NAME,
+        { every: SCAN_INTERVAL_MS },
+        { name: SCAN_JOB_NAME, data: { kind: "scan" } },
+      );
+      if (generation !== flowLifecycle) return;
+      if (flowRetryTimer) clearTimeout(flowRetryTimer);
+      flowRetryTimer = null;
+      flowWorker = new Worker<FlowJobData>(
+        QueueNames.FLOW_DISPATCH,
+        async () => { await tickResumeDue(); },
+        { connection: getQueueConnection(), concurrency: 1 },
+      );
+      flowWorker.on("failed", (job, err) => {
+        console.error(`[flow-worker] job ${job?.id} failed:`, err?.message);
+      });
+      flowWorker.on("error", err => {
+        console.error("[flow-worker] worker error:", err.message);
+      });
+      trackWorker(flowWorker);
+    } catch {
+      if (generation !== flowLifecycle) return;
+      console.warn("[flow-worker] database or Redis unavailable; retrying startup. Saved runs remain retained.");
+      if (!flowRetryTimer) {
+        flowRetryTimer = setTimeout(() => { flowRetryTimer = null; void startFlowWorker().catch(() => undefined); }, SCAN_INTERVAL_MS);
+        flowRetryTimer.unref();
+      }
+    }
+  })();
+  flowStartup = attempt;
+  try { await attempt; }
+  finally {
+    if (flowStartup === attempt) flowStartup = null;
   }
-
-  const q = getFlowQueue();
-  try {
-    await q.removeJobScheduler(SCAN_JOB_NAME).catch(() => undefined);
-    await q.upsertJobScheduler(
-      SCAN_JOB_NAME,
-      { every: SCAN_INTERVAL_MS },
-      { name: SCAN_JOB_NAME, data: { kind: "scan" } },
-    );
-  } catch (err) {
-    console.warn(
-      "[flow-worker] could not register scan scheduler (Redis unavailable?)",
-      (err as Error).message,
-    );
-    return;
-  }
-
-  flowWorker = new Worker<FlowJobData>(
-    QueueNames.FLOW_DISPATCH,
-    async () => {
-      await tickResumeDue();
-    },
-    {
-      connection: getQueueConnection(),
-      concurrency: 1,
-    },
-  );
-
-  flowWorker.on("failed", (job, err) => {
-    console.error(`[flow-worker] job ${job?.id} failed:`, err?.message);
-  });
-  flowWorker.on("error", (err) => {
-    console.error("[flow-worker] worker error:", err.message);
-  });
-
-  trackWorker(flowWorker);
 }
 
 export function stopFlowWorker(): void {
+  flowLifecycle += 1;
+  flowStartup = null;
+  if (flowRetryTimer) clearTimeout(flowRetryTimer);
+  flowRetryTimer = null;
   if (flowWorker) {
     void flowWorker.close();
     flowWorker = null;

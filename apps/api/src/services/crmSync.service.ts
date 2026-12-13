@@ -5,6 +5,7 @@ import {
 } from "@nexaflow/db";
 import { resolveZohoCrmApiOrigin } from "../lib/zohoDomains";
 import { getConnectorCredential } from "./integrationCredential.service";
+import { assertOwnedIntegrationDispatchAllowed } from "./planIntegrationAccess.service";
 
 // =====================================================================
 // Native CRM contact sync (T-039). Pushes NexaFlow contacts into a
@@ -214,6 +215,7 @@ export async function syncAllContactsToCrm(
     ? await getConnectorCredential(tenantId, integrationId)
     : null;
   for (const c of contacts) {
+    await assertOwnedIntegrationDispatchAllowed(tenantId, integrationId, integ.provider);
     const r = credential
       ? integ.provider === IntegrationProvider.HUBSPOT
         ? await pushToHubspot(credential.token, c)

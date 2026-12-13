@@ -10,7 +10,7 @@ export function PublicSiteStructuredData() {
   const origin = publicSiteOrigin();
   return <JsonLd value={{ "@context": "https://schema.org", "@graph": [
     { "@type": "Organization", "@id": `${origin}/#organization`, name: LEGAL_OPERATOR, url: NEXADLY_ORIGINS.home, logo: publicPageUrl("/brand/nexadly-mark.png") },
-    { "@type": "WebSite", "@id": `${origin}/#website`, name: PUBLIC_BRAND, url: `${origin}/`, publisher: { "@id": `${origin}/#organization` }, inLanguage: "en-IN" },
+    { "@type": "WebSite", "@id": `${origin}/#website`, name: PUBLIC_BRAND, url: `${origin}/`, publisher: { "@id": `${origin}/#organization` }, inLanguage: "en-IN", description: "WhatsApp inbox, campaigns and configured customer automation for Shopify, WooCommerce and e-commerce teams." },
   ] }} />;
 }
 

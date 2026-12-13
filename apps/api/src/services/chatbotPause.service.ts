@@ -1,19 +1,21 @@
 import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, type UserRole } from "@nexaflow/shared";
 import { conversationAssignmentScope, type ChatAccess } from "./conversationAccess";
+import { SUPPORTED_INBOX_CHANNELS, type InboxChannel } from "./channelAvailability.service";
 
 export const CHATBOT_PAUSED_REASON = "Chatbot paused for this WhatsApp conversation.";
 
-export async function isConversationChatbotPaused({ tenantId, conversationId, contactId }: {
+export async function isConversationChatbotPaused({ tenantId, conversationId, contactId, channel = "WHATSAPP" }: {
   tenantId: string;
   conversationId?: string | null;
   contactId?: string | null;
+  channel?: InboxChannel;
 }, db: Pick<Prisma.TransactionClient, "conversation"> = prisma): Promise<boolean> {
   if (!conversationId && !contactId) return false;
   const paused = await db.conversation.findFirst({
     where: {
       tenantId,
-      channel: "WHATSAPP",
+      channel,
       contact: { tenantId },
       chatbotPaused: true,
       // A timed pause ("2 hours") ends on its own.
@@ -47,7 +49,7 @@ export async function setConversationChatbotPause(args: {
           id: args.conversationId,
           tenantId: args.tenantId,
           contact: { tenantId: args.tenantId },
-          channel: "WHATSAPP",
+          channel: { in: [...SUPPORTED_INBOX_CHANNELS] },
           ...conversationAssignmentScope(args.role, args.userId, args.chatAccess),
         },
         data: {
@@ -55,11 +57,15 @@ export async function setConversationChatbotPause(args: {
           chatbotPausedUntil: args.paused && args.forMinutes ? new Date(Date.now() + args.forMinutes * 60_000) : null,
         },
         select: {
-          id: true, chatbotPaused: true, chatbotPausedUntil: true, contactId: true, isActive: true, wabaNumberId: true,
+          id: true, channel: true, chatbotPaused: true, chatbotPausedUntil: true, contactId: true, isActive: true, wabaNumberId: true,
           wabaNumber: { select: { tenantId: true, isPrimary: true } },
         },
       });
-      if (chat.chatbotPaused) {
+      if (chat.chatbotPaused && chat.channel !== "WHATSAPP") {
+        await tx.flowRun.updateMany({ where: { tenantId: args.tenantId, conversationId: chat.id, channel: chat.channel, status: { in: ["RUNNING", "WAITING"] } },
+          data: { status: "ABORTED", resumeAt: null, nativeExecutionToken: null, completedAt: new Date(), error: "Chatbot paused for this conversation." } });
+      }
+      if (chat.chatbotPaused && chat.channel === "WHATSAPP") {
         const isActivePrimary = chat.isActive && (!chat.wabaNumberId ||
           (chat.wabaNumber?.tenantId === args.tenantId && chat.wabaNumber.isPrimary));
         await tx.flowRun.updateMany({
@@ -78,7 +84,7 @@ export async function setConversationChatbotPause(args: {
     });
   } catch (error) {
     if ((error as { code?: unknown } | null)?.code === "P2025") {
-      throw new ApiError(ErrorCodes.NOT_FOUND, 404, "WhatsApp conversation not found.");
+      throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
     }
     throw error;
   }

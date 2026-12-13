@@ -129,6 +129,10 @@ export interface SendCatalogArgs {
   footer?: string;
 }
 
+export interface SendProductArgs {
+  phoneNumberId: string; accessToken: string; to: string; body: string; catalogId: string; productRetailerId: string; footer?: string;
+}
+
 export interface OrderItem {
   name: string;
   /** Unit price in MAJOR units (e.g. rupees); converted to minor (offset 100). */
@@ -294,6 +298,7 @@ export interface WhatsAppProvider extends ProviderCapabilities {
   sendList(args: SendListArgs, ctx?: SendContext): Promise<SendResult>;
   sendCtaUrl(args: SendCtaUrlArgs, ctx?: SendContext): Promise<SendResult>;
   sendCatalog(args: SendCatalogArgs, ctx?: SendContext): Promise<SendResult>;
+  sendProduct?(args: SendProductArgs, ctx?: SendContext): Promise<SendResult>;
   sendMpm(args: SendMpmArgs, ctx?: SendContext): Promise<SendResult>;
   sendOrderDetails(args: SendOrderDetailsArgs, ctx?: SendContext): Promise<SendResult>;
   sendFlow(args: SendFlowArgs, ctx?: SendContext): Promise<SendResult>;

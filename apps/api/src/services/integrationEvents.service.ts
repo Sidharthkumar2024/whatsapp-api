@@ -1,3 +1,4 @@
+import { assertOwnedIntegrationDispatchAllowed } from "./planIntegrationAccess.service";
 // ============================================================================
 // E-commerce integration events (Phase 3 — Shopify + WooCommerce).
 //
@@ -227,6 +228,7 @@ const shopifyRefreshResponse = z.object({
 });
 
 async function loadShopifyOAuth(args: ShopifyConnection, appSecret: string) {
+  await assertOwnedIntegrationDispatchAllowed(args.tenantId, args.integrationId, "SHOPIFY");
   const integration = await prisma.integration.findFirst({
     where: { ...shopifyIntegrationWhere(args), authMethod: "OAUTH" }, select: { secretId: true, tokenExpiresAt: true },
   });
@@ -240,13 +242,13 @@ async function loadShopifyOAuth(args: ShopifyConnection, appSecret: string) {
     const domain = verifiedShopifyDomain(appSecret, args.tenantId, credential);
     if (!domain) return null;
     const { accessToken, refreshToken } = JSON.parse(credential) as ShopifyCredential;
-    return { domain, accessToken, refreshToken, secretId: integration.secretId, tokenExpiresAt: integration.tokenExpiresAt, ciphertext: secret.ciphertext };
+    return { domain, accessToken, refreshToken, secretId: integration.secretId, tokenExpiresAt: integration.tokenExpiresAt, ciphertext: secret.ciphertext, tenantId: args.tenantId, integrationId: args.integrationId };
   } catch {
     return null;
   }
 }
 
-async function resolveShopifyOAuth(args: ShopifyConnection, signal: AbortSignal) {
+export async function resolveShopifyOAuth(args: ShopifyConnection, signal: AbortSignal) {
   const appSecret = process.env.SHOPIFY_CLIENT_SECRET?.trim();
   if (!appSecret) return null;
   const oauth = await loadShopifyOAuth(args, appSecret);
@@ -260,6 +262,7 @@ async function resolveShopifyOAuth(args: ShopifyConnection, signal: AbortSignal)
     // A concurrent worker reuses the committed token rather than rotating it twice.
     const claim = await tx.integration.updateMany({ where, data: { tokenExpiresAt } });
     if (!claim.count) return false;
+    await assertOwnedIntegrationDispatchAllowed(args.tenantId, args.integrationId, "SHOPIFY", tx);
     const response = await fetch(`https://${domain}/admin/oauth/access_token`, {
       method: "POST", redirect: "error", signal,
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -285,19 +288,24 @@ async function resolveShopifyOAuth(args: ShopifyConnection, signal: AbortSignal)
     });
     if (!updated.count) throw new Error("Shopify OAuth credential changed during refresh.");
     await tx.integration.updateMany({ where, data: { tokenExpiresAt: expiresAt, lastAuthenticatedAt: now } });
-    return { domain, accessToken: access_token, secretId };
+    return { domain, accessToken: access_token, secretId, tenantId: args.tenantId, integrationId: args.integrationId };
   });
   if (rotated) return rotated;
   const current = await loadShopifyOAuth(args, appSecret);
   return current?.tokenExpiresAt && current.tokenExpiresAt.getTime() > Date.now() ? current : null;
 }
 
-function shopifyAdminQuery(
-  { domain, accessToken }: { domain: string; accessToken: string },
+export async function shopifyAdminQuery(
+  { domain, accessToken, tenantId, integrationId }: { domain: string; accessToken: string; tenantId: string; integrationId: string },
   query: string,
-  variables: Record<string, string | null>,
+  variables: Record<string, unknown>,
   signal: AbortSignal,
+  beforeRequest?: () => Promise<void>,
 ) {
+  await assertOwnedIntegrationDispatchAllowed(tenantId, integrationId, "SHOPIFY");
+  // Internal caller-specific authorization/claim finalization must finish
+  // after the shared guard and before the first provider request is issued.
+  await beforeRequest?.();
   return fetch(`https://${domain}/admin/api/2026-10/graphql.json`, {
     method: "POST", redirect: "error", signal,
     headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": accessToken },
@@ -972,6 +980,7 @@ export async function resolveIntegrationForEvent(
     select: { id: true, tenantId: true, provider: true, secretId: true, authMethod: true, config: true },
   });
   if (!integration) return null;
+  try { await assertOwnedIntegrationDispatchAllowed(integration.tenantId, integration.id, provider); } catch { return null; }
 
   let webhookSecret: string | null = null;
   let boundShop: string | null = null;

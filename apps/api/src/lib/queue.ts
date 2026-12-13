@@ -37,6 +37,13 @@ export const QueueNames = {
   COMPLIANCE_ESCALATION: "compliance-escalation",
   FLOW_TIME_TRIGGERS: "flow-time-triggers",
   AUTO_REMINDERS: "auto-reminders",
+  NATIVE_AI_REPLIES: "native-ai-replies",
+  COMMENT_AUTOMATION: "comment-automation",
+  SOCIAL_COMMENT_AUTOMATION: "social-comment-automation",
+  YOUTUBE_LIVE_CHAT: "youtube-live-chat",
+  TELEGRAM_WORK: "telegram-work",
+  SMS_SCHEDULES: "sms-schedules",
+  EMAIL_MARKETING: "email-marketing",
 } as const;
 
 export type QueueName = (typeof QueueNames)[keyof typeof QueueNames];
@@ -168,6 +175,48 @@ export function getSlaQueue(): Queue<SlaJobData> {
 
 export function getSocialPublishQueue(): Queue<SocialPublishJobData> {
   return makeQueue<SocialPublishJobData>(QueueNames.SOCIAL_PUBLISH);
+}
+
+export function getNativeAiReplyQueue(): Queue<{ kind: "scan" }> {
+  return makeQueue<{ kind: "scan" }>(QueueNames.NATIVE_AI_REPLIES, {
+    connection: { ...getQueueConnection(), maxRetriesPerRequest: 1, enableOfflineQueue: false, connectTimeout: 1000 },
+  });
+}
+
+export function getCommentAutomationQueue(): Queue<{ kind: "scan" }> {
+  return makeQueue<{ kind: "scan" }>(QueueNames.COMMENT_AUTOMATION, {
+    connection: { ...getQueueConnection(), maxRetriesPerRequest: 1, enableOfflineQueue: false, connectTimeout: 1000 },
+  });
+}
+
+export function getSocialCommentAutomationQueue(): Queue<{ kind: "scan" }> {
+  return makeQueue<{ kind: "scan" }>(QueueNames.SOCIAL_COMMENT_AUTOMATION, {
+    connection: { ...getQueueConnection(), maxRetriesPerRequest: 1, enableOfflineQueue: false, connectTimeout: 1000 },
+  });
+}
+
+export function getYouTubeLiveChatQueue(): Queue<{ kind: "scan" }> {
+  return makeQueue<{ kind: "scan" }>(QueueNames.YOUTUBE_LIVE_CHAT, {
+    connection: { ...getQueueConnection(), maxRetriesPerRequest: 1, enableOfflineQueue: false, connectTimeout: 1000 },
+  });
+}
+
+export function getTelegramWorkQueue(): Queue<{ kind: "scan" }> {
+  return makeQueue<{ kind: "scan" }>(QueueNames.TELEGRAM_WORK, {
+    connection: { ...getQueueConnection(), maxRetriesPerRequest: 1, enableOfflineQueue: false, connectTimeout: 1000 },
+  });
+}
+
+export function getSmsScheduleQueue(): Queue<{ kind: "scan" }> {
+  return makeQueue<{ kind: "scan" }>(QueueNames.SMS_SCHEDULES, {
+    connection: { ...getQueueConnection(), maxRetriesPerRequest: 1, enableOfflineQueue: false, connectTimeout: 1000 },
+  });
+}
+
+export function getEmailMarketingQueue(): Queue<{ kind: "scan" }> {
+  return makeQueue<{ kind: "scan" }>(QueueNames.EMAIL_MARKETING, {
+    connection: { ...getQueueConnection(), maxRetriesPerRequest: 1, enableOfflineQueue: false, connectTimeout: 1000 },
+  });
 }
 
 export function getWebhookQueue(): Queue<WebhookJobData> {

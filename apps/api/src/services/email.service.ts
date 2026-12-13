@@ -1,4 +1,6 @@
 import nodemailer, { type Transporter } from "nodemailer";
+import { assertSmtpAcceptance, EmailAcceptanceError } from "../lib/emailAcceptance";
+import { assertEmailUnsubscribeConfiguration } from "./emailUnsubscribe.service";
 
 interface EmailAttachment {
   filename: string;
@@ -18,6 +20,10 @@ interface EmailPayload {
   brandedAuthentication?: boolean;
   requireDelivery?: boolean;
   idempotencyKey?: string;
+  headers?: Record<string, string>;
+  beforeSend?: () => Promise<void>;
+  /** Marketing outboxes must not fail over after an uncertain provider write. */
+  noTransportFallback?: boolean;
   /**
    * T-041: optional tenant id. When set AND the tenant has a
    * verified custom email domain (within the 30-day TTL), the FROM
@@ -108,6 +114,7 @@ async function sendViaResend(payload: EnrichedPayload, requiredDelivery: boolean
     console.warn("[email] RESEND_API_KEY missing; falling back to console");
     return sendViaConsole(payload);
   }
+  await payload.beforeSend?.();
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     ...(requiredDelivery ? { signal: AbortSignal.timeout(30_000) } : {}),
@@ -122,6 +129,7 @@ async function sendViaResend(payload: EnrichedPayload, requiredDelivery: boolean
       subject: payload.subject,
       text: payload.text,
       html: payload.html,
+      ...(payload.headers ? { headers: payload.headers } : {}),
       attachments: payload.attachments?.map((attachment) => ({
         filename: attachment.filename,
         content: attachmentToBase64(attachment),
@@ -140,6 +148,10 @@ async function sendViaResend(payload: EnrichedPayload, requiredDelivery: boolean
       "[email] EMAIL_STRICT_DELIVERY is not enabled; falling back to console delivery",
     );
     return sendViaConsole(payload);
+  }
+  if (payload.noTransportFallback) {
+    const data = await res.json().catch(() => null) as { id?: unknown } | null;
+    if (!data || typeof data.id !== "string" || !data.id) throw new EmailAcceptanceError("UNKNOWN");
   }
 }
 
@@ -161,12 +173,14 @@ async function sendViaSmtp(
     !payload.overrideFrom && creds
       ? `${creds.fromName} <${creds.fromEmail}>`
       : getFormattedFrom(payload.overrideFrom);
-  await transporter.sendMail({
+  await payload.beforeSend?.();
+  const result: unknown = await transporter.sendMail({
     from,
     to: payload.to,
     subject: payload.subject,
     text: payload.text,
     html: payload.html,
+    headers: payload.headers,
     attachments: payload.attachments?.map((attachment) => ({
       filename: attachment.filename,
       content: attachment.content,
@@ -174,6 +188,7 @@ async function sendViaSmtp(
     })),
     ...(payload.idempotencyKey ? { messageId: `<${payload.idempotencyKey}@nexadly.com>` } : {}),
   });
+  if (payload.noTransportFallback) assertSmtpAcceptance(result, payload.to);
 }
 
 function sendViaConsole(payload: EnrichedPayload): void {
@@ -230,11 +245,15 @@ export async function sendEmail(payload: EmailPayload): Promise<void> {
       if (partnerSmtp) {
         await svc.sendViaPartnerSmtp(partnerSmtp, {
           to: payload.to, subject: payload.subject, text: payload.text, html: payload.html,
+          headers: payload.headers,
+          beforeSend: payload.beforeSend,
+          requireAcceptance: payload.noTransportFallback,
           attachments: payload.attachments?.map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })),
         });
         return;
       }
     } catch (err) {
+      if (partnerSmtp && payload.noTransportFallback) throw err;
       if (partnerSmtp) {
         const svc = await import("./partnerSmtp.service");
         await svc.recordPartnerSmtpFailure(partnerSmtp.partnerTenantId, err, partnerSmtp.pass);
@@ -292,6 +311,43 @@ export async function verifyEmailTransport(): Promise<{
     return { ok: false, provider, message: "RESEND_API_KEY is not configured" };
   }
   return { ok: true, provider, message: "Console email transport is ready" };
+}
+
+export interface MarketingEmailReadiness {
+  configured: boolean;
+  transport: "PARTNER_SMTP" | "PLATFORM_SMTP" | "ENV_SMTP" | "RESEND" | null;
+  senderPolicy: "PARTNER" | "WORKSPACE_VERIFIED" | "PLATFORM";
+  reason: "TRANSPORT_NOT_CONFIGURED" | "CONFIGURATION_UNAVAILABLE" | "UNSUBSCRIBE_NOT_CONFIGURED" | null;
+  checkedAt: string;
+  deliveryVerified: false;
+}
+
+/** Saved configuration only: never create a transport, resolve DNS or contact a provider. */
+export async function getMarketingEmailReadiness(tenantId: string): Promise<MarketingEmailReadiness> {
+  const result: MarketingEmailReadiness = { configured: false, transport: null, senderPolicy: "PLATFORM", reason: "TRANSPORT_NOT_CONFIGURED", checkedAt: new Date().toISOString(), deliveryVerified: false };
+  try {
+    const { activePartnerSmtpFor } = await import("./partnerSmtp.service");
+    if (await activePartnerSmtpFor(tenantId)) {
+      result.transport = "PARTNER_SMTP"; result.senderPolicy = "PARTNER";
+    } else {
+      const { getActiveSmtpCreds } = await import("./smtpConfig.service");
+      if (await getActiveSmtpCreds()) result.transport = "PLATFORM_SMTP";
+      else {
+        const provider = getProvider();
+        const port = Number(process.env.SMTP_PORT ?? 587);
+        if (provider === "smtp" && process.env.SMTP_HOST && process.env.SMTP_USER && (process.env.SMTP_PASSWORD ?? process.env.SMTP_PASS) && Number.isInteger(port) && port > 0 && port <= 65535) result.transport = "ENV_SMTP";
+        else if (provider === "resend" && process.env.RESEND_API_KEY) result.transport = "RESEND";
+      }
+      // Match the existing send policy: only non-partner transports apply the
+      // current, verified workspace From address; an expired verification falls back.
+      const { getVerifiedTenantSender } = await import("./emailDomain.service");
+      if (await getVerifiedTenantSender(tenantId)) result.senderPolicy = "WORKSPACE_VERIFIED";
+    }
+  } catch { return { ...result, configured: false, reason: "CONFIGURATION_UNAVAILABLE" }; }
+  if (!result.transport) return result;
+  try { assertEmailUnsubscribeConfiguration(); }
+  catch { return { ...result, reason: "UNSUBSCRIBE_NOT_CONFIGURED" }; }
+  return { ...result, configured: true, reason: null };
 }
 
 const AUTH_EMAIL_BRAND = "Nexa Flow by Nexadly";

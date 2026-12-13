@@ -15,15 +15,21 @@ const socialPending = isMetaPublicConnectPaused("social");
 const adsPending = isMetaPublicConnectPaused("ads");
 
 export const HERO = {
-  lead: "Every chat, every sale,",
-  rest: "one connected inbox.",
+  lead: "Every store question,",
+  rest: "a clearer next step.",
   text: socialPending
-    ? "Bring your WhatsApp and website conversations into one business account. Give your team AI assistance, chatbots, campaigns, bookings and payment workflows."
-    : "Bring your connected WhatsApp, Instagram, Messenger and website conversations into one business account. Give your team AI assistance, chatbots, campaigns, bookings and payment workflows.",
+    ? "For Shopify, WooCommerce and e-commerce teams: answer product questions, follow order updates and run consent-based campaigns from one shared WhatsApp inbox. Connect your store and configure the workflows your team needs."
+    : "For Shopify, WooCommerce and e-commerce teams: bring connected WhatsApp, social and website conversations together with order context, AI assistance and consent-based follow-ups.",
   primary: "Start free",
   secondary: "See how it works",
-  note: ["Free plan", "No card needed", "Official WhatsApp Cloud API"],
+  note: ["Free plan", "No card needed", "Meta usage billed separately"],
 } as const;
+
+export const ECOMMERCE_JOURNEYS = [
+  { Icon: Globe, title: "Product questions → useful answers", text: "Keep conversations, saved replies and customer context together. Configure AI assistance with your store FAQs or policy documents, then hand a conversation to a teammate when needed.", href: "/features/inbox", label: "Explore your team inbox" },
+  { Icon: Webhook, title: "Order events → relevant follow-ups", text: "Connect signed Shopify or WooCommerce order events to configured workflows. Shopify cart reminders recheck that the checkout is still open and the customer has WhatsApp consent before sending.", href: "/features/commerce", label: "Explore store workflows" },
+  { Icon: Users, title: "Customer groups → considered campaigns", text: "Organize contacts with tags, saved groups and segments. Review an opted-in audience and the approved template before starting a scheduled campaign.", href: "/features/campaigns", label: "Explore campaigns" },
+] as const;
 
 export type ArtScene = { scene: SceneName; caption: string };
 
@@ -101,7 +107,7 @@ export const GRID: ReadonlyArray<{ Icon: LucideIcon; title: string; text: string
   { Icon: ShieldCheck, title: "Opt-out safety", text: "Keep customer consent and opt-outs in your messaging workflows." },
   { Icon: KeyRound, title: "Secure sign-in", text: "Two-step sign-in, passkeys, trusted devices and an audit log." },
   { Icon: Users, title: "Team roles", text: "Limit people to their own chats, a team's chats or chosen numbers." },
-  { Icon: FileText, title: "WhatsApp forms", text: "Multi-screen forms inside WhatsApp for leads, bookings and surveys." },
+  { Icon: FileText, title: "WhatsApp forms", text: "Build multi-screen drafts for enquiries and surveys. Sending requires a Meta-published form." },
   { Icon: CreditCard, title: "Payment links", text: "UPI or card links in the chat; the chatbot continues once paid." },
   { Icon: Bell, title: "Auto reminders", text: "Appointments, EMIs, renewals and carts, with quiet hours." },
   { Icon: CalendarCheck, title: "Staff calendars", text: "Each person's hours, services and time off; customers pick who." },
@@ -113,7 +119,7 @@ export const GRID: ReadonlyArray<{ Icon: LucideIcon; title: string; text: string
 export const PRICING_COPY = {
   lead: "Plans that grow",
   rest: "with your team.",
-  text: "Start free and upgrade when you add numbers, people or AI. WhatsApp's own message charges are shown separately, so you always see both.",
+  text: "Choose connected numbers and team capacity. Meta messaging charges and optional AI-provider costs are separate; review tax and the final payment total in Billing.",
 } as const;
 
 export const FAQ_COPY = {
@@ -131,5 +137,5 @@ export const GRID_COPY = {
 export const CLOSING = {
   lead: "Ready to put every chat",
   rest: "to work?",
-  text: "Create your business account, connect your number and choose the workflows your team needs.",
+  text: "Create your account, connect your store and WhatsApp number, then choose the support and follow-up workflows your team needs.",
 } as const;

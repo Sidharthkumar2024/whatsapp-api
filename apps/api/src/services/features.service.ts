@@ -3,6 +3,8 @@ import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { RequestWithAuth } from "../middleware/auth";
 import { getTenantProductFeatureAccess } from "./productAccess.service";
+import { applyGlobalChannelFeatures } from "./channelAvailability.service";
+import { applyPlanChannelFeatures, getTenantPlanEntitlements } from "./planEntitlements.service";
 
 /**
  * Per-tenant feature flags.
@@ -17,6 +19,11 @@ import { getTenantProductFeatureAccess } from "./productAccess.service";
  */
 
 export type FeatureKey =
+  | "channelWhatsApp"
+  | "channelInstagram"
+  | "channelMessenger"
+  | "channelWebchat"
+  | "channelTelegram"
   | "aiStudio"        // AI copy generator (/api/v1/ai/copy)
   | "smartSegment"    // AI smart segmentation (/api/v1/ai/segment)
   | "leadScoring"     // AI lead scoring (/api/v1/ai/score-contact)
@@ -39,6 +46,7 @@ export type FeatureKey =
   | "integrations";  // Store and app integrations (Shopify, WooCommerce, Sheets…)
 
 export const ALL_FEATURES: FeatureKey[] = [
+  "channelWhatsApp", "channelInstagram", "channelMessenger", "channelWebchat", "channelTelegram",
   "aiStudio",
   "smartSegment",
   "leadScoring",
@@ -85,6 +93,11 @@ export async function isPartnerBasicPlanTenant(tenantId: string): Promise<boolea
 }
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
+  channelWhatsApp: "WhatsApp channel",
+  channelInstagram: "Instagram channel",
+  channelMessenger: "Facebook Messenger channel",
+  channelWebchat: "Web chat channel",
+  channelTelegram: "Telegram bot channel",
   aiStudio: "AI Copy Studio",
   smartSegment: "AI Smart Segmentation",
   leadScoring: "AI Lead Scoring",
@@ -135,7 +148,7 @@ export async function getLegacyTenantFeatures(
   const partial = parseFeatures(tenant?.featuresEnabled ?? null);
   const result = {} as Record<FeatureKey, boolean>;
   for (const key of ALL_FEATURES) {
-    result[key] = partial[key] !== false; // default true
+    result[key] = key === "channelTelegram" ? partial[key] === true : partial[key] !== false; // default true
   }
   return result;
 }
@@ -145,9 +158,7 @@ export async function getLegacyTenantFeatures(
  * authority; Tenant.featuresEnabled remains the compatibility fallback for
  * older tenants and for feature keys that do not yet have first-class products.
  */
-export async function getTenantFeatures(
-  tenantId: string,
-): Promise<Record<FeatureKey, boolean>> {
+async function tenantFeaturesBeforePlanChannels(tenantId: string): Promise<Record<FeatureKey, boolean>> {
   const legacy = await getLegacyTenantFeatures(tenantId);
   let flags: Record<FeatureKey, boolean>;
   try {
@@ -163,6 +174,19 @@ export async function getTenantFeatures(
   if (await isPartnerBasicPlanTenant(tenantId)) {
     for (const key of BASIC_PLAN_DISABLED) flags[key] = false;
   }
+  for (const key of ["channelWhatsApp", "channelInstagram", "channelMessenger", "channelWebchat", "channelTelegram"] as const) flags[key] = legacy[key] && flags[key];
+  await applyGlobalChannelFeatures(flags);
+  return flags;
+}
+
+/** Internal history reads retain every existing product/global/tenant gate. */
+export async function getTenantConversationHistoryFeatures(tenantId: string): Promise<Record<FeatureKey, boolean>> {
+  return tenantFeaturesBeforePlanChannels(tenantId);
+}
+
+export async function getTenantFeatures(tenantId: string): Promise<Record<FeatureKey, boolean>> {
+  const flags = await tenantFeaturesBeforePlanChannels(tenantId);
+  applyPlanChannelFeatures(flags, await getTenantPlanEntitlements(tenantId));
   return flags;
 }
 
@@ -175,13 +199,14 @@ export async function setTenantFeatures(
   // Only store the keys that differ from default-true to keep JSON small.
   const stored: Partial<Record<FeatureKey, boolean>> = {};
   for (const key of ALL_FEATURES) {
-    if (merged[key] === false) stored[key] = false;
+    if (key === "channelTelegram") stored[key] = merged[key] === true;
+    else if (merged[key] === false) stored[key] = false;
   }
   await prisma.tenant.update({
     where: { id: tenantId },
     data: { featuresEnabled: JSON.stringify(stored) },
   });
-  return merged;
+  return getTenantFeatures(tenantId);
 }
 
 // ----------------------------------------------------------------------------

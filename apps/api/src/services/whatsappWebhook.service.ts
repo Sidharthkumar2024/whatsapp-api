@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { ConversationChannel, Message, Prisma, prisma } from "@nexaflow/db";
 import { MessageDirection, MessageStatus } from "@nexaflow/shared";
 import { withWhatsAppConversationTransaction } from "./whatsappConversation.service";
+import { recordOptIn, type RecordedInboundOptIn } from "./optIn.service";
 
 function hasConfiguredSecret(secret: string | undefined): secret is string {
   return Boolean(
@@ -69,9 +70,11 @@ export async function createInboundMessageOnce(input: {
   /** Local id of the message this inbound quotes (reply-to), if resolved. */
   replyToId?: string | null;
   optOut?: { tenantId: string; contactId: string };
+  /** Consent is committed atomically with the verified WhatsApp message. */
+  optInSource?: string;
   /** The verified receiving phone from the WhatsApp webhook metadata. */
   whatsappScope?: { tenantId: string; contactId: string; phoneNumberId: string };
-}): Promise<(Message & { isFirstMessage?: boolean }) | null> {
+}): Promise<(Message & { isFirstMessage?: boolean; inboundOptIn?: RecordedInboundOptIn }) | null> {
   const data = {
     conversationId: input.conversationId,
     direction: MessageDirection.INBOUND,
@@ -96,6 +99,12 @@ export async function createInboundMessageOnce(input: {
         where: { id: input.conversationId, tenantId, contactId },
         data: { isActive: false },
       });
+    } else if (input.optInSource && input.whatsappScope) {
+      const { tenantId, contactId } = input.whatsappScope;
+      const consent = await recordOptIn({
+        tenantId, contactId, source: input.optInSource, at: message.createdAt, db: tx,
+      });
+      return { ...message, inboundOptIn: { source: input.optInSource, ...consent } };
     }
     return message;
   };

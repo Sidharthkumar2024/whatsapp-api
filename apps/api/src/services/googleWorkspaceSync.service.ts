@@ -1,6 +1,7 @@
 import { AppointmentStatus, Prisma, prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { getConnectorCredential } from "./integrationCredential.service";
+import { assertOwnedIntegrationDispatchAllowed } from "./planIntegrationAccess.service";
 
 const MAX_CONTACTS = 5_000;
 const MAX_APPOINTMENTS = 500;
@@ -24,7 +25,8 @@ function sheetSettings(config: Record<string, unknown>) {
   return { spreadsheetId, range };
 }
 
-async function googleJson(url: string, token: string, init?: RequestInit) {
+async function googleJson(tenantId: string, integrationId: string, provider: "GOOGLE_SHEETS" | "GOOGLE_CALENDAR", url: string, token: string, init?: RequestInit) {
+  await assertOwnedIntegrationDispatchAllowed(tenantId, integrationId, provider);
   const response = await fetch(url, {
     ...init,
     headers: {
@@ -55,7 +57,7 @@ function rowValue(row: unknown[], index: number): string {
 export async function readSheetValuesOAuth(tenantId: string, integrationId: string, range?: string): Promise<string[][]> {
   const { token, config } = await getConnectorCredential(tenantId, integrationId);
   const settings = sheetSettings({ ...config, ...(range ? { range } : {}) });
-  const body = await googleJson(
+  const body = await googleJson(tenantId, integrationId, "GOOGLE_SHEETS",
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(settings.spreadsheetId)}/values/${encodeURIComponent(settings.range)}`,
     token,
   );
@@ -73,7 +75,7 @@ export async function appendSheetRowOAuth(tenantId: string, integrationId: strin
   if (provider !== "GOOGLE_SHEETS") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "That connection isn't a Google sheet.");
   const { spreadsheetId } = sheetSettings(config);
   const range = tab?.trim() || "A1";
-  await googleJson(
+  await googleJson(tenantId, integrationId, "GOOGLE_SHEETS",
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(range)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
     token,
     { method: "POST", body: JSON.stringify({ majorDimension: "ROWS", values: [cells] }) },
@@ -96,7 +98,7 @@ export async function syncGoogleSheetsOAuth(
       orderBy: { createdAt: "asc" },
       take: MAX_CONTACTS,
     });
-    await googleJson(`${endpoint}?valueInputOption=RAW`, token, {
+    await googleJson(tenantId, integrationId, "GOOGLE_SHEETS", `${endpoint}?valueInputOption=RAW`, token, {
       method: "PUT",
       body: JSON.stringify({
         range,
@@ -115,7 +117,7 @@ export async function syncGoogleSheetsOAuth(
     return { direction, exported: contacts.length, range };
   }
 
-  const body = await googleJson(endpoint, token);
+  const body = await googleJson(tenantId, integrationId, "GOOGLE_SHEETS", endpoint, token);
   const values = Array.isArray(body.values) ? body.values as unknown[][] : [];
   if (values.length < 2) return { direction, imported: 0, created: 0, updated: 0, skipped: 0 };
   const headers = values[0].map((value) => String(value).trim().toLowerCase().replace(/\s+/g, "_"));
@@ -202,7 +204,7 @@ export async function syncGoogleCalendarOAuth(
       showDeleted: "true",
       timeMin: new Date(Date.now() - 366 * 24 * 60 * 60 * 1000).toISOString(),
     });
-    const response = await googleJson(`${googleEventEndpoint(calendarId)}?${params}`, token);
+    const response = await googleJson(tenantId, integrationId, "GOOGLE_CALENDAR", `${googleEventEndpoint(calendarId)}?${params}`, token);
     const items = Array.isArray(response.items) ? response.items as Array<Record<string, unknown>> : [];
     const remoteIds = items.flatMap((event) => typeof event.id === "string" ? [event.id] : []);
     const links = await prisma.integrationObjectLink.findMany({
@@ -259,7 +261,7 @@ export async function syncGoogleCalendarOAuth(
       extendedProperties: { private: { nexaflowAppointmentId: appointment.id } },
     };
     const link = byLocal.get(appointment.id);
-    const response = await googleJson(
+    const response = await googleJson(tenantId, integrationId, "GOOGLE_CALENDAR",
       googleEventEndpoint(calendarId, link?.remoteId),
       token,
       { method: link ? "PATCH" : "POST", body: JSON.stringify(event) },

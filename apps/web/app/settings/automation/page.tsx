@@ -1,10 +1,10 @@
 "use client";
 
 // Settings → Automation. When an event fires and all conditions match, run the
-// actions. (Rule evaluation against live events is a later slice.)
+// actions through the workspace's inbound WhatsApp automation runner.
 
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { FlaskConical, Pencil, Plus, Power, Trash2, X } from "lucide-react";
+import { FlaskConical, Pencil, Plus, Power, Tag, Trash2, X } from "lucide-react";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
@@ -47,6 +47,15 @@ interface Rule {
   conditions: Condition[];
   actions: Action[];
   active: boolean;
+}
+
+interface LabelPreset {
+  key: string;
+  label: string;
+  color: string;
+  description: string;
+  keywords: string[];
+  ruleNames: string[];
 }
 
 const EVENTS = [
@@ -103,6 +112,10 @@ export default function AutomationPage() {
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
   const [items, setItems] = useState<Rule[]>([]);
+  const [labelPresets, setLabelPresets] = useState<LabelPreset[]>([]);
+  const [presetsUnavailable, setPresetsUnavailable] = useState(false);
+  const [presetBusy, setPresetBusy] = useState<string | null>(null);
+  const [presetFeedback, setPresetFeedback] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -119,7 +132,14 @@ export default function AutomationPage() {
   async function refresh() {
     try {
       setErr(null);
-      setItems(await api.get<Rule[]>("/api/v1/automation-rules"));
+      const [rules, presets] = await Promise.allSettled([
+        api.get<Rule[]>("/api/v1/automation-rules"),
+        api.get<LabelPreset[]>("/api/v1/automation-rules/label-presets"),
+      ]);
+      if (rules.status === "rejected") throw rules.reason;
+      setItems(rules.value);
+      setLabelPresets(presets.status === "fulfilled" ? presets.value : []);
+      setPresetsUnavailable(presets.status === "rejected");
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to load rules.");
     }
@@ -130,6 +150,25 @@ export default function AutomationPage() {
     void refresh();
     if (new URLSearchParams(window.location.search).get("new") === "1") setShowForm(true);
   }, [canManageRules]);
+
+  async function addLabelPreset(preset: LabelPreset) {
+    setErr(null);
+    setPresetFeedback(null);
+    setPresetBusy(preset.key);
+    try {
+      const result = await api.post<{ createdRules: number; rules: Array<{ active: boolean }> }>(
+        `/api/v1/automation-rules/label-presets/${encodeURIComponent(preset.key)}`, {},
+      );
+      setPresetFeedback(result.createdRules
+        ? `${preset.label} is ready for future incoming WhatsApp messages. You can edit or pause its rules below.`
+        : `Existing ${preset.label} rules were kept. ${result.rules.some((rule) => !rule.active) ? "A rule is paused; use its switch below to enable it." : "No duplicate rules were added."}`);
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to add automatic labels.");
+    } finally {
+      setPresetBusy(null);
+    }
+  }
 
   useEffect(() => {
     const dialog = ruleDialog.current;
@@ -281,7 +320,7 @@ export default function AutomationPage() {
   if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
   if (!canManageRules) return (
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>
-      <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Auto-assign rules</h1>
+      <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Inbox rules</h1>
       <p className="mt-2 text-sm text-slate-600">Your role cannot manage Inbox rules.</p>
     </DashboardShell>
   );
@@ -290,7 +329,7 @@ export default function AutomationPage() {
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>
       <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Auto-assign rules</h1>
+          <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Inbox rules</h1>
           <p className="max-w-2xl text-sm text-[var(--nx-muted)]">
             Run actions automatically when an event fires and your conditions match.
           </p>
@@ -303,6 +342,30 @@ export default function AutomationPage() {
           <Plus aria-hidden="true" size={16} /> New rule
         </button>
       </header>
+
+      {labelPresets.length > 0 && (
+        <section id="automatic-labels" aria-labelledby="automatic-labels-heading" className="mb-6 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+          <h2 id="automatic-labels-heading" className="flex items-center gap-2 text-base font-semibold text-[var(--nx-text)]"><Tag aria-hidden="true" size={17} /> Automatic labels</h2>
+          <p className="mt-1 max-w-3xl text-sm text-[var(--nx-muted)]">Organize new enquiries, pricing questions, orders and support requests as messages arrive. These editable rules label chats; they do not send replies or change existing conversations.</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {labelPresets.map((preset) => {
+              const saved = items.filter((rule) => preset.ruleNames.includes(rule.name));
+              return (
+                <article key={preset.key} className="flex flex-col rounded-lg border border-[var(--nx-border)] p-3">
+                  <h3 className="text-sm font-semibold text-[var(--nx-text)]">{preset.label}</h3>
+                  <p className="mt-1 flex-1 text-xs leading-5 text-[var(--nx-muted)]">{preset.description}</p>
+                  <p className="mt-2 text-xs text-[var(--nx-muted)]">{saved.length ? `${saved.filter((rule) => rule.active).length} of ${preset.ruleNames.length} rules enabled` : "Not installed"}</p>
+                  <button type="button" disabled={presetBusy !== null} aria-busy={presetBusy === preset.key} onClick={() => void addLabelPreset(preset)} className="nx-workspace-button mt-2 min-h-11 justify-center text-sm">
+                    {presetBusy === preset.key ? "Adding…" : saved.length === preset.ruleNames.length ? "Verify preset" : "Add auto-label"}
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+          {presetFeedback && <p role="status" className="mt-3 text-sm text-[var(--nx-text)]">{presetFeedback}</p>}
+        </section>
+      )}
+      {presetsUnavailable && <p role="status" className="mb-4 text-sm text-[var(--nx-muted)]">Automatic label presets are temporarily unavailable. Your saved Inbox rules remain available below.</p>}
 
       {err && !showForm && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">

@@ -44,6 +44,15 @@ const phoneSchema = z
 
 const queryBoolean = z.enum(["true", "false"]).transform((value) => value === "true");
 
+const lifecycleStages = [
+  "LEAD",
+  "PROSPECT",
+  "CUSTOMER",
+  "REPEAT_CUSTOMER",
+  "VIP",
+  "CHURNED",
+] as const;
+
 const listSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -51,6 +60,7 @@ const listSchema = z.object({
   tag: z.string().trim().optional(),
   optedOut: queryBoolean.optional(),
   source: z.enum(LEAD_SOURCES).optional(),
+  lifecycleStage: z.enum(lifecycleStages).optional(),
   // Identity merge (T-043): merged alias contacts are hidden by default so
   // the list shows one row per person. Pass includeMerged=true to see all.
   includeMerged: queryBoolean.optional(),
@@ -71,14 +81,6 @@ const createSchema = z.object({
   optedInAt: optInDateSchema.optional(),
 });
 
-const lifecycleStages = [
-  "LEAD",
-  "PROSPECT",
-  "CUSTOMER",
-  "REPEAT_CUSTOMER",
-  "VIP",
-  "CHURNED",
-] as const;
 
 const updateSchema = z.object({
   name: z.string().min(1).max(120).optional(),
@@ -130,6 +132,7 @@ router.get("/", requirePermission(Permissions.CONTACT_READ), async (req: Request
     if (q.tag) where.tags = { has: q.tag };
     if (typeof q.optedOut === "boolean") where.optedOut = q.optedOut;
     if (q.source) where.source = q.source;
+    if (q.lifecycleStage) where.lifecycleStage = q.lifecycleStage;
     // Hide merged aliases unless explicitly requested.
     if (!q.includeMerged) where.mergedIntoId = null;
 

@@ -11,7 +11,6 @@
 
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, UserRole } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/rbac";
@@ -54,15 +53,7 @@ router.get(
         status: query.status,
         limit: query.limit,
       });
-      const tenants = items.length > 0 ? await prisma.tenant.findMany({
-        where: { id: { in: Array.from(new Set(items.map((item) => item.tenantId))) } },
-        select: { id: true, name: true },
-      }) : [];
-      const tenantNames = new Map(tenants.map((tenant) => [tenant.id, tenant.name]));
-      res.json({
-        success: true,
-        data: items.map((item) => ({ ...item, tenantName: tenantNames.get(item.tenantId) ?? null })),
-      });
+      res.json({ success: true, data: items });
     } catch (err) {
       next(err);
     }

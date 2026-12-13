@@ -1,6 +1,6 @@
 import { AiProviderKey } from "@nexaflow/db";
 
-export const CUSTOMER_AI_MODULES = ["AI_AGENTS", "VOICE_PREVIEW"] as const;
+export const CUSTOMER_AI_MODULES = ["AI_AGENTS", "VOICE_PREVIEW", "COPYWRITING", "ADS_OPTIMIZER"] as const;
 export type CustomerAiModule = (typeof CUSTOMER_AI_MODULES)[number];
 
 const voiceReasoningVendors = [AiProviderKey.OPENAI, AiProviderKey.ANTHROPIC, AiProviderKey.GEMINI] as const;

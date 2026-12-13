@@ -1,39 +1,24 @@
 import { prisma } from "@nexaflow/db";
-import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, smsSegments } from "@nexaflow/shared";
 import { resolvePublicWebhookDestination } from "../lib/ssrfGuard";
 import { parseFlowResponseJson, requestPublicUrl } from "./flow/flowHttp";
+import { decryptToken, encryptToken, isEncryptedToken } from "../lib/tokenCrypto";
+import { normalizeSmsRecipient } from "./smsRecipient";
+import { currentSmsContext, smsConfigFingerprint } from "./smsAccess.service";
+export { normalizeSmsRecipient } from "./smsRecipient";
+export { smsSegments } from "@nexaflow/shared";
 
 // =====================================================================
 // SMS gateway — per-tenant provider config + send pipeline + log. Dispatch goes
-// to a generic HTTP gateway (configurable URL); provider presets (Twilio/MSG91)
-// share the generic POST shape for now. smsSegments / normalizeSmsRecipient are
-// pure + unit-tested.
+// to the selected adapter. Existing provider presets remain JSON proxy configs;
+// TWILIO_NATIVE is an explicit, separate fixed-endpoint integration.
 // =====================================================================
 
-export const SMS_PROVIDERS = ["GENERIC", "TWILIO", "MSG91"] as const;
+export const SMS_PROVIDERS = ["GENERIC", "TWILIO", "MSG91", "TWILIO_NATIVE"] as const;
 export type SmsProvider = (typeof SMS_PROVIDERS)[number];
-
-// GSM-7 basic + common extension chars; anything outside → UCS-2 (unicode) SMS.
-const GSM7 =
-  /^[A-Za-z0-9 \r\n@£$¥èéùìòÇØøÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ!"#¤%&'()*+,\-./:;<=>?¡ÄÖÑÜ§¿äöñüà€[\]{}\\^|~]*$/;
-
-/** Pure: number of SMS segments a body needs (GSM-7 160/153, UCS-2 70/67). */
-export function smsSegments(body: string): number {
-  if (!body) return 0;
-  const unicode = !GSM7.test(body);
-  const len = body.length;
-  const single = unicode ? 70 : 160;
-  const multi = unicode ? 67 : 153;
-  return len <= single ? 1 : Math.ceil(len / multi);
-}
-
-/** Pure: normalize a recipient to digits (keeping a leading +); null if too short. */
-export function normalizeSmsRecipient(raw: string): string | null {
-  const t = (raw || "").trim();
-  const digits = t.replace(/[^0-9]/g, "");
-  if (digits.length < 7) return null;
-  return t.startsWith("+") ? `+${digits}` : digits;
-}
+const TWILIO_ORIGIN = "https://api.twilio.com";
+const E164 = /^\+[1-9]\d{6,14}$/;
+export const isNativeSmsRecipient = (value: string): boolean => E164.test(value);
 
 export interface SmsConfigPublic {
   provider: string;
@@ -80,17 +65,32 @@ export interface SmsConfigInput {
 }
 
 export async function upsertConfig(tenantId: string, input: SmsConfigInput): Promise<SmsConfigPublic> {
-  const baseUrl = input.baseUrl?.trim() || null;
-  if (baseUrl) await resolvePublicWebhookDestination(baseUrl, { allowHttp: true });
+  const existing = await prisma.smsConfig.findUnique({ where: { tenantId } });
+  const provider = input.provider ?? (existing?.provider === "TWILIO_NATIVE" ? "TWILIO_NATIVE" : "GENERIC");
+  const native = provider === "TWILIO_NATIVE";
+  const replacingProxy = native && existing?.provider !== "TWILIO_NATIVE";
+  if (native && input.baseUrl?.trim()) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Twilio native uses its fixed official endpoint. Remove the gateway URL or choose a JSON proxy provider.");
+  const baseUrl = native ? TWILIO_ORIGIN : input.baseUrl?.trim() || null;
+  if (!native && baseUrl) await resolvePublicWebhookDestination(baseUrl, { allowHttp: true });
+  if (native && input.enabled && existing?.provider !== "TWILIO_NATIVE" && (!input.apiKey?.trim() || !input.apiSecret?.trim())) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Enter the Twilio Account SID and Auth Token when switching to Twilio native.");
+  const seal = (value: string | null | undefined) => {
+    if (!value) return undefined;
+    readSmsSecret(value); // Verify an existing envelope; never double-encrypt it.
+    return isEncryptedToken(value) ? value : encryptToken(value);
+  };
+  const apiKey = seal(input.apiKey || (replacingProxy ? null : existing?.apiKey));
+  const apiSecret = seal(input.apiSecret || (replacingProxy ? null : existing?.apiSecret));
   const data = {
-    provider: input.provider ?? "GENERIC",
+    provider,
     senderId: input.senderId?.trim() || null,
     baseUrl,
     enabled: input.enabled ?? false,
-    // Only overwrite secrets when a non-empty value is supplied.
-    ...(input.apiKey ? { apiKey: input.apiKey } : {}),
-    ...(input.apiSecret ? { apiSecret: input.apiSecret } : {}),
+    // Blank native edits retain its envelopes; an explicit proxy-to-native
+    // switch never promotes old proxy credentials into the new adapter.
+    ...(apiKey ? { apiKey } : replacingProxy ? { apiKey: null } : {}),
+    ...(apiSecret ? { apiSecret } : replacingProxy ? { apiSecret: null } : {}),
   };
+  if (native && data.enabled) twilioCredentials({ ...data, apiKey: apiKey ?? null, apiSecret: apiSecret ?? null });
   const row = await prisma.smsConfig.upsert({
     where: { tenantId },
     create: { tenantId, ...data },
@@ -99,39 +99,91 @@ export async function upsertConfig(tenantId: string, input: SmsConfigInput): Pro
   return toPublicConfig(row);
 }
 
-/** Dispatch to the configured generic HTTP gateway. Throws on missing URL / non-2xx. */
-async function dispatchToGateway(
+function readSmsSecret(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    if (/^v\d+:/.test(value) && !isEncryptedToken(value)) throw new Error("Unsupported envelope");
+    return isEncryptedToken(value) ? decryptToken(value) : value;
+  } catch { throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Saved SMS credentials could not be read. Save the gateway credentials again."); }
+}
+
+function twilioCredentials(config: SmsConfigRow) {
+  const accountSid = readSmsSecret(config.apiKey), authToken = readSmsSecret(config.apiSecret);
+  if (!accountSid || !/^AC[0-9a-fA-F]{32}$/.test(accountSid) || !authToken?.trim() || !config.senderId || !E164.test(config.senderId)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Twilio native requires a valid Account SID, saved Auth Token and an SMS-capable Twilio From number in +country-code format.");
+  return { accountSid, authToken, from: config.senderId };
+}
+
+async function dispatchTwilioNative(config: SmsConfigRow, to: string, body: string, beforeSend?: () => Promise<void>): Promise<SmsGatewayResult> {
+  let started = false;
+  try {
+    const credentials = twilioCredentials(config);
+    if (!isNativeSmsRecipient(to) || !body.trim() || body.length > 1600) return { status: "FAILED", providerMessageId: null, error: "Twilio native needs an international recipient beginning with + and a message up to 1,600 characters." };
+    const response = await requestPublicUrl(`${TWILIO_ORIGIN}/2010-04-01/Accounts/${credentials.accountSid}/Messages.json`, {
+      method: "POST", httpsOnly: true,
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Authorization: `Basic ${Buffer.from(`${credentials.accountSid}:${credentials.authToken}`).toString("base64")}` },
+      body: new URLSearchParams({ To: to, From: credentials.from, Body: body }).toString(),
+      signal: AbortSignal.timeout(8_000), maxResponseBytes: 64 * 1024,
+      beforeRequest: async () => { await beforeSend?.(); started = true; },
+    });
+    if (response.status < 200 || response.status >= 300) return { status: response.status >= 400 && response.status < 500 && ![408, 429].includes(response.status) ? "FAILED" : "UNKNOWN", providerMessageId: null, error: "Twilio did not confirm message acceptance. Check the Twilio console before another attempt." };
+    const value = parseFlowResponseJson(response.body);
+    const receipt = value && typeof value === "object" ? value as Record<string, unknown> : {};
+    const sid = typeof receipt.sid === "string" && /^SM[0-9a-fA-F]{32}$/.test(receipt.sid) ? receipt.sid : null;
+    if (response.status !== 201 || !sid || receipt.account_sid !== credentials.accountSid || receipt.from !== credentials.from || receipt.to !== to || receipt.body !== body || receipt.direction !== "outbound-api") return { status: "UNKNOWN", providerMessageId: null, error: "Twilio's receipt could not be matched to this request. Check the Twilio console before another attempt." };
+    if (["failed", "undelivered", "canceled"].includes(String(receipt.status))) return { status: "FAILED", providerMessageId: sid, error: "Twilio reports that this message was rejected or stopped. Review the Twilio console." };
+    if (!["queued", "accepted", "sending", "sent", "delivered"].includes(String(receipt.status)) || receipt.error_code != null) return { status: "UNKNOWN", providerMessageId: sid, error: "Twilio returned an unconfirmed message outcome. Check its console before another attempt." };
+    return { status: "SENT", providerMessageId: sid, error: null };
+  } catch {
+    return { status: started ? "UNKNOWN" : "FAILED", providerMessageId: null, error: started ? "Twilio acceptance could not be confirmed. Check its console before another attempt." : "Twilio native setup or the final send check is unavailable. Review the saved sender, credentials and operator access." };
+  }
+}
+
+export interface SmsGatewayResult { status: "SENT" | "FAILED" | "UNKNOWN"; providerMessageId: string | null; error: string | null }
+/** Gateway acceptance is not handset delivery. An uncertain write is never retried automatically. */
+export async function dispatchToGateway(
   config: SmsConfigRow,
   to: string,
   body: string,
-): Promise<{ id: string | null }> {
-  if (!config.baseUrl) {
-    throw new Error("No SMS gateway URL configured.");
-  }
-  const res = await requestPublicUrl(config.baseUrl, {
+  beforeSend?: () => Promise<void>,
+): Promise<SmsGatewayResult> {
+  if (config.provider === "TWILIO_NATIVE") return dispatchTwilioNative(config, to, body, beforeSend);
+  if (!config.baseUrl) return { status: "FAILED", providerMessageId: null, error: "No SMS gateway URL configured." };
+  let started = false;
+  try {
+    const apiKey = readSmsSecret(config.apiKey);
+    readSmsSecret(config.apiSecret);
+    const res = await requestPublicUrl(config.baseUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
+      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
     },
-    body: JSON.stringify({ to, message: body, sender: config.senderId, apiKey: config.apiKey }),
+    body: JSON.stringify({ to, message: body, sender: config.senderId, apiKey }),
     signal: AbortSignal.timeout(8_000),
     maxResponseBytes: 64 * 1024,
+    beforeRequest: async () => { await beforeSend?.(); started = true; },
   });
-  if (res.status < 200 || res.status >= 300) {
-    throw new Error(`Gateway responded ${res.status}`);
+    if (res.status < 200 || res.status >= 300) return { status: res.status >= 400 && res.status < 500 && res.status !== 408 ? "FAILED" : "UNKNOWN", providerMessageId: null, error: `Gateway responded HTTP ${res.status}. ${res.status >= 500 ? "Check the provider before another attempt." : "Review the gateway configuration."}` };
+    const result = parseFlowResponseJson(res.body);
+    const candidate = result && typeof result === "object" ? result as Record<string, unknown> : {};
+    const responseStatus = typeof candidate.status === "string" ? candidate.status.toLowerCase() : "";
+    if (candidate.success === false || candidate.error || ["failed", "rejected", "error", "undelivered"].includes(responseStatus)) return { status: "FAILED", providerMessageId: null, error: "The SMS gateway rejected the message." };
+    const rawId = candidate.id ?? candidate.messageId ?? candidate.sid;
+    const providerMessageId = typeof rawId === "string" && rawId.length > 0 && rawId.length <= 256 ? rawId : null;
+    if (providerMessageId || candidate.success === true || ["accepted", "queued", "sent"].includes(responseStatus)) return { status: "SENT", providerMessageId, error: null };
+    return { status: "UNKNOWN", providerMessageId: null, error: "The gateway did not confirm acceptance. Check the provider before another attempt." };
+  } catch (error) {
+    return { status: started ? "UNKNOWN" : "FAILED", providerMessageId: null, error: started ? "SMS acceptance could not be confirmed. Check the provider before another attempt." : error instanceof Error ? error.message : "The SMS request was stopped before sending." };
   }
-  const result = parseFlowResponseJson(res.body);
-  if (!result || typeof result !== "object") return { id: null };
-  const candidate = result as { id?: unknown; messageId?: unknown };
-  const id = candidate.id ?? candidate.messageId;
-  return { id: typeof id === "string" ? id : null };
 }
 
 export interface SendSmsInput {
   tenantId: string;
   to: string;
   body: string;
+  requestedByUserId?: string;
+  requestKey?: string;
+  contactId?: string;
 }
 
 export async function sendSms(input: SendSmsInput) {
@@ -148,29 +200,46 @@ export async function sendSms(input: SendSmsInput) {
   }
   const segments = smsSegments(input.body);
 
-  let status = "SENT";
-  let providerMessageId: string | null = null;
-  let error: string | null = null;
-  try {
-    const result = await dispatchToGateway(config, to, input.body);
-    providerMessageId = result.id;
-  } catch (e) {
-    status = "FAILED";
-    error = e instanceof Error ? e.message : String(e);
+  if (input.requestKey) {
+    const prior = await prisma.smsMessage.findUnique({ where: { tenantId_requestKey: { tenantId: input.tenantId, requestKey: input.requestKey } } });
+    if (prior) {
+      if (prior.to !== to || prior.body !== input.body || prior.scheduledAt) throw new ApiError(ErrorCodes.CONFLICT, 409, "This SMS request ID was already used for different content.");
+      return prior;
+    }
   }
-
-  return prisma.smsMessage.create({
+  if (config.provider === "TWILIO_NATIVE") {
+    twilioCredentials(config);
+    if (!isNativeSmsRecipient(to)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Twilio native recipients must include + and their international country code.");
+  }
+  let row;
+  try { row = await prisma.smsMessage.create({
     data: {
       tenantId: input.tenantId,
       to,
       body: input.body,
       segments,
-      status,
+      status: "SENDING",
+      claimedAt: new Date(),
+      requestedByUserId: input.requestedByUserId ?? null,
+      requestKey: input.requestKey ?? null,
+      contactId: input.contactId ?? null,
       provider: config.provider,
-      providerMessageId,
-      error,
     },
+  }); } catch (error) {
+    if (input.requestKey && error && typeof error === "object" && "code" in error && error.code === "P2002") {
+      const prior = await prisma.smsMessage.findUnique({ where: { tenantId_requestKey: { tenantId: input.tenantId, requestKey: input.requestKey } } });
+      if (prior && prior.to === to && prior.body === input.body && !prior.scheduledAt) return prior;
+    }
+    throw error;
+  }
+  const configFingerprint = smsConfigFingerprint(config);
+  const result = await dispatchToGateway(config, to, input.body, async () => {
+    const claim = await prisma.smsMessage.findFirst({ where: { id: row.id, tenantId: input.tenantId, status: "SENDING" }, select: { id: true } });
+    if (!claim || smsConfigFingerprint(await currentSmsContext(row)) !== configFingerprint) throw new ApiError(ErrorCodes.CONFLICT, 409, "The SMS recipient, gateway, operator or send claim changed before dispatch.");
   });
+  const changed = await prisma.smsMessage.updateMany({ where: { id: row.id, tenantId: input.tenantId, status: "SENDING" }, data: result });
+  if (changed.count !== 1) return prisma.smsMessage.findFirstOrThrow({ where: { id: row.id, tenantId: input.tenantId } });
+  return { ...row, ...result };
 }
 
 export async function listMessages(tenantId: string, limit = 50) {
@@ -197,6 +266,7 @@ export async function broadcastToSegment(
   tenantId: string,
   segmentId: string,
   body: string,
+  requestedByUserId?: string,
 ): Promise<BroadcastResult> {
   if (!body?.trim()) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Message body is required.");
@@ -221,7 +291,6 @@ export async function broadcastToSegment(
     take: BROADCAST_CAP,
   });
 
-  const segmentsCount = smsSegments(body);
   let sent = 0;
   let failed = 0;
   for (const c of contacts) {
@@ -230,30 +299,11 @@ export async function broadcastToSegment(
       failed += 1;
       continue;
     }
-    let status = "SENT";
-    let providerMessageId: string | null = null;
-    let error: string | null = null;
     try {
-      const result = await dispatchToGateway(config, to, body);
-      providerMessageId = result.id;
-      sent += 1;
-    } catch (e) {
-      status = "FAILED";
-      error = e instanceof Error ? e.message : String(e);
-      failed += 1;
-    }
-    await prisma.smsMessage.create({
-      data: {
-        tenantId,
-        to,
-        body,
-        segments: segmentsCount,
-        status,
-        provider: config.provider,
-        providerMessageId,
-        error,
-      },
-    });
+      const message = await sendSms({ tenantId, to, body, contactId: c.id, requestedByUserId });
+      if (message.status === "SENT") sent += 1;
+      else failed += 1;
+    } catch { failed += 1; }
   }
   return { total: contacts.length, sent, failed };
 }

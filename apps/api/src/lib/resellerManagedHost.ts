@@ -33,7 +33,7 @@ export function assertUnmanagedHostname(normalizedHostname: string): void {
 }
 
 export function assertExternallyManagedDomain(domain: { verificationToken: string }): void {
-  if (domain.verificationToken.startsWith(MANAGED_RESELLER_TOKEN_PREFIX)) {
+  if (typeof domain.verificationToken === "string" && domain.verificationToken.startsWith(MANAGED_RESELLER_TOKEN_PREFIX)) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This subdomain is managed by Nexadly.");
   }
 }

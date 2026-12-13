@@ -18,6 +18,7 @@ vi.mock("./partnerMerchantGateway.service", () => ({ listMerchantGateways: m.mer
 
 import { listPartnerRetailPrices, partnerRetailPriceInput, resolveCustomerPlanCatalog, resolvePartnerRetailOfferForCustomer, savePartnerRetailPrice } from "./partnerRetailPricing.service";
 import { getPartnerRetailCheckoutCatalog } from "./partnerRetailCheckout.service";
+import { CUSTOMER_ANNUAL_PRICE_REVISION } from "./customerCatalogRevision";
 
 const plan = {
   id: "plan-a", name: "GROWTH", displayName: "Growth", description: "Configured entitlement plan", priceInPaisa: 123_400,
@@ -59,6 +60,13 @@ describe("effective software catalogs", () => {
     expect(result).toMatchObject({ source: "PARTNER", partnerTenantId: partner.id, plans: [{ id: plan.id, priceInPaisa: retail.priceInPaisa, retailPriceId: retail.id, billingCycle: "annual", connectedNumberLimit: 5 }] });
     expect(m.prices).toHaveBeenCalledWith(expect.objectContaining({ where: { partnerTenantId: partner.id, isActive: true, currency: "INR" } }));
     expect(plan.priceInPaisa).toBe(123_400);
+    expect(m.plans).not.toHaveBeenCalled();
+  });
+
+  it("keeps a partner-owned legacy offer when the direct catalog publishes a new revision", async () => {
+    m.plans.mockResolvedValue([plan, ...Object.entries(CUSTOMER_ANNUAL_PRICE_REVISION).map(([name, terms]) => ({ ...plan, ...terms, name }))]);
+    const result = await resolveCustomerPlanCatalog("customer-a");
+    expect(result.plans).toEqual([expect.objectContaining({ id: plan.id, priceInPaisa: retail.priceInPaisa, retailPriceId: retail.id })]);
     expect(m.plans).not.toHaveBeenCalled();
   });
 

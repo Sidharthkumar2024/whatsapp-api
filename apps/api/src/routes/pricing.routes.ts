@@ -2,6 +2,8 @@ import { Router, Response, NextFunction } from "express";
 import { prismaRead } from "@nexaflow/db";
 import { RequestWithAuth } from "../middleware/auth";
 import { publicPlan } from "../services/planCatalog.service";
+import { CUSTOMER_ANNUAL_CATALOG_REVISION, selectCurrentCustomerCatalogPlans } from "../services/customerCatalogRevision";
+
 import { listPublicPartnerTierTerms } from "../services/partnerProgram.service";
 import { blueTickName, blueTickOffer } from "../services/customerBlueTickPricing";
 
@@ -66,7 +68,9 @@ router.get(
         orderBy: [{ priceInPaisa: "asc" }, { name: "asc" }],
       });
 
-      res.json({ success: true, data: plans.map(publicPlan).filter(Boolean) });
+      res.set("Cache-Control", "no-store")
+        .set("X-NexaFlow-Catalog-Selector", CUSTOMER_ANNUAL_CATALOG_REVISION)
+        .json({ success: true, data: selectCurrentCustomerCatalogPlans(plans).map(publicPlan).filter(Boolean) });
     } catch (err) {
       next(err);
     }

@@ -2,13 +2,14 @@ import { requireFeature } from "../services/features.service";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { IntegrationProvider, IntegrationStatus } from "@nexaflow/db";
-import { ApiError, COMMERCE_STARTER_PROVIDERS, ErrorCodes, Permissions } from "@nexaflow/shared";
+import { ApiError, COMMERCE_STARTER_PROVIDERS, ErrorCodes, Permissions, UserRole } from "@nexaflow/shared";
 import {
   requireAuth,
   requireTenantScope,
   RequestWithAuth,
 } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import { requirePermission, requireRole } from "../middleware/rbac";
+import { getShopifyWebhookReadiness, setupShopifyWebhooks } from "../services/shopifyWebhookSetup.service";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import { commerceStarterPermissions, importCommerceStarters, selectCommerceStarters } from "../services/commerceStarterImport.service";
 import { bindShiprocketShipment, listShiprocketShipments, removeShiprocketShipment, shipmentBindingSchema, shiprocketConversationOptions } from "../services/shiprocketShipment.service";
@@ -116,6 +117,26 @@ router.get("/oauth/shopify/callback", (req, res) => void oauthCallback("shopify"
 
 router.use(requireAuth, requireTenantScope, requireFeature("integrations"), requirePermission(Permissions.INTEGRATION_MANAGE));
 
+router.get("/:id/shopify/webhooks", requireRole(UserRole.BUSINESS_ADMIN), async (req: RequestWithAuth, res, next) => {
+  try {
+    const integrationId = z.string().cuid().parse(req.params.id);
+    const data = await getShopifyWebhookReadiness({ tenantId: req.tenantId!, integrationId });
+    res.set("Cache-Control", "no-store").json({ success: true, data });
+  } catch (error) { next(error); }
+});
+
+router.post("/:id/shopify/webhooks/setup", requireRole(UserRole.BUSINESS_ADMIN), async (req: RequestWithAuth, res, next) => {
+  try {
+    if (req.impersonating || req.actorUserId) throw new ApiError(ErrorCodes.IMPERSONATION_BLOCKED, 403, "Use your own workspace admin account to set up Shopify webhooks.");
+    const integrationId = z.string().cuid().parse(req.params.id);
+    z.object({}).strict().parse(req.body ?? {});
+    const data = await setupShopifyWebhooks({ tenantId: req.tenantId!, integrationId, userId: req.userId! });
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "ShopifyWebhookSetup", resourceId: integrationId,
+      newValues: { state: data.state, topics: data.topics.map(topic => ({ topic: topic.topic, status: topic.status })) }, ...extractRequestMeta(req) });
+    res.set("Cache-Control", "no-store").json({ success: true, data });
+  } catch (error) { next(error); }
+});
+
 router.get("/:id/shiprocket/shipments", requirePermission(Permissions.CONVERSATION_READ, Permissions.COMMERCE_MANAGE), async (req: RequestWithAuth, res, next) => {
   try { res.json({ success: true, data: await listShiprocketShipments(req.tenantId!, req.params.id, { userId: req.userId!, role: req.userRole!, chatAccess: req.customRole }) }); }
   catch (error) { next(error); }
@@ -162,6 +183,10 @@ const oauthStartSchema = z.object({
   label: z.string().trim().max(120).optional(),
   config: z.record(z.string(), z.unknown()).optional(),
   syncMode: z.enum(["IMPORT", "EXPORT", "BIDIRECTIONAL"]).default("BIDIRECTIONAL"),
+  purpose: z.literal("DISCOUNTS").optional(),
+  integrationId: z.string().cuid().optional(),
+}).superRefine((body, context) => {
+  if (body.purpose && (body.provider !== "SHOPIFY" || !body.integrationId)) context.addIssue({ code: "custom", message: "Discount authorization requires an existing Shopify connection." });
 });
 
 router.post(
@@ -179,6 +204,8 @@ router.post(
         label: body.label,
         config: body.config,
         syncMode: body.syncMode,
+        purpose: body.purpose,
+        integrationId: body.integrationId,
       });
       if (result.browserCookie) {
         const { state, browserNonce, secure } = result.browserCookie;

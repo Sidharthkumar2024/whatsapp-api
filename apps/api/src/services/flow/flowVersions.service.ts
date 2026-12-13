@@ -1,6 +1,9 @@
 import { prisma, Prisma, type ChatbotFlow } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { z } from "zod";
+import { assertNativeGraph } from "./nativeFlowCapabilities";
+import type { NativeAiChannel } from "../aiAgentChannelBinding.service";
+import type { FlowNode } from "./types";
 
 const contentSchema = z.object({
   nodes: z.string(),
@@ -16,6 +19,11 @@ const contentSchema = z.object({
 export type FlowContent = z.infer<typeof contentSchema>;
 type FlowScope = { tenantId: string; flowId: string; expectedRevision?: number };
 type VersionKind = "BASELINE" | "PUBLISH" | "UPDATE" | "ROLLBACK";
+
+async function validateBoundNativeContent(tx: Prisma.TransactionClient, tenantId: string, flowId: string, content: FlowContent) {
+  const bindings = await tx.nativeFlowBinding.findMany({ where: { tenantId, flowId, enabled: true }, select: { channel: true } });
+  for (const binding of bindings) assertNativeGraph(JSON.parse(content.nodes) as FlowNode[], binding.channel as NativeAiChannel, content.trigger);
+}
 
 export const versionSummaryFields = {
   version: true, kind: true, note: true, authorName: true, sourceVersion: true, createdAt: true,
@@ -90,6 +98,7 @@ export async function updateFlowDirectly(
     const existing = await lockFlow(tx, scope);
     const where = { id: scope.flowId, tenantId: scope.tenantId };
     const updated = await tx.chatbotFlow.update({ where, data: buildUpdate(existing) });
+    await validateBoundNativeContent(tx, scope.tenantId, scope.flowId, flowContent(updated));
     const publishes = updated.isPublished && !existing.isPublished;
     const tracksHistory = updated.isPublished || updated.isActive || updated.runtimeVersion != null;
     const contentChanged = JSON.stringify(flowContent(existing)) !== JSON.stringify(flowContent(updated));
@@ -122,6 +131,7 @@ export function publishFlow(
     }
     const content = source ? flowContent(source) : draftContent(flow);
     validate(content);
+    await validateBoundNativeContent(tx, scope.tenantId, scope.flowId, content);
     const updated = await tx.chatbotFlow.update({
       where: { id: flow.id, tenantId: flow.tenantId },
       data: { ...content, draft: Prisma.DbNull, isPublished: true, isActive: source || flow.isPublished ? flow.isActive : true },

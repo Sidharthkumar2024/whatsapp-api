@@ -32,6 +32,7 @@ import { isRetryableSendError } from "./retry";
 import { resolveWhatsAppMessageBilling, type WhatsAppMessageBilling } from "./metaBilling";
 import { hasGifTemplateHeader, isNativeGifSender } from "./metaMarketingMessages";
 import type { TemplateDeliveryFeeSource } from "../templateDeliveryFee.service";
+import { assertChannelAvailable } from "../channelAvailability.service";
 
 // Factory + back-compat thin wrappers (T-005 steps 1 + 2).
 //
@@ -81,6 +82,7 @@ function bindContext(
     sendList: (args) => adapter.sendList(args, ctx),
     sendCtaUrl: (args) => adapter.sendCtaUrl(args, ctx),
     sendCatalog: (args) => adapter.sendCatalog(args, ctx),
+    ...(adapter.sendProduct ? { sendProduct: (args: import("./types").SendProductArgs) => adapter.sendProduct!(args, ctx) } : {}),
     sendMpm: (args) => adapter.sendMpm(args, ctx),
     sendOrderDetails: (args) => adapter.sendOrderDetails(args, ctx),
     sendFlow: (args) => adapter.sendFlow(args, ctx),
@@ -223,6 +225,7 @@ export async function resolveWhatsAppRoute(
 export async function getWhatsAppProvider(
   selector?: ProviderSelector,
 ): Promise<WhatsAppProvider> {
+  await assertChannelAvailable("WHATSAPP", selector?.tenantId);
   return (await resolveWhatsAppRoute(selector)).provider;
 }
 
@@ -357,16 +360,19 @@ async function routedSend<R extends SendResult>(args: ProviderSelector & {
   kind: WhatsAppSendKind;
   send: (provider: WhatsAppProvider) => Promise<R>;
 }): Promise<R> {
+  await assertChannelAvailable("WHATSAPP", args.tenantId);
   const { provider, retryTarget } = await resolveWhatsAppRoute(args);
 
-  const attempt = (p: WhatsAppProvider) =>
-    sampledSend({
+  const attempt = async (p: WhatsAppProvider) => {
+    await assertChannelAvailable("WHATSAPP", args.tenantId);
+    return sampledSend({
       tenantId: args.tenantId,
       phoneNumberId: args.phoneNumberId,
       providerKey: providerKeyToEnum(p.key),
       kind: args.kind,
       send: () => args.send(p),
     });
+  };
 
   try {
     return await attempt(provider);
@@ -422,8 +428,11 @@ function assertExtraComponentsSupported(providerKey: string, parts: Array<Record
 export async function sendWhatsAppTemplate(
   args: Omit<SendTemplateArgs, "bizOpaqueCallbackData"> & ProviderSelector & {
     deliveryFee?: { templateId: string; source: TemplateDeliveryFeeSource };
+    /** Internal conditional-send guard after route/fee preparation, before I/O. */
+    beforeProviderSend?: () => Promise<void>;
   },
 ): Promise<string> {
+  await assertChannelAvailable("WHATSAPP", args.tenantId);
   const nativeGif = hasGifTemplateHeader(args.extraComponents);
   if (nativeGif && (!isNativeGifSender(args.marketingMessages, args) || args.marketingMessages.tenantId !== args.tenantId)) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "GIF templates require a WhatsApp number enrolled in Meta Marketing Messages.");
@@ -446,8 +455,9 @@ export async function sendWhatsAppTemplate(
     accessToken: args.accessToken,
     metaBillingDirect,
     kind: WhatsAppSendKind.TEMPLATE,
-    send: (provider) =>
-      provider.sendTemplate({
+    send: async (provider) => {
+      await args.beforeProviderSend?.();
+      return provider.sendTemplate({
         phoneNumberId: args.phoneNumberId,
         accessToken: args.accessToken,
         to: args.to,
@@ -457,7 +467,8 @@ export async function sendWhatsAppTemplate(
         ...(args.extraComponents?.length ? { extraComponents: assertExtraComponentsSupported(provider.key, args.extraComponents) } : {}),
         ...(nativeGif ? { marketingMessages: args.marketingMessages } : {}),
         ...(provider.key === "meta" && bizOpaqueCallbackData ? { bizOpaqueCallbackData } : {}),
-      }),
+      });
+    },
   });
   return result.providerMessageId;
 }

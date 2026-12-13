@@ -17,10 +17,29 @@ import { conversationNumberScope, resolveApiNumber, sendApiText } from "../servi
 import { recordReminderEvent } from "../services/reminderEvents.service";
 import { EVENT_NAME } from "../services/reminderRules";
 import { normalizePhone } from "../services/templateSend.service";
+import { exactTemplateApi } from "../services/exactTemplateApi.service";
+import { exactTemplateSelectionSchema, exactTemplateSendSchema } from "../services/exactTemplateApiContract";
 
 const router = Router();
 
 router.use(requireApiKey);
+
+// Additive Chair Manage contract. Legacy name-based sends remain unchanged.
+router.get("/templates/:templateId/exact", async (req: RequestWithApiKey, res, next) => {
+  try {
+    const selection = exactTemplateSelectionSchema.parse(req.query);
+    const templateId = z.string().regex(/^[A-Za-z0-9_-]{1,191}$/u).parse(req.params.templateId);
+    const data = await exactTemplateApi.proof({ tenantId: req.tenantId!, apiKeyId: req.apiKeyId! }, { ...selection, templateId });
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+});
+router.post("/messages/template-exact", async (req: RequestWithApiKey, res, next) => {
+  try {
+    const data = await exactTemplateApi.send({ tenantId: req.tenantId!, apiKeyId: req.apiKeyId! }, exactTemplateSendSchema.parse(req.body));
+    res.status(data.duplicate ? 200 : 202).json({ success: true, data });
+  } catch (error) { next(error); }
+});
 
 const numberIdSchema = z.string().trim().min(1).max(40);
 

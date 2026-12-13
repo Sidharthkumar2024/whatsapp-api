@@ -1,3 +1,5 @@
+import { assertExternallyManagedDomain, assertUnmanagedHostname, MANAGED_RESELLER_TOKEN_PREFIX } from "../lib/resellerManagedHost";
+import { requirePartnerFirstTermPaid } from "../middleware/partnerFirstTerm";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
@@ -13,14 +15,13 @@ import {
   UserRole,
 } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
-import { requirePartnerFirstTermPaid } from "../middleware/partnerFirstTerm";
 import {
   PartnerCapabilities,
   requirePartnerCapability,
   requirePermission,
+  requirePlatformRequestPolicy,
 } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
-import { assertExternallyManagedDomain, assertUnmanagedHostname, MANAGED_RESELLER_TOKEN_PREFIX } from "../lib/resellerManagedHost";
 import {
   buildDomainRecords,
   checkDomain,
@@ -57,6 +58,7 @@ const updateSchema = z.object({
 
 router.use(
   requireAuth,
+  requirePlatformRequestPolicy,
   requirePermission(Permissions.WHITELABEL_CONFIG),
   requirePartnerCapability(PartnerCapabilities.BRANDING_MANAGE),
   requirePartnerFirstTermPaid,

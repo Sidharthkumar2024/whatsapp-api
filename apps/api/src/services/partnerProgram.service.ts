@@ -1,3 +1,4 @@
+import { assertPartnerFirstTermPaid, firstTermPaymentRequired, firstTermPaymentSelect } from "./partnerFirstTerm.service";
 import { prisma, Prisma, SubscriptionStatus } from "@nexaflow/db";
 import { ApiError, ErrorCodes, WalletTransactionDirection, WalletTransactionType, WalletType } from "@nexaflow/shared";
 import { applyWalletEntryInTransaction } from "./wallet.service";
@@ -6,7 +7,6 @@ import { lockTenantPlans } from "./customerPlanCheckout.service";
 import { consumePrepaidAccount, findBundlePurchaseReplay, findPrepaidAccount, getAccountBundleStatus, lockPartnerAccountEntitlements, purchaseAccountBundleInTransaction, type AccountBundlePurchaseInput } from "./partnerAccountBundles.service";
 import { invalidatePartnerCustomerAuth, restorePaidPartnerCustomer } from "./partnerAccountLifecycle.service";
 import { partnerCommerceTransaction as serializable } from "./partnerCommerceTransaction";
-import { assertPartnerFirstTermPaid, firstTermPaymentRequired, firstTermPaymentSelect } from "./partnerFirstTerm.service";
 import { levelOf, normalizeDiscounts, quoteUpgrade, quoteYear, type PartnerLevel, type Quote } from "./partnerPricing";
 
 /**
@@ -192,7 +192,8 @@ export async function payTierFeeInTransaction(
 /**
  * Pays one term of the partner's tier fee from its PARTNER_CREDIT wallet.
  * Allowed when overdue or in the last 30 days; the new term starts where the
- * paid one ends, so paying early never loses days.
+ * paid one ends, so paying early never loses days. Serializable, so two
+ * clicks can't both pay.
  */
 export async function payTierFee(
   partnerTenantId: string,
@@ -202,24 +203,27 @@ export async function payTierFee(
 ) {
   const pay = () => serializable(async (tx) => {
     const partner = await partnerWithTier(tx, partnerTenantId);
-    if (!partner) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your account has no partner tier yet.");
+    if (!partner?.partnerTier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your account has no partner tier yet.");
     const tier = partner.partnerTier;
-    if (tier && !tier.isActive) {
-      throw new ApiError(ErrorCodes.CONFLICT, 409, "Your assigned partner tier is inactive. Contact Support before paying.");
-    }
-    if (expected && (!tier || tier.id !== expected.tierId || tier.feePaise !== expected.amountPaise ||
+    if (tier.isActive === false) throw new ApiError(ErrorCodes.CONFLICT, 409, "Your assigned partner tier is inactive. Contact Support before paying.");
+    if (expected && (tier.id !== expected.tierId || tier.feePaise !== expected.amountPaise ||
         tier.termMonths !== expected.termMonths || partner.partnerTierPaidUntil?.getTime() !== expected.paidUntil?.getTime())) {
       throw new ApiError(ErrorCodes.CONFLICT, 409, "Your partner plan terms changed. Refresh your plan and review the price and term before paying.");
     }
     const receipt = await payTierFeeInTransaction(tx, partner, actorUserId, now);
     return { receipt, firstPaidTerm: partner.partnerTierPaidUntil === null };
   });
+  let paid;
   try {
-    return await pay();
+    paid = await pay();
   } catch (error) {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2034") throw error;
-    return pay();
+    paid = await pay();
   }
+  if (paid.firstPaidTerm) {
+    await (await import("./whiteLabelSetupEmail.service")).requestSavedWhiteLabelSetupEmails(partnerTenantId).catch(() => undefined);
+  }
+  return paid.receipt;
 }
 
 /** Super Admin: record a fee paid outside the wallet (bank transfer, waiver). */
@@ -284,10 +288,9 @@ export async function getPartnerProgramStatus(partnerTenantId: string, now = new
  */
 export async function trialSubscriptionFields(tx: Tx, partnerTenantId: string, now = new Date()) {
   const partner = await partnerWithTier(tx, partnerTenantId);
+  if (partner) assertPartnerFirstTermPaid(partner);
   const tier = partner?.partnerTier;
-  if (!partner) return null;
-  assertPartnerFirstTermPaid(partner);
-  if (!tier) return null;
+  if (!partner || !tier) return null;
   const c = await counts(tx, partner, tier.termMonths, now);
   if (c.activeTrials >= tier.maxTrials) {
     throw new ApiError(ErrorCodes.CONFLICT, 409, `Your tier allows ${tier.maxTrials} trials at a time. Activate or let a trial end first.`);
@@ -300,6 +303,7 @@ export async function trialSubscriptionFields(tx: Tx, partnerTenantId: string, n
 /** Explicit enrollment on creation only; changing a tier never backfills existing customers. */
 export async function recordPartnerActivationDeadline(tx: Tx, partnerTenantId: string, customerTenantId: string, now: Date) {
   const partner = await partnerWithTier(tx, partnerTenantId);
+  if (partner) assertPartnerFirstTermPaid(partner);
   const tier = partner?.partnerTier;
   if (!partner || !tier?.unpaidActivationEnabled) return null;
   await lockPartnerAccountEntitlements(tx, partnerTenantId);
@@ -538,10 +542,9 @@ export async function planChangeForTierPartner(tx: Tx, args: {
 }): Promise<{ isTrial: boolean; trialEndsAt: Date | null; currentPeriodStart: Date; currentPeriodEnd: Date } | null> {
   const now = args.now ?? new Date();
   const partner = await partnerWithTier(tx, args.partnerTenantId);
+  if (partner) assertPartnerFirstTermPaid(partner);
   const tier = partner?.partnerTier;
-  if (!partner) return null;
-  assertPartnerFirstTermPaid(partner);
-  if (!tier) return null;
+  if (!partner || !tier) return null;
   if (!args.current || args.current.currentPeriodEnd <= now || (args.current.isTrial && args.current.trialEndsAt && args.current.trialEndsAt <= now)) {
     throw new ApiError(ErrorCodes.CONFLICT, 409, "Activate or renew this customer before changing their plan.");
   }

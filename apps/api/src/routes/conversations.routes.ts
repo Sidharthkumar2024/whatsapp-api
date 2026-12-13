@@ -42,9 +42,11 @@ import {
 import { routeBestAgent } from "../services/agentRouter.service";
 import { emitToConversation, emitToTenant } from "../lib/realtime";
 import { emitWebhookEvent } from "../services/webhook.service";
-import { conversationAssignmentScope, conversationReaderRoles, conversationScopeConditions, isChatRestricted, type ChatAccess } from "../services/conversationAccess";
+import { conversationAssignmentScope, conversationReaderRoles, conversationScopeConditions, type ChatAccess } from "../services/conversationAccess";
 import { setConversationChatbotPause } from "../services/chatbotPause.service";
 import { signReply } from "../services/customRole.service";
+import { assertChannelAvailable, assertConversationHistoryChannelAvailable, getEffectiveChannelAvailability, getConversationHistoryChannelAvailability, SUPPORTED_INBOX_CHANNELS } from "../services/channelAvailability.service";
+import { canUseCallHistoryFilters, conversationActivityConditions, inboxDiscoveryQuerySchema, withActiveVisualFlowFilter } from "../services/conversationDiscovery.service";
 
 const router = Router();
 
@@ -59,7 +61,6 @@ router.use(requireAuth, requireTenantScope);
 // including notes, AI actions and sends that delegate to another service.
 router.param("id", async (req: RequestWithAuth, _res, next, conversationId) => {
   // Agents and any custom role that limits chats (ADR-073/087).
-  if (!isChatRestricted(req.userRole, req.customRole)) return next();
   try {
     const conversation = await prisma.conversation.findFirst({
       where: {
@@ -67,9 +68,15 @@ router.param("id", async (req: RequestWithAuth, _res, next, conversationId) => {
         tenantId: req.tenantId!,
         ...conversationAssignmentScope(req.userRole, req.userId, req.customRole),
       },
-      select: { id: true },
+      select: { id: true, channel: true },
     });
     if (!conversation) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+    // Platform oversight/cleanup retains saved history; customer direct URLs
+    // cannot reopen an administratively disabled channel.
+    if (req.userRole !== UserRole.SUPER_ADMIN || !["GET", "DELETE"].includes(req.method)) {
+      if (req.method === "GET") await assertConversationHistoryChannelAvailable(conversation.channel, req.tenantId!);
+      else await assertChannelAvailable(conversation.channel, req.tenantId);
+    }
     next();
   } catch (error) {
     next(error);
@@ -117,6 +124,7 @@ const listSchema = z.object({
   cursor: z.string().min(1).max(128).optional(),
   assignedToMe: z.coerce.boolean().optional(),
   assignment: z.enum(["mine", "unassigned", "assigned", "all"]).optional(),
+  assignedAgentId: z.string().trim().min(1).max(64).optional(),
   isActive: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
   // Open = active and not pending; Pending = waiting on the customer; Done = closed.
   status: z.enum(["open", "pending", "done"]).optional(),
@@ -128,8 +136,8 @@ const listSchema = z.object({
   wabaNumberId: inboxNumberId.optional(),
   includePrimaryFallback: z.literal("true").optional(),
   // Omnichannel (T-042): filter by channel (WHATSAPP/INSTAGRAM/FACEBOOK/WEBCHAT).
-  channel: z.enum(["WHATSAPP", "INSTAGRAM", "FACEBOOK", "WEBCHAT"]).optional(),
-});
+  channel: z.enum(["WHATSAPP", "INSTAGRAM", "FACEBOOK", "WEBCHAT", "TELEGRAM"]).optional(),
+}).extend(inboxDiscoveryQuerySchema.shape);
 
 async function inboxNumberScope(tenantId: string, numberId: string, includePrimaryFallback: boolean) {
   if (!includePrimaryFallback) return { where: { wabaNumberId: numberId } };
@@ -207,6 +215,16 @@ function inboxTemplateScope(req: RequestWithAuth) {
   };
 }
 
+// Server-derived read/send split; no caller-controlled bypass of channel policy.
+router.get("/channels", requirePermission(Permissions.CONVERSATION_READ), async (req: RequestWithAuth, res, next) => {
+  try {
+    const [history, sending] = await Promise.all([getConversationHistoryChannelAvailability(req.tenantId!), getEffectiveChannelAvailability(req.tenantId)]);
+    if (req.customRole?.numberIds?.length) { history.channels.TELEGRAM = false; sending.channels.TELEGRAM = false; }
+    res.json({ success: true, data: { history: history.channels, sending: sending.channels,
+      discovery: { calls: Boolean(history.channels.WHATSAPP) && await canUseCallHistoryFilters(req), botActive: true } } });
+  } catch (error) { next(error); }
+});
+
 router.get(
   "/:id/approved-templates",
   requirePermission(Permissions.CONVERSATION_REPLY),
@@ -271,6 +289,7 @@ router.get(
   requirePermission(Permissions.CONVERSATION_READ),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      if (!(await getConversationHistoryChannelAvailability(req.tenantId!)).channels.WHATSAPP) { res.set("Cache-Control", "private, no-store").json({ success: true, data: { count: 0 } }); return; }
       const count = await prisma.conversation.count({
         where: {
           tenantId: req.tenantId!,
@@ -293,7 +312,10 @@ router.get(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const q = listSchema.parse(req.query);
-      const where: Record<string, unknown> = { tenantId: req.tenantId };
+      if (q.botStatus && q.botActiveOnly) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose one bot status filter.");
+      const availability = await getConversationHistoryChannelAvailability(req.tenantId!);
+      if (q.channel && !availability.channels[q.channel]) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "This messaging channel is unavailable.");
+      let where: Prisma.ConversationWhereInput = { tenantId: req.tenantId! };
       // Access rules go into AND (below) so the assignment filter can only narrow them.
       const accessConditions = conversationScopeConditions(req.userRole, req.userId, req.customRole);
       if (req.userRole !== UserRole.AGENT) {
@@ -313,16 +335,28 @@ router.get(
       if (q.slaBreached === false) where.slaBreachedAt = null;
       // Conversations snoozed until a future time drop out of the active inbox.
       const inboxConditions: Prisma.ConversationWhereInput[] = [
+        { channel: { in: SUPPORTED_INBOX_CHANNELS.filter(channel => availability.channels[channel]) } },
         { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: new Date() } }] },
         onlyHiddenCampaignMessages,
         ...accessConditions,
       ];
+      if (q.assignedAgentId && req.userRole !== UserRole.AGENT) {
+        inboxConditions.push({ agentId: q.assignedAgentId, agent: { tenantId: req.tenantId } });
+      }
       if (q.wabaNumberId) {
         const numberScope = await inboxNumberScope(req.tenantId!, q.wabaNumberId, Boolean(q.includePrimaryFallback));
         Object.assign(where, numberScope.where);
         if (numberScope.fallback) inboxConditions.push(numberScope.fallback);
       }
+      inboxConditions.push(...await conversationActivityConditions(req, q));
       where.AND = inboxConditions;
+      // Every discovery predicate is applied before either pagination mode.
+      // Agents retain primary reads so reassignment is not exposed by replica lag.
+      const db = req.userRole === UserRole.AGENT ? prisma : prismaRead;
+      const botStatus = q.botStatus ?? (q.botActiveOnly ? "active" : undefined);
+      if (botStatus === "active" || botStatus === "running" || botStatus === "waiting") {
+        where = await withActiveVisualFlowFilter(where, req.tenantId!, db, botStatus);
+      }
 
       // Cursor pagination (T-102). The composite (lastMessageAt, id) cursor
       // tolerates ties when many conversations share the same millisecond
@@ -352,7 +386,6 @@ router.get(
       }
 
       // Replica lag must not let an Agent keep seeing a reassigned chat.
-      const db = req.userRole === UserRole.AGENT ? prisma : prismaRead;
       const take = q.limit + 1; // fetch one extra to know if there's a next page
       const items = await db.conversation.findMany({
         where,
@@ -434,7 +467,9 @@ router.get(
   requirePermission(Permissions.CONVERSATION_READ),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      const availability = await getConversationHistoryChannelAvailability(req.tenantId!);
       if (req.query.inbox === "1") {
+        if (!availability.channels.WHATSAPP) { res.json({ success: true, data: { mine: 0, assigned: 0, unassigned: 0, all: 0, unread: 0 } }); return; }
         const query = listSchema.pick({ wabaNumberId: true }).safeParse(req.query);
         if (!query.success) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Invalid WhatsApp number.");
         const { wabaNumberId } = query.data;
@@ -464,7 +499,8 @@ router.get(
       }
       // Counts use the same access rules as the list (ADR-087).
       const scope = conversationAssignmentScope(req.userRole, req.userId, req.customRole);
-      const base: Prisma.ConversationWhereInput = { tenantId: req.tenantId, ...onlyHiddenCampaignMessages, ...scope };
+      const base: Prisma.ConversationWhereInput = { tenantId: req.tenantId, ...onlyHiddenCampaignMessages, ...scope,
+        channel: { in: SUPPORTED_INBOX_CHANNELS.filter(channel => availability.channels[channel]) } };
       const [mine, unassigned, all] = await Promise.all([
         prismaRead.conversation.count({ where: { ...base, agentId: req.userId } }),
         req.userRole === UserRole.AGENT
@@ -603,6 +639,7 @@ router.patch(
 
 router.post("/read-all", requirePermission(Permissions.CONVERSATION_READ), async (req: RequestWithAuth, res, next) => {
   try {
+    await assertChannelAvailable("WHATSAPP", req.tenantId);
     const { wabaNumberId } = z.object({ wabaNumberId: inboxNumberId.optional() }).strict().parse(req.body);
     const tenantId = req.tenantId!;
     const readAt = new Date();
@@ -773,6 +810,9 @@ router.post(
         conversationId: req.params.id,
         body: await applyInboxSignature(req, body, includeSignature),
         replyToMessageId,
+        actorImpersonating: req.impersonating || Boolean(req.actorUserId),
+        actorAuthSessionVersion: req.authSessionVersion,
+        actorPlatformSessionId: req.platformSessionId,
         actorUserId: req.userId,
         isHumanInboxReply: true,
         reason: `Conversation reply ${req.params.id}`,
@@ -1140,6 +1180,9 @@ router.post(
             mediaUrl: body.mediaUrl,
             mediaType: body.mediaType,
             replyToMessageId: body.replyToMessageId,
+            actorImpersonating: req.impersonating || Boolean(req.actorUserId),
+            actorAuthSessionVersion: req.authSessionVersion,
+            actorPlatformSessionId: req.platformSessionId,
             actorUserId: req.userId,
             isHumanInboxReply: true,
             reason: "Inbox reply",

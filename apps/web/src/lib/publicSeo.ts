@@ -23,12 +23,14 @@ export function publicPageUrl(path: string): string {
 export function publicPageMetadata(path: string, title: string, description: string): Metadata {
   const url = publicPageUrl(path);
   const sharedTitle = `${title} · ${PUBLIC_BRAND}`;
+  const image = { url: publicPageUrl("/opengraph-image"), width: 1200, height: 630,
+    alt: `${PUBLIC_BRAND} — WhatsApp for Shopify, WooCommerce and e-commerce teams` };
   return {
     title: { absolute: sharedTitle }, description,
     alternates: { canonical: url },
     robots: { index: true, follow: true, googleBot: { index: true, follow: true } },
-    openGraph: { type: "website", title: sharedTitle, description, url, siteName: PUBLIC_BRAND, locale: "en_IN" },
-    twitter: { card: "summary", title: sharedTitle, description },
+    openGraph: { type: "website", title: sharedTitle, description, url, siteName: PUBLIC_BRAND, locale: "en_IN", images: [image] },
+    twitter: { card: "summary_large_image", title: sharedTitle, description, images: [image.url] },
   };
 }
 

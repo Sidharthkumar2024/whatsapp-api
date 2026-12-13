@@ -15,6 +15,7 @@ import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   REVIEW_REQUEST_DESCRIPTION_PREFIX,
   assertReviewTemplateAllowed,
+  assertReviewSenderBinding,
   buildReviewTemplateParams,
   getReviewRequestDetail,
   getReviewRequestSummary,
@@ -22,8 +23,8 @@ import {
   isHttpsReviewDestination,
   listAvailableReviewTemplates,
   resolveReviewSendConfig,
+  reviewSenderBinding,
 } from "../services/reviewRequest.service";
-import { resolveMessageCostCredits } from "../services/billing.service";
 import { assertCampaignQuota } from "../services/quota.service";
 
 const router = Router();
@@ -47,28 +48,27 @@ const createSchema = z.object({
 
 router.get("/config", requirePermission(Permissions.CAMPAIGN_CREATE), async (req: RequestWithAuth, res, next) => {
   try {
-    const [templatesResult, senderResult, costPerMessage, tenant] = await Promise.all([
-      listAvailableReviewTemplates(req.tenantId!).then((value) => ({ value })).catch((error: Error) => ({ error })),
-      resolveReviewSendConfig(req.tenantId!).then((value) => ({ value })).catch((error: Error) => ({ error })),
-      resolveMessageCostCredits(),
-      prisma.tenant.findUnique({ where: { id: req.tenantId! }, select: { providerOwnership: true } }),
-    ]);
-    const templates = "value" in templatesResult ? templatesResult.value : [];
+    const senderResult = await resolveReviewSendConfig(req.tenantId!).then((value) => ({ value })).catch((error: unknown) => {
+      if (error instanceof ApiError && error.statusCode < 500) return { error };
+      throw error;
+    });
     const sender = "value" in senderResult ? senderResult.value : null;
+    const templates = sender ? await listAvailableReviewTemplates(req.tenantId!, sender) : [];
+    res.set("Cache-Control", "private, no-store");
     res.json({
       success: true,
       data: {
         sender: {
-          ownership: sender?.ownership ?? tenant?.providerOwnership ?? "NEXAFLOW_OWNED",
+          billing: "META_DIRECT",
           phoneNumberId: sender?.phoneNumberId ?? "",
+          displayPhoneNumber: sender?.displayPhoneNumber ?? null,
           configured: Boolean(sender),
           error: sender ? null : ("error" in senderResult ? senderResult.error.message : "Sender unavailable"),
         },
-        templates: templates.map((template) => ({
+        templates: templates.map(({ metaTemplateId: _metaTemplateId, ...template }) => ({
           ...template,
           variableCount: getReviewTemplateVariableCount(template.bodyText),
         })),
-        costPerMessage,
       },
     });
   } catch (err) {
@@ -117,7 +117,8 @@ router.post(
       if (numbers.length === 0) {
         throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "No valid E.164 recipient numbers were found.");
       }
-      const template = await assertReviewTemplateAllowed(req.tenantId!, body.templateId);
+      const sender = await resolveReviewSendConfig(req.tenantId!);
+      const template = await assertReviewTemplateAllowed(req.tenantId!, body.templateId, sender);
       const requiredParams = getReviewTemplateVariableCount(template.bodyText);
       if (requiredParams < 2) {
         throw new ApiError(
@@ -143,6 +144,7 @@ router.post(
         reviewUrl: body.reviewUrl,
         businessName: body.businessName,
         consentConfirmed: true,
+        reviewSender: reviewSenderBinding(sender),
       };
       const campaign = await prisma.campaign.create({
         data: {
@@ -207,6 +209,9 @@ router.post(
         },
       });
       if (!campaign) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Sendable review request not found.");
+      const sender = await resolveReviewSendConfig(req.tenantId!);
+      assertReviewSenderBinding(campaign.description, sender);
+      await assertReviewTemplateAllowed(req.tenantId!, campaign.templateId, sender);
       if (campaign.status === CampaignStatus.PAUSED) {
         await enqueueCampaignResume(campaign.id);
       } else {

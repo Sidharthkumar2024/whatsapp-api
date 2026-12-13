@@ -1,4 +1,7 @@
+import { startPartnerWalletTopUpWorker, stopPartnerWalletTopUpWorker } from "./services/partnerWalletTopUp.service";
+import swiftUpiWebhookRoutes from "./routes/swiftupi-webhook.routes";
 import "dotenv/config";
+import shopifyCommerceRoutes from "./routes/shopify-commerce.routes";
 import express, { Express, NextFunction, Request, Response } from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -7,13 +10,7 @@ import { closeRedis, pingRedis } from "./lib/redis";
 import { closeQueues } from "./lib/queue";
 import { attachRealtime, closeRealtime } from "./lib/realtime";
 import { getAllowedWebOrigins } from "./lib/webOrigins";
-import {
-  CUSTOMER_PORTAL_HOST_CHECK,
-  MANAGED_RESELLER_READY_CHECK,
-  customerPortalCors,
-  verifyCustomerPortalHost,
-  verifyManagedResellerReadinessHost,
-} from "./lib/customerWebOrigin";
+import { CUSTOMER_PORTAL_HOST_CHECK, MANAGED_RESELLER_READY_CHECK, customerPortalCors, verifyCustomerPortalHost, verifyManagedResellerReadinessHost } from "./lib/customerWebOrigin";
 import {
   initSentry,
   httpMetricsMiddleware,
@@ -21,6 +18,7 @@ import {
 } from "./lib/observability";
 import { errorHandler } from "./middleware/errorHandler";
 import { redisRateLimit } from "./middleware/redisRateLimit";
+import { telegramWebhookJson } from "./middleware/telegramWebhookJson";
 import {
   authMiddleware,
   blockDangerousImpersonationActions,
@@ -36,12 +34,15 @@ import leadsRoutes from "./routes/leads.routes";
 import templatesRoutes from "./routes/templates.routes";
 import campaignsRoutes from "./routes/campaigns.routes";
 import conversationsRoutes from "./routes/conversations.routes";
+import inboxCommerceRoutes from "./routes/inbox-commerce.routes";
 import aiRoutes from "./routes/ai.routes";
+import adCreativeRoutes from "./routes/ad-creative.routes";
 import analyticsRoutes from "./routes/analytics.routes";
 import reportsRoutes from "./routes/reports.routes";
 import csatRoutes from "./routes/csat.routes";
 import publicHelpRoutes from "./routes/public-help.routes";
 import adminRoutes from "./routes/admin.routes";
+import adminPlanEntitlementsRoutes from "./routes/admin-plan-entitlements.routes";
 import impersonationRoutes from "./routes/impersonation.routes";
 import supportAccessRoutes from "./routes/support-access.routes";
 import whatsAppCallsRoutes from "./routes/whatsapp-calls.routes";
@@ -56,6 +57,12 @@ import appointmentsRoutes, {
 import flowsRoutes from "./routes/flows.routes";
 import chatbotRoutes from "./routes/chatbot.routes";
 import socialRoutes from "./routes/social.routes";
+import socialCommentAutomationRoutes from "./routes/social-comment-automation.routes";
+import youtubeLiveChatRoutes from "./routes/youtube-live-chat.routes";
+import { telegramRouter, telegramPublicRouter } from "./routes/telegram.routes";
+import socialYouTubeOAuthRoutes from "./routes/social-youtube-oauth.routes";
+import socialLinkedInOAuthRoutes from "./routes/social-linkedin-oauth.routes";
+import socialMetaOAuthRoutes from "./routes/social-meta-oauth.routes";
 import commerceRoutes from "./routes/commerce.routes";
 import webhooksRoutes from "./routes/webhooks.routes";
 import domainsRoutes from "./routes/domains.routes";
@@ -114,6 +121,11 @@ import automationRulesRoutes from "./routes/automation-rules.routes";
 import businessHoursRoutes from "./routes/business-hours.routes";
 import { startFlowTimeTriggerWorker } from "./services/flow/flowTimeTriggers.service";
 import { startReminderWorker } from "./services/reminder.service";
+import { startNativeAiReplyWorker, stopNativeAiReplyWorker } from "./services/nativeAiReply.worker";
+import { startCommentAutomationWorker, stopCommentAutomationWorker } from "./services/commentAutomation.worker";
+import { startSocialCommentAutomationWorker, stopSocialCommentAutomationWorker } from "./services/socialCommentAutomation.worker";
+import { startYouTubeLiveChatWorker, stopYouTubeLiveChatWorker } from "./services/youtubeLiveChat.worker";
+import { startTelegramWorker, stopTelegramWorker } from "./services/telegram.worker";
 import autoRemindersRoutes from "./routes/auto-reminders.routes";
 import { apiRateLimitKey, apiRateLimitMax } from "./middleware/apiRateLimit";
 import inboxAutoReplyRoutes from "./routes/inbox-auto-reply.routes";
@@ -125,6 +137,9 @@ import segmentsRoutes from "./routes/segments.routes";
 import chatWidgetsRoutes from "./routes/chat-widgets.routes";
 import kanbanRoutes from "./routes/kanban.routes";
 import smsRoutes from "./routes/sms.routes";
+import { startSmsScheduleWorker, stopSmsScheduleWorker } from "./services/smsSchedule.worker";
+import { startEmailMarketingWorker, stopEmailMarketingWorker } from "./services/emailCampaign.worker";
+import { publicEmailUnsubscribeRouter } from "./routes/email-unsubscribe.routes";
 import agentTasksRoutes from "./routes/agent-tasks.routes";
 import instagramRoutes from "./routes/instagram.routes";
 import facebookRoutes from "./routes/facebook.routes";
@@ -136,6 +151,10 @@ import onboardingRoutes from "./routes/onboarding.routes";
 import customerAccountProfileRoutes from "./routes/customer-account-profile.routes";
 import dripSequencesRoutes from "./routes/drip-sequences.routes";
 import metaAdsRoutes from "./routes/meta-ads.routes";
+import whatsappAdsRoutes from "./routes/whatsapp-ads.routes";
+import needsAttentionRoutes from "./routes/needs-attention.routes";
+import adPlansRoutes from "./routes/ad-plans.routes";
+import channelAvailabilityRoutes, { adminChannelAvailabilityRouter } from "./routes/channel-availability.routes";
 import googleAdsRoutes from "./routes/google-ads.routes";
 import adsOAuthRoutes from "./routes/ads-oauth.routes";
 import devicesRoutes from "./routes/devices.routes";
@@ -149,7 +168,6 @@ import followUpTasksRoutes from "./routes/follow-up-tasks.routes";
 import customerWalletsRoutes from "./routes/customer-wallets.routes";
 import razorpayWebhookRoutes from "./routes/razorpay-webhook.routes";
 import stripeWebhookRoutes from "./routes/stripe-webhook.routes";
-import swiftUpiWebhookRoutes from "./routes/swiftupi-webhook.routes";
 import adminRechargeRequestsRoutes from "./routes/admin-recharge-requests.routes";
 import creditLinesRoutes from "./routes/credit-lines.routes";
 import adminPaymentsRoutes from "./routes/admin-payments.routes";
@@ -348,10 +366,9 @@ function configuredTrustProxy(): number | false {
 app.set("trust proxy", configuredTrustProxy());
 app.use(helmet());
 
-// Caddy calls this on the private Docker network before forwarding a branded
-// page or asset. The public API site blocks this route.
+// Private reverse-proxy checks use the actual Host before browser CORS.
+// The public API listener rejects these paths.
 app.get(CUSTOMER_PORTAL_HOST_CHECK, verifyCustomerPortalHost);
-app.use("/app", partnerAndroidDownloadRoutes);
 app.get(MANAGED_RESELLER_READY_CHECK, verifyManagedResellerReadinessHost);
 
 app.use((req, res, next) => {
@@ -370,12 +387,21 @@ app.use((req, res, next) => {
 // request, including 404s and rate-limited bounces.
 app.use(httpMetricsMiddleware);
 
+// The download handler verifies the requesting branded host and paid build.
+app.use("/app", partnerAndroidDownloadRoutes);
+
 // Structured request logging with correlation IDs
 app.use(requestLoggerMiddleware());
 
 app.use(
   cors<Request>(customerPortalCors(allowedWebOrigins, (origin) => logger.warn({ origin }, "CORS request from unauthorized origin"))),
 );
+
+// The Telegram-specific limit must run before the global JSON parser. The
+// webhook verifies the saved route, secret and epoch before accepting work.
+app.use("/api/v1/public/telegram", redisRateLimit({
+  name: "telegram-webhook", windowMs: 60_000, max: 600,
+}), telegramWebhookJson, telegramPublicRouter);
 
 // Meta webhook must accept raw JSON with no rate limiting; mount before
 // the global rate limiter and before auth.
@@ -406,6 +432,7 @@ const publicBookingLimiter = redisRateLimit({
   max: PUBLIC_BOOKING_RATE_LIMIT_MAX,
 });
 app.use("/public/booking", publicBookingLimiter, publicBookingRouter);
+app.use("/public/email-unsubscribe", redisRateLimit({ name: "public-email-unsubscribe", windowMs: 15 * 60 * 1000, max: 60 }), publicEmailUnsubscribeRouter);
 
 // E-commerce store webhooks (Shopify / WooCommerce). HMAC-authenticated
 // per integration; rate-limited per IP so a misbehaving store can't
@@ -495,6 +522,7 @@ app.use("/api/v1/leads", leadsRoutes);
 app.use("/api/v1/templates", templatesRoutes);
 app.use("/api/v1/campaigns", campaignsRoutes);
 app.use("/api/v1/review-requests", reviewRequestsRoutes);
+app.use("/api/v1/conversations", inboxCommerceRoutes);
 app.use("/api/v1/conversations", conversationsRoutes);
 app.use("/api/v1/inbox-settings", inboxSettingsRoutes);
 app.use("/api/v1/pipelines", pipelinesRouter);
@@ -502,6 +530,7 @@ app.use("/api/v1/deals", dealsRouter);
 app.use("/api/v1/whatsapp", whatsappRoutes);
 app.use("/api/v1/whatsapp-calls", whatsAppCallsRoutes);
 app.use("/api/v1/ai", aiRoutes);
+app.use("/api/v1/ad-creative", adCreativeRoutes);
 app.use("/api/v1/analytics", analyticsRoutes);
 app.use("/api/v1/reports", reportsRoutes);
 app.use("/api/v1/csat", csatRoutes);
@@ -513,6 +542,9 @@ app.use("/api/v1/admin/platform-settings", adminPlatformSettingsRoutes);
 app.use("/api/v1/admin/template-starters", adminTemplateStartersRoutes);
 app.use("/api/v1/admin/chatbot-starters", adminChatbotStartersRoutes);
 app.use("/api/v1/admin/review-requests", adminReviewRequestsRoutes);
+app.use("/api/v1/channel-availability", channelAvailabilityRoutes);
+app.use("/api/v1/admin/channel-availability", adminChannelAvailabilityRouter);
+app.use("/api/v1/admin/plans", adminPlanEntitlementsRoutes);
 app.use("/api/v1/admin", adminRoutes);
 app.use("/api/v1/canned-replies", cannedRepliesRoutes);
 app.use("/api/v1/support-tickets", supportTicketsRoutes);
@@ -520,7 +552,13 @@ app.use("/api/v1/services", servicesRoutes);
 app.use("/api/v1/appointments", appointmentsRoutes);
 app.use("/api/v1/flows", flowsRoutes);
 app.use("/api/v1/chatbot", chatbotRoutes);
+app.use("/api/v1/social/youtube/oauth", socialYouTubeOAuthRoutes);
+app.use("/api/v1/social/linkedin/oauth", socialLinkedInOAuthRoutes);
+app.use("/api/v1/social/meta/oauth", socialMetaOAuthRoutes);
+app.use("/api/v1/social/comment-automation", socialCommentAutomationRoutes);
+app.use("/api/v1/youtube/live-chat", youtubeLiveChatRoutes);
 app.use("/api/v1/social", socialRoutes);
+app.use("/api/v1/telegram", telegramRouter);
 app.use("/api/v1/commerce", commerceRoutes);
 // Razorpay webhook — public, HMAC-authenticated, and must be mounted
 // before the tenant-scoped /api/v1/webhooks router below. That router
@@ -583,7 +621,12 @@ app.use("/api/v1/partner/demo", demoRoutes);
 app.use("/api/v1/partner/proposals", proposalRoutes);
 // Public "Become a partner" form: 5 applications per IP per hour.
 const partnerApplyLimiter = redisRateLimit({ name: "public-partner-apply", windowMs: 60 * 60 * 1000, max: 5 });
-app.use("/api/v1/public/partner-applications", partnerApplyLimiter, publicPartnerApplicationRouter);
+app.use("/api/v1/shopify-commerce", shopifyCommerceRoutes);
+app.use("/api/v1/public/partner-applications", (req, res, next) => {
+  // Browsing available tiers must not consume the registration submission quota.
+  if (req.method !== "POST") return next();
+  return partnerApplyLimiter(req, res, next);
+}, publicPartnerApplicationRouter);
 // Brand + paused state for partner custom domains: 120 lookups per IP per minute.
 const portalStatusLimiter = redisRateLimit({ name: "public-portal-status", windowMs: 60 * 1000, max: 120 });
 app.use("/api/v1/public/portal-status", portalStatusLimiter, publicPortalStatusRoutes);
@@ -646,6 +689,9 @@ app.use("/api/v1/onboarding", onboardingRoutes);
 app.use("/api/v1/customer/account-profile", customerAccountProfileRoutes);
 app.use("/api/v1/drip-sequences", dripSequencesRoutes);
 app.use("/api/v1/meta-ads", metaAdsRoutes);
+app.use("/api/v1/whatsapp-ads", whatsappAdsRoutes);
+app.use("/api/v1/needs-attention", needsAttentionRoutes);
+app.use("/api/v1/ad-plans", adPlansRoutes);
 app.use("/api/v1/google-ads", googleAdsRoutes);
 app.use("/api/v1/ads-oauth", adsOAuthRoutes);
 app.use("/api/v1/devices", devicesRoutes);
@@ -685,11 +731,19 @@ async function startWorkers(): Promise<void> {
   await startReminderWorker();
   await startSlaWorker();
   await startSocialPublishWorker();
+  await startNativeAiReplyWorker();
+  await startCommentAutomationWorker();
+  await startSocialCommentAutomationWorker();
+  await startYouTubeLiveChatWorker();
+  await startTelegramWorker();
+  await startSmsScheduleWorker();
+  await startEmailMarketingWorker();
   await startWebhookWorker();
   await startLeadFollowUpWorker();
   await startWabaTokenExpiryWorker();
   await startKnowledgeBaseEmbeddingWorker();
   await startWalletReconciliationWorker();
+  startPartnerWalletTopUpWorker();
   await startComplianceEscalationWorker();
   await startWalletAlertsWorker();
   await startAutoRechargeWorker();
@@ -710,7 +764,7 @@ async function startWorkers(): Promise<void> {
   startPartnerAndroidBuildWorker();
 }
 
-function stopWorkers(): void {
+async function stopWorkers(): Promise<void> {
   stopPartnerAndroidBuildWorker();
   stopWhatsAppCallWorker();
   stopSheetRowSendWorker();
@@ -719,11 +773,19 @@ function stopWorkers(): void {
   stopFlowWorker();
   stopSlaWorker();
   stopSocialPublishWorker();
+  stopNativeAiReplyWorker();
+  stopCommentAutomationWorker();
+  await stopSocialCommentAutomationWorker();
+  await stopYouTubeLiveChatWorker();
+  await stopTelegramWorker();
+  stopSmsScheduleWorker();
+  stopEmailMarketingWorker();
   stopWebhookWorker();
   stopLeadFollowUpWorker();
   stopWabaTokenExpiryWorker();
   stopKnowledgeBaseEmbeddingWorker();
   stopWalletReconciliationWorker();
+  stopPartnerWalletTopUpWorker();
   stopComplianceEscalationWorker();
   stopWalletAlertsWorker();
   stopAutoRechargeWorker();
@@ -794,7 +856,7 @@ async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info({ signal }, "[shutdown] received signal");
-  stopWorkers();
+  await stopWorkers();
 
   await new Promise<void>((resolve) => {
     if (!server) return resolve();

@@ -21,6 +21,8 @@ const SELECT = {
   name: true,
   isActive: true,
   isPublished: true,
+  whatsappEnabled: true,
+  nativeBindings: { where: { enabled: true }, select: { channel: true } },
   trigger: true,
   triggerKeywords: true,
   aiIntentEnabled: true,

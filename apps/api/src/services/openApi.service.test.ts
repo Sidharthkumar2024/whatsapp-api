@@ -2,6 +2,15 @@ import { describe, expect, it } from "vitest";
 import { buildPublicOpenApiSpec } from "./openApi.service";
 
 describe("buildPublicOpenApiSpec", () => {
+  it("documents the strict Chair Manage proof and immutable attempt outcomes", () => {
+    const spec = buildPublicOpenApiSpec({ serverUrl: "https://api.example.test" });
+    expect(spec.paths["/api/public/v1/templates/{templateId}/exact"].get.parameters.every(parameter => parameter.required)).toBe(true);
+    expect(spec.paths["/api/public/v1/messages/template-exact"].post.responses["202"].content["application/json"].schema.properties.data.$ref).toBe("#/components/schemas/ExactTemplateAttempt");
+    expect(spec.components.schemas.ExactTemplateSend.additionalProperties).toBe(false);
+    expect(spec.components.schemas.ExactTemplateSend.required).toContain("clientEventId");
+    expect(spec.components.schemas.ExactTemplateAttempt.properties.delivered.enum).toEqual([false]);
+    expect(spec.components.schemas.ExactTemplateAttempt.properties.status.enum).toEqual(["ACCEPTED", "SENDING", "UNCERTAIN", "CANCELLED"]);
+  });
   it("builds an OpenAPI 3 spec for the public API surface", () => {
     const spec = buildPublicOpenApiSpec({ serverUrl: "https://api.example.com/" });
 

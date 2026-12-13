@@ -103,6 +103,8 @@ export interface RunAgentInput {
   // Optional: a hint that the caller (the flow node, the inbound
   // handler) can pass to bias retrieval. e.g. {"customerName": "Sid"}.
   context?: Record<string, string>;
+  /** Native transports can reduce tools, never grant tools absent from this agent. */
+  allowedTools?: string[];
 }
 
 export interface AgentCitation {
@@ -437,7 +439,8 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
     console.warn("[ai-agent] KB retrieval failed; continuing ungrounded", err);
   }
 
-  const system = buildSystemPrompt(agent, knowledge, input.context);
+  const effectiveTools = input.allowedTools === undefined ? agent.tools : agent.tools.filter(tool => input.allowedTools!.includes(tool));
+  const system = buildSystemPrompt({ ...agent, tools: effectiveTools }, knowledge, input.context);
   const history = clampHistory(input.conversation);
   const feature = `ai_agent:${agent.id}`;
 
@@ -519,7 +522,7 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
 
   const { text, toolCalls } = extractToolCallIfAny(
     llmResult!.reply,
-    agent.tools,
+    effectiveTools,
   );
 
   return {
