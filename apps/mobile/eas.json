@@ -25,7 +25,8 @@
         "simulator": true
       },
       "env": {
-        "APP_ENV": "preview"
+        "APP_ENV": "preview",
+        "EXPO_PUBLIC_META_SOCIAL_PUBLIC_ENABLED": "false"
       }
     },
     "preview-device": {
@@ -42,7 +43,8 @@
       "environment": "production",
       "env": {
         "APP_ENV": "production",
-        "EXPO_PUBLIC_API_URL": "https://api.nexadly.com"
+        "EXPO_PUBLIC_API_URL": "https://api.nexadly.com",
+        "EXPO_PUBLIC_META_SOCIAL_PUBLIC_ENABLED": "false"
       }
     }
   },

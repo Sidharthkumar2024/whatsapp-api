@@ -12,11 +12,11 @@ import { useAuth } from "../src/store/auth";
 import { radius, space, usePalette } from "../src/theme";
 
 const WELCOME_KEY = "nexadly_inbox_welcome_completed_v3";
-const ENTER_SLIDE = FadeInUp.duration(420).reduceMotion(ReduceMotion.System);
+const ENTER_SLIDE = FadeInUp.duration(220).reduceMotion(ReduceMotion.System);
 const slides = [
   {
     title: `Welcome to ${MOBILE_DISPLAY_NAME}`,
-    description: PARTNER_APP_BRAND?.welcomeText ?? "Your all-in-one conversation assistant. Chat smarter. Work faster.",
+    description: PARTNER_APP_BRAND?.welcomeText ?? "A focused workspace for your customer conversations. Reply, organise and follow up with your team.",
     icon: null,
   },
   {
@@ -25,8 +25,8 @@ const slides = [
     icon: "chatbubbles-outline",
   },
   {
-    title: "Always available",
-    description: "Keep up with customer conversations on the go. Turn on notifications to see new messages as they arrive.",
+    title: "Stay informed",
+    description: "Manage notifications for customer replies. Delivery depends on your device permissions and workspace setup.",
     icon: "notifications-outline",
   },
 ] as const;
@@ -167,15 +167,15 @@ const styles = StyleSheet.create({
   loading: { flex: 1, alignItems: "center", justifyContent: "center" },
   layout: { flex: 1, alignSelf: "center", width: "100%", maxWidth: 520, paddingHorizontal: space.xxl },
   top: { alignItems: "flex-end", paddingTop: space.sm },
-  skip: { justifyContent: "center", minHeight: 44, paddingHorizontal: space.sm },
+  skip: { justifyContent: "center", minHeight: 48, paddingHorizontal: space.sm },
   skipText: { fontSize: 15, fontWeight: "700" },
   pressed: { opacity: 0.7 },
   scroll: { flex: 1 },
   slide: { flexGrow: 1, justifyContent: "center", paddingVertical: space.xxl },
   slideContent: { alignItems: "center", gap: space.lg },
-  visual: { width: 136, height: 136, alignItems: "center", justifyContent: "center", borderRadius: 38, marginBottom: space.sm },
-  logo: { width: 102, height: 102, borderRadius: radius.xl },
-  title: { fontSize: 39, fontWeight: "900", letterSpacing: -1.2, textAlign: "center" },
+  visual: { width: 120, height: 120, alignItems: "center", justifyContent: "center", borderRadius: 32, marginBottom: space.sm },
+  logo: { width: 96, height: 96, borderRadius: radius.xl },
+  title: { fontSize: 32, lineHeight: 38, fontWeight: "800", letterSpacing: -0.7, textAlign: "center" },
   description: { fontSize: 16, lineHeight: 24, maxWidth: 330, textAlign: "center" },
   bottom: { gap: space.lg, paddingBottom: space.xl, paddingTop: space.sm },
   progress: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.sm },

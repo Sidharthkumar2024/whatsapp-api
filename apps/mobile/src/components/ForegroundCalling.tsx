@@ -119,7 +119,7 @@ function AccountCalling({ account }: { account: CallAccount }) {
     s.answering = true; setBusy(true); setError(""); setMuted(false); setSelected(call.id); s.selected = call.id;
     let platform: CallPlatform;
     try { platform = callingPlatform(); }
-    catch { s.answering = false; setBusy(false); setError("This Android build cannot open call audio. Install the Calling development build first."); return; }
+    catch { s.answering = false; setBusy(false); setError("This Android build cannot open WhatsApp call audio. Install a supported Android build first."); return; }
     const path = `${base}/${encodeURIComponent(call.id)}`;
     const signal = <T,>(target: string, body: unknown) => callRequest<T>(s.account, () => interactive(s) && s.rtc === transport, "post", target, body);
     const transport: NativeCallRtc = new NativeCallRtc(platform, {
@@ -143,21 +143,21 @@ function AccountCalling({ account }: { account: CallAccount }) {
     const s = session.current; if (!s) return;
     const ended = await s.rtc?.end(); if (identity(s) && !ended) setError("Microphone stopped. End confirmation is pending; the server will retry cleanup.");
   };
-  if (!enabled) return null;
+  if (!enabled || (!numbers.length && !calls.length)) return null;
   const ringing = calls.filter(call => canAnswerNativeCall(call, clock) && !dismissedIds.includes(call.id));
   const current = calls.find(call => call.id === selected);
   return <>
-    <Pressable accessibilityRole="button" accessibilityLabel="Open WhatsApp calls" onPress={() => setOpen(true)} style={[styles.pill, { bottom: insets.bottom + 78, backgroundColor: colors.elevated, borderColor: colors.border }]}><Text style={{ color: colors.text, fontWeight: "700" }}>☎ {phase === "connected" ? "Call connected" : "WhatsApp calls"}{ringing.length ? ` · ${ringing.length} incoming` : ""}</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel="Open WhatsApp calls" onPress={() => setOpen(true)} style={[styles.pill, { bottom: insets.bottom + 78, backgroundColor: colors.elevated, borderColor: colors.border }]}><Text style={{ color: colors.text, fontWeight: "700" }}>☎ {phase === "connected" ? "Call connected" : "WhatsApp Calling · Beta"}{ringing.length ? ` · ${ringing.length} incoming` : ""}</Text></Pressable>
     <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
       <View style={[styles.backdrop, { backgroundColor: colors.overlay, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}><View accessibilityViewIsModal style={[styles.panel, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <View style={styles.heading}><Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>WhatsApp calls</Text><CallButton title="Close" action={() => setOpen(false)} /></View>
+        <View style={styles.heading}><Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>WhatsApp Calling · Beta</Text><CallButton title="Close" action={() => setOpen(false)} /></View>
         <ScrollView contentContainerStyle={styles.content}>
-          <Text style={{ color: colors.textMuted }}>Incoming audio while this app is open. Leaving the foreground stops call audio.</Text>
+          <Text style={{ color: colors.textMuted }}>Incoming human voice calls through Meta. Keep this Android app open while answering; leaving the foreground stops audio. Background ringing is not supported in this build.</Text>
           {!!error && <View accessibilityLiveRegion="polite" style={[styles.card, { backgroundColor: colors.warningSoft }]}><Text style={{ color: colors.warning }}>{error}</Text>{error.includes("permission") && <CallButton title="Open app settings" action={() => { void Linking.openSettings(); }} />}</View>}
           {phase && phase !== "ended" && <View style={[styles.card, { backgroundColor: colors.surfaceMuted }]}><Text style={[styles.title, { color: colors.text }]}>{current?.caller ?? "WhatsApp caller"}</Text><Text accessibilityLiveRegion="polite" style={{ color: colors.text }}>{phase === "microphone" ? "Waiting for microphone permission" : phase === "connecting" ? "Connecting · microphone muted" : `Connected · ${Math.max(0, Math.floor((clock - Date.parse(current?.connectedAt ?? new Date(clock).toISOString())) / 1000))}s`}</Text>{phase !== "connected" && <ActivityIndicator color={colors.primary} />}<View style={styles.actions}>{phase === "connected" && <CallButton title={muted ? "Unmute" : "Mute"} action={() => { session.current?.rtc?.mute(!muted); setMuted(!muted); }} />}<CallButton danger title="Hang up" action={() => { void hangup(); }} />{current?.conversationId && <CallButton title="Open chat" action={() => { setOpen(false); router.push(`/conversations/${current.conversationId}`); }} />}</View></View>}
           {ringing.map(call => <View key={call.id} style={[styles.card, { backgroundColor: colors.primarySoft }]}><Text style={[styles.title, { color: colors.text }]}>Incoming · {call.caller}</Text><Text style={{ color: colors.textMuted }}>{numbers.find(number => number.id === call.numberId)?.label ?? "WhatsApp number"}</Text><View style={styles.actions}><CallButton title="Answer" disabled={busy} action={() => { void answer(call); }} /><CallButton title="Decline" danger action={() => { void decline(call); }} /><CallButton title="Not now" action={() => { dismissed.current.add(call.id); setDismissedIds([...dismissed.current]); setOpen(false); }} /></View></View>)}
           <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>Recent calls</Text><Text style={{ color: colors.textMuted }}>Latest 50 calls visible to your role. No calls are recorded.</Text>
-          {calls.length === 0 && <Text style={{ color: colors.textMuted }}>No incoming calls yet.</Text>}
+          {calls.length === 0 && <Text style={{ color: colors.textMuted }}>No incoming calls yet. Starting an outgoing WhatsApp call is coming soon.</Text>}
           {calls.map(call => <View key={call.id} style={[styles.card, { borderColor: colors.border, borderWidth: 1 }]}><Text style={{ color: colors.text, fontWeight: "700" }}>{call.caller}</Text><Text style={{ color: colors.textMuted }}>{call.status === "ENDING" ? "End confirmation pending" : call.endReason === "termination_unconfirmed" ? "End unconfirmed" : call.status} · {new Date(call.createdAt).toLocaleString()}</Text></View>)}
         </ScrollView>
       </View></View>

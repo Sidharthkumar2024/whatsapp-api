@@ -1,0 +1,1148 @@
+{
+  "scope": "Source publication evidence; production and provider acceptance are separate",
+  "repository": "Sidharthkumar2024/whatsapp-api",
+  "baseCommit": "f44e1280d40e52c753e4af047044140b3775582b",
+  "baseTree": "b8fa462368ddd7af5619d221089bb7c9b36354d0",
+  "sourceOnlyTree": "58f7dd41c4ebb81310037b62cf3e277010c2dfc9",
+  "approvedCandidateSha256": "275e2e6cea2f36b84a782bef67304bb60223dd484d6be0046b0c3b3462b15615",
+  "sourceCounts": {
+    "web": 23,
+    "mobile": 84,
+    "alreadyLiveApiWidget": 1,
+    "total": 108
+  },
+  "sourceFiles": [
+    {
+      "path": "apps/api/src/services/webchatWidget.service.ts",
+      "scope": "preserve already-live website chat launcher",
+      "sha256": "5aa0d0f91d94abbb5625157c3b53203db340fbaf5aca64d34f3089ee1e403471",
+      "gitBlobSha": "0649d73ed8ad608482fd22e45e235b2db688ed7b",
+      "baseBlobSha": "abb9413911b9afd03432378dfadd5bc01c2298bd",
+      "mode": "100644",
+      "bytes": 17203,
+      "provenance": "already-live independently released widget source"
+    },
+    {
+      "path": "apps/mobile/android/app/build.gradle",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "294a5b8995bae8726d09602b68b55a6daeefa1593644f247ca92a8e5a28977a5",
+      "gitBlobSha": "ce45f248029c3803631c1bed9916fbdb5caed772",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 8256,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/proguard-rules.pro",
+      "scope": "supplemental standard native preview build source",
+      "sha256": "8bd4d7b69a1d78e8322b459b5e8d48234adce7481df04da34c0140d52ffb367a",
+      "gitBlobSha": "551eb41da24268637f6d9ceb38ea1b5359bf734d",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 562,
+      "provenance": "current source audit; not retrospectively build-time captured"
+    },
+    {
+      "path": "apps/mobile/android/app/src/debug/AndroidManifest.xml",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "fb1795032c764d975376e1612ab7022058eca2268a45efbe731a47a5d3ac0f60",
+      "gitBlobSha": "3ec2507bab7c58dda1f8467f9137b02bdbd87b50",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 374,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/debugOptimized/AndroidManifest.xml",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "fb1795032c764d975376e1612ab7022058eca2268a45efbe731a47a5d3ac0f60",
+      "gitBlobSha": "3ec2507bab7c58dda1f8467f9137b02bdbd87b50",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 374,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/AndroidManifest.xml",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "c66ae514cc4fccbadc16c34b47a577f7fafb42231e04f1e89b617a04e6f36918",
+      "gitBlobSha": "e1cc29c7f0722f5920282ba3705ec07a95363bca",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 3662,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/java/com/nexaflow/ai/preview/MainActivity.kt",
+      "scope": "supplemental standard native preview build source",
+      "sha256": "6411230a840b48f00ab917de96e77d59e1ddd7e7ccc31fe45214a4237f1b9331",
+      "gitBlobSha": "a7814bc63a91c494b1f84ccc60fa24cc93a950a6",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 2458,
+      "provenance": "current source audit; not retrospectively build-time captured"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/java/com/nexaflow/ai/preview/MainApplication.kt",
+      "scope": "supplemental standard native preview build source",
+      "sha256": "326d220c747de0e0fbfba188a25364c9f2ec12509ead643bf3b785e2b57bf43b",
+      "gitBlobSha": "cfe25b57fd4af99e7b060f562dea462264b9e400",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 1495,
+      "provenance": "current source audit; not retrospectively build-time captured"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/drawable-hdpi/splashscreen_logo.png",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "42941d74d3fff328a7b6505c4c32df644b48900b57d61aeac30022e780336460",
+      "gitBlobSha": "51fa9430605250b8adfa3b354c651c76cd1b13b9",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 75490,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/drawable-mdpi/splashscreen_logo.png",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "839ed0e396c5586cd053cf59dfa59ac663f548f57edc6fda202ab173a3676eab",
+      "gitBlobSha": "38323cd2da8088c9fe35efade8bc2892e4e30477",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 37767,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/drawable-night-hdpi/splashscreen_logo.png",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "42941d74d3fff328a7b6505c4c32df644b48900b57d61aeac30022e780336460",
+      "gitBlobSha": "51fa9430605250b8adfa3b354c651c76cd1b13b9",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 75490,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/drawable-night-mdpi/splashscreen_logo.png",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "839ed0e396c5586cd053cf59dfa59ac663f548f57edc6fda202ab173a3676eab",
+      "gitBlobSha": "38323cd2da8088c9fe35efade8bc2892e4e30477",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 37767,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/drawable-night-xhdpi/splashscreen_logo.png",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "5e5a4a532d1d6f46aab38fe2658b23f8bffac8dfaaa7ac28d33c052f4fc82c1f",
+      "gitBlobSha": "e764d1b6711a903aee652e9198de505748dfc25e",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 158649,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/drawable-night-xxhdpi/splashscreen_logo.png",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "7129b4132125b63d1ba2fef3806fccec7654eb0879281ae5a8455103c7b40bf8",
+      "gitBlobSha": "4edb30ee5f3d15eb143f162334bd02c430c5b9a9",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 358747,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/drawable-night-xxxhdpi/splashscreen_logo.png",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "61d4717eb4e33ef92cef40de11058e49d5d254aa3e3d2df1c06ebb42a971915b",
+      "gitBlobSha": "ed0e0f3049afa89404271951ca92f05697b4356d",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 532147,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/drawable-xhdpi/splashscreen_logo.png",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "5e5a4a532d1d6f46aab38fe2658b23f8bffac8dfaaa7ac28d33c052f4fc82c1f",
+      "gitBlobSha": "e764d1b6711a903aee652e9198de505748dfc25e",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 158649,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/drawable-xxhdpi/splashscreen_logo.png",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "7129b4132125b63d1ba2fef3806fccec7654eb0879281ae5a8455103c7b40bf8",
+      "gitBlobSha": "4edb30ee5f3d15eb143f162334bd02c430c5b9a9",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 358747,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/drawable-xxxhdpi/splashscreen_logo.png",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "61d4717eb4e33ef92cef40de11058e49d5d254aa3e3d2df1c06ebb42a971915b",
+      "gitBlobSha": "ed0e0f3049afa89404271951ca92f05697b4356d",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 532147,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/drawable/ic_launcher_background.xml",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "51fca95679d075ddbe2b9fe7ad2efb5ef545c5770a9ad6cafe8bf610c18c67be",
+      "gitBlobSha": "883b2a080f3a9981ce0fdc780f34f24ede704236",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 245,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/drawable/rn_edit_text_material.xml",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "738e3aaad53180caba1419a6d5db8465a0742662fe59a4bbaf05f1061cbc3390",
+      "gitBlobSha": "5c25e728ea2ce7724bd9ef08c87ce7ee89c77103",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 1917,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "03d70962a0beea2bb6ab1a838b015d90da6c33adb045ff85f7b198aca70df08d",
+      "gitBlobSha": "3941bea9b98bb1a65d31fb061f111dfd77fa0993",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 257,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "03d70962a0beea2bb6ab1a838b015d90da6c33adb045ff85f7b198aca70df08d",
+      "gitBlobSha": "3941bea9b98bb1a65d31fb061f111dfd77fa0993",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 257,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/mipmap-hdpi/ic_launcher.webp",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "4c8481563d430ee3d9f351a932e482cc2d026d9aee10aa83618d2a3c405399cf",
+      "gitBlobSha": "dd654758df9e1ced6be251126af02e59e49e268d",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 3034,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/mipmap-hdpi/ic_launcher_foreground.webp",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "8d784676f2a155af40f68be2b5f6ec93146240b3518ded9018e1d6a290374808",
+      "gitBlobSha": "a4c8429104f461d5266fad0b4a75d28918f9ec60",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 15710,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/mipmap-hdpi/ic_launcher_round.webp",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "4c8481563d430ee3d9f351a932e482cc2d026d9aee10aa83618d2a3c405399cf",
+      "gitBlobSha": "dd654758df9e1ced6be251126af02e59e49e268d",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 3034,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/mipmap-mdpi/ic_launcher.webp",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "00414fdc859eae1dcc673960cb5424587b3f2df08405ce3ce991ee87267a62f6",
+      "gitBlobSha": "06d5cce5da062d2ffb1e7e87e92c8144e9d723df",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 1774,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/mipmap-mdpi/ic_launcher_foreground.webp",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "ee9c5b2147dc1df0b1e7d711d8ad8f7f158a5d7c7156afdf87ed499973607234",
+      "gitBlobSha": "6694e86d801545580fb50da952c7f37f663e4194",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 5168,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/mipmap-mdpi/ic_launcher_round.webp",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "00414fdc859eae1dcc673960cb5424587b3f2df08405ce3ce991ee87267a62f6",
+      "gitBlobSha": "06d5cce5da062d2ffb1e7e87e92c8144e9d723df",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 1774,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/mipmap-xhdpi/ic_launcher.webp",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "5ae3936a603a3b5da66cf6ac94992403b9b506910095d603134feec2897be35f",
+      "gitBlobSha": "fed4c21a3b838f6b266b3bc094b5ef2f7d480d4c",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 5020,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.webp",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "154069a423b1f50e4a148367e7664bc94f3d8a60836171e681ea656d94056a66",
+      "gitBlobSha": "009f91e7375e534d847fcea7db7324816b771527",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 14798,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/mipmap-xhdpi/ic_launcher_round.webp",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "5ae3936a603a3b5da66cf6ac94992403b9b506910095d603134feec2897be35f",
+      "gitBlobSha": "fed4c21a3b838f6b266b3bc094b5ef2f7d480d4c",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 5020,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.webp",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "c96a815a987687a3c5c120b7ef7c5d534eb1dc66295d6c7230b4e442d5935179",
+      "gitBlobSha": "66013db893a569752cdbb389f8a5d0156b0516d9",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 12940,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.webp",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "90afa9789145e87cdca87aa182ce0dce2172eb511c5c007ff81be4db41085be6",
+      "gitBlobSha": "d3b92dee309fa54f482570a76a7da46e30daa9d8",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 32442,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.webp",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "c96a815a987687a3c5c120b7ef7c5d534eb1dc66295d6c7230b4e442d5935179",
+      "gitBlobSha": "66013db893a569752cdbb389f8a5d0156b0516d9",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 12940,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "0b41ca292a588c583aff4a957caed47ba98a0775bf83301ca2d1bd2d7f677c3e",
+      "gitBlobSha": "45764b23872bdf70d3e8ae6c456bae73e93c5d77",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 12476,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.webp",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "8ae17c913743100ad311afb9ee73161249d798326fe37d402ec57d257831cfe5",
+      "gitBlobSha": "14734b0290cfc9584b59c006cc0872636e105f71",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 52154,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.webp",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "0b41ca292a588c583aff4a957caed47ba98a0775bf83301ca2d1bd2d7f677c3e",
+      "gitBlobSha": "45764b23872bdf70d3e8ae6c456bae73e93c5d77",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 12476,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/values-night/colors.xml",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "b02f070f8b1a638b0d541310453b526319e7f06af15a2f53b02f4e769d1bb50d",
+      "gitBlobSha": "48b9089c38e48358bbd35f90c24f2418287f7c38",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 80,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/values/colors.xml",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "de1e71061c7f88badb9b9f5fe30f326079a29e5943f8c8124e2fbcbd3301b4d1",
+      "gitBlobSha": "ffd33719e9d31141e8c898e5d1524b7223be9683",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 172,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/values/strings.xml",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "e718cb58bdb95d327fb657c6cf356660dff07d68ddcf0318b5a1bd48ec6fd06d",
+      "gitBlobSha": "15ad73783c8990c0f5e2e3b01ccd9ca48c33a2ac",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 163,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/app/src/main/res/values/styles.xml",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "2f5d90f4abc184af9a5ead8e5bf943244daf4e42e8747977266ccb351cd2a537",
+      "gitBlobSha": "1a134df18b8ccf06747d3481b510a0079e1025e2",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 828,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/build.gradle",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "9bf23c9f5cfa652bf160417eaf8a493ff73941d0bdb55436388ea4baeb4bd3dd",
+      "gitBlobSha": "113ad0a093fc8103c325e74b1aaee8fb4219fd25",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 613,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/gradle.properties",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "d02b52da10bf3abb24279fd102df47694b8130a6b7fe6110cc47a9476ac8673c",
+      "gitBlobSha": "a16c21f2526aa08db4688e8f9038e53469d5be08",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 2567,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/gradle/wrapper/gradle-wrapper.jar",
+      "scope": "supplemental standard native preview build source",
+      "sha256": "b3a875ddc1f044746e1b1a55f645584505f4a10438c1afea9f15e92a7c42ec13",
+      "gitBlobSha": "61285a659d17295f1de7c53e24fdf13ad755c379",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 46175,
+      "provenance": "current source audit; not retrospectively build-time captured"
+    },
+    {
+      "path": "apps/mobile/android/gradle/wrapper/gradle-wrapper.properties",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "a180163249c7252412ddaee1c7adcf59f6494b1183136f690fbd9a3b8aaed00e",
+      "gitBlobSha": "37f78a6af8379e9ac907b8527c9c68807bf42d20",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 252,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/android/gradlew",
+      "scope": "supplemental standard native preview build source",
+      "sha256": "fb68debc1b1acf8ec55dc0d5e5495e1dedd0bd6b61f304bee61613eeb2bd9b92",
+      "gitBlobSha": "adff685a0348c64b2b64f0b302f1f82b28eeaaea",
+      "baseBlobSha": null,
+      "mode": "100755",
+      "bytes": 8618,
+      "provenance": "current source audit; not retrospectively build-time captured"
+    },
+    {
+      "path": "apps/mobile/android/gradlew.bat",
+      "scope": "supplemental standard native preview build source",
+      "sha256": "982f1b2979dd2d13505c11e92192ab43eef338242ca61587f86f8d7fbc86f67b",
+      "gitBlobSha": "39baf4d68461f299bd7851d170dec9ebdaccea2d",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 3093,
+      "provenance": "current source audit; not retrospectively build-time captured"
+    },
+    {
+      "path": "apps/mobile/android/settings.gradle",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "5f915d777f1e425b37cb7ca16cc8f1546c10a4acc2e1a40baee150a2c7a73b7a",
+      "gitBlobSha": "fa823e08415910a4cd5a97360e1ae22403b855dd",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 1270,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/app.json",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "6bfe4a2861c83ab29c75c2b866ee9d08c2568a6bbf476cffa460d58846f4e0a4",
+      "gitBlobSha": "f566963647967504a36911f93a88158eba550df0",
+      "baseBlobSha": "6a377de90280215bebce70e409af693b5a7a3952",
+      "mode": "100644",
+      "bytes": 2736,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/app/(tabs)/account-data.tsx",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "e82a7c3e68364601a582f876cd7b04911c90e2b0acebdbefc070e872c4bd077d",
+      "gitBlobSha": "bb5c72e99e6e6fcad6192554dbdf843696c407cf",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 3895,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/app/(tabs)/inbox.tsx",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "cb2d49137e27ac55788574762d5387798e70d2efae1ee15c41b83041b9f47542",
+      "gitBlobSha": "42a8d235769b87e67e4bb34f2d4cfad0073fa34b",
+      "baseBlobSha": "48d344db1e7a4713cf5effe829ed1dc5b14a54e2",
+      "mode": "100644",
+      "bytes": 26214,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/app/(tabs)/whatsapp-calling.tsx",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "34b6f0f355e00a6fb6f0f5f05cf4eac326bd1063439eb36a5cdf8dd8f02f151d",
+      "gitBlobSha": "6020143239257aa4e5bb156cd072b281cbf8f029",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 6148,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/app/(tabs)/workspace.tsx",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "1321085e18a8ad21157d77a2e6c2b45aaaf76b84ceca7d3c45ae92be61fbf76f",
+      "gitBlobSha": "f2a0210dfc797eb3c34a44d45ab9e5f33cf24e45",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 3668,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/app/conversations/[id].tsx",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "3149e885c7e9fee8b3da85e17e559196ed3bd35fd8e7711117c37686b3689e48",
+      "gitBlobSha": "9a127778e55bfe7ac135f204fcbd4a5277d46e92",
+      "baseBlobSha": "5aec933aea8b6ecf324986d5b7d481e5da386fa2",
+      "mode": "100644",
+      "bytes": 56493,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/app/index.tsx",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "7bbdd811e842353d62305d248000a51ccb2f0828e1cf4cad3a27cdf458f7f7c7",
+      "gitBlobSha": "7f91c736f0a09166bcb1b3749f442675172760d4",
+      "baseBlobSha": "4dd0867b4bfb06b63805e61d7b86f21b3ede92ed",
+      "mode": "100644",
+      "bytes": 7879,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/app/login.tsx",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "f5bb5c8a1ae96a05298d4a53b44e19dd809ed46231180a88c4013e1998c3b4f0",
+      "gitBlobSha": "e64688c4766a7161703d1c9877409bbe365f6772",
+      "baseBlobSha": "a5f1eff33228c50e93342ea4bd693141bf5845ce",
+      "mode": "100644",
+      "bytes": 10231,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/assets/adaptive-icon.png",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "033e80be44ca80815e564d9b2e5b5d5d12f450e261d198ba9f48bab00abbbce0",
+      "gitBlobSha": "2a64b72cbb82dbdc5b64d61e57ddf8f668ea8192",
+      "baseBlobSha": "86724b7960e60e0992b093050c9b53c64c661032",
+      "mode": "100644",
+      "bytes": 623535,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/assets/favicon.png",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "4ab0ed3a89050376e85e2023b1177c6564ac8f08795d5cbce824110e31bc98e6",
+      "gitBlobSha": "967543a5d31dfe0942c0646722a6bbb9d33f2d1e",
+      "baseBlobSha": "db1c8265719ff7cb57bb5a0d7c77adc620eb04cc",
+      "mode": "100644",
+      "bytes": 22653,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/assets/icon.png",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "033e80be44ca80815e564d9b2e5b5d5d12f450e261d198ba9f48bab00abbbce0",
+      "gitBlobSha": "2a64b72cbb82dbdc5b64d61e57ddf8f668ea8192",
+      "baseBlobSha": "86724b7960e60e0992b093050c9b53c64c661032",
+      "mode": "100644",
+      "bytes": 623535,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/assets/splash-icon.png",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "5d3a8e994646e2bee0f8c652e5b13943bc5c65932c4306e07b0730d2e69ecf75",
+      "gitBlobSha": "bf088b2959437803f3021b4e33db6d30c7a762c7",
+      "baseBlobSha": "fe6026cb757ca8ebda62cd4d65c598bda41b27b5",
+      "mode": "100644",
+      "bytes": 121568,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/eas.json",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "d1e38ee06100ac0a1172f68284ee118870f5c6e2d27694376bce0e8f49cb993d",
+      "gitBlobSha": "091e359611a60261d32ab978d7444d08d1a09887",
+      "baseBlobSha": "a3e5500c9efd75009ea7c7f35958e8e9148d95dd",
+      "mode": "100644",
+      "bytes": 1175,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/expo-env.d.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "6fc02634da46d3edc5a88eec9173ba6bf709726be3cba83c73ebd8e859d5c147",
+      "gitBlobSha": "5411fdde4fe48cdef838788e277202ea12f1f5fc",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 110,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/package.json",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "8e9c537cdeecaaedeaf701d52285ff85e8006751897101d921835f14a8d44cf2",
+      "gitBlobSha": "6aa5ff911ad377de7d5faeecb71eba6cfeb7c13b",
+      "baseBlobSha": "c2feded3ad92954002389dcb6f3b79fd47466aaa",
+      "mode": "100644",
+      "bytes": 2396,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/components/ForegroundCalling.tsx",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "def6d7696736d55c54971b16174e565fe13ef168bdbaab489daa2e3f339222eb",
+      "gitBlobSha": "f898f23d448ae12779fd1b0d3479f2fb6a04892a",
+      "baseBlobSha": "9d4a86e3b6ff5851541b6300fe146e1c56747779",
+      "mode": "100644",
+      "bytes": 16410,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/components/ui.tsx",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "a9614fd5c56e436827af1d1fe48549361da89b0d3861408afe1568e2932bc6a8",
+      "gitBlobSha": "3915ab81329996b05eaa7f56776fa48823dbb182",
+      "baseBlobSha": "4388e91ff61f19ecbfeaff83a29c0022998ce5f1",
+      "mode": "100644",
+      "bytes": 10896,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/accountDataScreen.test.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "01621aa6c6965e4d3e485a56b39811e82fcd3bedaff3be067f2d0ab364a925a1",
+      "gitBlobSha": "f90e355a70ff84545608d1a22e807f7478cab484",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 4891,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/api.session.test.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "dc43c23ee24c5b36068990f7f24f91f8076726f58ebf455685284cfed8c897dd",
+      "gitBlobSha": "fef248a3da1e09db1a70390b2893c9f561bfaca8",
+      "baseBlobSha": "4fd20acbe9187a69d71399f08bc18d994df890a0",
+      "mode": "100644",
+      "bytes": 15959,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/api.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "88c244d4ed6d83cc2ffd375481b0112100e6e233b4a997389e05101f24a947e1",
+      "gitBlobSha": "b2377e7061553bbfc1feda32a51046d86e985257",
+      "baseBlobSha": "3bf88a98a5bdb904bdfe21a10a91dc99dedc97b8",
+      "mode": "100644",
+      "bytes": 18912,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/appBrand.test.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "6cf2ff3e91466b82b751228b7039958d8e497103c92507325771941ecaa60374",
+      "gitBlobSha": "02375a452ac4540f4a8459d556f28dac96d8932e",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 1506,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/appBrand.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "ca8b13fe1a87aaefdb51a7f478f0f1185ccc51a3c46c1e99726a23fec87c83ea",
+      "gitBlobSha": "758d10dc056d91ce30e9162798fec4c6cb6c1d7e",
+      "baseBlobSha": "a23c58ffdb0fd96c26fd9623e4d20035f09047d8",
+      "mode": "100644",
+      "bytes": 1205,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/callingAvailabilityScreen.test.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "9d3e419be329d0b1bd2104fc363fdf8e8fb29fd61a73c2608053c20e6106f2dd",
+      "gitBlobSha": "a5ea09d88384306457d8eabc524ebdeddd49db0f",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 5588,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/callingPlatform.android.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "0f1d35df3ddc55820c4eedd22d35732e95e9b22f3be5f1d885d24b767e259e49",
+      "gitBlobSha": "1104d036bc0ebb1c7f4f3de0d2bce7915ac89c23",
+      "baseBlobSha": "fb784e19d66cd873b49047dc00eb1e98e77c96ad",
+      "mode": "100644",
+      "bytes": 3022,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/callingPlatform.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "ce297542a85b87105c45c80a5645c1704af7fbd05565e1be58c4ad4c8167e2f5",
+      "gitBlobSha": "a32abc0fb052f2d45b58aea737d7e39fc0c2a5dc",
+      "baseBlobSha": "f0d64b4a076849a521163c908f69faf14ffb9f9e",
+      "mode": "100644",
+      "bytes": 280,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/channelRequestGuard.test.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "e6cd57c52e23f9f0b83fbf092f1b50ccee7b08fc599c8d6b8d470a2baa0c2d96",
+      "gitBlobSha": "d090dc7c91c777b1d0f53bd870c1d50541265466",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 1409,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/channelRequestGuard.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "8534f0bd1c8fa1d8a4d818e81118e006d089d6acc596beb4509687f4402ba3b9",
+      "gitBlobSha": "8ee1d6628fbbcae8e30c95b10bc0622bdf83f88c",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 720,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/channelScreens.test.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "2e473a046f0d95b1ab5383ab5cbcc48945842c3cc2c1a5ed8167b3bf3d73fb15",
+      "gitBlobSha": "1e5795eafeaa790a2dacfa47aff1a5328738b945",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 28142,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/inboxChannels.test.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "38912ef71f742e48ca3089e66b3f5a2eda441a6b702c068028bb4957c1b5399f",
+      "gitBlobSha": "d642ec9fc361bdcf098b8633096bf609caf27bf0",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 5687,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/inboxChannels.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "8cefdbb02ae0e1ff6851dae43ba68f58bcbab4ca79af7175ea797c1ad6c993a9",
+      "gitBlobSha": "0d62ddbaf5a9da7d50f10e6d7a4176d540b18314",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 3736,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/metaPublicAvailability.test.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "cd4f461f1e6d3cf05c747e734689192b844d8b3a0b31a22a5b20424dbf782e94",
+      "gitBlobSha": "a7c84585bc00728178709da073c5242617d0a0c0",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 928,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/metaPublicAvailability.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "75dfa3bb1ec1d79ae30eba6d491ef186a5509e09ea097cfed8cc591568f2108d",
+      "gitBlobSha": "3373cafe818bf6ef0c5ff4c8136b078958ccf6e4",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 242,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/socket.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "51ce02d3b19004add8075785851e5f34eccd320095335b1095b075906f1c6275",
+      "gitBlobSha": "ab2eb7ab4c34d7feaa52f7df0effc72f4d6da02e",
+      "baseBlobSha": "7c126ac66f588e28e04b3d54a7ce741af7ae0860",
+      "mode": "100644",
+      "bytes": 4138,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/workspaceScreen.test.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "091600b94f1d1d00fba594c0dd4d45aa4a9020291e5fc3b57c7facb0cf5b762c",
+      "gitBlobSha": "6c48b4be6ba779cda3d96f7ba1d1eadc0eb6b9ce",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 4012,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/workspaceWebLinks.test.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "b7bae88712ca05743c236d39a13bf006e8f2fa65a9a7087c609084cfb3ef15a5",
+      "gitBlobSha": "ed9ed6bbb1931100c62e348362ac8404dc5392c6",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 3421,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/lib/workspaceWebLinks.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "7ebe46c2be81a90d9598e6d73627087b9626c8cc1e18f3d6a5464eb52e47fbeb",
+      "gitBlobSha": "2747716a2510125043ba5a6e17738ad1186faecb",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 3157,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/mobile/src/theme.ts",
+      "scope": "complete public mobile source/art used by preview 0.2.9",
+      "sha256": "be6a1fe30a33a0b5915f933515f61c86759661b7dafb465ba0746fbde4ccec2f",
+      "gitBlobSha": "9c7b9466716dc412a741da1c660d1a904df333db",
+      "baseBlobSha": "2f15fa1de0101fa65f0d402b75ae0fac402ed40a",
+      "mode": "100644",
+      "bytes": 3735,
+      "provenance": "immutable final APK source-manifest match"
+    },
+    {
+      "path": "apps/web/app/dashboard/page.tsx",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "883e2b20bb58e86a253a55f546f8dba334568b3e806b7ee5a91004bf56b31117",
+      "gitBlobSha": "555c78a82d8acee86a17ac8865772e13590edd45",
+      "baseBlobSha": "4042650e5108850bf69d69d63be9c4d75da619bc",
+      "mode": "100644",
+      "bytes": 57517,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/app/feature-preview/[slug]/page.tsx",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "24ea7e0515fb5bec1f104ef8252ad4472207d7f9ee0c287cd5a65103165e3f6c",
+      "gitBlobSha": "4a8b4c6c0d21b200e1650eddf01f272ffc273fe7",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 701,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/app/feature-preview/page.tsx",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "861e1cee88e627902af507267fde5312bb90bf71a212f7389081113bcf5b2bff",
+      "gitBlobSha": "9b7823fcf1254d9d57d4f4aad236ed800b016721",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 321,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/app/features/[slug]/page.tsx",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "4ed5af56f62dec37a7fc28dc3cb6ea9b2c812d01108019139b4ae6e6c0dbf172",
+      "gitBlobSha": "f0f9f483b7637de1c432d8f9923671f48065647d",
+      "baseBlobSha": "ace2f74ffc6e56dfd74bbde78528e37b7c800368",
+      "mode": "100644",
+      "bytes": 8081,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/app/features/page.tsx",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "5d92c5b6201fe8d9bdebf46638539d063c44e5453cd2509e3a8ae7f407fcf6e9",
+      "gitBlobSha": "b5cd57ce31b3e21209ba6fb4a478f9eb8ec012bc",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 2844,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/components/AgentShell.tsx",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "dd827c5e0c2832497294d9b4f2b62c45e589d0a1bdb353c4029e54329d34dfeb",
+      "gitBlobSha": "deeaa5e1e9892bbcee777c7f15b2db960867bc9d",
+      "baseBlobSha": "e3975d8a57c8a2fb686e4b7a479eb6a2fd64a513",
+      "mode": "100644",
+      "bytes": 11483,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/components/AppShell.tsx",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "b387a55269cef1c7279f10f538116a2a44693b6de43c62a3a49a137bde9f1456",
+      "gitBlobSha": "14ed8f6dd7b6938c1d415016829ed55bfe4728f9",
+      "baseBlobSha": "33ff5e525fe0ce21db9e4444daf8802d1245ceaf",
+      "mode": "100644",
+      "bytes": 81113,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/components/AuthExperienceShell.module.css",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "4501c83e1563c67456442bc137442c87d8f92289ee7864ce31afa2d28ea8adf4",
+      "gitBlobSha": "b4ace23a20dc04aa94c7c5dee2b56f8085d654de",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 4902,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/components/AuthExperienceShell.tsx",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "93a748dfba591dd201ca76a64b3a5ad8158ff5d5b7e6794ee5d10801d9210121",
+      "gitBlobSha": "6012db7e6a9bcdb071ff188bfa058591fcb57986",
+      "baseBlobSha": "14bcd35967569789ab2d3c57e9d04c5ea7eee571",
+      "mode": "100644",
+      "bytes": 6137,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/components/FeaturePreviewWorkspace.tsx",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "24f775be3aa5733575de8b70eb7ad088a4fa997899000f9bfd7a10b244942686",
+      "gitBlobSha": "998569a3be13e136b068c22d0afaeefcf0f3e0e0",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 3387,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/components/FeatureStatusBadge.tsx",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "0592a6ff1e93fb6967f85f49d357989416ededce298cc86b940ae69695ad5957",
+      "gitBlobSha": "3cbbcf9626fa5850e5a8859fc0004773960b49c6",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 707,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/components/PartnerShell.tsx",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "c4a339f14b5e2dca1f6cf616488063a21b3788885739d8fcffe9395ad0d012c1",
+      "gitBlobSha": "9f4101d2a4f710596485cb7f78b7e0d64e5f2bd1",
+      "baseBlobSha": "b8f96a191e3be893237af708a8edc17704fdda26",
+      "mode": "100644",
+      "bytes": 25624,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/components/WhatsAppInbox.tsx",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "bf8443f56c3b71b09c09df947353e1a86d87f6e801761f1de5d4c95ee1bc8509",
+      "gitBlobSha": "b4ae61c75d772c721ccb715a88601304c20a3b38",
+      "baseBlobSha": "659fc3b432d91683d7416f87b8fc9b6accd1fe3c",
+      "mode": "100644",
+      "bytes": 147586,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/components/marketing/ProductWorkspacePreview.module.css",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "6f5a9015cfe2069a5554cbb35a5ebe93eee2f5aa96f0c9c6405c24611619f3b2",
+      "gitBlobSha": "2017c1c52d4e082fb5e8962019662f8a5281f9a3",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 6406,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/components/marketing/ProductWorkspacePreview.tsx",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "44303da0f61fcdacd9cfaa9b719b55343f4a1278cf055792c97895d103223e91",
+      "gitBlobSha": "4d7c4f30a200aee66eafb451fa6938e66786966e",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 3938,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/components/marketing/data.tsx",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "ca1ffd340b8a115b801c7ad381f1c89259db110f274514591dd99898b34f1427",
+      "gitBlobSha": "795e5676307c217e63713d5910d7210d385cbcb4",
+      "baseBlobSha": "fde898070f56ee13ab4c01c6f56c583acf8be52f",
+      "mode": "100644",
+      "bytes": 13263,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/components/marketing/v3/LandingHeader.tsx",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "fc5f9e4ad63998c867f13c489f2c19e6d8f8e64551f66c33cebb53b012a68202",
+      "gitBlobSha": "7903eee233290c98983a7eb37931b2ef57313665",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 11173,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/components/marketing/v3/LandingPage.tsx",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "031604e8e19e0acf350832b9f311b3ac1ec4d3d130954c507468056153d74418",
+      "gitBlobSha": "54d87ed40e46e4a933333fc2f43aa12188e24605",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 16460,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/components/marketing/v3/landing.module.css",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "44df4199e8c2c09424b8313241ac5d3ae3eb7a4126925f9839d4222e3eb9fcd0",
+      "gitBlobSha": "f452ae4d14ca3ac2386416ad114907b1cdd4c4d2",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 15396,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/components/marketing/v3/publicNavigation.ts",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "1ce1c1b878c44a1f672345776f8676ab19179f4243d8f29ff4aac2096a080f39",
+      "gitBlobSha": "506bfe10096db0e4efa9342d222f0421aba64997",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 5252,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/lib/featureDiscovery.ts",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "f5962b823773836661788ebf3b9ecc4a59d8b34b6941250a7404fd69a408571f",
+      "gitBlobSha": "e3f129c7fcdab1f906ab979bd6eb971b919fe3c1",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 4571,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/styles/console.css",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "82e46c9c59a3de8d080eb54507cdde132b9ea585cb718e7e4e369d1bd72a037f",
+      "gitBlobSha": "95028cfbebdf5d0e542ee1ec378f3803ef494973",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 9966,
+      "provenance": "frozen source manifest"
+    },
+    {
+      "path": "apps/web/src/styles/superAdminPolish.css",
+      "scope": "frozen web UI and safe feature discovery",
+      "sha256": "cf7306d4b4b03b54e1519a8e3edb13d061548c7456451f2bb14c1661c81b00ff",
+      "gitBlobSha": "a392b12876e7bb3bf18b46068e5809b1eadb6eb7",
+      "baseBlobSha": null,
+      "mode": "100644",
+      "bytes": 4422,
+      "provenance": "frozen source manifest"
+    }
+  ],
+  "sourceValidation": {
+    "exactBaseRelativeSourcePaths": 108,
+    "publicApkInputsVerifiedAgainstImmutableManifest": 129,
+    "allUnlistedBaseTreePathsPreserved": true,
+    "supplementalNativeBuildInputs": 6,
+    "supplementsCapturedAtBuildTime": false,
+    "privateNativeInputsAdded": false
+  },
+  "localValidation": {
+    "mobile": {
+      "passed": 215,
+      "suites": 29,
+      "failed": 0
+    },
+    "apiCallingIntegration": {
+      "passed": 50,
+      "skipped": 0,
+      "isolatedTemporaryDatabaseDropped": true
+    },
+    "syntheticCallingBrowserCases": 12,
+    "safeFeatureSourceGuards": 8,
+    "actualComponentFeatureBrowserCases": 28,
+    "testRunsRepeatedForPublication": false,
+    "independentMobileCallingReviewSha256": "f890b5c7ba97a40bfd5f0c936d5e72fa85f15a2f9627589de566fca8d41217bf"
+  },
+  "apk": {
+    "version": "0.2.9",
+    "versionCode": 10,
+    "package": "com.nexaflow.ai.preview",
+    "sha256": "50224705e2013e4baf2b5cd4513316f2ce28e3b76c7c443c68044e00d3107273",
+    "bytes": 102649032,
+    "binaryIncludedInGit": false
+  },
+  "exclusions": [
+    "all APK/AAB binaries",
+    "all Firebase google-services.json inputs",
+    "debug/release keystores and signing secrets",
+    "android/local.properties",
+    "all local demo credentials and environment files",
+    "API_BIND_HOST local-only modification",
+    "the pending 0.2.9 website download pointer",
+    "all other dirty worktree files"
+  ],
+  "limitations": {
+    "vpsReleaseVerifiedByThisEvidence": false,
+    "websiteDownloadPointerUpdated": false,
+    "metaApprovalConfirmedByThisEvidence": false,
+    "realProviderCallingAccepted": false,
+    "physicalAndroidDeviceAccepted": false,
+    "nativeBackgroundCallingAvailable": false,
+    "outgoingWhatsAppCallingAvailable": false
+  }
+}

@@ -1,0 +1,291 @@
+/* Console look (customer, partner and super admin panels), matching the
+   public site: light by default — white sidebar, near-black text and primary
+   buttons, green accents — and a near-black dark mode with bright green.
+   Loaded by AppShell after globals.css; rules here are unlayered so they win
+   over the component layer. The shell root carries `.nx-console`. */
+
+/* ---------- Tokens ---------- */
+.nx-console,
+.nx-console[data-portal-appearance="light"] {
+  --nx-canvas: #f6f6f7;
+  --nx-surface: #ffffff;
+  --nx-surface-raised: #fafafa;
+  --nx-border: #ececf0;
+  --nx-border-strong: #dcdce2;
+  --nx-text: #0a0a0b;
+  --nx-ink: #0a0a0b;
+  --nx-muted: #66666f;
+  --nx-subtle: #8b8b94;
+  --nx-live: #16a34a;
+  --nx-live-soft: #ecfdf3;
+  --nx-control-selected: #ecfdf3;
+  --nx-control-selected-border: #86efac;
+  --ag-green-strong: #15803d;
+  --nx-console-sidebar: #ffffff;
+  --nx-console-nav-active-bg: #0a0a0b;
+  --nx-console-nav-active-text: #ffffff;
+  --nx-console-nav-hover: #f4f4f5;
+  --nx-console-primary-bg: #0a0a0b;
+  --nx-console-primary-text: #ffffff;
+  --nx-console-primary-hover: #2a2a30;
+  --nx-console-accent: #16a34a;
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  background-color: var(--nx-canvas) !important;
+}
+
+.nx-console[data-portal-appearance="light"] {
+  color-scheme: light;
+  color: var(--nx-text);
+}
+
+:where(.nx-console[data-portal-appearance="light"]) :is(input, textarea)::placeholder {
+  color: var(--nx-muted);
+  opacity: 1;
+}
+
+.nx-console[data-portal-appearance="dark"],
+body:has(.nx-console[data-portal-appearance="dark"]) [data-portal-appearance-overlay] {
+  --nx-canvas: #0a0a0b;
+  --nx-surface: #141416;
+  --nx-surface-raised: #1b1b1f;
+  --nx-border: #26262b;
+  --nx-border-strong: #34343a;
+  --nx-text: #f4f4f5;
+  --nx-ink: #f4f4f5;
+  --nx-muted: #a1a1aa;
+  --nx-subtle: #8b8b94;
+  --nx-live: #4ade80;
+  --nx-live-soft: #12261a;
+  --nx-control-selected: #16301f;
+  --nx-control-selected-border: #2f6b44;
+  --ag-green-strong: #86efac;
+  --nx-console-sidebar: #0f0f11;
+  --nx-console-nav-active-bg: #1d1d21;
+  --nx-console-nav-active-text: #4ade80;
+  --nx-console-nav-hover: #18181b;
+  --nx-console-primary-bg: #4ade80;
+  --nx-console-primary-text: #052e16;
+  --nx-console-primary-hover: #6ee7a0;
+  --nx-console-accent: #4ade80;
+}
+
+/* ---------- Sidebar ---------- */
+.nx-console [data-portal-sidebar] {
+  background: var(--nx-console-sidebar) !important;
+  border-color: var(--nx-border) !important;
+}
+.nx-console [data-portal-sidebar] > div:first-child {
+  background: var(--nx-console-sidebar) !important;
+  border-color: var(--nx-border) !important;
+}
+.nx-console [data-portal-sidebar] [class*="text-[#"] {
+  color: var(--nx-muted) !important;
+}
+.nx-console [data-portal-sidebar] [class*="font-extrabold"],
+.nx-console [data-portal-sidebar] [class*="font-black"] {
+  color: var(--nx-text) !important;
+}
+.nx-console [data-portal-sidebar] [class*="uppercase"] {
+  color: var(--nx-muted) !important;
+  letter-spacing: 0.08em;
+}
+.nx-console [data-portal-sidebar] a[data-nav-active] {
+  color: var(--nx-muted) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-weight: 600;
+}
+.nx-console [data-portal-sidebar] a[data-nav-active]:hover {
+  background: var(--nx-console-nav-hover) !important;
+  color: var(--nx-text) !important;
+}
+.nx-console [data-portal-sidebar] a[data-nav-active="true"],
+.nx-console [data-portal-sidebar] a[data-nav-active="true"]:hover,
+.nx-console [data-portal-sidebar] a[aria-current="page"],
+.nx-console [data-portal-sidebar] a[aria-current="page"]:hover {
+  background: var(--nx-console-nav-active-bg) !important;
+  color: var(--nx-console-nav-active-text) !important;
+}
+.nx-console [data-portal-sidebar] a[data-nav-active] svg {
+  color: currentColor !important;
+}
+.nx-console [data-portal-sidebar] [class*="bg-[#0b8560]"],
+.nx-console [data-portal-sidebar] [class*="bg-[#5c52d6]"] {
+  background: var(--nx-console-primary-bg) !important;
+  color: var(--nx-console-primary-text) !important;
+}
+.nx-console [data-portal-sidebar] [class*="border-[#"] {
+  border-color: var(--nx-border) !important;
+}
+.nx-console [data-portal-sidebar] button[class*="hover:bg-[#"]:hover,
+.nx-console [data-portal-sidebar] a[class*="hover:bg-[#"]:not([data-nav-active]):hover {
+  background: var(--nx-console-nav-hover) !important;
+  color: var(--nx-text) !important;
+}
+
+/* Old dark-green panels inside the sidebar (account card, collapse button). */
+.nx-console [data-portal-sidebar] :is(div, button)[class*="bg-[#172c24]"] {
+  background: var(--nx-console-nav-hover) !important;
+  border-color: var(--nx-border) !important;
+}
+.nx-console [data-portal-sidebar] :is(div, button)[class*="bg-[#172c24]"] [class*="text-[#"] {
+  color: var(--nx-text) !important;
+}
+
+/* ---------- Top bar: page title in capitals, like a console ---------- */
+.nx-console [data-portal-header] {
+  background: var(--nx-surface) !important;
+  border-color: var(--nx-border) !important;
+  backdrop-filter: none;
+}
+.nx-console [data-portal-header] .nx-portal-page-title {
+  color: var(--nx-text) !important;
+  font-family: inherit !important;
+  font-size: 0.875rem !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.01em !important;
+  text-transform: none;
+}
+
+/* ---------- Buttons, tabs, fields ---------- */
+.nx-console .nx-workspace-button {
+  border-color: var(--nx-border);
+  background: var(--nx-surface);
+  color: var(--nx-text);
+  font-weight: 600;
+}
+.nx-console .nx-workspace-button:hover:where(:not([aria-expanded="true"], [aria-pressed="true"], [aria-selected="true"], [aria-current="page"], :active)) {
+  background: var(--nx-console-nav-hover);
+}
+.nx-console .nx-workspace-button-primary,
+.nx-console .nx-workspace-button-primary:active {
+  border-color: var(--nx-console-primary-bg) !important;
+  background: var(--nx-console-primary-bg) !important;
+  color: var(--nx-console-primary-text) !important;
+  font-weight: 700;
+}
+.nx-console .nx-workspace-button-primary:hover {
+  border-color: var(--nx-console-primary-hover) !important;
+  background: var(--nx-console-primary-hover) !important;
+}
+.nx-console .nx-workspace-tabs {
+  background: color-mix(in srgb, var(--nx-text) 6%, transparent);
+}
+.nx-console .nx-workspace-tab {
+  color: var(--nx-muted);
+  font-weight: 600;
+}
+.nx-console .nx-workspace-tab:is([aria-pressed="true"], [aria-selected="true"]) {
+  background: var(--nx-surface);
+  color: var(--nx-text);
+}
+.nx-console .nx-workspace-field {
+  border-color: var(--nx-border-strong);
+  background-color: var(--nx-surface);
+  color: var(--nx-text);
+}
+.nx-console .nx-workspace-field:focus,
+.nx-console .nx-workspace-field:focus-visible {
+  border-color: var(--nx-console-accent);
+  outline-color: var(--nx-console-accent);
+}
+
+/* ---------- Tables: upper-case headers like a console ---------- */
+.nx-console main thead th {
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--nx-muted) !important;
+}
+
+/* ---------- Headings ---------- */
+.nx-console main h1 {
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+/* Shared shell polish: keep content shrinkable and navigation keyboard-friendly.
+   Only marked portal chrome is targeted; Inbox panels keep their own styles. */
+.nx-console .nx-portal-content {
+  min-inline-size: 0;
+}
+.nx-console [data-portal-header]:has(> .nx-portal-header-row) {
+  height: auto;
+  min-block-size: 56px;
+}
+.nx-console [data-portal-header] > .nx-portal-header-row {
+  height: auto;
+  min-block-size: 56px;
+  flex-wrap: wrap;
+  padding-block: 6px;
+}
+.nx-console :is([data-portal-header], [data-portal-sidebar]) :is(a, button, select):focus-visible,
+.nx-console .nx-portal-content:focus-visible {
+  outline: 2px solid var(--ag-green-strong);
+  outline-offset: 2px;
+}
+.nx-console .nx-portal-content:focus-visible {
+  outline-offset: -2px;
+}
+.nx-console .nx-portal-skip-link {
+  position: fixed;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
+  z-index: 100;
+  display: inline-flex;
+  min-block-size: 44px;
+  align-items: center;
+  border-radius: 8px;
+  padding: 8px 16px;
+  background: var(--nx-console-primary-bg);
+  color: var(--nx-console-primary-text);
+  font-size: 14px;
+  font-weight: 700;
+  transform: translateY(calc(-100% - 16px));
+}
+.nx-console .nx-portal-skip-link:focus {
+  transform: none;
+  outline: 2px solid var(--ag-green-strong);
+  outline-offset: 2px;
+}
+@media (max-width: 767px) {
+  .nx-console [data-portal-header] > .nx-portal-header-row {
+    gap: 4px;
+    padding: 6px 12px;
+  }
+  .nx-console [data-portal-header] :is(.nx-header-action, .nx-portal-appearance-trigger, [data-portal-header-action]) {
+    inline-size: 44px;
+    block-size: 44px;
+    flex-shrink: 0;
+    padding: 0;
+  }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .nx-console [data-portal-header] :is(button, a, select),
+  .nx-console [data-portal-sidebar] :is(button, a, select) {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+}
+
+/* A quiet connection heartbeat; polling and reduced-motion stay static. */
+@media (prefers-reduced-motion: no-preference) {
+  .nx-inbox-live-dot {
+    animation: nx-inbox-live-pulse 2.4s ease-in-out infinite;
+  }
+}
+@keyframes nx-inbox-live-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+/* Pages with their own solid green action buttons get the primary style. */
+.nx-console main :is(a, button):is([class*="bg-emerald-600"], [class*="bg-emerald-700"], [class*="bg-[#0b8560]"], [class*="bg-[#34571b]"], [class*="bg-[#168362]"]):is([class*="text-white"]) {
+  background: var(--nx-console-primary-bg) !important;
+  color: var(--nx-console-primary-text) !important;
+  border-color: var(--nx-console-primary-bg) !important;
+}
+.nx-console main :is(a, button):is([class*="bg-emerald-600"], [class*="bg-emerald-700"], [class*="bg-[#0b8560]"], [class*="bg-[#34571b]"], [class*="bg-[#168362]"]):is([class*="text-white"]):hover {
+  background: var(--nx-console-primary-hover) !important;
+}

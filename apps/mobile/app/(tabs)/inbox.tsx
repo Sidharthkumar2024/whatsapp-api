@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import {
@@ -9,15 +9,18 @@ import {
   Modal,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Avatar } from "../../src/components/ui";
+import { Avatar, SurfaceSheen } from "../../src/components/ui";
 import { canViewAssignedAgentTasks } from "../../src/lib/agentTasks";
-import { api, ApiClientError } from "../../src/lib/api";
+import { api, ApiClientError, authSession, type AuthUser } from "../../src/lib/api";
+import { availableInboxChannels, visibleInboxChannels, channelInfo, enabledInboxRows, inboxEndpoint, parseChannelAvailability, type ChannelAvailability, type InboxChannelFilter } from "../../src/lib/inboxChannels";
+import { createChannelRequestGuard } from "../../src/lib/channelRequestGuard";
 import { conversationPreview } from "../../src/lib/chatFormat";
 import { subscribe } from "../../src/lib/socket";
 import { useAuth } from "../../src/store/auth";
@@ -25,6 +28,7 @@ import { radius, shadow, usePalette } from "../../src/theme";
 
 interface Conversation {
   id: string;
+  channel?: string;
   isActive: boolean;
   labels: string[];
   unreadCount?: number;
@@ -67,33 +71,68 @@ function lastMessage(item: Conversation) {
 }
 
 export default function InboxScreen() {
+  const user = useAuth((state) => state.user);
+  return user ? <AccountInbox key={JSON.stringify([user.tenantId, user.id])} user={user} /> : null;
+}
+
+function AccountInbox({ user }: { user: AuthUser }) {
   const colors = usePalette();
   const router = useRouter();
-  const user = useAuth((state) => state.user)!;
   const signOut = useAuth((state) => state.signOut);
   const [items, setItems] = useState<Conversation[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const listRevision = useRef(0);
+  const pageRequest = useRef<symbol | null>(null);
   const [query, setQuery] = useState("");
+  const [serverQuery, setServerQuery] = useState("");
   const [filter, setFilter] = useState<InboxFilter>("ALL");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [channelMenu, setChannelMenu] = useState(false);
+  const [channel, setChannel] = useState<InboxChannelFilter>("ALL");
+  const [availability, setAvailability] = useState<ChannelAvailability | null>(null);
+  const requests = useRef(createChannelRequestGuard(() => {
+    const current = useAuth.getState().user;
+    return current ? JSON.stringify([authSession.generation(), current.tenantId, current.id]) : null;
+  }));
+  const available = availableInboxChannels(availability);
+  const visible = visibleInboxChannels(availability, channel);
+  const searchPending = query.trim().slice(0, 200) !== serverQuery;
+  useEffect(() => {
+    const timer = setTimeout(() => setServerQuery(query.trim().slice(0, 200)), query.trim() ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [query]);
 
   const load = useCallback(async () => {
-    setError(null);
+    const current = requests.current.start();
+    if (!current()) return;
+    listRevision.current += 1; pageRequest.current = null;
+    setError(null); setPageError(null); setLoadingMore(false); setNextCursor(null);
     try {
-      setItems(await api.get<Conversation[]>("/api/v1/conversations?limit=100&isActive=true"));
+      const readiness = parseChannelAvailability(await api.get<unknown>("/api/v1/channel-availability"));
+      if (!current()) return;
+      if (!readiness) throw new ApiClientError("CHANNELS_UNAVAILABLE", 503, "Channel availability could not be verified. Try again.");
+      const permitted = availableInboxChannels(readiness);
+      setAvailability(readiness);
+      if (channel !== "ALL" && !permitted.some(item => item.key === channel)) { setItems([]); setChannel("ALL"); return; }
+      if (!permitted.length) { setItems([]); return; }
+      const page = await api.getPage<Conversation>(inboxEndpoint(channel, user.role, { search: serverQuery, unread: filter === "UNREAD" }));
+      if (!current()) return;
+      setNextCursor(page.nextCursor);
+      setItems(enabledInboxRows(page.data, readiness, channel));
     } catch (caught) {
-      setError(errorMessage(caught));
+      if (current()) { setError(errorMessage(caught)); setItems([]); setAvailability(null); setChannelMenu(false); }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (current()) { setLoading(false); setRefreshing(false); }
     }
-  }, []);
+  }, [channel, filter, serverQuery, user.role]);
 
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
-
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
+    requests.current.focus(); setItems([]); setNextCursor(null); setAvailability(null); setChannelMenu(false); setLoading(true); void load();
     const refresh = () => void load();
     const unsubscribeReceived = subscribe("message:received", refresh);
     const unsubscribeSent = subscribe("message:sent", refresh);
@@ -102,23 +141,39 @@ export default function InboxScreen() {
       unsubscribeReceived();
       unsubscribeSent();
       unsubscribeUpdated();
+      requests.current.blur();
     };
-  }, [load]);
+  }, [load]));
+
+  async function loadMore() {
+    if (!nextCursor || pageRequest.current || loading || refreshing || searchPending || !availability) return;
+    const current = requests.current.capture();
+    const revision = listRevision.current;
+    const cursor = nextCursor;
+    const request = Symbol("inbox-page"); pageRequest.current = request;
+    const stillHere = () => current() && listRevision.current === revision && pageRequest.current === request;
+    if (!stillHere()) return;
+    setLoadingMore(true); setPageError(null);
+    try {
+      const page = await api.getPage<Conversation>(inboxEndpoint(channel, user.role, { search: serverQuery, unread: filter === "UNREAD", cursor }));
+      if (!stillHere()) return;
+      if (page.nextCursor === cursor) throw new ApiClientError("INVALID_PAGE", 502, "The next chat page did not advance. Refresh before trying again.");
+      const rows = enabledInboxRows(page.data, availability, channel);
+      setItems(previous => {
+        const seen = new Set(previous.map(item => item.id));
+        return [...previous, ...rows.filter(item => { if (seen.has(item.id)) return false; seen.add(item.id); return true; })];
+      });
+      setNextCursor(page.nextCursor);
+    } catch (caught) { if (stillHere()) setPageError(errorMessage(caught)); }
+    finally { if (stillHere()) { pageRequest.current = null; setLoadingMore(false); } }
+  }
 
   const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return items.filter((item) => {
-      if (filter === "UNREAD" && (item.unreadCount ?? 0) === 0) return false;
-      if (!needle) return true;
-      const message = lastMessage(item);
-      return [item.contact.name, item.contact.phoneNumber, message?.content ?? "", ...item.labels]
-        .join(" ")
-        .toLowerCase()
-        .includes(needle);
-    });
-  }, [filter, items, query]);
+    if (searchPending) return [];
+    return filter === "UNREAD" ? items.filter(item => (item.unreadCount ?? 0) > 0) : items;
+  }, [filter, items, searchPending]);
 
-  const unread = items.reduce((total, item) => total + (item.unreadCount ?? 0), 0);
+  const unread = items.filter(item => (item.unreadCount ?? 0) > 0).length;
 
   function confirmSignOut() {
     setMenuOpen(false);
@@ -134,15 +189,13 @@ export default function InboxScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-      <View style={styles.header}>
+      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
+        <SurfaceSheen rounded={0} />
         <View style={styles.brandRow}>
           <Image source={require("../../assets/icon.png")} style={styles.logo} />
           <View style={styles.headerCopy}>
             <Text style={[styles.title, { color: colors.text }]}>Chats</Text>
-            <View style={styles.liveRow}>
-              <View style={[styles.liveDot, { backgroundColor: colors.primary }]} />
-              <Text style={[styles.liveText, { color: colors.textMuted }]}>WhatsApp inbox · live</Text>
-            </View>
+            <Text style={[styles.subtitle, { color: colors.textMuted }]}>Customer conversations</Text>
           </View>
         </View>
         <View style={styles.headerActions}>
@@ -179,19 +232,23 @@ export default function InboxScreen() {
           autoCapitalize="none"
           onChangeText={setQuery}
           placeholder="Search chats"
+          maxLength={200}
           placeholderTextColor={colors.textMuted}
           returnKeyType="search"
           style={[styles.searchInput, { color: colors.text }]}
           value={query}
         />
         {query ? (
-          <Pressable accessibilityLabel="Clear search" hitSlop={8} onPress={() => setQuery("")}>
+          <Pressable accessibilityLabel="Clear search" accessibilityRole="button" style={styles.clearSearch} hitSlop={8} onPress={() => setQuery("")}>
             <Ionicons color={colors.textMuted} name="close-circle" size={20} />
           </Pressable>
         ) : null}
       </View>
 
       <View style={styles.filters}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Choose Inbox channel" accessibilityState={{ expanded: channelMenu, disabled: !visible.length }} disabled={!visible.length} onPress={() => setChannelMenu(true)} style={[styles.filter, { backgroundColor: colors.surface, borderColor: colors.border, flexDirection: "row", gap: 6 }]}>
+          <Text style={[styles.filterText, { color: colors.text }]}>{channel === "ALL" ? "All channels" : channelInfo(channel)?.label}</Text><Ionicons name="chevron-down" color={colors.textMuted} size={14} />
+        </Pressable>
         {(["ALL", "UNREAD"] as const).map((value) => {
           const active = filter === value;
           const label = value === "ALL" ? "All" : `Unread${unread ? ` ${unread}` : ""}`;
@@ -199,6 +256,8 @@ export default function InboxScreen() {
             <Pressable
               key={value}
               accessibilityRole="button"
+              accessibilityLabel={value === "ALL" ? "Show all chats" : "Show unread chats"}
+              accessibilityState={{ selected: active }}
               onPress={() => setFilter(value)}
               style={[
                 styles.filter,
@@ -213,6 +272,7 @@ export default function InboxScreen() {
           );
         })}
       </View>
+      {!loading && !searchPending && !error && <Text style={{ color: colors.textMuted, fontSize: 12, paddingHorizontal: 16, paddingBottom: 6 }}>Loaded {filtered.length} chats{nextCursor ? " · More chats available below." : ". Unread count covers this loaded list."}</Text>}
 
       {error ? (
         <Pressable onPress={() => void load()} style={[styles.error, { backgroundColor: colors.dangerSoft }]}>
@@ -226,6 +286,12 @@ export default function InboxScreen() {
         data={filtered}
         keyExtractor={(item) => item.id}
         keyboardShouldPersistTaps="handled"
+        ListFooterComponent={!loading && !searchPending && !error && (nextCursor || pageError) ? <View style={{ padding: 16, gap: 8 }}>
+          {pageError ? <Text accessibilityRole="alert" style={{ color: colors.danger }}>{pageError}</Text> : null}
+          <Pressable accessibilityRole="button" accessibilityLabel={pageError ? "Retry loading more chats" : "Load more chats"} disabled={loadingMore} onPress={() => void loadMore()} style={{ padding: 12, alignItems: "center", backgroundColor: colors.primarySoft, borderRadius: 10 }}>
+            {loadingMore ? <ActivityIndicator color={colors.primary} /> : <Text style={{ color: colors.primaryStrong }}>{pageError ? "Retry loading more chats" : "Load more chats"}</Text>}
+          </Pressable>
+        </View> : null}
         refreshControl={
           <RefreshControl
             onRefresh={() => {
@@ -242,7 +308,7 @@ export default function InboxScreen() {
           const pinned = item.labels.some((label) => label.toLowerCase() === "pinned");
           return (
             <Pressable
-              accessibilityHint="Opens this WhatsApp conversation"
+              accessibilityHint={`Opens this ${channelInfo(item.channel)?.label ?? "customer"} conversation`}
               accessibilityRole="button"
               onPress={() => router.push(`/conversations/${item.id}`)}
               style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfaceMuted }]}
@@ -258,6 +324,7 @@ export default function InboxScreen() {
                   </Text>
                 </View>
                 <View style={styles.previewRow}>
+                  <Ionicons name={channelInfo(item.channel)?.icon ?? "chatbubble-outline"} color={colors.textMuted} size={15} />
                   {message?.direction === "OUTBOUND" ? (
                     <Ionicons color={colors.textMuted} name="checkmark-done" size={16} />
                   ) : null}
@@ -280,7 +347,7 @@ export default function InboxScreen() {
         }}
         ListEmptyComponent={
           <View style={styles.emptyState}>
-            {loading ? (
+            {loading || searchPending ? (
               <ActivityIndicator color={colors.primary} size="small" />
             ) : (
               <View style={[styles.emptyIcon, { backgroundColor: colors.primarySoft }]}>
@@ -288,19 +355,28 @@ export default function InboxScreen() {
               </View>
             )}
             <Text style={[styles.emptyTitle, { color: colors.text }]}>
-              {loading ? "Syncing chats…" : query || filter === "UNREAD" ? "No matching chats" : "Your inbox is clear"}
+              {error ? "Chats could not load" : loading || searchPending ? searchPending ? "Searching chats…" : "Syncing chats…" : nextCursor ? "More chats are available" : query || filter === "UNREAD" ? "No matching chats" : "Your inbox is clear"}
             </Text>
-            {!loading ? (
-              <Text style={[styles.emptyBody, { color: colors.textMuted }]}>Incoming WhatsApp conversations will appear here.</Text>
+            {!loading && !searchPending && !error ? (
+              <Text style={[styles.emptyBody, { color: colors.textMuted }]}>{availability && !available.length ? "Channels are disabled for this account. Contact your administrator." : "Incoming conversations from enabled channels will appear here."}</Text>
             ) : null}
           </View>
         }
         showsVerticalScrollIndicator={false}
       />
 
+      <Modal animationType="fade" onRequestClose={() => setChannelMenu(false)} transparent visible={channelMenu}>
+        <Pressable accessibilityLabel="Close channel picker" onPress={() => setChannelMenu(false)} style={[styles.modalBackdrop, { backgroundColor: colors.overlay }]}><Pressable onPress={event => event.stopPropagation()} accessibilityViewIsModal style={[styles.accountCard, { backgroundColor: colors.elevated }]}>
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator>
+          <Text accessibilityRole="header" style={[styles.accountName, { color: colors.text }]}>Inbox channel</Text>
+          {[{ key: "ALL" as const, label: "All channels", icon: "chatbubbles-outline" as const }, ...visible].map(item => <Pressable key={item.key} accessibilityRole="button" accessibilityState={{ selected: channel === item.key }} onPress={() => { setChannelMenu(false); setChannel(item.key); }} style={styles.accountAction}><Ionicons name={item.icon} color={colors.primaryStrong} size={21} /><Text style={[styles.accountActionText, { color: colors.text }]}>{item.label}</Text>{channel === item.key && <Ionicons name="checkmark" color={colors.primaryStrong} size={20} />}</Pressable>)}
+          </ScrollView>
+        </Pressable></Pressable>
+      </Modal>
       <Modal animationType="fade" onRequestClose={() => setMenuOpen(false)} transparent visible={menuOpen}>
         <Pressable onPress={() => setMenuOpen(false)} style={[styles.modalBackdrop, { backgroundColor: colors.overlay }]}>
-          <Pressable onPress={(event) => event.stopPropagation()} style={[styles.accountCard, { backgroundColor: colors.elevated }]}>
+          <Pressable onPress={(event) => event.stopPropagation()} accessibilityViewIsModal style={[styles.accountCard, { backgroundColor: colors.elevated }]}>
+            <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator>
             <View style={styles.accountIdentity}>
               <Avatar name={user.name} size={52} />
               <View style={styles.accountCopy}>
@@ -321,10 +397,23 @@ export default function InboxScreen() {
               <Ionicons color={colors.primary} name="notifications-outline" size={21} />
               <Text style={[styles.accountActionText, { color: colors.text }]}>Notification settings</Text>
             </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Open web workspace and help" onPress={() => { setMenuOpen(false); router.push("/(tabs)/workspace"); }} style={styles.accountAction}>
+              <Ionicons color={colors.primary} name="grid-outline" size={21} />
+              <Text style={[styles.accountActionText, { color: colors.text }]}>Web workspace & help</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Open WhatsApp Calling availability" onPress={() => { setMenuOpen(false); router.push("/(tabs)/whatsapp-calling"); }} style={styles.accountAction}>
+              <Ionicons color={colors.primary} name="call-outline" size={21} />
+              <Text style={[styles.accountActionText, { color: colors.text }]}>WhatsApp Calling · Beta</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Open privacy and account deletion" onPress={() => { setMenuOpen(false); router.push("/(tabs)/account-data"); }} style={styles.accountAction}>
+              <Ionicons color={colors.primary} name="shield-checkmark-outline" size={21} />
+              <Text style={[styles.accountActionText, { color: colors.text }]}>Privacy & account deletion</Text>
+            </Pressable>
             <Pressable accessibilityRole="button" onPress={confirmSignOut} style={styles.accountAction}>
               <Ionicons color={colors.danger} name="log-out-outline" size={21} />
               <Text style={[styles.accountActionText, { color: colors.danger }]}>Sign out on this device</Text>
             </Pressable>
+            </ScrollView>
           </Pressable>
         </Pressable>
       </Modal>
@@ -334,24 +423,23 @@ export default function InboxScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  header: { minHeight: 72, paddingHorizontal: 18, paddingTop: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  brandRow: { flexDirection: "row", alignItems: "center", gap: 11 },
-  logo: { width: 39, height: 39, borderRadius: 12 },
-  headerCopy: { gap: 1 },
-  title: { fontSize: 26, lineHeight: 31, fontWeight: "900", letterSpacing: -0.7 },
-  liveRow: { flexDirection: "row", alignItems: "center", gap: 5 },
-  liveDot: { width: 6, height: 6, borderRadius: 3 },
-  liveText: { fontSize: 10, fontWeight: "700" },
-  headerActions: { flexDirection: "row", alignItems: "center", gap: 9 },
-  tasksButton: { minHeight: 44, borderRadius: radius.pill, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 4 },
+  header: { borderBottomWidth: StyleSheet.hairlineWidth, minHeight: 72, paddingHorizontal: 16, paddingVertical: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  brandRow: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 },
+  logo: { width: 40, height: 40, borderRadius: 12, borderWidth: 1, borderColor: "rgba(255, 255, 255, 0.22)" },
+  headerCopy: { flex: 1, gap: 2 },
+  title: { fontSize: 24, lineHeight: 29, fontWeight: "800", letterSpacing: -0.4 },
+  subtitle: { fontSize: 12, lineHeight: 16 },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 8 },
+  tasksButton: { minHeight: 48, borderRadius: radius.pill, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 4 },
   tasksLabel: { fontSize: 12, fontWeight: "800" },
-  profileButton: { borderRadius: radius.pill },
+  profileButton: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center", borderRadius: radius.pill },
   pressed: { opacity: 0.72 },
-  search: { minHeight: 48, marginHorizontal: 16, marginTop: 8, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 15, flexDirection: "row", alignItems: "center", gap: 9 },
+  search: { minHeight: 48, marginHorizontal: 16, marginTop: 8, borderWidth: 1, borderRadius: radius.pill, paddingLeft: 14, paddingRight: 4, flexDirection: "row", alignItems: "center", gap: 9 },
   searchInput: { flex: 1, fontSize: 15, paddingVertical: 10 },
-  filters: { minHeight: 52, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 8 },
-  filter: { minHeight: 32, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 14, alignItems: "center", justifyContent: "center" },
-  filterText: { fontSize: 12, fontWeight: "800" },
+  clearSearch: { width: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
+  filters: { minHeight: 64, paddingHorizontal: 16, paddingVertical: 8, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  filter: { minHeight: 48, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 14, alignItems: "center", justifyContent: "center" },
+  filterText: { fontSize: 13, fontWeight: "700" },
   error: { marginHorizontal: 16, marginBottom: 7, borderRadius: radius.md, padding: 10, flexDirection: "row", alignItems: "center", gap: 8 },
   errorText: { flex: 1, fontSize: 11, fontWeight: "700" },
   list: { paddingBottom: 24 },
@@ -361,23 +449,23 @@ const styles = StyleSheet.create({
   topRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   name: { flex: 1, fontSize: 15, fontWeight: "700" },
   unreadName: { fontWeight: "900" },
-  time: { fontSize: 10, fontWeight: "700" },
+  time: { fontSize: 12, fontWeight: "700" },
   previewRow: { flexDirection: "row", alignItems: "center", gap: 5 },
-  preview: { flex: 1, fontSize: 12.5, lineHeight: 17 },
-  unread: { minWidth: 21, height: 21, paddingHorizontal: 5, borderRadius: 11, alignItems: "center", justifyContent: "center" },
-  unreadText: { color: "#FFFFFF", fontSize: 9, fontWeight: "900" },
+  preview: { flex: 1, fontSize: 14, lineHeight: 20 },
+  unread: { minWidth: 24, minHeight: 24, paddingHorizontal: 6, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  unreadText: { fontSize: 11, fontWeight: "800" },
   emptyState: { flex: 1, minHeight: 360, paddingHorizontal: 34, alignItems: "center", justifyContent: "center", gap: 10 },
   emptyIcon: { width: 64, height: 64, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   emptyTitle: { fontSize: 17, fontWeight: "900" },
-  emptyBody: { fontSize: 12, lineHeight: 18, textAlign: "center" },
-  modalBackdrop: { flex: 1, paddingTop: 82, paddingRight: 16, alignItems: "flex-end" },
-  accountCard: { width: 300, borderRadius: radius.lg, padding: 15, ...shadow },
+  emptyBody: { fontSize: 14, lineHeight: 21, textAlign: "center" },
+  modalBackdrop: { flex: 1, padding: 20, alignItems: "center", justifyContent: "center" },
+  accountCard: { width: "100%", maxWidth: 360, maxHeight: "85%", borderRadius: radius.lg, padding: 16, ...shadow },
   accountIdentity: { flexDirection: "row", alignItems: "center", gap: 12 },
   accountCopy: { flex: 1 },
   accountName: { fontSize: 15, fontWeight: "900" },
-  accountEmail: { fontSize: 11, marginTop: 2 },
-  accountRole: { fontSize: 9, fontWeight: "900", letterSpacing: 0.7, marginTop: 6 },
+  accountEmail: { fontSize: 13, marginTop: 2 },
+  accountRole: { fontSize: 11, fontWeight: "900", letterSpacing: 0.7, marginTop: 6 },
   accountDivider: { height: StyleSheet.hairlineWidth, marginVertical: 13 },
-  accountAction: { minHeight: 42, flexDirection: "row", alignItems: "center", gap: 10 },
-  accountActionText: { fontSize: 13, fontWeight: "800" },
+  accountAction: { minHeight: 48, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 10 },
+  accountActionText: { flex: 1, fontSize: 14, lineHeight: 20, fontWeight: "700" },
 });

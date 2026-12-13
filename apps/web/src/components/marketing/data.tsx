@@ -1,14 +1,21 @@
 import {
   BarChart3,
   Bot,
+  CalendarCheck,
+  Camera,
   GitBranch,
   Inbox,
   Megaphone,
+  MessagesSquare,
+  Phone,
   Plug,
   ShieldCheck,
+  ShoppingCart,
   Workflow,
 } from "lucide-react";
 import { PRODUCT_NAME } from "../../lib/brand";
+import { FEATURE_DISCOVERY, featureDiscovery, featureDiscoveryStatus, type FeatureDiscoveryStatus } from "../../lib/featureDiscovery";
+import { isMetaPublicConnectPaused } from "../../lib/metaPublicAvailability";
 
 export const productPillars = [
   {
@@ -64,7 +71,7 @@ export const useCases = [
   "Multi-location brands",
 ];
 
-export const featurePages = {
+const completeFeaturePages = {
   inbox: {
     title: "Shared WhatsApp Inbox",
     intro:
@@ -156,7 +163,119 @@ export const featurePages = {
     ],
     workflow: ["Collect", "Score", "Segment", "Alert", "Act"],
   },
+  channels: {
+    title: "Connected Channels",
+    intro: "Bring WhatsApp, Instagram, Messenger and website conversations into the same team inbox.",
+    icon: MessagesSquare,
+    bullets: [
+      "Connect an official WhatsApp number and review its messaging health.",
+      "Check the saved connection status of Instagram and Facebook accounts.",
+      "Manage website chat, social publishing, email campaigns and SMS from your business account.",
+      "Give teammates access to the conversations and numbers their role permits.",
+    ],
+    workflow: ["Choose a channel", "Connect account", "Check status", "Assign your team", "Open inbox"],
+  },
+  "comment-to-dm": {
+    title: "Comment to DM",
+    intro: "Turn Instagram and Facebook Page comments into useful replies and new customer conversations.",
+    icon: Camera,
+    bullets: [
+      "Choose Instagram, Facebook or both for each comment rule.",
+      "Match keywords or configured AI intent and scope a rule to selected posts. Keyword rules take precedence.",
+      "Send a private reply, a public comment, or a private reply with a public acknowledgement.",
+      "Review rule hits and recent reply results to understand what happened.",
+      "Optionally include a customer-chosen WhatsApp continuation link to an active number in the same business account.",
+    ],
+    workflow: ["Connect your account", "Choose posts", "Set a trigger", "Write the reply", "Review results"],
+  },
+  social: {
+    title: "Social Publishing",
+    intro: "Prepare and schedule Facebook and Instagram posts alongside your customer conversations.",
+    icon: Camera,
+    bullets: [
+      "Connect the Facebook Pages and Instagram accounts your business uses.",
+      "Write a post, attach supported media and choose its destination accounts.",
+      "Save a draft, publish immediately or choose a scheduled time.",
+      "Review the publishing queue and recorded failures from one screen.",
+    ],
+    workflow: ["Connect accounts", "Prepare content", "Choose destinations", "Set a time", "Review publishing"],
+  },
+  commerce: {
+    title: "Catalog, Orders and Payments",
+    intro: "Help customers discover products, place orders and follow payment and shipping updates from WhatsApp.",
+    icon: ShoppingCart,
+    bullets: [
+      "Connect a Meta catalog and share supported catalog content in conversations.",
+      "Review cart orders with their customer and conversation context.",
+      "Connect Shopify or WooCommerce order events to your automations.",
+      "Explicitly import pages of Shopify variants into a selected catalog; publishing to Meta is a separate action.",
+      "Use payment links and shipping updates with their recorded payment or delivery status.",
+    ],
+    workflow: ["Connect your store", "Share products", "Receive an order", "Confirm payment", "Send updates"],
+  },
+  appointments: {
+    title: "Team Booking Calendars",
+    intro: "Let customers choose a service, a staff member and an available time, then keep your team ready for the visit.",
+    icon: CalendarCheck,
+    bullets: [
+      "Configure each staff member's services, working hours and time off.",
+      "Review appointments in day, week or month view.",
+      "Share the booking link for your business, a service or a staff member.",
+      "Use confirmed booking events for reminders and eligible follow-up workflows.",
+    ],
+    workflow: ["Add services", "Set availability", "Share a booking link", "Confirm a visit", "Send reminders"],
+  },
+  calling: {
+    title: "WhatsApp Calling",
+    intro: "Incoming human voice calls on eligible Meta-connected WhatsApp numbers, in the web or Android app while the app is open.",
+    icon: Phone,
+    bullets: [
+      "Check Meta eligibility and calling enablement for your connected WhatsApp number.",
+      "A customer starts the incoming call; a teammate answers in the open web or Android app.",
+      "Review recorded call outcomes and related customer information.",
+      "Business-initiated outgoing calling is coming soon. This Beta does not include AI voice or background calling.",
+    ],
+    workflow: ["Connect an eligible number", "Enable calling", "Customer calls", "A teammate answers", "Review the outcome"],
+  },
 } as const;
+
+
+// Public directory, detail pages, metadata and sitemap share this catalog.
+// Provider pauses retain informational previews; they never grant connection access.
+type PublicFeaturePage = {
+  title: string;
+  intro: string;
+  icon: typeof Inbox;
+  bullets: readonly string[];
+  workflow: readonly string[];
+  status?: FeatureDiscoveryStatus;
+};
+const socialPending = isMetaPublicConnectPaused("social");
+const plannedFeaturePages = Object.fromEntries(
+  FEATURE_DISCOVERY.filter(item => !["calling", "social"].includes(item.slug)).map(item => [item.slug, {
+    title: item.title, intro: item.summary, icon: Megaphone, bullets: item.details,
+    workflow: ["Preview planned scope", "Wait for availability", "Check account eligibility"],
+  }]),
+);
+export const featurePages: Record<string, PublicFeaturePage> = Object.fromEntries(
+  Object.entries({ ...completeFeaturePages, ...plannedFeaturePages }).map(([slug, page]) => {
+    const status = featureDiscoveryStatus(slug);
+    const planned = status === "coming-soon" ? featureDiscovery(slug) : undefined;
+    if (planned) return [slug, { ...page, intro: planned.summary, bullets: planned.details, status }];
+    if (socialPending && slug === "comment-to-dm") return [slug, {
+      ...page, status, intro: "Planned keyword-triggered Instagram comment and direct-message workflows.",
+    }];
+    if (socialPending && slug === "channels") return [slug, {
+      ...page, intro: "Bring WhatsApp and website conversations into the same team inbox.",
+      bullets: [
+        "Connect an official WhatsApp number and review its messaging health.",
+        "Manage website chat, YouTube publishing, email campaigns and SMS from your business account.",
+        "Give teammates access to the conversations and numbers their role permits.",
+      ],
+    }];
+    return [slug, { ...page, status }];
+  }),
+);
 
 export const fallbackFreePlan = {
   name: "Free Forever",

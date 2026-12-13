@@ -5,7 +5,7 @@ import type { CallPeer, CallPlatform, CallStream } from "./callRtc";
 
 export const nativeCallingSupported = () => Boolean(NativeModules.WebRTCModule);
 export function callingPlatform(): CallPlatform {
-  if (!nativeCallingSupported()) throw new Error("Install the Android Calling development build first.");
+  if (!nativeCallingSupported()) throw new Error("Install a supported Android build to use WhatsApp Calling audio.");
   // Lazy loading lets older development clients render the app without this native module.
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- must not load an unavailable native module at app startup
   const rtc = require("react-native-webrtc") as typeof import("react-native-webrtc");

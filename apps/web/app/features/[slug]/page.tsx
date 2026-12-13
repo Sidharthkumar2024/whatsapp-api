@@ -8,7 +8,11 @@ import {
 } from "../../../src/components/marketing/MarketingShell";
 import { CompactProductPreview } from "../../../src/components/marketing/ProductMockup";
 import { featurePages, productPillars } from "../../../src/components/marketing/data";
+import { FeatureStatusBadge } from "../../../src/components/FeatureStatusBadge";
 import { PRODUCT_NAME } from "../../../src/lib/brand";
+import { customerPortalHref } from "../../../src/lib/portalLinks";
+import { publicPageMetadata } from "../../../src/lib/publicSeo";
+import { PublicBreadcrumbs } from "../../../src/components/marketing/PublicStructuredData";
 
 type FeatureSlug = keyof typeof featurePages;
 
@@ -20,10 +24,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const feature = featurePages[slug as FeatureSlug];
   if (!feature) return {};
-  return {
-    title: feature.title,
-    description: feature.intro,
-  };
+  return publicPageMetadata(`/features/${slug}`, feature.title, feature.intro);
 }
 
 export default async function FeaturePage({ params }: { params: Promise<{ slug: string }> }) {
@@ -31,14 +32,34 @@ export default async function FeaturePage({ params }: { params: Promise<{ slug: 
   const feature = featurePages[slug as FeatureSlug];
   if (!feature) notFound();
 
+  if (feature.status === "coming-soon") return <MarketingPageShell>
+    <section className="border-b border-slate-200 bg-white px-4 py-16 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-4xl">
+        <FeatureStatusBadge status="coming-soon" />
+        <h1 className="mt-5 text-balance text-4xl font-semibold text-slate-950 sm:text-5xl">{feature.title}</h1>
+        <p className="mt-6 max-w-2xl text-pretty text-lg leading-8 text-slate-600">{feature.intro}</p>
+      </div>
+    </section>
+    <section className="bg-slate-50 px-4 py-12 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-4xl">
+        <p className="rounded-xl border border-slate-200 bg-white p-4 text-sm leading-6 text-slate-700">This is a planned-feature preview. Customer access is not available yet. It does not open provider login, connect an account, publish content or start advertising spend. No release date is promised.</p>
+        <h2 className="mt-8 text-xl font-semibold text-slate-950">Planned scope</h2>
+        <div className="mt-4"><CheckList items={feature.bullets} /></div>
+        <Link href="/features" className="mt-8 inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold text-emerald-700">Explore all features<ArrowRight aria-hidden="true" className="size-4" /></Link>
+      </div>
+    </section>
+  </MarketingPageShell>;
+
   const related = productPillars.filter((item) => item.href !== `/features/${slug}`);
 
   return (
     <MarketingPageShell>
+      <PublicBreadcrumbs items={[{ label: "Home", path: "/" }, { label: "Platform features", path: "/features" }, { label: feature.title, path: `/features/${slug}` }]} />
       <section className="border-b border-slate-200 bg-white px-4 py-16 sm:px-6 lg:px-8">
         <div className="mx-auto grid max-w-7xl gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:items-center">
           <div>
-            <feature.icon className="h-9 w-9 text-emerald-500" />
+            <feature.icon aria-hidden="true" className="h-9 w-9 text-emerald-500" />
+            {feature.status && <div className="mt-4"><FeatureStatusBadge status={feature.status} /></div>}
             <h1 className="mt-6 text-4xl font-semibold tracking-tight text-slate-950 md:text-6xl">
               {feature.title}
             </h1>
@@ -47,7 +68,7 @@ export default async function FeaturePage({ params }: { params: Promise<{ slug: 
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link
-                href="/signup"
+                href={customerPortalHref("/signup")}
                 className="inline-flex items-center justify-center gap-2 rounded-md bg-slate-950 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-800"
               >
                 Get started
@@ -81,7 +102,7 @@ export default async function FeaturePage({ params }: { params: Promise<{ slug: 
         <div className="mx-auto max-w-7xl">
           <SectionHeader
             align="center"
-            title="How the workflow feels in production"
+            title={feature.status === "beta" ? "How the Beta works" : "How the workflow works"}
             description="Each module follows the same pattern: capture signal, apply rules or AI, route the next action, then record the outcome."
           />
           <div className="mt-12 grid gap-3 md:grid-cols-5">
@@ -107,12 +128,11 @@ export default async function FeaturePage({ params }: { params: Promise<{ slug: 
               Add {feature.title.toLowerCase()} to your WhatsApp stack.
             </h2>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">
-              Start locally with one tenant, then expand into campaigns,
-              automation, analytics, and partner controls as the team grows.
+              Create your business account, connect the channels you use and invite your team.
             </p>
           </div>
           <Link
-            href="/signup"
+            href={customerPortalHref("/signup")}
             className="inline-flex items-center justify-center gap-2 rounded-md bg-emerald-500 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-400"
           >
             Create account

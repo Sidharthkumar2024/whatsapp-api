@@ -1,6 +1,6 @@
 {
   "name": "@nexaflow/mobile",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "NexaFlow AI - React Native Android and iOS App (Expo)",
   "private": true,
   "main": "expo-router/entry",

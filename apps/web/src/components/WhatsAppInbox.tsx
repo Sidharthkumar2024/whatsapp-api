@@ -1,9 +1,11 @@
 "use client";
 
+import { visibleMetaInboxChannels } from "../lib/metaPublicAvailability";
+
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type SetStateAction } from "react";
 import Link from "next/link";
 import { MessageStatus, type AuthUserPublic } from "@nexaflow/shared";
-import { api, ApiClientError, uploadInboxMedia, API_BASE } from "../lib/api";
+import { api, ApiClientError, uploadInboxMedia, API_BASE, captureBrowserSession, browserSessionIsCurrent } from "../lib/api";
 import { inboxMessageText, resolveSendKind, previewText } from "../lib/inboxFormat";
 import { INBOX_ACTION_BUTTON } from "../lib/inboxStyles";
 import { renderQuickReply } from "../lib/quickReplyVariables";
@@ -18,6 +20,7 @@ import { InboxCustomerActivity } from "./InboxCustomerActivity";
 import { InboxEmojiPicker } from "./InboxEmojiPicker";
 import { InboxTemplatePicker } from "./InboxTemplatePicker";
 import { InboxPaymentRequest } from "./InboxPaymentRequest";
+import { InboxCommercePicker } from "./InboxCommercePicker";
 import { refreshHeaderInbox } from "./HeaderAccountActions";
 import { usePortalAppearance } from "./PortalAppearance";
 import {
@@ -40,6 +43,8 @@ import {
   RefreshCw,
   Reply,
   Search,
+  SlidersHorizontal,
+  ChevronDown,
   Send,
   SmilePlus,
   Sparkles,
@@ -60,7 +65,7 @@ interface ConvoListItem {
   lastInboundAt?: string | null;
   labels: string[];
   unreadCount?: number;
-  channel?: "WHATSAPP" | "INSTAGRAM" | "FACEBOOK" | "WEBCHAT";
+  channel?: "WHATSAPP" | "INSTAGRAM" | "FACEBOOK" | "WEBCHAT" | "TELEGRAM";
   contact: { id: string; name: string; phoneNumber: string };
   agent: { id: string; name: string } | null;
   messages: Array<{
@@ -94,6 +99,9 @@ interface ThreadMessage {
   direction: "INBOUND" | "OUTBOUND";
   createdAt: string;
   status?: MessageStatus | null;
+  aiGenerated?: boolean;
+  inboxHumanReply?: boolean | null;
+  failureReason?: string | null;
   mediaUrl?: string | null;
   mediaType?: string | null;
   reactions?: { emoji: string; from: string }[] | null;
@@ -164,14 +172,15 @@ const deliveryIndicators = {
   [MessageStatus.FAILED]: { label: "Failed to deliver", icon: AlertCircle, className: "font-medium text-red-700 dark:text-red-300" },
 };
 
-function DeliveryIndicator({ status }: { status?: MessageStatus | null }) {
+function DeliveryIndicator({ status, unconfirmed = false }: { status?: MessageStatus | null; unconfirmed?: boolean }) {
   const indicator = status && deliveryIndicators[status];
   if (!indicator) return null;
-  const { label, icon: Icon, className } = indicator;
+  const { label: originalLabel, icon: Icon, className } = indicator;
+  const label = status === MessageStatus.FAILED && unconfirmed ? "Delivery unconfirmed" : originalLabel;
   return (
     <span role="img" aria-label={label} title={label} className={`inline-flex items-center gap-0.5 ${className}`}>
       <Icon aria-hidden="true" className="h-3 w-3" />
-      {status === MessageStatus.FAILED && "Failed"}
+      {status === MessageStatus.FAILED && (unconfirmed ? "Unconfirmed" : "Failed")}
     </span>
   );
 }
@@ -215,22 +224,18 @@ const ASSIGNMENT_FILTERS = [
   {
     value: "all",
     label: "All",
-    colors: "bg-emerald-50 text-emerald-900 hover:bg-emerald-100 dark:bg-emerald-950 dark:text-emerald-200 dark:hover:bg-emerald-900",
   },
   {
     value: "mine",
     label: "Mine",
-    colors: "bg-blue-50 text-blue-900 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-200 dark:hover:bg-blue-900",
   },
   {
     value: "unassigned",
     label: "Unassigned",
-    colors: "bg-amber-50 text-amber-900 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900",
   },
   {
     value: "assigned",
     label: "Assigned",
-    colors: "bg-violet-50 text-violet-900 hover:bg-violet-100 dark:bg-violet-950 dark:text-violet-200 dark:hover:bg-violet-900",
   },
 ] as const;
 const STATUS_FILTERS = [
@@ -239,22 +244,69 @@ const STATUS_FILTERS = [
   { value: "pending", label: "Pending" },
   { value: "done", label: "Done" },
 ] as const;
+const BOT_STATUS_FILTERS = [
+  { value: "all", label: "Any bot status", description: "Choose a bot state to filter the accessible chats. Pauses from operators and team handoffs share the saved pause state." },
+  { value: "active", label: "Bot active", description: "Bot active shows unpaused running or waiting visual flows. AI-only configuration and historical AI replies are excluded." },
+  { value: "running", label: "Running visual flow", description: "Unpaused chats with a visual flow saved as running. This is not a provider delivery confirmation." },
+  { value: "waiting", label: "Waiting visual flow", description: "Unpaused chats with a visual flow waiting for a reply or a delayed step." },
+  { value: "paused", label: "Bot paused", description: "Chats with a current bot pause, including operator pauses and automatic team handoffs. Expired timed pauses are excluded." },
+  { value: "timed_pause", label: "Timed pause", description: "Chats whose bot pause has a future end time. Expired pauses are excluded." },
+  { value: "paused_until_resumed", label: "Paused until resumed", description: "Chats whose bot is paused without an end time, including team handoffs. An operator must explicitly resume it." },
+] as const;
+type BotStatus = (typeof BOT_STATUS_FILTERS)[number]["value"];
 type Assignment = (typeof ASSIGNMENT_FILTERS)[number]["value"];
 type ChatStatus = (typeof STATUS_FILTERS)[number]["value"];
 type InboxCounts = Record<Assignment | "unread", number>;
 const INBOX_COUNT_FIELDS = ["mine", "unassigned", "all", "assigned", "unread"] as const;
 
 const INBOX_TOOL_BUTTON = "nx-workspace-button h-8 w-8 !px-0 dark:border-[#445761] dark:bg-[#202c33] dark:text-[#e9edef] dark:hover:bg-[#2a3942]";
-const INBOX_TABS = "grid grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-1";
+const INBOX_HEADER_TOOL_BUTTON = "nx-workspace-button !size-11 !min-h-11 !min-w-11 shrink-0 !px-0";
+const INBOX_TABS = "grid grid-cols-4 gap-1";
 const INBOX_FILTER = "min-h-9 min-w-0 rounded-[10px] px-1.5 py-1 text-center text-xs font-semibold leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-current";
-const INBOX_TAB = `${INBOX_FILTER} border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)]`;
+const INBOX_TAB = `${INBOX_FILTER} !min-h-11 border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)]`;
+const INBOX_SCOPE_FIELD = "nx-workspace-field !min-h-11 w-full truncate text-sm";
+
+function InboxAssigneeFilter({ selected, onChange }: { selected: string; onChange: (id: string) => void }) {
+  const [members, setMembers] = useState<{ id: string; name: string }[]>([]);
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void api.get<{ members: { id: string; name: string; status: string }[] }>("/api/v1/teams/members", { signal: controller.signal })
+      .then(({ members }) => {
+        if (controller.signal.aborted) return;
+        setMembers(members.filter(member => member.status === "ACTIVE"));
+        setState("ready");
+      })
+      .catch(() => { if (!controller.signal.aborted) setState("error"); });
+    return () => controller.abort();
+  }, [attempt]);
+
+  return (
+    <div className="space-y-1">
+      <label className="grid gap-1 text-xs font-semibold text-[var(--nx-muted)]">
+        Assigned to
+        <select value={selected} onChange={event => onChange(event.target.value)} disabled={state !== "ready" || members.length === 0} className={INBOX_SCOPE_FIELD}>
+          <option value="">{state === "loading" ? "Loading team members…" : "Any team member"}</option>
+          {members.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+        </select>
+      </label>
+      {state === "error" && <div className="flex items-center justify-between gap-2 text-xs text-[var(--nx-muted)]">
+        <span role="status">Could not load team members.</span>
+        <button type="button" className="nx-workspace-button min-h-11" onClick={() => { setState("loading"); setAttempt(current => current + 1); }}>Retry team members</button>
+      </div>}
+      {state === "ready" && members.length === 0 && <p className="text-xs text-[var(--nx-muted)]">No active team members to filter by.</p>}
+    </div>
+  );
+}
 
 function InboxError({ message, onDismiss }: { message: string; onDismiss: () => void }) {
   return (
     <div className="flex shrink-0 items-center gap-2 border-b border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-800 dark:border-rose-400/30 dark:bg-rose-950 dark:text-rose-200">
       <AlertCircle aria-hidden="true" className="size-4 shrink-0" />
       <p role="alert" className="min-w-0 flex-1 break-words">{message}</p>
-      <button type="button" aria-label="Dismiss error" onClick={onDismiss} className="grid size-8 shrink-0 place-items-center rounded-lg hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-current dark:hover:bg-rose-900">
+      <button type="button" aria-label="Dismiss error" onClick={onDismiss} className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-current dark:hover:bg-rose-900">
         <X aria-hidden="true" className="size-4" />
       </button>
     </div>
@@ -378,28 +430,73 @@ const CHANNEL_LABEL: Record<string, string> = {
   WEBCHAT: "WEB",
 };
 
+export type InboxChannelFilter = "ALL" | "WHATSAPP" | "INSTAGRAM" | "FACEBOOK" | "WEBCHAT" | "TELEGRAM";
+const INBOX_CHANNELS: ReadonlyArray<{ value: InboxChannelFilter; label: string }> = [
+  { value: "ALL", label: "All channels" },
+  { value: "WHATSAPP", label: "WhatsApp" },
+  { value: "INSTAGRAM", label: "Instagram" },
+  { value: "FACEBOOK", label: "Messenger" },
+  { value: "WEBCHAT", label: "Website chat" },
+  { value: "TELEGRAM", label: "Telegram" },
+];
+const EMPTY_INBOX_TEXT: Record<InboxChannelFilter, string> = {
+  ALL: "No conversations yet. Incoming messages from your channels will appear here.",
+  WHATSAPP: "No WhatsApp chats yet. Incoming WhatsApp messages will appear here.",
+  INSTAGRAM: "No Instagram chats yet. Incoming Instagram DMs will appear here.",
+  FACEBOOK: "No Messenger chats yet. Incoming Messenger messages will appear here.",
+  WEBCHAT: "No website chats yet. Incoming website chat messages will appear here.",
+  TELEGRAM: "No Telegram chats yet. Messages received by your connected bot will appear here.",
+};
+
 export function WhatsAppInbox({
   user,
   agentPortal,
   numberId,
   numberOptions,
   onNumberChange,
+  channelFilter = "ALL",
+  onChannelChange,
+  availableChannels = ["WHATSAPP", "INSTAGRAM", "FACEBOOK", "WEBCHAT"],
+  sendingChannels = availableChannels,
+  callHistoryFilters = false,
 }: {
   user: AuthUserPublic;
   agentPortal: boolean;
   numberId?: string;
   numberOptions: InboxNumberOption[];
   onNumberChange: (numberId: string) => void;
+  channelFilter?: InboxChannelFilter;
+  onChannelChange?: (channel: InboxChannelFilter) => void;
+  availableChannels?: ReadonlyArray<Exclude<InboxChannelFilter, "ALL">>;
+  sendingChannels?: ReadonlyArray<Exclude<InboxChannelFilter, "ALL">>;
+  callHistoryFilters?: boolean;
 }) {
   const { dark, setPreference } = usePortalAppearance();
   const [assignment, setAssignment] = useState<Assignment>("all");
+  const [assignedAgentId, setAssignedAgentId] = useState("");
   const [statusFilter, setStatusFilter] = useState<ChatStatus>("all");
   const [search, setSearch] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [showListFilters, setShowListFilters] = useState(false);
+  const listFiltersId = useId();
+  const listFiltersButton = useRef<HTMLButtonElement>(null);
+  const [callsOnly, setCallsOnly] = useState(false);
+  const [missedCallsOnly, setMissedCallsOnly] = useState(false);
+  const [fromAdsOnly, setFromAdsOnly] = useState(false);
+  const [botStatus, setBotStatus] = useState<BotStatus>("all");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearchQuery(search.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+  const searchWaiting = search.trim() !== searchQuery;
   const [markingInboxRead, setMarkingInboxRead] = useState(false);
   const [markingUnread, setMarkingUnread] = useState(false);
   const [readNotice, setReadNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [selection, setSelection] = useState<InboxSelection | null>(null);
+  const effectiveChannel = numberId ? "WHATSAPP" : channelFilter;
+  const visibleChannelChoices = visibleMetaInboxChannels(availableChannels, effectiveChannel);
+  const whatsAppScope = availableChannels.includes("WHATSAPP") && (effectiveChannel === "ALL" || effectiveChannel === "WHATSAPP");
   const lastTypingPing = useRef<{ id: string; at: number } | null>(null);
   const selectedId = selection?.id ?? null;
   const currentConversationId = useRef(selectedId);
@@ -448,6 +545,11 @@ export function WhatsAppInbox({
   const sequencePanel = useRef<HTMLElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const [sending, setSending] = useState(false);
+  const [audioDraftSelection, setAudioDraftSelection] = useState<InboxSelection | null>(null);
+  const audioPending = audioDraftSelection !== null && audioDraftSelection === selection;
+  const onAudioPendingChange = useCallback((pending: boolean) => {
+    setAudioDraftSelection(pending ? selection : null);
+  }, [selection]);
   const sendingText = useRef(false);
   const [uploading, setUploading] = useState(false);
   const uploadInFlight = useRef(false);
@@ -468,6 +570,17 @@ export function WhatsAppInbox({
   const [reactTarget, setReactTarget] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<ThreadMessage | null>(null);
   const [suggesting, setSuggesting] = useState(false);
+  const aiRequest = useRef<AbortController | null>(null);
+  const [aiResult, setAiResult] = useState<{ selection: InboxSelection; text?: string; error?: string } | null>(null);
+  const selectedAiResult = aiResult?.selection === selection ? aiResult : null;
+  useEffect(() => {
+    setSuggesting(false);
+    setAiResult(null);
+    return () => {
+      aiRequest.current?.abort();
+      aiRequest.current = null;
+    };
+  }, [selection, user.id, user.tenantId]);
   const [err, setErr] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -534,19 +647,43 @@ export function WhatsAppInbox({
   const [sendingFormId, setSendingFormId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [toolBusy, setToolBusy] = useState<string | null>(null);
+  const showNumberPicker = whatsAppScope && numberOptions.length > 0;
+  const scopeChangeBlocked = sending || uploading || sendingQuickReply || Boolean(sendingFormId) || sendingLocation;
+  const selectedNumber = numberOptions.find(number => number.id === numberId);
+  const secondaryFilterLabels = [
+    effectiveChannel !== "ALL" ? INBOX_CHANNELS.find(item => item.value === effectiveChannel)?.label : null,
+    numberId ? `Number: ${selectedNumber ? [selectedNumber.label, selectedNumber.displayPhoneNumber].filter(Boolean).join(" · ") || (selectedNumber.isPrimary ? "Primary number" : "Selected number") : "Unavailable number"}${selectedNumber?.status === "DISABLED" ? " (disabled)" : ""}` : null,
+    callsOnly ? "Calls" : null,
+    missedCallsOnly ? "Missed calls" : null,
+    fromAdsOnly ? "From ads" : null,
+    botStatus !== "all" ? BOT_STATUS_FILTERS.find(item => item.value === botStatus)?.label : null,
+  ].filter((label): label is string => Boolean(label));
+
+
+  function mayChangeScope() {
+    if (scopeChangeBlocked) return false;
+    return !(draft.trim() || audioPending) || window.confirm("Switch the inbox view and discard your unsent reply or recording?");
+  }
 
   const inboxEndpoint = useMemo(() => {
     const params = new URLSearchParams({ limit: "50" });
     if (user.role === "AGENT") params.set("assignedToMe", "true");
     else if (assignment !== "all") params.set("assignment", assignment);
+    if (assignment === "assigned" && assignedAgentId) params.set("assignedAgentId", assignedAgentId);
     if (statusFilter !== "all") params.set("status", statusFilter);
     if (unreadOnly) params.set("unreadOnly", "true");
+    if (searchQuery) params.set("search", searchQuery);
+    if (callsOnly) params.set("callsOnly", "true");
+    if (missedCallsOnly) params.set("missedCallsOnly", "true");
+    if (fromAdsOnly) params.set("fromAdsOnly", "true");
+    if (botStatus !== "all") params.set("botStatus", botStatus);
+    if (effectiveChannel !== "ALL") params.set("channel", effectiveChannel);
     if (numberId) {
       params.set("wabaNumberId", numberId);
       params.set("includePrimaryFallback", "true");
     }
     return `/api/v1/conversations?${params.toString()}`;
-  }, [user.role, assignment, numberId, statusFilter, unreadOnly]);
+  }, [user.role, assignment, assignedAgentId, numberId, statusFilter, unreadOnly, effectiveChannel, searchQuery, callsOnly, missedCallsOnly, fromAdsOnly, botStatus]);
 
   const {
     data: convos,
@@ -554,9 +691,11 @@ export function WhatsAppInbox({
     error: listError,
     refresh,
     realtimeConnected,
+    sessionChanged: inboxSessionChanged,
   } = useInbox<ConvoListItem>({
     endpoint: inboxEndpoint,
     enabled: true,
+    scopeKey: `${user.tenantId}:${user.id}`,
   });
   const currentRefresh = useRef(refresh);
   useEffect(() => { currentRefresh.current = refresh; }, [refresh]);
@@ -567,7 +706,7 @@ export function WhatsAppInbox({
   const countsScope = `${user.tenantId}:${user.id}:${countsEndpoint}`;
   const countDescriptionId = useId();
   const [loadedCounts, setLoadedCounts] = useState<{ scope: string; counts: InboxCounts } | null>(null);
-  const inboxCounts = !listError && loadedCounts?.scope === countsScope ? loadedCounts.counts : undefined;
+  const inboxCounts = whatsAppScope && !listError && loadedCounts?.scope === countsScope ? loadedCounts.counts : undefined;
   const unreadChats = inboxCounts?.unread ?? 0;
   useInboxDesktopAlerts(user, countsScope, inboxCounts?.unread);
   const [listNow, setListNow] = useState(() => Date.now());
@@ -584,7 +723,7 @@ export function WhatsAppInbox({
     return () => { if (document.title === title) document.title = originalTitle; };
   }, [unreadChats]);
   useEffect(() => {
-    if (!user.tenantId || listLoading || listError) return;
+    if (!user.tenantId || listLoading || listError || !whatsAppScope) return;
     const request = new AbortController();
     void api.get<InboxCounts>(countsEndpoint, { signal: request.signal })
       .then((counts) => {
@@ -600,7 +739,7 @@ export function WhatsAppInbox({
       })
       .catch(() => { if (!request.signal.aborted) setLoadedCounts(null); });
     return () => request.abort();
-  }, [convos, countsEndpoint, countsScope, listError, listLoading, user.tenantId]);
+  }, [convos, countsEndpoint, countsScope, listError, listLoading, user.tenantId, whatsAppScope]);
 
   async function markInboxRead() {
     const scope = numberId ? "on this WhatsApp number" : "across your inbox";
@@ -659,14 +798,8 @@ export function WhatsAppInbox({
   }, [convos]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return convos.filter((c) => (
-      (!unreadOnly || (c.unreadCount ?? 0) > 0) &&
-      (!q || c.contact.name.toLowerCase().includes(q) ||
-        c.contact.phoneNumber.toLowerCase().includes(q) ||
-        (c.messages[0]?.content ?? "").toLowerCase().includes(q))
-    ));
-  }, [convos, search, unreadOnly]);
+    return convos.filter((c) => !unreadOnly || (c.unreadCount ?? 0) > 0);
+  }, [convos, unreadOnly]);
   const quickRepliesQuery = new URLSearchParams({ from: "inbox" });
   if (numberId) quickRepliesQuery.set("number", numberId);
 
@@ -935,6 +1068,10 @@ export function WhatsAppInbox({
   const quickReplyContact = selectedThread?.contact ?? selectedConvo?.contact;
   const quickReplyContext = { contactName: quickReplyContact?.name, contactPhone: quickReplyContact?.phoneNumber, agentName: user.name };
   const isWhatsApp = (selectedThread?.channel ?? selectedConvo?.channel) === "WHATSAPP";
+  const selectedChannel = selectedThread?.channel ?? selectedConvo?.channel;
+  const isTelegram = selectedChannel === "TELEGRAM";
+  const channelReadOnly = Boolean(selectedChannel && !sendingChannels.includes(selectedChannel as Exclude<InboxChannelFilter, "ALL">));
+  const socialImageOnly = ["INSTAGRAM", "FACEBOOK"].includes(selectedThread?.channel ?? selectedConvo?.channel ?? "");
 
   function toggleSignature() {
     if (!threadReady || signatureRequired) return;
@@ -965,8 +1102,8 @@ export function WhatsAppInbox({
   const windowRemaining = windowExpiresAt === null ? null : windowExpiresAt - windowNow;
   const windowExpired = windowRemaining !== null && windowRemaining <= 0;
   const freeFormWindowExpired = useCallback(
-    () => windowExpiresAt !== null && Date.now() >= windowExpiresAt,
-    [windowExpiresAt],
+    () => channelReadOnly || (windowExpiresAt !== null && Date.now() >= windowExpiresAt),
+    [windowExpiresAt, channelReadOnly],
   );
 
   useEffect(() => {
@@ -1023,6 +1160,8 @@ export function WhatsAppInbox({
       setQuickReplyReview({ selection, reply });
       return;
     }
+    // Count this use for the Quick replies screen (sends are counted by the API).
+    void api.post(`/api/v1/canned-replies/${reply.id}/used`, {}).catch(() => undefined);
     const savedTexts = reply.steps?.length ? reply.steps.map((step) => step.text ?? "") : [reply.body, ...(reply.additionalMessages ?? [])];
     if (savedTexts.length > 1) {
       const messages = savedTexts.map((text) => renderQuickReply(text, quickReplyContext));
@@ -1174,7 +1313,12 @@ export function WhatsAppInbox({
   const handleAttach = useCallback(
     async (file: File) => {
       if (!selection || currentSelection.current !== selection || activeSequence || uploadInFlight.current || freeFormWindowExpired()) return false;
+      if (isTelegram) { setAttachErr("Telegram currently supports plain text only. No file was uploaded or sent."); return false; }
       const kind = resolveSendKind(file.type);
+      if (socialImageOnly && kind !== "image") {
+        setAttachErr("Instagram and Messenger replies support JPG/PNG image attachments only. This file was not uploaded or sent.");
+        return false;
+      }
       if (!kind) {
         setAttachErr(
           "Unsupported file type. Send a JPG/PNG image, MP4/3GP video, MP3/OGG/AAC/M4A/AMR audio, or PDF / Word / Excel / TXT document.",
@@ -1216,7 +1360,7 @@ export function WhatsAppInbox({
         setUploading(false);
       }
     },
-    [selection, activeSequence, draft, replyTo, freeFormWindowExpired, loadThread, setDraft],
+    [selection, activeSequence, draft, replyTo, freeFormWindowExpired, loadThread, setDraft, socialImageOnly, isTelegram],
   );
 
   // Share the agent's current location as a WhatsApp location pin.
@@ -1284,20 +1428,29 @@ export function WhatsAppInbox({
   );
 
   const suggest = useCallback(async () => {
-    if (!selectedId || suggesting || freeFormWindowExpired()) return;
+    if (!selection || currentSelection.current !== selection || !threadReady || aiRequest.current || freeFormWindowExpired()) return;
+    const controller = new AbortController();
+    aiRequest.current = controller;
+    const session = captureBrowserSession();
+    const stillCurrent = () => !controller.signal.aborted && aiRequest.current === controller && currentSelection.current === selection && browserSessionIsCurrent(session);
     setSuggesting(true);
+    setAiResult(null);
     try {
       const list = await api.post<Array<{ id: string; text: string }>>(
-        `/api/v1/conversations/${selectedId}/ai-reply-suggest`,
+        `/api/v1/conversations/${encodeURIComponent(selection.id)}/ai-reply-suggest`, undefined, { signal: controller.signal },
       );
-      const first = list?.[0]?.text;
-      if (first) setDraft(first);
-    } catch {
-      /* AI is best-effort; ignore failures silently in the composer */
+      if (!stillCurrent()) return;
+      const text = list?.[0]?.text?.trim();
+      setAiResult(text ? { selection, text } : { selection, error: "AI did not return a reply. Try again." });
+    } catch (error) {
+      if (stillCurrent()) setAiResult({ selection, error: error instanceof ApiClientError ? error.message : "AI could not draft a reply. Try again." });
     } finally {
-      setSuggesting(false);
+      if (aiRequest.current === controller) {
+        aiRequest.current = null;
+        if (currentSelection.current === selection) setSuggesting(false);
+      }
     }
-  }, [selectedId, suggesting, freeFormWindowExpired, setDraft]);
+  }, [selection, threadReady, freeFormWindowExpired]);
 
   // Group thread messages by day for the sticky date chips.
   const recentMessages = selectedThread?.messages;
@@ -1314,6 +1467,12 @@ export function WhatsAppInbox({
     return out;
   }, [olderMessages, recentMessages]);
 
+  if (inboxSessionChanged) return <section role="alert" className="nx-surface m-4 space-y-3 p-5 text-sm">
+    <h2 className="font-semibold">The browser account changed</h2>
+    <p>Reopen Inbox to load this account’s conversations. Previous chats and drafts are hidden.</p>
+    <button type="button" className="nx-workspace-button min-h-11" onClick={() => window.location.reload()}>Reload Inbox</button>
+  </section>;
+
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-white text-[#17372a] dark:bg-[#111b21] dark:text-[#e9edef]">
       {/* ---------------- Left pane: conversation list ---------------- */}
@@ -1323,120 +1482,156 @@ export function WhatsAppInbox({
           selectedConvo ? "hidden md:flex" : "flex"
         }`}
       >
-        {/* List header */}
-        <div className="relative flex min-h-12 shrink-0 items-center justify-between gap-2 px-3 dark:bg-[#202c33]" onKeyDown={(event) => {
-          if (event.key === "Escape" && showBrowserNotifications) {
-            event.stopPropagation();
-            setShowBrowserNotifications(false);
-            browserNotificationsButton.current?.focus();
-          }
-        }}>
-          <h2 className="min-w-0 truncate text-sm font-semibold">Chats</h2>
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+        <div className="nx-scroll max-h-[65%] min-h-0 shrink-0 overflow-y-auto overscroll-contain border-b border-[var(--nx-border)]" data-inbox-controls>
+        {/* Keep daily conversation controls visible; disclose secondary filters. */}
+        <div className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-2 px-3 py-1.5 dark:bg-[#202c33]" data-inbox-header>
+          <div className="flex min-w-0 shrink-0 items-center gap-2">
+            <h2 className="min-w-0 truncate text-sm font-semibold">Chats</h2>
             <span
               title={
                 realtimeConnected ? "Realtime connected" : "Polling every 15s"
               }
               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
                 realtimeConnected
-                  ? "bg-[#e8f5ed] text-[#126248] dark:bg-[#005c4b] dark:text-[#d9fdd3]"
-                  : "bg-[#edf1ef] text-[#54675d] dark:bg-[#2a3942] dark:text-[#a7b9c3]"
+                  ? "bg-[#e8f5ed] text-[rgb(18,98,72)] dark:bg-[#005c4b] dark:text-[rgb(217,253,211)]"
+                  : "bg-[#edf1ef] text-[rgb(84,103,93)] dark:bg-[#2a3942] dark:text-[rgb(167,185,195)]"
               }`}
             >
               <span
+                aria-hidden="true"
                 className={`h-1.5 w-1.5 rounded-full ${
-                  realtimeConnected ? "bg-[#0b8560]" : "bg-[#8da399]"
+                  realtimeConnected ? "nx-inbox-live-dot bg-[rgb(11,133,96)] dark:bg-[rgb(110,231,183)]" : "bg-[#8da399]"
                 }`}
               />
               {realtimeConnected ? "Live" : "Polling"}
             </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => void refresh()}
               disabled={listLoading}
               title="Refresh chats"
               aria-label="Refresh chats"
-              className={INBOX_TOOL_BUTTON}
+              className={INBOX_HEADER_TOOL_BUTTON}
             >
               <RefreshCw aria-hidden="true" className="h-4 w-4" />
             </button>
-            <button type="button" disabled={listLoading || markingInboxRead || markingUnread} onClick={() => void markInboxRead()}
-              title="Mark all as read" aria-label="Mark all as read" className={INBOX_TOOL_BUTTON}>
-              <CheckCheck aria-hidden="true" className="h-4 w-4" />
-            </button>
-            {user.tenantId && (
-              <button ref={browserNotificationsButton} type="button" aria-label="Desktop notifications" title="Desktop notifications" aria-expanded={showBrowserNotifications}
-                aria-controls={showBrowserNotifications ? "inbox-browser-notifications" : undefined} onClick={() => setShowBrowserNotifications((open) => !open)} className={INBOX_TOOL_BUTTON}>
-                <BellRing aria-hidden="true" className="size-4" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setPreference(dark ? "light" : "dark")}
-              title={dark ? "Switch to light mode" : "Switch to dark mode"}
-              aria-label="Toggle theme"
-              className={INBOX_TOOL_BUTTON}
-            >
-              {dark ? (
-                <Sun className="h-4 w-4" />
-              ) : (
-                <Moon className="h-4 w-4" />
-              )}
+            <button ref={listFiltersButton} type="button" aria-expanded={showListFilters} aria-controls={listFiltersId}
+              onClick={() => { setShowListFilters(open => !open); setShowBrowserNotifications(false); }}
+              className="nx-workspace-button !min-h-11 gap-1.5 !px-2 text-xs aria-expanded:border-[var(--nx-control-selected-border)] aria-expanded:bg-[var(--nx-control-selected)]">
+              <SlidersHorizontal aria-hidden="true" className="size-4 shrink-0" />
+              <span>Filters</span>
+              {secondaryFilterLabels.length > 0 && <span className="rounded-full bg-black/5 px-1 tabular-nums dark:bg-white/10">{secondaryFilterLabels.length}</span>}
+              <ChevronDown aria-hidden="true" className={`size-3.5 shrink-0 ${showListFilters ? "rotate-180" : ""}`} />
             </button>
           </div>
-          {showBrowserNotifications && (
-            <div id="inbox-browser-notifications" className="absolute inset-x-2 top-full z-20 max-h-[65dvh] overflow-auto">
-              <BrowserPushSettings user={user} allowInboxFallback />
+        </div>
+        {/* Search */}
+        <div className="flex items-center gap-2 px-3 pb-2 pt-2" data-inbox-search-row>
+          <div className="relative min-w-0 flex-1">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--nx-muted)]" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              type="search"
+              aria-label="Search chats"
+              aria-describedby="inbox-search-help"
+              placeholder="Search chats"
+              maxLength={80}
+              className={`${INBOX_SCOPE_FIELD} pl-8`}
+            />
+          </div>
+          <button
+            type="button"
+            aria-pressed={unreadOnly}
+            aria-describedby={inboxCounts ? `${countDescriptionId}-unread` : undefined}
+            title={inboxCounts ? `${inboxCounts.unread.toLocaleString()} unread WhatsApp chats across statuses` : undefined}
+            onClick={() => setUnreadOnly((current) => !current)}
+            className="nx-workspace-button min-h-11 shrink-0 text-xs aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)]"
+          >
+            Unread
+            {inboxCounts && <InboxCount count={inboxCounts.unread} />}
+          </button>
+        </div>
+
+        <p id="inbox-search-help" className="sr-only">Search all accessible chats by contact name, visible phone number or message text.</p>
+        <div className="space-y-1.5 px-3 pb-2">
+          {!agentPortal && user.role !== "AGENT" && (
+            <div role="group" aria-label="Assignment filters" className="grid grid-cols-2 gap-1.5">
+              {ASSIGNMENT_FILTERS.map(({ value, label }) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={assignment === value}
+                  aria-describedby={inboxCounts ? `${countDescriptionId}-${value}` : undefined}
+                  title={inboxCounts ? `${label} · ${inboxCounts[value].toLocaleString()} WhatsApp chats across statuses` : undefined}
+                  onClick={() => {
+                    setAssignment(value);
+                    if (value !== "assigned") setAssignedAgentId("");
+                  }}
+                  className={`${INBOX_TAB} flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 !px-2`}
+                >
+                  <span>{label}</span>
+                  {inboxCounts && <InboxCount count={inboxCounts[value]} />}
+                </button>
+              ))}
             </div>
           )}
-        </div>
-        {canManageQuickReplies && (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 px-3 pb-2 pt-1">
-            {autoAssign !== null && (
-              <button type="button" role="switch" aria-label="Auto-assign" aria-checked={autoAssign} disabled={autoAssignSaving} onClick={() => void flipAutoAssign()}
-                title="Share new chats among available agents"
-                className={`inline-flex min-h-9 items-center gap-2 rounded-[10px] border px-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-70 ${
-                  autoAssign
-                    ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]"
-                    : "border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)]"
-                }`}>
-                <span aria-hidden="true" className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${autoAssign ? "bg-[#197f5d]" : "bg-[#6a7b74]"}`}>
-                  <span className={`absolute left-0.5 top-0.5 size-3 rounded-full bg-white transition-transform ${autoAssign ? "translate-x-3" : ""}`} />
-                </span>
-                <span>Auto-assign {autoAssign ? "on" : "off"}</span>
+          {!agentPortal && user.role !== "AGENT" && assignment === "assigned" && (
+            <InboxAssigneeFilter selected={assignedAgentId} onChange={setAssignedAgentId} />
+          )}
+          <div role="group" aria-label="Status filters" className={INBOX_TABS}>
+            {STATUS_FILTERS.map(({ value, label }) => (
+              <button key={value} type="button" aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)} className={INBOX_TAB}>
+                {label}
               </button>
-            )}
-            <Link href={platformAppHref(`/canned-replies?${quickRepliesQuery}`)} className="nx-workspace-button min-h-9 text-xs">
-              <ClipboardList aria-hidden="true" className="size-4" />
-              Quick replies
-            </Link>
-          </div>
-        )}
-        {autoAssignError && <InboxError message={autoAssignError} onDismiss={() => setAutoAssignError(null)} />}
-        {readNotice && (
-          readNotice.error
-            ? <InboxError message={readNotice.text} onDismiss={() => setReadNotice(null)} />
-            : <p role="status" className="shrink-0 px-3 pb-2 text-xs">{readNotice.text}</p>
-        )}
-        {inboxCounts && (
-          <div className="sr-only">
-            {INBOX_COUNT_FIELDS.map((key) => (
-              <span key={key} id={`${countDescriptionId}-${key}`}>
-                {inboxCounts[key].toLocaleString()} {key === "unread" && "unread "}WhatsApp chats across statuses
-              </span>
             ))}
           </div>
-        )}
+        </div>
 
-        {(numberOptions.length > 0 || numberId) && (
-          <div className="space-y-2 px-3 pb-2 text-xs">
-            {numberOptions.length > 0 && (
-              <label className="flex items-center gap-2">
-                <span className="shrink-0 font-medium">WhatsApp number</span>
+        {(secondaryFilterLabels.length > 0 || autoAssign === true) && (
+          <div role="group" aria-label="Active inbox filters" className="flex flex-wrap items-center gap-1.5 px-3 pb-2 text-xs">
+            {secondaryFilterLabels.map(label => <span key={label} className="max-w-full break-words rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-2 py-1 text-[var(--nx-text)]">{label}</span>)}
+            {autoAssign === true && <span className="rounded-md bg-[var(--nx-control-selected)] px-2 py-1 text-[var(--ag-green-strong)]">Auto-assign on</span>}
+            <button type="button" className="nx-workspace-button !min-h-11 !px-2 text-xs" onClick={() => { setShowListFilters(true); listFiltersButton.current?.focus(); }}>Edit filters</button>
+          </div>
+        )}
+          <section id={listFiltersId} hidden={!showListFilters} aria-label="Filters and tools" className="border-t border-[var(--nx-border)] pt-2" onKeyDown={event => {
+            if (event.key === "Escape" && !event.defaultPrevented) {
+              event.stopPropagation();
+              if (showBrowserNotifications) { setShowBrowserNotifications(false); browserNotificationsButton.current?.focus(); }
+              else { setShowListFilters(false); listFiltersButton.current?.focus(); }
+            }
+          }}>
+            <div className="flex items-center justify-between gap-2 px-3 pb-2">
+              <h3 className="text-xs font-semibold text-[var(--nx-muted)]">Filters and tools</h3>
+              <button type="button" aria-label="Close filters and tools" className={INBOX_HEADER_TOOL_BUTTON} onClick={() => { setShowListFilters(false); setShowBrowserNotifications(false); listFiltersButton.current?.focus(); }}><X aria-hidden="true" className="size-4" /></button>
+            </div>
+        {(onChannelChange || showNumberPicker) && (
+          <div role="group" aria-label="Inbox filters" className={`grid shrink-0 gap-2 px-3 pb-2 ${onChannelChange && showNumberPicker ? "grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]" : "grid-cols-1"}`}>
+            {onChannelChange && (
+              <label className="grid min-w-0 gap-1 text-xs font-semibold text-[var(--nx-muted)]">
+                Channel
+                <select aria-label="Inbox channel" value={effectiveChannel} className={INBOX_SCOPE_FIELD}
+                  disabled={scopeChangeBlocked}
+                  onChange={event => {
+                    const next = INBOX_CHANNELS.find(item => item.value === event.target.value)?.value;
+                    if (next && next !== effectiveChannel && mayChangeScope()) onChannelChange(next);
+                  }}>
+                  {INBOX_CHANNELS.filter(item => item.value === "ALL" || visibleChannelChoices.includes(item.value)).map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+                </select>
+              </label>
+            )}
+            {showNumberPicker && (
+              <label className="grid min-w-0 gap-1 text-xs font-semibold text-[var(--nx-muted)]">
+                WhatsApp number
                 <select
+                  aria-label="WhatsApp number"
                   value={numberId ?? ""}
-                  onChange={(event) => onNumberChange(event.target.value)}
-                  className="nx-workspace-field min-w-0 flex-1 dark:border-[#384751] dark:bg-[#202c33] dark:text-[#e9edef]"
+                  disabled={scopeChangeBlocked}
+                  onChange={event => { if (mayChangeScope()) onNumberChange(event.target.value); }}
+                  className={INBOX_SCOPE_FIELD}
                 >
                   <option value="">All numbers</option>
                   {numberId && !numberOptions.some(({ id }) => id === numberId) && (
@@ -1454,71 +1649,109 @@ export function WhatsAppInbox({
                 </select>
               </label>
             )}
-            {numberId && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[#667781] dark:text-[#b7c2c9]">
-                <span>Chats for this WhatsApp number</span>
-                <a href={platformAppHref("/inbox")} className="font-semibold underline underline-offset-2">All chats</a>
-              </div>
-            )}
+          </div>
+        )}
+        {whatsAppScope && numberId && (
+          <div className="mx-3 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--nx-surface-raised)] px-2.5 py-2 text-xs text-[var(--nx-muted)]">
+            <span>Chats for this WhatsApp number</span>
+            <Link href={platformAppHref("/inbox?channel=ALL")} aria-disabled={scopeChangeBlocked} onClick={event => { if (!mayChangeScope()) event.preventDefault(); }}
+              className="inline-flex min-h-11 items-center font-semibold text-[var(--ag-green-strong)] underline underline-offset-2 aria-disabled:opacity-60">All chats</Link>
           </div>
         )}
 
-        {/* Search */}
-        <div className="flex items-center gap-2 px-3 pb-2">
-          <div className="relative min-w-0 flex-1">
-            <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#648478] dark:text-[#b7c2c9]" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              type="search"
-              aria-label="Search chats"
-              placeholder="Search chats"
-              className="nx-workspace-field w-full pl-8 dark:border-[#384751] dark:bg-[#202c33] dark:text-[#e9edef]"
-            />
-          </div>
-          <button
-            type="button"
-            aria-pressed={unreadOnly}
-            aria-describedby={inboxCounts ? `${countDescriptionId}-unread` : undefined}
-            title={inboxCounts ? `${inboxCounts.unread.toLocaleString()} unread WhatsApp chats across statuses` : undefined}
-            onClick={() => setUnreadOnly((current) => !current)}
-            className="nx-workspace-button min-h-9 shrink-0 aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)]"
-          >
-            Unread
-            {inboxCounts && <InboxCount count={inboxCounts.unread} />}
-          </button>
+        <div role="group" aria-label="Activity filters" className="flex shrink-0 flex-wrap items-end gap-1.5 px-3 pb-2">
+          {whatsAppScope && callHistoryFilters && <>
+            <button type="button" aria-pressed={callsOnly} title="Chats with saved incoming WhatsApp call history" onClick={() => setCallsOnly(value => !value)} className="nx-workspace-button min-h-11 text-xs aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]">Calls</button>
+            <button type="button" aria-pressed={missedCallsOnly} title="Chats with an actual missed WhatsApp call" onClick={() => setMissedCallsOnly(value => !value)} className="nx-workspace-button min-h-11 text-xs aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]">Missed calls</button>
+          </>}
+          {whatsAppScope && <button type="button" aria-pressed={fromAdsOnly} title="Chats with saved Meta ad or post referral information" onClick={() => setFromAdsOnly(value => !value)} className="nx-workspace-button min-h-11 text-xs aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]">From ads</button>}
+          <label className="grid min-w-0 flex-1 basis-[12rem] gap-1 text-xs font-semibold text-[var(--nx-muted)]">
+            Bot status
+            <select value={botStatus} aria-describedby="inbox-bot-active-help" className={`${INBOX_SCOPE_FIELD} !text-xs`} onChange={event => {
+              const next = BOT_STATUS_FILTERS.find(item => item.value === event.target.value);
+              if (next) setBotStatus(next.value);
+            }}>
+              {BOT_STATUS_FILTERS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </select>
+          </label>
+          {(search || unreadOnly || callsOnly || missedCallsOnly || fromAdsOnly || botStatus !== "all") && <button type="button" className="nx-workspace-button min-h-11 text-xs" onClick={() => { setSearch(""); setSearchQuery(""); setUnreadOnly(false); setCallsOnly(false); setMissedCallsOnly(false); setFromAdsOnly(false); setBotStatus("all"); listFiltersButton.current?.focus(); }}>Clear search and activity</button>}
         </div>
+        <p id="inbox-bot-active-help" className={botStatus !== "all" ? "shrink-0 px-3 pb-2 text-xs text-[var(--nx-muted)]" : "sr-only"}>{BOT_STATUS_FILTERS.find(item => item.value === botStatus)?.description}</p>
 
-        <div className="space-y-1.5 border-b border-[#e3eae6] px-3 pb-2 dark:border-[#2a3942]">
-          {!agentPortal && user.role !== "AGENT" && (
-            <div role="group" aria-label="Assignment filters" className="grid grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-1.5">
-              {ASSIGNMENT_FILTERS.map(({ value, label, colors }) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={assignment === value}
-                  aria-describedby={inboxCounts ? `${countDescriptionId}-${value}` : undefined}
-                  title={inboxCounts ? `${label} · ${inboxCounts[value].toLocaleString()} WhatsApp chats across statuses` : undefined}
-                  onClick={() => setAssignment(value)}
-                  className={`${INBOX_FILTER} flex items-center justify-center rounded-xl aria-pressed:ring-2 aria-pressed:ring-inset aria-pressed:ring-current ${colors}`}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="relative flex flex-wrap items-center gap-2 px-3 pb-2" role="group" aria-label="Inbox actions">
+            <button type="button" disabled={!whatsAppScope || listLoading || markingInboxRead || markingUnread} onClick={() => void markInboxRead()}
+              title={whatsAppScope ? "Mark all WhatsApp chats as read" : "Bulk read is available for WhatsApp chats"} aria-label="Mark all as read" className={INBOX_HEADER_TOOL_BUTTON}>
+              <CheckCheck aria-hidden="true" className="h-4 w-4" />
+            </button>
+            {user.tenantId && (
+              <button ref={browserNotificationsButton} type="button" aria-label="Desktop notifications" title="Desktop notifications" aria-expanded={showBrowserNotifications}
+                aria-controls={showBrowserNotifications ? "inbox-browser-notifications" : undefined} onClick={() => setShowBrowserNotifications((open) => !open)} className={INBOX_HEADER_TOOL_BUTTON}>
+                <BellRing aria-hidden="true" className="size-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setPreference(dark ? "light" : "dark")}
+              title={dark ? "Switch to light mode" : "Switch to dark mode"}
+              aria-label="Toggle theme"
+              className={INBOX_HEADER_TOOL_BUTTON}
+            >
+              {dark ? (
+                <Sun aria-hidden="true" className="h-4 w-4" />
+              ) : (
+                <Moon aria-hidden="true" className="h-4 w-4" />
+              )}
+            </button>
+          {showBrowserNotifications && (
+            <div id="inbox-browser-notifications" className="w-full min-w-0">
+              <BrowserPushSettings user={user} allowInboxFallback />
             </div>
           )}
-          <div role="group" aria-label="Status filters" className={INBOX_TABS}>
-            {STATUS_FILTERS.map(({ value, label }) => (
-              <button key={value} type="button" aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)} className={INBOX_TAB}>
-                {label}
+            </div>
+        {canManageQuickReplies && (
+          <div className={`grid shrink-0 gap-2 px-3 pb-2 pt-1 ${autoAssign !== null ? "grid-cols-2" : "grid-cols-1"}`}>
+            {autoAssign !== null && (
+              <button type="button" role="switch" aria-label="Auto-assign" aria-checked={autoAssign} disabled={autoAssignSaving} onClick={() => void flipAutoAssign()}
+                title="Share new chats among available agents"
+                className={`inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-[10px] border px-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-70 ${
+                  autoAssign
+                    ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]"
+                    : "border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)]"
+                }`}>
+                <span aria-hidden="true" className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${autoAssign ? "bg-[#197f5d]" : "bg-[#6a7b74]"}`}>
+                  <span className={`absolute left-0.5 top-0.5 size-3 rounded-full bg-[rgb(255,255,255)] transition-transform ${autoAssign ? "translate-x-3" : ""}`} />
+                </span>
+                <span>Auto-assign {autoAssign ? "on" : "off"}</span>
               </button>
+            )}
+            <Link href={platformAppHref(`/canned-replies?${quickRepliesQuery}`)} className="nx-workspace-button min-h-11 w-full text-xs">
+              <ClipboardList aria-hidden="true" className="size-4" />
+              Quick replies
+            </Link>
+          </div>
+        )}
+          </section>
+        {autoAssignError && <InboxError message={autoAssignError} onDismiss={() => setAutoAssignError(null)} />}
+        {readNotice && (
+          readNotice.error
+            ? <InboxError message={readNotice.text} onDismiss={() => setReadNotice(null)} />
+            : <p role="status" className="shrink-0 px-3 pb-2 text-xs">{readNotice.text}</p>
+        )}
+        {inboxCounts && (
+          <div className="sr-only">
+            {INBOX_COUNT_FIELDS.map((key) => (
+              <span key={key} id={`${countDescriptionId}-${key}`}>
+                {inboxCounts[key].toLocaleString()} {key === "unread" && "unread "}WhatsApp chats across statuses
+              </span>
             ))}
           </div>
+        )}
+
         </div>
 
         {/* Conversation rows */}
         <div className="nx-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          {listError ? (
+          {searchWaiting ? <p role="status" className="p-6 text-center text-sm text-[var(--nx-muted)]">Searching chats…</p> : listError ? (
             <div role="alert" className="p-6 text-center text-sm text-[#667781] dark:text-[#b7c2c9]">
               <p>{listError}</p>
               <button type="button" onClick={() => void refresh()} className="mt-2 font-semibold underline" disabled={listLoading}>Retry</button>
@@ -1530,8 +1763,8 @@ export function WhatsAppInbox({
               {unreadOnly
                 ? search.trim() ? "No unread chats match your search." : "No unread chats in this view."
                 : search.trim() ? "No chats match your search."
-                  : assignment !== "all" || statusFilter !== "all" ? "No chats match these filters."
-                  : numberId ? "No chats for this number yet." : "No conversations yet. Inbound WhatsApp messages will appear here."}
+                  : assignment !== "all" || statusFilter !== "all" || callsOnly || missedCallsOnly || fromAdsOnly || botStatus !== "all" ? "No chats match these filters."
+                  : numberId ? "No chats for this number yet." : EMPTY_INBOX_TEXT[effectiveChannel]}
             </div>
           ) : (
             filtered.map((c) => {
@@ -1760,6 +1993,8 @@ export function WhatsAppInbox({
                         }
                         return null;
                       })();
+                      const nativeAutomationFailure = out && !isWhatsApp && (m.aiGenerated || m.inboxHumanReply === false) && m.status === MessageStatus.FAILED;
+                      const nativeAutomationStopped = m.failureReason === "Automatic reply stopped because the chat or settings changed." || m.failureReason === "Automatic flow stopped because the chat or settings changed.";
                       return (
                         <div
                           key={m.id}
@@ -1840,8 +2075,11 @@ export function WhatsAppInbox({
                               }`}
                             >
                               {fmtTime(m.createdAt)}
-                              {out && <DeliveryIndicator status={m.status} />}
+                              {out && <DeliveryIndicator status={m.status} unconfirmed={Boolean(nativeAutomationFailure && !nativeAutomationStopped)} />}
                             </div>
+                            {nativeAutomationFailure && <p role="alert" className="nx-status-danger mt-2 rounded-md border px-2 py-1.5 text-xs leading-5">
+                              {nativeAutomationStopped ? "Automatic reply stopped because the chat or settings changed." : "Automatic delivery is unconfirmed. Check the conversation in the connected channel before sending again."}
+                            </p>}
                             {m.reactions && m.reactions.length > 0 && (
                               <div className="mt-1 flex flex-wrap gap-1">
                                 {m.reactions.map((r, ri) => (
@@ -1858,7 +2096,7 @@ export function WhatsAppInbox({
                               type="button"
                               onClick={() => setReplyTo(m)}
                               aria-label="Reply"
-                              disabled={windowExpired}
+                              disabled={windowExpired || channelReadOnly || isTelegram}
                               className="absolute -top-2.5 right-8 hidden rounded-full border border-[#e9edef] bg-white px-1 text-xs shadow-sm group-hover:block disabled:opacity-50 dark:border-[#2a3942] dark:bg-[#2a3942]"
                             >
                               <Reply className="h-3.5 w-3.5" />
@@ -1871,6 +2109,7 @@ export function WhatsAppInbox({
                                 )
                               }
                               aria-label="React"
+                              disabled={isTelegram || channelReadOnly}
                               className="absolute -top-2.5 right-1 hidden rounded-full border border-[#e9edef] bg-white px-1 text-xs shadow-sm group-hover:block dark:border-[#2a3942] dark:bg-[#2a3942]"
                             >
                               <SmilePlus className="h-3.5 w-3.5" />
@@ -1903,6 +2142,7 @@ export function WhatsAppInbox({
             {err && <InboxError message={err} onDismiss={() => setErr(null)} />}
 
             {/* Composer */}
+            {channelReadOnly ? <p role="status" className="shrink-0 border-t border-red-300 bg-red-50 p-4 text-sm font-medium text-red-800 dark:border-red-500/50 dark:bg-red-500/10 dark:text-red-300">This channel is excluded from your current plan. You can read saved conversations. Replies and chatbot automation are unavailable; contact your workspace administrator about access.</p> : <>
             <div className="relative shrink-0 border-t border-[#e3eae6] bg-white px-3 pt-2 dark:border-[#2a3942] dark:bg-[#202c33]">
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
                 {isWhatsApp && (
@@ -1937,6 +2177,13 @@ export function WhatsAppInbox({
                     }}
                   />
                   <div className="flex min-w-0 items-center gap-1.5">
+                    <InboxCommercePicker scopeKey={`${user.tenantId ?? ""}:${user.id}`} conversationId={selectedId}
+                      contactName={quickReplyContact?.name ?? "Customer"} ready={Boolean(isWhatsApp && selectedId && thread?.id === selectedId)} windowExpired={windowExpired}
+                      onSent={conversationId => { if (currentConversationId.current === conversationId) void loadThread(conversationId); void refresh(); }}
+                      onInsert={(conversationId, text) => { if (currentConversationId.current !== conversationId || freeFormWindowExpired()) return;
+                        const merged = draft ? `${draft}\n\n${text}` : text;
+                        if (merged.length > 4096) { setErr("This insertion would exceed the reply limit. Shorten your draft first."); return; }
+                        setDraft(merged); composer.current?.focus(); }} />
                     {isWhatsApp && selectedId && thread?.id === selectedId && (
                       <InboxTemplatePicker key={selectedId} conversationId={selectedId} onSent={() => { void loadThread(selectedId); void refresh(); }} />
                     )}
@@ -2035,6 +2282,26 @@ export function WhatsAppInbox({
               )}
             </div>
             {attachErr && <InboxError message={attachErr} onDismiss={() => setAttachErr(null)} />}
+            {selectedAiResult && (
+              <section aria-label={selectedAiResult.error ? "AI reply unavailable" : "AI reply draft"} className="shrink-0 border-t border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-3 text-sm text-[var(--nx-text)]">
+                {selectedAiResult.error ? <p role="alert">{selectedAiResult.error}</p> : <>
+                  <h3 className="font-semibold">AI reply draft</h3>
+                  <p className="mt-1 max-h-36 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{selectedAiResult.text}</p>
+                  <p className="mt-2 text-xs text-[var(--nx-muted)]">Review before inserting. Your existing reply stays intact; nothing is sent.</p>
+                </>}
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {selectedAiResult.error ? <button type="button" onClick={suggest} disabled={suggesting || windowExpired || !threadReady} className="nx-workspace-button min-h-10 text-sm">Retry AI draft</button> :
+                    <button type="button" disabled={windowExpired || !threadReady} onClick={() => {
+                      const text = selectedAiResult.text;
+                      if (!text || currentSelection.current !== selection) return;
+                      setDraft(current => current ? `${current}\n\n${text}` : text);
+                      setAiResult(null);
+                      composer.current?.focus();
+                    }} className="nx-workspace-button min-h-10 text-sm">{draft ? "Append AI draft" : "Insert AI draft"}</button>}
+                  <button type="button" aria-label="Dismiss AI draft" onClick={() => setAiResult(null)} className="nx-workspace-button min-h-10 text-sm">Dismiss</button>
+                </div>
+              </section>
+            )}
             {replyTo && !activeSequence && (
               <div className="flex shrink-0 items-center gap-2 border-l-4 border-[#0b8560] bg-[#edf6f1] px-3 py-1.5 dark:bg-[#202c33]">
                 <div className="min-w-0 flex-1">
@@ -2111,7 +2378,7 @@ export function WhatsAppInbox({
                   {activeSequence.failure?.checkRequired && (
                     <button
                       type="button"
-                      disabled={windowExpired}
+                      disabled={windowExpired || channelReadOnly}
                       onClick={() => setSequence((current) => current?.failure
                         ? { ...current, failure: { ...current.failure, checkRequired: false } }
                         : current)}
@@ -2135,7 +2402,7 @@ export function WhatsAppInbox({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/jpeg,image/png,video/mp4,video/3gpp,audio/aac,audio/mp4,audio/mpeg,audio/amr,audio/ogg,.mp3,.m4a,.aac,.ogg,.amr,application/pdf,.doc,.docx,.xls,.xlsx,.txt"
+                accept={socialImageOnly ? "image/jpeg,image/png" : "image/jpeg,image/png,video/mp4,video/3gpp,audio/aac,audio/mp4,audio/mpeg,audio/amr,audio/ogg,.mp3,.m4a,.aac,.ogg,.amr,application/pdf,.doc,.docx,.xls,.xlsx,.txt"}
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
@@ -2146,15 +2413,15 @@ export function WhatsAppInbox({
               <InboxEmojiPicker
                 key={`emoji:${selectedId}`}
                 dark={dark}
-                disabled={windowExpired}
+                disabled={windowExpired || channelReadOnly}
                 buttonClassName={INBOX_TOOL_BUTTON}
                 onSelect={insertEmoji}
               />
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={uploading || sending || windowExpired}
-                title="Attach an image, video, audio file, or document"
+                disabled={uploading || sending || windowExpired || isTelegram || channelReadOnly}
+                title={isTelegram ? "Telegram currently supports plain text only" : socialImageOnly ? "Attach a JPG or PNG image" : "Attach an image, video, audio file, or document"}
                 aria-label="Attach"
                 className={INBOX_TOOL_BUTTON}
               >
@@ -2167,6 +2434,7 @@ export function WhatsAppInbox({
                     disabled={!threadReady || uploading || sending || windowExpired}
                     buttonClassName={INBOX_TOOL_BUTTON}
                     onSend={handleAttach}
+                    onPendingChange={onAudioPendingChange}
                   />
                   <button
                     type="button"
@@ -2194,7 +2462,7 @@ export function WhatsAppInbox({
               <button
                 type="button"
                 onClick={suggest}
-                disabled={suggesting || windowExpired}
+                disabled={!threadReady || suggesting || windowExpired}
                 title="Draft a reply with AI"
                 aria-label="Draft a reply with AI"
                 className={INBOX_TOOL_BUTTON}
@@ -2250,7 +2518,7 @@ export function WhatsAppInbox({
                     }
                   }}
                   rows={1}
-                  disabled={windowExpired}
+                  disabled={windowExpired || channelReadOnly}
                   aria-label="Message"
                   placeholder={windowExpired ? "Reply window expired" : "Type a message"}
                   className="nx-workspace-field max-h-32 flex-1 resize-none py-2 disabled:opacity-60 dark:border-[#34444d] dark:bg-[#2a3942] dark:text-[#e9edef]"
@@ -2266,6 +2534,7 @@ export function WhatsAppInbox({
                 </button>
               </div>
             </div>}
+            </>}
           </>
         )}
       </section>
@@ -2341,26 +2610,26 @@ export function WhatsAppInbox({
                   Send form
                 </button>
               )}
-              {isWhatsApp && thread?.id === selectedId && typeof thread?.chatbotPaused === "boolean" && (() => {
+              {thread?.id === selectedId && ["WHATSAPP", "INSTAGRAM", "FACEBOOK", "WEBCHAT", "TELEGRAM"].includes(thread?.channel ?? "") && typeof thread?.chatbotPaused === "boolean" && (() => {
                 const btn = "rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]";
                 const until = thread.chatbotPausedUntil ? new Date(thread.chatbotPausedUntil) : null;
                 const paused = thread.chatbotPaused && (!until || until > new Date());
                 const busy = chatbotUpdateId === thread.id;
                 return paused ? (
                   <button type="button" disabled={busy} className={btn}
-                    title="Chatbot flows and AI auto-replies are paused for this chat."
+                    title={isWhatsApp ? "Chatbot flows and AI auto-replies are paused for this chat." : "AI auto-replies are paused for this chat."}
                     data-conversation-id={thread.id} data-pause-action="resume" onClick={toggleChatbotPause}>
                     {busy ? "Updating…" : until ? `Resume chatbot (paused until ${until.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })})` : "Resume chatbot"}
                   </button>
                 ) : (
                   <>
                     <button type="button" disabled={busy} className={btn}
-                      title="Pause chatbot flows and AI auto-replies for 2 hours, then resume on their own."
+                      title={isWhatsApp ? "Pause chatbot flows and AI auto-replies for 2 hours, then resume on their own." : "Pause AI auto-replies for 2 hours, then resume on their own."}
                       data-conversation-id={thread.id} data-pause-action="pause-2h" onClick={toggleChatbotPause}>
                       {busy ? "Updating…" : "Pause bot 2 h"}
                     </button>
                     <button type="button" disabled={busy} className={btn}
-                      title="Pause chatbot flows and AI auto-replies for this chat until you resume them."
+                      title={isWhatsApp ? "Pause chatbot flows and AI auto-replies for this chat until you resume them." : "Pause AI auto-replies for this chat until you resume them."}
                       data-conversation-id={thread.id} data-pause-action="pause" onClick={toggleChatbotPause}>
                       Pause bot
                     </button>
@@ -2368,7 +2637,7 @@ export function WhatsAppInbox({
                 );
               })()}
               {thread?.id === selectedId && thread && (
-                <button type="button" disabled={chatbotUpdateId === thread.id}
+                <button type="button" disabled={chatbotUpdateId === thread.id || channelReadOnly}
                   title={thread.pendingSince ? "Back to Open" : "Waiting on the customer. Moves back to Open when they reply."}
                   onClick={() => void togglePending(thread.id, !thread.pendingSince)}
                   className="rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]">
@@ -2376,7 +2645,7 @@ export function WhatsAppInbox({
                 </button>
               )}
               {thread?.id === selectedId && thread && (
-                <button type="button" disabled={chatbotUpdateId === thread.id}
+                <button type="button" disabled={chatbotUpdateId === thread.id || channelReadOnly}
                   title="Add this customer to your sales pipeline"
                   onClick={() => void createDealFromChat(thread.id, thread.contact)}
                   className="rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]">
@@ -2406,7 +2675,7 @@ export function WhatsAppInbox({
                         <button
                           type="button"
                           onClick={() => void sendForm(f.id)}
-                          disabled={sendingFormId !== null}
+                          disabled={sendingFormId !== null || channelReadOnly}
                           className="w-full truncate rounded-md px-2 py-1 text-left text-xs text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:text-[#e9edef] dark:hover:bg-[#202c33]"
                         >
                           {sendingFormId === f.id ? "Sending…" : f.name}

@@ -30,4 +30,4 @@ function readBrandedConfig(): PartnerBrand | null {
 }
 
 export const PARTNER_APP_BRAND = readBrandedConfig();
-export const MOBILE_DISPLAY_NAME = PARTNER_APP_BRAND?.appName ?? "Nexadly Inbox";
+export const MOBILE_DISPLAY_NAME = PARTNER_APP_BRAND?.appName ?? Constants.expoConfig?.name ?? "Nexa Flow";
