@@ -419,6 +419,29 @@ function assertExtraComponentsSupported(providerKey: string, parts: Array<Record
   return parts;
 }
 
+/** Exact public API sends stay inside the provider abstraction, with one
+ * selected Meta credential and no BSP/health-based retry/failover. */
+export async function sendWhatsAppExactMetaTemplate(args: Omit<SendTemplateArgs, "bizOpaqueCallbackData"> & ProviderSelector & {
+  tenantId: string; deliveryFee?: { templateId: string; source: TemplateDeliveryFeeSource }; beforeRequest: () => Promise<void>;
+}): Promise<string> {
+  const direct = args.metaBillingDirect ?? (await resolveWhatsAppMessageBilling(args.tenantId, args)).metaBillingDirect;
+  if (!direct) {
+    const route = await prisma.providerRoute.findFirst({ where: { tenantId: args.tenantId, phoneNumberId: args.phoneNumberId, isActive: true } })
+      ?? await prisma.providerRoute.findFirst({ where: { tenantId: args.tenantId, phoneNumberId: null, isActive: true } });
+    if (route && (route.providerKey !== WhatsAppProviderKey.META || route.fallbackProviderKey)) throw new ApiError(ErrorCodes.CONFLICT, 409, "Exact templates require a Meta route without failover.");
+  }
+  let callback: string | undefined;
+  if (direct && args.deliveryFee) {
+    const { prepareTemplateDeliveryFee } = await import("../templateDeliveryFee.service");
+    callback = await prepareTemplateDeliveryFee({ tenantId: args.tenantId, phoneNumberId: args.phoneNumberId, accessToken: args.accessToken, templateId: args.deliveryFee.templateId, source: args.deliveryFee.source });
+  }
+  await args.beforeRequest();
+  const result = await sampledSend({ tenantId: args.tenantId, phoneNumberId: args.phoneNumberId, providerKey: WhatsAppProviderKey.META, kind: WhatsAppSendKind.TEMPLATE,
+    send: () => metaProvider.sendTemplate({ phoneNumberId: args.phoneNumberId, accessToken: args.accessToken, to: args.to, templateName: args.templateName, languageCode: args.languageCode, bodyParams: args.bodyParams, ...(callback ? { bizOpaqueCallbackData: callback } : {}) }, { signal: AbortSignal.timeout(15_000) }),
+  });
+  return result.providerMessageId;
+}
+
 export async function sendWhatsAppTemplate(
   args: Omit<SendTemplateArgs, "bizOpaqueCallbackData"> & ProviderSelector & {
     deliveryFee?: { templateId: string; source: TemplateDeliveryFeeSource };

@@ -337,3 +337,25 @@ at the call site — the audit blob is queryable by SuperAdmin and partner staff
   isolation and the mobile build-tool exception/fix are the release gates.
 
 Each of these is tracked in `TASKS.md`.
+
+
+### Exact bridge signed callbacks (2026-12-13)
+
+Chair Manage must verify HMAC v2 over the exact timestamp plus raw body, reject
+duplicate signature headers and stale timestamps, and bind the event's provider
+tenant/number/API key and originating clientEventId to its own durable attempt.
+Neither a browser callback body nor possession of a number key alone authorizes
+a delivery update. Unquoted reply correlation uses signed Meta event time, not
+ingestion time. The early receipt journal contains no phone/content and is
+scoped only to verified active Meta sender plus an existing/recent exact attempt;
+cleanup is bounded. Existing signed subscriptions and recipient consent remain
+separate operator configuration and live acceptance gates.
+
+
+The exact bridge's signed handoff now persists deterministic WebhookLog records
+before queueing. Bounded replay runs in the existing webhook worker (ten status
+and ten inbound rows per minute) and reuses stable delivery/job IDs after a
+crash or lost queue acknowledgement. Exact inbound evidence is metadata only
+and commits within the existing Message/STOP transaction; replay checks the
+saved message, original number/key/event and recipient hash. Legacy unbound
+inbound handling is unchanged, and replay never submits a WhatsApp message.

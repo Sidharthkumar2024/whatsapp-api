@@ -88,18 +88,29 @@ function canSendInboxTemplate(conversation: Awaited<ReturnType<typeof getInboxTe
       wabaNumber.phoneNumberId === tenant.wabaPhoneNumber && wabaNumber.status === "ACTIVE"));
 }
 
-async function verifyTemplateOnMeta(
+export async function verifyTemplateOnMeta(
   wabaId: string,
   accessToken: string,
   template: InboxTemplate,
   { bodyParamsCount, buttons }: InboxTemplateContent,
+  options: { strictResponse?: boolean } = {},
 ) {
   const query = new URLSearchParams({ name: template.name, fields: "id,name,language,category,status,parameter_format,components" });
   const response = await fetch(`${META_GRAPH_BASE}/${encodeURIComponent(wabaId)}/message_templates?${query}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     signal: AbortSignal.timeout(10_000),
+    ...(options.strictResponse ? { redirect: "error" as const } : {}),
   }).catch(() => null);
-  const payload = await response?.json().catch(() => null) as {
+  const read = async () => {
+    if (!response) return null;
+    if (!options.strictResponse) return response.json();
+    const reader = response.body?.getReader(); if (!reader) return null;
+    const chunks: Uint8Array[] = []; let bytes = 0;
+    try { for (;;) { const part = await reader.read(); if (part.done) break; bytes += part.value.length; if (bytes > 1024 * 1024) throw Error("Meta template response limit"); chunks.push(part.value); } }
+    finally { await reader.cancel().catch(() => {}); }
+    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+  };
+  const payload = await read().catch(() => null) as {
     data?: {
       id?: string; name?: string; language?: string; category?: string; status?: string; parameter_format?: string | null;
       components?: { type: string; text?: string; buttons?: unknown }[];

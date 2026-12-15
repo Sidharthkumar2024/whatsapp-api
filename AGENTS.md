@@ -27,6 +27,12 @@ The Super Admin home and sidebar focus on customer and partner accounts, WhatsAp
 
 ## 📌 Current Source of Truth
 
+The isolated Chair Manage bridge review adds exact number-scoped body-template
+proof and conditional one-attempt sends beside the existing public API. See
+`docs/PUBLIC_EXACT_TEMPLATE_API.md` for protected mapping, marketing consent,
+durable uncertainty and the separate Meta read/send limitation. This source
+work does not establish a deployed capability or recipient delivery.
+
 Use `/Users/sidharthkumar/Downloads/NexaFlow_AI_Final_Product_Blueprint.pdf` as the latest product blueprint. The current build priority is:
 
 1. Core customer product: auth, dashboard, WhatsApp Cloud API, inbox, contacts, templates, campaigns
