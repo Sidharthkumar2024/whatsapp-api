@@ -1,0 +1,74 @@
+{
+  "status": "deployed_live_verified_and_unused_build_cache_cleared",
+  "observedAtUtc": "2026-12-15T07:39:42.796118+00:00",
+  "sourceCommit": "918582bd51dee4ba6cda328072dc8e7f4fd81472",
+  "installerSha256": "e19353e2c30ea991292b2aad36b87f01a4453ed865fe13f7c871be1b8496914b",
+  "installerBytes": 641986,
+  "payloadSha256": "640d3115b8cf6990ba35412c075280f1b868b89cca86873ba0e87005a1ea4434",
+  "deploymentReceipt": {
+    "bytes": 7077,
+    "sha256": "7c231617036b71ec1f208bb8d62bc525959e55d04f59716f49f9afcd86ac6d40"
+  },
+  "finalLiveVerification": {
+    "bytes": 957,
+    "sha256": "d63ac890f3353c9d89422b8ab873357edac52f654cb2bd384f37920d1d472bff"
+  },
+  "sourceManifestAfterSha256": "2db733704094f216f804f2067cc931b546be3bcfb93942dd99c646ae0994d476",
+  "apiImage": "sha256:06c2aa91fbf703ba5b36d83c815d2ade72ebad54b74835bf49cf2a1e0b7dc03f",
+  "webImage": "sha256:5ee017be5ee9c997da91e493027c9f8f358dda03c59c4fbc5fcd239f97116d0a",
+  "liveChecks": {
+    "allFourServicesHealthyAndExactReceiptIdentities": true,
+    "selectedSourceFilesVerified": 12,
+    "publicApiHealthHttp": 200,
+    "publicContactHttp": 200,
+    "publicPricingHttp": 200,
+    "annualPricesINR": {
+      "SOLO": 4999,
+      "GROWTH": 6999,
+      "PRO": 8499
+    },
+    "officialSupportPhone": "919355990081",
+    "browserContactFooterTelephoneAndFloatingWhatsAppVerified": true,
+    "authenticatedNumbersUiNewCopyVerified": true,
+    "authenticatedReconnectUiVerifiedWithoutConnecting": true
+  },
+  "preserved": {
+    "worker": true,
+    "caddy": true,
+    "environment": true,
+    "fourApks": true,
+    "publishedCatalog": true,
+    "selectorCapableRollbackImage37e37": true
+  },
+  "cache": {
+    "inventoryBytes": 2014,
+    "inventorySha256": "7afb3173bbea6b3a13e2439a04326a18ad39b7b7225fc26baa87b102d2d568e3",
+    "hostAppNextCacheExists": false,
+    "hostTurboCacheExists": false,
+    "hostNodeCacheExists": false,
+    "runtimeNextCacheExists": false,
+    "latestIndependentExistenceRecheckPassed": true,
+    "deletionPerformed": true,
+    "globalDockerPrunePerformed": true,
+    "redisFlushPerformed": false,
+    "unusedDockerBuildCacheCleared": true,
+    "dockerBuildCacheAfter": "0B",
+    "reportedReclaimed": "23.24GB",
+    "buildCacheCleanupReceiptBytes": 2392,
+    "buildCacheCleanupReceiptSha256": "fcd9301282359d4774af221e4ddcc4203ea0bc860c9ad76d1fed7721a97a3e5a",
+    "dockerBuilderPrunePerformed": true,
+    "dockerSystemImageVolumePrunePerformed": false,
+    "scope": "Unused Docker build cache only; host Next/Turbo/node caches already absent",
+    "allImagesAndTagsPreserved": true,
+    "allSevenRunningContainersHealthyAndUnchanged": true,
+    "postCleanupApiHealthHttp": 200
+  },
+  "remaining": {
+    "activeNumbersObserved": 0,
+    "savedNumberObserved": "disconnected Meta test sender",
+    "officialNumberActivationNotEstablished": true,
+    "metaBusinessVerificationPending": true,
+    "messagingLimit2000NotEstablished": true
+  },
+  "boundary": "Actual authenticated VPS console receipts and read-only postdeployment checks observed by root. No provider registration, PIN, reconnect, sender change, verification submission or new delivery test was performed. App Review permissions, business verification, phone registration and live delivery remain separate outcomes."
+}
