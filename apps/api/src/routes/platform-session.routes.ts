@@ -7,7 +7,7 @@ import { isRefreshTokenActive } from "../lib/redis";
 import { disconnectPlatformSession } from "../lib/realtime";
 import { getSplitWebOrigins } from "../lib/webOrigins";
 import { authService } from "../services/auth.service";
-import { PLATFORM_SESSION_TTL, createPlatformSession, endPlatformSession, platformSessionCookieName, platformSessionId, platformSessionRoleTtl, readPlatformSession } from "../services/platformSession.service";
+import { PLATFORM_SESSION_TTL, createPlatformSession, endPlatformSession, platformSessionCookieName, platformSessionId, platformSessionRoleTtl, platformSessionIdleSeconds, touchPlatformSession, readPlatformSession } from "../services/platformSession.service";
 
 const router = Router();
 const cookieOptions = { secure: true, httpOnly: true, sameSite: "strict" as const, path: "/" };
@@ -55,30 +55,58 @@ router.post("/establish", requireAuth, async (req: RequestWithAuth, res: Respons
   }
 });
 
+/** Cookie, user, tenant and original role cap are checked on every renewal. */
+async function activeBrowserSession(req: Request) {
+  const id = platformSessionId(req.headers.cookie);
+  const session = id ? await readPlatformSession(id) : null;
+  if (!id || !session || !await isRefreshTokenActive(session.refreshId)) throw unavailable();
+  const user = await prisma.user.findUnique({
+    where: { id: session.userId },
+    select: { role: true, status: true, tenantId: true, authSessionVersion: true, tenant: { select: { status: true } },
+      customRole: { select: { tenantId: true, sessionHours: true } } },
+  });
+  if (user?.status !== UserStatus.ACTIVE || (user.tenantId && user.tenant?.status !== TenantStatus.ACTIVE) ||
+      (session.authSessionVersion ?? 0) !== (user.authSessionVersion ?? 0) ||
+      platformSessionRoleTtl(user, session.sessionStartedAt) < 1) throw unavailable();
+  return { id, session, user };
+}
+
 router.post("/access", async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const id = platformSessionId(req.headers.cookie);
-    const session = id ? await readPlatformSession(id) : null;
-    if (!id || !session || !await isRefreshTokenActive(session.refreshId)) throw unavailable();
-    const user = await prisma.user.findUnique({
-      where: { id: session.userId },
-      select: { role: true, status: true, tenantId: true, authSessionVersion: true, tenant: { select: { status: true } },
-        customRole: { select: { tenantId: true, sessionHours: true } } },
-    });
-    if (user?.status !== UserStatus.ACTIVE || (user.tenantId && user.tenant?.status !== TenantStatus.ACTIVE)) throw unavailable();
-    const authSessionVersion = session.authSessionVersion ?? 0;
-    if (authSessionVersion !== (user.authSessionVersion ?? 0)) throw unavailable();
-    if (platformSessionRoleTtl(user, session.sessionStartedAt) < 1) throw unavailable();
-    const accessToken = authService.generateAccessToken(session.userId, user.role as UserRole, user.tenantId ?? undefined, id, authSessionVersion);
+    const { id, session, user } = await activeBrowserSession(req);
+    const accessToken = authService.generateAccessToken(session.userId, user.role as UserRole, user.tenantId ?? undefined, id, session.authSessionVersion ?? 0);
     res.json({ success: true, data: { accessToken } });
-  } catch (err) {
-    next(err);
-  }
+  } catch (err) { next(err); }
+});
+
+// Read-only sync lets background tabs on separate portal origins observe activity
+// elsewhere. Polling this endpoint must never extend the idle deadline.
+router.get("/activity", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id, session } = await activeBrowserSession(req);
+    res.json({ success: true, data: { sessionId: id, lastActivityAt: session.lastActivityAt, idleTimeoutMs: platformSessionIdleSeconds() * 1000, serverNow: Date.now() } });
+  } catch (err) { next(err); }
+});
+
+router.post("/activity", requireAuth, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { id, session } = await activeBrowserSession(req);
+    // Bind to the captured token, so a delayed tab cannot renew a replacement
+    // cookie/account or use a native bearer to keep a browser session alive.
+    if (req.platformSessionId !== id || (req.actorUserId ?? req.userId) !== session.userId) throw unavailable();
+    const touched = await touchPlatformSession(id, session.userId);
+    if (!touched) throw unavailable();
+    res.json({ success: true, data: { sessionId: id, lastActivityAt: touched.lastActivityAt, idleTimeoutMs: platformSessionIdleSeconds() * 1000, serverNow: Date.now() } });
+  } catch (err) { next(err); }
 });
 
 router.post("/logout", async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = platformSessionId(req.headers.cookie);
+    const expectedId = req.body?.sessionId;
+    if (expectedId !== undefined && (typeof expectedId !== "string" || expectedId !== id)) {
+      res.json({ success: true, data: { loggedOut: true } }); return;
+    }
     if (id) {
       await endPlatformSession(id);
       disconnectPlatformSession(id);

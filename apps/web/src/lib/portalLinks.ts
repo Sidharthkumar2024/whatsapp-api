@@ -24,7 +24,7 @@ export function partnerPortalHref(path: string): string {
   return joinPortalPath(configuredPortal || publicPortal, path);
 }
 
-export const ANDROID_PREVIEW_VERSION = "0.2.9";
+export const ANDROID_PREVIEW_VERSION = "0.2.10";
 export const ANDROID_PREVIEW_APK_URL = `https://whatsapp.nexadly.com/downloads/Nexa-Flow-Preview-${ANDROID_PREVIEW_VERSION}.apk`;
 
 import { NEXADLY_ORIGINS } from "@nexaflow/shared";

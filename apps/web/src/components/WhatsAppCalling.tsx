@@ -6,10 +6,11 @@ import { usePathname } from "next/navigation";
 import { io, type Socket } from "socket.io-client";
 import { Phone, PhoneOff, Mic, MicOff, X, Volume2, VolumeX, RefreshCw, Settings2 } from "lucide-react";
 import { Permissions } from "@nexaflow/shared";
-import { API_BASE, AUTH_TOKEN_CHANGED_EVENT, getBrowserAccessToken, type MeResponse } from "../lib/api";
+import { API_BASE, AUTH_TOKEN_CHANGED_EVENT, captureBrowserSession, getBrowserAccessToken, type MeResponse } from "../lib/api";
 import { callTokenAccount, callAccountIsCurrent, callAccountRequest, type CallAccount } from "../lib/whatsappCallAccount";
 import { CallingNumberSettings } from "./CallingNumberSettings";
 import { useCallRingtone } from "../hooks/useCallRingtone";
+import { OWNED_CALL_ACTIVITY_EVENT } from "../lib/browserIdle";
 import { WhatsAppCallRtc, type CallPhase } from "../lib/whatsappCallRtc";
 
 interface CallItem { id: string; numberId: string | null; conversationId: string | null; caller: string; status: string; claimedByMe: boolean; createdAt: string; connectedAt: string | null; endedAt: string | null; endReason: string | null; durationSeconds: number | null; expiresAt: string; answerAvailable?: boolean; ringForMe?: boolean }
@@ -70,6 +71,14 @@ export function WhatsAppCalling() {
   }, [request,valid]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; void rtc.current?.end(); }; }, []);
   useEffect(() => { const timer = setInterval(() => setClock(Date.now()),1000); return () => clearInterval(timer); }, []);
+  useEffect(() => {
+    const session = binding.current;
+    const identity = captureBrowserSession().identity;
+    const publish = (active: boolean) => window.dispatchEvent(new CustomEvent(OWNED_CALL_ACTIVITY_EVENT, { detail: { identity, active } }));
+    // Only this browser's validated, connected media transport counts as work.
+    publish(phase === "connected" && Boolean(session && valid(session) && rtc.current));
+    return () => { publish(false); };
+  }, [phase, valid]);
   useEffect(() => {
     if (calls.some(call => call.status === "RINGING" && call.answerAvailable !== false && call.ringForMe !== false && !dismissed.includes(call.id) && !autoOpenSuppressed.current.has(call.id) && new Date(call.expiresAt).getTime() > clock)) setOpen(true);
   },[calls,dismissed,clock]);

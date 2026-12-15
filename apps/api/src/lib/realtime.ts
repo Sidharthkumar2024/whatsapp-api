@@ -8,7 +8,7 @@ import { maskPhonesDeep } from "../middleware/privacy";
 import { getAuthContext } from "./redis";
 import { getAllowedWebOrigins } from "./webOrigins";
 import { assertCustomerOriginTenant, browserOriginAccess, getCustomerWebOrigin, setCustomerWebOrigin } from "./customerWebOrigin";
-import { isPlatformSessionActive } from "../services/platformSession.service";
+import { isPlatformSessionActive, platformSessionIdleSeconds, readPlatformSession } from "../services/platformSession.service";
 
 // ----------------------------------------------------------------------------
 // Realtime layer (T-100). Socket.io attached to the same HTTP server as
@@ -180,6 +180,21 @@ export async function attachRealtime(server: HttpServer): Promise<void> {
           socket.disconnect(true);
           return;
         }
+      }
+      if (data.platformSessionId) {
+        let idleTimer: ReturnType<typeof setTimeout> | undefined;
+        socket.once("disconnect", () => clearTimeout(idleTimer));
+        const checkIdle = async () => {
+          if (!socket.connected) return;
+          const session = await readPlatformSession(data.platformSessionId!);
+          if (!socket.connected) return;
+          if (!session || session.userId !== (data.actorUserId ?? data.userId)) { socket.disconnect(true); return; }
+          const remaining = session.lastActivityAt! + platformSessionIdleSeconds() * 1000 - Date.now();
+          idleTimer = setTimeout(() => { void checkIdle().catch(() => socket.disconnect(true)); }, Math.max(1, remaining));
+          idleTimer.unref();
+        };
+        await checkIdle();
+        if (!socket.connected) return;
       }
       if (data.expiresAt) {
         const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, data.expiresAt - Date.now()));

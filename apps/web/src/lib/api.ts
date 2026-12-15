@@ -1,4 +1,5 @@
 import type { ApiResponse, AuthTokens, AuthUserPublic } from "@nexaflow/shared";
+import { acceptNewPlatformSignIn, capturePlatformSignOutState, confirmPlatformSignOut, localBrowserIdleExpired, platformBrowserSignOutBlocked, rememberPlatformSignOut } from "./browserIdle";
 import { resolveApiBase } from "./apiBase";
 import { decodeJwtPayload, isImpersonating } from "./jwtDecode";
 import { platformWebHost } from "@nexaflow/shared";
@@ -73,10 +74,12 @@ function noteTokenMutation(nextAccess: string | null): void {
     }
   }
 }
-function installPlatformAccess(accessToken: string, bootstrap = false, beforeNotify?: (installed: BrowserSessionSnapshot) => void): void {
+function installPlatformAccess(accessToken: string, bootstrap = false, beforeNotify?: (installed: BrowserSessionSnapshot) => void, observedSignOut = capturePlatformSignOutState()): void {
   if (typeof window === "undefined") return;
+  if (observedSignOut !== capturePlatformSignOutState()) throw new ApiClientError("SESSION_CHANGED", 409, "The browser sign-out state changed. Please try again.");
   if (!bootstrap) noteTokenMutation(accessToken);
   window.localStorage.setItem(ACCESS_KEY, accessToken);
+  acceptNewPlatformSignIn(accessToken);
   window.localStorage.removeItem(REFRESH_KEY);
   beforeNotify?.(captureBrowserSession());
   window.dispatchEvent(new Event(AUTH_TOKEN_CHANGED_EVENT));
@@ -364,7 +367,7 @@ export async function getBrowserAccessToken(
   const session = captureBrowserSession(), local = session.access;
   if (origin && !sameBrowserSession(origin, session)) return null;
   if (!isPlatformSessionOrigin()) {
-    if (!local) return null;
+    if (!local || localBrowserIdleExpired(local, session.refresh)) return null;
     const left = secondsLeft(local);
     if ((force || (left !== null && left < 30)) && session.refresh) {
       const renewed = await refreshLocalAccessToken(options);
@@ -372,10 +375,12 @@ export async function getBrowserAccessToken(
     }
     return local;
   }
+  if (local && platformBrowserSignOutBlocked(local)) return null;
   if (!force && local && (accessTokenIsFresh(local) || (isImpersonating(local) && (secondsLeft(local) ?? 0) > 10))) return local;
   if (browserAccessRequest && sessionMatchesExactly(browserAccessRequest.session)) {
     return finishBrowserAccess(browserAccessRequest, origin, options.acceptSessionClear, options.reportTemporaryFailures, options.acceptSamePrincipalReattachment);
   }
+  const observedSignOut = capturePlatformSignOutState();
   const request: PendingAccess = { session, promise: Promise.resolve(null) };
   request.promise = api.post<{ accessToken: string }>("/api/v1/auth/platform-session/access", {}, {
     auth: false, credentials: "include", cache: "no-store", signal: AbortSignal.timeout(AUTH_CHECK_TIMEOUT_MS),
@@ -385,6 +390,10 @@ export async function getBrowserAccessToken(
       if (sessionMatchesExactly(session)) request.temporaryError = unavailableAuthCheck(null);
       return null;
     }
+    // A read-only cookie lookup may return an old session after an offline
+    // signout. Never install that captured session. A verified different login
+    // can release stale origin-local markers on sibling portals.
+    if (observedSignOut !== capturePlatformSignOutState() || platformBrowserSignOutBlocked(accessToken)) return null;
     if (sessionMatchesExactly(session)) {
       const bootstrap = session.access === null && session.refresh === null;
       if (!bootstrap && tokenIdentity(accessToken) !== session.identity) {
@@ -395,16 +404,16 @@ export async function getBrowserAccessToken(
             // Publish the receipt before synchronous auth listeners run. Only
             // these explicit gates adopt it; old action snapshots stay invalid.
             for (const gate of gates) Object.assign(gate, installed);
-          });
+          }, observedSignOut);
           return request.reattached && browserSessionIsCurrent(request.reattached) ? accessToken : null;
         }
         // A cookie may have changed in another split-origin tab. Never silently
         // adopt its principal/session; only an explicit parked-operator return is safe.
         if (!restoreMatchingOperator(session, accessToken)) return null;
-        installPlatformAccess(accessToken);
+        installPlatformAccess(accessToken, false, undefined, observedSignOut);
         return null;
       }
-      installPlatformAccess(accessToken, bootstrap);
+      installPlatformAccess(accessToken, bootstrap, undefined, observedSignOut);
       if (bootstrap) request.bootstrap = { generation: session.generation, access: accessToken, refresh: null, identity: tokenIdentity(accessToken) };
     }
     return browserSessionIsCurrent(request.bootstrap ?? session) ? tokenStore.getAccess() : null;
@@ -454,6 +463,7 @@ async function finishBrowserAccess(
 }
 
 export async function saveSignInTokens(tokens: AuthTokens, session = captureBrowserSession()): Promise<void> {
+  const observedSignOut = capturePlatformSignOutState();
   assertBrowserSessionCurrent(session);
   if (platformWebHost(currentWebOrigin()) !== "login") {
     tokenStore.set(tokens);
@@ -468,7 +478,7 @@ export async function saveSignInTokens(tokens: AuthTokens, session = captureBrow
     headers: { Authorization: `Bearer ${tokens.accessToken}` },
   });
   assertBrowserSessionCurrent(session);
-  tokenStore.setPlatformAccess(accessToken);
+  installPlatformAccess(accessToken, false, undefined, observedSignOut);
   bindInstalledSession(session, accessToken, null);
 }
 
@@ -723,8 +733,9 @@ export async function logout(): Promise<void> {
   sessionGeneration += 1;
   const session = captureBrowserSession();
   const platform = isPlatformSessionOrigin();
+  if (platform) rememberPlatformSignOut(session.access);
   const revocation = (platform
-    ? api.post("/api/v1/auth/platform-session/logout", {}, { auth: false, credentials: "include" })
+    ? api.post("/api/v1/auth/platform-session/logout", { sessionId: decodeJwtPayload(session.access)?.platformSessionId }, { auth: false, credentials: "include" })
     : api.post("/api/v1/auth/logout", { refreshToken: session.refresh }, { auth: false }))
     .then(() => undefined, error => error as unknown);
   if (typeof window !== "undefined" && "serviceWorker" in navigator && "caches" in window) {
@@ -734,6 +745,7 @@ export async function logout(): Promise<void> {
   }
   const error = await revocation;
   if (!browserSessionIsCurrent(session)) return;
+  if (platform && !error) confirmPlatformSignOut(session.access);
   tokenStore.clear();
   const cleared = captureBrowserSession();
   try {

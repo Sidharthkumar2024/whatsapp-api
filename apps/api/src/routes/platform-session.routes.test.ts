@@ -10,6 +10,7 @@ type DeviceBinding = { id: string; userId: string; platform: string; platformSes
 
 const fixture = vi.hoisted(() => ({
   values: new Map<string, string>(),
+  expires: new Map<string, number>(),
   refreshIds: new Set<string>(),
   disconnected: vi.fn(),
   revokedAt: null as number | null,
@@ -32,8 +33,16 @@ vi.mock("@nexaflow/db", () => ({
 }));
 vi.mock("../lib/redis", () => ({
   getRedis: async () => ({
-    get: async (key: string) => fixture.values.get(key) ?? null,
-    set: async (key: string, value: string) => fixture.values.set(key, value),
+    get: async (key: string) => {
+      if ((fixture.expires.get(key) ?? Infinity) <= Date.now()) { fixture.values.delete(key); fixture.expires.delete(key); }
+      return fixture.values.get(key) ?? null;
+    },
+    set: async (key: string, value: string, options?: { NX?: boolean; XX?: boolean; EX?: number }) => {
+      if ((fixture.expires.get(key) ?? Infinity) <= Date.now()) { fixture.values.delete(key); fixture.expires.delete(key); }
+      if ((options?.NX && fixture.values.has(key)) || (options?.XX && !fixture.values.has(key))) return null;
+      fixture.values.set(key, value); if (options?.EX) fixture.expires.set(key, Date.now() + options.EX * 1000); return "OK";
+    },
+    del: async (key: string) => Number(fixture.values.delete(key)),
     getDel: async (key: string) => {
       const value = fixture.values.get(key) ?? null;
       fixture.values.delete(key);
@@ -83,6 +92,8 @@ beforeEach(() => {
   vi.stubEnv("NEXTEDLY_SPLIT_ORIGINS", "true");
   vi.stubEnv("API_URL", NEXTEDLY_ORIGINS.api);
   fixture.values.clear();
+  fixture.expires.clear();
+  vi.stubEnv("WEB_SESSION_IDLE_MINUTES", "10");
   fixture.refreshIds.clear();
   fixture.revokedAt = null;
   fixture.revokeGate = null;
@@ -349,5 +360,98 @@ describe("role session duration on split browsers", () => {
     const Authorization = "Bearer " + authService.generateAccessToken(fixture.user.id, UserRole.AGENT, fixture.user.tenantId);
     expect((await post("establish", NEXTEDLY_ORIGINS.login, { Authorization }, { refreshToken: refresh.token })).status).toBe(401);
     expect(fixture.values.size).toBe(0);
+  });
+});
+
+
+describe("browser inactivity boundary", () => {
+  async function browser() {
+    const tokens = activeTokens();
+    const response = await post("establish", NEXTEDLY_ORIGINS.login, { Authorization: tokens.Authorization }, { refreshToken: tokens.refreshToken });
+    expect(response.status).toBe(200);
+    const access = (await response.json()).data.accessToken as string;
+    const id = authService.verifyAccessToken(access).platformSessionId!;
+    return { ...tokens, access, id, Cookie: response.headers.get("set-cookie")!.split(";")[0], key: `auth:nextedly-session:${id}` };
+  }
+  function status(Cookie: string, origin = NEXTEDLY_ORIGINS.inbox) {
+    return fetch(base + "/session/activity", { headers: { Cookie, Origin: origin, "X-Forwarded-Host": new URL(process.env.API_URL!).hostname } });
+  }
+  it("expires at ten idle minutes despite access renewal, polling and a still-fresh JWT; native bearer stays valid", async () => {
+    let now = Date.now(); const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const session = await browser(); const start = fixture.values.get(session.key + ":activity");
+      for (let i = 0; i < 9; i++) {
+        now += 60_000;
+        expect((await post("access", NEXTEDLY_ORIGINS.inbox, { Cookie: session.Cookie })).status).toBe(200);
+        expect((await status(session.Cookie)).status).toBe(200);
+        expect(fixture.values.get(session.key + ":activity")).toBe(start);
+      }
+      now += 60_000;
+      expect((await status(session.Cookie)).status).toBe(401);
+      expect((await post("access", NEXTEDLY_ORIGINS.inbox, { Cookie: session.Cookie })).status).toBe(401);
+      expect((await getPrivate("/private", session.access)).status).toBe(401);
+      expect((await getPrivate("/private", session.Authorization.slice(7))).status).toBe(204);
+      expect((await post("activity", NEXTEDLY_ORIGINS.inbox, { Cookie: session.Cookie, Authorization: "Bearer " + session.access })).status).toBe(401);
+    } finally { clock.mockRestore(); }
+  });
+  it("renews only explicit authenticated activity and cannot revive an expired lease", async () => {
+    let now = Date.now(); const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const session = await browser(); now += 9 * 60_000;
+      const touched = await post("activity", NEXTEDLY_ORIGINS.inbox, { Cookie: session.Cookie, Authorization: "Bearer " + session.access });
+      expect(touched.status).toBe(200);
+      expect((await touched.json()).data).toMatchObject({ sessionId: session.id, idleTimeoutMs: 600_000, lastActivityAt: now });
+      now += 2 * 60_000;
+      expect((await status(session.Cookie)).status).toBe(200);
+      now += 8 * 60_000;
+      const fresh = authService.generateAccessToken(fixture.user.id, UserRole.BUSINESS_ADMIN, fixture.user.tenantId, session.id);
+      expect((await post("activity", NEXTEDLY_ORIGINS.inbox, { Cookie: session.Cookie, Authorization: "Bearer " + fresh })).status).toBe(401);
+      expect((await status(session.Cookie)).status).toBe(401);
+    } finally { clock.mockRestore(); }
+  });
+  it("rejects native, cross-account, suspended-tenant and untrusted-origin activity", async () => {
+    const session = await browser(); const start = fixture.values.get(session.key + ":activity");
+    expect((await post("activity", NEXTEDLY_ORIGINS.inbox, { Cookie: session.Cookie, Authorization: session.Authorization })).status).toBe(401);
+    const other = authService.generateAccessToken("user-b", UserRole.BUSINESS_ADMIN, "tenant-b");
+    expect((await post("activity", NEXTEDLY_ORIGINS.inbox, { Cookie: session.Cookie, Authorization: "Bearer " + other })).status).toBe(401);
+    expect((await post("activity", "https://evil.example", { Cookie: session.Cookie, Authorization: "Bearer " + session.access })).status).toBe(403);
+    fixture.user.tenant.status = "SUSPENDED";
+    expect((await status(session.Cookie)).status).toBe(401);
+    expect(fixture.values.get(session.key + ":activity")).toBe(start);
+  });
+  it("allows a validated support actor to renew only its owner cookie without extending the impersonation token", async () => {
+    const session = await browser();
+    const actor = authService.generateImpersonationToken({ actorUserId: fixture.user.id, actorRole: UserRole.SUPER_ADMIN,
+      targetUserId: "user-b", targetRole: UserRole.BUSINESS_ADMIN, targetTenantId: "tenant-b", platformSessionId: session.id });
+    const before = authService.verifyAccessToken(actor);
+    expect((await post("activity", NEXTEDLY_ORIGINS.inbox, { Cookie: session.Cookie, Authorization: "Bearer " + actor })).status).toBe(200);
+    expect(authService.verifyAccessToken(actor).exp).toBe(before.exp);
+    const wrong = authService.generateImpersonationToken({ actorUserId: "user-b", actorRole: UserRole.SUPER_ADMIN,
+      targetUserId: fixture.user.id, targetRole: UserRole.BUSINESS_ADMIN, targetTenantId: fixture.user.tenantId, platformSessionId: session.id });
+    expect((await post("activity", NEXTEDLY_ORIGINS.inbox, { Cookie: session.Cookie, Authorization: "Bearer " + wrong })).status).toBe(401);
+  });
+  it("gives pre-release cookies one bounded migration grace, never a new grace after expiry", async () => {
+    let now = Date.now(); const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const session = await browser();
+      const original = JSON.parse(fixture.values.get(session.key)!); delete original.idleTracked;
+      fixture.values.set(session.key, JSON.stringify(original)); fixture.values.delete(session.key + ":activity");
+      expect((await status(session.Cookie)).status).toBe(200);
+      expect(fixture.values.get(session.key + ":idle-start")).toBe(String(now));
+      now += 600_000;
+      expect((await status(session.Cookie)).status).toBe(401);
+      now += 60_000;
+      expect((await status(session.Cookie)).status).toBe(401);
+    } finally { clock.mockRestore(); }
+  });
+  it("late idle logout cannot revoke a replacement cookie and expired logout still revokes its captured refresh", async () => {
+    const old = await browser(); const replacement = await browser();
+    expect((await post("logout", NEXTEDLY_ORIGINS.inbox, { Cookie: replacement.Cookie }, { sessionId: old.id })).status).toBe(200);
+    expect((await status(replacement.Cookie)).status).toBe(200);
+    fixture.values.delete(old.key + ":activity");
+    expect((await post("logout", NEXTEDLY_ORIGINS.inbox, { Cookie: old.Cookie }, { sessionId: old.id })).status).toBe(200);
+    expect(fixture.refreshIds.has(old.jti)).toBe(false);
+    expect(fixture.values.has(old.key)).toBe(false);
+    expect(fixture.refreshIds.has(replacement.jti)).toBe(true);
   });
 });

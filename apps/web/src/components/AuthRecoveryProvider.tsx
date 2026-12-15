@@ -3,6 +3,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AUTH_TOKEN_CHANGED_EVENT, browserSessionIsCurrent, captureBrowserSession, type BrowserSessionSnapshot } from "../lib/api";
+import { SessionIdleBoundary } from "./SessionIdleBoundary";
 import { usePortalAppearance } from "./PortalAppearance";
 import "../styles/console.css";
 
@@ -48,7 +49,7 @@ export function AuthRecoveryProvider({ children }: { children: ReactNode }) {
     return () => { window.removeEventListener(AUTH_TOKEN_CHANGED_EVENT, prune); window.removeEventListener("storage", prune); };
   }, []);
   const entry = entries.values().next().value as Recovery | undefined;
-  return <AuthRecoveryContext.Provider value={actions}><Fragment key={principalGeneration}>{children}</Fragment>{entry && <RecoveryDialog recovery={entry} />}</AuthRecoveryContext.Provider>;
+  return <AuthRecoveryContext.Provider value={actions}><Fragment key={principalGeneration}><SessionIdleBoundary>{children}</SessionIdleBoundary></Fragment>{entry && <RecoveryDialog recovery={entry} />}</AuthRecoveryContext.Provider>;
 }
 
 function RecoveryDialog({ recovery }: { recovery: Recovery }) {
