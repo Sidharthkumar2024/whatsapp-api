@@ -255,6 +255,8 @@
   aspect-ratio: 1;
   margin-inline: auto;
   container-type: inline-size;
+  overflow: clip;
+  overflow-clip-margin: 24px;
 }
 .orbitRing {
   position: absolute;

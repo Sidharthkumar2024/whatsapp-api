@@ -58,6 +58,35 @@ interface PlanDraft {
   apiAccessEnabled: boolean;
 }
 
+type PublicCatalogPlan = Pick<Plan, "id" | "name" | "priceInPaisa" | "billingCycle">;
+type CatalogStatus = "current" | "historical" | "unverified";
+
+function verifiedPublicCatalog(plans: Plan[], catalog: PublicCatalogPlan[] | null): PublicCatalogPlan[] | null {
+  if (!Array.isArray(catalog) || !catalog.length || catalog.some(offer => !offer || typeof offer.id !== "string" ||
+    typeof offer.name !== "string" || !Number.isSafeInteger(offer.priceInPaisa) || typeof offer.billingCycle !== "string") ||
+    new Set(catalog.map(plan => plan.id)).size !== catalog.length) return null;
+  if (["SOLO", "GROWTH", "PRO"].some(name => catalog.filter(offer => offer.name === name && offer.billingCycle === "annual").length > 1)) return null;
+  return catalog.every(offer => plans.some(plan => plan.id === offer.id && plan.name === offer.name &&
+    plan.priceInPaisa === offer.priceInPaisa && plan.billingCycle === offer.billingCycle)) ? catalog : null;
+}
+
+function planCatalogStatus(plan: Plan, catalog: PublicCatalogPlan[] | null): CatalogStatus {
+  if (!catalog) return "unverified";
+  if (catalog.some(offer => offer.id === plan.id)) return "current";
+  return ["SOLO", "GROWTH", "PRO"].includes(plan.name) && plan.billingCycle === "annual" &&
+    catalog.some(offer => offer.name === plan.name && offer.billingCycle === plan.billingCycle)
+    ? "historical" : "unverified";
+}
+
+function catalogStatusLabel(status: CatalogStatus) {
+  return status === "current" ? "Current offer" : status === "historical" ? "Historical" : "Status unavailable";
+}
+
+function orderCatalogPlans(plans: Plan[], catalog: PublicCatalogPlan[] | null) {
+  const rank = { current: 0, unverified: 1, historical: 2 };
+  return [...plans].sort((a, b) => rank[planCatalogStatus(a, catalog)] - rank[planCatalogStatus(b, catalog)]);
+}
+
 interface Subscription {
   id: string;
   status: string;
@@ -208,6 +237,7 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
   const [assigning, setAssigning] = useState(false);
   const subscriptionPending = useRef(false), readVersion = useRef(0);
   const [billing, setBilling] = useState<BillingResponse | null>(null);
+  const [publicCatalog, setPublicCatalog] = useState<PublicCatalogPlan[] | null>(null);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [tenantId, setTenantId] = useState("");
   const [planId, setPlanId] = useState("");
@@ -229,11 +259,13 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
     if (!isCurrent()) return;
     const version = ++readVersion.current;
     setReadReady(false);
+    setPublicCatalog(null);
     setErr(null);
     try {
-      const [billingData, tenantData] = await Promise.all([
+      const [billingData, tenantData, catalogData] = await Promise.all([
         api.get<BillingResponse>("/api/v1/admin/billing"),
         api.get<Tenant[]>("/api/v1/tenants?limit=100"),
+        api.get<PublicCatalogPlan[]>("/api/v1/pricing/plans").catch(() => null),
       ]);
       if (!isCurrent() || version !== readVersion.current) return;
       const selectedId = selectedTenantId || selection.current.tenantId || requestedTenantId;
@@ -246,8 +278,10 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
         }
         availableTenants.unshift(selected);
       }
-      const selectedPlan = findPlanByRequest(billingData.plans, selection.current.requestedPlan);
+      const verifiedCatalog = verifiedPublicCatalog(billingData.plans, catalogData);
+      const selectedPlan = findPlanByRequest(orderCatalogPlans(billingData.plans, verifiedCatalog), selection.current.requestedPlan);
       setBilling(billingData);
+      setPublicCatalog(verifiedCatalog);
       setTenants(availableTenants);
       setPlanId((current) => selectedPlan?.id || current || billingData.plans[0]?.id || "");
       setTenantId(selectedId || availableTenants[0]?.id || "");
@@ -395,6 +429,8 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
   const planMap = useMemo(() => {
     return new Map((billing?.plans ?? []).map((plan) => [plan.id, plan]));
   }, [billing]);
+  const orderedPlans = useMemo(() => orderCatalogPlans(billing?.plans ?? [], publicCatalog), [billing, publicCatalog]);
+  const editingPlan = editingPlanId ? planMap.get(editingPlanId) : undefined;
 
   if (invalidated) return <p role="status" className="p-8 text-sm">The browser account changed. Reopen Billing to continue.</p>;
   if (loading || !user) {
@@ -632,8 +668,10 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
 
       <section className="mb-6 grid gap-6 lg:grid-cols-[1fr_360px]">
         <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-          <div className="border-b border-slate-200 px-4 py-3 text-sm font-semibold">
-            Plans
+          <div className="border-b border-slate-200 px-4 py-3">
+            <h2 className="text-sm font-semibold">Plans</h2>
+            <p className="mt-1 text-xs leading-5 text-slate-600">Current offers match the public customer catalog. Historical rows remain for existing subscriptions and checkout records.</p>
+            {readReady && !publicCatalog && <p role="status" className="mt-1 text-xs leading-5 text-amber-800">Current offer status could not be verified. Reload Billing before relying on a catalog label.</p>}
           </div>
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
@@ -647,11 +685,12 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {billing?.plans.map((plan) => (
+              {orderedPlans.map((plan) => (
                 <tr key={plan.id}>
                   <td className="px-4 py-3">
                     <div className="font-medium">{plan.displayName}</div>
                     <div className="text-xs text-slate-500">{plan.name}</div>
+                    <span className={`mt-1 inline-flex rounded-md border px-2 py-0.5 text-xs font-medium ${planCatalogStatus(plan, publicCatalog) === "current" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-slate-50 text-slate-600"}`}>{catalogStatusLabel(planCatalogStatus(plan, publicCatalog))}</span>
                   </td>
                   <td className="px-4 py-3">
                     {formatCurrencyFromPaisa(plan.priceInPaisa)}
@@ -698,9 +737,11 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
               className="rounded-lg border border-slate-200 bg-white p-4"
             >
               <fieldset disabled={savingPlan || !readReady || !canManage} className="min-w-0">
-              <h2 className="text-sm font-semibold">Public Plan Editor</h2>
+              <h2 className="text-sm font-semibold">Plan editor</h2>
               <p className="mt-1 text-xs text-slate-500">
-                These values power the website pricing cards and subscription limits.
+                {editingPlan && planCatalogStatus(editingPlan, publicCatalog) === "historical"
+                  ? "This historical row is retained for existing subscriptions and checkouts. Editing it does not make it a current public offer. "
+                  : "Plan limits apply to subscriptions using this exact plan ID. Current offers also appear in the public customer catalog. "}
                 Meta bills verified customer connections directly. The message field below is an optional safety cap.
               </p>
               <label className="mt-4 block text-sm">
@@ -872,9 +913,9 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
                 onChange={(event) => setPlanId(event.target.value)}
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
               >
-                {billing?.plans.map((plan) => (
+                {orderedPlans.map((plan) => (
                   <option key={plan.id} value={plan.id}>
-                    {plan.displayName} - {formatCurrencyFromPaisa(plan.priceInPaisa)}
+                    {plan.displayName} - {formatCurrencyFromPaisa(plan.priceInPaisa)}/{plan.billingCycle} · {catalogStatusLabel(planCatalogStatus(plan, publicCatalog))}
                   </option>
                 ))}
               </select>

@@ -10,10 +10,10 @@ import { Activity, ChevronRight, ExternalLink, FileText, Inbox, LayoutGrid, List
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
-import { QUALITY, limitLabel, qualityRank as rank } from "../../src/components/numbers/labels";
+import { QUALITY, limitLabel, numberConnectionStatus, qualityRank as rank } from "../../src/components/numbers/labels";
 import { SecondaryNumberSignup } from "../../src/components/numbers/SecondaryNumberSignup";
 
-import { inboxDefaultNumberKey } from "../../src/lib/inboxDefaultNumber";
+import { inboxDefaultNumberKey, readInboxDefaultNumber, saveInboxDefaultNumber } from "../../src/lib/inboxDefaultNumber";
 
 interface NumberCard {
   id: string; phoneNumberId?: string; label: string | null; displayPhoneNumber: string | null; isPrimary: boolean; status: string;
@@ -40,7 +40,7 @@ type NumberInspection = {
   health?: HealthResult;
 };
 const NUMBER_SORTS = [
-  ["default", "Default first"], ["name", "Name"], ["phone", "Number"],
+  ["default", "Inbox default first"], ["name", "Name"], ["phone", "Number"],
   ["quality", "Quality (worst first)"], ["attention", "Status (problems first)"],
 ] as const;
 type NumberSort = (typeof NUMBER_SORTS)[number][0];
@@ -48,9 +48,10 @@ const iconAction = "inline-flex size-10 shrink-0 items-center justify-center rou
 const plainAction = "inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg px-1.5 text-sm font-medium hover:bg-[var(--nx-control-selected)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] sm:min-h-9 sm:gap-2 sm:px-2";
 const formatStatus = (value?: string | null) => value ? value.toLowerCase().replace(/_/g, " ") : "Unavailable";
 
-function needsAttention(number: Pick<NumberCard, "status" | "qualityRating"> & { phoneStatus?: string | null; healthUnavailable: boolean }) {
+function needsAttention(number: Pick<NumberCard, "status" | "qualityRating"> & { phoneStatus?: string | null; messagingStatus?: string | null; healthUnavailable: boolean }) {
   const status = number.phoneStatus?.toUpperCase();
   return number.status !== "ACTIVE" || number.healthUnavailable || number.qualityRating?.toUpperCase() === "RED"
+    || ["BLOCKED", "LIMITED"].includes(number.messagingStatus?.toUpperCase() ?? "")
     || (status != null && ["PENDING", "FLAGGED", "RESTRICTED", "DISCONNECTED", "BANNED"].includes(status));
 }
 
@@ -61,18 +62,19 @@ export default function WhatsAppNumbersPage() {
   useEffect(() => {
     setDefaultNumber(null);
     if (!preferenceKey) return;
-    try { setDefaultNumber(localStorage.getItem(preferenceKey)); } catch { /* Storage can be disabled. */ }
-  }, [preferenceKey]);
+    try { setDefaultNumber(user?.tenantId ? readInboxDefaultNumber(user.id, user.tenantId) : null); } catch { /* Storage can be disabled. */ }
+  }, [preferenceKey, user?.id, user?.tenantId]);
 
   function makeDefault(numberId: string) {
     if (!preferenceKey) return;
     try {
-      localStorage.setItem(preferenceKey, numberId);
+      if (!user?.tenantId) return;
+      saveInboxDefaultNumber(user.id, user.tenantId, numberId);
       setDefaultNumber(numberId);
       setOpenMenuId(null);
       setRefreshNotice("Default Inbox number saved for this browser.");
-    } catch {
-      setRefreshNotice("This browser could not save the default Inbox number.");
+    } catch (error) {
+      setRefreshNotice(error instanceof Error ? error.message : "This browser could not save the default Inbox number.");
     }
   }
 
@@ -201,8 +203,8 @@ export default function WhatsAppNumbersPage() {
         setHealth(previous => ({ ...previous, [number.id]: result.health }));
       }
       setInspection({ title, name, status, health: title === "Health check" ? result.health : undefined, loading: false });
-    } catch {
-      if (!request.signal.aborted) setInspection({ title, name, status: title === "Health check" ? "Could not check this number with Meta." : "Could not check Meta business verification.", loading: false });
+    } catch (error) {
+      if (!request.signal.aborted) setInspection({ title, name, status: error instanceof ApiClientError ? error.message : title === "Health check" ? "Could not check this number with Meta." : "Could not check Meta business verification.", loading: false });
     }
   }
 
@@ -243,7 +245,7 @@ export default function WhatsAppNumbersPage() {
     const result = health[number.id];
     return { ...number, qualityRating: result?.qualityRating ?? number.qualityRating,
       messagingLimitTier: result?.messagingLimit ?? number.messagingLimitTier,
-      phoneStatus: result?.phoneStatus, nameStatus: result?.nameStatus,
+      phoneStatus: result?.phoneStatus, nameStatus: result?.nameStatus, messagingStatus: result?.messagingStatus,
       healthUnavailable: result?.status === "unavailable" };
   }).sort((a, b) => {
     if (sort === "name") return (a.label ?? a.displayPhoneNumber ?? "").localeCompare(b.label ?? b.displayPhoneNumber ?? "");
@@ -273,7 +275,7 @@ export default function WhatsAppNumbersPage() {
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-[var(--nx-text)]">WhatsApp Numbers</h1>
-          <p className="text-sm text-[var(--nx-muted)]">Each number has its own inbox, contacts, automations and chatbot.</p>
+          <p className="text-sm text-[var(--nx-muted)]">View each saved connection and check its current Meta status.</p>
         </div>
         {Boolean(numbers?.length) && <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => void refreshHealth()} disabled={refreshing || activeNumbers.length === 0} className="nx-workspace-button min-h-10 sm:min-h-9"><RefreshCw size={16} aria-hidden="true" /> {refreshing ? "Refreshing…" : "Refresh from Meta"}</button>
@@ -281,7 +283,7 @@ export default function WhatsAppNumbersPage() {
             : !numbers?.some(number => number.isPrimary && number.status === "ACTIVE") && <Link href="/whatsapp-settings#number-setup-options" className="nx-workspace-button nx-workspace-button-primary min-h-10 sm:min-h-9"><Plus size={16} aria-hidden="true" /> Add number</Link>}
           {!atLimit && numbers?.some((number) => number.isPrimary && number.status === "ACTIVE") && <SecondaryNumberSignup triggerLabel="Add number" onConnected={({ webhookSubscribed }) => {
             setRetry((value) => value + 1);
-            setRefreshNotice(webhookSubscribed ? "Extra number connected. Meta confirmed the webhook subscription." : "Extra number saved. Open it to retry the webhook subscription.");
+            setRefreshNotice(webhookSubscribed ? "Number access saved. Meta confirmed the webhook subscription. Open the number to check registration and messaging readiness." : "Number access saved. Open the number to check registration and retry the webhook subscription.");
           }} />}
         </div>}
       </header>
@@ -332,13 +334,14 @@ export default function WhatsAppNumbersPage() {
             const q = n.qualityRating ? QUALITY[n.qualityRating.toUpperCase()] : null;
             const detail = `/whatsapp-numbers/${encodeURIComponent(n.id)}`;
             const active = n.status === "ACTIVE";
+            const connection = numberConnectionStatus(n.status, health[n.id]);
             const managerUrl = n.wabaId && /^\d+$/.test(n.wabaId)
               ? `https://business.facebook.com/wa/manage/phone-numbers/?waba_id=${n.wabaId}`
               : null;
             return (
-              <li key={n.id} className={`flex min-w-0 flex-col rounded-xl border p-3.5 ${active ? "border-[#a8e3ce] bg-[#f6fcf9] dark:border-[var(--nx-control-selected-border)] dark:bg-[var(--nx-live-soft)]" : "border-[var(--nx-border)] bg-[var(--nx-surface)]"}`}>
+              <li key={n.id} className={`flex min-w-0 flex-col rounded-xl border p-3.5 ${connection.tone === "success" ? "border-[#a8e3ce] bg-[#f6fcf9] dark:border-[var(--nx-control-selected-border)] dark:bg-[var(--nx-live-soft)]" : connection.tone === "warning" ? "border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950" : "border-[var(--nx-border)] bg-[var(--nx-surface)]"}`}>
                   <div className="flex items-start gap-2">
-                    <span aria-hidden="true" className={`mt-2 size-2.5 shrink-0 rounded-full ${active ? "bg-emerald-500" : "bg-slate-400"}`} />
+                    <span aria-hidden="true" className={`mt-2 size-2.5 shrink-0 rounded-full ${connection.tone === "success" ? "bg-emerald-500" : connection.tone === "warning" ? "bg-amber-500" : "bg-slate-400"}`} />
                     <div className="min-w-0 flex-1">
                       <Link href={detail} className="block truncate font-semibold text-[var(--nx-text)] hover:underline">{n.label || n.displayPhoneNumber || "WhatsApp number"}</Link>
                       <p className="text-sm text-[var(--nx-muted)]">{n.displayPhoneNumber ?? "Phone number not saved"}{n.isPrimary ? " · Primary" : ""}{active && defaultNumber === n.id ? " · Default for Inbox" : ""}</p>
@@ -356,7 +359,7 @@ export default function WhatsAppNumbersPage() {
                         <button type="button" onClick={() => openRename(n)} className="nx-workspace-button justify-start">Rename</button>
                         <button type="button" disabled={!active || !preferenceKey || defaultNumber === n.id}
                           onClick={() => makeDefault(n.id)} className="nx-workspace-button justify-start">
-                          {defaultNumber === n.id ? "Default for Inbox" : "Make default"}
+                          {defaultNumber === n.id ? "Inbox default" : "Make Inbox default"}
                         </button>
                         <Link href={`${detail}?tab=connection#reconnect-number`} className="nx-workspace-button justify-start border-emerald-300 text-emerald-800 dark:border-emerald-800 dark:text-emerald-300"><RefreshCw size={15} aria-hidden="true" /> Reconnect</Link>
                         {managerUrl && <Link href={`${detail}?tab=move#move-number`} className="nx-workspace-button justify-start">Move to another provider</Link>}
@@ -365,14 +368,15 @@ export default function WhatsAppNumbersPage() {
                     </details>
                   </div>
                   <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-                    <dt className="text-[var(--nx-muted)]">Status</dt>
-                    <dd className="capitalize">{!active ? "Disconnected" : n.phoneStatus ? n.phoneStatus.toLowerCase().replace(/_/g, " ") : "Active"}</dd>
+                    <dt className="text-[var(--nx-muted)]">Meta connection</dt>
+                    <dd className="capitalize">{connection.label}</dd>
                     <dt className="text-[var(--nx-muted)]">Quality</dt>
                     <dd>{active && <span className={`rounded-full px-2 py-0.5 text-xs ${q?.tone ?? "bg-[var(--nx-control-selected)]"}`}>{q?.label ?? "Not checked"}</span>}{!active && "—"}</dd>
                     <dt className="text-[var(--nx-muted)]">Messaging limit</dt><dd>{limitLabel(n.messagingLimitTier)}</dd>
                     <dt className="text-[var(--nx-muted)]">Display name</dt><dd className="capitalize">{n.nameStatus?.toLowerCase().replace(/_/g, " ") ?? "Not checked"}</dd>
                     {n.healthUnavailable && <dd className="col-span-2 text-amber-700 dark:text-amber-300">Live health unavailable</dd>}
                   </dl>
+                  <p className="mt-2 text-xs text-[var(--nx-muted)]">{connection.detail}</p>
                   <div className="mt-2 flex flex-wrap gap-0.5" aria-label="Number shortcuts" role="group">
                     {n.isPrimary && <Link href="/dashboard/templates" aria-label="Templates" title="Templates" className={iconAction}><FileText size={16} aria-hidden="true" /></Link>}
                     {active && <Link href={`/inbox?number=${encodeURIComponent(n.id)}`} aria-label="Inbox" title="Inbox" className={iconAction}><Inbox size={16} aria-hidden="true" /></Link>}
@@ -383,7 +387,7 @@ export default function WhatsAppNumbersPage() {
                     {managerUrl && <a href={managerUrl} target="_blank" rel="noreferrer" aria-label="Open in WhatsApp Manager" title="Open in WhatsApp Manager" className={iconAction}><ExternalLink size={16} aria-hidden="true" /></a>}
                   </div>
                   <div className="mt-auto flex flex-wrap items-center gap-1 pt-2 sm:gap-1.5">
-                    <button type="button" disabled={!active || refreshing} onClick={() => void refreshHealth(n.id)} className="nx-workspace-button min-h-10 px-1.5 sm:min-h-8 sm:px-2.5"><RefreshCw size={15} aria-hidden="true" /> Load details</button>
+                    <button type="button" disabled={!active || refreshing} onClick={() => void inspectNumber(n, "Health check")} className="nx-workspace-button min-h-10 px-1.5 sm:min-h-8 sm:px-2.5"><Activity size={15} aria-hidden="true" /> View health details</button>
                     {active && <Link href={`${detail}?tab=connection#reconnect-number`} className={`${plainAction} text-[var(--ag-green-strong)]`}><RefreshCw size={15} aria-hidden="true" /> Reconnect</Link>}
                     <Link href={active ? detail : `${detail}?tab=connection#reconnect-number`} aria-label={active ? "Open number" : undefined} className={`${plainAction} text-[var(--nx-text)]`}>
                       {active ? "Open" : "Reconnect options"} <ChevronRight size={14} aria-hidden="true" className="rtl:rotate-180" />

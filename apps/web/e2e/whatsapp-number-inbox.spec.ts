@@ -1802,3 +1802,15 @@ test("channel switches preserve a cancelled audio preview and discard it only af
   await page.getByRole("button", { name: /Website visitor/ }).click();
   await expect(page.locator('input[type="file"]')).toHaveAttribute("accept", /application\/pdf/);
 });
+
+
+test("Inbox applies a saved scoped default without a URL and explicit All clears it", async ({ page, baseURL }) => {
+  const { queries } = await mockInbox(page, baseURL!);
+  await page.addInitScript(id => localStorage.setItem("nx-inbox-default-number:fixture:operator", id), number.id);
+  await page.goto("/inbox");
+  await expect.poll(() => queries.at(-1)?.get("wabaNumberId")).toBe(number.id);
+  await page.getByRole("button", { name: "Edit filters", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "WhatsApp number", exact: true })).toHaveValue(number.id);
+  await page.goto("/inbox?channel=ALL");
+  await expect.poll(() => queries.at(-1)?.has("wabaNumberId")).toBe(false);
+});

@@ -7,7 +7,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { AgentShell } from "../../src/components/AgentShell";
 import { WhatsAppInbox, type InboxChannelFilter, type InboxNumberOption } from "../../src/components/WhatsAppInbox";
-import { inboxDefaultNumberKey } from "../../src/lib/inboxDefaultNumber";
+import { readInboxDefaultNumber } from "../../src/lib/inboxDefaultNumber";
 import { api } from "../../src/lib/api";
 import { navigatePlatform, platformAppHref } from "../../src/lib/platformOrigins";
 import { enabledChannels } from "../../src/lib/channelAvailability";
@@ -47,7 +47,7 @@ function InboxConversationView({ user, agentPortal, features }: { user: AuthUser
   useEffect(() => {
     setDefaultNumber(null);
     if (!canChooseNumber || !tenantId) return;
-    try { setDefaultNumber(localStorage.getItem(inboxDefaultNumberKey(user.id, tenantId))); } catch { /* Storage can be disabled. */ }
+    try { setDefaultNumber(readInboxDefaultNumber(user.id, tenantId)); } catch { /* Storage can be disabled. */ }
   }, [canChooseNumber, tenantId, user.id]);
 
   useEffect(() => {

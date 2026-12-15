@@ -13,9 +13,9 @@ import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError, API_BASE, tokenStore } from "../../../src/lib/api";
 import { isImpersonating } from "../../../src/lib/jwtDecode";
-import { QUALITY, limitLabel } from "../../../src/components/numbers/labels";
+import { QUALITY, limitLabel, numberConnectionStatus } from "../../../src/components/numbers/labels";
 import { SecondaryNumberSignup } from "../../../src/components/numbers/SecondaryNumberSignup";
-import { inboxDefaultNumberKey } from "../../../src/lib/inboxDefaultNumber";
+import { inboxDefaultNumberKey, readInboxDefaultNumber, saveInboxDefaultNumber } from "../../../src/lib/inboxDefaultNumber";
 
 type Tab = "overview" | "profile" | "links" | "calling" | "connection" | "settings" | "move";
 interface Overview {
@@ -164,19 +164,20 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
   const [isInboxDefault, setIsInboxDefault] = useState(false);
   const preferenceKey = user?.tenantId ? inboxDefaultNumberKey(user.id, user.tenantId) : null;
   useEffect(() => {
-    try { setIsInboxDefault(Boolean(preferenceKey && localStorage.getItem(preferenceKey) === id)); }
+    try { setIsInboxDefault(Boolean(preferenceKey && user?.tenantId && readInboxDefaultNumber(user.id, user.tenantId) === id)); }
     catch { setIsInboxDefault(false); }
-  }, [id, preferenceKey]);
+  }, [id, preferenceKey, user?.id, user?.tenantId]);
 
   function makeInboxDefault() {
     if (!preferenceKey) return;
     setErr(null);
     try {
-      localStorage.setItem(preferenceKey, id);
+      if (!user?.tenantId) return;
+      saveInboxDefaultNumber(user.id, user.tenantId, id);
       setIsInboxDefault(true);
       setNotice("Default Inbox number saved for this browser.");
-    } catch {
-      setErr("This browser could not save the default Inbox number.");
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : "This browser could not save the default Inbox number.");
     }
   }
   const [err, setErr] = useState<string | null>(null);
@@ -494,13 +495,19 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
   }
 
   async function changeProfilePhoto(file: File) {
+    if (busy) return;
+    if (!["image/jpeg", "image/png"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setNotice(null);
+      setErr("Choose a JPEG or PNG photo up to 5 MB.");
+      return;
+    }
     setBusy(true); setErr(null); setNotice(null);
     try {
       const updated = await api.put<Profile>(`/api/v1/whatsapp/numbers/${encodeURIComponent(id)}/profile/photo`, undefined, {
         body: file, headers: { "Content-Type": file.type },
       });
-      setProfile(current => current ? { ...current, profilePictureUrl: updated.profilePictureUrl } : updated);
-      setNotice("Meta accepted the profile photo.");
+      setProfile(current => current ? { ...current, profilePictureUrl: updated.profilePictureUrl ?? current.profilePictureUrl } : updated);
+      setNotice("Meta accepted the profile photo. It may take a moment to appear in WhatsApp.");
     } catch (error) {
       setErr(error instanceof ApiClientError ? error.message : "Could not update the profile photo.");
     } finally { setBusy(false); }
@@ -572,6 +579,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
     && ["APPROVED", "AVAILABLE_WITHOUT_REVIEW"].includes(h.nameStatus ?? "");
   const managerUrl = n?.wabaId && /^\d+$/.test(n.wabaId) ? `https://business.facebook.com/wa/manage/phone-numbers/?waba_id=${n.wabaId}` : null;
   const q = h?.qualityRating ? QUALITY[h.qualityRating.toUpperCase()] : null;
+  const connection = n ? numberConnectionStatus(n.status, h) : null;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
@@ -603,13 +611,14 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
         <div className="space-y-4">
           <section className="nx-surface space-y-3 p-4" aria-labelledby="number-status">
             <h2 id="number-status" className="font-semibold">Status</h2>
-            <p className="text-sm text-[var(--nx-muted)]">Numbers in the same Meta business portfolio share a messaging limit.</p>
+            <p className="text-sm text-[var(--nx-muted)]">Phone verification, Meta registration and messaging availability are separate checks. Numbers in the same Meta business portfolio share a messaging limit.</p>
           {h.status === "unavailable" ? (
             <p className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950 p-4 text-sm text-amber-800 dark:text-amber-300">{UNAVAILABLE[h.reason ?? ""] ?? "Health isn't available right now."}</p>
           ) : (
             <dl className="grid gap-x-6 gap-y-3 py-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
               {[
-                ["Status", pretty(h.phoneStatus)],
+                ["Meta connection", connection?.label ?? "Not checked"],
+                ["Meta phone status", pretty(h.phoneStatus)],
                 ["Quality", <span key="quality" className={`rounded-full px-2 py-0.5 text-xs font-semibold ${q?.tone ?? "bg-[var(--nx-surface-raised)]"}`}>{q?.label ?? pretty(h.qualityRating)}</span>],
                 ["Messaging limit", limitLabel(h.messagingLimit)],
                 ["Display name", pretty(h.nameStatus)],
@@ -773,6 +782,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
                   event.currentTarget.value = "";
                 }} />
               </label>
+              <span className="text-xs text-[var(--nx-muted)]">JPEG or PNG · up to 5 MB</span>
             </div>
             <label className="block text-xs font-semibold text-[var(--nx-muted)]"><span className="flex justify-between gap-3">About<span aria-hidden="true" className="tabular-nums text-[var(--nx-muted)]">{profile.about.length}/139</span></span>
               <input value={profile.about} maxLength={139} onChange={(e) => setProfile({ ...profile, about: e.target.value })} className={profileInput} />
@@ -916,23 +926,24 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
         <div className={tab === "settings" ? "grid items-start gap-4 lg:grid-cols-2" : tab === "connection" ? "space-y-4" : "max-w-3xl space-y-4"}>
           {tab === "settings" && <form onSubmit={(e) => { e.preventDefault(); void patch({ label: label.trim() || null }, "Name saved."); }} className="nx-surface p-4">
             <h2 className="font-semibold">Name and default number</h2>
-            <p className="mt-1 text-sm text-[var(--nx-muted)]">Choose what your team calls this number and which number opens first in Inbox.</p>
+            <p className="mt-1 text-sm text-[var(--nx-muted)]">Choose what your team calls this number. The Inbox default applies only to this browser; it does not change your primary Meta number.</p>
             <label className="mt-4 block text-sm font-medium">Name in this panel
               <input id="number-label" value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Sales line" className={input} />
             </label>
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="submit" disabled={busy || (label.trim() || null) === n.label} className="nx-workspace-button nx-workspace-button-primary">Save</button>
               <button type="button" disabled={!preferenceKey || n.status !== "ACTIVE" || isInboxDefault} onClick={makeInboxDefault} className="nx-workspace-button">
-                {isInboxDefault ? "Default for Inbox" : "Make default"}
+                {isInboxDefault ? "Inbox default" : "Make Inbox default"}
               </button>
             </div>
           </form>}
           {tab === "connection" && <section id="reconnect-number" className="nx-surface scroll-mt-24 space-y-3 p-4">
             <h2 className="font-semibold">Reconnect</h2>
+            {connection && <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm"><p className="font-medium">{connection.label}</p><p className="mt-1 text-[var(--nx-muted)]">{connection.detail}</p>{n.status === "ACTIVE" && h?.phoneStatus?.toUpperCase() === "PENDING" && <p className="mt-2">A saved Meta connection and verified phone do not complete Cloud API registration. Review the registration step below. Meta determines when this number can send messages.</p>}<button type="button" onClick={() => setTab("overview")} className="nx-workspace-button mt-2 min-h-9">View health details</button></div>}
             <p className="text-sm text-[var(--nx-muted)]">Run Meta setup again for this number. Your chats, contacts and settings stay here.</p>
             {n.isPrimary ? <Link href="/whatsapp-settings#primary-connection" className="nx-workspace-button min-h-10">Reconnect primary number</Link> :
               <SecondaryNumberSignup numberId={n.id} onConnected={({ webhookSubscribed }) => {
-                setNotice(webhookSubscribed ? "Meta connection refreshed and webhook subscription confirmed." : "Meta connection refreshed. Retry the webhook subscription below.");
+                setNotice(webhookSubscribed ? "Meta access refreshed and webhook subscription confirmed. Check registration and messaging readiness below." : "Meta access refreshed. Check registration and retry the webhook subscription below.");
                 void loadOverview();
               }} />}
           </section>}
@@ -962,8 +973,9 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
               {!n.isPrimary && n.wabaId && <button type="button" className="nx-workspace-button" disabled={busy} onClick={() => void resubscribe()}>Retry webhook subscription</button>}
             </div>
             {!n.isPrimary && n.status === "ACTIVE" && n.wabaId && (
-              <details className="mt-3 border-t border-[var(--nx-border)] pt-3">
+              <details id="register-number" open={h?.phoneStatus?.toUpperCase() === "PENDING"} className="mt-3 border-t border-[var(--nx-border)] pt-3">
                 <summary className="cursor-pointer font-semibold">Register this number at Meta</summary>
+                <p className="mt-3 text-sm text-[var(--nx-muted)]">Use this number’s existing six-digit Meta two-step PIN. If two-step verification is not enabled, choose a six-digit PIN here and keep it private. Registration is separate from the SMS ownership code and business verification.</p>
                 <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={registerNumber}>
                   <label className="text-xs font-semibold text-[var(--nx-muted)]">Meta two-step PIN
                     <input type="password" inputMode="numeric" autoComplete="off" maxLength={6} pattern="[0-9]{6}" required className={`${input} block max-w-40`}
@@ -1123,7 +1135,10 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
                 </div>
               </>
             ) : (
-              <button type="button" disabled={busy} onClick={() => void patch({ status: "ACTIVE" }, "Number reconnected.")} className="nx-workspace-button nx-workspace-button-primary mt-4 min-h-11">Reconnect</button>
+              <div className="mt-3 space-y-3">
+                <p className="text-[var(--nx-muted)]">Enable the saved connection in Nexa Flow, then check its Meta registration and messaging status in Connection.</p>
+                <button type="button" disabled={busy} onClick={() => void patch({ status: "ACTIVE" }, "Saved connection enabled in Nexa Flow. Check Meta registration and messaging status in Connection.")} className="nx-workspace-button nx-workspace-button-primary min-h-11">Enable saved connection</button>
+              </div>
             )}
             <dialog ref={disconnectDialog} aria-labelledby="disconnect-title"
               onCancel={event => { if (busy) event.preventDefault(); }}
