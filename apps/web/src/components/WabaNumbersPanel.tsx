@@ -6,6 +6,7 @@ import { api, ApiClientError } from "../lib/api";
 import { platformAppHref } from "../lib/platformOrigins";
 import { isWorkspaceNumberId, numberHealthReportParam } from "../lib/whatsappNumberSupport";
 import { SecondaryNumberSignup } from "./numbers/SecondaryNumberSignup";
+import styles from "./numbers/whatsappSetup.module.css";
 
 interface WabaNumber {
   id: string;
@@ -48,9 +49,9 @@ interface PrimaryHealthTarget {
 
 const emptyForm = { phoneNumberId: "", displayPhoneNumber: "", label: "", accessToken: "" };
 const numbersPath = "/api/v1/whatsapp/numbers";
-const buttonClass = "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
-const primaryButtonClass = "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-[#34571b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#274313] disabled:opacity-50";
-const fieldClass = "mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
+const buttonClass = "nx-workspace-button inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50";
+const primaryButtonClass = "nx-workspace-button nx-workspace-button-primary inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50";
+const fieldClass = "nx-workspace-field mt-1.5 block w-full rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)]";
 
 function numberPath(id: string) {
   return `${numbersPath}/${encodeURIComponent(id)}`;
@@ -277,8 +278,8 @@ export function WabaNumbersPanel({ primaryHealthTarget, onPrimaryHealthChange }:
   const slotLabel = (capacity?.limit ?? capacity?.used) === 1 ? "number slot" : "number slots";
 
   return (
-    <section id="whatsapp-numbers" aria-labelledby="inbox-numbers-heading" className="scroll-mt-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+    <section id="whatsapp-numbers" aria-labelledby="inbox-numbers-heading" className={`${styles.numbersPanel} scroll-mt-20`}>
+      <div className={styles.sectionHeader}>
         <div>
           <h2 id="inbox-numbers-heading" className="text-lg font-semibold text-slate-950">WhatsApp numbers</h2>
           <p className="mt-1 max-w-xl text-sm text-slate-600">
@@ -308,10 +309,10 @@ export function WabaNumbersPanel({ primaryHealthTarget, onPrimaryHealthChange }:
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#dce8d3] bg-[#f5f8ef] px-4 py-3">
+      <div className={styles.capacityBar}>
         <div>
-          <h3 className="text-sm font-semibold text-[#25401c]">Plan usage</h3>
-          <p className="mt-1 text-xs text-[#43543b]">
+          <h3 className="font-semibold text-[var(--nx-text)]">Plan usage</h3>
+          <p className="text-[var(--nx-muted)]">
             {capacity
               ? capacity.limit === null
                 ? `${capacity.used} ${slotLabel} used · No configured limit`
@@ -319,7 +320,7 @@ export function WabaNumbersPanel({ primaryHealthTarget, onPrimaryHealthChange }:
               : loading ? "Loading plan usage…" : "Plan usage unavailable."}
           </p>
           {capacity?.limit != null && capacity.used >= capacity.limit && (
-            <p className="mt-1 text-xs text-[#43543b]">Your plan has no available number slots.</p>
+            <p className="text-[var(--nx-muted)]">Your plan has no available number slots.</p>
           )}
         </div>
         <button type="button" onClick={() => void load()} disabled={busy || loading} className={buttonClass}>
@@ -406,13 +407,13 @@ export function WabaNumbersPanel({ primaryHealthTarget, onPrimaryHealthChange }:
             const active = number.status === "ACTIVE";
             const disabled = number.status === "DISABLED";
             return (
-              <li key={number.id} className="min-w-0 rounded-xl border border-slate-200 bg-white p-4">
+              <li key={number.id} className={styles.numberCard}>
                 <div className={`grid gap-3 ${layout === "list" ? "lg:grid-cols-[minmax(0,1fr)_auto]" : ""}`}>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="break-all font-semibold text-slate-950">{numberName(number)}</h3>
-                      {number.isPrimary && <span className="rounded-full bg-[#eaf3e0] px-2 py-0.5 text-xs font-semibold text-[#274313]">Primary</span>}
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${active ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-700"}`}>
+                      <h3 className="break-words text-sm font-semibold text-[var(--nx-text)]">{numberName(number)}</h3>
+                      {number.isPrimary && <span className={`${styles.status} ${styles.statusReady}`}>Primary</span>}
+                      <span className={`${styles.status} ${active ? styles.statusReady : ""}`}>
                         {active ? "Enabled in inbox" : disabled ? "Disabled in inbox" : "Inbox status unknown"}
                       </span>
                     </div>
@@ -454,7 +455,7 @@ export function WabaNumbersPanel({ primaryHealthTarget, onPrimaryHealthChange }:
                     )}
                   </div>
                 )}
-                <details className="mt-3 border-t border-slate-200 pt-3">
+                <details className={styles.numberSettings}>
                   <summary className="cursor-pointer text-xs font-semibold text-slate-700">Number settings</summary>
                   <dl className="mt-2 space-y-1 text-xs text-slate-600">
                     <div className="flex flex-wrap gap-x-1.5"><dt>Phone number ID</dt><dd className="break-all font-mono text-slate-800">{number.phoneNumberId}</dd></div>

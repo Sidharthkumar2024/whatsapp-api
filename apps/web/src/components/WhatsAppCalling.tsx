@@ -213,7 +213,7 @@ export function WhatsAppCalling() {
     </button>
     {open && <section id="whatsapp-calls-panel" aria-label="WhatsApp calls" onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closePanel(); } }} className="fixed bottom-4 right-4 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl flex-col overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] shadow-2xl">
       <header className="flex items-start justify-between gap-3 border-b border-[var(--nx-border)] p-4">
-        <div className="min-w-0"><h2 ref={heading} tabIndex={-1} className="rounded text-lg font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-focus-ring)]">WhatsApp calls</h2><p className="mt-1 text-sm text-[var(--nx-muted)]">Incoming audio on your accessible WhatsApp numbers</p></div>
+        <div className="min-w-0"><h2 ref={heading} tabIndex={-1} className="rounded text-lg font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-focus-ring)]">WhatsApp calls</h2><p className="mt-1 text-sm text-[var(--nx-muted)]">Incoming audio on your accessible WhatsApp numbers</p><Link href="/whatsapp-calls" className="mt-2 inline-flex min-h-10 items-center text-sm font-semibold text-[var(--nx-text)] underline underline-offset-4">View call history</Link></div>
         <button type="button" className="nx-button nx-workspace-button min-h-11 shrink-0" aria-label="Close calls panel" onClick={closePanel}><X className="h-4 w-4" aria-hidden="true" /></button>
       </header>
       <div className="min-w-0 space-y-4 overflow-y-auto p-4">

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, type RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
-import { acceptWhatsAppCall, currentCallActor, claimWhatsAppCall, endWhatsAppCall, heartbeatWhatsAppCall, listWhatsAppCalls, preAcceptWhatsAppCall, readWhatsAppCall, whatsAppCallingEnabled } from "../services/whatsappCalling.service";
+import { acceptWhatsAppCall, currentCallActor, claimWhatsAppCall, endWhatsAppCall, heartbeatWhatsAppCall, listWhatsAppCallHistory, listWhatsAppCalls, preAcceptWhatsAppCall, readWhatsAppCall, whatsAppCallingEnabled, whatsAppCallHistoryQuerySchema } from "../services/whatsappCalling.service";
 import { assertFreshCallingNumberScope, getCallingPolicy, recheckCallingPolicy, saveCallingPolicy, setOwnCallRing, writeCallingPanelPresence } from "../services/whatsappCallingPolicy.service";
 import { numberCallingSettings } from "../services/numberManagement.service";
 import { requireAvailableChannel } from "../middleware/channelAvailability";
@@ -40,6 +40,7 @@ router.use(requirePermission(Permissions.WHATSAPP_CALL_ANSWER, Permissions.CONVE
 router.post("/panel-presence", wrap(async (req,res) => {const body=z.object({panelId:z.string().uuid(),ready:z.boolean()}).strict().parse(req.body);return res.json({success:true,data:await writeCallingPanelPresence(req,body.panelId,body.ready)});}));
 router.post("/numbers/:id/ring-preference", wrap(async (req,res) => {const body=z.object({enabled:z.boolean()}).strict().parse(req.body);return res.json({success:true,data:await setOwnCallRing(req,req.params.id,body.enabled)});}));
 router.get("/", wrap(async (req, res) => res.json({ success: true, data: await listWhatsAppCalls(req) })));
+router.get("/history", wrap(async (req, res) => res.json({ success: true, data: await listWhatsAppCallHistory(req, whatsAppCallHistoryQuerySchema.parse(req.query)) })));
 router.get("/:id", wrap(async (req, res) => res.json({ success: true, data: await readWhatsAppCall(req, req.params.id) })));
 router.post("/:id/claim", wrap(async (req, res) => res.json({ success: true, data: await claimWhatsAppCall(req, req.params.id) })));
 router.post("/:id/pre-accept", wrap(async (req, res) => {

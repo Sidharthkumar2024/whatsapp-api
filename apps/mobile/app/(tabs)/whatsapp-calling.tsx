@@ -59,6 +59,7 @@ function CallingAvailability({ account }: { account: CallAccount | null }) {
         {state === "beta" && <Text style={[styles.body, { color: colors.textMuted }]}>{numberCount} {numberCount === 1 ? "number is" : "numbers are"} visible to your calling role. Meta calling eligibility, number settings and webhook setup must also be verified. This count is not an approval confirmation.</Text>}
         {!supported && <Text style={[styles.body, { color: colors.textMuted }]}>Native call audio is unavailable on this device or browser. Use a supported Android build or the web workspace calling panel.</Text>}
         {supported && state === "beta" && <Text style={[styles.body, { color: colors.textMuted }]}>The WhatsApp Calling button appears while the app is open. Incoming calls that your role can answer appear there. Microphone access is requested only after you choose Answer.</Text>}
+      {state === "beta" && <PrimaryButton label="View call history" icon="time-outline" onPress={() => router.push("./whatsapp-call-history")} />}
         <PrimaryButton label="Recheck availability" icon="refresh" busy={state === "checking"} onPress={() => { retryGeneration.current += 1; setRevision(retryGeneration.current); }} />
       </>}
     </Card>

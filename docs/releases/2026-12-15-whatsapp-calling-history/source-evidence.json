@@ -1,0 +1,222 @@
+{
+  "scope": "WhatsApp setup presentation and read-only incoming WhatsApp call history",
+  "baseCommit": "c120089971fbe2ab5308ccaaa24fa48943c86fd5",
+  "sourceManifest": {
+    "base": "c120089971fbe2ab5308ccaaa24fa48943c86fd5",
+    "paths": [
+      {
+        "path": "apps/api/src/routes/whatsapp-calls.routes.ts",
+        "beforeSha256": "534cbc6e20a0deaea0db898c710141e4bbe23f6f8a6beef95e658b2cd30ed8cb",
+        "afterSha256": "f9f3b0a6adf32e121a9d95894c8a6fc302955ed3c07e0caa98951d964ef96319",
+        "bytes": 6166
+      },
+      {
+        "path": "apps/api/src/services/whatsappCalling.service.ts",
+        "beforeSha256": "31e6902dd55cf89925da6606e4a217a945cd782180b561762463e08373013fee",
+        "afterSha256": "8fe4745f3a7fcd96bd9184f56b175491e3a392b1f1ec55e125230f55c2ee04cd",
+        "bytes": 32986
+      },
+      {
+        "path": "apps/api/src/routes/whatsapp-calls.routes.test.ts",
+        "beforeSha256": "6c9d2818f0797021b1b4e6cf918701ce028df88050f6fdcf0a597b430b1c1b02",
+        "afterSha256": "25f768977ba8e337d9cff297f86ab2270fa3b609f33bc8386dd766fb3a493c61",
+        "bytes": 7776
+      },
+      {
+        "path": "apps/api/src/services/whatsappCalling.history.test.ts",
+        "beforeSha256": null,
+        "afterSha256": "b71975222b4cd40f4a8e97f01c2d0bc65acd745792718a2b3589aa21ac0e8c72",
+        "bytes": 10390
+      },
+      {
+        "path": "packages/shared/src/index.ts",
+        "beforeSha256": "f29c88ad14d2460e7ca9bdd5898de126c6f854559d1075cd80b96185366d3d3c",
+        "afterSha256": "0cd9f3a89fae005a5c91a52c57b2336e0868eb56b43c8864a156036f568c31b2",
+        "bytes": 25544
+      },
+      {
+        "path": "packages/shared/src/whatsappCallingHistory.ts",
+        "beforeSha256": null,
+        "afterSha256": "4c137d0e9bc9570f4decd110c838b4fd05d0c26c490de7e2a702d2f8f2e76be3",
+        "bytes": 4332
+      },
+      {
+        "path": "apps/web/app/whatsapp-calls/page.tsx",
+        "beforeSha256": null,
+        "afterSha256": "f9ad18d6570dfff0e5e8b9f8cb8c534482aa29d253eb43f023b75c11c952f11a",
+        "bytes": 13535
+      },
+      {
+        "path": "apps/web/src/components/AppShell.tsx",
+        "beforeSha256": "b387a55269cef1c7279f10f538116a2a44693b6de43c62a3a49a137bde9f1456",
+        "afterSha256": "012cc75de55daa879831ccbb4aa70c803b31415a4df0be56d7e83041f373fce6",
+        "bytes": 81209
+      },
+      {
+        "path": "apps/web/src/components/WhatsAppCalling.tsx",
+        "beforeSha256": "5a51ddba6982450269535ba2f7f9054099a50e1e5e9f778223b726921cb73364",
+        "afterSha256": "b82588e6a48ec1e3d08a9416d312c3c07c4ee4cfcbc3af16b3cd2b97d05f825b",
+        "bytes": 28105
+      },
+      {
+        "path": "apps/web/src/lib/whatsappCallingHistory.test.ts",
+        "beforeSha256": null,
+        "afterSha256": "29f511755ec611ac9571359324cec3e81926f1c0ae868108dffc2c83167b18b2",
+        "bytes": 2947
+      },
+      {
+        "path": "apps/web/e2e/whatsapp-call-history.spec.ts",
+        "beforeSha256": null,
+        "afterSha256": "14c312876b550150e5fc3e48cf1905955be8e1c8007e77a92b8c3d1455fe4f5f",
+        "bytes": 6536
+      },
+      {
+        "path": "apps/mobile/app/(tabs)/whatsapp-calling.tsx",
+        "beforeSha256": "34b6f0f355e00a6fb6f0f5f05cf4eac326bd1063439eb36a5cdf8dd8f02f151d",
+        "afterSha256": "cc6dbd41f24f0f64b8168f9da211083e1df909b47adf72351c8e8f2627300c2f",
+        "bytes": 6295
+      },
+      {
+        "path": "apps/mobile/app/(tabs)/whatsapp-call-history.tsx",
+        "beforeSha256": null,
+        "afterSha256": "175fb88bd8e5f022f6f8f3b47541f21e1a9fd2e4c8773748c373609b801ca9cf",
+        "bytes": 9713
+      },
+      {
+        "path": "apps/mobile/src/lib/callingHistoryScreen.test.ts",
+        "beforeSha256": null,
+        "afterSha256": "ba97c146a855e187fb0902166ba8543439f6162a0ea283ae91a057abb6177169",
+        "bytes": 5871
+      },
+      {
+        "path": "docs/WHATSAPP_CALLING.md",
+        "beforeSha256": "df3fd28f4f08ed5ef3a403608c5bda7b03341287dd07f9c0732d6688ac17904c",
+        "afterSha256": "f9b27b5921f39b8d3f388561306c39462b71b4a3a7959a951403e5b493956e20",
+        "bytes": 22075
+      },
+      {
+        "path": "apps/web/app/whatsapp-settings/page.tsx",
+        "beforeSha256": "7553177bc3ed222e8a276411d3d01e57c4f0dd2764430f2182f1dcca4b2c0552",
+        "afterSha256": "642345b89723a1353a7b72a69aef5115355acfbd3076c9c360bb358d8f0ca0e9",
+        "bytes": 44210
+      },
+      {
+        "path": "apps/web/src/components/WabaNumbersPanel.tsx",
+        "beforeSha256": "d4aa37009606d5e5098abc7e97348ba8735cb83bd089f22488326f4f4bf62683",
+        "afterSha256": "bd8b73dd57b0753e81803807cc3451ec79d37b0968917721ff748040b7663644",
+        "bytes": 24121
+      },
+      {
+        "path": "apps/web/src/components/numbers/whatsappSetup.module.css",
+        "beforeSha256": null,
+        "afterSha256": "97e58b79044c41e1a37d5d7f4e55d694e7c456cbbe4e9db27edf095e918219a8",
+        "bytes": 7614
+      },
+      {
+        "path": "apps/web/e2e/whatsapp-primary-reconnect.spec.ts",
+        "beforeSha256": "fb17911912532a7d18170322d72deaa4ae74e942ebbd29d88fd3f9b3ed3033a9",
+        "afterSha256": "a3388be53086ed6f9aecbbaa0125799b94048a2aa1da14839a72bb9818fe6788",
+        "bytes": 18154
+      },
+      {
+        "path": "apps/web/e2e/whatsapp-setup-warnings.spec.ts",
+        "beforeSha256": null,
+        "afterSha256": "28406ee413b0522ce9b49719e2ee550343ff38f41ea9f2870a85e7fb304b41b1",
+        "bytes": 9320
+      },
+      {
+        "path": "apps/mobile/app.json",
+        "beforeSha256": "6bfe4a2861c83ab29c75c2b866ee9d08c2568a6bbf476cffa460d58846f4e0a4",
+        "afterSha256": "e6e4ff79c0e934d92b60b1307b7252d7dc60e72d78e8c84b4b2aa1615243fc63",
+        "bytes": 2737
+      },
+      {
+        "path": "apps/mobile/android/app/build.gradle",
+        "beforeSha256": "294a5b8995bae8726d09602b68b55a6daeefa1593644f247ca92a8e5a28977a5",
+        "afterSha256": "ba6a574721c4c6a0e408bb5b41d612f48eb2824f3d748444c6255def94675827",
+        "bytes": 8257
+      }
+    ],
+    "unrelatedDirtyFilesExcluded": true,
+    "testBaselineDifferenceReviewed": "routes.test.ts existing channel guard mock and cleanup test only"
+  },
+  "checks": {
+    "sharedBuild": true,
+    "apiTypecheck": true,
+    "webProductionBuild": "final rerun passed after memo fix",
+    "mobileTypecheck": true,
+    "webScopedLint": true,
+    "apiUnitHttpCases": 30,
+    "sharedDateStatusCases": 6,
+    "androidCases": 12,
+    "browserCases": 24,
+    "browserViewportWidths": [
+      390,
+      1440
+    ],
+    "browserThemes": [
+      "light",
+      "dark"
+    ],
+    "providerRequests": 0,
+    "schemaChanges": 0,
+    "featureFlagChanges": 0,
+    "realCallAudioVerified": false,
+    "vpsDeployed": false,
+    "physicalAndroidDeviceVerified": false,
+    "lintStatus": "New/other changed web scope zeroerrors/zerowarnings; existingfloatingpanel8errors/1warning matchpublishedbaseline exactly"
+  },
+  "androidPreview": {
+    "status": "assembled_and_verified_preview",
+    "startedAtUTC": "2026-12-15T08:09:51.557449+00:00",
+    "sourceManifestSha256": "0b38a22be8b230c1b7dc0cf8005fef5a8271dcba698119e5cec55744f33d28c5",
+    "config": {
+      "package": "com.nexaflow.ai.preview",
+      "version": "0.2.10",
+      "versionCode": 11,
+      "push": true,
+      "nativePush": false
+    },
+    "command": [
+      "./gradlew",
+      ":app:assembleRelease",
+      "--offline",
+      "--no-daemon",
+      "--max-workers=2",
+      "-PreactNativeArchitectures=arm64-v8a,x86_64"
+    ],
+    "published": false,
+    "installed": false,
+    "nativeDeviceAcceptance": false,
+    "oldApkPreserved": true,
+    "newToolchain": false,
+    "newCache": false,
+    "prebuild": false,
+    "clean": false,
+    "exitCode": 0,
+    "finishedAtUTC": "2026-12-15T08:10:44.734117+00:00",
+    "logSha256": "44fea1c915f7890caeabe4146469abdc453839dac714a1c582cc6988b4ab5877",
+    "apk": {
+      "path": "outputs/meapi-whatsapp-calling-2026-12-15/mobile-preview/Nexa-Flow-Preview-0.2.10-Calling-History.apk",
+      "sha256": "9316585710f6589d15343489201a648a18f21566e0013cf3e7a5d25ab10a6943",
+      "bytes": 102838296
+    },
+    "verification": {
+      "package": "com.nexaflow.ai.preview",
+      "version": "0.2.10",
+      "versionCode": 11,
+      "signatureVerified": true,
+      "samePreviewCertificate": true,
+      "newHistoryBundlePresent": true,
+      "abis": [
+        "arm64-v8a",
+        "x86_64"
+      ]
+    },
+    "productionSigned": false
+  },
+  "providerMutation": false,
+  "databaseMutation": false,
+  "newMetaScopes": [],
+  "sourcePublicationSeparateFromDeployment": true
+}

@@ -130,14 +130,14 @@ test("extra number onboarding and credential refresh use separate scoped endpoin
   expect(writes).toEqual([]);
   await page.getByRole("button", { name: "Continue with Meta", exact: true }).click();
   await completeMetaPopup(page, replacement);
-  await expect(page.getByText("Extra number saved. Open it to retry the webhook subscription.")).toBeVisible();
+  await expect(page.getByText("Number access saved. Open the number to check registration and retry the webhook subscription.")).toBeVisible();
   await expect(page.getByRole("link", { name: /Primary line/ })).toBeVisible();
   const extraCard = page.locator("li").filter({ has: page.getByRole("link", { name: /Extra line/ }) });
   await extraCard.getByRole("link", { name: "Reconnect", exact: true }).filter({ visible: true }).click();
   await expect(page.getByRole("tab", { name: "Connection" })).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
   await page.getByRole("button", { name: "Refresh Meta connection" }).click();
   await completeMetaPopup(page, replacement);
-  await expect(page.getByText("Meta connection refreshed and webhook subscription confirmed.")).toBeVisible();
+  await expect(page.getByText("Meta access refreshed and webhook subscription confirmed. Check registration and messaging readiness below.")).toBeVisible();
   await page.getByText("Register this number at Meta", { exact: true }).click();
   await page.getByLabel("Meta two-step PIN").fill("012345");
   await page.getByRole("button", { name: "Register number" }).click();
@@ -229,12 +229,12 @@ test("existing-app and provider-move choices offer guidance without opening stan
   await expect(choices.getByRole("button", { name: "Connect with Meta" })).toBeEnabled();
 
   const coexistenceSupport = choices.getByRole("link", { name: "Ask about Coexistence" });
-  await expect(coexistenceSupport).toBeHidden();
-  await choices.getByText("Keep using the WhatsApp Business app", { exact: true }).click();
+  await expect(coexistenceSupport).toBeVisible();
+  await expect(choices.getByRole("heading", { name: "Keep using the WhatsApp Business app", exact: true })).toBeVisible();
   await expect(choices.getByText(/Self-serve setup is pending/)).toBeVisible();
   await expect(coexistenceSupport).toHaveAttribute("href", "/dashboard/support");
 
-  await choices.getByText("Move a number from another provider", { exact: true }).click();
+  await choices.getByText("Before you move", { exact: true }).click();
   await expect(choices.getByText(/Keep your current connection active/)).toBeVisible();
   await expect(choices.getByRole("link", { name: "Ask about a provider move" })).toHaveAttribute("href", "/dashboard/support");
 

@@ -1263,7 +1263,7 @@ function filterSections(
   const discoverySection: AppNavSection = {
     label: "Feature previews",
     items: FEATURE_DISCOVERY.map((item) => ({
-      href: featurePreviewHref(item.slug), label: item.title, icon: item.slug === "calling" ? Headphones : Sparkles,
+      href: item.slug === "calling" && BUSINESS_ROLES.includes(user.role as RoleName) ? "/whatsapp-calls" : featurePreviewHref(item.slug), label: item.title, icon: item.slug === "calling" ? Headphones : Sparkles,
       roles: [user.role as RoleName], discoveryStatus: featureDiscoveryStatus(item.slug) ?? item.status,
     })),
   };

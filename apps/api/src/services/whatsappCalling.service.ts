@@ -10,6 +10,7 @@ import { resolveNumberCredentials } from "./wabaNumber.service";
 import { emitWhatsAppCallRefresh } from "../lib/realtime";
 import { logAudit } from "./audit.service";
 import { memberCallingFlags, queueUnattendedCall } from "./whatsappCallingPolicy.service";
+import { z } from "zod";
 
 export const CALL_RING_SECONDS = 60;
 const SDP_LIMIT = 64 * 1024;
@@ -113,6 +114,79 @@ export async function listWhatsAppCalls(actor: CallActor) {
   const preferences = await prisma.whatsAppCallRingPreference.findMany({ where: { tenantId: actor.tenantId!, userId: actor.userId!, wabaNumberId: { in: numbers.map(number => number.id) } } });
   const flags = await memberCallingFlags(actor, calls);
   return { historyLimit: 50, ongoingLimit: 10, calls: calls.map(call => ({ ...summary(call, actor), ...flags.get(call.id) })), numbers: numbers.map(n => ({ id: n.id, ringEnabled: preferences.find(pref => pref.wabaNumberId === n.id)?.ringEnabled ?? true, label: n.label || "WhatsApp number", phone: actor.customRole?.maskPhone ? undefined : n.displayPhoneNumber })) };
+}
+
+const queryInteger = (minimum: number, maximum: number, fallback: number) => z.preprocess(
+  value => typeof value === "string" && /^[1-9]\d*$/.test(value) ? Number(value) : value,
+  z.number().int().min(minimum).max(maximum).default(fallback),
+);
+
+/** ISO boundaries are inclusive from / exclusive to; clients include the selected end date. */
+export const whatsAppCallHistoryQuerySchema = z.object({
+  numberId: z.string().regex(/^[A-Za-z0-9_-]{1,160}$/).optional(),
+  status: z.enum(["ANSWERED", "MISSED", "DECLINED", "FAILED"]).optional(),
+  from: z.string().datetime({ offset: true }).optional(),
+  to: z.string().datetime({ offset: true }).optional(),
+  page: queryInteger(1, 10_000, 1),
+  pageSize: queryInteger(1, 100, 25),
+}).strict().refine(value => !value.from || !value.to || Date.parse(value.from) < Date.parse(value.to), {
+  message: "The end of the date range must be after its start.", path: ["to"],
+});
+
+/** Read-only history, separately paginated so the live ringing list keeps its existing contract. */
+export async function listWhatsAppCallHistory(actor: CallActor, rawQuery: unknown) {
+  const query = whatsAppCallHistoryQuerySchema.parse(rawQuery);
+  actor = await currentCallActor(actor);
+  const numbers = await prisma.wabaNumber.findMany({
+    where: numberScope(actor),
+    select: { id: true, label: true, displayPhoneNumber: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  if (query.numberId && !numbers.some(number => number.id === query.numberId)) {
+    throw failure(404, "This WhatsApp number is outside your current calling access.");
+  }
+  const status: Prisma.WhatsAppCallSessionWhereInput = query.status === "ANSWERED"
+    ? { connectedAt: { not: null }, status: { in: ["CONNECTED", "ENDED"] } }
+    : query.status ? { status: query.status === "DECLINED" ? "REJECTED" : query.status } : {};
+  const where: Prisma.WhatsAppCallSessionWhereInput = {
+    AND: [visibleScope(actor), status, {
+      ...(query.numberId ? { wabaNumberId: query.numberId } : {}),
+      ...(query.from || query.to ? { createdAt: {
+        ...(query.from ? { gte: new Date(query.from) } : {}),
+        ...(query.to ? { lt: new Date(query.to) } : {}),
+      } } : {}),
+    }],
+  };
+  // Select only history fields: encrypted SDP, claim hashes and provider credentials
+  // must never enter this read model, even if the schema gains more private fields.
+  const [calls, total] = await Promise.all([
+    prisma.whatsAppCallSession.findMany({
+      where, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (query.page - 1) * query.pageSize, take: query.pageSize,
+      select: {
+        id: true, wabaNumberId: true, conversationId: true, callerName: true, callerPhone: true,
+        status: true, createdAt: true, connectedAt: true, endedAt: true, durationSeconds: true, endReason: true,
+        claimedBy: { select: { id: true, name: true, tenantId: true } },
+      },
+    }),
+    prisma.whatsAppCallSession.count({ where }),
+  ]);
+  const numberViews = numbers.map(number => ({
+    id: number.id, label: number.label || "WhatsApp number",
+    ...(actor.customRole?.maskPhone ? {} : { phone: number.displayPhoneNumber }),
+  }));
+  return {
+    calls: calls.map(call => ({
+      id: call.id, numberId: call.wabaNumberId, conversationId: call.conversationId,
+      caller: actor.customRole?.maskPhone ? "WhatsApp caller" : call.callerName || call.callerPhone || "WhatsApp caller",
+      status: call.status, createdAt: call.createdAt, connectedAt: call.connectedAt, endedAt: call.endedAt,
+      durationSeconds: call.durationSeconds, endReason: call.endReason,
+      agent: call.claimedBy && call.claimedBy.tenantId === actor.tenantId ? { id: call.claimedBy.id, name: call.claimedBy.name } : null,
+      number: numberViews.find(number => number.id === call.wabaNumberId) ?? null,
+    })),
+    numbers: numberViews, page: query.page, pageSize: query.pageSize, total,
+    totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
+  };
 }
 export async function readWhatsAppCall(actor: CallActor, id: string) { actor = await currentCallActor(actor); return summary(await visibleCall(actor, id), actor); }
 

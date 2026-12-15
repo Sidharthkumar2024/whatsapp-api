@@ -913,4 +913,5 @@ export {
 } from "./commerceStarters.js";
 
 export * from "./whatsappCallingPolicy.js";
+export * from "./whatsappCallingHistory.js";
 export { smsSegments, isGsm7Text } from "./smsEncoding.js";
