@@ -2,6 +2,7 @@
    bright green accents. Plus Jakarta Sans is loaded in the root layout. */
 
 .page {
+  overflow-x: clip;
   font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   color: #0a0a0b;
   background: #ffffff;
