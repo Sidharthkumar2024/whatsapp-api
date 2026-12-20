@@ -1,3 +1,4 @@
+import { ChatStory } from "../../../src/components/marketing/experience/Stories";
 import { FeatureDemo } from "../../../src/components/marketing/experience/FeatureDemo";
 import experience from "../../../src/components/marketing/experience/experience.module.css";
 import { IndustryJourney } from "../../../src/components/marketing/experience/IndustryJourney";
@@ -59,18 +60,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ slug:
               </Link>
             </div>
           </div>
-          <figure className="rounded-[24px] border border-[#dfe8d5] bg-[#efe9e0] p-4 shadow-[0_24px_60px_rgba(31,29,73,.10)]">
-            <figcaption className="mb-4 text-xs font-semibold uppercase tracking-wide text-[#4c6c52]">Illustrative customer conversation</figcaption>
-            <ul className="space-y-2.5">
-              {chat.map((m, i) => (
-                <li key={i} className={`flex ${m.from === "business" ? "justify-end" : "justify-start"}`}>
-                  <p className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-sm leading-6 shadow-sm ${m.from === "business" ? "rounded-br-md bg-[#d9fdd3] text-[#17171f]" : "rounded-bl-md bg-white text-[#17171f]"}`}>
-                    <span className="sr-only">{m.from === "business" ? "Business: " : "Customer: "}</span>{m.text}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </figure>
+          <ChatStory key={slug} name={name} chat={chat} />
         </div>
       </section>
 

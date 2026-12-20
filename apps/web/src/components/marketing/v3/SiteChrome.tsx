@@ -34,6 +34,10 @@ export function SiteFooter() {
   return (
   <footer className="border-t border-white/[0.06] bg-[#0a0a0b] px-4 pb-8 pt-16 text-white sm:px-6 lg:px-8">
     <div className="mx-auto max-w-7xl">
+      <div className="mb-9 flex flex-wrap items-center justify-between gap-5 rounded-2xl bg-white p-5 text-sm font-semibold text-[#172920]">
+        <span className="text-xs uppercase tracking-widest text-[#456455]">Technology platforms</span>
+        {[["integrations/meta","Meta"],["integrations/jio","Jio"],["ai-providers/openai","OpenAI"],["integrations/googlecloud","Google Cloud"],["integrations/shopify","Shopify Partner"]].map(([src,label])=><span className="inline-flex items-center gap-2" key={src}><img src={`/${src}.svg`} alt="" width="26" height="26" className="h-7 w-7 object-contain"/>{label}</span>)}
+      </div>
       <div className="flex flex-col justify-between gap-8 border-b border-white/10 pb-10 lg:flex-row lg:items-end"><div><Link href="/" className="inline-flex items-center gap-3"><PublicBrandLockup dark/></Link><p className="mt-4 max-w-xl text-sm leading-7 text-white/65">WhatsApp marketing, customer conversations and AI-assisted workflows, by {COMPANY_BRAND}.</p><p className="mt-4 text-sm text-white/75">Support: <a href="tel:+919355990081" className="underline underline-offset-4">+91 93559 90081</a> · <a href="https://wa.me/919355990081" className="underline underline-offset-4">WhatsApp</a></p></div><PublicAppLinks/></div>
       <div className="grid gap-9 pt-10 sm:grid-cols-2 lg:grid-cols-5">
         <FooterColumn title="Products" links={PUBLIC_PRODUCTS.map(p=>[p.title,`/platform-products/${p.slug}`] as const)}/>

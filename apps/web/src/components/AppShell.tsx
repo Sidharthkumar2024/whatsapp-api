@@ -1,5 +1,9 @@
 "use client";
 
+import { useContext, type ComponentProps } from "react";
+import { BUSINESS_NAV_GROUPS } from "../lib/businessNavigation";
+import { WorkspaceIdentity, workspaceIdentity } from "./WorkspaceIdentity";
+
 import Image from "next/image";
 import Link from "next/link";
 import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
@@ -149,121 +153,6 @@ function rememberSidebarPosition(identity: string, top: number) {
   sidebarPositions.set(identity, top);
   if (sidebarPositions.size > 20) sidebarPositions.delete(sidebarPositions.keys().next().value!);
 }
-
-const BUSINESS_NAV_GROUPS = [
-  {
-    label: "Overview",
-    items: [
-      { href: "/dashboard", label: "Home" },
-      { href: "/needs-attention", label: "Needs attention" },
-      { href: "/dashboard/analytics", label: "Analytics & Reports" },
-    ],
-  },
-  {
-    label: "Conversations",
-    items: [
-      { href: "/dashboard/inbox", label: "Inbox" },
-      { href: "/channels", label: "Connected channels" },
-      { href: "/webchat", label: "Website live chat" },
-      { href: "/canned-replies", label: "Quick replies" },
-      { href: "/kanban", label: "Chats by label" },
-      { href: "/agent-tasks", label: "Team tasks" },
-      { href: "/settings/teams", label: "Agents & roles" },
-    ],
-  },
-  {
-    label: "Marketing",
-    items: [
-      { href: "/dashboard/campaigns", label: "Campaigns" },
-      { href: "/dashboard/templates", label: "Templates" },
-      { href: "/sms", label: "SMS marketing" },
-      { href: "/email-marketing", label: "Email marketing" },
-      { href: "/social", label: "Social publishing" },
-      { href: "/youtube", label: "YouTube" },
-    ],
-  },
-  {
-    label: "Ads & growth",
-    items: [
-      { href: "/ads-planner", label: "Ads planner" },
-      { href: "/meta-ads", label: "Meta Ads" },
-      { href: "/whatsapp-ads", label: "WhatsApp Ads" },
-      { href: "/google-ads", label: "Google Ads" },
-      { href: "/review-requests", label: "Ask for Reviews" },
-    ],
-  },
-  {
-    label: "Audience & CRM",
-    items: [
-      { href: "/dashboard/contacts", label: "Contacts" },
-      { href: "/contact-groups", label: "Contact groups" },
-      { href: "/pipelines", label: "Sales pipeline" },
-      { href: "/appointments", label: "Appointments" },
-      { href: "/follow-ups", label: "Follow-ups" },
-      { href: "/cdp", label: "Customer data" },
-    ],
-  },
-  {
-    label: "AI & Automation",
-    items: [
-      { href: "/chatbot", label: "Chatbots & flows" },
-      { href: "/instagram/chatbots", label: "Instagram chatbot" },
-      { href: "/instagram", label: "Comment to DM" },
-      { href: "/dashboard/ai-agents", label: "AI agents" },
-      { href: "/knowledge-base", label: "Knowledge bases" },
-      { href: "/ai-providers", label: "AI providers" },
-      { href: "/ai-studio", label: "AI Studio" },
-      { href: "/ai-usage", label: "AI usage & limits" },
-      { href: "/dashboard/workflow-builder", label: "Drip sequences" },
-      { href: "/autopilot", label: "Autopilot" },
-      { href: "/ai-segment", label: "AI segments" },
-      { href: "/settings/automation", label: "Auto-assign rules" },
-      { href: "/settings/auto-replies", label: "Welcome & away" },
-      { href: "/auto-reminders", label: "Auto reminders" },
-      { href: "/settings/business-hours", label: "Business hours" },
-      { href: "/whatsapp-forms", label: "WhatsApp forms" },
-      { href: "/settings/custom-attributes", label: "Form fields" },
-      { href: "/settings/macros", label: "Macros" },
-    ],
-  },
-  {
-    label: "Voice",
-    items: [
-      { href: "/calling", label: "Calls & numbers" },
-      { href: "/call-assistants", label: "AI call assistants" },
-      { href: "/ai-receptionist", label: "AI receptionist" },
-    ],
-  },
-  {
-    label: "Commerce & Growth",
-    items: [
-      { href: "/commerce", label: "Commerce" },
-      { href: "/integrations/shopify", label: "Shopify hub" },
-      { href: "/retention", label: "Customer retention" },
-      { href: "/dashboard/integrations", label: "Integrations" },
-      { href: "/chat-widgets", label: "Growth tools" },
-      { href: "/qr-codes", label: "Links & QR codes" },
-    ],
-  },
-  {
-    label: "Account",
-    items: [
-      { href: "/whatsapp-numbers", label: "WhatsApp numbers" },
-      { href: "/whatsapp-settings", label: "WhatsApp setup" },
-      { href: "/dashboard/billing", label: "Billing" },
-      { href: "/refer", label: "Refer & earn" },
-      { href: "/developer", label: "Developer" },
-      { href: "/webhooks", label: "Webhooks" },
-      { href: "/dashboard/settings", label: "Account profile" },
-      { href: "/settings/whatsapp-notifications", label: "WhatsApp notifications" },
-      { href: "/security", label: "Security" },
-      { href: "/settings/support-access", label: "Support access" },
-      { href: "/audit-logs", label: "Audit logs" },
-      { href: "/compliance", label: "Compliance" },
-      { href: "/dashboard/support", label: "Support" },
-    ],
-  },
-] as const;
 
 const SUPER_ADMIN_NAV_GROUPS = [
   {
@@ -2104,7 +1993,13 @@ export function BottomNav({
   );
 }
 
-export function AppShell({
+export function AppShell(props: ComponentProps<typeof AppShellContent>) {
+  const parent = useContext(WorkspaceIdentity);
+  if (parent && parent === workspaceIdentity(props.user)) return <>{props.children}</>;
+  return <AppShellContent {...props} />;
+}
+
+function AppShellContent({
   user,
   features,
   products,

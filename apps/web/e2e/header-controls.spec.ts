@@ -450,3 +450,23 @@ test("mobile drawer can customise, cancel and reopen with its groups closed", as
   await drawer.getByRole("button",{name:"Overview"}).click();
   await expect(drawer.getByRole("link",{name:"Home",exact:true})).toBeVisible();
 });
+
+test("Overview stays mounted across Needs attention and back", async ({ page, baseURL }) => {
+  await mockHeader(page, baseURL, "BUSINESS_ADMIN");
+  await page.goto("/dashboard/settings");
+  const sidebar = page.locator("aside[data-portal-sidebar]:visible");
+  const overview = sidebar.getByRole("button", { name: "Overview", exact: true });
+  await expect(overview).toHaveAttribute("aria-expanded", "false");
+  await overview.click();
+  await sidebar.evaluate(el => el.setAttribute("data-same-sidebar", "yes"));
+  const attention = sidebar.locator('[data-nav-href="/needs-attention"]');
+  await attention.click();
+  await expect(page).toHaveURL(/\/needs-attention$/);
+  await expect(attention).toHaveAttribute("aria-current", "page");
+  await expect(sidebar).toHaveAttribute("data-same-sidebar", "yes");
+  await expect(overview).toHaveAttribute("aria-expanded", "true");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/dashboard\/settings$/);
+  await expect(sidebar).toHaveAttribute("data-same-sidebar", "yes");
+  await expect(overview).toHaveAttribute("aria-expanded", "true");
+});

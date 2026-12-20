@@ -16,13 +16,13 @@ const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 
 function NavigationGroups({ item, close, mobile = false }: { item: PublicNavigationItem; close: () => void; mobile?: boolean }) {
   return <>
-    <div className={`grid gap-5 ${mobile ? "" : "md:grid-cols-3"}`}>
+    <div className={`grid gap-5 ${mobile || item.groups?.length === 1 ? "" : "md:grid-cols-3"}`}>
       {item.groups?.map(group => <section key={group.label} aria-label={group.label}>
         <h3 className="px-3 text-[11px] font-bold uppercase tracking-[0.12em] text-[#66716b]">{group.label}</h3>
-        <ul className="mt-2 space-y-0.5">{group.links.map(link => <li key={link.href}>
+        <ul className={!mobile && item.groups?.length===1 ? "mt-3 grid grid-cols-2 gap-3 [&_a]:h-full [&_a]:bg-[#f2f8f5]" : "mt-2 space-y-0.5"}>{group.links.map(link => <li key={link.href}>
           <a href={link.href} onClick={close} className={`block rounded-xl p-3 transition-colors hover:bg-[#f4f6f4] motion-reduce:transition-none ${focus}`}>
             <span className="block text-sm font-bold text-[#17171f]">{link.label}</span>
-            {link.description && <span className="mt-1 line-clamp-2 block text-xs leading-5 text-[#5c6260]">{link.description}</span>}
+            {link.description && <span className="mt-1 line-clamp-2 text-xs leading-5 text-[#5c6260]">{link.description}</span>}
           </a>
         </li>)}</ul>
       </section>)}
