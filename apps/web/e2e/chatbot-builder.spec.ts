@@ -111,6 +111,8 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
           { type: "BUTTONS", label: "Send reply buttons", category: "Messages" },
           { type: "WAIT_FOR_REPLY", label: "Wait for reply", category: "Logic" },
           { type: "CONDITION", label: "Branch on condition", category: "Logic" },
+          { type: "AI_CLASSIFY_INTENT", label: "AI classify intent", category: "AI" },
+          { type: "AI_SUMMARIZE", label: "AI summarize", category: "AI" },
           { type: "SWITCH", label: "Switch", category: "Logic" },
           { type: "END", label: "End", category: "Logic" },
         ]);
@@ -943,4 +945,27 @@ test("Start connection has green insert and red disconnect controls while other 
   await save.click();
   await expect(save).toBeDisabled();
   expect(saves[2].edges).toEqual([]);
+});
+
+test("intent labels and summary controls persist in the draft without calling AI", async ({page,baseURL})=>{
+  const {saves,tests}=await mockBuilder(page,baseURL!);
+  await page.goto("/flows/builder-fixture/edit");
+  const palette=page.getByRole("complementary",{name:"Bot actions"});
+  const canvas=page.getByRole("region",{name:"Chatbot canvas"});
+  const add=async(name:string)=>{
+    await page.getByRole("searchbox",{name:"Search bot actions"}).fill(name);
+    await palette.getByRole("button",{name,exact:true}).click();
+  };
+  await add("AI classify intent");
+  await page.getByLabel("New intent").fill("returns");
+  await page.getByRole("button",{name:"Add intent"}).click();
+  await page.getByLabel("Business context").fill("Returns and exchanges");
+  await add("AI summarize");
+  await page.getByLabel("Summary focus").fill("Outstanding support requests");
+  await page.getByLabel("Recent messages").selectOption("20");
+  await canvas.getByRole("button",{name:"Save draft"}).click();
+  await expect.poll(()=>saves.length).toBe(1);
+  expect(saves[0].nodes.find(n=>n.type==="AI_CLASSIFY_INTENT")?.config).toMatchObject({labels:["pricing","support","booking","returns"],context:"Returns and exchanges"});
+  expect(saves[0].nodes.find(n=>n.type==="AI_SUMMARIZE")?.config).toMatchObject({focus:"Outstanding support requests",lookback:20});
+  expect(tests).toEqual([]);
 });

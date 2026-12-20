@@ -127,6 +127,8 @@ const HIDDEN_PALETTE_ACTIONS = new Set([
 ]);
 
 const ACTION_DESCRIPTIONS: Record<string, string> = {
+  AI_CLASSIFY_INTENT: "Identify the intent and route with a Switch",
+  AI_SUMMARIZE: "Prepare a conversation summary for the next step",
   START: "Start the chatbot", END: "Finish this path", MESSAGE: "Send text with optional variables",
   IMAGE: "Send a JPEG or PNG with a caption", VIDEO: "Send a video with a caption", AUDIO: "Send an audio file",
   DOCUMENT: "Send a PDF or other document", LOCATION: "Send a map pin", BUTTONS: "Offer up to three quick replies",
@@ -1901,6 +1903,7 @@ export function FlowEditor({
                     className={fieldInput}
                   />
                 </label>
+                {nexaNodes.some(node=>node.type==="AI_CLASSIFY_INTENT") && <button type="button" className={editorControl} onClick={()=>patchSelectedConfig({field:"aiIntent"})}>Match AI intent</button>}
                 <p className="text-xs text-[var(--nx-muted)]">Match the whole value, ignoring case. Choose a next step or connect an output on the canvas.</p>
                 {"branches" in selectedNode.config && (
                   <p className="text-xs text-amber-800">Older config-only branches were inactive. Use these controls to add their paths.</p>
@@ -2373,6 +2376,8 @@ function MessageStepFields({ config, patch, nodes }: {
   const selection = useRef<{ start: number; end: number } | null>(null);
   const insertedCaret = useRef<number | null>(null);
   const stepVariables = Array.from(new Set(nodes.flatMap((node) => {
+    if (node.type === "AI_CLASSIFY_INTENT") return ["aiIntent","aiIntentConfidence"];
+    if (node.type === "AI_SUMMARIZE") return [typeof node.config.outputVar === "string" ? node.config.outputVar : "aiSummary"];
     const name = node.type === "SET_VARIABLE" || node.type === "SAVE_WHATSAPP_NUMBER" ? node.config.name
       : node.type === "ASK_QUESTION" || node.type === "ASK_LOCATION" ? node.config.saveAs : null;
     return typeof name === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? [name] : [];
@@ -2717,6 +2722,27 @@ function SendFormConfig({
   );
 }
 
+function IntentSettings({config,patch}: {config: Record<string, unknown>;patch:(p:Record<string,unknown>)=>void}) {
+  const [entry,setEntry]=useState("");
+  const labels=Array.isArray(config.labels)?config.labels.filter((s):s is string=>typeof s==="string"):["general","sales","support"];
+  const value=entry.trim().toLowerCase();
+  const valid=!!value && !["unknown","default","__proto__","prototype","constructor"].includes(value)
+    && labels.length<24 && !labels.some(label=>label.toLowerCase()===value);
+  function add(){if(valid){patch({labels:[...labels,value]});setEntry("");}}
+  return <fieldset className="space-y-2 text-xs">
+    <legend className="font-semibold">Customer intents</legend>
+    <div className="flex flex-wrap gap-1">{labels.map((label,i)=><button key={i} type="button" className={editorControl}
+      aria-label={"Remove intent "+label} disabled={labels.length===1} onClick={()=>patch({labels:labels.filter((_,j)=>i!==j)})}>{label} ×</button>)}</div>
+    <div className="flex gap-2"><input className={fieldInput} aria-label="New intent" placeholder="e.g. return request" value={entry} maxLength={60}
+      onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();add();}}} onChange={e=>setEntry(e.target.value)}/>
+      <button type="button" className={editorControl} onClick={add} disabled={!valid}>Add intent</button></div>
+    <p className="text-[var(--nx-muted)]">{value && !valid?"Enter a unique, non-reserved intent. Maximum 24.":"Add a Switch after this step and match aiIntent. Use the default route for unknown or unmatched replies."}</p>
+    <label className="block">Business context<textarea className={fieldInput} rows={3} maxLength={1500} placeholder="Explain how your team distinguishes these requests." value={typeof config.context==="string"?config.context:""} onChange={e=>patch({context:e.target.value})}/></label>
+    <label className="block">Text to classify<input className={fieldInput} value={typeof config.text==="string"?config.text:""} placeholder="Incoming message by default" onChange={e=>patch({text:e.target.value})}/></label>
+    <p>Outputs <code>aiIntent</code> and <code>aiIntentConfidence</code>. Real classification uses the configured AI service.</p>
+  </fieldset>;
+}
+
 function NodeConfigForm({
   type,
   config,
@@ -2736,6 +2762,18 @@ function NodeConfigForm({
     typeof config[k] === "number" ? (config[k] as number) : d;
 
   switch (type) {
+    case "AI_CLASSIFY_INTENT":
+      return <IntentSettings config={config} patch={patch}/>;
+    case "AI_SUMMARIZE":
+      return <fieldset className="space-y-3 text-xs">
+        <legend className="font-semibold">Conversation summary</legend>
+        <label className="block">Summary focus<textarea rows={3} maxLength={1500} value={str("focus")} onChange={e=>patch({focus:e.target.value})} className={fieldInput}/></label>
+        <label className="block">Recent messages<select value={num("lookback",40)} onChange={e=>patch({lookback:Number(e.target.value)})} className={fieldInput}>
+          {Array.from(new Set([5,10,20,40,50,num("lookback",40)])).map(n=><option key={n} value={n}>{n}</option>)}
+        </select></label>
+        <label className="block">Text if there is no chat<textarea rows={2} className={fieldInput} value={str("text")} placeholder="Incoming message by default" onChange={e=>patch({text:e.target.value})}/></label>
+        <p>Saved as <code>{str("outputVar","aiSummary")}</code> for later steps. Use Add note to share the summary with your team.</p>
+      </fieldset>;
     case "SEND_TEMPLATE": {
       const params = Array.isArray(config.bodyParams)
         ? (config.bodyParams as unknown[]).map(String).join(", ")

@@ -91,6 +91,11 @@ function MenuEditor({groups,initial,save,close}:{groups:Group[];initial:Preferen
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{const el=dialog.current!;el.showModal();return ()=>el.close();},[]);
   const rows=arrange(groups,draft);
+  const presets = [
+    ["Support", ["Conversations","Overview","AI & Automation"]],
+    ["Sales", ["Audience & CRM","Conversations","Overview"]],
+    ["Marketing", ["Marketing","Ads & growth","Audience & CRM"]],
+  ] as const;
   return <dialog ref={dialog} aria-label="Customise menu" onCancel={close} className="m-auto w-[min(94vw,580px)] rounded-2xl bg-white text-slate-900 shadow-2xl backdrop:bg-black/45">
     <div className="flex max-h-[85dvh] flex-col text-sm">
       <header className="border-b p-4"><button type="button" onClick={close} className="float-right p-2" aria-label="Close menu settings"><X size={18}/></button>
@@ -99,6 +104,13 @@ function MenuEditor({groups,initial,save,close}:{groups:Group[];initial:Preferen
         <label className="mt-3 flex items-center gap-2"><input type="checkbox" checked={draft.frequent} onChange={e=>set({...draft,frequent:e.target.checked})}/>Show frequently used pages first</label>
       </header>
       <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-2">
+        <fieldset className="my-3"><legend className="mb-2 font-semibold">Start with a layout</legend>
+          <div className="flex flex-wrap gap-2">{presets.map(([label,order])=><button key={label} type="button"
+            className="rounded-lg border border-slate-200 px-3 py-2 hover:bg-emerald-50 aria-pressed:border-emerald-700 aria-pressed:bg-emerald-100"
+            aria-pressed={draft.groups.length===order.length&&order.every((g,i)=>draft.groups[i]===g)}
+            onClick={()=>set({...draft,groups:[...order]})}>{label}</button>)}</div>
+          <p className="my-1 text-xs text-slate-600">Presets move sections to the top and preserve the pages you selected.</p>
+        </fieldset>
         {rows.map((g,i)=><section key={name(g)} className="mb-3 overflow-hidden rounded-xl border border-slate-200">
           <div className="flex items-center justify-between bg-slate-100 px-3 font-bold">{name(g)}<Arrows index={i} size={rows.length} label={name(g)+" section"} move={d=>set({...draft,groups:swap(rows.map(name),i,d)})}/></div>
           {g.items.map(({label,href,icon:Icon},j)=><div key={href} className="flex items-center justify-between gap-1 border-t border-slate-100 px-3">
