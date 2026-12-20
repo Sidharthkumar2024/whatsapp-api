@@ -1,0 +1,139 @@
+/* Public pages in the landing v3 look. The pages keep their own markup; this
+   file restyles them: the first section becomes the dark top band with white
+   text and green accents, headings use the heavy display style, and the old
+   green buttons become black (on light) or bright green (on the dark band). */
+
+.site {
+  background: #ffffff;
+}
+
+/* ---- Dark top band (each page's first section) ---- */
+.site :is(main > section:first-child, main > div:first-child > section:first-child) {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding-top: 8rem !important;
+  padding-bottom: 4.5rem !important;
+  border-color: rgba(255, 255, 255, 0.06) !important;
+  background:
+    radial-gradient(ellipse 55% 70% at 85% 0%, rgba(74, 222, 128, 0.16), transparent 70%),
+    radial-gradient(ellipse 40% 50% at 0% 100%, rgba(74, 222, 128, 0.06), transparent 70%),
+    #0a0a0b !important;
+  color: #ffffff;
+}
+.site :is(main > section:first-child, main > div:first-child > section:first-child)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+  mask-image: radial-gradient(ellipse 70% 80% at 80% 20%, #000 20%, transparent 75%);
+  animation: siteTwinkle 7s ease-in-out infinite;
+}
+@keyframes siteTwinkle {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+.site :is(main > section:first-child, main > div:first-child > section:first-child) h1 {
+  color: #ffffff !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.035em;
+  line-height: 1.05 !important;
+  text-wrap: balance;
+  animation: siteEnter 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.site :is(main > section:first-child, main > div:first-child > section:first-child) h1 + p,
+.site :is(main > section:first-child, main > div:first-child > section:first-child) h1 ~ p {
+  color: rgba(255, 255, 255, 0.62) !important;
+  animation: siteEnter 900ms 140ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+/* Highlighted words in the heading: bright green, like the home page. */
+.site :is(main > section:first-child, main > div:first-child > section:first-child) h1 span {
+  background: linear-gradient(90deg, #4ade80, #86efac) !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+}
+/* Eyebrows above the heading. */
+.site :is(main > section:first-child, main > div:first-child > section:first-child) [class*="uppercase"],
+.site :is(main > section:first-child, main > div:first-child > section:first-child) .nx-mono,
+.site :is(main > section:first-child, main > div:first-child > section:first-child) [class*="nx-mono"] {
+  color: #4ade80 !important;
+}
+.site :is(main > section:first-child, main > div:first-child > section:first-child) svg[class*="text-emerald"] {
+  color: #4ade80 !important;
+}
+
+/* Keep light badges and the industry breadcrumb readable inside dark heroes. */
+.site :is(main > section:first-child, main > div:first-child > section:first-child) :global(.nx-mono)[class*="bg-white"] {
+  color: #166534 !important;
+  background: #f0fdf4 !important;
+  border-color: #bbf7d0 !important;
+}
+.site :is(main > section:first-child, main > div:first-child > section:first-child) nav[aria-label="Breadcrumb"] {
+  color: #c5c5ce;
+}
+/* Buttons in the band: filled ones bright green, outlined ones see-through. */
+.site :is(main > section:first-child, main > div:first-child > section:first-child) a[class*="bg-[#34571b]"],
+.site :is(main > section:first-child, main > div:first-child > section:first-child) a[class*="bg-slate-950"],
+.site :is(main > section:first-child, main > div:first-child > section:first-child) button[class*="bg-[#34571b]"] {
+  background: #4ade80 !important;
+  color: #052e16 !important;
+  border-radius: 0.625rem !important;
+  font-weight: 700 !important;
+}
+.site :is(main > section:first-child, main > div:first-child > section:first-child) a[class*="border"][class*="bg-white"] {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  color: #f4f4f5 !important;
+  border-radius: 0.625rem !important;
+}
+@keyframes siteEnter {
+  from { opacity: 0; transform: translateY(16px); filter: blur(12px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+/* ---- The rest of the page ---- */
+.site main h1,
+.site main h2,
+.site main :global(.nx-display) {
+  font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+.site :is(main > section:not(:first-child), main > div:first-child > section:not(:first-child)) a[class*="bg-[#34571b]"],
+.site :is(main > section:not(:first-child), main > div:first-child > section:not(:first-child)) button[class*="bg-[#34571b]"] {
+  background: #0a0a0b !important;
+  color: #ffffff !important;
+}
+.site :is(main > section:not(:first-child), main > div:first-child > section:not(:first-child)) a[class*="bg-[#34571b]"]:hover,
+.site :is(main > section:not(:first-child), main > div:first-child > section:not(:first-child)) button[class*="bg-[#34571b]"]:hover {
+  background: #2a2a30 !important;
+}
+.site :is(main > section:not(:first-child), main > div:first-child > section:not(:first-child)) [class*="text-[#34571b]"] {
+  color: #166534 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site :is(main > section:first-child, main > div:first-child > section:first-child)::before,
+  .site :is(main > section:first-child, main > div:first-child > section:first-child) h1,
+  .site :is(main > section:first-child, main > div:first-child > section:first-child) h1 ~ p {
+    animation: none !important;
+  }
+}
+
+/* Opt-in light experience; legacy page palettes remain unchanged. */
+.fresh :is(main > section:first-child, main > div:first-child > section:first-child){background:radial-gradient(ellipse at 85% 15%,#ddf6e3,transparent 60%),#f6fcf7 !important;color:#173723;border-color:#d9e8dd !important}
+.fresh :is(main > section:first-child, main > div:first-child > section:first-child)::before{display:none}
+.fresh :is(main > section:first-child, main > div:first-child > section:first-child) h1{color:#102b1b !important;animation:none}
+.fresh :is(main > section:first-child, main > div:first-child > section:first-child) h1 ~ p{color:#53695b !important;animation:none}
+.fresh :is(main > section:first-child, main > div:first-child > section:first-child) [class*="uppercase"]{color:#177541 !important}
+.fresh :is(main > section:first-child, main > div:first-child > section:first-child) h1 span{background:none !important;color:#0a8549 !important;-webkit-text-fill-color:#0a8549 !important}
+.fresh :is(main > section:first-child, main > div:first-child > section:first-child) nav[aria-label="Breadcrumb"]{color:#42684e}
+
+/* Readable editorial type across the public experience. */
+.site main h1,.site main h2{font-weight:600;letter-spacing:-.035em}
+.fresh :is(main > section:first-child, main > div:first-child > section:first-child){background:#f3f7f3!important}
+.fresh :is(main > section:first-child, main > div:first-child > section:first-child) h1{font-weight:600!important;line-height:1.12!important;animation:none}
