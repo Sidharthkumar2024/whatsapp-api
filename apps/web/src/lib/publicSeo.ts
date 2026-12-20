@@ -23,16 +23,18 @@ export function publicPageUrl(path: string): string {
 export function publicPageMetadata(path: string, title: string, description: string): Metadata {
   const url = publicPageUrl(path);
   const sharedTitle = `${title} · ${PUBLIC_BRAND}`;
+  const index = process.env.SITE_INDEXING !== "private";
+  const image = publicPageUrl("/demos/nexadly-saas-tour-poster.jpg");
   return {
     title: { absolute: sharedTitle }, description,
     alternates: { canonical: url },
-    robots: { index: true, follow: true, googleBot: { index: true, follow: true } },
-    openGraph: { type: "website", title: sharedTitle, description, url, siteName: PUBLIC_BRAND, locale: "en_IN" },
-    twitter: { card: "summary", title: sharedTitle, description },
+    robots: { index, follow: index, googleBot: { index, follow: index } },
+    openGraph: { type: "website", title: sharedTitle, description, url, siteName: PUBLIC_BRAND, locale: "en_IN", images: [{ url: image, width: 1280, height: 720, alt: "Nexa Flow sample customer automation workspace" }] },
+    twitter: { card: "summary_large_image", title: sharedTitle, description, images: [image] },
   };
 }
 
 export const PUBLIC_STATIC_PATHS = [
   "/", "/features", "/industries", "/pricing", "/partners", "/docs", "/learn", "/mobile",
-  "/whatsapp-cost-calculator", "/compare", "/contact-us", "/privacy-policy",
+  "/whatsapp-for-ecommerce", "/whatsapp-cost-calculator", "/compare", "/contact-us", "/privacy-policy",
 ] as const;

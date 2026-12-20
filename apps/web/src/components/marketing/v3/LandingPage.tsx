@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { FeatureDemo } from "../experience/FeatureDemo";
 import { ProductFilmButton } from "../experience/ProductFilmButton";
-import { LandingFilm, LandingFeatureDirectory, LandingIndustries, LandingJournal } from "../experience/LandingDiscovery";
+import { LandingCommerce, OwnedReels, LandingFilm, LandingFeatureDirectory, LandingIndustries, LandingJournal } from "../experience/LandingDiscovery";
 import experience from "../experience/experience.module.css";
 import { CheckCircle2 } from "lucide-react";
 import { ProductWalkthrough } from "../experience/ProductWalkthrough";
@@ -127,7 +127,7 @@ export function LandingPage() {
             <div className={experience.heroCopy}>
               <p>AI-POWERED WHATSAPP MARKETING & CUSTOMER AUTOMATION</p>
               <h1 id="hero-title">Better conversations.<br/><span style={{color:"#09834a"}}>More possibilities.</span></h1>
-              <p>Your WhatsApp marketing, AI assistance and customer operations, in one connected workspace. Build useful journeys from the first enquiry to the next order.</p>
+              <p>Bring WhatsApp support and marketing to your Shopify or WooCommerce customer journey. Organise enquiries, prepare consent-aware campaigns and connect supported order workflows with a shared team inbox.</p>
               <div className={experience.heroActions}><a href={START}>Start free <ArrowRight size={17}/></a><ProductFilmButton label="Watch product tour"/></div>
               <div className={experience.trust}><span><CheckCircle2 size={16}/>Free plan</span><span><CheckCircle2 size={16}/>No card needed</span><span><CheckCircle2 size={16}/>WhatsApp Cloud API</span></div>
             </div>
@@ -148,7 +148,9 @@ export function LandingPage() {
           </ul>
         </section>
 
+        <LandingCommerce />
         <LandingFilm />
+        <OwnedReels />
         <ProductWalkthrough />
 
         {/* Shared inbox, with the channel orbit */}
