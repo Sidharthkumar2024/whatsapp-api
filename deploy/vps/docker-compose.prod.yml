@@ -191,6 +191,10 @@ services:
       dockerfile: apps/web/Dockerfile
       args:
         NEXT_PUBLIC_API_URL: https://${DOMAIN_API}
+        NEXT_PUBLIC_PLAY_STORE_URL: ${NEXT_PUBLIC_PLAY_STORE_URL:-}
+        NEXT_PUBLIC_FACEBOOK_URL: ${NEXT_PUBLIC_FACEBOOK_URL:-}
+        NEXT_PUBLIC_INSTAGRAM_URL: ${NEXT_PUBLIC_INSTAGRAM_URL:-}
+        NEXT_PUBLIC_SUPPORT_WEBCHAT_TENANT_ID: ${NEXT_PUBLIC_SUPPORT_WEBCHAT_TENANT_ID:-}
     image: nexaflow-web:local
     restart: unless-stopped
     environment:

@@ -4,7 +4,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { MessageCircle } from "lucide-react";
+import { PublicAppLinks } from "../PublicAppLinks";
+import { PublicLiveChat } from "../PublicLiveChat";
 import { COMPANY_BRAND, LEGAL_OPERATOR, PRODUCT_NAME } from "../../../lib/brand";
 import { customerPortalHref, partnerPortalHref } from "../../../lib/portalLinks";
 
@@ -12,8 +13,6 @@ import { customerPortalHref, partnerPortalHref } from "../../../lib/portalLinks"
 export { PUBLIC_NAVIGATION as SITE_LINKS } from "./publicNavigation";
 
 const SIGN_IN = customerPortalHref("/login");
-/** Digits only, e.g. 919876543210. Unset = no floating chat button. */
-const SALES_WHATSAPP = (process.env.NEXT_PUBLIC_SALES_WHATSAPP ?? "").replace(/\D/g, "");
 
 function FooterColumn({ title, links }: { title: string; links: ReadonlyArray<readonly [string, string]> }) {
   return (
@@ -40,6 +39,7 @@ export function SiteFooter() {
         <p className="mt-4 max-w-sm text-sm leading-6 text-white/55">
           WhatsApp-first inbox, AI agents, chatbots, campaigns and bookings for growing businesses — by {COMPANY_BRAND}.
         </p>
+        <div className="mt-6"><PublicAppLinks /></div>
       </div>
       <div className="grid gap-10 sm:grid-cols-3">
         <FooterColumn title="Platform" links={[
@@ -65,13 +65,4 @@ export function SiteFooter() {
   );
 }
 
-export function SalesChatButton() {
-  if (!/^[1-9]\d{7,14}$/.test(SALES_WHATSAPP)) return null;
-  return (
-        <a href={`https://wa.me/${SALES_WHATSAPP}`} target="_blank" rel="noopener noreferrer"
-          className="fixed bottom-5 end-5 z-40 grid h-14 w-14 place-items-center rounded-full bg-[#22c55e] text-white shadow-[0_14px_34px_rgba(34,197,94,.45)] transition hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#22c55e]">
-          <MessageCircle aria-hidden="true" className="h-6 w-6" />
-          <span className="sr-only">Chat with us on WhatsApp</span>
-        </a>
-  );
-}
+export function SalesChatButton() { return <PublicLiveChat />; }

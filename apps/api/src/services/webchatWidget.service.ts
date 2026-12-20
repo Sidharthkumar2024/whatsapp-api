@@ -19,9 +19,9 @@ export interface WebchatWidgetOptions {
 }
 
 const DEFAULTS: Required<WebchatWidgetOptions> = {
-  title: "Chat with us",
-  greeting: "Hi! How can we help?",
-  color: "#6366f1",
+  title: "Let's Chat!",
+  greeting: "We are here to assist you.",
+  color: "#ef3340",
   position: "right",
 };
 
@@ -86,33 +86,59 @@ export function buildWebchatWidgetJs(
     }
   }
 
+  var connected = false, visitorName = "", connectRequestId = null;
   var open = false, since = null, seen = {}, rendered = {}, poll = null, es = null, choiceEpoch = 0;
 
   var btn = document.createElement("button");
   btn.type = "button";
-  btn.textContent = "💬";
+  var rearBubble = document.createElement("span");
+  style(rearBubble, {position:"absolute",width:"30px",height:"26px",top:"12px",right:"10px",borderRadius:"50% 50% 4px 50%",background:CFG.color,opacity:".8"});
+  var liveBubble = document.createElement("span"); liveBubble.textContent = "LIVE";
+  style(liveBubble, {position:"relative",display:"block",width:"38px",margin:"12px auto 0",padding:"10px 0",borderRadius:"50% 50% 50% 4px",background:CFG.color,color:"#fff",fontSize:"11px"});
+  btn.appendChild(rearBubble); btn.appendChild(liveBubble);
+
   btn.setAttribute("aria-label", CFG.title);
   btn.setAttribute("aria-expanded", "false");
   btn.setAttribute("data-nx-webchat-launcher", "");
-  style(btn, {position:"fixed",bottom:"20px",zIndex:2147483000,width:"56px",height:"56px",
+  style(btn, {position:"fixed",bottom:"max(20px, env(safe-area-inset-bottom))",zIndex:2147483000,width:"64px",height:"64px",
     borderRadius:"50%",border:"1px solid #64748b",cursor:"pointer",color:CFG.foreground,fontSize:"24px",
-    boxShadow:"0 6px 20px rgba(0,0,0,.25)",background:CFG.color});
+    boxShadow:"0 6px 20px rgba(0,0,0,.25)",background:"#fff"});
   btn.style[CFG.position] = "20px";
 
   var panel = document.createElement("div");
   panel.setAttribute("role", "region"); panel.setAttribute("aria-label", CFG.title + " conversation");
-  style(panel, {position:"fixed",bottom:"88px",zIndex:2147483000,width:"340px",maxWidth:"92vw",
-    height:"460px",maxHeight:"70vh",display:"none",flexDirection:"column",background:"#fff",
-    borderRadius:"14px",overflow:"hidden",boxShadow:"0 12px 40px rgba(0,0,0,.28)",
+  style(panel, {position:"fixed",bottom:"calc(100px + env(safe-area-inset-bottom))",zIndex:2147483000,width:"380px",maxWidth:"calc(100vw - 32px)",
+    height:"auto",maxHeight:"calc(100dvh - 124px)",display:"none",flexDirection:"column",background:"#fff",
+    borderRadius:"20px",overflowY:"auto",boxShadow:"0 12px 40px rgba(0,0,0,.28)",
     color:"#0f172a",colorScheme:"light",fontFamily:"system-ui,-apple-system,Segoe UI,Roboto,sans-serif"});
   panel.style[CFG.position] = "20px";
 
   var head = document.createElement("div");
   var heading = document.createElement("span"); heading.textContent = CFG.title;
-  style(head, {display:"flex",alignItems:"center",justifyContent:"space-between",gap:"12px",background:CFG.color,color:CFG.foreground,padding:"14px 16px",fontWeight:"600",fontSize:"15px"});
+  style(head, {position:"relative",color:CFG.color,padding:"28px 44px 8px",fontWeight:"750",fontSize:"30px",textAlign:"center"});
   var close = document.createElement("button"); close.type = "button"; close.textContent = "×"; close.setAttribute("aria-label", "Close chat");
-  style(close, {background:"transparent",color:CFG.foreground,border:"1px solid currentColor",borderRadius:"4px",fontSize:"20px",lineHeight:"24px",width:"28px",cursor:"pointer"});
+  style(close, {position:"absolute",right:"12px",top:"10px",width:"36px",height:"36px",border:"none",background:"transparent",color:"#737373",fontSize:"28px",cursor:"pointer"});
   head.appendChild(heading); head.appendChild(close);
+  var welcome = document.createElement("p"); welcome.textContent = "💬 " + CFG.greeting;
+  style(welcome, {margin:"0",padding:"8px 24px 24px",color:"#595959",fontSize:"18px",textAlign:"center",lineHeight:"1.5"});
+  var intro = document.createElement("form");
+  style(intro, {padding:"4px 24px 24px",display:"flex",flexDirection:"column",gap:"18px"});
+  function field(label, placeholder, type, autocomplete){
+    var wrap = document.createElement("label"); wrap.textContent = label;
+    style(wrap, {display:"flex",flexDirection:"column",gap:"10px",fontSize:"16px",color:"#333"});
+    var el = document.createElement("input"); el.type = type; el.placeholder = placeholder; el.required = true; el.autocomplete = autocomplete; el.maxLength = type === "tel" ? 24 : 120;
+    style(el, {boxSizing:"border-box",width:"100%",minHeight:"52px",border:"1px solid transparent",borderRadius:"12px",padding:"14px 18px",background:"#f7f7f7",color:"#262626",fontSize:"16px"});
+    wrap.appendChild(el); intro.appendChild(wrap); return el;
+  }
+  var nameField = field("Name:", "Enter your name", "text", "name");
+  var phoneField = field("Phone:", "Enter your phone number", "tel", "tel");
+  var connect = document.createElement("button"); connect.type = "submit"; connect.textContent = "Connect";
+  style(connect, {minHeight:"52px",border:"none",borderRadius:"8px",fontSize:"18px",fontWeight:"750"});
+  var error = document.createElement("p"); error.setAttribute("role", "status"); style(error, {margin:"0",fontSize:"13px",color:"#b91c1c"});
+  intro.appendChild(connect); intro.appendChild(error);
+  function validDetails(){ var digits = phoneField.value.replace(/[^0-9]/g, ""); return nameField.value.trim().length > 0 && /^[+()0-9 .-]+$/.test(phoneField.value.trim()) && digits.length >= 7 && digits.length <= 15; }
+  function updateConnect(){ connect.disabled = !validDetails(); connect.style.background = connect.disabled ? "#e2e2e2" : CFG.color; connect.style.color = connect.disabled ? "#a3a3a3" : "#fff"; connect.style.cursor = connect.disabled ? "not-allowed" : "pointer"; }
+  nameField.addEventListener("input", updateConnect); phoneField.addEventListener("input", updateConnect); updateConnect();
 
   var log = document.createElement("div");
   log.setAttribute("role", "log"); log.setAttribute("aria-label", "Conversation messages");
@@ -133,7 +159,8 @@ export function buildWebchatWidgetJs(
     input.placeholder = "Preview only";
     send.disabled = true;
   }
-  panel.appendChild(head); panel.appendChild(log); panel.appendChild(form);
+  log.style.display = "none"; form.style.display = "none";
+  panel.appendChild(head); panel.appendChild(welcome); panel.appendChild(intro); panel.appendChild(log); panel.appendChild(form);
   document.body.appendChild(btn); document.body.appendChild(panel);
 
   bubble("business", CFG.greeting);
@@ -170,7 +197,7 @@ export function buildWebchatWidgetJs(
     var timer = controller ? setTimeout(function(){controller.abort();}, 8000) : null;
     return fetch(base + "/message", {method:"POST",headers:{"Content-Type":"application/json"},
       signal: controller ? controller.signal : undefined,
-      body: JSON.stringify({sessionId:sessionId,text:text,replyId:replyId,clientMessageId:clientMessageId})})
+      body: JSON.stringify({sessionId:sessionId,name:visitorName || undefined,text:text,replyId:replyId,clientMessageId:clientMessageId})})
       .then(function(response){if (!response.ok) throw new Error("Message not confirmed"); return response.json();})
       .then(function(result){
         var id = result && result.data && result.data.messageId;
@@ -286,16 +313,25 @@ export function buildWebchatWidgetJs(
     hideTyping();
   }
   function startLive(){
-    if (preview || !open || document.hidden) return;
+    if (preview || !connected || !open || document.hidden) return;
     fetchMessages(); startStream(); if (!poll) poll = setInterval(fetchMessages, 10000);
   }
   function setOpen(value){
     open = value;
     panel.style.display = open ? "flex" : "none";
     btn.setAttribute("aria-expanded", open ? "true" : "false");
-    if (open){ startLive(); (preview ? close : input).focus(); }
+    if (open){ startLive(); (connected ? input : nameField).focus(); }
     else { stopLive(); btn.focus(); }
   }
+  intro.addEventListener("submit", function(e){
+    e.preventDefault(); if(!validDetails() || connect.disabled) return;
+    visitorName = nameField.value.trim(); connect.disabled = true; connect.textContent = "Connecting…"; error.textContent = "";
+    if (!connectRequestId) connectRequestId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : undefined;
+    var request = preview ? Promise.resolve() : postVisitor("Live chat enquiry — " + visitorName + " | Phone: " + phoneField.value.trim(), undefined, connectRequestId);
+    request.then(function(){ connected = true; intro.style.display = "none"; welcome.style.display = "none"; panel.style.height = "480px"; log.style.display = "block"; form.style.display = "flex"; if(open){ startLive(); (preview ? close : input).focus(); } })
+      .catch(function(){ error.textContent = "Unable to connect. Please try again."; })
+      .finally(function(){ connect.textContent = "Connect"; updateConnect(); });
+  });
   btn.addEventListener("click", function(){ setOpen(!open); });
   close.addEventListener("click", function(){ setOpen(false); });
   panel.addEventListener("keydown", function(event){ if (event.key === "Escape"){ event.preventDefault(); setOpen(false); } });

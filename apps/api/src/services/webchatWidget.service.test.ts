@@ -8,14 +8,14 @@ import {
 describe("normalizeWidgetOptions", () => {
   it("applies defaults", () => {
     const o = normalizeWidgetOptions();
-    expect(o.title).toBe("Chat with us");
-    expect(o.color).toBe("#6366f1");
+    expect(o.title).toBe("Let's Chat!");
+    expect(o.color).toBe("#ef3340");
     expect(o.position).toBe("right");
-    expect(normalizeWidgetOptions({ title: "   " }).title).toBe("Chat with us");
+    expect(normalizeWidgetOptions({ title: "   " }).title).toBe("Let's Chat!");
   });
 
   it("rejects a non-hex color and falls back to the default", () => {
-    expect(normalizeWidgetOptions({ color: "red; }" }).color).toBe("#6366f1");
+    expect(normalizeWidgetOptions({ color: "red; }" }).color).toBe("#ef3340");
     expect(normalizeWidgetOptions({ color: "#ff0000" }).color).toBe("#ff0000");
   });
 
@@ -29,7 +29,7 @@ describe("normalizeWidgetOptions", () => {
     expect(normalizeWidgetOptions({ color: "#abc" }).color).toBe("#aabbcc");
     expect(normalizeWidgetOptions({ color: "#0000" }).color).toBe("#ffffff");
     expect(normalizeWidgetOptions({ color: "#00000080" }).color).toBe("#7f7f7f");
-    for (const color of ["#abcde", "#abcdef0"]) expect(normalizeWidgetOptions({ color }).color).toBe("#6366f1");
+    for (const color of ["#abcde", "#abcdef0"]) expect(normalizeWidgetOptions({ color }).color).toBe("#ef3340");
   });
 
   it("keeps custom-colored text readable throughout the RGB range", () => {
@@ -92,5 +92,74 @@ describe("buildWebchatWidgetJs", () => {
     expect(evil).toContain('\\"};alert(1);//');
     // The un-escaped break-out sequence never appears.
     expect(evil).not.toContain('{"tenantId":""};alert(1)');
+  });
+});
+
+describe("pre-chat connection", () => {
+  async function mount(ok = true) {
+    const { runInNewContext } = await import("node:vm");
+    const nodes: ElementStub[] = [];
+    class ElementStub {
+      style: Record<string, string> = {};
+      children: ElementStub[] = [];
+      listeners: Record<string, (event: { preventDefault(): void }) => void> = {};
+      value = "";
+      textContent = "";
+      type = "";
+      disabled = false;
+      parentNode: ElementStub | null = null;
+      attributes: Record<string, string> = {};
+      appendChild(child: ElementStub) { this.children.push(child); child.parentNode = this; }
+      setAttribute(key: string, value: string) { this.attributes[key] = value; }
+      addEventListener(key: string, callback: (event: { preventDefault(): void }) => void) { this.listeners[key] = callback; }
+      focus() {}
+      querySelectorAll() { return []; }
+      remove() {}
+      removeAttribute(key: string) { delete this.attributes[key]; }
+    }
+    const fetches: { url: string; body?: string }[] = [];
+    const body = new ElementStub();
+    runInNewContext(buildWebchatWidgetJs("tenant-prechat"), {
+      window: { addEventListener() {} }, crypto: { randomUUID: () => "test-request-id" },
+      document: { addEventListener() {}, hidden: false, body, currentScript: { src: "https://api.example.com/widget.js", hasAttribute: () => false }, createElement: () => { const node = new ElementStub(); nodes.push(node); return node; } },
+      localStorage: { getItem: () => "session-123", setItem() {} }, URL,
+      setInterval: () => 1, clearInterval() {}, setTimeout, clearTimeout,
+      fetch: async (url: string, init?: { body: string }) => { fetches.push({ url, body: init?.body }); return { ok, json: async () => ({ data: init ? { messageId: "created-message" } : [] }) }; },
+    });
+    const name = nodes.find(node => node.type === "text" && node !== nodes.find(n => n.attributes["aria-label"]))!;
+    const phone = nodes.find(node => node.type === "tel")!;
+    const connect = nodes.find(node => node.textContent === "Connect")!;
+    const intro = connect.parentNode!;
+    const event = { preventDefault() {} };
+    return { nodes, fetches, name, phone, connect, intro, event };
+  }
+
+  it("requires valid visitor details and posts them before opening the conversation", async () => {
+    const w = await mount();
+    expect(w.connect.disabled).toBe(true);
+    expect(w.fetches).toHaveLength(0);
+    w.nodes.find(node => node.attributes["aria-expanded"] !== undefined)!.listeners.click(w.event);
+    w.name.value = "Visitor"; w.phone.value = "+1 202 555 0123";
+    w.phone.listeners.input(w.event);
+    expect(w.connect.disabled).toBe(false);
+    w.intro.listeners.submit(w.event);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(JSON.parse(w.fetches[0].body!)).toMatchObject({ name: "Visitor", sessionId: "session-123", text: "Live chat enquiry — Visitor | Phone: +1 202 555 0123" });
+    expect(w.intro.style.display).toBe("none");
+    expect(w.fetches[1].url).toContain("/messages?sessionId=");
+  });
+
+  it("keeps the form available after a failed connection", async () => {
+    const w = await mount(false);
+    w.name.value = "Visitor"; w.phone.value = "invalid";
+    w.phone.listeners.input(w.event);
+    expect(w.connect.disabled).toBe(true);
+    w.phone.value = "2025550123"; w.phone.listeners.input(w.event);
+    w.intro.listeners.submit(w.event);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(w.intro.style.display).toBe("flex");
+    expect(w.nodes.some(node => node.textContent === "Unable to connect. Please try again.")).toBe(true);
+    expect(w.connect.disabled).toBe(false);
+    expect(w.fetches).toHaveLength(1);
   });
 });

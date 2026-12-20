@@ -1,3 +1,4 @@
+import { PublicAppLinks } from "../../src/components/marketing/PublicAppLinks";
 import { publicPageMetadata } from "../../src/lib/publicSeo";
 import { ArrowRight, Download, ExternalLink, MonitorSmartphone, ShieldCheck, Smartphone } from "lucide-react";
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
@@ -39,6 +40,7 @@ export default function MobilePage() {
               <a href={ANDROID_PREVIEW_APK_URL} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#34571b] px-5 py-3 text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b]">
                 <Download aria-hidden="true" className="h-4 w-4" /> Download Android preview
               </a>
+              <PublicAppLinks />
               <a href={customerPortalHref("/inbox")} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#bdcead] bg-white px-5 py-3 text-sm font-semibold text-[#34571b] hover:bg-[#eaf2e3] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b]">
                 Open team inbox <ArrowRight aria-hidden="true" className="h-4 w-4" />
               </a>
