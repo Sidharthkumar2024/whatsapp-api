@@ -18,8 +18,10 @@ interface Binding { account: CallAccount; generation: number }
 const active = ["RINGING", "CLAIMED", "PRE_ACCEPTING", "PRE_ACCEPTED", "ACCEPTING", "CONNECTED"];
 const path = "/api/v1/whatsapp-calls";
 const CALL_STATUS_LABELS: Record<string, string> = { RINGING: "Ringing", CLAIMED: "Claimed", PRE_ACCEPTING: "Preparing audio", PRE_ACCEPTED: "Audio prepared", ACCEPTING: "Connecting", CONNECTED: "Connected", ENDING: "End confirmation pending", ENDED: "Ended", MISSED: "Missed", FAILED: "Failed", REJECTED: "Declined" };
-const callStatusLabel = (call: CallItem) => call.endReason === "termination_unconfirmed" ? "End unconfirmed" : CALL_STATUS_LABELS[call.status] ?? call.status.replaceAll("_", " ");
-const callStatusTone = (call: CallItem) => call.endReason === "termination_unconfirmed" || call.status === "ENDING" ? "nx-status-warning" : call.status === "FAILED" ? "nx-status-danger" : call.status === "CONNECTED" ? "nx-status-success" : active.includes(call.status) ? "nx-status-info" : call.status === "MISSED" ? "nx-status-warning" : "nx-status-neutral";
+type HistoryItem = Pick<CallItem, "id" | "caller" | "numberId" | "createdAt" | "durationSeconds" | "status" | "endReason">;
+type PageCursor = { before: string; beforeId: string };
+const callStatusLabel = (call: HistoryItem) => call.endReason === "termination_unconfirmed" ? "End unconfirmed" : CALL_STATUS_LABELS[call.status] ?? call.status.replaceAll("_", " ");
+const callStatusTone = (call: HistoryItem) => call.endReason === "termination_unconfirmed" || call.status === "ENDING" ? "nx-status-warning" : call.status === "FAILED" ? "nx-status-danger" : call.status === "CONNECTED" ? "nx-status-success" : active.includes(call.status) ? "nx-status-info" : call.status === "MISSED" ? "nx-status-warning" : "nx-status-neutral";
 
 /** Root-mounted: client-side navigation does not interrupt a call. All async work is account-bound. */
 export function WhatsAppCalling() {
@@ -27,6 +29,11 @@ export function WhatsAppCalling() {
   const [enabled, setEnabled] = useState(false), [open, setOpen] = useState(false);
   const [calls, setCalls] = useState<CallItem[]>([]), [numbers, setNumbers] = useState<NumberItem[]>([]);
   const [numberFilter, setNumberFilter] = useState(""), [stateFilter, setStateFilter] = useState("");
+  const [historyMode, setHistoryMode] = useState(false);
+  const [historyDay, setHistoryDay] = useState("");
+  const [pages, setPages] = useState<PageCursor[]>([]);
+  const [history, setHistory] = useState<{ calls: HistoryItem[]; next: PageCursor | null }>();
+  const [historyError, setHistoryError] = useState(false);
   const [callId, setCallId] = useState<string>(), [phase, setPhase] = useState<CallPhase>();
   const [muted, setMuted] = useState(false), [error, setError] = useState("");
   const [numberStatus, setNumberStatus] = useState<Record<string, string>>({}), [canConfigure, setCanConfigure] = useState(false);
@@ -48,9 +55,40 @@ export function WhatsAppCalling() {
     generation.current += 1; binding.current = null;
     // Stops tracks synchronously; old-account network cleanup is deliberately not replayed.
     rtc.current?.closeLocal(); rtc.current = undefined; selected.current = undefined; busy.current = false;
+    setHistoryMode(false); setHistoryDay(""); setHistory(undefined); setPages([]); setHistoryError(false);
     setEnabled(false); setCalls([]); setNumbers([]); setNumberStatus({}); setDismissed([]); setOpen(false); setError(""); setPhase(undefined); setCallId(undefined); setSettingsNumber(undefined); setRingSaving([]); setNumberFilter(""); setStateFilter(""); setCanConfigure(false); setMuted(false);
     setCheckingNumbers([]); setEndingCalls([]); setRefreshing(false); setRefreshedAt(undefined); autoOpenSuppressed.current.clear();
   }, []);
+  const historyActive = open && enabled && historyMode;
+  useEffect(() => {
+    const session = binding.current;
+    setHistory(undefined); setHistoryError(false);
+    if (!session || !historyActive || !valid(session)) return;
+    let cancelled = false;
+    const query = new URLSearchParams(pages[pages.length - 1] ?? {});
+    if (numberFilter) query.set("numberId", numberFilter);
+    if (stateFilter) query.set("status", stateFilter);
+    if (historyDay) {
+      const midnight = new Date(historyDay + "T00:00:00");
+      if (!Number.isFinite(midnight.getTime())) { setHistoryError(true); return; }
+      query.set("from", midnight.toISOString());
+      midnight.setDate(midnight.getDate() + 1);
+      query.set("until", midnight.toISOString());
+    }
+    const load = async () => {
+      try {
+        const data = await request<{calls: HistoryItem[]; next: PageCursor | null}>(session, "get", path + "/history?" + query);
+        if (!cancelled && valid(session)) { setHistory(data); setHistoryError(false); }
+      } catch {
+        if (!cancelled && valid(session)) { setHistory(undefined); setHistoryError(true); }
+      }
+      if (!cancelled && valid(session)) timer = window.setTimeout(load, 15000);
+    };
+    let timer: number | undefined;
+    void load();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [historyActive, numberFilter, stateFilter, historyDay, pages, request, valid]);
+
   const refresh = useCallback(async (session = binding.current) => {
     if (!session || !valid(session)) return;
     const sequence = ++refreshSequence.current;
@@ -205,7 +243,7 @@ export function WhatsAppCalling() {
   const current = calls.find(call => call.id === callId);
   const connectedTime = new Date(current?.connectedAt ?? clock).getTime();
   const elapsed = Number.isFinite(connectedTime) ? Math.max(0, Math.floor((clock - connectedTime) / 1000)) : 0;
-  const filteredCalls = calls.filter(call => (!numberFilter || call.numberId === numberFilter) && (!stateFilter || call.status === stateFilter));
+  const filteredCalls = historyMode ? history?.calls ?? [] : calls.filter(call => (!numberFilter || call.numberId === numberFilter) && (!stateFilter || call.status === stateFilter));
   return <div data-portal-appearance-overlay>
     <audio ref={audio} autoPlay playsInline />
     <button ref={launcher} type="button" onClick={openPanel} className="nx-button nx-button-primary border-[#126641] bg-[#126641] text-white hover:bg-[#0b5133] fixed bottom-24 right-4 z-40 min-h-12 shadow-lg md:bottom-6" aria-label="Open WhatsApp calls" aria-expanded={open} aria-controls="whatsapp-calls-panel">
@@ -237,14 +275,22 @@ export function WhatsAppCalling() {
           <div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={Boolean(phase && phase !== "ended") || endingCalls.includes(call.id)} className="nx-button nx-button-primary border-[#126641] bg-[#126641] text-white hover:bg-[#0b5133] min-h-12" onClick={() => { void answer(call); }}><Phone className="h-4 w-4" aria-hidden="true" />Answer</button><button type="button" disabled={endingCalls.includes(call.id)} className="nx-button nx-workspace-button nx-button-danger min-h-12" onClick={() => { void decline(call.id); }}>{endingCalls.includes(call.id) ? "Declining…" : "Decline"}</button><button type="button" className="nx-button nx-workspace-button min-h-12" onClick={() => { setDismissed(old => [...old,call.id]); closePanel(); }}>Not now</button></div>
         </div>)}
         <section aria-labelledby="whatsapp-call-history-title" className="min-w-0 space-y-3">
-          <div><h3 id="whatsapp-call-history-title" className="font-semibold">Recent calls</h3><p className="mt-1 text-xs text-[var(--nx-muted)]">Latest 50 calls plus up to 10 of your ongoing calls. No calls are recorded.</p></div>
+          <div><h3 id="whatsapp-call-history-title" className="font-semibold">{historyMode ? "Call history" : "Recent calls"}</h3><p className="mt-1 text-xs text-[var(--nx-muted)]">{historyMode ? "Filter by your local date, number or outcome. Up to 50 calls per page." : "Latest 50 calls plus up to 10 of your ongoing calls."} No audio is recorded.</p></div>
+          <button className="nx-workspace-button min-h-10" type="button" onClick={() => { setPages([]); setHistoryDay(""); setHistoryMode(!historyMode); }}>{historyMode ? "Back to recent calls" : "Browse call history"}</button>
+          {historyMode && <label className="block text-sm">Date on this device<input className="nx-input mt-1 w-full" type="date" value={historyDay} onChange={e => { setPages([]); setHistoryDay(e.target.value); }}/></label>}
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="min-w-0"><label htmlFor="whatsapp-call-number-filter" className="text-sm font-medium">WhatsApp number</label><select id="whatsapp-call-number-filter" value={numberFilter} onChange={event => setNumberFilter(event.target.value)} className="nx-input mt-1 min-h-12 w-full"><option value="">All accessible numbers</option>{numbers.map(number => <option value={number.id} key={number.id}>{number.label}{number.phone ? ` · ${number.phone}` : ""}</option>)}</select></div>
-            <div className="min-w-0"><label htmlFor="whatsapp-call-status-filter" className="text-sm font-medium">Call status</label><select id="whatsapp-call-status-filter" className="nx-input mt-1 min-h-12 w-full" value={stateFilter} onChange={event => setStateFilter(event.target.value)}><option value="">All statuses</option>{Object.entries(CALL_STATUS_LABELS).map(([status,label]) => <option key={status} value={status}>{label}</option>)}</select></div>
+            <div className="min-w-0"><label htmlFor="whatsapp-call-number-filter" className="text-sm font-medium">WhatsApp number</label><select id="whatsapp-call-number-filter" value={numberFilter} onChange={event => { setPages([]); setNumberFilter(event.target.value); }} className="nx-input mt-1 min-h-12 w-full"><option value="">All accessible numbers</option>{numbers.map(number => <option value={number.id} key={number.id}>{number.label}{number.phone ? ` · ${number.phone}` : ""}</option>)}</select></div>
+            <div className="min-w-0"><label htmlFor="whatsapp-call-status-filter" className="text-sm font-medium">Call status</label><select id="whatsapp-call-status-filter" className="nx-input mt-1 min-h-12 w-full" value={stateFilter} onChange={event => { setPages([]); setStateFilter(event.target.value); }}><option value="">All statuses</option>{Object.entries(CALL_STATUS_LABELS).map(([status,label]) => <option key={status} value={status}>{label}</option>)}</select></div>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-[var(--nx-muted)]">{filteredCalls.length} {filteredCalls.length === 1 ? "call" : "calls"} in this view</p>{(numberFilter || stateFilter) && <button type="button" className="nx-workspace-button min-h-10" onClick={() => { setNumberFilter(""); setStateFilter(""); }}>Clear call filters</button>}</div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-[var(--nx-muted)]">{filteredCalls.length} {filteredCalls.length === 1 ? "call" : "calls"} in this view</p>{(numberFilter || stateFilter || historyDay) && <button type="button" className="nx-workspace-button min-h-10" onClick={() => { setPages([]); setHistoryDay(""); setNumberFilter(""); setStateFilter(""); }}>Clear call filters</button>}</div>
           {filteredCalls.map(call => <article className="rounded-xl border border-[var(--nx-border)] p-3 text-sm" key={call.id}><div className="flex flex-wrap items-start justify-between gap-2"><strong className="min-w-0 break-words">{call.caller}</strong><span className={`rounded-full border px-2 py-1 text-xs ${callStatusTone(call)}`}>{callStatusLabel(call)}</span></div><p className="mt-2 break-words text-xs text-[var(--nx-muted)]">{numbers.find(number => number.id === call.numberId)?.label ?? "WhatsApp number"} · {new Date(call.createdAt).toLocaleString()}{call.durationSeconds !== null ? ` · ${call.durationSeconds}s` : ""}</p></article>)}
-          {!filteredCalls.length && <p className="rounded-xl border border-dashed border-[var(--nx-border)] p-5 text-sm text-[var(--nx-muted)]">{calls.length ? "No calls match these filters." : "No incoming calls yet."}</p>}
+          {historyMode && !history && <p role="status">{historyError ? "History unavailable. Retrying…" : "Loading call history…"}</p>}
+          {historyMode && <div className="flex items-center justify-between gap-2">
+            <button type="button" className="nx-workspace-button min-h-10" disabled={!pages.length} onClick={() => setPages(pages.slice(0,-1))}>Newer</button>
+            <span>Page {pages.length + 1}</span>
+            <button type="button" className="nx-workspace-button min-h-10" disabled={!history?.next} onClick={() => history?.next && setPages([...pages, history.next])}>Older</button>
+          </div>}
+          {(!historyMode || history) && !filteredCalls.length && <p className="rounded-xl border border-dashed border-[var(--nx-border)] p-5 text-sm text-[var(--nx-muted)]">{historyMode || calls.length ? "No calls match these filters." : "No incoming calls yet."}</p>}
         </section>
         <section aria-labelledby="whatsapp-call-number-title" className="space-y-3 border-t border-[var(--nx-border)] pt-4">
           <div><h3 id="whatsapp-call-number-title" className="font-semibold">Numbers &amp; personal ringing</h3><p className="mt-1 text-xs text-[var(--nx-muted)]">Your ring preference affects this member’s panels. It does not change number access or team routing.</p></div>

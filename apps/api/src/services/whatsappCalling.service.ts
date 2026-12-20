@@ -104,6 +104,40 @@ export async function refreshCallViewers(call: WhatsAppCallSession) {
   await notify(call).catch(() => undefined);
 }
 
+export interface CallHistoryQuery {
+  from?: string; until?: string; numberId?: string; status?: string;
+  before?: string; beforeId?: string;
+}
+
+/** Separate history requests never change live ringing/answer eligibility. */
+export async function callHistory(actor: CallActor, query: CallHistoryQuery) {
+  const member = await currentCallActor(actor);
+  const conditions: Prisma.WhatsAppCallSessionWhereInput[] = [visibleScope(member)];
+  if (query.numberId) conditions.push({ wabaNumberId: query.numberId });
+  if (query.status) conditions.push({ status: query.status });
+  if (query.from) conditions.push({ createdAt: { gte: new Date(query.from) } });
+  if (query.until) conditions.push({ createdAt: { lt: new Date(query.until) } });
+  if (query.before && query.beforeId) {
+    const stamp = new Date(query.before);
+    conditions.push({ OR: [
+      { createdAt: { lt: stamp } },
+      { createdAt: stamp, id: { lt: query.beforeId } },
+    ] });
+  }
+  const rows = await prisma.whatsAppCallSession.findMany({
+    where: { AND: conditions }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 51,
+    select: { id: true, createdAt: true, wabaNumberId: true, callerPhone: true, callerName: true,
+      status: true, durationSeconds: true, endReason: true },
+  });
+  const calls = rows.slice(0, 50).map(row => ({
+    id: row.id, numberId: row.wabaNumberId, createdAt: row.createdAt, status: row.status,
+    durationSeconds: row.durationSeconds, endReason: row.endReason,
+    caller: member.customRole?.maskPhone ? "WhatsApp caller" : row.callerName || row.callerPhone || "WhatsApp caller",
+  }));
+  const last = calls[49];
+  return { calls, next: rows.length > 50 ? { before: last.createdAt.toISOString(), beforeId: last.id } : null };
+}
+
 export async function listWhatsAppCalls(actor: CallActor) {
   actor = await currentCallActor(actor);
   let calls = await prisma.whatsAppCallSession.findMany({ where: visibleScope(actor), orderBy: { createdAt: "desc" }, take: 50 });

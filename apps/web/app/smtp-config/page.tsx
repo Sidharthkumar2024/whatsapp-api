@@ -33,7 +33,7 @@ export default function SmtpConfigPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [fromEmail, setFromEmail] = useState("");
-  const [fromName, setFromName] = useState("NexaFlow AI");
+  const [fromName, setFromName] = useState("Nexadly AI");
   const [otpSubject, setOtpSubject] = useState("");
   const [otpTemplate, setOtpTemplate] = useState("");
   const [enabled, setEnabled] = useState(false);

@@ -347,7 +347,7 @@ function TicketWorkspace({ businessSupport, canManage }: { businessSupport: bool
           <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Support</h1>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--nx-muted)]">
             {businessSupport
-              ? "Find answers with Ask Nexa Flow, or message your support team and follow its replies here."
+              ? "Find answers with Ask Nexadly, or message your support team and follow its replies here."
               : "Raise a help request and follow the conversation with your provider."}
           </p>
         </div>

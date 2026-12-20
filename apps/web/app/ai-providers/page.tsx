@@ -359,9 +359,9 @@ function ProviderSetup({ customerWorkspace, canEdit }: { customerWorkspace: bool
         <p className="mt-1 max-w-2xl text-sm text-[var(--nx-muted)]">
           Configure providers and fallback order. Requests try the default first,
           then the rest by ascending priority. Keys live in the Secret Vault.
-          {customerWorkspace && " Your AI bots use these keys first; replies on your own keys don't use NexaFlow AI credits but count toward your monthly AI limit."}
+          {customerWorkspace && " Your AI bots use these keys first; replies on your own keys don't use Nexadly AI credits but count toward your monthly AI limit."}
         </p>
-        {customerWorkspace && <p className="mt-2 max-w-2xl text-sm text-[var(--nx-muted)]">Enable Copywriting for AI Studio and Ads planner text, or Ads optimizer for Meta campaign analysis. These two tools require your own selected connection and never fall back to a platform key or debit a Nexa Flow wallet. Ad image variations separately require a successfully tested OpenAI key. Provider bills are authoritative; recorded usage amounts can omit unknown provider costs.</p>}
+        {customerWorkspace && <p className="mt-2 max-w-2xl text-sm text-[var(--nx-muted)]">Enable Copywriting for AI Studio and Ads planner text, or Ads optimizer for Meta campaign analysis. These two tools require your own selected connection and never fall back to a platform key or debit a Nexadly wallet. Ad image variations separately require a successfully tested OpenAI key. Provider bills are authoritative; recorded usage amounts can omit unknown provider costs.</p>}
       </div>
 
       {!canEdit && <p role="status" className="nx-surface mb-4 p-3 text-sm text-[var(--nx-muted)]">Your platform role is read-only. Provider configuration and activity remain visible; connection changes and tests require Owner or Operations.</p>}

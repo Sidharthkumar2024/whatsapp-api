@@ -133,7 +133,7 @@ export default function SupportAccessSettingsPage() {
     >
       <header className="mb-6">
         <h1 className="text-2xl font-semibold tracking-tight text-[var(--nx-text)]">Customer-approved support access</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--nx-muted)]">Create a single-use PIN to let an authorised Nexa Flow or agency support operator inspect your WhatsApp account.</p>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--nx-muted)]">Create a single-use PIN to let an authorised Nexadly or agency support operator inspect your WhatsApp account.</p>
       </header>
         <section aria-labelledby="support-pin-heading" className="nx-surface w-full overflow-hidden">
           <div className="flex flex-col gap-4 border-b border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4 sm:flex-row sm:items-start sm:justify-between sm:p-6">

@@ -73,12 +73,12 @@ export default function ZapierIntegrationPage() {
     <DashboardShell user={user} features={features} signOut={signOut}>
       <Link href="/integrations" className="text-sm font-medium text-emerald-700">Back to integrations</Link>
       <h1 className="mt-3 text-2xl font-semibold text-slate-950">Zapier</h1>
-      <p className="mt-2 text-sm text-slate-600">Connect a Zapier webhook or call NexaFlow from a Zap.</p>
+      <p className="mt-2 text-sm text-slate-600">Connect a Zapier webhook or call Nexadly from a Zap.</p>
       {error && <p role="alert" className="mt-4 rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="mt-4 rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
 
       <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
-        <h2 className="font-semibold text-slate-950">NexaFlow to Zapier</h2>
+        <h2 className="font-semibold text-slate-950">Nexadly to Zapier</h2>
         <p className="mt-2 text-sm text-slate-600">
           Create a Catch Hook in your Zap and store its URL as a secret in the <Link href="/secret-vault" className="font-medium text-emerald-700 underline">Secret Vault</Link>. Select that entry below and send a sample event.
         </p>
@@ -108,7 +108,7 @@ export default function ZapierIntegrationPage() {
       </section>
 
       <section className="mt-4 rounded-lg border border-slate-200 bg-white p-5">
-        <h2 className="font-semibold text-slate-950">Zapier to NexaFlow</h2>
+        <h2 className="font-semibold text-slate-950">Zapier to Nexadly</h2>
         <p className="mt-2 text-sm text-slate-600">Use a JSON POST action with an API key from <Link href="/developer" className="font-medium text-emerald-700 underline">Developer</Link>. Add the key as a bearer Authorization header in Zapier.</p>
         <dl className="mt-3 grid gap-3 text-sm">
           <div><dt>Send an approved WhatsApp template</dt><dd className="break-all font-mono text-xs text-slate-600">POST {apiBase}/api/public/v1/messages/template</dd></div>

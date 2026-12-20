@@ -6,7 +6,7 @@ vi.mock("../middleware/auth", () => ({
   requireAuth: (req: any, _res: any, next: any) => { if (!req.headers.authorization) return next(Object.assign(Error("Sign in"),{statusCode:401})); Object.assign(req,{userId:"user",tenantId:"tenant",userRole:req.headers["x-role"] ?? "AGENT",actorUserId:req.headers["x-support"]}); next(); },
   requireTenantScope: (_req: any,_res: any,next: any) => next(),
 }));
-vi.mock("../services/whatsappCalling.service", () => ({ whatsAppCallingEnabled: () => process.env.WHATSAPP_CALLING_ENABLED === "true", currentCallActor: m.fresh, listWhatsAppCalls:m.list, readWhatsAppCall:m.read, claimWhatsAppCall:m.claim, preAcceptWhatsAppCall:m.pre, acceptWhatsAppCall:m.accept, endWhatsAppCall:m.end, heartbeatWhatsAppCall:m.heartbeat }));
+vi.mock("../services/whatsappCalling.service", () => ({ whatsAppCallingEnabled: () => process.env.WHATSAPP_CALLING_ENABLED === "true", currentCallActor: m.fresh, callHistory:m.list, listWhatsAppCalls:m.list, readWhatsAppCall:m.read, claimWhatsAppCall:m.claim, preAcceptWhatsAppCall:m.pre, acceptWhatsAppCall:m.accept, endWhatsAppCall:m.end, heartbeatWhatsAppCall:m.heartbeat }));
 vi.mock("../services/numberManagement.service", () => ({ numberCallingSettings:m.status }));
 vi.mock("../services/whatsappCallingPolicy.service",()=>({assertFreshCallingNumberScope:(req:unknown)=>m.fresh(req),getCallingPolicy:vi.fn(),recheckCallingPolicy:vi.fn(),saveCallingPolicy:vi.fn(),setOwnCallRing:vi.fn(),writeCallingPanelPresence:vi.fn()}));
 import router from "./whatsapp-calls.routes";
@@ -22,6 +22,18 @@ describe("WhatsApp Calling HTTP boundaries", () => {
   beforeAll(async () => { const app=express(); app.use(express.json(),router); app.use((error:any,_req:any,res:any,_next:any)=>res.status(error.statusCode ?? (error.name === "ZodError" ? 400:500)).json({success:false})); server=app.listen(0,"127.0.0.1"); await new Promise<void>(resolve=>server.once("listening",resolve)); origin=`http://127.0.0.1:${(server.address() as {port:number}).port}`; });
   afterAll(async()=>{await new Promise<void>(resolve=>server.close(()=>resolve()));});
   beforeEach(()=>{vi.clearAllMocks(); process.env.WHATSAPP_CALLING_ENABLED="true"; delete process.env.WHATSAPP_CALL_ICE_SERVERS_JSON; m.fresh.mockImplementation(async(req:any)=>{if(req.actorUserId)throw Error("Support");return req;}); m.claim.mockResolvedValue({claimToken:"a".repeat(43),offer:{type:"offer",sdp:"private-offer"}});m.list.mockResolvedValue({calls:[],numbers:[]});m.pre.mockResolvedValue({status:"PRE_ACCEPTED"});m.accept.mockResolvedValue({status:"CONNECTED"});m.end.mockResolvedValue({ended:true}); });
+  it("rejects malformed history filters and never accepts a tenant override", async () => {
+    for (const query of ["tenantId=second", "beforeId=x", "status=bad", "from=abc",
+      "from=2026-04-12T00:00:00Z&until=2026-04-11T00:00:00Z"]) {
+      expect((await request("/history?" + query)).status).toBe(400);
+    }
+    expect(m.list).not.toHaveBeenCalled();
+    expect((await request("/history", undefined, {"x-support":"operator"})).status).toBe(403);
+    const result = await request("/history?status=MISSED");
+    expect(result.status).toBe(200);
+    expect(result.headers.get("cache-control")).toBe("no-store");
+    expect(m.list.mock.calls[0][1]).toEqual({ status: "MISSED" });
+  });
   it("defaults discovery off and blocks controls without provider calls",async()=>{delete process.env.WHATSAPP_CALLING_ENABLED;expect(await(await request("/discovery")).json()).toEqual({success:true,data:{enabled:false}});expect((await request("/call/claim",{})).status).toBe(404);expect(m.claim).not.toHaveBeenCalled();});
   it("withholds TURN credentials if current DB authority was revoked",async()=>{process.env.WHATSAPP_CALL_ICE_SERVERS_JSON='[{"urls":"turn:operator.example.test","credential":"private-credential"}]';m.fresh.mockRejectedValue(Error("Revoked"));expect(await(await request("/discovery")).json()).toEqual({success:true,data:{enabled:false}});});
   it("never lets support sessions discover or control calls",async()=>{expect(await(await request("/discovery",undefined,{"x-support":"operator"})).json()).toMatchObject({data:{enabled:false}});expect((await request("/call/claim",{},{"x-support":"operator"})).status).toBe(403);expect(m.claim).not.toHaveBeenCalled();});

@@ -1,6 +1,6 @@
 "use client";
 
-// NexaFlow — CMS Manager (planning PDF §4). SUPER_ADMIN-curated site content
+// Nexadly — CMS Manager (planning PDF §4). SUPER_ADMIN-curated site content
 // (pages, blogs, FAQs, testimonials, legal, SEO meta). Backed by module 7:
 // /api/v1/admin/cms. Public surface reads published rows at /api/v1/public/cms.
 
@@ -108,19 +108,19 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
         type: "LEGAL",
         title: "Privacy Policy",
         slug: "privacy-policy",
-        excerpt: "How NexaFlow collects, uses, protects, and retains customer data.",
+        excerpt: "How Nexadly collects, uses, protects, and retains customer data.",
         body: "Last updated: August 2026\n\nDescribe the personal data you collect, why it is used, retention periods, subprocessors, user rights, and your contact details. Replace this starter text before publishing.",
-        metaTitle: "Privacy Policy | NexaFlow AI",
-        metaDescription: "Read the NexaFlow AI privacy policy.",
+        metaTitle: "Privacy Policy | Nexadly AI",
+        metaDescription: "Read the Nexadly AI privacy policy.",
       },
       contact: {
         type: "PAGE",
         title: "Contact Us",
         slug: "contact-us",
-        excerpt: "Contact the NexaFlow sales, onboarding, and support teams.",
+        excerpt: "Contact the Nexadly sales, onboarding, and support teams.",
         body: "Sales: sales@example.com\nSupport: support@example.com\n\nAdd your registered office, support hours, phone number, and escalation process here.",
-        metaTitle: "Contact Us | NexaFlow AI",
-        metaDescription: "Contact NexaFlow AI sales and support.",
+        metaTitle: "Contact Us | Nexadly AI",
+        metaDescription: "Contact Nexadly AI sales and support.",
       },
       "auth-login": {
         type: "PAGE",
@@ -153,7 +153,7 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
         type: "PAGE",
         title: "One more check keeps every conversation protected.",
         slug: "auth-otp",
-        excerpt: "Complete two-factor verification to sign in to your NexaFlow account.",
+        excerpt: "Complete two-factor verification to sign in to your Nexadly account.",
         body: "Two-factor challenges are time limited and never expose your account data.",
         metaTitle: "Two-factor authentication experience",
         metaDescription: "Published copy for OTP and verification screens.",

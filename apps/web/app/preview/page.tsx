@@ -40,7 +40,7 @@ export default function PreviewIndex() {
           >
             a
           </div>
-          <h1 style={{ fontFamily: "Newsreader, serif", fontWeight: 500, fontSize: 26, margin: 0 }}>NexaFlow</h1>
+          <h1 style={{ fontFamily: "Newsreader, serif", fontWeight: 500, fontSize: 26, margin: 0 }}>Nexadly</h1>
         </div>
         <p style={{ color: "#9894a8", fontSize: 14, margin: "4px 0 40px 46px" }}>
           Design reference — exact copies of the source comps, rendered with their runtime.

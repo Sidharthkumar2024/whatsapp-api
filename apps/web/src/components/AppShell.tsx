@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
+import { PRODUCT_NAME } from "../lib/brand";
 import { showPlatformLink } from "../lib/platformNavigation";
 import { channelEnabled, channelRouteEnabled, SUPPORTED_CHANNELS } from "../lib/channelAvailability";
 import { usePathname } from "next/navigation";
@@ -1483,8 +1483,8 @@ export function Sidebar({
               </span>
               <span className={cn("truncate font-semibold", workspace ? "text-[10px] text-[#9bb8ac]" : "nx-mono text-[8px] text-[#8090a2]")}>
                 {user.role === "SUPER_ADMIN"
-                  ? `Super Admin · ${COMPANY_BRAND}`
-                  : `by ${COMPANY_BRAND}`}
+                  ? "Super Admin"
+                  : "WhatsApp workspace"}
               </span>
             </span>
           )}
@@ -1688,7 +1688,7 @@ export function MobileDrawer({
             <Image src="/brand/nexadly-mark.png" alt="" width={workspace ? 30 : 36} height={workspace ? 30 : 36} />
             <span className="flex flex-col leading-tight">
               <span className={cn("text-sm font-black", workspace ? "text-[#eff9f2]" : "text-[#182333]")}>{PRODUCT_NAME}</span>
-              <span className={workspace ? "text-[10px] text-[#9bb8ac]" : "text-xs text-[#526274]"}>by {COMPANY_BRAND}</span>
+              <span className={workspace ? "text-[10px] text-[#9bb8ac]" : "text-xs text-[#526274]"}>WhatsApp workspace</span>
             </span>
           </Link>
           <button
@@ -1880,7 +1880,7 @@ export function Topbar({
         {workspace && inbox && !whatsAppEnabled && <Link href={platformAppHref(inbox)} aria-label="Open Inbox" className={WORKSPACE_TOPBAR_ACTION}><Inbox aria-hidden="true" className="h-4 w-4" /></Link>}
 
         {canOpenSupport && (
-          <Link href={platformAppHref("/dashboard/support#support-guides-heading")} aria-label="Ask Nexa Flow" title="Ask Nexa Flow" className={cn(WORKSPACE_TOPBAR_ACTION, "max-md:hidden")}>
+          <Link href={platformAppHref("/dashboard/support#support-guides-heading")} aria-label="Ask Nexadly" title="Ask Nexadly" className={cn(WORKSPACE_TOPBAR_ACTION, "max-md:hidden")}>
             <Sparkles aria-hidden="true" className="h-4 w-4" />
           </Link>
         )}

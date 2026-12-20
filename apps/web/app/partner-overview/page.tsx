@@ -1,6 +1,6 @@
 "use client";
 
-// NexaFlow — SuperAdmin Partners overview ("Partners Wallet Management").
+// Nexadly — SuperAdmin Partners overview ("Partners Wallet Management").
 // Partner balances and org counts, with manual credits for finance operators.
 
 import { useEffect, useMemo, useState } from "react";

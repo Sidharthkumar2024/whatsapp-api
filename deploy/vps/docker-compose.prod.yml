@@ -44,10 +44,17 @@ x-channel-runtime: &channel-runtime
   CAMPAIGN_RECURRENCE_ENABLED: ${CAMPAIGN_RECURRENCE_ENABLED:-false}
   META_NATIVE_GIF_ENABLED: ${META_NATIVE_GIF_ENABLED:-false}
 
+x-rotated-logs: &rotated-logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    logging: *rotated-logs
     ports:
       - "80:80"
       - "443:443"
@@ -80,6 +87,7 @@ services:
       dockerfile: apps/api/Dockerfile
     image: nexaflow-api:local
     restart: unless-stopped
+    logging: *rotated-logs
     environment:
       <<: [*production-email, *channel-runtime]
       # Boot mode
@@ -197,6 +205,7 @@ services:
         NEXT_PUBLIC_SUPPORT_WEBCHAT_TENANT_ID: ${NEXT_PUBLIC_SUPPORT_WEBCHAT_TENANT_ID:-}
     image: nexaflow-web:local
     restart: unless-stopped
+    logging: *rotated-logs
     environment:
       NODE_ENV: production
       PORT: "3000"
@@ -216,6 +225,7 @@ services:
     # Reuses the image built by the `api` service above (no separate build).
     image: nexaflow-api:local
     restart: unless-stopped
+    logging: *rotated-logs
     # Worker mode has no HTTP listener. Verify job consumption in staging.
     healthcheck:
       disable: true
@@ -285,6 +295,7 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *rotated-logs
     environment:
       POSTGRES_DB: nexaflow
       POSTGRES_USER: nexaflow
@@ -305,6 +316,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    logging: *rotated-logs
     # BullMQ requires noeviction so jobs don't get silently dropped
     # under memory pressure.
     command: ["redis-server", "--maxmemory-policy", "noeviction", "--save", "60", "1", "--appendonly", "yes"]

@@ -118,7 +118,7 @@ export default function GoogleCallbackPage() {
       {signup ? (
         <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
           <h1 className="text-xl font-semibold text-slate-900">Finish creating your account</h1>
-          <p className="mt-2 text-sm text-slate-600">Enter your company name to set up your Nexa Flow account.</p>
+          <p className="mt-2 text-sm text-slate-600">Enter your company name to set up your Nexadly account.</p>
           {signup.billingIntent.plan && <p className="mt-2 text-sm text-slate-600">Selected plan: {signup.billingIntent.plan}</p>}
           <form onSubmit={completeSignup} className="mt-5 space-y-4">
             <label className="block text-sm font-medium text-slate-700" htmlFor="google-signup-company">Company name</label>

@@ -21,7 +21,7 @@ export function PublicChannelCapabilities() {
         <p className="mt-3 text-sm leading-6 text-slate-600">{channel.description}</p>
       </article>)}</div>
       <div className="mt-5 grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 text-sm leading-6 text-slate-600 md:grid-cols-2">
-        <div><h3 className="font-semibold text-slate-950">Telegram is unavailable</h3><p className="mt-1">Telegram is not currently an Inbox channel in Nexa Flow. Email campaigns and SMS are separate modules when enabled; they are not two-way shared Inbox channels.</p></div>
+        <div><h3 className="font-semibold text-slate-950">Telegram is unavailable</h3><p className="mt-1">Telegram is not currently an Inbox channel in Nexadly. Email campaigns and SMS are separate modules when enabled; they are not two-way shared Inbox channels.</p></div>
         <div><h3 className="font-semibold text-slate-950">Check your connection requirements</h3><p className="mt-1">The catalog does not publish separate Instagram, Messenger or website connection counts. Confirm a channel-specific requirement before choosing a plan.</p><Link href="/contact-us" className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-lg font-semibold text-[#166534] focus-visible:outline-2 focus-visible:outline-offset-2">Ask about your setup<ArrowRight size={15} aria-hidden="true" /></Link></div>
       </div>
       <Link href="/features/channels" className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold text-[#166534] focus-visible:outline-2 focus-visible:outline-offset-2">Explore connected-channel workflows<ArrowRight size={15} aria-hidden="true" /></Link>

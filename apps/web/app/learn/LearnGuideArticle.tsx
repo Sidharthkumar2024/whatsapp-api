@@ -37,7 +37,7 @@ export function LearnGuideArticle({ guide }: { guide: Guide }) {
       <a href="#guide-article" className={`sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[var(--nx-surface)] focus:p-3 ${focus}`}>Skip to guide</a>
       <header className="sticky top-0 z-30 border-b border-[var(--nx-border)] bg-[var(--nx-surface)]">
         <div className="mx-auto flex min-h-16 max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
-          <Link href="/learn" aria-label="Nexa Flow Learn home" className={`rounded-xl ${focus}`}><PublicBrandLockup dark={dark} /></Link>
+          <Link href="/learn" aria-label="Nexadly Learn home" className={`rounded-xl ${focus}`}><PublicBrandLockup dark={dark} /></Link>
           <div className="flex items-center gap-2">
             <Link href="/learn/search" className="nx-workspace-button min-h-11 px-3"><Search size={16} aria-hidden="true" /><span className="hidden sm:inline">Search guides</span><span className="sm:hidden">Search</span></Link>
             <PortalAppearance />

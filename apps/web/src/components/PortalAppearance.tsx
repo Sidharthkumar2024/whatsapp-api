@@ -52,7 +52,7 @@ function getAppearance(): Appearance {
 }
 
 function setPreference(preference: Preference) {
-  // The dashboard and Inbox use separate origins on hosted Nexa Flow.
+  // The dashboard and Inbox use separate origins on hosted Nexadly.
   const { origin, protocol } = window.location;
   const family = platformOriginsFor(origin);
   const domain = family ? `; Domain=${new URL(family.whatsapp).hostname.split(".").slice(1).join(".")}` : "";

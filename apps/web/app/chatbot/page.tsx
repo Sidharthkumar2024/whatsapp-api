@@ -351,9 +351,9 @@ export default function ChatbotPage() {
           {listState === "loaded" && <p role="status" className="px-4 pt-3 text-xs text-[var(--nx-muted)]">{visibleBots.length} {visibleBots.length === 1 ? "chatbot" : "chatbots"}</p>}
           {listState === "loaded" && !visibleBots.length && <p className="p-6 text-sm text-[var(--nx-muted)]">{bots.length ? "No chatbots match these filters." : "Create a chatbot to set up your first keyword reply."}</p>}
           {visibleBots.length > 0 && (
-            <ul className="grid gap-3 p-3 sm:grid-cols-2 sm:p-4 2xl:grid-cols-3">
+            <ul className="grid auto-rows-fr gap-4 p-3 md:grid-cols-2 sm:p-4 2xl:grid-cols-3">
               {visibleBots.map((bot) => (
-                <li key={bot.id} className="flex min-w-0 flex-col rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3.5">
+                <li key={bot.id} className="flex min-w-0 flex-col rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4 shadow-sm transition-shadow hover:shadow-md focus-within:shadow-md">
                   <div className="flex items-start gap-2.5">
                     <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]"><BotIcon aria-hidden="true" size={17} /></span>
                     <div className="min-w-0 flex-1">
@@ -362,7 +362,14 @@ export default function ChatbotPage() {
                     </div>
                     <span className={`shrink-0 rounded-full px-2 py-1 text-xs font-semibold ${bot.isPublished ? "bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]" : "bg-[var(--nx-surface)] text-[var(--nx-muted)]"}`}>{bot.isPublished ? "Published" : "Draft"}</span>
                   </div>
-                  {bot.replyPreview && <p className="mt-3 line-clamp-2 break-words text-sm leading-5 text-[var(--nx-muted)]">{bot.replyPreview}</p>}
+                  <div className="mt-4 rounded-xl bg-[var(--nx-surface)] p-3">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--nx-muted)]">
+                      <GitBranch size={16} aria-hidden="true" />
+                      <span>{bot.isSimple ? "Keyword reply" : "Visual flow"}</span>
+                      <span className="ml-auto">{bot.isActive ? "Active" : "Inactive"}</span>
+                    </div>
+                    {bot.replyPreview && <div className="mt-2 flex items-start gap-2 rounded-xl rounded-bl-sm bg-[var(--nx-control-selected)] p-3 text-sm leading-5 text-[var(--nx-text)]"><MessageCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true"/><p className="line-clamp-2 min-w-0 break-words">{bot.replyPreview}</p></div>}
+                  </div>
                   <div className="mb-3 mt-2 flex flex-wrap gap-1.5 text-xs text-[var(--nx-muted)]">
                     {bot.triggerKeywords.slice(0, 3).map((keyword) => <span key={keyword} className="max-w-full truncate rounded-md bg-[var(--nx-surface)] px-2 py-1">{keyword}</span>)}
                     {bot.triggerKeywords.length > 3 && <span className="px-1 py-1">+{bot.triggerKeywords.length - 3} more</span>}
@@ -618,7 +625,7 @@ function NewChatbot({ canUseVisualBuilder, disabled, onKeyword, onCreated }: {
             {!visibleTemplates.length && <p className="text-sm text-[var(--nx-muted)]">No templates match your search and industry.</p>}
             <ul aria-label="Chatbot starter templates" className="grid auto-rows-fr gap-3 sm:grid-cols-2">
               {visibleTemplates.map((template) => <li key={template.slug} className="flex min-w-0 flex-col rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
-                <p className="text-xs font-medium text-[var(--nx-muted)]">{industryLabel(template.industry)}</p>
+                <p className="flex items-center gap-2 text-xs font-medium text-[var(--nx-muted)]"><LayoutTemplate size={17} aria-hidden="true"/>{industryLabel(template.industry)}</p>
                 <h3 className="mt-1.5 break-words text-sm font-semibold leading-5">{template.name}</h3>
                 {template.description && <p className="mt-1.5 text-sm leading-5 text-[var(--nx-muted)]">{template.description}</p>}
                 <div className="mt-auto pt-4">

@@ -20,7 +20,7 @@ const plans = [
     tierCode: "REFERRAL",
     name: "Referral",
     audience: "For consultants and communities",
-    description: "Introduce businesses that want to use WhatsApp with their team and let Nexa Flow handle onboarding.",
+    description: "Introduce businesses that want to use WhatsApp with their team and let Nexadly handle onboarding.",
     note: "Referral eligibility, attribution and commission terms are agreed separately.",
     cta: "Ask about referrals",
   },
@@ -28,7 +28,7 @@ const plans = [
     tierCode: "RESELLER",
     name: "Reseller",
     audience: "For agencies and implementers",
-    description: "Set up and manage separate client accounts under the Nexa Flow brand.",
+    description: "Set up and manage separate client accounts under the Nexadly brand.",
     cta: "Apply for reseller access",
   },
   {
@@ -84,7 +84,7 @@ const resellerPortal = partnerPortalHref("/partner/dashboard?portal=reseller");
 
 const models = [
   { title: "Referral", description: "Introduce businesses that can benefit from a shared WhatsApp inbox.", Icon: Users, action: null },
-  { title: "Reseller account", description: "Create a partner account and manage client accounts under the Nexa Flow brand.", Icon: Layers, action: { label: "Create a reseller account", href: "/partners/reseller" } },
+  { title: "Reseller account", description: "Create a partner account and manage client accounts under the Nexadly brand.", Icon: Layers, action: { label: "Create a reseller account", href: "/partners/reseller" } },
   { title: "White-label account", description: "Set up a customer portal on your own brand and domain.", Icon: Building2, action: { label: "Create a White-label account", href: "/partners/white-label" } },
 ] as const;
 
@@ -101,7 +101,7 @@ const questions = [
   },
   {
     question: "Who pays for WhatsApp messages?",
-    answer: "On verified direct Meta connections, Meta bills the payment method on the customer's WhatsApp Business Account. Nexa Flow software and any optional services are priced separately.",
+    answer: "On verified direct Meta connections, Meta bills the payment method on the customer's WhatsApp Business Account. Nexadly software and any optional services are priced separately.",
   },
   {
     question: "How does white-label setup work?",
@@ -122,7 +122,7 @@ function enquiryHref(plan?: string) {
   const body = [
     "Hello Nexadly team,",
     "",
-    "I'd like to discuss the Nexa Flow Partner Program.",
+    "I'd like to discuss the Nexadly Partner Program.",
     "",
     ...(plan ? [`Plan of interest: ${plan}`] : []),
     "Company:",

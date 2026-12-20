@@ -91,7 +91,7 @@ export default function AiStudioPage() {
 
       <section aria-label="How AI Studio works" className="nx-surface mb-5 space-y-3 p-5">
         <h2 className="font-semibold">Your copywriting workspace</h2>
-        <p className="text-sm text-[var(--nx-muted)]">Connect your own text AI provider and enable Copywriting. Your provider bills generation directly; this tool does not use the platform’s AI key or debit a Nexa Flow wallet. Image editing has its own OpenAI connection requirements in Ads planner.</p>
+        <p className="text-sm text-[var(--nx-muted)]">Connect your own text AI provider and enable Copywriting. Your provider bills generation directly; this tool does not use the platform’s AI key or debit a Nexadly wallet. Image editing has its own OpenAI connection requirements in Ads planner.</p>
         <CustomerAiSetupNotice {...connection} canManage={canManage} />
       </section>
       <form

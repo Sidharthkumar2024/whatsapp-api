@@ -333,7 +333,7 @@ export function LoginForm({
           assertBrowserSessionCurrent(session);
           if (!user) {
             tokenStore.clear();
-            throw new Error("Your Nexa Flow session could not be loaded.");
+            throw new Error("Your Nexadly session could not be loaded.");
           }
           navigatePlatform(signInDestination(user, billingIntent, openInbox), router.push);
         }} />

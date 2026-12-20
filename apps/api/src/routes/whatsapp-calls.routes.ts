@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, type RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
-import { acceptWhatsAppCall, currentCallActor, claimWhatsAppCall, endWhatsAppCall, heartbeatWhatsAppCall, listWhatsAppCalls, preAcceptWhatsAppCall, readWhatsAppCall, whatsAppCallingEnabled } from "../services/whatsappCalling.service";
+import { callHistory, acceptWhatsAppCall, currentCallActor, claimWhatsAppCall, endWhatsAppCall, heartbeatWhatsAppCall, listWhatsAppCalls, preAcceptWhatsAppCall, readWhatsAppCall, whatsAppCallingEnabled } from "../services/whatsappCalling.service";
 import { assertFreshCallingNumberScope, getCallingPolicy, recheckCallingPolicy, saveCallingPolicy, setOwnCallRing, writeCallingPanelPresence } from "../services/whatsappCallingPolicy.service";
 import { numberCallingSettings } from "../services/numberManagement.service";
 import { requireAvailableChannel } from "../middleware/channelAvailability";
@@ -40,6 +40,17 @@ router.use(requirePermission(Permissions.WHATSAPP_CALL_ANSWER, Permissions.CONVE
 router.post("/panel-presence", wrap(async (req,res) => {const body=z.object({panelId:z.string().uuid(),ready:z.boolean()}).strict().parse(req.body);return res.json({success:true,data:await writeCallingPanelPresence(req,body.panelId,body.ready)});}));
 router.post("/numbers/:id/ring-preference", wrap(async (req,res) => {const body=z.object({enabled:z.boolean()}).strict().parse(req.body);return res.json({success:true,data:await setOwnCallRing(req,req.params.id,body.enabled)});}));
 router.get("/", wrap(async (req, res) => res.json({ success: true, data: await listWhatsAppCalls(req) })));
+const historyQuery = z.object({
+  from: z.string().datetime().optional(), until: z.string().datetime().optional(),
+  numberId: z.string().min(1).max(128).optional(),
+  status: z.enum(["RINGING", "CLAIMED", "PRE_ACCEPTING", "PRE_ACCEPTED", "ACCEPTING", "CONNECTED", "ENDING", "ENDED", "MISSED", "REJECTED", "FAILED"]).optional(),
+  before: z.string().datetime().optional(), beforeId: z.string().min(1).max(128).optional(),
+}).strict().refine(q => Boolean(q.before) === Boolean(q.beforeId), "Incomplete page cursor")
+  .refine(q => !q.from || !q.until || Date.parse(q.from) < Date.parse(q.until), "Invalid history dates");
+router.get("/history", wrap(async (req, res) => {
+  const query = historyQuery.parse(req.query);
+  return res.json({ success: true, data: await callHistory(req, query) });
+}));
 router.get("/:id", wrap(async (req, res) => res.json({ success: true, data: await readWhatsAppCall(req, req.params.id) })));
 router.post("/:id/claim", wrap(async (req, res) => res.json({ success: true, data: await claimWhatsAppCall(req, req.params.id) })));
 router.post("/:id/pre-accept", wrap(async (req, res) => {

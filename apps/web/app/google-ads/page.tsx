@@ -293,7 +293,7 @@ export default function GoogleAdsPage() {
             Google Ads account is not connected
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Authorize through Google&apos;s consent screen. NexaFlow stores only
+            Authorize through Google&apos;s consent screen. Nexadly stores only
             the encrypted offline refresh token.
           </p>
           <button

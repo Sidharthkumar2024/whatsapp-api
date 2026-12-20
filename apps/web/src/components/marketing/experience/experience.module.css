@@ -12,3 +12,7 @@
 .featureHero{background:radial-gradient(ellipse at 100% 10%,#dfeee0,transparent 60%),#f3f7f3}.card{border-color:#d3e1d5;box-shadow:0 8px 24px -19px #173d3755;transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease}.cardIcon{background:linear-gradient(140deg,#e1f0df,#f5faf1);border:1px solid #d8e8d5}.heroVisual .demo{box-shadow:0 20px 42px -28px #173d2460}.videoTile{box-shadow:0 14px 34px -25px #173d3755}
 @media(hover:hover) and (pointer:fine){.card:hover{transform:translateY(-4px);box-shadow:0 20px 36px -24px #173d3760;border-color:#acc7b3;background:#fff}}
 @media(prefers-reduced-motion:reduce){.card{transition:none}.card:hover{transform:none}}
+
+.heroInner{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.heroVisual{transform:none;min-width:0}
+@media(max-width:920px){.heroInner{grid-template-columns:minmax(0,1fr);gap:32px}.heroVisual{width:100%;margin:auto}}

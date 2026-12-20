@@ -35,7 +35,7 @@ export default function PartnerPaymentGatewaysPage() {
   }
   if (loading || !user) return <p className="p-8">Loading…</p>;
   return <PartnerShell user={user} signOut={signOut}>
-    <header className="mb-6"><h1 className="text-2xl font-semibold">Payment gateways</h1><p className="mt-2 text-sm text-[var(--nx-muted)]">Collect customer subscription payments in your own merchant account. Your Nexa Flow account costs are paid separately.</p></header>
+    <header className="mb-6"><h1 className="text-2xl font-semibold">Payment gateways</h1><p className="mt-2 text-sm text-[var(--nx-muted)]">Collect customer subscription payments in your own merchant account. Your Nexadly account costs are paid separately.</p></header>
     {!owner ? <p>Only the partner owner can manage merchant payments.</p> : <>
       {error && <p role="alert" className="mb-4 nx-surface p-4 text-[var(--nx-text)]">{error}</p>}{notice && <p role="status" className="mb-4 nx-surface p-4">{notice}</p>}
       <div className="grid gap-6 xl:grid-cols-2"><form onSubmit={save} className="nx-surface space-y-4 p-5">

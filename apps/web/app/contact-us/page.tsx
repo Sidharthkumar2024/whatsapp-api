@@ -2,7 +2,7 @@ import { PublicCmsPage } from "../../src/components/marketing/PublicCmsPage";
 import { customerPortalHref } from "../../src/lib/portalLinks";
 import { publicPageMetadata } from "../../src/lib/publicSeo";
 
-export const metadata = publicPageMetadata("/contact-us", "Contact Nexa Flow", "Contact Nexadly about Nexa Flow business messaging, customer accounts, partner plans and implementation requirements.");
+export const metadata = publicPageMetadata("/contact-us", "Contact Nexadly", "Contact Nexadly about Nexadly business messaging, customer accounts, partner plans and implementation requirements.");
 
 const salesWhatsApp = (process.env.NEXT_PUBLIC_SALES_WHATSAPP ?? "").replace(/\D/g, "");
 

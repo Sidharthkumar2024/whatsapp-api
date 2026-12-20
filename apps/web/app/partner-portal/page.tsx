@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
 
-// Native React rebuild of the NexaFlow Partner Portal design comp — original
+// Native React rebuild of the Nexadly Partner Portal design comp — original
 // palette/typography from the source, wired to the live partner APIs (real
 // tenant data, not the comp's mock values). New route, non-destructive.
 //
@@ -276,7 +276,7 @@ export default function PartnerPortalNative() {
         <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "20px 20px 16px" }}>
           <div style={{ width: 30, height: 30, borderRadius: 9, background: C.green, color: C.bg, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: SERIF, fontSize: 17, fontWeight: 600 }}>a</div>
           <div>
-            <div style={{ fontFamily: SERIF, fontSize: 18, fontWeight: 500, lineHeight: 1 }}>NexaFlow</div>
+            <div style={{ fontFamily: SERIF, fontSize: 18, fontWeight: 500, lineHeight: 1 }}>Nexadly</div>
             <div style={{ fontSize: 10, letterSpacing: "0.08em", color: C.faint, textTransform: "uppercase", marginTop: 3 }}>Partner Portal</div>
           </div>
         </div>

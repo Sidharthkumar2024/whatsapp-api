@@ -13,7 +13,7 @@ import { PRODUCT_NAME } from "../../src/lib/brand";
 import { customerPortalHref, partnerPortalHref } from "../../src/lib/portalLinks";
 import { publicPageMetadata } from "../../src/lib/publicSeo";
 
-export const metadata = publicPageMetadata("/docs", "Nexa Flow Setup & Developer Documentation", "Set up WhatsApp, SMS, email, Instagram chatbots and YouTube workflows, with scoped public APIs and signed webhooks in Nexa Flow by Nexadly.");
+export const metadata = publicPageMetadata("/docs", "Nexadly Setup & Developer Documentation", "Set up WhatsApp, SMS, email, Instagram chatbots and YouTube workflows, with scoped public APIs and signed webhooks in Nexadly.");
 
 const workflowGuides = [
   { title: "SMS marketing", text: "Save an enabled customer gateway, reuse text templates, schedule a recipient or segment and interpret unconfirmed gateway results.", href: "/learn/guide/sms-marketing" },
@@ -138,7 +138,7 @@ export default function DocumentationPage() {
           <div className="mt-6 grid gap-4 lg:grid-cols-3">{workflowGuides.map(guide => <article key={guide.href} className="flex flex-col rounded-2xl border border-[#e4e4eb] bg-white p-5">
             <h3 className="font-semibold text-[#17171f]">{guide.title}</h3><p className="mt-2 flex-1 text-sm leading-6 text-[#63636f]">{guide.text}</p><Link href={guide.href} className="mt-4 inline-flex min-h-11 items-center gap-2 self-start rounded-lg text-sm font-semibold text-[#166534] focus-visible:outline-2 focus-visible:outline-offset-2">Read the guide<ArrowRight size={15} aria-hidden="true" /></Link>
           </article>)}</div>
-          <Link href="/learn" className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold text-[#166534] focus-visible:outline-2 focus-visible:outline-offset-2">Browse all Nexa Flow guides<ArrowRight size={15} aria-hidden="true" /></Link>
+          <Link href="/learn" className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold text-[#166534] focus-visible:outline-2 focus-visible:outline-offset-2">Browse all Nexadly guides<ArrowRight size={15} aria-hidden="true" /></Link>
         </div>
       </section>
 

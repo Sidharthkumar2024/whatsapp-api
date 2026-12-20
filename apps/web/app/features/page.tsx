@@ -6,14 +6,14 @@ import { MarketingPageShell } from "../../src/components/marketing/MarketingShel
 import { featurePages } from "../../src/components/marketing/data";
 import { customerPortalHref } from "../../src/lib/portalLinks";
 
-export const metadata: Metadata = publicPageMetadata("/features", "Platform features", "Explore Nexa Flow inbox, AI, automation, channels, campaigns, commerce, bookings and team tools.");
+export const metadata: Metadata = publicPageMetadata("/features", "Platform features", "Explore Nexadly inbox, AI, automation, channels, campaigns, commerce, bookings and team tools.");
 
 export default function FeaturesPage() {
   return (
     <MarketingPageShell light>
       <section className="px-4 py-16 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl">
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-500">Nexa Flow platform</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-500">Nexadly platform</p>
           <h1 className="mt-5 max-w-3xl text-4xl font-semibold tracking-tight sm:text-6xl">From the first message to the next customer.</h1>
           <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-600">Explore the tools your team uses to answer conversations, automate follow-ups, manage orders and keep work moving.</p>
           <Link href={customerPortalHref("/signup")} className="mt-8 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white">

@@ -153,7 +153,7 @@ function PlanPricingWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
       <div className="mb-6 grid gap-4 lg:grid-cols-3">
         <section className="nx-surface flex flex-col p-5">
           <h2 className="font-semibold text-[var(--nx-text)]">Direct customer plans</h2>
-          <p className="mb-5 mt-2 flex-1 text-sm leading-6 text-[var(--nx-muted)]">Software plans sold by Nexa Flow. These prices appear on public Pricing and in direct customer Billing and checkout.</p>
+          <p className="mb-5 mt-2 flex-1 text-sm leading-6 text-[var(--nx-muted)]">Software plans sold by Nexadly. These prices appear on public Pricing and in direct customer Billing and checkout.</p>
           <Link href="/billing" className="nx-workspace-button nx-workspace-button-primary min-h-12 px-4">Manage customer plans</Link>
         </section>
         <section className="nx-surface flex flex-col p-5">
@@ -163,7 +163,7 @@ function PlanPricingWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
         </section>
         <section className="nx-surface flex flex-col p-5">
           <h2 className="font-semibold text-[var(--nx-text)]">White-label customer prices</h2>
-          <p className="mb-5 mt-2 flex-1 text-sm leading-6 text-[var(--nx-muted)]">White-label owners publish their own customer prices from Customer pricing. Those offers do not change Nexa Flow plans or wholesale charges.</p>
+          <p className="mb-5 mt-2 flex-1 text-sm leading-6 text-[var(--nx-muted)]">White-label owners publish their own customer prices from Customer pricing. Those offers do not change Nexadly plans or wholesale charges.</p>
           <Link href="/partners" className="nx-workspace-button min-h-12 px-4">View partner accounts</Link>
         </section>
       </div>

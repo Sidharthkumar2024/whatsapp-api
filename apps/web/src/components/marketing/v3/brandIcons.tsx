@@ -1,6 +1,6 @@
 // Brand marks for the channels the home page names (landing v3). Path data
 // from Simple Icons 16.38.1 (CC0-1.0). The marks are trademarks of Meta
-// Platforms, Inc., shown only to say which channels Nexa Flow works with.
+// Platforms, Inc., shown only to say which channels Nexadly works with.
 
 const PATHS = {
   whatsapp:

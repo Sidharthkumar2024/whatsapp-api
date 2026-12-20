@@ -624,7 +624,7 @@ export default function MetaAdsPage() {
   async function handleDeleteAudience(id: string) {
     if (
       !window.confirm(
-        "Remove this audience from NexaFlow? The Meta-side audience stays put so your retargeting ads keep working.",
+        "Remove this audience from Nexadly? The Meta-side audience stays put so your retargeting ads keep working.",
       )
     ) {
       return;
@@ -779,7 +779,7 @@ export default function MetaAdsPage() {
             Meta Ads account is not connected
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Authorize NexaFlow with Meta Business Login. The resulting
+            Authorize Nexadly with Meta Business Login. The resulting
             long-lived token is encrypted and never shown again.
           </p>
           <button
@@ -951,7 +951,7 @@ export default function MetaAdsPage() {
                 AI campaign optimizer
               </h2>
               <p className="mt-0.5 text-xs text-slate-600">
-                Your connected text AI provider reviews up to 20 campaigns by spend for the selected window. Enable Ads optimizer in AI providers. The provider bills this analysis directly; recommendations never change a live ad or debit a Nexa Flow wallet.
+                Your connected text AI provider reviews up to 20 campaigns by spend for the selected window. Enable Ads optimizer in AI providers. The provider bills this analysis directly; recommendations never change a live ad or debit a Nexadly wallet.
               </p>
             </div>
             <button
@@ -1343,7 +1343,7 @@ export default function MetaAdsPage() {
               <p className="mt-0.5 text-xs text-slate-600">
                 Push a slice of your contact list to Meta as a Custom Audience.
                 Phone numbers are SHA-256 hashed before upload — the raw
-                numbers never leave NexaFlow. Use the audience in Ads Manager
+                numbers never leave Nexadly. Use the audience in Ads Manager
                 for retargeting.
               </p>
             </div>

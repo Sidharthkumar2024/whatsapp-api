@@ -455,8 +455,8 @@ export default function DashboardBillingPage() {
         <section className="nx-surface mb-5 flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center" aria-label="Partner billing">
           {resellerCatalog ? (
             <div>
-              <h2 className="font-semibold text-[var(--nx-text)]">Nexa Flow reseller plans</h2>
-              <p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">These are Nexa Flow list prices. Ask your reseller to confirm your total, activate a plan or renew your workspace.</p>
+              <h2 className="font-semibold text-[var(--nx-text)]">Nexadly reseller plans</h2>
+              <p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">These are Nexadly list prices. Ask your reseller to confirm your total, activate a plan or renew your workspace.</p>
             </div>
           ) : (
             <>
@@ -819,7 +819,7 @@ export default function DashboardBillingPage() {
       <section aria-labelledby="billing-history-heading" className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
         <div>
           <h2 id="billing-history-heading" className="text-base font-semibold text-[var(--nx-text)]">Payment history</h2>
-          <p className="mt-1 text-sm text-[var(--nx-muted)]">View Nexa Flow wallet transactions.</p>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">View Nexadly wallet transactions.</p>
         </div>
         <a href="/dashboard/wallet" className="inline-flex min-h-10 items-center rounded-lg border border-[var(--nx-border)] px-3 text-sm font-semibold text-[var(--nx-text)] transition hover:bg-[var(--nx-surface-raised)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700">
           View payment history

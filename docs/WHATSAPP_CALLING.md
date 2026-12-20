@@ -15,7 +15,7 @@ Implementation date: 20 November 2026. This is an isolated, default-off browser/
 | Hang up | Stops local media immediately, requests Meta termination and shows pending/unconfirmed end truthfully when the provider has not confirmed. |
 | Open chat | Opens the linked, existing chat in another tab, retaining the audio call in its original tab. |
 | Call timer | Uses the confirmed connection timestamp. |
-| Recent calls | Latest 50 calls plus up to 10 currently owned ongoing calls, with number and status filters. There is no date-range pagination/export yet. |
+| Recent calls | Latest 50 calls plus up to 10 currently owned ongoing calls, with number and status filters. GET /api/v1/whatsapp-calls/history provides separate date, number and status filters, with 50 records per page and a cursor ordered by time and ID. History follows the operator’s current access. Export remains pending. |
 | Number calling status | Business Admin can explicitly check the current Meta status. No number is enabled automatically. The existing number-setting request uses uppercase `ENABLED` / `DISABLED`. |
 | Multi-agent race | Database compare-and-set; claimant user and per-tab token are both required for signalling/heartbeat/end. A timeout during provider acceptance never makes the call answerable again. |
 | Missed/declined/failed | Unaccepted calls become `MISSED`, explicit declines remain `REJECTED`, and failed/unconfirmed states remain distinct across duplicate/out-of-order events. |

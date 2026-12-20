@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({ credentials: vi.fn(), emit: vi.fn(), audit: vi
 vi.mock("./wabaNumber.service", () => ({ resolveNumberCredentials: mocks.credentials }));
 vi.mock("../lib/realtime", () => ({ emitWhatsAppCallRefresh: mocks.emit }));
 vi.mock("./audit.service", () => ({ logAudit: mocks.audit }));
-import { acceptWhatsAppCall, claimWhatsAppCall, endWhatsAppCall, ingestWhatsAppCalls, listWhatsAppCalls, preAcceptWhatsAppCall, sweepWhatsAppCalls } from "./whatsappCalling.service";
+import { callHistory, acceptWhatsAppCall, claimWhatsAppCall, endWhatsAppCall, ingestWhatsAppCalls, listWhatsAppCalls, preAcceptWhatsAppCall, sweepWhatsAppCalls } from "./whatsappCalling.service";
 const configured = process.env.CALLING_TEST_DATABASE_URL;
 const suite = configured ? describe : describe.skip;
 const offer = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n";
@@ -38,6 +38,25 @@ suite("WhatsApp Calls real isolated Postgres lifecycle", () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => Response.json({ success: true })));
   });
   afterAll(async () => { vi.unstubAllGlobals(); await prisma.tenant.deleteMany({ where: { id: { in: [tenantId, otherTenantId] } } }); await prisma.$disconnect(); });
+  it("pages equal timestamps within the current scope, without signalling data", async () => {
+    const stamp = new Date("2026-04-10T06:30:00Z");
+    await prisma.whatsAppCallSession.createMany({ data: Array.from({length:52}, (_, i) => ({
+      tenantId, phoneNumberId, wabaId, wabaNumberId: numberId, providerCallId: randomUUID(),
+      createdAt: stamp, providerEventAt: stamp, sdpExpiresAt: stamp, status: i === 51 ? "FAILED" : "MISSED",
+      offerEncrypted: "never-return-this",
+    })) });
+    const first = await callHistory(actor, { status: "MISSED", from: stamp.toISOString() });
+    expect(first.calls).toHaveLength(50);
+    expect(first.next).toBeTruthy();
+    const last = await callHistory(actor, { ...first.next, status: "MISSED" });
+    expect(last.next).toBeNull();
+    expect(new Set([...first.calls, ...last.calls].map(x => x.id)).size).toBe(51);
+    expect(JSON.stringify(first)).not.toContain("never-return-this");
+    expect((await callHistory(actor, { until: stamp.toISOString() })).calls).toEqual([]);
+    expect((await callHistory(actor, { numberId: "other" })).calls).toEqual([]);
+    await expect(callHistory({ ...actor, tenantId: otherTenantId }, {})).rejects.toMatchObject({statusCode:403});
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it("persists encrypted offer once, binds exact WABA, number and existing chat", async () => {
     const value = event();
     expect(await ingestWhatsAppCalls("wrong-waba", value)).toEqual([]);

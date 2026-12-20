@@ -122,7 +122,7 @@ export function VoicePreview({ assistantId, name, preferredModel, session, onClo
     if (currentOperation.current || !readiness?.ready || !provider || !browserSessionIsCurrent(session)) return;
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia ||
       typeof MediaRecorder === "undefined" || typeof OfflineAudioContext === "undefined") {
-      setError("This browser cannot record a preview. Open Nexa Flow over HTTPS in a browser with microphone access.");
+      setError("This browser cannot record a preview. Open Nexadly over HTTPS in a browser with microphone access.");
       return;
     }
 

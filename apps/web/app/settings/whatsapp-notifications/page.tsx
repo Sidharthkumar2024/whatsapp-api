@@ -140,7 +140,7 @@ export default function WhatsAppNotificationsPage() {
           <div className="min-w-0">
             <h1 className="text-2xl font-semibold text-[var(--nx-text)]">WhatsApp notifications</h1>
             <p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">
-              Nexa Flow sends alerts from its platform WhatsApp number to the delivery number you choose here.
+              Nexadly sends alerts from its platform WhatsApp number to the delivery number you choose here.
             </p>
           </div>
         </header>

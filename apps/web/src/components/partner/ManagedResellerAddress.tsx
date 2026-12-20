@@ -66,7 +66,7 @@ export function ManagedResellerAddress() {
         <p role="status" className="text-sm text-[var(--nx-muted)]">Address reserved. DNS, HTTPS and portal routing are pending.</p>
       )}
       {address?.status === "PROVISIONING" && (
-        <p role="status" className="text-sm text-[var(--nx-muted)]">Setting up DNS and HTTPS. You can sign in through Nexa Flow while setup finishes.</p>
+        <p role="status" className="text-sm text-[var(--nx-muted)]">Setting up DNS and HTTPS. You can sign in through Nexadly while setup finishes.</p>
       )}
       {resellerLogin && (
         <p role="status" className="text-sm text-[var(--nx-muted)]">Your reseller sign-in address is ready.</p>
@@ -87,7 +87,7 @@ export function ManagedResellerAddress() {
         )}
         {loginUrl && (
           <a href={loginUrl} target="_blank" rel="noopener noreferrer" className="nx-workspace-button min-h-11 px-3">
-            {resellerLogin ? "Open reseller sign-in" : "Open Nexa Flow sign-in"}
+            {resellerLogin ? "Open reseller sign-in" : "Open Nexadly sign-in"}
           </a>
         )}
       </div>

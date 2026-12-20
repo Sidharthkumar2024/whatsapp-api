@@ -37,7 +37,7 @@ export function SignInNotice() {
       <CheckCircle2 aria-hidden="true" className="size-5 shrink-0 text-[var(--ag-green-strong)]" />
       <div role="status" className="flex-1">
         <p className="font-semibold text-[var(--nx-text)]">Welcome back</p>
-        <p className="mt-0.5 text-xs text-[var(--nx-muted)]">You’re signed in to Nexa Flow.</p>
+        <p className="mt-0.5 text-xs text-[var(--nx-muted)]">You’re signed in to Nexadly.</p>
       </div>
       <button type="button" aria-label="Dismiss sign-in confirmation" onClick={() => setVisible(false)} className="nx-workspace-button size-9 rounded-lg p-0">
         <X aria-hidden="true" className="h-4 w-4" />

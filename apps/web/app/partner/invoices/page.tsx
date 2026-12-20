@@ -91,7 +91,7 @@ export default function PartnerInvoicesPage() {
       <div className="mb-6">
         <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Invoices</h1>
         <p className="mt-1 text-sm text-[var(--nx-muted)]">
-          Wholesale invoices billed to you by NexaFlow, monthly per active tenant.
+          Wholesale invoices billed to you by Nexadly, monthly per active tenant.
         </p>
       </div>
 

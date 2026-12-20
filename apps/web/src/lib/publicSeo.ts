@@ -22,14 +22,14 @@ export function publicPageUrl(path: string): string {
 
 export function publicPageMetadata(path: string, title: string, description: string): Metadata {
   const url = publicPageUrl(path);
-  const sharedTitle = `${title} · ${PUBLIC_BRAND}`;
+  const sharedTitle = title.includes(PUBLIC_BRAND) ? title : `${title} · ${PUBLIC_BRAND}`;
   const index = process.env.SITE_INDEXING !== "private";
   const image = publicPageUrl("/demos/nexadly-saas-tour-poster.jpg");
   return {
     title: { absolute: sharedTitle }, description,
     alternates: { canonical: url },
     robots: { index, follow: index, googleBot: { index, follow: index } },
-    openGraph: { type: "website", title: sharedTitle, description, url, siteName: PUBLIC_BRAND, locale: "en_IN", images: [{ url: image, width: 1280, height: 720, alt: "Nexa Flow sample customer automation workspace" }] },
+    openGraph: { type: path.startsWith("/blog/") ? "article" : "website", title: sharedTitle, description, url, siteName: PUBLIC_BRAND, locale: "en_IN", images: [{ url: image, width: 1280, height: 720, alt: "Nexadly sample customer automation workspace" }] },
     twitter: { card: "summary_large_image", title: sharedTitle, description, images: [image] },
   };
 }

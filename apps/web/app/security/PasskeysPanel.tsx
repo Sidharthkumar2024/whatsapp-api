@@ -95,7 +95,7 @@ export function PasskeysPanel() {
         <Fingerprint className="h-5 w-5 text-[#34571b]" aria-hidden="true" />
         <h2 id="passkeys-heading" className="font-semibold text-[var(--nx-text)]">Passkeys</h2>
       </div>
-      <p className="mt-1 text-sm text-[var(--nx-muted)]">Use your device screen lock or a security key to sign in to Nexa Flow. Your enabled two-factor check still applies.</p>
+      <p className="mt-1 text-sm text-[var(--nx-muted)]">Use your device screen lock or a security key to sign in to Nexadly. Your enabled two-factor check still applies.</p>
       {error && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{error}</p>}
       {notice && <p role="status" className="mt-3 text-sm text-[#34571b]">{notice}</p>}
       {!data ? (

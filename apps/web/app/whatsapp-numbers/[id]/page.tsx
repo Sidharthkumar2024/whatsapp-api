@@ -451,7 +451,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
       await api.patch(`/api/v1/whatsapp/numbers/${encodeURIComponent(id)}`, { status: "DISABLED" });
       setOverview(current => current ? { ...current, number: { ...current.number, status: "DISABLED" } } : current);
       disconnectDialog.current?.close();
-      setNotice("Number disconnected from Nexa Flow.");
+      setNotice("Number disconnected from Nexadly.");
       await loadOverview();
     } catch (error) {
       setDisconnectError(error instanceof ApiClientError ? error.message : "Could not disconnect the number.");
@@ -586,7 +586,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
                 ["Two-step PIN", <button key="pin" type="button" onClick={() => { setTab("settings"); setPinOpen(true); }} className="text-left text-blue-700 underline underline-offset-2 dark:text-blue-300">Manage PIN</button>],
                 ["Sending", pretty(h.messagingStatus)],
                 ["Phone verification", pretty(h.verificationStatus)],
-                ["Added to Nexa Flow", n ? when(n.createdAt) : "—"],
+                ["Added to Nexadly", n ? when(n.createdAt) : "—"],
                 ["Checked with Meta", when(h.checkedAt)],
               ].map(([label, value]) => (
                 <div key={String(label)} className="min-w-0">
@@ -923,7 +923,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
               </div>
               <div>
                 <p className="font-medium">Verify token</p>
-                <p className="mt-1 text-[var(--nx-muted)]">Managed by Nexa Flow for the Meta webhook.</p>
+                <p className="mt-1 text-[var(--nx-muted)]">Managed by Nexadly for the Meta webhook.</p>
               </div>
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
@@ -1111,7 +1111,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
                 </div>
               </> : <>
                 <h2 id="disconnect-title" className="text-lg font-semibold">Disconnect this number?</h2>
-                <p className="mt-3 text-sm text-[var(--nx-muted)]">Messaging stops in Nexa Flow. The number stays registered with Meta and your history stays here.</p>
+                <p className="mt-3 text-sm text-[var(--nx-muted)]">Messaging stops in Nexadly. The number stays registered with Meta and your history stays here.</p>
                 <form className="mt-4 space-y-4" onSubmit={disconnectNumber}>
                   <label className="block text-sm font-medium">
                     {confirmPhone ? "Type the phone number" : "Type the phone number ID"}

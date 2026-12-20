@@ -18,7 +18,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api, browserSessionIsCurrent, captureBrowserSession } from "../lib/api";
-import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
+import { PRODUCT_NAME } from "../lib/brand";
 import { platformAppHref } from "../lib/platformOrigins";
 import { SignInNotice } from "./SignInNotice";
 import { HeaderNotifications, UserMenu } from "./HeaderAccountActions";
@@ -51,7 +51,7 @@ function AgentBrand({ brand }: { brand: PartnerPortalBrand | null }) {
       ) : <Image src="/brand/nexadly-mark.png" alt="" width={36} height={36} className="flex-none" />}
       <span className="flex min-w-0 flex-col leading-tight">
         <span className="truncate text-[15px] font-extrabold tracking-[-0.03em] text-[var(--nx-text)]">{brand?.name ?? PRODUCT_NAME}</span>
-        <span className="nx-mono truncate text-[8px] font-semibold text-[var(--nx-muted)]">{brand ? "Agent portal" : `by ${COMPANY_BRAND}`}</span>
+        <span className="nx-mono truncate text-[8px] font-semibold text-[var(--nx-muted)]">Agent portal</span>
       </span>
     </div>
   );

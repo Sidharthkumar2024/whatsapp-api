@@ -347,7 +347,7 @@ export default function FlowsPage() {
               Build a flow from plain English
             </h2>
             <p className="mt-1 text-xs text-slate-600">
-              Describe the WhatsApp automation. NexaFlow will create an inactive
+              Describe the WhatsApp automation. Nexadly will create an inactive
               draft you can open in the visual editor.
             </p>
           </div>

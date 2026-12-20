@@ -32,7 +32,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "../lib/api";
-import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
+import { PRODUCT_NAME } from "../lib/brand";
 import { PortalAppearance, usePortalAppearance } from "./PortalAppearance";
 import "../styles/console.css";
 
@@ -125,7 +125,7 @@ function partnerPathAllowed(
 
 function PartnerBrand({ logo, name }: { logo: string; name: string }) {
   const title = name || (logo ? "Partner Portal" : PRODUCT_NAME);
-  const attribution = name ? "Partner portal" : logo ? null : `by ${COMPANY_BRAND}`;
+  const attribution = !name && logo ? null : "Partner portal";
 
   return (
     <div className="flex min-w-0 items-center gap-3">

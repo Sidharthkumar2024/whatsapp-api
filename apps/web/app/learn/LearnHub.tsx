@@ -92,7 +92,7 @@ export function LearnHub({ searchOnly = false }: { searchOnly?: boolean }) {
       <a href="#learn-main" className={`sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[var(--nx-surface)] focus:p-3 ${focus}`}>Skip to guides</a>
       <header className="z-30 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] lg:sticky lg:top-0">
         <div className="mx-auto flex min-h-16 max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-2 lg:px-8">
-          <Link href="/learn" className={`rounded-xl ${focus}`} aria-label="Nexa Flow Learn home"><PublicBrandLockup dark={dark} /></Link>
+          <Link href="/learn" className={`rounded-xl ${focus}`} aria-label="Nexadly Learn home"><PublicBrandLockup dark={dark} /></Link>
           <button type="button" onClick={() => field.current?.focus()} className={`hidden min-h-10 min-w-[12rem] items-center gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 text-sm text-[var(--nx-muted)] md:flex ${focus}`}>
             <Search aria-hidden="true" className="size-4" /> Search guides <kbd className="ms-auto rounded border border-[var(--nx-border)] bg-[var(--nx-surface)] px-1 text-xs">Ctrl / ⌘ K</kbd>
           </button>
@@ -128,7 +128,7 @@ export function LearnHub({ searchOnly = false }: { searchOnly?: boolean }) {
 
         <main id="learn-main" className="min-w-0" tabIndex={-1}>
           <section aria-labelledby="learn-title" className="rounded-3xl border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] px-4 py-9 text-center sm:px-8 sm:py-12">
-            <h1 id="learn-title" className="nx-display text-3xl font-semibold text-[var(--nx-text)] sm:text-5xl">{searchOnly ? "Search Learn and the API docs" : "Nexa Flow Learn"}</h1>
+            <h1 id="learn-title" className="nx-display text-3xl font-semibold text-[var(--nx-text)] sm:text-5xl">{searchOnly ? "Search Learn and the API docs" : "Nexadly Learn"}</h1>
             {!searchOnly && <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-[var(--nx-muted)] sm:text-base">Connect WhatsApp, help customers from Inbox, and build workflows for your team.</p>}
             <label className="mx-auto mt-6 flex min-h-12 max-w-2xl items-center gap-2 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-3.5 text-[var(--nx-muted)] focus-within:outline-2 focus-within:outline-[var(--ag-green-strong)]">
               <Search aria-hidden="true" className="size-5 shrink-0" />

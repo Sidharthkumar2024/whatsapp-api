@@ -187,7 +187,7 @@ function DomainsWorkspace({ user, features, signOut, canEdit }: { user: AuthUser
 
   async function deleteDomain(id: string) {
     if (!mayEdit || !isCurrent()) return;
-    if (!window.confirm("Remove this domain from NexaFlow?") || !isCurrent()) return;
+    if (!window.confirm("Remove this domain from Nexadly?") || !isCurrent()) return;
     setErr(null);
     setNotice(null);
     try {

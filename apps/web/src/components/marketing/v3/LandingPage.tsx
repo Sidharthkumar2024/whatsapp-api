@@ -20,7 +20,7 @@ import { HubOrbit } from "./HubOrbit";
 import { LandingHeader } from "./LandingHeader";
 import { SalesChatButton, SITE_LINKS, SiteFooter } from "./SiteChrome";
 import { PixelArt } from "./PixelArt";
-import { LandingMotion } from "./LandingMotion";
+import { OrderInbox } from "../experience/OrderInbox";
 import { PricingCards } from "./PricingCards";
 import styles from "./landing.module.css";
 
@@ -125,13 +125,13 @@ export function LandingPage() {
         <section aria-labelledby="hero-title" className={experience.featureHero}>
           <div className={experience.heroInner}>
             <div className={experience.heroCopy}>
-              <p>WHATSAPP FOR SHOPIFY, WOOCOMMERCE & CUSTOMER TEAMS</p>
-              <h1 id="hero-title">Your customers.<br/><span>Your WhatsApp workspace.</span></h1>
-              <p>Bring WhatsApp support and marketing to your Shopify or WooCommerce customer journey. Organise enquiries, prepare consent-aware campaigns and connect supported order workflows with a shared team inbox.</p>
+              <p>WHATSAPP MARKETING & SUPPORT</p>
+              <h1 id="hero-title">Turn store visits<br/><span>into WhatsApp conversations.</span></h1>
+              <p>Answer order questions, route chats and follow up with opted-in shoppers. Connect Shopify or WooCommerce to your team’s shared inbox.</p>
               <div className={experience.heroActions}><a href={START}>Start free <ArrowRight size={17}/></a><ProductFilmButton label="Watch product tour"/></div>
               <div className={experience.trust}><span><CheckCircle2 size={16}/>Free plan</span><span><CheckCircle2 size={16}/>No card needed</span><span><CheckCircle2 size={16}/>WhatsApp Cloud API</span></div>
             </div>
-            <div className={experience.heroVisual}><FeatureDemo slug="inbox"/></div>
+            <div className={experience.heroVisual}><OrderInbox/></div>
           </div>
           <div className={experience.linkRow} style={{maxWidth:1200,margin:"45px auto 0"}}><a href="#all-features">Explore features</a><a href="#industries">Find your industry</a><a href="#journal">Read practical guides</a><a href="/product-tour#guided-tour">Try the guided tour ↗</a></div>
         </section>
@@ -148,8 +148,8 @@ export function LandingPage() {
           </ul>
         </section>
 
-        <LandingCommerce />
         <LandingFilm />
+        <LandingCommerce />
         <ProductWalkthrough />
 
         {/* Shared inbox, with the channel orbit */}
@@ -238,7 +238,7 @@ export function LandingPage() {
 
         {/* Closing band */}
         <section aria-labelledby="closing-title" className={`${styles.closing} relative isolate overflow-hidden px-4 py-24 text-center text-white sm:px-6 lg:px-8 lg:py-32`}>
-          <LandingMotion kind="closing" />
+          <div className={styles.ctaHalo} aria-hidden="true" />
           <Reveal>
             <TwoTone id="closing-title" lead={CLOSING.lead} rest={CLOSING.rest} tone="closing" className="mx-auto max-w-3xl text-[clamp(2.2rem,4.6vw,4rem)]" />
             <p className="mx-auto mt-6 max-w-xl text-base leading-7 text-white/60">{CLOSING.text}</p>
