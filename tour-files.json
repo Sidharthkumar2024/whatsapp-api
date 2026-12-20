@@ -74,5 +74,13 @@
   "apps/web/e2e/chatbot-builder.spec.ts": [
     "b242350582e664819dc8aeb0284991807dcf53671540d16379d75e2245a58bf2",
     "5403a1218c8cb9364cb9a495f4463bc1121f45d6f09511c2e22e763e3f7bb796"
+  ],
+  "apps/web/app/learn/guides.ts": [
+    "a0417f10d5cf816c7efe7c0d3a387355cf3548803bff8e9adede5231bd5b58bf",
+    "e6bb79b9249244a2fa8e4b58b0902328d3e5f5f1ab5308e5ffff76906e911ad9"
+  ],
+  "apps/web/e2e/learn-hub.spec.ts": [
+    null,
+    "67229a6bea7cbca6467a3804a23c1a398cc4f7aa1b76d37110bf3d9c1c8f0e21"
   ]
 }
