@@ -1,6 +1,7 @@
 // Plain link metadata is built from the inventories that render the pages.
 // The interactive header receives these records without the page bodies/icons.
 import { featurePages } from "../data";
+import { PUBLIC_PRODUCTS } from "../../../content/products";
 import { INDUSTRIES } from "../industries";
 
 export interface PublicNavigationLink { label: string; href: string; description?: string }
@@ -29,6 +30,7 @@ const industryLinks = (service: boolean) => INDUSTRIES.filter(industry => servic
   .map(industry => ({ label: industry.name, href: `/industries/${industry.slug}`, description: industry.short }));
 
 export const PUBLIC_NAVIGATION: readonly PublicNavigationItem[] = [
+  {label:"Products",href:"/platform-products",description:"Choose a workflow and understand its setup.",overviewLabel:"Explore Nexa Flow products",groups:[{label:"Customer workflows",links:PUBLIC_PRODUCTS.map(p=>({label:p.title,href:`/platform-products/${p.slug}`,description:p.intro}))}]},
   { label: "Features", href: "/features", description: "Explore the tools behind every customer journey.", overviewLabel: "Explore all platform features",
     groups: [...featureGroups].filter(([, items]) => items.length).map(([label, items]) => ({ label, links: items })) },
   { label: "Solutions", href: "/industries", description: "Find the workflows that fit your business.", overviewLabel: "Explore all industries",
@@ -45,6 +47,7 @@ export const PUBLIC_NAVIGATION: readonly PublicNavigationItem[] = [
     groups: [
       { label: "Learn & build", links: [
         { label: "Nexa Flow Learn", href: "/learn", description: "Browse setup guides and product walkthroughs." },
+        { label: "Template library", href: "/template-library", description: "Browse our editable industry and language starters." },
         { label: "Journal", href: "/blog", description: "Original guides for commerce, bookings and customer support." },
         { label: "Product tour", href: "/product-tour", description: "Watch the original product film and interactive demos." },
         { label: "Search guides", href: "/learn/search", description: "Find a guide for a feature or question." },

@@ -1,29 +1,9 @@
-import { Facebook, Instagram, Play } from "lucide-react";
 import { ANDROID_PREVIEW_APK_URL } from "../../lib/portalLinks";
-
-function verifiedUrl(value: string | undefined, domains: string[]) {
-  try {
-    const url = new URL(value ?? "");
-    return url.protocol === "https:" && domains.includes(url.hostname) ? url.href : null;
-  } catch { return null; }
-}
-
-const links = [
-  { label: "Play Store", Icon: Play, href: verifiedUrl(process.env.NEXT_PUBLIC_PLAY_STORE_URL, ["play.google.com"]) ?? ANDROID_PREVIEW_APK_URL },
-  { label: "Facebook", Icon: Facebook, href: verifiedUrl(process.env.NEXT_PUBLIC_FACEBOOK_URL, ["facebook.com", "www.facebook.com"]) },
-  { label: "Instagram", Icon: Instagram, href: verifiedUrl(process.env.NEXT_PUBLIC_INSTAGRAM_URL, ["instagram.com", "www.instagram.com"]) },
-];
-
-export function PublicAppLinks() {
-  return <div className="flex flex-wrap items-center gap-3" aria-label="App store and social channels">
-    {links.map(({ label, Icon, href }) => href ? (
-      <a key={label} href={href} aria-label={label === "Play Store" && !process.env.NEXT_PUBLIC_PLAY_STORE_URL ? "Play Store — download the current Android APK" : label} title={label === "Play Store" && !process.env.NEXT_PUBLIC_PLAY_STORE_URL ? "Current Android APK download" : undefined} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-current/20 px-4 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-4">
-        <Icon aria-hidden="true" className="size-4" />{label}
-      </a>
-    ) : (
-      <span key={label} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-current/20 px-4 py-2 text-sm opacity-60">
-        <Icon aria-hidden="true" className="size-4" />{label}<span className="text-xs">Link coming soon</span>
-      </span>
-    ))}
-  </div>;
+import { NEXADLY_PUBLIC_SOCIALS } from "../../lib/publicBrandLinks";
+import { BrandIcon } from "./v3/brandIcons";
+function verifiedUrl(value:string|undefined,domains:string[]){try{const u=new URL(value??"");return u.protocol==="https:"&&domains.includes(u.hostname)?u.href:null;}catch{return null;}}
+export function PublicAppLinks(){
+ const store=verifiedUrl(process.env.NEXT_PUBLIC_PLAY_STORE_URL,["play.google.com"]);
+ const socials=[{label:"Facebook",name:"facebook" as const,href:verifiedUrl(process.env.NEXT_PUBLIC_FACEBOOK_URL,["facebook.com","www.facebook.com"])??NEXADLY_PUBLIC_SOCIALS.facebook},{label:"Instagram",name:"instagram" as const,href:verifiedUrl(process.env.NEXT_PUBLIC_INSTAGRAM_URL,["instagram.com","www.instagram.com"])??NEXADLY_PUBLIC_SOCIALS.instagram}];
+ return <div className="flex flex-wrap items-center gap-3" aria-label="App store and social channels"><a href={store??ANDROID_PREVIEW_APK_URL} target="_blank" rel="noopener noreferrer" aria-label={store?"Nexa Flow on Play Store":"Play Store — download the current Android APK"} className="inline-flex min-h-12 items-center gap-3 rounded-xl border border-current/20 bg-white px-4 py-2.5 text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-4"><img src="/brand/google-play-mark.svg" alt="" aria-hidden="true" width={24} height={26}/><span><span className="block text-sm font-bold">Play Store</span><span className="block text-[11px] text-slate-600">{store?"Android app":"Android APK download"}</span></span></a>{socials.map(s=><a key={s.name} href={s.href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-current/20 bg-white px-4 py-2.5 text-sm font-semibold text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-4"><BrandIcon name={s.name} className="size-5"/>{s.label}</a>)}</div>;
 }

@@ -1357,3 +1357,10 @@ Collapsed at the end of each calendar month.
 - [x] Original 48-second SaaS UI film and accessible video modal.
 - [x] Play Store-labelled button opens the current APK until a real listing is configured.
 - [ ] Production rollout and provider activation remain separate from local public UI acceptance.
+
+### Footer and public resource completion (20 Dec 2026)
+
+- [x] Verify owned Facebook and Instagram destinations and add brand-shaped store/social icons.
+- [x] Review all 22 currently linked reference feature/product URLs, comparison and sampled blog structures.
+- [x] Publish original local product overviews, fair comparisons, 14 guides and 202 template previews.
+- [ ] Partnership and certification badges require the official program evidence requested from the owner.
