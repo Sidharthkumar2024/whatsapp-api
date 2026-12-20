@@ -49,7 +49,7 @@ export function SiteFooter() {
         ]} />
         <FooterColumn title="Resources" links={[
           ["Industries", "/industries"], ["WhatsApp cost calculator", "/whatsapp-cost-calculator"], ["Compare options", "/compare"],
-          ["Developer docs", "/docs"], ["Android & iPhone", "/mobile"],
+          ["Journal", "/blog"], ["Product tour", "/product-tour"], ["Developer docs", "/docs"], ["Android & iPhone", "/mobile"],
         ]} />
         <FooterColumn title="Company & account" links={[
           ["Contact us", "/contact-us"], ["Privacy policy", "/privacy-policy"], ["Partner program", "/partners"],

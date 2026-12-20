@@ -1339,3 +1339,12 @@ Collapsed at the end of each calendar month.
 - [ ] Independent source integration/release review, live Meta eligibility/subscription/audio acceptance and native Android/iPhone physical-device acceptance.
 - [x] Separate default-off number-policy follow-up: hours/timezone, local closed dates, scoped team/member routing, verified Meta settings save/recheck, personal ring preference and explicit tab ringtone.
 - [ ] Live provider acceptance for remote holiday-closure semantics and full calling reports; native physical-device calling remains separate.
+
+
+### AiSensy reference experience (20 Dec 2026)
+
+- [x] Audit 57 core pages and visual agent/chat references; record coverage and original design decisions.
+- [x] Add GSAP product walkthrough, six original guides and ten industry journeys.
+- [x] Refresh live-chat Home/Messages navigation and retain isolated preview.
+- [x] Render original horizontal and vertical product films.
+- [ ] Deploy after source-specific API release checks and authenticated VPS transport are available.

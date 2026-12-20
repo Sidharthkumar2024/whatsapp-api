@@ -45,6 +45,8 @@ export const PUBLIC_NAVIGATION: readonly PublicNavigationItem[] = [
     groups: [
       { label: "Learn & build", links: [
         { label: "Nexa Flow Learn", href: "/learn", description: "Browse setup guides and product walkthroughs." },
+        { label: "Journal", href: "/blog", description: "Original guides for commerce, bookings and customer support." },
+        { label: "Product tour", href: "/product-tour", description: "Watch the original product film and interactive demos." },
         { label: "Search guides", href: "/learn/search", description: "Find a guide for a feature or question." },
         { label: "Developer docs", href: "/docs", description: "Connection steps, API keys and signed webhooks." },
         { label: "API quickstart", href: "/docs#api", description: "Review authenticated request examples." },

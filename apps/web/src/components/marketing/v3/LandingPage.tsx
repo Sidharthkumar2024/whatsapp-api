@@ -4,6 +4,7 @@
 // ../v2/landingContent.ts; every claim there maps to a shipped feature.
 
 import Link from "next/link";
+import { ProductWalkthrough } from "../experience/ProductWalkthrough";
 import { ArrowRight, Clock, Phone, Sparkles } from "lucide-react";
 import { PRODUCT_NAME } from "../../../lib/brand";
 import { customerPortalHref } from "../../../lib/portalLinks";
@@ -170,6 +171,8 @@ export function LandingPage() {
             ))}
           </ul>
         </section>
+
+        <ProductWalkthrough />
 
         {/* Shared inbox, with the channel orbit */}
         <section id="features" aria-labelledby="features-title" className="scroll-mt-20 bg-[#f4f4f5] px-4 py-20 sm:px-6 lg:px-8 lg:py-28">

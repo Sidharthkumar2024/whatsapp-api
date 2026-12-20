@@ -21,7 +21,7 @@ export interface WebchatWidgetOptions {
 const DEFAULTS: Required<WebchatWidgetOptions> = {
   title: "Let's Chat!",
   greeting: "We are here to assist you.",
-  color: "#ef3340",
+  color: "#2c6b46",
   position: "right",
 };
 
@@ -115,12 +115,12 @@ export function buildWebchatWidgetJs(
 
   var head = document.createElement("div");
   var heading = document.createElement("span"); heading.textContent = CFG.title;
-  style(head, {position:"relative",color:CFG.color,padding:"28px 44px 8px",fontWeight:"750",fontSize:"30px",textAlign:"center"});
+  style(head, {position:"relative",background:CFG.color,color:CFG.foreground,padding:"30px 50px 22px 24px",fontWeight:"700",fontSize:"26px",textAlign:"left"});
   var close = document.createElement("button"); close.type = "button"; close.textContent = "×"; close.setAttribute("aria-label", "Close chat");
-  style(close, {position:"absolute",right:"12px",top:"10px",width:"36px",height:"36px",border:"none",background:"transparent",color:"#737373",fontSize:"28px",cursor:"pointer"});
+  style(close, {position:"absolute",right:"12px",top:"10px",width:"36px",height:"36px",border:"none",background:"transparent",color:CFG.foreground,fontSize:"28px",cursor:"pointer"});
   head.appendChild(heading); head.appendChild(close);
-  var welcome = document.createElement("p"); welcome.textContent = "💬 " + CFG.greeting;
-  style(welcome, {margin:"0",padding:"8px 24px 24px",color:"#595959",fontSize:"18px",textAlign:"center",lineHeight:"1.5"});
+  var welcome = document.createElement("p"); welcome.textContent = CFG.greeting;
+  style(welcome, {margin:"0",padding:"24px",color:"#435247",fontSize:"18px",textAlign:"left",lineHeight:"1.5"});
   var intro = document.createElement("form");
   style(intro, {padding:"4px 24px 24px",display:"flex",flexDirection:"column",gap:"18px"});
   function field(label, placeholder, type, autocomplete){
@@ -161,6 +161,17 @@ export function buildWebchatWidgetJs(
   }
   log.style.display = "none"; form.style.display = "none";
   panel.appendChild(head); panel.appendChild(welcome); panel.appendChild(intro); panel.appendChild(log); panel.appendChild(form);
+  var resume = document.createElement("button"); resume.type = "button"; resume.textContent = "Continue your conversation →";
+  style(resume, {display:"none",margin:"0 24px 24px",padding:"18px",border:"1px solid #dce7dc",borderRadius:"12px",background:"#f4f8f1",color:"#244b32",fontSize:"15px",textAlign:"left",cursor:"pointer"});
+  var navigation = document.createElement("div"); navigation.setAttribute("aria-label", "Chat navigation");
+  style(navigation, {display:"flex",gap:"8px",padding:"12px",borderTop:"1px solid #e5ebe3",background:"#fff"});
+  function nav(label){var b=document.createElement("button");b.type="button";b.textContent=label;style(b,{flex:"1",minHeight:"44px",border:"none",borderRadius:"10px",background:"#f1f6ee",color:"#31553b",cursor:"pointer",fontSize:"13px"});navigation.appendChild(b);return b;}
+  var homeTab=nav("Home"), messagesTab=nav("Messages");
+  homeTab.setAttribute("aria-pressed","true"); messagesTab.setAttribute("aria-pressed","false");
+  function showMessages(){homeTab.setAttribute("aria-pressed","false");messagesTab.setAttribute("aria-pressed","true");if(!connected){intro.style.display="flex";nameField.focus();return;}panel.style.height="480px";welcome.style.display="none";intro.style.display="none";resume.style.display="none";log.style.display="block";form.style.display="flex";input.focus();}
+  homeTab.addEventListener("click",function(){panel.style.height="auto";homeTab.setAttribute("aria-pressed","true");messagesTab.setAttribute("aria-pressed","false");welcome.style.display="block";intro.style.display=connected?"none":"flex";resume.style.display=connected?"block":"none";log.style.display="none";form.style.display="none";});
+  messagesTab.addEventListener("click",showMessages);resume.addEventListener("click",showMessages);
+  panel.appendChild(resume);panel.appendChild(navigation);
   document.body.appendChild(btn); document.body.appendChild(panel);
 
   bubble("business", CFG.greeting);
@@ -328,7 +339,7 @@ export function buildWebchatWidgetJs(
     visitorName = nameField.value.trim(); connect.disabled = true; connect.textContent = "Connecting…"; error.textContent = "";
     if (!connectRequestId) connectRequestId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : undefined;
     var request = preview ? Promise.resolve() : postVisitor("Live chat enquiry — " + visitorName + " | Phone: " + phoneField.value.trim(), undefined, connectRequestId);
-    request.then(function(){ connected = true; intro.style.display = "none"; welcome.style.display = "none"; panel.style.height = "480px"; log.style.display = "block"; form.style.display = "flex"; if(open){ startLive(); (preview ? close : input).focus(); } })
+    request.then(function(){ connected = true; intro.style.display = "none"; welcome.style.display = "none"; panel.style.height = "480px"; log.style.display = "block"; form.style.display = "flex"; if(open){ showMessages(); startLive(); (preview ? close : input).focus(); } })
       .catch(function(){ error.textContent = "Unable to connect. Please try again."; })
       .finally(function(){ connect.textContent = "Connect"; updateConnect(); });
   });

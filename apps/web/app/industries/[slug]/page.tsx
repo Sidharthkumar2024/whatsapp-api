@@ -1,3 +1,4 @@
+import { IndustryJourney } from "../../../src/components/marketing/experience/IndustryJourney";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight, Bell, CheckCircle2 } from "lucide-react";
@@ -70,6 +71,8 @@ export default async function IndustryPage({ params }: { params: Promise<{ slug:
           </figure>
         </div>
       </section>
+
+      <IndustryJourney slug={industry.slug} name={industry.name} />
 
       <section aria-labelledby="use-cases" className="bg-white px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
         <div className="mx-auto max-w-7xl">

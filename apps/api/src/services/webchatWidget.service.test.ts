@@ -9,13 +9,13 @@ describe("normalizeWidgetOptions", () => {
   it("applies defaults", () => {
     const o = normalizeWidgetOptions();
     expect(o.title).toBe("Let's Chat!");
-    expect(o.color).toBe("#ef3340");
+    expect(o.color).toBe("#2c6b46");
     expect(o.position).toBe("right");
     expect(normalizeWidgetOptions({ title: "   " }).title).toBe("Let's Chat!");
   });
 
   it("rejects a non-hex color and falls back to the default", () => {
-    expect(normalizeWidgetOptions({ color: "red; }" }).color).toBe("#ef3340");
+    expect(normalizeWidgetOptions({ color: "red; }" }).color).toBe("#2c6b46");
     expect(normalizeWidgetOptions({ color: "#ff0000" }).color).toBe("#ff0000");
   });
 
@@ -29,7 +29,7 @@ describe("normalizeWidgetOptions", () => {
     expect(normalizeWidgetOptions({ color: "#abc" }).color).toBe("#aabbcc");
     expect(normalizeWidgetOptions({ color: "#0000" }).color).toBe("#ffffff");
     expect(normalizeWidgetOptions({ color: "#00000080" }).color).toBe("#7f7f7f");
-    for (const color of ["#abcde", "#abcdef0"]) expect(normalizeWidgetOptions({ color }).color).toBe("#ef3340");
+    for (const color of ["#abcde", "#abcdef0"]) expect(normalizeWidgetOptions({ color }).color).toBe("#2c6b46");
   });
 
   it("keeps custom-colored text readable throughout the RGB range", () => {

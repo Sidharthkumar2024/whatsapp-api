@@ -1,0 +1,2516 @@
+{
+  "captured": "2026-12-20",
+  "note": "Map capped at 500 URLs. Indexed does not mean reviewed. No competitor articles or media imported.",
+  "reviewed": [
+    {
+      "url": "https://aisensy.com/pricing",
+      "status": 200,
+      "title": "WhatsApp Business API Pricing in India (2026) - AiSensy",
+      "sections": 33,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-a2db-7013-b526-b8119b4b4e00"
+    },
+    {
+      "url": "https://aisensy.com/aisensy-whatsapp-ai-suite",
+      "status": 200,
+      "title": "AiSensy WhatsApp AI Suite | AI Assistant, Campaigns & Ads",
+      "sections": 30,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-9f4a-7432-b3b3-5900ff25844b"
+    },
+    {
+      "url": "https://aisensy.com/integrations",
+      "status": 200,
+      "title": "2000+ WhatsApp Business API Integrations | AiSensy",
+      "sections": 30,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-a2da-7439-aec0-66bb1c508473"
+    },
+    {
+      "url": "https://aisensy.com/case-studies",
+      "status": 200,
+      "title": "WhatsApp Marketing Case Studies | AiSensy",
+      "sections": 94,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-a1e3-747b-ada5-16b469c74ee5"
+    },
+    {
+      "url": "https://aisensy.com/tutorials",
+      "status": 200,
+      "title": "Platform Tutorials | How to use AiSensy",
+      "sections": 137,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-a1b7-76dc-8853-81280fa7a7cf"
+    },
+    {
+      "url": "https://aisensy.com/about-us",
+      "status": 200,
+      "title": "AiSensy | About Us",
+      "sections": 15,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-a1a9-72ad-8f49-71a4f62ce649"
+    },
+    {
+      "url": "https://aisensy.com/contact-us",
+      "status": 200,
+      "title": "Contact Us | AiSensy",
+      "sections": 13,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-a2da-7029-8d83-2b97130f5871"
+    },
+    {
+      "url": "https://aisensy.com/partner",
+      "status": 200,
+      "title": "AiSensy Partner | Add WhatsApp Marketing to your Services",
+      "sections": 31,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-a1f3-7578-b4d0-f35ad4aa31ba"
+    },
+    {
+      "url": "https://m.aisensy.com/blog/",
+      "status": 200,
+      "title": "The WhatsApp Marketing Blog | AiSensy",
+      "sections": 500,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-ddc5-747d-a8a2-99decebbdf97"
+    },
+    {
+      "url": "https://aisensy.com/industries/education",
+      "status": 200,
+      "title": "WhatsApp Business API for Education | Transform Student Engagement",
+      "sections": 39,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-ddb3-74cd-8cf4-0284d7800a27"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-broadcasting",
+      "status": 200,
+      "title": "Send Bulk WhatsApp Broadcasts to Lakhs in One Click",
+      "sections": 53,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-dd93-753a-8cca-c2264906f541"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-chatbot",
+      "status": 200,
+      "title": "WhatsApp Chatbot Builder: No-Code, Official API | AiSensy",
+      "sections": 56,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-ddd3-73ca-9ac2-18de89ebe34b"
+    },
+    {
+      "url": "https://aisensy.com/integrations/bolna.ai",
+      "status": 200,
+      "title": "Bolna X AiSensy Integration | WhatsApp Tutorial",
+      "sections": 21,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-ddbb-77ee-bfe5-960bd95e144e"
+    },
+    {
+      "url": "https://aisensy.com/features/meta-website-ads",
+      "status": 200,
+      "title": "Run Meta Website Ads with AiSensy",
+      "sections": 47,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-ddca-71b9-9609-315c85da9aee"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-payments",
+      "status": 200,
+      "title": "WhatsApp Payments for Faster Conversions",
+      "sections": 34,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-dde9-7348-9ac4-d15292c0a384"
+    },
+    {
+      "url": "https://aisensy.com/industries/hr-recruitment",
+      "status": 200,
+      "title": "WhatsApp Business for HR & Recruitment | Hire 3x Faster",
+      "sections": 35,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-ddba-7558-9f63-9ee39c4e8c47"
+    },
+    {
+      "url": "https://aisensy.com/features/click-tracking",
+      "status": 200,
+      "title": "WhatsApp Tracking Link: Track Message Clicks | AiSensy",
+      "sections": 27,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-e2e8-77ed-91ee-7ffe99c74b9f"
+    },
+    {
+      "url": "https://aisensy.com/industries/retail",
+      "status": 200,
+      "title": "WhatsApp Business for Retail | AiSensy",
+      "sections": 34,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-e2b8-720c-9e58-3d558c0d6f78"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-catalog",
+      "status": 200,
+      "title": "WhatsApp Catalogs: Sell your products on WhatsApp Business",
+      "sections": 28,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-e2ab-707e-b679-2ae58f5785e7"
+    },
+    {
+      "url": "https://aisensy.com/features/aisensy-meta-ads-manager",
+      "status": 200,
+      "title": "AiSensy AI-Powered Meta Ads Manager",
+      "sections": 53,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291ce-e2c6-7058-80e2-6e10c7d70852"
+    },
+    {
+      "url": "https://aisensy.com/integrations/kylas",
+      "status": 200,
+      "title": "2000+ WhatsApp Business API Integrations | AiSensy",
+      "sections": 30,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-1ba2-74df-a7be-f43ae7906d9a"
+    },
+    {
+      "url": "https://aisensy.com/industries/ecommerce",
+      "status": 200,
+      "title": "WhatsApp Business API for E-commerce Growth",
+      "sections": 58,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-1b8f-711d-8fab-6da80524ad9b"
+    },
+    {
+      "url": "https://aisensy.com/features/ai-agents-on-whatsapp",
+      "status": 200,
+      "title": "Build Smart WhatsApp AI Agents",
+      "sections": 54,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-1ca4-72c4-b4f1-f6c2ce3490d1"
+    },
+    {
+      "url": "https://aisensy.com/industries/events-webinars",
+      "status": 200,
+      "title": "WhatsApp Business for Events & Webinars | AiSensy",
+      "sections": 33,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-1bcc-73bb-850c-5d9f4872da69"
+    },
+    {
+      "url": "https://aisensy.com/integrations/integrately",
+      "status": 200,
+      "title": "Connect your CRM with WhatsApp using Integrately | AiSensy",
+      "sections": 27,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-1bad-73eb-8188-7924769a5761"
+    },
+    {
+      "url": "https://aisensy.com/features/ai-whatsapp-campaign-agent",
+      "status": 200,
+      "title": "Campaign Agent: AI WhatsApp Campaign Manager | AiSensy",
+      "sections": 71,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-1c92-71bc-ad8c-2d6877acf800"
+    },
+    {
+      "url": "https://aisensy.com/features/website-to-whatsapp-ads",
+      "status": 200,
+      "title": "Run Website to WhatsApp Ads with AiSensy",
+      "sections": 55,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-1de6-7371-b479-b02724279eba"
+    },
+    {
+      "url": "https://aisensy.com/industries/automobile",
+      "status": 200,
+      "title": "WhatsApp Business for Automobile Industry | AiSensy",
+      "sections": 34,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-1bc8-76de-9909-75cfd513d563"
+    },
+    {
+      "url": "https://aisensy.com/industries/it-services",
+      "status": 200,
+      "title": "WhatsApp Business for IT Services | AiSensy",
+      "sections": 35,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-1bf3-7645-8d6f-9fb9a549c1fa"
+    },
+    {
+      "url": "https://aisensy.com/integrations/woocommerce",
+      "status": 200,
+      "title": "Connect Your WooCommerce Store with WhatsApp",
+      "sections": 21,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-1bf1-771f-bf17-eb07d37a7c98"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-support",
+      "status": 200,
+      "title": "Simplify Customer Support on WhatsApp | Live Chat",
+      "sections": 41,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-1bc6-778e-aeea-5d03101092d1"
+    },
+    {
+      "url": "https://aisensy.com/integrations/shopify",
+      "status": 200,
+      "title": "Best Shopify App for WhatsApp Marketing | AiSensy",
+      "sections": 49,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-1ba3-73e8-a521-ae67246d39de"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-automation",
+      "status": 200,
+      "title": "WhatsApp Automation Platform | Automate WhatsApp messages",
+      "sections": 50,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-1bbe-72ab-9af9-79907fed5a57"
+    },
+    {
+      "url": "https://aisensy.com/industries/restaurants-food-delivery",
+      "status": 200,
+      "title": "WhatsApp Business for Restaurants & Food Delivery: Automate Orders",
+      "sections": 36,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-1bca-777a-a9cf-36f5e37aa56b"
+    },
+    {
+      "url": "https://aisensy.com/features",
+      "status": 200,
+      "title": "AiSensy Platform Features | Whatsapp Business API",
+      "sections": 46,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-7e1b-71af-90c7-5df291820c2e"
+    },
+    {
+      "url": "https://aisensy.com/industries/spas-salons",
+      "status": 200,
+      "title": "WhatsApp Business for Spas & Salons | 3x + Bookings",
+      "sections": 35,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-7dd9-715d-992c-b2de2bec8f00"
+    },
+    {
+      "url": "https://aisensy.com/features/ai-ad-creative-generator",
+      "status": 200,
+      "title": "AI Ad Creative Generator | Generate With AI",
+      "sections": 32,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-7e46-7799-ae86-ceab8f6957a7"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-retargeting",
+      "status": 200,
+      "title": "WhatsApp Retargeting Campaigns | 3x your Conversions",
+      "sections": 47,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-7e5f-73ae-b2d5-0fc1d275b961"
+    },
+    {
+      "url": "https://aisensy.com/features/ai-video-ad-generator",
+      "status": 200,
+      "title": "AI Video Ad Generator | Generate With AI",
+      "sections": 28,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-7e5c-763b-b29e-4c95cd30cf9b"
+    },
+    {
+      "url": "https://aisensy.com/features/ai-chatbot-flow-generator",
+      "status": 200,
+      "title": "AI Chatbot Flow Generator | AiSensy",
+      "sections": 28,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-7e51-7764-b524-2d4f9ba49edb"
+    },
+    {
+      "url": "https://aisensy.com/industries/real-estate",
+      "status": 200,
+      "title": "WhatsApp Business for Real Estate | AiSensy",
+      "sections": 34,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-7e66-700b-ac3e-a57b345c3c55"
+    },
+    {
+      "url": "https://aisensy.com/features/ai-whatsapp-template-generator",
+      "status": 200,
+      "title": "Free AI WhatsApp Template Generator | AiSensy",
+      "sections": 77,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-7c94-71e4-8686-271ecda7bc41"
+    },
+    {
+      "url": "https://aisensy.com/industries/travel-and-tourism",
+      "status": 200,
+      "title": "WhatsApp Business API for Travel & Tourism",
+      "sections": 44,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-7dfd-731c-99e4-ddadf509e3ef"
+    },
+    {
+      "url": "https://aisensy.com/industries/healthcare",
+      "status": 200,
+      "title": "WhatsApp Business for Healthcare | AiSensy",
+      "sections": 35,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-7e2a-766c-be83-ed3bfefbdb82"
+    },
+    {
+      "url": "https://aisensy.com/industries",
+      "status": 200,
+      "title": "Industry-wise WhatsApp Use Cases",
+      "sections": 25,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-7e6f-709e-98ca-d357c26d8792"
+    },
+    {
+      "url": "https://aisensy.com/industries/finance-insurance",
+      "status": 200,
+      "title": "Transform Financial Services with WhatsApp Business API",
+      "sections": 34,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-f502-760d-a1f7-5f03c457139f"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-forms",
+      "status": 200,
+      "title": "WhatsApp Forms: Collect Lead Information Natively",
+      "sections": 49,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-f4d0-75f2-82c7-2cc262b4c316"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-webviews",
+      "status": 200,
+      "title": "Open Web Pages in WhatsApp with Webviews",
+      "sections": 38,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-f526-7531-8947-938cbdef783c"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-ai-assistant",
+      "status": 200,
+      "title": "AiSensy AI Assistant | Your WhatsApp Dashboard Through Chat",
+      "sections": 39,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-f5c8-71bd-abf1-b6c2d258fe8d"
+    },
+    {
+      "url": "https://aisensy.com/features/google-ads",
+      "status": 200,
+      "title": "Run Google Ads in Seconds with AiSensy | Performance Max",
+      "sections": 63,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-f525-739c-80b8-e82503376ac0"
+    },
+    {
+      "url": "https://aisensy.com/aisensy-chatgpt-mcp",
+      "status": 200,
+      "title": "AiSensy MCP for ChatGPT | Manage WhatsApp by Chat",
+      "sections": 39,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-f543-751b-ba9d-a892d9d3cab0"
+    },
+    {
+      "url": "https://aisensy.com/aisensy-claude-mcp",
+      "status": 200,
+      "title": "AiSensy MCP for Claude | Manage WhatsApp by Chat",
+      "sections": 39,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-f504-762b-a8eb-acfe89443298"
+    },
+    {
+      "url": "https://aisensy.com/features/ai-whatsapp-chatbot",
+      "status": 200,
+      "title": "Smart AI WhatsApp Chatbot | Official API AiSensy",
+      "sections": 41,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-f505-7530-9c99-d8c860d44941"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-business-api",
+      "status": 200,
+      "title": "Get WhatsApp Business API for FREE",
+      "sections": 79,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-f364-70a4-88e5-9977a73d266c"
+    },
+    {
+      "url": "https://aisensy.com/products/whatsapp-marketing",
+      "status": 200,
+      "title": "Best WhatsApp Marketing Software in India",
+      "sections": 74,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-f502-746d-8011-170c8503a678"
+    },
+    {
+      "url": "https://aisensy.com/products/whatsapp-blue-tick",
+      "status": 200,
+      "title": "Get Verified WhatsApp Blue Tick for FREE | Apply Now",
+      "sections": 52,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-f525-76ff-8ef9-f7694051e285"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-template-message-library",
+      "status": 200,
+      "title": "WhatsApp Template Message Library| 100+ Templates",
+      "sections": 47,
+      "inspection": "text-and-structure",
+      "scrapeId": "01a291cf-f670-728f-88a1-b7d1eb0706ca"
+    }
+  ],
+  "inventory": [
+    {
+      "url": "https://aisensy.com",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/whatsapp-scheduler",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/industries/education",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/pricing",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/whatsapp-business-api-fee",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/whatsapp-template-message-guide",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-ai-agent-library/order-status-update-agent-for-ecommerce",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-ai-agent-library/admissions-agent",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-business-api",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/api-reference-docs",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-broadcasting",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-chatbot",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/pt/whatsapp-business-api",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-limited-sale-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/mysuru-zoo",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/whatsapp-forms",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/about-us",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/integrations/bolna.ai",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/nector-aisensy-integration",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-ai-agent-library/appointment-booking-agent",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-upgrade-to-the-latest-messaging-apis",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/aisensy-billing-cycle",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-convite-de-matricula",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/estudos-de-caso",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/es",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/aisensy-vs-wati",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/hummingbird",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/sobre-nos",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-ai-agent-library/product-recommendation-agent-for-ecommerce",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/custom-cake-booking",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/hi/products/whatsapp-blue-tick",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/produtos/anuncios-click-to-whatsapp",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/recruitment-job-bot",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/basedesigns",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/gurubhai-equipments",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelos-de-mensagem-whatsapp-para-educacao",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-mensagem-whatsapp-aniversario-cliente",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/gleap",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/features/meta-website-ads",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/meta-frequency-capping-for-whatsapp-marketing-messages",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-customer-testimonials",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-for-automobile-industry",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-pagamento-em-atraso",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-payments",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/industries/hr-recruitment",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-for-travel-newsletter",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-webinar-reminder-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-delete-contacts-in-aisensy-app",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/whatsapp-display-name-verification",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/give",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/features/click-tracking",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-boas-vindas-a-novos-pacientes",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/industries/retail",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/es/industries/ecommerce",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/hi/features/whatsapp-broadcasting",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/ms/harga",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/es/crear-link-whatsapp",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/surginatal",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-lembrete-de-pagamento-de-conta-hospitalar",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-catalog",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/pt/integracoes",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/delta4",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/tiffin-plan-guide",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/flash-sale-handle",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/industrias/academias-centros-fitness",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/features/aisensy-meta-ads-manager",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/live-chat-settings-feature",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/learn-tube",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-utility-vs-marketing-template-messages",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-business-pricing-calculator-free",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-automobile-service-confirm-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-webinar-adiado",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-alerta-de-fraude",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-abertura-de-matriculas",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/id/buat-link-wa",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-ai-agent-library/course-enquiry-agent-for-edtech",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/tech-support-assistant",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/attributes-in-aisensy",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/partner-request-callback",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-payment-confirmation-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelos-de-mensagem-whatsapp-para-setor-saude",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-convite-para-orientacao",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/callkaro-aisensy-integration",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-ai-agent-library/sales-agent",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/influencer-collaboration",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/whatsapp-quality-rating",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-hotel-payment-confirmation",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-oferta-especial-de-viagem",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-webinar-upsell-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-test-results-notification",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/guitar-kaksha",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/return-eligibility-checker",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/increase-whatsapp-broadcast-limit-with-whatsapp-kyc-verification",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/agentes-de-ia-no-whatsapp",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/chatbot-de-ia-no-whatsapp",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-for-healthcare",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-automate-api-campaigns-using-pabbly",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/politica-de-reembolso",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/xtreme-gen-ai-aisensy-integration",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/integrations/kylas",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/industries/ecommerce",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/distributor-enquiry-bot",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/estudo-de-caso/banksathi",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/aisensy-vs-wati",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-upsell",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-template-message-library",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/gym-membership-bot",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/government-contact-form",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/mensagem-whatsapp-follow-up-pos-visita-showroom",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-upsell-de-webinar",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-broadcast-whatsapp-messages-in-aisensy-app",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/ar/industries/ecommerce",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-post-visit-follow-up",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-emi-reminder-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-alerta-de-embarque",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-lembrete-de-evento",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/estudo-de-caso/onepercentclub",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/industrias/saude",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/whatsapp-para-atendimento-ao-cliente",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/gallabox-alternative",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/industrias/restaurantes-deliveries",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/features/ai-agents-on-whatsapp",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/transmissao-whatsapp",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/our52weekends",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/kutchina",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/understanding-chat-profile",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/mensagem-whatsapp-follow-up-industria-automotiva",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-notificacao-de-resultado-de-exame",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-loyalty-program-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-add-user-attributes-manually",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/industries/events-webinars",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/zoho-aisensy-integration",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/box-ground-booking",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/b2b-bulk-lead-collector",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-consulta-de-veiculo",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-parcela-de-emprestimo-a-vencer",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-promocao-por-tempo-limitado",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/de/whatsapp-business-api",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/hi/whatsapp-business-api",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/ms",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/bn",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-run-whatsapp-status-ads",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-ai-agent-library",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-create-a-whatsapp-qr-code-campaign",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-travel-limited-time-vacation-offer",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/tax-helper",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/people-matters",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-ready-to-move-in-alerts",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-travel-special-discount-offer",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/integrations/integrately",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/features/ai-whatsapp-campaign-agent",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/general",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/kids-store-helper",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/whatsapp-broadcast-limit",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-ofertas-de-reserva-de-hotel",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-for-travel-and-tourism",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-webinar-invitation-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-fee-payment-reminder-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/hi",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/toreta",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/ai-agents-pdf",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-prevent-being-marked-as-spam-on-your-whatsapp-business-api-account",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-pagamento-de-mensalidade",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/estudo-de-caso/livelong-wealth",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/winback-recovery-bot",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-initiate-new-conversations-directly-from-history-page",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/woocommerce-integration-part1",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/aisensy-vs-interakt",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/estudo-de-caso/indiamart",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/products/click-to-whatsapp-ads",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/refrens",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/de/features/whatsapp-automation",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/ar",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/whatsapp-service-message-pricing-update",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/petos",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/payu-aisensy-integration",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-agendar-test-drive",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-lembrete-de-check-up",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-create-first-message-tag-for-whatsapp-contacts",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/indiamart",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/ta",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-ai-agent-library/shopping-agent-for-ecommerce",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/medical-health",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/calculadora-de-precos-whatsapp-business-api",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-create-website-ads-in-aisensy",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-automate-a-personalized-birthday-wish-to-your-customers",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-create-send-media-based-whatsapp-template-messages-in-aisensy",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-lembrete-de-pagamento",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/rudraditya-groceries",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/event-planning",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-assign-agent-rules",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/es/products/whatsapp-marketing",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/whatsapp-para-geracao-de-leads",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-lembrete-de-consulta-medica",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-alerta-de-manutencao-de-sistema",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/pt/estudo-de-caso/skullcandy",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/phillips-machine-tools",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/blood-donation-registration",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/home-appliance-amc",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/filtering-audience-for-whatsapp-broadcasts",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-wellness-newsletter",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/thank-you",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/gaming-console-sale-rent",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-lancamento-veiculo",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-emergencia-medica",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-confirmacao-de-matricula",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-use-parameters-while-drafting-whatsapp-template-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/niirmaan-growth-hub",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/aisensy-vs-gupshup",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/whatsapp-marketing-template-feedback-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-diwali-offer",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/industrias/imobiliarias",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/id",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-ai-agent-library/travel-booking-agent",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/whatsapp-business",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/yuko-loyalty-aisensy-integration",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/products/showroom-kit",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-event-reminder-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-card-mailed-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-envio-boletim-escolar",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/nail-art-studio-booker",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/doctor-appointment-booking",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/features/website-to-whatsapp-ads",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/whatsapp-co-existence-everything-you-need-to-know",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-alertas-de-hotel",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-template-for-education-industry",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelos-de-mensagem-do-whatsapp-para-ecommerce",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/google-sheets-aisensy-integration",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/ai-ad-creative-generator",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-upsell-de-veiculos",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-oferta-de-emprestimo",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-detalhes-do-produto",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-add-quick-replies-to-template-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/fr/features/whatsapp-broadcasting",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/twm-foods",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-retry-failed-messages-up-to-3-times-with-failed-retries",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/aisensy-forever-free-plan-everything-you-need-to-know",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-enable-start-verification-button-in-facebook-business-manager",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-verify-facebook-business-manager-account",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/hi/features/whatsapp-automation",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tos",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/what-can-you-automate-with-ai-assistant",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-healthcare-emergency-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/industries/automobile",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/es/whatsapp-business-api",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/ar/products/whatsapp-marketing",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-send-broadcast-to-unlimited-users-without-facebook-business-manager-verification",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-test-drive-reminder-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/estudo-de-caso/ajmera-tyres",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/industrias/tecnologia",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/industries/it-services",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/automacao-whatsapp",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-create-lists-and-segments-in-aisensy",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/beauty-spa-salon",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-for-marketing",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/aisensy-vs-interakt-vs-wati",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/whatsapp-template-message-guidelines",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-apply-for-free-whatsapp-blue-tick",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-welcome-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/fr/products/whatsapp-marketing",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/freelancer-pricing-bot",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-flight-status-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/whatsapp-marketing-template-webinar-update",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-automatically-optin-optout-users-in-aisensy-app",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/integrations/woocommerce",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/wealthdirect",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-ai-agent-library/event-registration-agent",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/corefactors-aisensy-integration",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/whatsapp-business-api-what-is-it-about",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/produtos/selo-azul-whatsapp",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-cancel-aisensy-subscription",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-support",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/production-crew-finder",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/tailor-service-desk",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-create-a-limited-time-offer-template-message-in-aisensy",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/phone-number-rules-to-apply-for-whatsapp-business-api",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-newsletter-de-bem-estar",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/rastreamento-de-cliques",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/industrias",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/digitalachievershub",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/mensagem-whatsapp-pos-venda-automotivo",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-create-whatsapp-link",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-apply-for-whatsapp-business-api",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/integrations/shopify",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-ai-agent-library/lead-qualification-agent",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/candle-gift-bot",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-use-whatsapp-payments-for-your-business",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-event-feedback-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-feedback-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/fr/whatsapp-business-api",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/estudo-de-caso/adani-realty",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-set-tags-and-attributes-from-user-profile",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-import-contacts-aisensy",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-automation",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/assistente-ia-whatsapp",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/hr-helpdesk-bot",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/industries/restaurants-food-delivery",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-setup-whatsapp-api-campaigns-in-aisensy",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/banksathi",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/estudo-de-caso/give",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/aisensy-vs-zoko",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-ai-agent-library/kyc-assistance-agent",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/en/features/whatsapp-automation",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-newsletter-de-viagens",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/estudo-de-caso/physicswallah",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/boutique-design-bot",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/free-aisensy-account",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/estudo-de-caso/gromo",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/aisensy-vs-interakt",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-programa-de-indicacao",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-book-test-drive-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-upselling-automobiles",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-upsell-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/aisensy-whatsapp-ai-suite",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-import-export-contacts-in-aisensy",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-product-launch",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/hi/products/whatsapp-marketing",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/id/harga",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/pristine-armour",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/carryallco",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-block-users-from-sending-you-spam-messages",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/best-ai-whatsapp-marketing-platform",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-ofertas-e-descontos-especiais",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-webinar-update",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-remarcacao-de-aula",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-admission-announcement-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/blackcat",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/mensagem-whatsapp-agendar-servico-automotivo",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-orientation-invitation-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-lembrete-de-matricula-incompleta",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/adnec-group",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-downgrade-whatsapp-business-api",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-upgrade-whatsapp-broadcast-tier-limit",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/features",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/anuncios-whatsapp-status",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-hotel-booking-alerts",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-alteracoes-em-conta-bancaria",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/mensagem-whatsapp-confirmacao-de-pedido-mais-upsell",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/dvrs",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-add-individual-contacts-directly-to-aisensy-without-importing-csv",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-convite-para-evento-automotivo",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-prescription-renewal-reminder",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/whatsapp-template-for-finance",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-setup-auto-replies-in-aisensy-app",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/tutoriais/como-verificar-facebook-business-manager",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/fr",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/dattatule",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/society-waste-management",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/adani-realty",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/industries/spas-salons",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-payment-due",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-order-tracking-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-use-live-chat-aisensy-without-chatbot",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/industrias/agencias-de-marketing",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-fraud-alert-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-use-filters-to-refine-whatsapp-broadcast",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/user-satisfaction-bot",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/getting-started-with-aisensy",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-healthcare-discounts-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-bank-account-changes-messages",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/aisensy-vs-doubletick",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/flexyfunnels",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-for-optins",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/de/products/whatsapp-blue-tick",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-status-do-voo",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/industrias/servicos-financeiros",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/estudo-de-caso/keeros",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/easy-my-storage",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/canvassalonandspa",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/gerenciador-meta-ads-aisensy",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/website-ads",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/features/ai-ad-creative-generator",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-customer-birthday-offer",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/biblioteca-de-modelos-de-mensagem-do-whatsapp",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/remarketing-whatsapp",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/aisensy-vs-doubletick",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-convite-para-evento",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-attendance-updates-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-migrate-from-whatsapp-cloud-api-to-aisensy",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/fr/features/whatsapp-automation",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/contact-us",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/de/preise",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/joonweb-aisensy-integration",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/warranty-registration-bot",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-envio-cartao-pelos-correios",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/enterprise",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/catalogo-whatsapp",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/hotel-upsell-bot",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-add-and-manage-tags-in-aisensy",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/whatsapp-broadcast-messaging-errors-in-aisensy-what-they-mean",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/ai-chatbot-flow-generator",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/general-whatsapp-marketing-template",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-hotel-booking-confirmation",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/ar/whatsapp-business-api",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-for-sales",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelos-de-mensagem-whatsapp-gerais",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-descontos-ofertas-de-saude",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-loan-emi-due-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-venda-cruzada",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-retargeting",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/ar/features/whatsapp-broadcasting",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/investwell-aisensy-integration",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/aisensy-claude-mcp",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/raasbyekta",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-loan-approval-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-create-click-to-whatsapp-ads",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/thehatke",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-ai-agent-library/helpdesk-support-agent",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/career-ninja",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/aisensy-adverti-whatsapp-integration",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/features/ai-video-ad-generator",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-revisao-veiculo",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-deposito-recebido",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-oferta-de-festas-de-fim-de-ano",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/industrias/varejo",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/trial-pack-bot",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/recursos/anuncios-clique-para-whatsapp",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/gu",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/features/ai-chatbot-flow-generator",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-lembrete-de-fatura-do-cartao",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-cross-sell-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-edit-whatsapp-business-profile-in-aisensy",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/agentes-de-ia-whatsapp",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-frequencia-escolar",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-create-canned-messages-in-aisensy-app",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/tagmango-aisensy-integration",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/gaming-arena-slot-booking",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/anuncios-website-to-whatsapp",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-connect-whatsapp-payments-with-aisensy",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-mortgage-assistance-offers",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-payment-reminder-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-pagamento-a-vencer",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-whatsapp-marketing-confirmacao-pagamento-hotel",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-ai-agent-library/spas-salons-agent",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/real-estate-virtual-tour",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-setup-messages-for-your-shopify-store",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-template-healthcare-new-patient-welcome",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-lancamento-de-produto",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-create-whatsapp-button",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/de/industries/ecommerce",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/privacy-policy",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/pharmacy-bot",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/filter-and-user-profile",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-template-events-webinars-message-sample",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/estudo-de-caso/cosco",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/review-assistant",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/investment-plan-bot",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-create-facebook-business-manager-account",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-oferta-viagem-tempo-limitado",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pricing/usd",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-ai-agent-library/returns-agent",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/edmingle-aisensy-integration-guide",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-hotel-booking-deals",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-feedback-de-webinar",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/es/precios",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-use-api-request-feature-in-chatbot-flow-builder",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-carrinho-abandonado",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/estudo-de-caso/tule-interactive",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/de/features/whatsapp-broadcasting",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/testing-tutorials",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/mahesh-sharma-tirth-yatra-company",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/hotel-lodging",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/build-whatsapp-ai-agents-in-aisensy",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-business",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/ai-video-ad-generator",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-price-drop-alerts",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-automobile-event-invite",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/art-diy-workshop-selector",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/es/products/whatsapp-blue-tick",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-rastreamento-de-pedido",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/how-to-use-live-chat-aisensy-with-chatbot",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/industries/real-estate",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/pt/gerador-qr-code-whatsapp",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/exploriatravel",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-chatbot-template/order-modification-bot",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/aisensy-x-zapier-integration",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/features/ai-whatsapp-template-generator",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/industries/travel-and-tourism",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-template-for-finance",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/produtos/whatsapp-marketing",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/weatherseal",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-instrucoes-pre-consulta",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-programa-de-fidelidade",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/products/whatsapp-marketing",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/om-poshak",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/radical-techmart",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/estudo-de-caso/jaipuria-schools",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-booking-confirmation",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/tutoriais/como-solicitar-api-whatsapp-business",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/industries/healthcare",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/pt/recursos/suporte-whatsapp",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/industries",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/case-studies/spotyourpg",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/tutorials/dunning-policy-payment-reminder",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-booking-a-site-visit",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/pt/modelo-de-mensagem-whatsapp-lembrete-de-webinar",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/whatsapp-marketing-template-admission-invite-message",
+      "inspection": "url-inventory-only"
+    },
+    {
+      "url": "https://aisensy.com/",
+      "inspection": "text-visual-chat-interaction"
+    },
+    {
+      "url": "https://aisensy.com/integrations",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/partner",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://m.aisensy.com/blog/",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/industries/finance-insurance",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-forms",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-webviews",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/features/whatsapp-ai-assistant",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/features/google-ads",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/aisensy-chatgpt-mcp",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/aisensy-claude-mcp",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/features/ai-whatsapp-chatbot",
+      "inspection": "text-and-structure"
+    },
+    {
+      "url": "https://aisensy.com/products/whatsapp-blue-tick",
+      "inspection": "text-and-structure"
+    }
+  ]
+}
