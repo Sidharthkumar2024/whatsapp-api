@@ -1,3 +1,4 @@
+import { WorldwideReach } from "./WorldwideReach";
 // Public landing: original light-green product experience, guided demos,
 // complete feature and industry directories, journal, plans and support.
 
@@ -148,11 +149,7 @@ export function LandingPage() {
           <div className={experience.linkRow} style={{maxWidth:1200,margin:"45px auto 0"}}><a href="#all-features">Explore features</a><a href="#industries">Find your industry</a><a href="#journal">Read practical guides</a><a href="/product-tour#guided-tour">Try the guided tour ↗</a></div>
         </section>
 
-        <section className={styles.reach} aria-label="WhatsApp worldwide reach">
-          <div><strong>3 billion+</strong><span>people use WhatsApp</span></div>
-          <div><strong>180+</strong><span>countries on WhatsApp</span></div>
-          <a href="https://about.fb.com/news/2025/09/introducing-message-translations-whatsapp/" target="_blank" rel="noreferrer">Global figures from Meta <br/>September 2025 ↗</a>
-        </section>
+        <WorldwideReach />
         {/* Channels */}
         <section aria-labelledby="channels-title" className="border-b border-[#ececf0] bg-white px-4 py-12 sm:px-6 lg:px-8">
           <h2 id="channels-title" className="text-center text-[11px] font-bold uppercase tracking-[0.16em] text-[#8b8b94]">Channels your team works from</h2>
