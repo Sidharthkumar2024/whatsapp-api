@@ -68,12 +68,14 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
     }
     const headers = {
       "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Credentials": "true",
       "Access-Control-Allow-Headers": "Authorization, Content-Type",
       "Access-Control-Allow-Methods": "GET, PATCH, POST, OPTIONS",
     };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
     switch (url.pathname) {
+      case "/api/v1/auth/platform-session/access": return success({ accessToken: "mock-chatbot-access" });
       case "/api/v1/auth/me":
         return success({ user: { id: "operator", tenantId: "fixture", email: "operator@example.test", name: "Operator", role: "BUSINESS_ADMIN" } });
       case "/api/v1/ai-agents":

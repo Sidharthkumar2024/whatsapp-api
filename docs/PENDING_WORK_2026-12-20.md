@@ -42,6 +42,11 @@ Updated 20 December 2026. This record separates completed source work, release v
 - 32 focused financial tests passed, including a quarterly subtotal, 18% test tax and three-month offer. 27 authentication/signup tests passed, including exact-SKU preservation in verification and resend. These tests use controlled fixtures and do not establish real-provider payment or messaging success.
 - Additional API-only verification handoff fix retains the exact selected SKU without changing named legacy intents.
 
+- Final production API and worker use 7f1f2459; web uses 0ba8e226. All were healthy after rollout. The compact pricing header measures 360 pixels on desktop and 320 on mobile, with reduced section padding.
+- A controlled browser test against deployed frontend assets passed list choice editing, removal, save and reload. Its API/session fixtures do not prove a real customer's provider execution.
+- English video played from nexadly.com at 1280×720 for 36.96 seconds. Captions use returned speech timings. Full listening quality review was not performed.
+- Approximately 12 GB of Docker build cache was reclaimed across this release. Remaining disk space was 174 GB. Public TCP listeners were 22, 80 and 443. Databases, uploads, invoices, existing sites and rollback images were retained.
+
 ## Release acceptance
 
 - Run API and web typechecks and focused financial tests.
