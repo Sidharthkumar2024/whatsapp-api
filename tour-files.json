@@ -1,10 +1,6 @@
 {
-  "apps/web/src/components/FlowEditor.tsx": [
-    "dca84e18ad86f994477b7852ba3653293a1f3b4c179df9cc2024755dd5ecfb1c",
-    "6d8e9fae558a1fcaf221d51a6c604dd23720868069e2ba9c34abf69e4caf2b11"
-  ],
-  "apps/web/src/components/WorkspaceMenu.tsx": [
-    "1f062dc03586a2e8300a8669fe31002ebf44ddd9e29fe89e37edcaa679a445ff",
-    "bb25ac5c0973c10e4aaf298893a3474aa66b99b585455b3aa8772c275c7a63ed"
+  "apps/web/src/components/marketing/PublicAppLinks.tsx": [
+    "62ff6a3dabd1a73e5e13b859cbfab00770ac721731b253e0d0a75d86eef9fd31",
+    "d8846d86b92192bbcb6c5bbaed532c96df83dcaed21a2e7c1f5831497653ef64"
   ]
 }

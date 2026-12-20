@@ -1,6 +1,6 @@
 # Nexadly tours and personal navigation
 
-Incremental overlay on the running bd0d407e release only. Never deploy this sparse source by itself or merge it into main. For the runtime, verify each before and after SHA-256 in tour-files.json, then copy the listed paths to a new copy of that release. A null before hash requires a new file. The older preimages.json belongs to a previous deployment.
+Incremental overlay on the running 4d0aa22e release only. Never deploy this sparse source by itself or merge it into main. For the runtime, verify each before and after SHA-256 in tour-files.json, then copy the listed paths to a new copy of that release. A null before hash requires a new file. The older preimages.json belongs to a previous deployment.
 
 Build only web with the existing production profile. Keep the API, worker and data volumes intact. No new DB migration or external provider settings are needed. Roll back by reapplying the prior API and web image pins and restoring the previous current link.
 
