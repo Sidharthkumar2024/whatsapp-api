@@ -35,6 +35,13 @@ Updated 20 December 2026. This record separates completed source work, release v
 13. YouTube channel exists. Publication and platform scheduling require a separate authorized post. The owner requested video files for posting.
 14. Audit each competitor comparison by actual package and vendor source. Avoid implying exact feature parity, unlimited capacity or guaranteed savings from subscription-price benchmarks.
 
+## Verified release evidence
+
+- Pricing, builder and billing-period release deployed as 93daffc0800e3fb9f7478e9e1d74356ed011d3ba. Twelve prices were published transactionally and the public API returned all twelve plus Free.
+- 23 chatbot browser tests and two Learn browser tests passed against the updated local UI. Desktop/mobile pricing checks covered all three terms, exact fractional rupees and aligned card actions.
+- 32 focused financial tests passed, including a quarterly subtotal, 18% test tax and three-month offer. 27 authentication/signup tests passed, including exact-SKU preservation in verification and resend. These tests use controlled fixtures and do not establish real-provider payment or messaging success.
+- Additional API-only verification handoff fix retains the exact selected SKU without changing named legacy intents.
+
 ## Release acceptance
 
 - Run API and web typechecks and focused financial tests.
