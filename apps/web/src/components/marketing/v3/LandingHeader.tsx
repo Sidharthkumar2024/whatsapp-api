@@ -3,7 +3,7 @@
 // Landing header (v3): clear over the black hero, white once the page scrolls.
 // On phones the links fold into a menu.
 
-import Image from "next/image";
+import { PublicBrandLockup } from "../PublicBrandLockup";
 import Link from "next/link";
 import { ArrowRight, ChevronDown, Menu, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
@@ -108,9 +108,8 @@ export function LandingHeader({ productName, links, signInHref, startHref, light
     <header ref={header} data-solid={solid} className={`${styles.header} fixed inset-x-0 top-0 z-40 border-b border-transparent`}>
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-7">
-          <Link href="/" className="flex shrink-0 items-center gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#4ade80]">
-            <Image src="/brand/nexadly-mark.png" width={30} height={30} alt="" priority className="h-7 w-7 sm:h-[30px] sm:w-[30px]" />
-            <span className={`whitespace-nowrap text-sm font-extrabold tracking-tight sm:text-base ${solid ? "text-[#0a0a0b]" : "text-white"}`}>{productName}</span>
+          <Link href="/" aria-label={`${productName} home`} className="flex shrink-0 items-center gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#4ade80]">
+            <PublicBrandLockup dark={!solid} />
           </Link>
           <nav data-public-desktop aria-label="Main" onKeyDownCapture={enterPanel} className="hidden xl:block">
             <ul className="flex items-center gap-3">

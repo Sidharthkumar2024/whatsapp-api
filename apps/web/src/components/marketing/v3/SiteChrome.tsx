@@ -2,7 +2,7 @@
 // header sits clear over each page's dark top band and turns white on scroll;
 // the footer is dark with three link columns.
 
-import Image from "next/image";
+import { PublicBrandLockup } from "../PublicBrandLockup";
 import Link from "next/link";
 import { INDUSTRIES } from "../industries";
 import { PUBLIC_PRODUCTS } from "../../../content/products";
@@ -34,7 +34,7 @@ export function SiteFooter() {
   return (
   <footer className="border-t border-white/[0.06] bg-[#0a0a0b] px-4 pb-8 pt-16 text-white sm:px-6 lg:px-8">
     <div className="mx-auto max-w-7xl">
-      <div className="flex flex-col justify-between gap-8 border-b border-white/10 pb-10 lg:flex-row lg:items-end"><div><Link href="/" className="inline-flex items-center gap-3"><Image src="/brand/nexadly-mark.png" width={36} height={36} alt="" className="rounded-lg bg-white p-1"/><span className="text-xl font-extrabold">{PRODUCT_NAME}</span></Link><p className="mt-4 max-w-xl text-sm leading-7 text-white/65">WhatsApp marketing, customer conversations and AI-assisted workflows, by {COMPANY_BRAND}.</p><p className="mt-4 text-sm text-white/75">Support: <a href="tel:+919355990081" className="underline underline-offset-4">+91 93559 90081</a> · <a href="https://wa.me/919355990081" className="underline underline-offset-4">WhatsApp</a></p></div><PublicAppLinks/></div>
+      <div className="flex flex-col justify-between gap-8 border-b border-white/10 pb-10 lg:flex-row lg:items-end"><div><Link href="/" className="inline-flex items-center gap-3"><PublicBrandLockup dark/></Link><p className="mt-4 max-w-xl text-sm leading-7 text-white/65">WhatsApp marketing, customer conversations and AI-assisted workflows, by {COMPANY_BRAND}.</p><p className="mt-4 text-sm text-white/75">Support: <a href="tel:+919355990081" className="underline underline-offset-4">+91 93559 90081</a> · <a href="https://wa.me/919355990081" className="underline underline-offset-4">WhatsApp</a></p></div><PublicAppLinks/></div>
       <div className="grid gap-9 pt-10 sm:grid-cols-2 lg:grid-cols-5">
         <FooterColumn title="Products" links={PUBLIC_PRODUCTS.map(p=>[p.title,`/platform-products/${p.slug}`] as const)}/>
         <FooterColumn title="Features" links={[["Shared inbox","/features/inbox"],["Campaigns","/features/campaigns"],["AI agents","/features/ai-agents"],["Chatbot builder","/features/workflows"],["WhatsApp forms","/features/forms"],["Templates","/features/templates"],["Commerce","/features/commerce"],["Calling Beta","/features/calling"],["All platform features","/features"]]}/>

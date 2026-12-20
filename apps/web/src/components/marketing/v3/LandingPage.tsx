@@ -125,8 +125,8 @@ export function LandingPage() {
         <section aria-labelledby="hero-title" className={experience.featureHero}>
           <div className={experience.heroInner}>
             <div className={experience.heroCopy}>
-              <p>AI-POWERED WHATSAPP MARKETING & CUSTOMER AUTOMATION</p>
-              <h1 id="hero-title">Better conversations.<br/><span style={{color:"#09834a"}}>More possibilities.</span></h1>
+              <p>WHATSAPP FOR SHOPIFY, WOOCOMMERCE & CUSTOMER TEAMS</p>
+              <h1 id="hero-title">Your customers.<br/><span>Your WhatsApp workspace.</span></h1>
               <p>Bring WhatsApp support and marketing to your Shopify or WooCommerce customer journey. Organise enquiries, prepare consent-aware campaigns and connect supported order workflows with a shared team inbox.</p>
               <div className={experience.heroActions}><a href={START}>Start free <ArrowRight size={17}/></a><ProductFilmButton label="Watch product tour"/></div>
               <div className={experience.trust}><span><CheckCircle2 size={16}/>Free plan</span><span><CheckCircle2 size={16}/>No card needed</span><span><CheckCircle2 size={16}/>WhatsApp Cloud API</span></div>
@@ -150,7 +150,6 @@ export function LandingPage() {
 
         <LandingCommerce />
         <LandingFilm />
-        <OwnedReels />
         <ProductWalkthrough />
 
         {/* Shared inbox, with the channel orbit */}
@@ -180,6 +179,7 @@ export function LandingPage() {
 
         <LandingFeatureDirectory />
         <LandingIndustries />
+        <OwnedReels />
         <LandingJournal />
 
         {/* Everything else */}
