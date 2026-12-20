@@ -4,6 +4,9 @@ import {
   CalendarCheck,
   Camera,
   GitBranch,
+  FileText,
+  Users,
+  Code2,
   Inbox,
   Megaphone,
   MessagesSquare,
@@ -70,6 +73,36 @@ export const useCases = [
 ];
 
 export const featurePages = {
+  templates: {
+    title: "WhatsApp Templates", intro: "Start with an editable message, preview your variables and submit the finished template to the connected Meta account.", icon: FileText,
+    bullets: ["Search industry starters and create a blank draft.", "Preview body variables, media headers and supported buttons before submission.", "Review the approval status received from Meta.", "Use the exact approved template in eligible campaigns and conversations."],
+    workflow: ["Choose a starter", "Write your message", "Add samples", "Submit to Meta", "Review status"],
+  },
+  forms: {
+    title: "WhatsApp Forms", intro: "Collect an enquiry inside WhatsApp with editable fields, sequential screens and answers your team can use.", icon: FileText,
+    bullets: ["Choose a form starter or begin with a blank draft.", "Arrange fields and screens while checking the phone preview.", "Map compatible answers to the original recipient's contact fields.", "Publish through the connected Meta account and send within the eligible conversation window."],
+    workflow: ["Choose a starter", "Arrange fields", "Review screens", "Publish with Meta", "Review responses"],
+  },
+  contacts: {
+    title: "Contacts and Segments", intro: "Bring customer details, labels and recorded WhatsApp consent into an organised audience for your team.", icon: Users,
+    bullets: ["Preview CSV, pasted data or connected Google Sheets before import.", "Map columns and record consent before campaign use.", "Use contact fields, labels and saved groups to organise the audience.", "Review duplicates and merge only after an explicit confirmation."],
+    workflow: ["Preview import", "Map columns", "Record consent", "Organise contacts", "Build your audience"],
+  },
+  "website-chat": {
+    title: "Website Live Chat", intro: "Give visitors a clear welcome, collect the details they choose to share and bring website conversations into your team inbox.", icon: MessagesSquare,
+    bullets: ["Install your workspace widget on the website you control.", "Collect name and phone before beginning a conversation.", "Use Home and Messages to move between the welcome and chat.", "Reply through the shared inbox; the public site requires a configured support workspace."],
+    workflow: ["Configure workspace", "Install widget", "Welcome visitor", "Open conversation", "Team replies"],
+  },
+  "developer-api": {
+    title: "Developer API", intro: "Connect your applications to tenant-scoped endpoints and signed events, with clear ownership of each customer workflow.", icon: Code2,
+    bullets: ["Keep tenant API keys in your server environment.", "Use a stable event ID when triggering an existing active flow.", "Connect an existing contact and an authorised workflow target.", "Inspect responses and recorded results before retrying unconfirmed operations."],
+    workflow: ["Read the docs", "Create a key", "Connect a contact", "Send an event", "Inspect the result"],
+  },
+  "claude-mcp": {
+    title: "Claude and MCP — Coming soon", intro: "A planned way to connect AI assistants to explicitly scoped workspace tools. This connector is not available yet.", icon: Code2,
+    bullets: ["Planned tool scopes for workspace data and permitted actions.", "Planned review of the connected assistant and requested access.", "Human approval will remain necessary for consequential actions.", "Use the existing developer API and signed webhooks today; no hosted MCP endpoint is provisioned."],
+    workflow: ["Proposed connection", "Review scopes", "Choose tools", "Review actions", "Track outcomes"],
+  },
   inbox: {
     title: "Shared WhatsApp Inbox",
     intro:
@@ -224,16 +257,16 @@ export const featurePages = {
     workflow: ["Add services", "Set availability", "Share a booking link", "Confirm a visit", "Send reminders"],
   },
   calling: {
-    title: "Calling from Your Business Account",
-    intro: "Manage supported calls alongside your team inbox, customer context and call history.",
+    title: "WhatsApp Calling Beta",
+    intro: "Keep eligible incoming human WhatsApp calls close to your customer conversation. Availability depends on Meta and the connected number; this is not AI calling.",
     icon: Phone,
     bullets: [
       "Check whether calling is available for your connected number and account.",
-      "Use the supported calling controls while your browser or Android app is open.",
+      "Browser incoming-call controls are a beta; native mobile acceptance requires device testing.",
       "Review recorded call outcomes and related customer information.",
-      "Manage provider configuration and call flows through the existing Calling module.",
+      "Outgoing WhatsApp Calling is coming soon; check the supported direction before activation.",
     ],
-    workflow: ["Connect a provider", "Check availability", "Open the customer", "Make or answer a call", "Review the outcome"],
+    workflow: ["Connect your number", "Check Meta eligibility", "Open the conversation", "Answer an eligible call", "Review the outcome"],
   },
 } as const;
 

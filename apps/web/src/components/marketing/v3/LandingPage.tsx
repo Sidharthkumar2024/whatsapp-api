@@ -1,9 +1,12 @@
-// Home page (landing v3): black hero with animated dot scenes, a channel
-// strip, alternating feature sections, an everything-else grid, live plans,
-// FAQ, a closing band and a dark footer. Copy lives in ./content.ts and
-// ../v2/landingContent.ts; every claim there maps to a shipped feature.
+// Public landing: original light-green product experience, guided demos,
+// complete feature and industry directories, journal, plans and support.
 
 import Link from "next/link";
+import { FeatureDemo } from "../experience/FeatureDemo";
+import { ProductFilmButton } from "../experience/ProductFilmButton";
+import { LandingFilm, LandingFeatureDirectory, LandingIndustries, LandingJournal } from "../experience/LandingDiscovery";
+import experience from "../experience/experience.module.css";
+import { CheckCircle2 } from "lucide-react";
 import { ProductWalkthrough } from "../experience/ProductWalkthrough";
 import { ArrowRight, Clock, Phone, Sparkles } from "lucide-react";
 import { PRODUCT_NAME } from "../../../lib/brand";
@@ -25,9 +28,9 @@ const SIGN_IN = customerPortalHref("/login");
 const START = customerPortalHref("/signup");
 const CALLING: Story = {
   id: "calling", eyebrow: "Supported calling", title: "Calls with context,", highlight: "your team stays connected.",
-  text: "Manage supported calls alongside your business inbox and customer history. Availability depends on your connected number, provider and account.",
+  text: "Keep eligible incoming human WhatsApp calls alongside your customer conversation. Calling Beta depends on Meta and your connected number; outgoing calling is coming soon.",
   points: [
-    { Icon: Phone, title: "Check availability first", text: "Use supported calling controls while your browser or Android app is open." },
+    { Icon: Phone, title: "Check availability first", text: "Answer eligible incoming human WhatsApp calls in the browser Beta. Native mobile calling requires device testing." },
     { Icon: Clock, title: "Keep the customer context", text: "Review recorded call outcomes and customer information together." },
   ],
 };
@@ -101,11 +104,7 @@ function StorySection({ story, graphicFirst, tint }: { story: Story; graphicFirs
           )}
         </div>
         <Reveal className={graphicFirst ? "lg:order-first" : ""}>
-          <div className={`${styles.blackCard} mx-auto w-full max-w-[520px] rounded-[28px] p-7 sm:p-9`}>
-            {story.id === "calling" || story.id === "ads" || story.id === "commerce"
-              ? <LandingMotion kind={story.id} />
-              : <PixelArt scenes={STORY_ART[story.id] ?? []} interval={5000} className="max-w-[360px]" />}
-          </div>
+          <FeatureDemo compact slug={story.id === "calling" ? "calling" : ({ai:"ai-agents",chatbots:"workflows",campaigns:"campaigns",ads:"integrations",social:"social",pipeline:"contacts",bookings:"appointments",commerce:"commerce"} as Record<string,string>)[story.id] ?? "inbox"} />
         </Reveal>
       </div>
     </section>
@@ -120,44 +119,21 @@ export function LandingPage() {
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:font-semibold">
         Skip to content
       </a>
-      <LandingHeader productName={PRODUCT_NAME} links={SITE_LINKS} signInHref={SIGN_IN} startHref={START} />
+      <LandingHeader light productName={PRODUCT_NAME} links={SITE_LINKS} signInHref={SIGN_IN} startHref={START} />
 
       <main id="main-content" tabIndex={-1}>
-        {/* Hero */}
-        <section aria-labelledby="hero-title" className={`${styles.hero} relative isolate flex min-h-[92svh] flex-col overflow-hidden pt-24 text-white`}>
-          <div className="mx-auto grid w-full max-w-7xl flex-1 items-center gap-12 px-4 py-10 sm:px-6 lg:grid-cols-[1.08fr_0.92fr] lg:px-8">
-            <div>
-              <h1 id="hero-title" className={`${styles.heading} text-[clamp(2.2rem,5.4vw,4.75rem)]`}>
-                <span className={`block [text-wrap:balance] ${styles.muted} ${styles.enter}`}>{HERO.lead}</span>
-                <span className={`block [text-wrap:balance] text-white ${styles.enter}`} style={{ animationDelay: "120ms" }}>{HERO.rest}</span>
-              </h1>
-              <p style={{ animationDelay: "240ms" }} className={`${styles.enter} mt-6 max-w-xl text-base leading-7 text-white/60 sm:text-lg sm:leading-8`}>{HERO.text}</p>
-              <div style={{ animationDelay: "360ms" }} className={`${styles.enter} mt-9 flex flex-wrap gap-3`}>
-                <a href={START} className={styles.primaryButton}>{HERO.primary}<ArrowRight aria-hidden="true" className="h-4 w-4" /></a>
-                <a href="#features" className={styles.ghostButton}>{HERO.secondary}<ArrowRight aria-hidden="true" className="h-4 w-4" /></a>
-              </div>
-              <p style={{ animationDelay: "480ms" }} className={`${styles.enter} mt-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-white/45`}>
-                <Sparkles aria-hidden="true" className="h-3.5 w-3.5 text-[#4ade80]" />
-                {HERO.note.join(" · ")}
-              </p>
+        <section aria-labelledby="hero-title" className={experience.featureHero}>
+          <div className={experience.heroInner}>
+            <div className={experience.heroCopy}>
+              <p>AI-POWERED WHATSAPP MARKETING & CUSTOMER AUTOMATION</p>
+              <h1 id="hero-title">Better conversations.<br/><span style={{color:"#09834a"}}>More possibilities.</span></h1>
+              <p>Your WhatsApp marketing, AI assistance and customer operations, in one connected workspace. Build useful journeys from the first enquiry to the next order.</p>
+              <div className={experience.heroActions}><a href={START}>Start free <ArrowRight size={17}/></a><ProductFilmButton label="Watch product tour"/></div>
+              <div className={experience.trust}><span><CheckCircle2 size={16}/>Free plan</span><span><CheckCircle2 size={16}/>No card needed</span><span><CheckCircle2 size={16}/>WhatsApp Cloud API</span></div>
             </div>
-            <div style={{ animationDelay: "300ms" }} className={styles.enter}><PixelArt scenes={HERO_SCENES} className="max-w-[460px]" /></div>
+            <div className={experience.heroVisual}><FeatureDemo slug="inbox"/></div>
           </div>
-          <div className="border-t border-white/[0.06] py-5">
-            <div className={`${styles.marquee} overflow-hidden`}>
-              <div className={styles.marqueeTrack}>
-                {[false, true].map((hidden) => (
-                  <ul key={String(hidden)} aria-hidden={hidden || undefined} className="flex shrink-0 items-center gap-10 pe-10">
-                    {MARQUEE.map(({ label, Icon }) => (
-                      <li key={label} className="flex items-center gap-2 whitespace-nowrap text-sm font-semibold text-white/80">
-                        <Icon aria-hidden="true" className="h-4 w-4 text-[#4ade80]" />{label}
-                      </li>
-                    ))}
-                  </ul>
-                ))}
-              </div>
-            </div>
-          </div>
+          <div className={experience.linkRow} style={{maxWidth:1200,margin:"45px auto 0"}}><a href="#all-features">Explore features</a><a href="#industries">Find your industry</a><a href="#journal">Read practical guides</a><a href="/product-tour#guided-tour">Try the guided tour ↗</a></div>
         </section>
 
         {/* Channels */}
@@ -172,10 +148,11 @@ export function LandingPage() {
           </ul>
         </section>
 
+        <LandingFilm />
         <ProductWalkthrough />
 
         {/* Shared inbox, with the channel orbit */}
-        <section id="features" aria-labelledby="features-title" className="scroll-mt-20 bg-[#f4f4f5] px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
+        <section id="features" aria-labelledby="features-title" className="scroll-mt-20 overflow-hidden bg-[#f4f4f5] px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
           <div className="mx-auto grid max-w-7xl items-center gap-12 lg:grid-cols-2 lg:gap-20">
             <div>
               <Reveal>
@@ -199,6 +176,10 @@ export function LandingPage() {
           <StorySection key={story.id} story={story} graphicFirst={i % 2 === 0} tint={i % 2 === 1} />
         ))}
 
+        <LandingFeatureDirectory />
+        <LandingIndustries />
+        <LandingJournal />
+
         {/* Everything else */}
         <section aria-labelledby="grid-title" className="border-t border-[#ececf0] bg-white px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
           <div className="mx-auto max-w-7xl">
@@ -219,7 +200,7 @@ export function LandingPage() {
         </section>
 
         {/* Pricing */}
-        <section id="pricing" aria-labelledby="pricing-title" className="scroll-mt-20 bg-[#f4f4f5] px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
+        <section id="pricing" aria-labelledby="pricing-title" className="scroll-mt-20 overflow-hidden bg-[#f4f4f5] px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
           <div className="mx-auto max-w-7xl">
             <div className="flex flex-wrap items-end justify-between gap-6">
               <Reveal>

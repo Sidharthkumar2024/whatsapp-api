@@ -123,3 +123,12 @@
     animation: none !important;
   }
 }
+
+/* Opt-in light experience; legacy page palettes remain unchanged. */
+.fresh :is(main > section:first-child, main > div:first-child > section:first-child){background:radial-gradient(ellipse at 85% 15%,#ddf6e3,transparent 60%),#f6fcf7 !important;color:#173723;border-color:#d9e8dd !important}
+.fresh :is(main > section:first-child, main > div:first-child > section:first-child)::before{display:none}
+.fresh :is(main > section:first-child, main > div:first-child > section:first-child) h1{color:#102b1b !important;animation:none}
+.fresh :is(main > section:first-child, main > div:first-child > section:first-child) h1 ~ p{color:#53695b !important;animation:none}
+.fresh :is(main > section:first-child, main > div:first-child > section:first-child) [class*="uppercase"]{color:#177541 !important}
+.fresh :is(main > section:first-child, main > div:first-child > section:first-child) h1 span{background:none !important;color:#0a8549 !important;-webkit-text-fill-color:#0a8549 !important}
+.fresh :is(main > section:first-child, main > div:first-child > section:first-child) nav[aria-label="Breadcrumb"]{color:#42684e}

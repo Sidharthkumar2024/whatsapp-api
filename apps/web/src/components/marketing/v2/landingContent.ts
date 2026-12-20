@@ -65,7 +65,7 @@ export const STORIES: Story[] = [
     highlight: "from your own facts.",
     text: "Give it your price list, FAQs and documents. It replies in the customer's language, books slots and hands the chat to a person when it isn't sure.",
     points: [
-      { Icon: BrainCircuit, title: "Knowledge base", text: "Answers come only from the documents and pages you add." },
+      { Icon: BrainCircuit, title: "Knowledge base", text: "Ground replies in your saved documents and configure fallback behaviour." },
       { Icon: Users, title: "Hand-over to people", text: "Unsure or upset customers go straight to your team with the full chat." },
       { Icon: KeyRound, title: "Your own AI key", text: "Pay your AI provider directly; keys are encrypted and never shown again." },
       { Icon: Gauge, title: "Spend you control", text: "Daily and monthly limits per business account, plus a log of every key change." },
@@ -93,9 +93,9 @@ export const STORIES: Story[] = [
     eyebrow: "Campaigns & reminders",
     title: "Messages that go out",
     highlight: "right on time.",
-    text: "Schedule broadcasts once or on repeat, aim them at filters re-checked before every send, and let reminders handle appointments, EMIs, renewals and carts.",
+    text: "Schedule a broadcast, review your opted-in audience and configure reminders for supported customer events. Recurring campaigns are available when enabled for your workspace.",
     points: [
-      { Icon: Repeat, title: "Scheduled or repeating", text: "Daily, weekly, monthly or until you stop it, in your local time." },
+      { Icon: Repeat, title: "Scheduled or repeating", text: "One-time scheduling, with recurring options where enabled for your workspace." },
       { Icon: Target, title: "Audiences that stay current", text: "Tags and activity filters are checked again before each send." },
       { Icon: Bell, title: "Auto reminders", text: "Quiet hours, a daily limit per customer, and stop tags like “paid”." },
       { Icon: BarChart3, title: "Honest reports", text: "Delivered, read, replied within three days, and who was skipped and why." },
@@ -157,8 +157,8 @@ export const STORIES: Story[] = [
     points: [
       { Icon: CalendarCheck, title: "A calendar per person", text: "Each person's own hours, services and time off; bookings go to someone free." },
       { Icon: Bell, title: "Day-before reminders", text: "Sent only for confirmed bookings, never for cancelled ones." },
-      { Icon: Star, title: "Review requests", text: "Ask happy customers for a review once the visit is done." },
-      { Icon: Bot, title: "AI receptionist", text: "Answers, books and collects payment on its own, around the clock." },
+      { Icon: Star, title: "Review requests", text: "Collect post-visit feedback and review the responses with your team." },
+      { Icon: Bot, title: "Guided booking", text: "Connect service questions and available booking steps, with a human handoff when needed." },
     ],
   },
   {
@@ -180,7 +180,7 @@ export const STORIES: Story[] = [
 
 
 export const FAQS = [
-  { q: "Is this the official WhatsApp API?", a: "Yes. Numbers connect through Meta's own sign-up window to the WhatsApp Cloud API — no WhatsApp Web automation and no risk of a ban for using unofficial tools." },
+  { q: "Is this the official WhatsApp API?", a: "Numbers connect through Meta's signup flow to the WhatsApp Cloud API. Meta policies, account eligibility and messaging limits still apply." },
   { q: "Which channels can my team answer from?", a: "WhatsApp, Instagram, Messenger and your website chat share one inbox. Email and SMS campaigns and Facebook and Instagram posts run from the same business account." },
   { q: "Can I use my own AI provider?", a: "Yes. Add a key from OpenAI, Anthropic, Google Gemini and others. The AI answers from your own documents and hands over to a person when it isn't sure." },
   { q: "What do I pay for?", a: "Your plan covers the software. WhatsApp's own charges per message are shown separately — use the cost calculator to estimate them." },

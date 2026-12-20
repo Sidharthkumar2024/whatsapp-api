@@ -1348,3 +1348,12 @@ Collapsed at the end of each calendar month.
 - [x] Refresh live-chat Home/Messages navigation and retain isolated preview.
 - [x] Render original horizontal and vertical product films.
 - [ ] Deploy after source-specific API release checks and authenticated VPS transport are available.
+
+### Expanded public product experience (20 Dec 2026)
+
+- [x] Light-green landing with full feature, industry and original journal directories.
+- [x] Nineteen feature detail pages, including explicitly planned Claude/MCP.
+- [x] Alternating industry use-case visuals and six-chapter guided tour.
+- [x] Original 48-second SaaS UI film and accessible video modal.
+- [x] Play Store-labelled button opens the current APK until a real listing is configured.
+- [ ] Production rollout and provider activation remain separate from local public UI acceptance.

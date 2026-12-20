@@ -34,8 +34,9 @@ function NavigationGroups({ item, close, mobile = false }: { item: PublicNavigat
   </>;
 }
 
-export function LandingHeader({ productName, links, signInHref, startHref }: {
+export function LandingHeader({ productName, links, signInHref, startHref, light = false }: {
   productName: string;
+  light?: boolean;
   links: readonly PublicNavigationItem[];
   signInHref: string;
   startHref: string;
@@ -99,7 +100,7 @@ export function LandingHeader({ productName, links, signInHref, startHref }: {
     const items = detail.querySelectorAll<HTMLAnchorElement>("a");
     (event.key === "ArrowUp" ? items[items.length - 1] : items[0])?.focus();
   }
-  const solid = scrolled || open || desktopOpen;
+  const solid = light || scrolled || open || desktopOpen;
   const link = solid ? "text-[#55555f] hover:text-[#0a0a0b]" : "text-white/80 hover:text-white";
   const accountButton = `inline-flex min-h-11 items-center justify-center rounded-lg border px-3 py-2 text-sm font-semibold transition-colors motion-reduce:transition-none ${focus} ${solid ? "border-[#d4d9d5] bg-white text-[#222827] hover:bg-[#f3f5f3]" : "border-white/30 bg-white/[0.08] text-white hover:bg-white/15"}`;
 

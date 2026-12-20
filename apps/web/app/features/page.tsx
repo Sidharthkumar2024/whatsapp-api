@@ -10,7 +10,7 @@ export const metadata: Metadata = publicPageMetadata("/features", "Platform feat
 
 export default function FeaturesPage() {
   return (
-    <MarketingPageShell>
+    <MarketingPageShell light>
       <section className="px-4 py-16 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-500">Nexa Flow platform</p>

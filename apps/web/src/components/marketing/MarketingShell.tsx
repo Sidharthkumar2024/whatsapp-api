@@ -202,8 +202,8 @@ export function MarketingFooter() {
 }
 
 /** Every public page uses the home page's header, footer and look (ADR-092). */
-export function MarketingPageShell({ children }: { children: React.ReactNode }) {
-  return <SiteShell>{children}</SiteShell>;
+export function MarketingPageShell({ children, light = false }: { children: React.ReactNode; light?: boolean }) {
+  return <SiteShell light={light}>{children}</SiteShell>;
 }
 
 export function SectionHeader({

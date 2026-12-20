@@ -1,3 +1,5 @@
+import { FeatureDemo } from "../../../src/components/marketing/experience/FeatureDemo";
+import experience from "../../../src/components/marketing/experience/experience.module.css";
 import { IndustryJourney } from "../../../src/components/marketing/experience/IndustryJourney";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -35,7 +37,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ slug:
   const signupHref = customerPortalHref("/signup");
 
   return (
-    <MarketingPageShell>
+    <MarketingPageShell light>
       <PublicBreadcrumbs items={[{ label: "Home", path: "/" }, { label: "Industries", path: "/industries" }, { label: name, path: `/industries/${slug}` }]} />
       <section className="border-b border-[#e4e4eb] bg-[radial-gradient(ellipse_at_top_right,#e3efcc,transparent_58%),linear-gradient(145deg,#f9fbf4_40%,#f3faf6)] px-4 pb-12 pt-10 sm:px-6 lg:px-8 lg:pt-14">
         <div className="mx-auto grid max-w-7xl gap-10 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-center">
@@ -58,7 +60,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ slug:
             </div>
           </div>
           <figure className="rounded-[24px] border border-[#dfe8d5] bg-[#efe9e0] p-4 shadow-[0_24px_60px_rgba(31,29,73,.10)]">
-            <figcaption className="sr-only">Example conversation</figcaption>
+            <figcaption className="mb-4 text-xs font-semibold uppercase tracking-wide text-[#4c6c52]">Illustrative customer conversation</figcaption>
             <ul className="space-y-2.5">
               {chat.map((m, i) => (
                 <li key={i} className={`flex ${m.from === "business" ? "justify-end" : "justify-start"}`}>
@@ -77,15 +79,14 @@ export default async function IndustryPage({ params }: { params: Promise<{ slug:
       <section aria-labelledby="use-cases" className="bg-white px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
         <div className="mx-auto max-w-7xl">
           <h2 id="use-cases" className="nx-display text-3xl text-[#17171f]">What it does for you</h2>
-          <ul className="mt-8 grid gap-4 md:grid-cols-2">
-            {useCases.map((u) => (
-              <li key={u.title} className="rounded-2xl border border-[#e4e4eb] p-5">
-                <h3 className="flex items-start gap-2 font-bold text-[#17171f]"><CheckCircle2 aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-[#34571b]" />{u.title}</h3>
-                <p className="mt-2 text-sm leading-6 text-[#565663]">{u.text}</p>
-                <Link href={u.href} className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-[#34571b] hover:underline">{u.link} <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" /></Link>
-              </li>
+          <div className="mt-8">
+            {useCases.map((u,index) => (
+              <div key={u.title} className={`${experience.split} ${experience.storyRow}`}>
+                <div className={experience.storyCopy}><span>USE CASE {String(index+1).padStart(2,"0")}</span><h3>{u.title}</h3><p>{u.text}</p><Link href={u.href}>{u.link}<ArrowRight size={16} aria-hidden="true"/></Link></div>
+                <FeatureDemo compact slug={u.href.includes("campaign")?"campaigns":u.href.includes("analytics")?"analytics":u.href.includes("appointment")?"appointments":u.href.includes("integrations")?"commerce":u.href.includes("workflow")?"workflows":"inbox"}/>
+              </div>
             ))}
-          </ul>
+          </div>
         </div>
       </section>
 

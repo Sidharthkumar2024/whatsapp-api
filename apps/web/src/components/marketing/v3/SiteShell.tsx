@@ -10,13 +10,13 @@ import { SalesChatButton, SITE_LINKS, SiteFooter } from "./SiteChrome";
 import landing from "./landing.module.css";
 import styles from "./site.module.css";
 
-export function SiteShell({ children }: { children: ReactNode }) {
+export function SiteShell({ children, light = false }: { children: ReactNode; light?: boolean }) {
   return (
-    <div className={`${landing.page} ${styles.site} min-h-full`}>
+    <div className={`${landing.page} ${styles.site} ${light ? styles.fresh : ""} min-h-full`}>
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:font-semibold">
         Skip to content
       </a>
-      <LandingHeader productName={PRODUCT_NAME} links={SITE_LINKS} signInHref={customerPortalHref("/login")} startHref={customerPortalHref("/signup")} />
+      <LandingHeader light={light} productName={PRODUCT_NAME} links={SITE_LINKS} signInHref={customerPortalHref("/login")} startHref={customerPortalHref("/signup")} />
       <main id="main-content" tabIndex={-1}>{children}</main>
       <SiteFooter />
       <SalesChatButton />

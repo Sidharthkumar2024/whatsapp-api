@@ -1,146 +1,25 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight } from "lucide-react";
-import {
-  CheckList,
-  MarketingPageShell,
-  SectionHeader,
-} from "../../../src/components/marketing/MarketingShell";
-import { CompactProductPreview } from "../../../src/components/marketing/ProductMockup";
-import { featurePages, productPillars } from "../../../src/components/marketing/data";
-import { PRODUCT_NAME } from "../../../src/lib/brand";
+import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { MarketingPageShell } from "../../../src/components/marketing/MarketingShell";
+import { featurePages } from "../../../src/components/marketing/data";
+import { FeatureDemo } from "../../../src/components/marketing/experience/FeatureDemo";
+import { ProductFilmButton } from "../../../src/components/marketing/experience/ProductFilmButton";
+import styles from "../../../src/components/marketing/experience/experience.module.css";
 import { customerPortalHref } from "../../../src/lib/portalLinks";
 import { publicPageMetadata } from "../../../src/lib/publicSeo";
 import { PublicBreadcrumbs } from "../../../src/components/marketing/PublicStructuredData";
-
-type FeatureSlug = keyof typeof featurePages;
-
-export function generateStaticParams() {
-  return Object.keys(featurePages).map((slug) => ({ slug }));
-}
-
-export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
-  const feature = featurePages[slug as FeatureSlug];
-  if (!feature) return {};
-  return publicPageMetadata(`/features/${slug}`, feature.title, feature.intro);
-}
-
-export default async function FeaturePage({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
-  const feature = featurePages[slug as FeatureSlug];
-  if (!feature) notFound();
-
-  const related = productPillars.filter((item) => item.href !== `/features/${slug}`);
-
-  return (
-    <MarketingPageShell>
-      <PublicBreadcrumbs items={[{ label: "Home", path: "/" }, { label: "Platform features", path: "/features" }, { label: feature.title, path: `/features/${slug}` }]} />
-      <section className="border-b border-slate-200 bg-white px-4 py-16 sm:px-6 lg:px-8">
-        <div className="mx-auto grid max-w-7xl gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:items-center">
-          <div>
-            <feature.icon className="h-9 w-9 text-emerald-500" />
-            <h1 className="mt-6 text-4xl font-semibold tracking-tight text-slate-950 md:text-6xl">
-              {feature.title}
-            </h1>
-            <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-600">
-              {feature.intro}
-            </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Link
-                href={customerPortalHref("/signup")}
-                className="inline-flex items-center justify-center gap-2 rounded-md bg-slate-950 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-800"
-              >
-                Get started
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-              <Link
-                href="/pricing"
-                className="inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-              >
-                See pricing
-              </Link>
-            </div>
-          </div>
-          <CompactProductPreview />
-        </div>
-      </section>
-
-      <section className="bg-slate-50 px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto grid max-w-7xl gap-12 lg:grid-cols-[0.9fr_1.1fr]">
-          <SectionHeader
-            title="Built for daily operators"
-            description="The feature is designed for teams that need clear controls, predictable state, and enough automation to reduce repetitive work without losing visibility."
-          />
-          <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-            <CheckList items={feature.bullets} />
-          </div>
-        </div>
-      </section>
-
-      <section className="bg-white px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-7xl">
-          <SectionHeader
-            align="center"
-            title="How the workflow feels in production"
-            description="Each module follows the same pattern: capture signal, apply rules or AI, route the next action, then record the outcome."
-          />
-          <div className="mt-12 grid gap-3 md:grid-cols-5">
-            {feature.workflow.map((step, index) => (
-              <div
-                key={step}
-                className="rounded-lg border border-slate-200 bg-white p-5 text-center shadow-sm"
-              >
-                <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-md bg-emerald-50 text-sm font-semibold text-emerald-700">
-                  {index + 1}
-                </div>
-                <div className="mt-4 text-sm font-semibold text-slate-950">{step}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="border-y border-slate-200 bg-slate-950 px-4 py-16 text-white sm:px-6 lg:px-8">
-        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-8 md:flex-row md:items-center">
-          <div>
-            <h2 className="text-3xl font-semibold tracking-tight">
-              Add {feature.title.toLowerCase()} to your WhatsApp stack.
-            </h2>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">
-              Create your business account, connect the channels you use and invite your team.
-            </p>
-          </div>
-          <Link
-            href={customerPortalHref("/signup")}
-            className="inline-flex items-center justify-center gap-2 rounded-md bg-emerald-500 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-400"
-          >
-            Create account
-            <ArrowRight className="h-4 w-4" />
-          </Link>
-        </div>
-      </section>
-
-      <section className="bg-white px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-7xl">
-          <SectionHeader title={`Explore more ${PRODUCT_NAME} modules`} />
-          <div className="mt-8 grid gap-4 md:grid-cols-3">
-            {related.slice(0, 3).map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm hover:border-emerald-200 hover:shadow-md"
-              >
-                <item.icon className="h-5 w-5 text-emerald-500" />
-                <div className="mt-4 font-semibold text-slate-950">{item.title}</div>
-                <p className="mt-2 text-sm leading-6 text-slate-600">
-                  {item.description}
-                </p>
-              </Link>
-            ))}
-          </div>
-        </div>
-      </section>
-    </MarketingPageShell>
-  );
+type FeatureSlug=keyof typeof featurePages;
+export function generateStaticParams(){return Object.keys(featurePages).map(slug=>({slug}));}
+export async function generateMetadata({params}:{params:Promise<{slug:string}>}){const{slug}=await params;const f=featurePages[slug as FeatureSlug];return f?publicPageMetadata(`/features/${slug}`,f.title,f.intro):{};}
+export default async function FeaturePage({params}:{params:Promise<{slug:string}>}){
+ const{slug}=await params;const feature=featurePages[slug as FeatureSlug];if(!feature)notFound();const planned=slug==="claude-mcp";const related=Object.entries(featurePages).filter(([key])=>key!==slug&&key!=="claude-mcp").slice(0,3);
+ return <MarketingPageShell light><PublicBreadcrumbs items={[{label:"Home",path:"/"},{label:"Platform features",path:"/features"},{label:feature.title,path:`/features/${slug}`}]} />
+ <section className={styles.featureHero}><div className={styles.heroInner}><div className={styles.heroCopy}><p>NEXA FLOW / {planned?"PRODUCT ROADMAP":"PLATFORM FEATURE"}</p><h1>{feature.title}</h1><p>{feature.intro}</p><div className={styles.heroActions}><Link href={planned?"/docs":customerPortalHref("/signup")}>{planned?"Explore the existing API":"Start with your workspace"}</Link><ProductFilmButton label="Watch the tour"/></div><div className={styles.notice}>{planned?"Coming soon. This page explains the proposed direction; it does not offer a working MCP connector.":slug==="calling"?"Incoming human WhatsApp Calling Beta. Meta eligibility and live audio acceptance are required. Outgoing calling is coming soon.":"Connect your account and check the permissions, plan and provider requirements for your chosen workflow."}</div></div><FeatureDemo slug={slug}/></div></section>
+ <nav className={styles.featureNav} aria-label="On this feature page"><a href="#capabilities">Capabilities</a><a href="#workflow">How it works</a><a href="#getting-started">Getting started</a><a href="#questions">Questions</a><a href="/product-tour">Product tour ↗</a></nav>
+ <section className={styles.section} id="capabilities"><div className={styles.inner}><div className={styles.sectionHead}><p className={styles.eyebrow}>THE DETAILS THAT MAKE A DIFFERENCE</p><h2>{planned?"A connection designed around clear permissions.":"More context. Fewer loose ends."}</h2><p>{feature.intro}</p></div><ul className={styles.checkList}>{feature.bullets.map(b=><li key={b}><CheckCircle2 size={21} aria-hidden="true"/>{b}</li>)}</ul></div></section>
+ <section className={`${styles.section} ${styles.tint}`} id="workflow"><div className={styles.inner}><div className={styles.split}><div className={styles.storyCopy}><span>{planned?"PROPOSED WORKFLOW":"FOLLOW THE WORKFLOW"}</span><h3>A next step your team can understand.</h3><p>{feature.bullets[0]} The sample workspace shows the sequence before you connect a live account.</p><Link href="/product-tour#guided-tour">Try the guided product tour <ArrowRight size={16}/></Link></div><FeatureDemo slug={slug}/></div><ol className={styles.steps}>{feature.workflow.map((step,i)=><li key={step}><span>0{i+1}</span><h3>{step}</h3></li>)}</ol></div></section>
+ <section className={styles.section} id="getting-started"><div className={styles.inner}><div className={styles.sectionHead}><p className={styles.eyebrow}>A PRACTICAL START</p><h2>{planned?"Build with the tools available today.":"Set up once. Check the important details."}</h2></div><div className={styles.cards}>{[{title:"Prepare your workspace",copy:"Use the correct business account, invite the people who need access and review their roles."},{title:"Connect the required services",copy:slug==="claude-mcp"?"MCP is planned. Existing tenant API endpoints and signed webhooks are documented today.":"Check the relevant number, connected store or channel. Provider approval and eligibility are separate from saving a connection."},{title:"Test your own workflow",copy:"Begin with a deliberate test. Inspect the recorded result before using a workflow with real customers."}].map(x=><article key={x.title} className={styles.card}><h3>{x.title}</h3><p>{x.copy}</p></article>)}</div><div className={styles.linkRow}><Link href="/docs">Developer documentation →</Link><Link href="/learn">Setup guides →</Link><Link href="/contact-us">Talk through your requirements →</Link></div></div></section>
+ <section className={`${styles.section} ${styles.tint}`} id="questions"><div className={styles.inner}><div className={styles.sectionHead}><p className={styles.eyebrow}>BEFORE YOU BEGIN</p><h2>A few useful answers.</h2></div><div className={styles.faq}><details><summary>Does this preview change a real account?</summary><p>No. The sample data and controls illustrate the workflow. Real actions take place in your authenticated workspace with the required permissions.</p></details><details><summary>{planned?"Can I connect Claude through MCP now?":"What do I need to use this feature?"}</summary><p>{planned?"No hosted MCP connector is available yet. You can use the documented API and webhooks for supported integrations.":feature.bullets[0]+" Availability also depends on your workspace plan, connected services and provider requirements."}</p></details><details><summary>Where can my team learn the setup?</summary><p>Open Nexa Flow Learn and the developer documentation, or contact support with the exact workflow and connected account you need help with.</p></details></div></div></section>
+ <section className={styles.section}><div className={styles.inner}><div className={styles.sectionHead}><p className={styles.eyebrow}>KEEP EXPLORING</p><h2>The rest of your customer journey.</h2></div><div className={styles.cards}>{related.map(([key,f])=><article key={key} className={styles.card}><f.icon size={24}/><h3>{f.title}</h3><p>{f.intro}</p><Link href={`/features/${key}`}>Explore the feature <ArrowRight size={15}/></Link></article>)}</div><div className={styles.linkRow}><Link href="/features">All platform features →</Link><Link href="/industries">Solutions by industry →</Link><Link href="/pricing">Compare plans →</Link></div></div></section></MarketingPageShell>;
 }

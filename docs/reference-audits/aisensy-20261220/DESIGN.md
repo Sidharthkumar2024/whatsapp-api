@@ -25,3 +25,12 @@ Original 28-second 1280x720 and 720x1280 H.264/AAC motion films use generated pe
 Web TypeScript and production build passed. Widget tests: 15 passed. Corporate checks: 56 HTML pages, 6258 internal links/assets and 55 reachable routes passed. Browser checks exercised Ads Agent selection, motion pause, industry search and journey, blog index, corporate support and chat Home/Messages. Video metadata loaded with duration 28 seconds and readyState 4.
 
 No production deployment occurred. The VPS private repository has no usable deployment credential. Full API release checking remains separate from focused widget tests because the shared installed Prisma client does not match the source schema. WhatsApp registration and real delivery remain unconfirmed; private registration PIN entry is required. Official Meta Partner status is not asserted without evidence.
+
+## Follow-up: extended marketing experience
+The owner subsequently requested a light green landing palette, a fuller feature directory and an Emovur-style SaaS tour. Emovur's homepage and promo were inspected: a roughly 51-second modal film mixes product interface scenes with zoom/pan transitions. Its blue brand colours and third-party business statistics were not reused. AiSensy's full spas-salons page was reviewed, including alternating use cases and feature visuals.
+
+Implemented a light-green landing hero, linked directories for 19 feature pages (including a clearly planned Claude/MCP page), ten industries and six original guides; each feature detail has a relevant illustrative scene, capabilities, setup sequence and questions. Existing industry use cases now alternate copy and sample interface scenes. A six-chapter interactive guided tour is distinct from live product actions. The new original 48-second SaaS tour shows eight UI chapters using fictional records, original compositions and the original soundtrack. It is not a live account recording.
+
+Play Store now points to the existing Android preview APK until a real listing is configured; its accessible label and title disclose the APK destination. Meta partnership, ISO and review awards are not asserted without evidence. Provider-dependent calling remains incoming human WhatsApp Calling Beta with outgoing coming soon.
+
+References: https://emovur.com/ and https://aisensy.com/industries/spas-salons .

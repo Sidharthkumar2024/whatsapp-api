@@ -9,7 +9,7 @@ export const metadata = publicPageMetadata("/industries", "WhatsApp for your ind
 
 export default function IndustriesPage() {
   return (
-    <MarketingPageShell>
+    <MarketingPageShell light>
       <section className="border-b border-[#e4e4eb] bg-[radial-gradient(ellipse_at_top_right,#e3efcc,transparent_58%),linear-gradient(145deg,#f9fbf4_40%,#f3faf6)] px-4 pb-12 pt-12 sm:px-6 lg:px-8 lg:pt-16">
         <div className="mx-auto max-w-7xl">
           <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#34571b]">Industries</p>

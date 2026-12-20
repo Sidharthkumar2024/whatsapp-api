@@ -11,9 +11,9 @@ export interface PublicNavigationItem extends PublicNavigationLink {
 }
 
 const featureCategory: Record<string, string> = {
-  inbox: "Conversations & customers", channels: "Conversations & customers", "comment-to-dm": "Conversations & customers", calling: "Conversations & customers",
-  campaigns: "Marketing & automation", social: "Marketing & automation", workflows: "Marketing & automation", "ai-agents": "Marketing & automation",
-  commerce: "Commerce & operations", appointments: "Commerce & operations", integrations: "Commerce & operations", analytics: "Commerce & operations", compliance: "Commerce & operations",
+  inbox: "Conversations & customers", contacts: "Conversations & customers", "website-chat": "Conversations & customers", channels: "Conversations & customers", "comment-to-dm": "Conversations & customers", calling: "Conversations & customers",
+  campaigns: "Marketing & automation", templates: "Marketing & automation", forms: "Marketing & automation", social: "Marketing & automation", workflows: "Marketing & automation", "ai-agents": "Marketing & automation",
+  commerce: "Commerce & operations", "developer-api": "Commerce & operations", "claude-mcp": "Commerce & operations", appointments: "Commerce & operations", integrations: "Commerce & operations", analytics: "Commerce & operations", compliance: "Commerce & operations",
 };
 const featureGroups = new Map<string, PublicNavigationLink[]>([
   ["Conversations & customers", []], ["Marketing & automation", []], ["Commerce & operations", []],
