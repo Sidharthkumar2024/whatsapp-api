@@ -37,11 +37,11 @@ function PlanCard({ plan }: { plan: PublicPlan }) {
 
   return (
     <article className={`flex flex-col rounded-[26px] border bg-white p-2 ${featured ? `${styles.featured} border-transparent shadow-[0_24px_60px_rgba(10,10,11,.12)]` : "border-[#e6e6ea] shadow-[0_1px_2px_rgba(10,10,11,.04)]"}`}>
-      <div className="flex h-[440px] flex-col rounded-[20px] bg-[#0a0a0b] p-4 text-white">
+      <div className="flex h-[320px] flex-col sm:h-[360px] rounded-[20px] bg-[#0a0a0b] p-4 text-white">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xl font-bold tracking-tight">{plan.displayName}</h3>
         </div>
-        <p className="mt-2 h-[7.5rem] text-sm leading-6 text-white/60">{plan.description}</p>
+        <p className="mt-2 text-sm leading-6 text-white/60">{plan.description}</p>
         <p className="mt-auto flex min-h-[66px] flex-col gap-1">
           <span className="text-[1.8rem] font-extrabold tracking-tight">{formatCurrencyFromPaisa(plan.priceInPaisa)}{custom ? "+" : ""}</span>
           <span className="text-sm text-white/55">{custom ? "starting" : `/${billingLabel(plan.billingCycle)}`}</span>
@@ -83,10 +83,10 @@ export function PricingCards() {
   const visible = plans.filter((plan) => PRIMARY.includes(plan.name));
   return (
     <div>
-      <div role="group" aria-label="Billing period" className="mb-7 flex flex-wrap justify-center gap-2">
+      <div role="group" aria-label="Billing period" className="mb-4 flex flex-wrap justify-center gap-2">
         {(["monthly", "quarterly", "annual"] as const).map(period => <button key={period} type="button" aria-pressed={cycle === period} onClick={() => setCycle?.(period)} className={`rounded-full border px-5 py-3 text-sm font-semibold ${cycle === period ? "bg-[#113b2c] text-white" : "bg-white text-[#113b2c]"}`}>{period === "monthly" ? "Monthly" : period === "quarterly" ? "Quarterly · save 5%" : "Yearly · save 10%"}</button>)}
       </div>
-      <p className="mb-6 text-center text-sm text-slate-600">Prepaid subscription for the selected period. GST and Meta messaging charges are separate.</p>
+      <p className="mb-4 text-center text-sm text-slate-600">Prepaid subscription for the selected period. GST and Meta messaging charges are separate.</p>
       {status === "unavailable" && (
         <p role="status" className="mb-5 rounded-xl border border-[#e5d8b9] bg-[#fffbef] px-4 py-3 text-sm text-[#634916]">
           Paid plans are temporarily unavailable. You can still create a free account.

@@ -1,10 +1,10 @@
 {
-  "apps/api/src/routes/auth.routes.ts": [
-    "0042db30f4d52220d89219726839f9ae3a414d7ec65449c086f199256e41369c",
-    "43ed814ee08a0750072146b46ad1a5b4c0b01921833dde42e4fd429cd8675dc3"
+  "apps/web/src/components/marketing/v3/PricingCards.tsx": [
+    "42aaad91b1c3b58989e919f82d1cbf1609374b1644619df04833d71775f59e53",
+    "4262b0b8eef452fa67b47fd9a9f4abf4501c7ef4f3a2bbc33b5027a8c9894aa8"
   ],
-  "apps/api/src/services/directSignup.service.ts": [
-    "bd8470b64ea4532ac341bac503883ead471fcda338b9a0cad32f8e3b8e22a9d2",
-    "1a1ad67fe49c29409b85def1cf71174dfe8278dd26a5deb52f07875c1bed2d82"
+  "apps/web/app/pricing/page.tsx": [
+    "60c50e40cb6a0ffd77a14fb7df8e9c010ba42025f9df65f66379de404cadb338",
+    "6ebadb4a2fa306ea774885c4e30eac0e876f84cfc14e4604de65c9411d9d2999"
   ]
 }

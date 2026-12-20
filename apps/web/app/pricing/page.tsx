@@ -42,7 +42,7 @@ export default function PricingPage() {
   const signupHref = customerPortalHref("/signup");
   return (
     <MarketingPageShell>
-      <section className="border-b border-slate-200 bg-white px-4 py-16 text-center sm:px-6 lg:px-8">
+      <section className="border-b border-slate-200 bg-white px-4 py-10 text-center sm:px-6 lg:px-8">
         <div className="mx-auto max-w-4xl">
           <span className="nx-mono text-[10px] font-semibold text-[#1769e0]">
             Direct Meta billing on eligible numbers
@@ -75,14 +75,14 @@ export default function PricingPage() {
       </section>
 
       <PublicPricingCatalog>
-        <section className="bg-slate-50 px-4 py-20 sm:px-6 lg:px-8">
+        <section className="bg-slate-50 px-4 py-10 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-7xl">
             <PricingCards />
             <CustomerAddOns />
           </div>
         </section>
 
-        <section className="bg-white px-4 py-20 sm:px-6 lg:px-8">
+        <section className="bg-white px-4 py-10 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-7xl">
             <SectionHeader
               align="center"
@@ -95,7 +95,7 @@ export default function PricingPage() {
           </div>
         </section>
 
-        <section className="bg-slate-50 px-4 py-20 sm:px-6 lg:px-8">
+        <section className="bg-slate-50 px-4 py-10 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-7xl">
             <SectionHeader
               align="center"
@@ -132,7 +132,7 @@ export default function PricingPage() {
         </div>
       </section>
 
-      <section className="bg-white px-4 py-20 sm:px-6 lg:px-8">
+      <section className="bg-white px-4 py-10 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-4xl">
           <SectionHeader align="center" title="Pricing FAQ" />
           <div className="mt-10 divide-y divide-slate-200 rounded-lg border border-slate-200">
