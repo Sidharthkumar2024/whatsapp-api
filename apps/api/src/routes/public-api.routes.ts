@@ -104,7 +104,7 @@ const leadUpdateSchema = z.object({
 
 const conversationListSchema = paginationSchema.extend({
   contactId: z.string().cuid().optional(),
-  active: z.coerce.boolean().optional(),
+  active: z.enum(["true", "false", "1", "0"]).transform(value => ["true", "1"].includes(value)).optional(),
 });
 
 function pagination(page: number, limit: number, total: number) {
