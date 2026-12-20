@@ -16,3 +16,9 @@
 .heroInner{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .heroVisual{transform:none;min-width:0}
 @media(max-width:920px){.heroInner{grid-template-columns:minmax(0,1fr);gap:32px}.heroVisual{width:100%;margin:auto}}
+
+.chatBranch{display:grid;gap:14px;min-height:226px;padding:16px;border-radius:14px;background:#e8f5ed;color:#103629}
+.chatBranch p{padding:12px;border-radius:4px 14px 14px;background:white;font-size:14px;line-height:1.5}
+.chatBranch button{padding:10px 12px;min-height:44px;border-radius:14px;background:white;color:#126544;border:1px solid #c4dccd;cursor:pointer;font-size:14px;font-weight:650;margin-right:5px}
+.chatBranch button[aria-pressed=true]{background:#126544;color:white}
+@media(prefers-reduced-motion:no-preference){.chatBranch p{animation:replyIn .3s ease-out}@keyframes replyIn{from{opacity:.25;transform:translateY(6px)}to{opacity:1;transform:none}}}

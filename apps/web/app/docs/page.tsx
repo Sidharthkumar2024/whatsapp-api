@@ -216,7 +216,25 @@ export default function DocumentationPage() {
         </div>
       </section>
 
-      <section id="incoming-webhook" className="scroll-mt-20 bg-white px-4 py-16 sm:px-6 lg:px-8">
+      <section id="api-reference" className="mx-auto max-w-6xl px-5 py-14">
+          <h2 className="text-3xl font-semibold text-emerald-950">API reference</h2>
+          <p className="my-4">Use the prefix <code>/api/public/v1</code> with your API host. Send the bearer key from your server. Expand a route to inspect its request.</p>
+          {[
+            ["GET","/status","Check the connection before sending anything.",""],
+            ["GET","/numbers","List numbers available to this key.",""],
+            ["GET","/contacts","Browse your contacts by page.","?page=1&limit=10"],
+            ["GET","/messages/:id","Use the local messageId returned by a text send to check PENDING, SENT, DELIVERED, READ or FAILED. A 404 can also mean the key cannot access this number.",""],
+            ["GET","/conversations/:id/messages","Replace :id with an accessible conversation ID. Results are newest first.","?page=1&limit=10"],
+            ["POST","/messages/text","Send a free-form reply during an open WhatsApp service window.",'{"phoneNumber":"<recipient>","text":"Your order is ready."}'],
+            ["POST","/messages/template","Use an approved template and match its language and body parameters.",'{"phoneNumber":"<recipient>","templateName":"order_update","languageCode":"en","bodyParams":["NX-104"]}'],
+            ["POST","/flows/webhook","Run an active incoming webhook with a workspace key. Keep the same event ID across retries.",'{"contactId":"<contact-id>","triggerName":"new_booking","eventId":"booking-101"}'],
+          ].map(([method,path,note,example])=><details key={path} className="border-b border-emerald-100 py-4">
+            <summary className="cursor-pointer break-words font-mono text-sm font-semibold text-emerald-800">{method} {path}</summary>
+            <p className="my-3">{note}</p>{example && <pre className="overflow-x-auto rounded-xl bg-emerald-950 p-4 text-white">{example}</pre>}
+          </details>)}
+          <p className="mt-5 text-sm">A successful send request may still be awaiting delivery. Check the thread for delivery status. For a closed reply window (409), use an eligible approved template. Respect opt-outs (403). Check the key scope before retrying.</p>
+        </section>
+        <section id="incoming-webhook" className="scroll-mt-20 bg-white px-4 py-16 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-6xl">
           <h2 className="nx-display text-3xl text-[#17171f]">Start a flow from an incoming webhook</h2>
           <p className="mt-3 max-w-3xl text-sm leading-7 text-[#63636f]">

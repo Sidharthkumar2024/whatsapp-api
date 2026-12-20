@@ -1,0 +1,31 @@
+workflows|Chatbot builder|flow|Match the keyword|menu|Add reply buttons|Track order / Talk to us|Connect a branch|Track order|Test the reply|Your order is on its way
+inbox|Team inbox|chat|Open an enquiry|Is the blue kurta in stock?|Assign the chat|Riya / Sales|Write a reply|Yes, we have size M.|Check the thread|Awaiting customer
+forms|WhatsApp forms|form|Create a screen|Book a haircut|Add a field|Preferred time|Preview the form|Friday, 4 pm|Map the answer|Contact / Visit time
+templates|Message templates|form|Select a category|Utility|Write the update|Hi {{1}}, order {{2}} is ready.|Enter sample values|Asha / NX-104|Review the draft|Hi Asha, order NX-104 is ready.
+contacts|Customer segments|list|Open contacts|Jaipur store|Filter by label|Repeat buyer|Check permission|WhatsApp opt-in recorded|Review audience|12 contacts match
+website-chat|Website live chat|chat|Open the widget|Can I collect in store?|Enter details|Asha / Mobile number|Connect to support|Website inbox|Reply to visitor|Yes, after 4 pm today.
+developer-api|Developer API|flow|Choose an event|Order packed|Scope the server key|Flow access|Set an event ID|packed_NX104|Check the response|Event accepted
+claude-mcp|Claude + MCP|flow|Choose a tool|Find order|Limit access|Read only|Review the request|Order NX-104|Preview a result|Packed for dispatch
+campaigns|Campaigns|list|Select a segment|New subscribers|Check opt-in|84 eligible contacts|Choose a template|Summer collection|Review schedule|Friday at 10 am
+ai-agents|AI agent builder|chat|Choose a source|Returns policy.pdf|Ask a question|Can I return a scarf?|Review the answer|Within 7 days with tags.|Offer a handoff|Talk to support
+compliance|Message checks|list|Review the draft|Weekend promotion|Check audience|Permission missing|Remove contact|Excluded from campaign|Check again|Review eligible contacts
+integrations|Store integrations|flow|Connect a store|WooCommerce|Select an event|Order received|Match the contact|Order NX-104|Inspect the workflow|Order enquiry
+analytics|Campaign analytics|chart|Select a campaign|Monsoon drop|Check sent|120 sent|Review receipts|109 delivered|Compare outcomes|76 marked read
+channels|Connected channels|chat|Select a channel|Website chat|Check access|Sales team|Open a thread|Can I buy in store?|Reply on website|We open at 10 am.
+comment-to-dm|Comment replies|flow|Set a keyword|PRICE|Match a comment|Price please|Prepare a DM|Which size do you need?|Review the rule|Check permissions
+social|Social planner|calendar|Choose a profile|Store updates|Draft a post|Meet our new summer range|Pick a slot|Thursday at 11 am|Check the queue|Draft for review
+commerce|Store orders|list|Open the shop|Shopify|Find an order|NX-104 / Indigo shirt|Check payment|Paid|Review fulfilment|Packed for pickup
+appointments|Booking calendar|calendar|Choose a service|Hair spa|Set working hours|10 am to 6 pm|Pick an open slot|Friday at 4 pm|Review visit|Anika / Hair spa
+calling|WhatsApp Calling|call|Check eligibility|Incoming calls / Beta|Open customer chat|Neha is calling|Answer in browser|Team member connected|Review history|Incoming call ended
+ads-planner|Ads planner|chart|Draft a brief|Salon bookings|Choose an audience|Local visitors|Compare creatives|Hair spa / Haircut|Review the plan|Draft only
+meta-ads|Meta ads|flow|Plan an objective|Customer enquiries|Choose a destination|WhatsApp|Prepare a starter|Can I book a visit?|Review the brief|Use Ads Manager
+google-ads|Google ads|chart|Set a goal|Website enquiries|Group keywords|Salon near me|Prepare ad copy|Find a nearby salon|Review proposal|No spend
+review-requests|Review requests|chat|Choose a visit|Completed appointment|Check permission|Eligible customer|Prepare a request|How was your visit?|Preview message|Share honest feedback
+lead-sources|Lead sources|flow|Select a source|Property enquiry|Map form details|Name / City|Choose a pipeline|Site visits|Check the lead|New enquiry
+ai-apps|AI apps|list|Choose a tool|Find customer|Review permissions|Read contact details|Preview a task|Locate a saved label|Check the result|Repeat buyer
+callvani|CallVani|call|Set the purpose|Arrange a site visit|Start a test call|When can you visit?|Capture a preference|Saturday at 11 am|Review call notes|Confirm with sales
+nexa-flow|Nexadly WhatsApp|chat|Receive an enquiry|Where is my order?|Match the order|NX-104 / Linen shirt|Check the shipment|Out for delivery|Reply in the inbox|Your parcel arrives today.
+adgrowly|Adgrowly|list|Choose a location|Bandra studio|Read a review|Loved my new haircut!|Prepare a response|Thank you for visiting us.|Check the draft|Awaiting team review
+swiftupi|SwiftUPI|flow|Enter order details|INV-104 / Rs 850|Prepare a request|UPI payment link|Match the reference|INV-104|Check the record|Awaiting confirmation
+chair-manage|ChairManage|calendar|Choose an outlet|Indiranagar salon|Select a service|Cut and style|Assign a stylist|Maya / Friday 2 pm|Confirm the slot|Visit added to calendar
+lipi-now|Lipi Now|form|Scan the shop QR|Print counter|Select a document|Resume.pdf|Choose print options|A4 / Colour / 2 copies|Check the quote|Confirm at pickup

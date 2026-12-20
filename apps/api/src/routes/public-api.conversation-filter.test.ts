@@ -1,12 +1,13 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import { type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { ApiError } from "@nexaflow/shared";
 import { ZodError } from "zod";
 
-const f = vi.hoisted(() => ({ count: vi.fn().mockResolvedValue(0), findMany: vi.fn().mockResolvedValue([]) }));
+const f = vi.hoisted(() => ({ findFirst: vi.fn(), count: vi.fn().mockResolvedValue(0), findMany: vi.fn().mockResolvedValue([]) }));
 vi.mock("@nexaflow/db", async original => ({
   ...await original<typeof import("@nexaflow/db")>(),
-  prisma: { conversation: f, $transaction: (work: Promise<unknown>[]) => Promise.all(work) },
+  prisma: { conversation: f, message: f, $transaction: (work: Promise<unknown>[]) => Promise.all(work) },
 }));
 vi.mock("../middleware/apiKeyAuth", () => ({
   requireApiKey(req: Request, _res: Response, next: NextFunction) {
@@ -25,7 +26,7 @@ beforeAll(async () => {
   const app = express();
   app.use(router);
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    res.sendStatus(error instanceof ZodError ? 400 : 500);
+    res.sendStatus(error instanceof ZodError ? 400 : error instanceof ApiError ? error.statusCode : 500);
   });
   await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", resolve); });
   const address = server.address();
@@ -53,4 +54,18 @@ it.each(["?active=nope", "?active=", "?active=false&active=true"])("rejects ambi
   await response.text();
   expect(f.count).not.toHaveBeenCalled();
   expect(f.findMany).not.toHaveBeenCalled();
+});
+
+it("limits delivery checks to outbound messages for this workspace and sender", async () => {
+  f.findFirst.mockResolvedValueOnce({ id: "m1", status: "DELIVERED" });
+  const receipt = new URL("/messages/m1",url);
+  const response = await fetch(receipt);
+  expect(response.headers.get("cache-control")).toContain("no-store");
+  expect(await response.json()).toEqual({ success: true, data: {id:"m1",status:"DELIVERED"} });
+  expect(f.findFirst).toHaveBeenCalledWith({
+    where: {id:"m1",direction:"OUTBOUND",conversation:{tenantId:"example",channel:"WHATSAPP",AND:[{tenantId:"example",wabaNumberId:"number-a"}]}},
+    select: {id:true,status:true,createdAt:true,deliveredAt:true,readAt:true},
+  });
+  f.findFirst.mockResolvedValueOnce(null);
+  expect((await fetch(receipt)).status).toBe(404);
 });

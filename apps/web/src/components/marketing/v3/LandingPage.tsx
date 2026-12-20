@@ -6,7 +6,7 @@ import { FeatureDemo } from "../experience/FeatureDemo";
 import { ProductFilmButton } from "../experience/ProductFilmButton";
 import { LandingCommerce, OwnedReels, LandingFilm, LandingFeatureDirectory, LandingIndustries, LandingJournal } from "../experience/LandingDiscovery";
 import experience from "../experience/experience.module.css";
-import { CheckCircle2 } from "lucide-react";
+import { CalendarDays, Cake, ShoppingCart, Tag, Receipt, Clock3, CreditCard, Mail, Hash, Repeat2, CheckCircle2 } from "lucide-react";
 import { ProductWalkthrough } from "../experience/ProductWalkthrough";
 import { ArrowRight, Clock, Phone, Sparkles } from "lucide-react";
 import { PRODUCT_NAME } from "../../../lib/brand";
@@ -68,19 +68,30 @@ function PointCards({ points, onTint }: { points: Story["points"]; onTint: boole
   );
 }
 
+const providers: Record<string,string> = {OpenAI:"openai",Anthropic:"claude",Gemini:"gemini",DeepSeek:"deepseek",Groq:"groq",Mistral:"mistral",OpenRouter:"openrouter",xAI:"grok","Azure OpenAI":"azure"};
+const integrations: Record<string,string> = {"Google Sheets":"google-sheets.svg","Meta ads":"meta.svg","Google ads":"google-ads.png",Shopify:"shopify.svg",WooCommerce:"woocommerce.png",Razorpay:"razorpay.svg",Shiprocket:"shiprocket.png"};
+const events:Record<string,typeof Hash> = {Keyword:Hash,"First message":Mail,"Tag added":Tag,"Contact date":CalendarDays,"New order":ShoppingCart,"Payment failed":CreditCard,Appointment:CalendarDays,"Payment due":Receipt,EMI:Clock3,Renewal:Repeat2,Birthday:Cake,"Abandoned cart":ShoppingCart};
 function Chips({ label, chips }: { label?: string; chips?: readonly string[] }) {
   if (!chips?.length) return null;
-  return (
-    <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2.5">
-      {label && <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#8b8b94]">{label}</span>}
-      {chips.map((chip) => (
-        <span key={chip} className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#3f3f46]">
-          {CHIP_GLYPHS[chip] && <Glyph spec={CHIP_GLYPHS[chip]} className="h-4 w-4 shrink-0" />}
-          {chip}
-        </span>
-      ))}
-    </div>
-  );
+  return <div className={styles.logoList}>
+    {label && <p>{label}</p>}
+    <ul>{chips.map(chip=>{
+      const asset=providers[chip]?"/ai-providers/"+providers[chip]+".svg":integrations[chip]?"/integrations/"+integrations[chip]:null;
+      const Icon=events[chip]??CheckCircle2;
+      return <li key={chip}>{asset?<img width={21} height={21} alt="" src={asset}/>:CHIP_GLYPHS[chip]?<Glyph spec={CHIP_GLYPHS[chip]} className="size-5 shrink-0"/>:<Icon size={18} aria-hidden/>}{chip}</li>;
+    })}</ul>
+  </div>;
+}
+
+function Examples() {
+  return <section className={styles.examples}>
+    <p>EXAMPLE CONVERSATIONS</p><h2>What do your customers ask?</h2>
+    <div>{[["Ananya Rao","Bengaluru","Can I book a haircut for Saturday morning?","appointments","Booking"],["Kabir Shah","Ahmedabad","Is the blue kurta still available in medium?","inbox","Team inbox"],["Meera Nair","Kochi","Can I check when my parcel will arrive?","workflows","Chatbot"]].map(([name,city,quote,slug,label])=><article key={name}>
+      <small>Fictional example · {city}</small><strong>{name}</strong><p>“{quote}”</p><ProductFilmButton slug={slug} title={label} label={"Watch "+label.toLowerCase()}/>
+    </article>)}</div>
+    <p>MORE FROM NEXADLY</p>
+    <nav aria-label="Product family">{[["nexa-flow.png","Nexadly WhatsApp"],["callvani.svg","CallVani"],["chair-manage.svg","ChairManage"],["adgrowly.png","Adgrowly"],["swiftupi.svg","SwiftUPI"],["lipi-now.png","Lipi Now"]].map(([image,name])=><a key={name} href={`https://nexadly.com/products/${image.split(".")[0]}/#tour`}><img width={32} height={32} alt="" src={"/brand/products/"+image}/>{name}</a>)}</nav>
+  </section>;
 }
 
 /** One feature: a black card with an animated scene beside the copy. */
@@ -88,7 +99,7 @@ function StorySection({ story, graphicFirst, tint }: { story: Story; graphicFirs
   const detail = story.id === "calling" ? { href: "/features/calling", label: "Explore supported calling" } : STORY_PAGES[story.id];
   return (
     <section id={story.id} aria-labelledby={`${story.id}-title`}
-      className={`scroll-mt-20 px-4 py-20 sm:px-6 lg:px-8 lg:py-28 ${tint ? "bg-[#f4f4f5]" : "bg-white"}`}>
+      className={`scroll-mt-20 px-4 py-20 sm:px-6 lg:px-8 lg:py-28 ${tint ? "bg-[#f1fbf5]" : "bg-white"}`}>
       <div className="mx-auto grid max-w-7xl items-center gap-12 lg:grid-cols-2 lg:gap-20">
         <div>
           <Reveal>
@@ -97,6 +108,7 @@ function StorySection({ story, graphicFirst, tint }: { story: Story; graphicFirs
           </Reveal>
           <PointCards points={story.points} onTint={tint} />
           <Chips label={story.chipsLabel} chips={story.chips} />
+          {detail && <div className="mt-5"><ProductFilmButton slug={detail.href.split("/").pop()} title={story.title} label="Watch walkthrough"/></div>}
           {detail && (
             <Link href={detail.href} className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-bold text-[#166534] hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#166534]">
               {detail.label}<ArrowRight aria-hidden="true" className="h-4 w-4" />
@@ -122,11 +134,11 @@ export function LandingPage() {
       <LandingHeader light productName={PRODUCT_NAME} links={SITE_LINKS} signInHref={SIGN_IN} startHref={START} />
 
       <main id="main-content" tabIndex={-1}>
-        <section aria-labelledby="hero-title" className={experience.featureHero}>
+        <section aria-labelledby="hero-title" className={`${experience.featureHero} ${styles.greenHero}`}>
           <div className={experience.heroInner}>
             <div className={experience.heroCopy}>
               <p>WHATSAPP MARKETING & SUPPORT</p>
-              <h1 id="hero-title">Turn store visits<br/><span>into WhatsApp conversations.</span></h1>
+              <h1 id="hero-title">Sell and support<br/><span>on WhatsApp.</span></h1>
               <p>Answer order questions, route chats and follow up with opted-in shoppers. Connect Shopify or WooCommerce to your team’s shared inbox.</p>
               <div className={experience.heroActions}><a href={START}>Start free <ArrowRight size={17}/></a><ProductFilmButton label="Watch product tour"/></div>
               <div className={experience.trust}><span><CheckCircle2 size={16}/>Free plan</span><span><CheckCircle2 size={16}/>No card needed</span><span><CheckCircle2 size={16}/>WhatsApp Cloud API</span></div>
@@ -136,6 +148,11 @@ export function LandingPage() {
           <div className={experience.linkRow} style={{maxWidth:1200,margin:"45px auto 0"}}><a href="#all-features">Explore features</a><a href="#industries">Find your industry</a><a href="#journal">Read practical guides</a><a href="/product-tour#guided-tour">Try the guided tour ↗</a></div>
         </section>
 
+        <section className={styles.reach} aria-label="WhatsApp worldwide reach">
+          <div><strong>3 billion+</strong><span>people use WhatsApp</span></div>
+          <div><strong>180+</strong><span>countries on WhatsApp</span></div>
+          <a href="https://about.fb.com/news/2025/09/introducing-message-translations-whatsapp/" target="_blank" rel="noreferrer">Global figures from Meta <br/>September 2025 ↗</a>
+        </section>
         {/* Channels */}
         <section aria-labelledby="channels-title" className="border-b border-[#ececf0] bg-white px-4 py-12 sm:px-6 lg:px-8">
           <h2 id="channels-title" className="text-center text-[11px] font-bold uppercase tracking-[0.16em] text-[#8b8b94]">Channels your team works from</h2>
@@ -153,7 +170,7 @@ export function LandingPage() {
         <ProductWalkthrough />
 
         {/* Shared inbox, with the channel orbit */}
-        <section id="features" aria-labelledby="features-title" className="scroll-mt-20 overflow-hidden bg-[#f4f4f5] px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
+        <section id="features" aria-labelledby="features-title" className="scroll-mt-20 overflow-hidden bg-[#f1fbf5] px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
           <div className="mx-auto grid max-w-7xl items-center gap-12 lg:grid-cols-2 lg:gap-20">
             <div>
               <Reveal>
@@ -161,7 +178,7 @@ export function LandingPage() {
                 <p className="mt-5 max-w-xl text-base leading-7 text-[#55555f]">{inbox.text}</p>
               </Reveal>
               <PointCards points={inbox.points} onTint />
-              <Chips label={inbox.chipsLabel} chips={inbox.chips} />
+              <Chips label={inbox.chipsLabel} chips={inbox.chips} /><ProductFilmButton slug="inbox" title={inbox.title} label="Watch inbox tour"/>
             </div>
             <Reveal>
               <HubOrbit
@@ -179,6 +196,7 @@ export function LandingPage() {
 
         <LandingFeatureDirectory />
         <LandingIndustries />
+        <Examples/>
         <OwnedReels />
         <LandingJournal />
 
@@ -202,7 +220,7 @@ export function LandingPage() {
         </section>
 
         {/* Pricing */}
-        <section id="pricing" aria-labelledby="pricing-title" className="scroll-mt-20 overflow-hidden bg-[#f4f4f5] px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
+        <section id="pricing" aria-labelledby="pricing-title" className="scroll-mt-20 overflow-hidden bg-[#f1fbf5] px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
           <div className="mx-auto max-w-7xl">
             <div className="flex flex-wrap items-end justify-between gap-6">
               <Reveal>

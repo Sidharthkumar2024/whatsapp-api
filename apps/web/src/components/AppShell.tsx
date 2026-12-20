@@ -9,6 +9,7 @@ import { showPlatformLink } from "../lib/platformNavigation";
 import { isMetaPublicRouteVisible } from "../lib/metaPublicAvailability";
 import { channelEnabled, channelRouteEnabled, SUPPORTED_CHANNELS } from "../lib/channelAvailability";
 import { usePathname } from "next/navigation";
+import { useWorkspaceMenu } from "./WorkspaceMenu";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AuthUserPublic } from "@nexaflow/shared";
@@ -1381,15 +1382,15 @@ function NavigationGroup({
 }) {
   const { t } = useI18n();
   const sectionActive = section.items.some((item) => item.href === activeHref);
-  const [open, setOpen] = useState(defaultOpen || sectionActive);
+  const [open, setOpen] = useState(workspace ? false : defaultOpen || sectionActive);
   const sectionLabel = translatedNavLabel(t, section.label ?? "Portal");
   const panelId = `${idPrefix}-${sectionIndex}-${(section.label ?? "workspace")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")}`;
 
   useEffect(() => {
-    if (sectionActive) setOpen(true);
-  }, [sectionActive]);
+    if (!workspace && sectionActive) setOpen(true);
+  }, [sectionActive,workspace]);
 
   return (
     <section
@@ -1460,6 +1461,7 @@ function PinnedNavigation({ activeHref, workspace, onNavigate, idPrefix }: { act
 
 export function Sidebar({
   sections,
+  menuLauncher,
   activeHref,
   collapsed,
   onToggleCollapsed,
@@ -1467,6 +1469,7 @@ export function Sidebar({
   signOut,
 }: {
   sections: AppNavSection[];
+  menuLauncher?: ReactNode;
   activeHref: string | null;
   collapsed: boolean;
   onToggleCollapsed: () => void;
@@ -1536,6 +1539,7 @@ export function Sidebar({
       )}
 
       <nav ref={navigation} onScroll={(event) => rememberSidebarPosition(identity, event.currentTarget.scrollTop)} aria-label={user.role === "SUPER_ADMIN" ? "Super Admin navigation" : "Portal navigation"} className={cn("nx-scroll flex-1 overflow-y-auto", workspace ? "space-y-2 px-2 py-3" : "space-y-2 px-3 py-4")}>
+        {!collapsed && menuLauncher}
         {!collapsed && <PinnedNavigation activeHref={activeHref} workspace={workspace} idPrefix="desktop-pinned-nav" />}
         {sections.map((section, sectionIndex) => {
           if (collapsed) {
@@ -1647,6 +1651,7 @@ function SidebarUserCard({
 export function MobileDrawer({
   open,
   sections,
+  menuLauncher,
   activeHref,
   onClose,
   user,
@@ -1659,6 +1664,7 @@ export function MobileDrawer({
 }: {
   open: boolean;
   sections: AppNavSection[];
+  menuLauncher?: ReactNode;
   activeHref: string | null;
   onClose: () => void;
   user: AuthUserPublic;
@@ -1747,6 +1753,7 @@ export function MobileDrawer({
         </div>
 
         <nav aria-label={user.role === "SUPER_ADMIN" ? "Super Admin navigation" : "Portal navigation"} className={cn("flex-1 space-y-2 overflow-y-auto", workspace ? "px-2 py-3" : "px-3 py-4")}>
+          {menuLauncher}
           <PinnedNavigation activeHref={activeHref} workspace={workspace} onNavigate={onClose} idPrefix="mobile-pinned-nav" />
           {sections.map((section, sectionIndex) => (
             <NavigationGroup
@@ -2154,6 +2161,7 @@ export function AppShell({
   const flatItems = sections.flatMap((section) => section.items);
   const title = translatedNavLabel(t, pageTitleFromPath(pathname, sections));
   const activeHref = activeHrefFromPath(pathname, sections);
+  const menu = useWorkspaceMenu(accountIdentity,sections,activeHref,workspace);
   const bottomItems = BOTTOM_NAV_ITEMS.map((href) =>
     flatItems.find((item) => item.href === href),
   ).filter(Boolean) as AppNavItem[];
@@ -2316,8 +2324,10 @@ export function AppShell({
       <ImpersonationBanner />
       <SignInNotice />
       {!builderLayout && <>
+      {menu.editor}
       <Sidebar
-        sections={sections}
+        sections={menu.sections}
+        menuLauncher={menu.launcher}
         activeHref={activeHref}
         collapsed={sidebarCollapsed}
         onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
@@ -2326,7 +2336,8 @@ export function AppShell({
       />
       <MobileDrawer
         open={drawerOpen}
-        sections={sections}
+        sections={menu.sections}
+        menuLauncher={menu.launcher}
         activeHref={activeHref}
         onClose={closeDrawer}
         user={user}
@@ -2373,6 +2384,8 @@ export function AppShell({
               : cn("mx-auto px-4 pb-28", workspace ? "pt-4 sm:px-5 md:pb-6 lg:px-6" : "max-w-7xl pt-6 sm:px-6 md:pb-10 lg:px-8"),
           )}
         >
+          {pathname === "/dashboard" && menu.welcome}
+          {menu.temporary && <p role="status">Browser storage unavailable. Menu changes are temporary.</p>}
           <ReadOnlyBanner />
           <GlobalAnnouncement />
           {(user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") && resolvedFeatures?.aiStudio !== false && !inboxLayout && !builderLayout && <AiCommandBar />}

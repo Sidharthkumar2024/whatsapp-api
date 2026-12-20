@@ -529,6 +529,23 @@ router.get(
   },
 );
 
+// Poll a stored outbound WhatsApp receipt without exposing message contents.
+router.get("/messages/:id", async (req: RequestWithApiKey, res, next) => {
+  try {
+    const id = z.string().regex(/^[A-Za-z0-9_-]{1,191}$/u).parse(req.params.id);
+    res.setHeader("Cache-Control", "private, no-store");
+    const data = await prisma.message.findFirst({
+      where: {
+        id, direction: "OUTBOUND",
+        conversation: { tenantId: req.tenantId!, channel: "WHATSAPP", AND: await keyConversationScope(req) },
+      },
+      select: { id: true, status: true, createdAt: true, deliveredAt: true, readAt: true },
+    });
+    if (!data) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Message not found.");
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+});
+
 router.get(
   "/conversations/:id/messages",
   async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
