@@ -100,6 +100,7 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
         return success([
           { type: "START", label: "Start", category: "Logic" },
           { type: "MESSAGE", label: "Send WhatsApp message", category: "Messages" },
+          { type: "LIST", label: "Send list menu", category: "Messages" },
           { type: "IMAGE", label: "Send image", category: "Messages" },
           { type: "AUDIO", label: "Send audio", category: "Messages" },
           { type: "STICKER", label: "Send sticker", category: "Messages" },
@@ -645,7 +646,7 @@ test("reply buttons have independent canvas outputs, saved paths and interactive
   const prompt = canvas.locator(".react-flow__node").filter({ hasText: "Send reply buttons" });
   await page.getByLabel("Body text").fill("Choose a team");
   await page.getByPlaceholder("Button 1").fill("Sales");
-  await page.getByRole("button", { name: "Add button" }).click();
+  await page.getByRole("button", { name: "+ Add button", exact: true }).click();
   await page.getByPlaceholder("Button 2").fill("Support");
 
   await page.getByRole("button", { name: "End", exact: true }).click();
@@ -877,7 +878,7 @@ test("click-to-add connects the next step and a save keeps newer edits dirty", a
   await page.reload();
   const savedMessage = canvas.getByTestId(`rf__node-${newMessage.id}`);
   await expect(savedMessage).toContainText("The newer welcome message");
-  await canvas.getByTestId("rf__node-start").getByText("start", { exact: true }).click();
+  await canvas.getByTestId("rf__node-start").click();
   await page.getByLabel("Next step", { exact: true }).selectOption("");
   await expect(canvas.locator(".react-flow__edge")).toHaveCount(0);
   await save.click();
@@ -968,4 +969,26 @@ test("intent labels and summary controls persist in the draft without calling AI
   expect(saves[0].nodes.find(n=>n.type==="AI_CLASSIFY_INTENT")?.config).toMatchObject({labels:["pricing","support","booking","returns"],context:"Returns and exchanges"});
   expect(saves[0].nodes.find(n=>n.type==="AI_SUMMARIZE")?.config).toMatchObject({focus:"Outstanding support requests",lookback:20});
   expect(tests).toEqual([]);
+});
+
+test('list menu choices appear on the canvas and follow inspector edits without raw IDs', async ({ page, baseURL }) => {
+ const {saves} = await mockBuilder(page, baseURL!);
+ await page.goto('/flows/builder-fixture/edit');
+ const canvas=page.getByRole('region',{name:'Chatbot canvas'});
+ await canvas.getByTestId('rf__node-start').click();
+ await page.getByRole('button',{name:'Add next step'}).click();
+ await page.getByRole('button',{name:'Send list menu',exact:true}).click();
+ const list=canvas.locator('.react-flow__node').filter({hasText:'Send list menu'});
+ await expect(list.getByText('List 1',{exact:true})).toBeVisible();
+ await expect(list.getByText('List 2',{exact:true})).toBeVisible();
+ await page.getByLabel('List 1 title').fill('Track my order');
+ await expect(list.getByText('Track my order',{exact:true})).toBeVisible();
+ await expect(list.locator('.font-mono')).toHaveCount(0);
+ await page.getByRole('button',{name:'Remove list 2',exact:true}).click();
+ await expect(list.getByText('List 2',{exact:true})).toHaveCount(0);
+ await canvas.getByRole('button',{name:'Save draft'}).click();
+ await expect.poll(()=>saves.length).toBe(1);
+ expect(saves[0].nodes.find(n=>n.type==='LIST')?.config).toMatchObject({rows:[{title:'Track my order'}]});
+ await page.reload();
+ await expect(canvas.getByText('Track my order',{exact:true})).toBeVisible();
 });

@@ -149,8 +149,8 @@ const MESSAGE_TYPES: Record<string, { label: string; defaults: Record<string, un
   LOCATION: { label: "Location", defaults: { latitude: "", longitude: "", name: "", address: "" } },
   ASK_LOCATION: { label: "Ask for location", defaults: { question: "Please share your location.", saveAs: "location", retries: 1, retryMessage: "", timeoutSeconds: 0 } },
   CONTACT_CARD: { label: "Contact card", defaults: { contacts: [{ name: "", phone: "", email: "", organization: "" }] } },
-  BUTTONS: { label: "Reply buttons", defaults: { body: "", buttons: [{ id: "btn_1", title: "" }], waitForButtonReply: true } },
-  LIST: { label: "List", defaults: { body: "", buttonLabel: "Menu", rows: [{ id: "row_1", title: "" }] } },
+  BUTTONS: { label: "Reply buttons", defaults: { body: "", buttons: [{ id: "btn_1", title: "Button 1" }, { id: "btn_2", title: "Button 2" }], waitForButtonReply: true } },
+  LIST: { label: "List", defaults: { body: "", buttonLabel: "Menu", rows: [{ id: "row_1", title: "List 1" }, { id: "row_2", title: "List 2" }] } },
   CTA_URL: { label: "Link button", defaults: { body: "", displayText: "Open", url: "https://" } },
   CATALOG: { label: "Catalog", defaults: { body: "", thumbnailProductId: "" } },
   PRODUCT_LIST: { label: "Product list", defaults: { catalogId: "", header: "Shop with us", body: "Browse our products and add to cart:", sectionTitle: "Products", footer: "" } },
@@ -321,7 +321,7 @@ function NexaNodeCard({
 }: {
   id: string;
   data: {
-    label: string; action: string; type: string; category?: string; isEntry?: boolean; subtitle?: string; outputs?: BranchOutput[];
+    label: string; action: string; type: string; category?: string; isEntry?: boolean; subtitle?: string; choices?: string[]; outputs?: BranchOutput[];
     stats?: { reached: number; stopped: number };
     inPreview?: boolean;
     canAddTriggerStep?: boolean;
@@ -364,7 +364,7 @@ function NexaNodeCard({
           )}
       </div>
       <div className="px-2.5 py-2 text-xs">
-        <div className="truncate font-mono text-[10px] text-[var(--nx-muted)]">{data.label}</div>
+
         {data.stats && (
           <div className="mt-1 flex gap-1 text-[10px]" aria-label={`${data.stats.reached} sessions reached this step, ${data.stats.stopped} stopped here`}>
             <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-semibold text-emerald-800">{data.stats.reached} reached</span>
@@ -375,6 +375,7 @@ function NexaNodeCard({
           <div className="mt-1 line-clamp-2 break-words text-[var(--nx-text)]">{data.subtitle}</div>
         )}
       </div>
+      {data.choices?.length && !outputs ? <div className="border-t border-[var(--nx-border)] px-3 py-2 space-y-1">{data.choices.map((choice, i) => <div key={i} className="rounded border border-[var(--nx-border)] px-2 py-1 text-xs">{choice}</div>)}</div> : null}
       {outputs ? (
         <div className="border-t border-[var(--nx-border)] px-3 py-1 text-right text-xs text-[var(--nx-text)]">
           {outputs.map((output) => (
@@ -546,6 +547,12 @@ function makeSubtitle(node: NexaNode): string | undefined {
   return undefined;
 }
 
+function makeChoices(node: NexaNode): string[] | undefined {
+  if (node.type === "LIST" && Array.isArray(node.config.rows)) return node.config.rows.map((row, index) => typeof row.title === "string" && row.title.trim() ? row.title : `List ${index + 1}`);
+  if (node.type === "BUTTONS") return configuredButtons(node.config).map((button, index) => button.title?.trim() || `Button ${index + 1}`);
+  return undefined;
+}
+
 function makeCanvasNode(node: NexaNode, action: string, position: EditorPosition, selected = false): RFNode {
   const title = stepName(node).trim() || action;
   return {
@@ -562,6 +569,7 @@ function makeCanvasNode(node: NexaNode, action: string, position: EditorPosition
       type: node.type,
       isEntry: node.isEntry,
       subtitle: makeSubtitle(node),
+      choices: makeChoices(node),
       outputs: branchOutputs(node),
     },
   };
@@ -775,6 +783,7 @@ export function FlowEditor({
       node,
       label: actionLabels.get(node.type) ?? node.type,
       subtitle: makeSubtitle(node),
+      choices: makeChoices(node),
     })).filter(({ node, label, subtitle }) => [node.id, node.type, label, stepName(node), subtitle, node.config.text, node.config.body]
       .some((value) => typeof value === "string" && value.toLowerCase().includes(search)));
   }, [actionLabels, nexaNodes, stepQuery]);
@@ -959,7 +968,8 @@ export function FlowEditor({
       const byId = new Map(remaining.map((node) => [node.id, node]));
       setRfNodes((nodes) => nodes.map((canvasNode) => {
         const node = byId.get(canvasNode.id);
-        return node ? { ...canvasNode, data: { ...canvasNode.data, subtitle: makeSubtitle(node), outputs: branchOutputs(node) } } : canvasNode;
+        return node ? { ...canvasNode, data: { ...canvasNode.data, subtitle: makeSubtitle(node),
+      choices: makeChoices(node), outputs: branchOutputs(node) } } : canvasNode;
       }));
       setRfEdges((edges) => edges.filter((edge) => !removed.has(edge.source) && !removed.has(edge.target)));
       setSelectedId((id) => id && removed.has(id) ? null : id);
@@ -1199,6 +1209,7 @@ export function FlowEditor({
                 action,
                 type: nextNode.type,
                 subtitle: makeSubtitle(nextNode),
+                choices: makeChoices(nextNode),
                 outputs: branchOutputs(nextNode),
               },
             }
@@ -3480,7 +3491,7 @@ function ButtonsForm({
             ids.add(id);
             return { ...button, id };
           });
-          patch({ waitForButtonReply: true, buttons: normalized.length ? normalized : [{ id: "btn_1", title: "" }] });
+          patch({ waitForButtonReply: true, buttons: normalized.length ? normalized : [{ id: "btn_1", title: `Button ${buttons.length + 1}` }] });
         }} />
         Wait for a reply and use separate paths
       </label>
@@ -3518,7 +3529,7 @@ function ButtonsForm({
         <button
           type="button"
           onClick={() =>
-            patch({ buttons: [...buttons, { id: nextButtonId(new Set(buttons.map(({ id }) => id))), title: "" }] })
+            patch({ buttons: [...buttons, { id: nextButtonId(new Set(buttons.map(({ id }) => id))), title: `Button ${buttons.length + 1}` }] })
           }
           className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50"
         >
@@ -3578,12 +3589,13 @@ function ListForm({
             <input
               value={typeof r.title === "string" ? r.title : ""}
               maxLength={24}
-              placeholder={`Row ${i + 1} title`}
+              aria-label={`List ${i + 1} title`} placeholder={`List ${i + 1}`}
               onChange={(e) => setRow(i, { title: e.target.value })}
               className={fieldInput}
             />
             <button
               type="button"
+              aria-label={`Remove list ${i + 1}`}
               onClick={() => patch({ rows: rows.filter((_, idx) => idx !== i) })}
               className="rounded p-1 text-red-500 hover:bg-red-50"
               title="Remove"
@@ -3603,7 +3615,7 @@ function ListForm({
       {rows.length < 10 && (
         <button
           type="button"
-          onClick={() => patch({ rows: [...rows, { id: `row_${rows.length + 1}`, title: "" }] })}
+          onClick={() => patch({ rows: [...rows, { id: `row_${Date.now().toString(36)}`, title: `List ${rows.length + 1}` }] })}
           className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50"
         >
           + Add row

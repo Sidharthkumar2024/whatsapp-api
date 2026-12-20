@@ -33,6 +33,8 @@ export function customerPlanPeriodMonths(cycle: string) {
     case "annual":
     case "yearly":
       return 12;
+    case "quarterly":
+      return 3;
     case "monthly":
       return 1;
     default:

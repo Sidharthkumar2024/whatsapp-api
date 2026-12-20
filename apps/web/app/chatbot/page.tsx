@@ -387,7 +387,7 @@ export default function ChatbotPage() {
                       {bot.isActive ? "Active" : "Inactive"}
                     </button>
                     {bot.isSimple && <button type="button" onClick={() => openEdit(bot)} disabled={rowAction !== null} className={action}>Edit</button>}
-                    {!bot.isSimple && canUseVisualBuilder && <Link href={`/flows/${encodeURIComponent(bot.id)}/edit`} className={action}>Open builder</Link>}
+                    {canUseVisualBuilder && <Link href={`/flows/${encodeURIComponent(bot.id)}/edit`} className={action}>Open builder</Link>}
                     {canUseVisualBuilder && <Link href={`/flows/${encodeURIComponent(bot.id)}/edit#reply-channels`} className={action}>Channels</Link>}
                     <button type="button" onClick={() => void patchBot(bot.id, { isPublished: !bot.isPublished })} disabled={rowAction !== null} className={action}>{bot.isPublished ? "Unpublish" : "Publish"}</button>
                     <button type="button" onClick={() => void remove(bot.id)} disabled={rowAction !== null} aria-label={`Delete ${bot.name}`} className="nx-workspace-button nx-action-danger min-h-10 gap-2 rounded-xl px-3"><Trash2 size={15} aria-hidden="true" /> Delete</button>

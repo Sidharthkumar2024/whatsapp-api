@@ -1,3 +1,4 @@
+import { DirectMetaNotice } from "./DirectMetaNotice";
 // Page frame for every public page except the home page (landing v3 look).
 // The first section of each page becomes the dark top band (site.module.css),
 // so the header can sit clear over it like on the home page.
@@ -18,6 +19,7 @@ export function SiteShell({ children, light = false }: { children: ReactNode; li
       </a>
       <LandingHeader light={light} productName={PRODUCT_NAME} links={SITE_LINKS} signInHref={customerPortalHref("/login")} startHref={customerPortalHref("/signup")} />
       <main id="main-content" tabIndex={-1}>{children}</main>
+      <DirectMetaNotice />
       <SiteFooter />
       <SalesChatButton />
     </div>

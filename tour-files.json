@@ -1,18 +1,78 @@
 {
-  "apps/web/src/components/marketing/v3/WorldwideReach.tsx": [
+  "apps/api/src/services/customerCycleCatalog.ts": [
     null,
-    "79017e6b3286101410d1e4fbf7b89e9c04892c6b6e9d445eca43b91f51e81664"
+    "fe1c8a68d078b5a7c7700ca02e335abcdee221cef9c6b6ad76323bffaeb97c45"
   ],
-  "apps/web/src/components/marketing/v3/worldwide.module.css": [
+  "apps/api/src/services/customerCycleCatalog.test.ts": [
     null,
-    "7c718de6b3edf8d7ec1382515725a66bb206cc348571580d3538eb192efe0410"
+    "2dd835d383fae8c1f6ec5ac640c34e9971b3785b706cb0111fc648e057571c42"
+  ],
+  "apps/api/src/services/customerCatalogRevision.ts": [
+    "f0293a45957dbea93f8871e5f1d8eb781d09fce40bb7e9ab594afaeacaae53f0",
+    "182bc1053e798a40dfc4873ae2a0c113c54fce643e8567ffefba60786e10ec3f"
+  ],
+  "apps/api/src/services/customerPlanUpgrade.service.ts": [
+    "90806db3603596acbc7e823023ce7a6ffcab15007d2b1f341769b2d5dbf5cf10",
+    "23ed45a690036b84f08999b10f5612ab35832d8e24468189f7db15e63a0337b0"
+  ],
+  "apps/api/src/scripts/publish-cycle-plans.ts": [
+    null,
+    "150698473343df0809ef164c6a6f45bf7742a2900c9f7274f14929f625a362b2"
+  ],
+  "apps/web/src/components/FlowEditor.tsx": [
+    "6d8e9fae558a1fcaf221d51a6c604dd23720868069e2ba9c34abf69e4caf2b11",
+    "39d5d7994baaf9523c1f19226f72d7e78f4c3b3b6f3e9310f5b43e8708734205"
+  ],
+  "apps/web/app/chatbot/page.tsx": [
+    "001562305a11fa2cdb7195c135d44d9ada11302b7c2590702fe27627aa9e1e22",
+    "9ef0a5494369739a7b2541b2e87c320c1790a87267a74ad17e5bbeef5ee79a91"
+  ],
+  "apps/web/app/dashboard/billing/page.tsx": [
+    "0df7115c23611da684cb2d348d7b9c09dc892dacd5d2c221e450bdf2a5f72136",
+    "12ab3858cc31baca1cd044d1630b92e956662b1b70a66a8f34ecf5347634a699"
+  ],
+  "apps/web/src/components/marketing/pricingCatalog.ts": [
+    "d6ec59a12ca3828847c8365f8eb03d8de2825133e23984663970916fbfd7e662",
+    "002f5bcbbca5aee2be59d082b2c37e61395723b03aee19557f62c4ba90ad0594"
+  ],
+  "apps/web/src/components/marketing/PublicPricingCatalog.tsx": [
+    "e045c80a3f7c7ee145e68b63946b380c1eb7c3703ef906a5cb20b97c2d628adf",
+    "f6602dbf4bcf219c5f5046433c540192982d748bdb7047191ac5764d20940e4b"
+  ],
+  "apps/web/src/components/marketing/PricingPlans.tsx": [
+    "e7b9d261cb731894408bc71e37b9deb8b43bf2455a6182b87664a3ea98aceae4",
+    "f6dab65c5f65f9dff24ed82965b83d3e1ec29a81e295227797f1c2e14f2cb2bc"
+  ],
+  "apps/web/src/components/marketing/v3/PricingCards.tsx": [
+    "bc043d246dca44ff875e66b519d567497c535fd8f9d88d5a853194fc7646bacf",
+    "42aaad91b1c3b58989e919f82d1cbf1609374b1644619df04833d71775f59e53"
   ],
   "apps/web/src/components/marketing/v3/LandingPage.tsx": [
-    "ecf7a2537fa88fa4b519a58001b4a471c16fe1da57fbe35a20b11b31cef6e7c2",
-    "fae85b2bb5c3ee71ad090be68c85344cbbaa97dd17bd5c579a64ed8fe33201ee"
+    "fae85b2bb5c3ee71ad090be68c85344cbbaa97dd17bd5c579a64ed8fe33201ee",
+    "26d2b92adb7be0693b6dd0bb5e716f66ef2067d0000a3e9072c3182d516595bf"
   ],
-  "apps/web/src/components/marketing/v3/landing.module.css": [
-    "4b3d8c76b1a3b37be999fefab3f02aa4d252f6283a493d863acc44d4e406cc6e",
-    "1fb83350309b5487c4661083127775df19f65008712de34dd78b755c7222e6c4"
+  "apps/web/src/components/marketing/v3/DirectMetaNotice.tsx": [
+    null,
+    "5c5eb6c52137437358e388b609723220c80667d1113dcde05106e270851ac6d4"
+  ],
+  "apps/web/src/components/marketing/v3/SiteShell.tsx": [
+    "4c71095d0d8c04959c76309158d3ba55712fa055a693f749781b9d0ac4f1da7b",
+    "fd18e1942926566aeaf0736d85a71427c44d2af308d0e4fcb5d80e0360e8929e"
+  ],
+  "apps/web/app/pricing/page.tsx": [
+    "19666003380409e687c02ddbd039cd00133c0fe0b379d4066d010cf73810b322",
+    "60c50e40cb6a0ffd77a14fb7df8e9c010ba42025f9df65f66379de404cadb338"
+  ],
+  "apps/web/src/content/comparisons.ts": [
+    "f841ec0070b1c4a4e8dab3682ee9d5efaa67c2acab7b2c9872862d6bf7f66ee1",
+    "d8271a17362de879ce6978c9bbd346e2c8f9b3ef11f5e28b0a7a751e32ece6e8"
+  ],
+  "apps/web/app/compare/[slug]/page.tsx": [
+    "ddd7b50d3abf3af80e5241551844159155ca69ee2a157e4d1dc54c4c77cdb92f",
+    "9acb0a77a06cc2aab47a037804e135016a1e4ca799171eb1bd67fdae69da2442"
+  ],
+  "apps/web/e2e/chatbot-builder.spec.ts": [
+    "b242350582e664819dc8aeb0284991807dcf53671540d16379d75e2245a58bf2",
+    "5403a1218c8cb9364cb9a495f4463bc1121f45d6f09511c2e22e763e3f7bb796"
   ]
 }

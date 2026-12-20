@@ -11,3 +11,14 @@ export const COMPARISON_ROWS=[
  {title:"Commerce and integrations",ours:"Configured Shopify/WooCommerce events, API keys and signed webhooks.",theirs:"Business integrations are advertised; verify your specific connector."},
  {title:"What to test",ours:"Number eligibility, live delivery, workflow permissions and team handoff.",theirs:"Run the same acceptance test on the vendor's trial or demo."},
 ] as const;
+
+export const AISENSY_PRICE_REFERENCE = {
+  source: "https://aisensy.com/pricing", checked: "20 December 2026",
+  scope: "Software subscription prices before GST. Seats, limits and inclusions differ. Messaging and add-ons are separate.",
+  rows: [
+    { ours: "Solo", theirs: "Basic", monthly: [750,1500], quarterly: [2137.5,4275], annual: [8100,16200] },
+    { ours: "Growth", theirs: "Pro", monthly: [1600,3200], quarterly: [4560,9120], annual: [17280,34560] },
+    { ours: "Pro", theirs: "Premium", monthly: [4550,9100], quarterly: [12967.5,25935], annual: [49140,98280] },
+    { ours: "Pro Plus", theirs: "Unlimited", monthly: [22500,45000], quarterly: [64125,128250], annual: [243000,486000] },
+  ],
+};

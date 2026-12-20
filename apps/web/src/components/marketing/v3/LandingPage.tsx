@@ -1,3 +1,5 @@
+import { DirectMetaNotice } from "./DirectMetaNotice";
+import { PublicPricingCatalog } from "../PublicPricingCatalog";
 import { WorldwideReach } from "./WorldwideReach";
 // Public landing: original light-green product experience, guided demos,
 // complete feature and industry directories, journal, plans and support.
@@ -227,7 +229,7 @@ export function LandingPage() {
               <p className="rounded-xl border border-[#e6e6ea] bg-white px-3.5 py-2 text-xs font-semibold text-[#55555f]">Prices in INR</p>
             </div>
             <div className="mt-12">
-              <PricingCards />
+              <PublicPricingCatalog><PricingCards /></PublicPricingCatalog>
             </div>
             <div className="mt-10 flex flex-wrap justify-center gap-3">
               <Link href="/pricing" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#e6e6ea] bg-white px-4 text-sm font-semibold text-[#0a0a0b] hover:border-[#d4d4d8]">
@@ -266,6 +268,7 @@ export function LandingPage() {
         </section>
       </main>
 
+      <DirectMetaNotice />
       <SiteFooter />
       <SalesChatButton />
 

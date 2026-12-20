@@ -1,3 +1,5 @@
+import { PricingPlans } from "../../src/components/marketing/PricingPlans";
+import { PricingCards } from "../../src/components/marketing/v3/PricingCards";
 import { publicPageMetadata } from "../../src/lib/publicSeo";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
@@ -6,7 +8,7 @@ import {
   SectionHeader,
 } from "../../src/components/marketing/MarketingShell";
 import { PricingComparison } from "../../src/components/marketing/PricingComparison";
-import { PricingPlans } from "../../src/components/marketing/PricingPlans";
+
 import { PublicPricingCatalog } from "../../src/components/marketing/PublicPricingCatalog";
 import { CustomerAddOns } from "../../src/components/marketing/CustomerAddOns";
 import { PublicChannelCapabilities } from "../../src/components/marketing/PublicChannelCapabilities";
@@ -75,7 +77,7 @@ export default function PricingPage() {
       <PublicPricingCatalog>
         <section className="bg-slate-50 px-4 py-20 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-7xl">
-            <PricingPlans />
+            <PricingCards />
             <CustomerAddOns />
           </div>
         </section>

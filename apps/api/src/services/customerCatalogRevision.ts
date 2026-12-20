@@ -1,7 +1,8 @@
+import { selectCycleCatalog, CYCLE_REVISION } from "./customerCycleCatalog";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 
 /** A publication adds new Plan rows; existing commercial references keep their Plan IDs. */
-export const CUSTOMER_ANNUAL_CATALOG_REVISION = "customer-seats-2026-12-20";
+export const CUSTOMER_ANNUAL_CATALOG_REVISION = CYCLE_REVISION;
 export const CUSTOMER_ANNUAL_PRICE_REVISION = {
   SOLO: { id: "ca12eeeae2b5d9208ed86ef74", previousPriceInPaisa: 399_900, priceInPaisa: 499_900 },
   GROWTH: { id: "cd3dca687cf33ef565f10c6b1", previousPriceInPaisa: 599_900, priceInPaisa: 699_900 },
@@ -27,6 +28,8 @@ export function isAnnualCustomerPlanName(name: string): name is AnnualCustomerPl
  * Partner-owned retail offers and saved subscriptions do not use this filter.
  */
 export function selectCurrentCustomerCatalogPlans<T extends { id: string; name: string; billingCycle: string }>(plans: T[]): T[] {
+  const cycles = selectCycleCatalog(plans);
+  if (cycles) return cycles;
   const pro = plans.filter(p => p.id === SEAT_REVISION.PRO);
   const plus = plans.filter(p => p.id === SEAT_REVISION.PRO_PLUS);
   const hasSeats = pro.length + plus.length > 0;

@@ -122,7 +122,7 @@ function formatPlanPrice(plan: Plan, resellerCatalog = false) {
 
 function hasSupportedCycle(plan: Plan) {
   const cycle = billingLabel(plan.billingCycle);
-  return plan.priceInPaisa === 0 || cycle === "month" || cycle === "year";
+  return plan.priceInPaisa === 0 || cycle === "month" || cycle === "quarter" || cycle === "year";
 }
 
 const feeCurrency = new Intl.NumberFormat("en-IN", {
@@ -203,7 +203,7 @@ export default function DashboardBillingPage() {
     roles: ["BUSINESS_ADMIN", "WHITE_LABEL_ADMIN"],
   });
   const [billing, setBilling] = useState<TenantBillingResponse | null>(null);
-  const [cycle, setCycle] = useState<"month" | "year">("year");
+  const [cycle, setCycle] = useState<"month" | "quarter" | "year">("year");
   const [selectedPlanId, setSelectedPlanId] = useState("");
   const [requestedPlan, setRequestedPlan] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
@@ -248,7 +248,7 @@ export default function DashboardBillingPage() {
       const preferredCycle = initial && initial.priceInPaisa > 0 ? billingLabel(initial.billingCycle) : null;
       const yearlyAvailable = plans.some(plan => plan.priceInPaisa > 0 && billingLabel(plan.billingCycle) === "year");
       const monthlyAvailable = plans.some(plan => plan.priceInPaisa > 0 && billingLabel(plan.billingCycle) === "month");
-      setCycle(preferredCycle === "month" || (preferredCycle !== "year" && monthlyAvailable && !yearlyAvailable) ? "month" : "year");
+      setCycle(preferredCycle === "quarter" ? "quarter" : preferredCycle === "month" || (preferredCycle !== "year" && monthlyAvailable && !yearlyAvailable) ? "month" : "year");
       setSelectedPlanId(initial?.id ?? plans[0]?.id ?? "");
       return data.catalogSource !== "PARTNER";
     } catch (e) {
@@ -715,17 +715,17 @@ export default function DashboardBillingPage() {
                 </div>
               )}
               <div role="group" aria-label="Billing period" className="flex gap-2">
-                {(["month", "year"] as const).map(period => (
+                {(["month", "quarter", "year"] as const).map(period => (
                   <button type="button" key={period} disabled={requesting} aria-pressed={cycle === period} onClick={() => setCycle(period)}
                     className={`nx-workspace-button min-h-11 px-4 ${cycle === period ? "nx-workspace-button-primary" : ""}`}>
-                    {period === "month" ? "Monthly" : "Yearly"}
+                    {period === "month" ? "Monthly" : period === "quarter" ? "Quarterly" : "Yearly"}
                   </button>
                 ))}
               </div>
             </div>
           </div>
           {!visiblePlans.some(plan => plan.priceInPaisa > 0) &&
-            <p className="mb-4 text-sm text-[var(--nx-muted)]">No paid {cycle === "month" ? "monthly" : "yearly"} plans are available.</p>}
+            <p className="mb-4 text-sm text-[var(--nx-muted)]">No paid {cycle === "month" ? "monthly" : cycle === "quarter" ? "quarterly" : "yearly"} plans are available.</p>}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Available plans">
             {visiblePlans.map((plan) => {
               const isCurrent = currentPlanId === plan.id;

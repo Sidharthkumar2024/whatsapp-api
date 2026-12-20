@@ -71,7 +71,7 @@ export function PricingPlans({
               </div>
               {!custom && plan.priceInPaisa > 0 && <p className="mt-1 text-xs text-slate-600">Before applicable GST</p>}
               <a
-                href={custom ? "/contact-us" : customerPortalHref(plan.priceInPaisa === 0 ? "/signup" : pricingSignupHref(plan.name))}
+                href={custom ? "/contact-us" : customerPortalHref(plan.priceInPaisa === 0 ? "/signup" : pricingSignupHref(plan.id))}
                 className="mt-6 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#34571b] px-4 py-3 text-center text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]"
               >
                 {custom ? "Talk to sales" : plan.priceInPaisa === 0 ? "Create free account" : "Buy now"}
