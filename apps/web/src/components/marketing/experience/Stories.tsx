@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, CheckCheck, MessageCircle, Play, RotateCcw } from "lucide-react";
+import { ArrowRight, CheckCheck, MessageCircle, RotateCcw } from "lucide-react";
 import styles from "./stories.module.css";
 
 export function ChatStory({ chat, name }: {
@@ -41,31 +41,4 @@ export function ChatStory({ chat, name }: {
       </div>
     </div>
   </figure>;
-}
-
-export function FeatureChapters({ slug, title, steps }: { slug: string; title: string; steps: readonly string[] }) {
-  const video = useRef<HTMLVideoElement>(null);
-  const [active, setActive] = useState(0);
-  function jump(index: number) {
-    const player = video.current;
-    if (!player) return;
-    setActive(index);
-    if (Number.isFinite(player.duration)) player.currentTime = player.duration * index / steps.length;
-    void player.play().catch(() => { /* Native controls remain available. */ });
-  }
-  return <div className={styles.chapters}>
-    <div><p className={styles.kicker}>Product walkthrough</p>
-      <h2>{title}</h2>
-      <ol>{steps.map((step, i) => <li key={step}>
-        <button type="button" aria-current={active === i ? "step" : undefined} onClick={() => jump(i)}>
-          <span>{active === i ? <Play fill="currentColor" size={14}/> : i + 1}</span>{step}
-        </button>
-      </li>)}</ol>
-    </div>
-    <video ref={video} aria-label={title + " walkthrough"} muted controls playsInline preload="metadata"
-      src={`/demos/tours/${slug}.mp4`} poster={`/demos/tours/${slug}.jpg`}
-      onTimeUpdate={({ currentTarget: p }) => {
-        if (p.duration) setActive(Math.min(steps.length - 1, Math.floor(p.currentTime * steps.length / p.duration)));
-      }}/>
-  </div>;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import { pricingSignupHref } from "../../lib/billingIntent";
 import { customerPortalHref } from "../../lib/portalLinks";
 import { CheckList } from "./CheckList";
@@ -26,10 +26,15 @@ export function PricingPlans({
         : plans;
   if (segment === "services") {
     return (
-      <div className="rounded-2xl border border-[#e4e4eb] bg-white p-6 text-center">
-        <a href="/contact-us" className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#34571b] px-5 py-3 text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]">
-          Talk to our support team
-        </a>
+      <div className="grid items-center gap-10 rounded-[28px] bg-[#0c2b22] p-8 text-white sm:p-12 md:grid-cols-[1.2fr_1fr]">
+        <div>
+          <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">Enterprise</h2>
+          <p className="mt-3 max-w-xl leading-7 text-[#c6d9cf]">For several teams, many numbers or a setup of your own. Tell us what you need and we agree these with you before you pay.</p>
+          <a href="/contact-us" className="mt-7 inline-flex min-h-12 items-center gap-2 rounded-xl bg-[#4ade80] px-6 font-bold text-[#06140e] hover:bg-[#86efac] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+            Talk to our support team<ArrowRight aria-hidden="true" className="h-4 w-4" />
+          </a>
+        </div>
+        <ul className="grid gap-3">{["Team size and account limits", "Moving contacts and templates", "Roles and access", "Setup and support"].map((line) => <li key={line} className="flex items-center gap-3 rounded-2xl bg-white/10 px-5 py-4 font-semibold"><Check aria-hidden="true" className="h-5 w-5 shrink-0 text-[#4ade80]" />{line}</li>)}</ul>
       </div>
     );
   }

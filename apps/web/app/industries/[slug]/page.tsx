@@ -1,7 +1,8 @@
 import { ClosingBand } from "../../../src/components/marketing/v3/ClosingBand";
 import { ChatStory } from "../../../src/components/marketing/experience/Stories";
-import { FeatureDemo } from "../../../src/components/marketing/experience/FeatureDemo";
-import experience from "../../../src/components/marketing/experience/experience.module.css";
+import { Questions } from "../../../src/components/marketing/pages/parts";
+import { Chips, DemoBand, ScreenRows } from "../../../src/components/marketing/pages/Screens";
+import { screensForLinks } from "../../../src/components/marketing/pages/screenCatalog";
 import { IndustryJourney } from "../../../src/components/marketing/experience/IndustryJourney";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -36,16 +37,17 @@ export default async function IndustryPage({ params }: { params: Promise<{ slug:
   const { name, headline, intro, icon: Icon, useCases, chat, reminders, questions, starterKey } = industry;
   const templates = TEMPLATE_STARTERS.filter((t) => t.industry === starterKey);
   const others = INDUSTRIES.filter((i) => i.slug !== slug);
+  const screens = screensForLinks(useCases.map(({ href }) => href));
   const signupHref = customerPortalHref("/signup");
 
   return (
     <MarketingPageShell light>
       <PublicBreadcrumbs items={[{ label: "Home", path: "/" }, { label: "Industries", path: "/industries" }, { label: name, path: `/industries/${slug}` }]} />
-      <section className="border-b border-[#e4e4eb] bg-[radial-gradient(ellipse_at_top_right,#e3efcc,transparent_58%),linear-gradient(145deg,#f9fbf4_40%,#f3faf6)] px-4 pb-12 pt-10 sm:px-6 lg:px-8 lg:pt-14">
+      <section className="border-b border-[#e4e4eb] bg-[radial-gradient(ellipse_at_top_right,#e3efcc,transparent_58%),linear-gradient(145deg,#f9fbf4_40%,#f3faf6)] px-4 pb-16 pt-28 sm:px-6 lg:px-8">
         <div className="mx-auto grid max-w-7xl gap-10 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-center">
           <div>
             <nav aria-label="Breadcrumb" className="text-sm text-[#565663]">
-              <Link href="/industries" className="hover:underline">Industries</Link> <span aria-hidden="true">/</span> {name}
+              <Link href="/" className="hover:underline">Home</Link> <span aria-hidden="true">/</span> <Link href="/industries" className="hover:underline">Industries</Link> <span aria-hidden="true">/</span> <span aria-current="page">{name}</span>
             </nav>
             <p className="mt-5 inline-flex items-center gap-2 rounded-full border border-[#d7e6ca] bg-white/90 px-3 py-1.5 text-xs font-bold text-[#34571b]">
               <Icon aria-hidden="true" className="h-4 w-4" /> WhatsApp for {name.toLowerCase()}
@@ -61,7 +63,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ slug:
               </Link>
             </div>
           </div>
-          <ChatStory key={slug} name={name} chat={chat} />
+          <Chips items={[`${templates.length} ready templates`, "Chatbot and team inbox", "Official WhatsApp API"]}><ChatStory key={slug} name={name} chat={chat} /></Chips>
         </div>
       </section>
 
@@ -70,14 +72,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ slug:
       <section aria-labelledby="use-cases" className="bg-white px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
         <div className="mx-auto max-w-7xl">
           <h2 id="use-cases" className="nx-display text-3xl text-[#17171f]">What it does for you</h2>
-          <div className="mt-8">
-            {useCases.map((u,index) => (
-              <div key={u.title} className={`${experience.split} ${experience.storyRow}`}>
-                <div className={experience.storyCopy}><span>USE CASE {String(index+1).padStart(2,"0")}</span><h3>{u.title}</h3><p>{u.text}</p><Link href={u.href}>{u.link}<ArrowRight size={16} aria-hidden="true"/></Link></div>
-                <FeatureDemo compact slug={u.href.includes("campaign")?"campaigns":u.href.includes("analytics")?"analytics":u.href.includes("appointment")?"appointments":u.href.includes("integrations")?"commerce":u.href.includes("workflow")?"workflows":"inbox"}/>
-              </div>
-            ))}
-          </div>
+          <div className="mt-12"><ScreenRows items={useCases.map((item, index) => ({ ...item, screen: screens[index] }))} /></div>
         </div>
       </section>
 
@@ -87,7 +82,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ slug:
             <h2 id="templates" className="nx-display text-3xl text-[#17171f]">Message templates ready to send to Meta</h2>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-[#565663]">These come with your account. Edit the words, then submit them for approval in a couple of clicks.</p>
             <ul className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {templates.map((t) => (
+              {templates.slice(0, 9).map((t) => (
                 <li key={t.id} className="flex flex-col rounded-2xl border border-[#e4e4eb] bg-white p-5">
                   <p className="flex flex-wrap items-center gap-2">
                     <span className="font-bold text-[#17171f]">{t.title}</span>
@@ -101,6 +96,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ slug:
                 </li>
               ))}
             </ul>
+            {templates.length > 9 && <p className="mt-8 text-center"><Link href="/template-library" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#cfdcd4] bg-white px-5 font-bold text-[#14532d] hover:border-[#15803d]">Browse all {templates.length} in the template library<ArrowRight aria-hidden="true" className="h-4 w-4" /></Link></p>}
           </div>
         </section>
       )}
@@ -116,18 +112,12 @@ export default async function IndustryPage({ params }: { params: Promise<{ slug:
           </div>
           <div>
             <h2 className="nx-display text-3xl text-[#17171f]">Questions</h2>
-            <dl className="mt-5 space-y-4">
-              {questions.map((q) => (
-                <div key={q.q}>
-                  <dt className="font-bold text-[#17171f]">{q.q}</dt>
-                  <dd className="mt-1 text-sm leading-6 text-[#565663]">{q.a}</dd>
-                </div>
-              ))}
-            </dl>
+            <div className="mt-5"><Questions items={questions} /></div>
           </div>
         </div>
       </section>
 
+      <div className="bg-white px-4 pb-16 sm:px-6"><DemoBand title={`See it for ${name.toLowerCase()}`} text="Start free, or tell us about your day and we'll set up a sample." /></div>
       <section aria-labelledby="more-industries" className="border-t border-[#e4e4eb] bg-[#fbfcf8] px-4 py-12 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl">
           <h2 id="more-industries" className="text-base font-bold text-[#17171f]">Other industries</h2>

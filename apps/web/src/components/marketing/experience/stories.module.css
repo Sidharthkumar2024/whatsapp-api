@@ -7,7 +7,7 @@
   width:min(100%,375px); background:#f4f2e9; border:6px solid #10362b; border-radius:30px;
   overflow:hidden; box-shadow:0 25px 46px -15px #06432e73;
 }
-.handset figcaption,.control,.control button,.chapters button,.chapters button span {display:flex;align-items:center;gap:12px}
+.handset figcaption,.control,.control button {display:flex;align-items:center;gap:12px}
 .handset figcaption {padding:18px;background:#075648;color:white;line-height:1.4}
 .handset small {display:block;color:#c0f6dd;font-size:12px}
 .handset ol {display:flex;flex-direction:column;gap:12px;padding:22px 14px;margin:0;list-style:none;background:radial-gradient(#cfcbb986 1px,transparent 1px) 0 0/16px 16px}
@@ -17,25 +17,7 @@
 .waiting {visibility:hidden}
 .control {padding:10px 14px;justify-content:space-between;background:white;color:#52665a;font-size:13px;font-variant-numeric:tabular-nums}
 .control button {font-weight:650;background:#075648;color:white;padding:10px 15px;border-radius:24px;min-height:44px;cursor:pointer}
-.chapters {display:grid;align-items:center;gap:clamp(28px,5vw,76px);grid-template-columns:4fr 6fr}
-.chapters > * {min-width:0}
-.chapters h2 {font-size:clamp(28px,3.2vw,46px);font-weight:750;line-height:1.12;color:#102f23;text-wrap:balance}
-.kicker {margin:0 0 14px;font-size:12px;text-transform:uppercase;letter-spacing:.11em;font-weight:750;color:#096c46}
-.chapters video {width:100%;border-radius:18px;box-shadow:0 20px 55px -18px #00533455;background:#093326}
-.chapters ol {display:grid;gap:8px;margin-top:24px}
-.chapters button {padding:14px;text-align:left;border-radius:14px;cursor:pointer;line-height:1.45;width:100%;font-size:15px;color:#305448;border:1px solid transparent}
-.chapters button span {justify-content:center;width:32px;height:32px;flex-shrink:0;background:#e0f2e5;color:#086039;border-radius:50%;font-weight:650}
-.chapters button:hover {background:#ffffff9e}
-.chapters button[aria-current] {border-color:#a6dfb7;color:#07372d;background:white;box-shadow:0 5px 18px #1256390c}
-.chapters button[aria-current] span {background:#04764a;color:white}
-@media(max-width:850px) {.chapters {grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:no-preference) {
   .enter {animation:appear .38s cubic-bezier(.18,.82,.2,1) both}
-  .chapters button,.journey li {transition:transform .22s ease,background-color .22s ease,border-color .22s ease}
-  .chapters button[aria-current] {transform:translateX(5px)}
-  .journey li:hover {transform:translateY(-4px);border-color:#73d495}
-  @supports (animation-timeline:view()) {
-    .journey li,.chapters video {animation:appear linear both;animation-timeline:view();animation-range:entry 0% entry 75%}
-  }
 }
 @keyframes appear {from{transform:translateY(14px) scale(.98);opacity:0}to{transform:translateY(0) scale(1);opacity:1}}

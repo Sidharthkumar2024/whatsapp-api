@@ -1,6 +1,26 @@
 "use client";
-import { useState } from "react";
+
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight, Search } from "lucide-react";
-interface Item{slug:string;name:string;short:string;templates:number}
-export function IndustryDirectory({items}:{items:Item[]}){const [query,setQuery]=useState("");const found=items.filter(i=>`${i.name} ${i.short}`.toLowerCase().includes(query.toLowerCase().trim()));return <div className="mx-auto max-w-7xl"><label className="mb-8 flex max-w-lg items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-slate-500"><Search size={18} aria-hidden="true"/><span className="sr-only">Search industries</span><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Find your industry or workflow" type="search" className="min-h-7 w-full bg-transparent text-sm text-slate-950 outline-none"/></label><p className="mb-5 text-sm text-slate-500" role="status">{found.length} {found.length === 1 ? "industry" : "industries"} to explore</p><ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{found.map((item,index)=><li key={item.slug}><Link href={`/industries/${item.slug}`} className="group flex h-full min-h-64 flex-col rounded-2xl border border-[#dce5da] bg-white p-6 transition hover:-translate-y-1 hover:border-green-600 hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-green-800"><div className="flex items-center justify-between"><span className="grid size-10 place-items-center rounded-xl bg-[#eef4e8] text-xs font-semibold text-green-800">{String(index+1).padStart(2,"0")}</span><ArrowRight size={18} className="text-green-800" aria-hidden="true"/></div><h2 className="mt-5 text-xl font-semibold text-slate-950">{item.name}</h2><p className="mt-3 flex-1 text-sm leading-7 text-slate-600">{item.short}</p><span className="mt-6 text-xs font-semibold text-green-800">{item.templates} editable template starters · Explore workflow</span></Link></li>)}</ul>{!found.length&&<div className="rounded-2xl border border-slate-200 p-8"><p className="text-slate-700">No matching industry yet.</p><button type="button" onClick={()=>setQuery("")} className="mt-4 min-h-11 font-semibold text-green-800">Show all industries</button></div>}</div>}
+import styles from "../pages/library.module.css";
+
+interface Item { slug: string; name: string; short: string; templates: number; icon: ReactNode; chat: ReadonlyArray<{ from: "customer" | "business"; text: string }> }
+
+export function IndustryDirectory({ items }: { items: Item[] }) {
+  const [query, setQuery] = useState("");
+  const found = items.filter((item) => `${item.name} ${item.short}`.toLowerCase().includes(query.toLowerCase().trim()));
+  return <div className="mx-auto max-w-[1160px]">
+    <div className={styles.find}><label><Search size={18} aria-hidden="true" /><span className="sr-only">Search industries</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find your industry or workflow" type="search" /></label>
+      <p role="status">{found.length} {found.length === 1 ? "industry" : "industries"} to explore</p></div>
+    <ul className={styles.trades}>
+      {found.map(({ slug, name, short, templates, icon, chat }) => <li key={slug}><Link href={`/industries/${slug}`}>
+        <span className={styles.tradeTop}><i>{icon}</i><ArrowRight size={18} aria-hidden="true" /></span><h2>{name}</h2><p>{short}</p>
+        <span className={styles.lines} aria-hidden="true">{chat.map(({ from, text }) => <span key={text} data-side={from}>{text}</span>)}</span>
+        <small>{templates} editable template starters</small>
+      </Link></li>)}
+      <li className={styles.other}><div><h2>{found.length ? "Another kind of business?" : "No matching industry yet."}</h2><p>The same inbox, chatbot and reminders work for any trade.</p>
+        {found.length ? <Link href="/contact-us">Tell us what you need<ArrowRight size={17} aria-hidden="true" /></Link> : <button type="button" onClick={() => setQuery("")}>Show all industries</button>}</div></li>
+    </ul>
+  </div>;
+}

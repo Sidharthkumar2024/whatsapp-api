@@ -78,7 +78,7 @@ function PlanCard({ plan }: { plan: PublicPlan }) {
   );
 }
 
-export function PricingCards() {
+export function PricingCards({ enterprise = true }: { enterprise?: boolean }) {
   const { plans, status, cycle, setCycle } = usePublicPricingCatalog();
   const visible = plans.filter((plan) => PRIMARY.includes(plan.name));
   return (
@@ -92,13 +92,18 @@ export function PricingCards() {
           Paid plans are temporarily unavailable. You can still create a free account.
         </p>
       )}
-      <div className={`grid gap-4 sm:grid-cols-2 lg:grid-cols-3 ${visible.length===5 ? "xl:grid-cols-5" : "xl:grid-cols-4"}`}>
+      <div className={visible.length === 1 ? "mx-auto grid max-w-4xl gap-4 md:grid-cols-2" : `grid gap-4 sm:grid-cols-2 lg:grid-cols-3 ${visible.length===5 ? "xl:grid-cols-5" : "xl:grid-cols-4"}`}>
         {visible.map((plan) => <PlanCard key={plan.id} plan={plan} />)}
+        {visible.length === 1 && <aside className="flex flex-col justify-center rounded-[26px] border border-[#cfe5d6] bg-gradient-to-br from-[#d9f5e1] to-white p-8">
+          <h3 className="text-2xl font-bold tracking-tight text-[#0a0a0b]">Need more people or contacts?</h3>
+          <p className="mt-3 leading-7 text-[#4b5563]">Tell us how many people answer chats, how many numbers you use and how many contacts you have. We&apos;ll suggest a plan and share its full price before you pay.</p>
+          <a href="/contact-us" className="mt-6 inline-flex min-h-12 items-center gap-2 self-start rounded-xl bg-[#15803d] px-5 font-bold text-white hover:bg-[#166534] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f766e]">Ask about paid plans<ArrowRight aria-hidden="true" className="h-4 w-4" /></a>
+        </aside>}
       </div>
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-[#113b2c] px-7 py-5 text-white">
+      {enterprise && <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-[#113b2c] px-7 py-5 text-white">
         <h3 className="text-xl font-bold">Enterprise</h3>
         <a className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-[#113b2c]" href="/contact-us">Talk to our support team <ArrowRight size={16}/></a>
-      </div>
+      </div>}
     </div>
   );
 }

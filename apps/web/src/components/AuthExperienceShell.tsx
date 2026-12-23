@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { CheckCircle2 } from "lucide-react";
 import { api } from "../lib/api";
 import { LEGAL_OPERATOR, PUBLIC_BRAND } from "../lib/brand";
 import {
@@ -12,7 +11,7 @@ import {
   type PublicPortalContent,
 } from "../lib/portalExperience";
 import { PublicBrandLockup } from "./marketing/PublicBrandLockup";
-import { ProductWorkspacePreview } from "./marketing/ProductWorkspacePreview";
+import { AuthStory } from "./auth/AuthStory";
 import { safeHttpUrl, usePartnerPortal, type PartnerPortalBrand } from "../hooks/usePartnerPortal";
 import styles from "./AuthExperienceShell.module.css";
 
@@ -29,6 +28,13 @@ const FALLBACK: PublicPortalContent = {
   excerpt:
     "Pick up where your team left off, follow up with customers, and manage campaigns in one place.",
   body: "Role-based account access and audit logs",
+  publishedAt: null,
+};
+
+const SIGNUP_FALLBACK: PublicPortalContent = {
+  title: "Every customer chat, in one place",
+  excerpt: "Bring WhatsApp and your other channels into one inbox, and let your whole team answer from it.",
+  body: "Start on the free plan and upgrade when you need to",
   publishedAt: null,
 };
 
@@ -56,7 +62,8 @@ export function AuthExperienceShell({ children, homeHref }: { children: ReactNod
     };
   }, [slug]);
 
-  const content = portalContentOrFallback(publishedContent, FALLBACK);
+  const scene = pathname.startsWith("/signup") || pathname.startsWith("/login/google-signup") ? "signup" : "signin";
+  const content = portalContentOrFallback(publishedContent, scene === "signup" ? SIGNUP_FALLBACK : FALLBACK);
   // On a partner's custom domain everything platform-branded is swapped for the
   // partner's. Until the lookup answers, the logo spot stays empty so a partner
   // domain never flashes our brand.
@@ -98,21 +105,13 @@ export function AuthExperienceShell({ children, homeHref }: { children: ReactNod
           )}
           </div>
 
-          <div className={styles.storyCopy}>
-            <p className={styles.eyebrow}>Your conversations. Your next step.</p>
-            <p className={styles.storyTitle}>
-              {content.title}
-            </p>
-            <p className={styles.storyDescription}>
-              {content.excerpt}
-            </p>
-          </div>
-          <div className={styles.preview}><ProductWorkspacePreview accent={partner?.primaryColor} /></div>
-
-          <div className={styles.assurance}>
-            <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" />
-            {content.body}
-          </div>
+          <AuthStory
+            key={scene}
+            scene={scene}
+            brand={portal === null ? null : partner ? { name: partner.name, accent: partner.primaryColor } : { name: PUBLIC_BRAND }}
+            lead={{ title: content.title, text: content.excerpt ?? "" }}
+            note={partner && !publishedContent?.body ? FALLBACK.body ?? "" : content.body ?? ""}
+          />
         </aside>
 
         <main id="auth-main" tabIndex={-1} className={styles.main}>

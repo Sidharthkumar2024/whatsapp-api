@@ -9,6 +9,7 @@ import { PRODUCT_NAME, PUBLIC_BRAND } from "../../src/lib/brand";
 import { partnerPortalHref } from "../../src/lib/portalLinks";
 import { ScrollStory } from "../../src/components/marketing/motion/ScrollStory";
 import { EarningsPlanner } from "../../src/components/marketing/pages/EarningsPlanner";
+import { ScreenWall } from "../../src/components/marketing/pages/Screens";
 import partner from "../../src/components/marketing/pages/partner.module.css";
 import stage from "../../src/components/marketing/v3/stage.module.css";
 import { PartnerApplyForm } from "../../src/components/marketing/PartnerApplyForm";
@@ -288,6 +289,10 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
       <section aria-labelledby="partner-journey-heading" className={stage.section}><div className={stage.inner}>
         <div className={stage.head}><h2 id="partner-journey-heading">Your client, <em>from day one</em></h2><p>Scroll to see what you handle at each stage.</p></div>
         <ScrollStory steps={journey} label="Client journey" business="Partner Portal" />
+      </div></section>
+
+      <section aria-labelledby="partner-clients-heading" className={stage.section}><div className={stage.inner}>
+        <div className={stage.head}><h2 id="partner-clients-heading">What your <em>clients work with</em></h2><p>Real screens, with a sample shop. Nothing for you to build.</p></div><ScreenWall ids={["inbox", "chatbot", "campaigns", "orders", "reports"]} />
       </div></section>
 
       <section id="earnings" aria-labelledby="partner-earnings-heading" className={`${stage.section} ${stage.tint} scroll-mt-16`}><div className={stage.inner}>

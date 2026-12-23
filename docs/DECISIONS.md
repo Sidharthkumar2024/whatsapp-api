@@ -3213,3 +3213,31 @@ large ones. They now take their size from their container and the screen height.
   at one rate, so they cannot cross. Below 1024px they are a plain grid.
 - All links are in place without scripts.
 - `homepage-showcase.spec.ts` checks six widths for overlap and overflow.
+
+## ADR-120 — Inner public pages show the real workspace (2026-12-23)
+
+Feature, product, solution, industry, integration, pricing and partner pages
+used the same drawn demo everywhere and never showed the app itself.
+
+- `pages/screenCatalog.ts` is the one list of workspace pictures and says which
+  page uses which. The pictures in `public/product` are cut from the recorded
+  tour (ADR-118), so the shop and its customers are samples and the pages say so.
+  After a new recording, cut them again.
+- `pages/Screens.tsx` holds the shared blocks: picture cards, numbered rows,
+  hero facts, sample messages and the demo band.
+- `content/integrationExtras.ts` holds sample messages, questions and related
+  features for each type of integration. Answers describe what works today.
+- The tour's music is made by `scripts/product-film/music.swift` from sine waves
+  and noise, so there is no licence to track. It joins the finished film without
+  encoding the picture again; run it after `compose.swift`.
+- `inner-pages.spec.ts` checks that every picture and link exists.
+
+## ADR-121 — Sign-in and sign-up have their own side picture (2026-12-23)
+
+- `AuthStory` draws both pictures from HTML and CSS. Every size is a share of the
+  picture's width, so pieces cannot collide on any screen. It never touches the form.
+- The heading, text and note still come from the published "Website & sign-in
+  content"; built-in words are only the fallback. On a partner's domain the
+  picture uses the partner's initial and colour, and our free plan is not mentioned.
+- No customer logos or customer counts are shown until real ones exist (ADR-116).
+- Motion can be paused and is off for people who prefer less motion.

@@ -2,7 +2,11 @@ import { PricingPlans } from "../../src/components/marketing/PricingPlans";
 import { PricingCards } from "../../src/components/marketing/v3/PricingCards";
 import { publicPageMetadata } from "../../src/lib/publicSeo";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { CreditCard, MessageCircle, Send } from "lucide-react";
+import { Points, Questions } from "../../src/components/marketing/pages/parts";
+import { DemoBand } from "../../src/components/marketing/pages/Screens";
+import stage from "../../src/components/marketing/v3/stage.module.css";
+import pages from "../../src/components/marketing/pages/pages.module.css";
 import {
   MarketingPageShell,
   SectionHeader,
@@ -13,7 +17,6 @@ import { PublicPricingCatalog } from "../../src/components/marketing/PublicPrici
 import { CustomerAddOns } from "../../src/components/marketing/CustomerAddOns";
 import { PublicChannelCapabilities } from "../../src/components/marketing/PublicChannelCapabilities";
 import { PRODUCT_NAME } from "../../src/lib/brand";
-import { customerPortalHref } from "../../src/lib/portalLinks";
 
 const questions = [
   {
@@ -31,20 +34,28 @@ const questions = [
 ];
 
 const billingItems = [
-  { title: "Account subscription", description: "Choose a plan for your team, connected numbers and tools. Billing shows your plan, payment total and renewal date." },
-  { title: "WhatsApp messaging from Meta", description: "For eligible direct connections, add your own payment method in WhatsApp Manager. Meta bills your messaging usage directly." },
-  { title: "Template delivery fee", description: `When enabled, ${PRODUCT_NAME} charges ₹0.08 for each eligible template confirmed delivered. Your Billing page shows the rate and recorded deliveries.` },
+  { Icon: CreditCard, title: "Account subscription", description: "Choose a plan for your team, connected numbers and tools. Billing shows your plan, payment total and renewal date." },
+  { Icon: MessageCircle, title: "WhatsApp messaging from Meta", description: "For eligible direct connections, add your own payment method in WhatsApp Manager. Meta bills your messaging usage directly." },
+  { Icon: Send, title: "Template delivery fee", description: `When enabled, ${PRODUCT_NAME} charges ₹0.08 for each eligible template confirmed delivered. Your Billing page shows the rate and recorded deliveries.` },
+];
+
+const WORDS = [
+  { title: "Connected number", text: "A WhatsApp number your team uses here. Each plan says how many you can add." },
+  { title: "Template message", text: "A message you start. Meta approves the wording first and charges by type and country." },
+  { title: "24-hour reply window", text: "After a customer writes, you can answer in your own words for 24 hours." },
+  { title: "Agent seat", text: "One person who signs in to answer chats. Each plan includes a set number." },
+  { title: "GST", text: "Added to the plan price at checkout. You see the full total before you pay." },
+  { title: "Billing period", text: "The time you pay for in advance: a month, three months or a year." },
 ];
 
 export const metadata = publicPageMetadata("/pricing", "WhatsApp Plans for E-commerce Teams", `Compare ${PRODUCT_NAME} plans for Shopify, WooCommerce and e-commerce teams. Review connected numbers, team capacity, configured tax and payment totals in Billing.`);
 
 export default function PricingPage() {
-  const signupHref = customerPortalHref("/signup");
   return (
     <MarketingPageShell>
       <section className="border-b border-slate-200 bg-white px-4 py-10 text-center sm:px-6 lg:px-8">
         <div className="mx-auto max-w-4xl">
-          <span className="nx-mono text-[10px] font-semibold text-[#1769e0]">
+          <span className="nx-mono text-[10px] font-semibold text-[#166534]">
             Direct Meta billing on eligible numbers
           </span>
           <h1 className="nx-display mt-4 text-4xl text-slate-950 md:text-6xl">
@@ -56,31 +67,19 @@ export default function PricingPage() {
         </div>
       </section>
 
-      <section aria-labelledby="billing-breakdown" className="border-b border-slate-200 bg-white px-4 py-12 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-7xl">
-          <h2 id="billing-breakdown" className="nx-display text-3xl text-slate-950">What you pay for</h2>
-          <div className="mt-5 grid gap-4 md:grid-cols-3">
-            {billingItems.map((item) => (
-              <article key={item.title} className="rounded-xl border border-slate-200 bg-slate-50 p-5">
-                <h3 className="font-semibold text-slate-950">{item.title}</h3>
-                <p className="mt-2 text-sm leading-6 text-slate-600">{item.description}</p>
-              </article>
-            ))}
-          </div>
-          <p className="mt-4 text-sm text-slate-600">
-            Want a number for Meta&apos;s side?{" "}
-            <Link href="/whatsapp-cost-calculator" className="font-semibold text-[#34571b] underline underline-offset-4">Estimate your monthly WhatsApp charges</Link>.
-          </p>
-        </div>
-      </section>
-
       <PublicPricingCatalog>
         <section className="bg-slate-50 px-4 py-10 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-7xl">
-            <PricingCards />
+            <PricingCards enterprise={false} />
             <CustomerAddOns />
           </div>
         </section>
+
+        <section aria-labelledby="billing-breakdown" className={stage.section}><div className={stage.inner}>
+          <div className={stage.head}><h2 id="billing-breakdown">What you <em>pay for</em></h2><p>Three separate lines, so nothing on the bill is a surprise.</p></div>
+          <ul className={pages.points}>{billingItems.map(({ Icon, title, description }) => <li key={title}><i aria-hidden="true"><Icon size={18} /></i><h3>{title}</h3><p>{description}</p></li>)}</ul>
+          <p className="mt-8 text-center text-[#4b5563]">Want a number for Meta&apos;s side?{" "}<Link href="/whatsapp-cost-calculator" className="font-semibold text-[#166534] underline underline-offset-4">Estimate your monthly WhatsApp charges</Link>.</p>
+        </div></section>
 
         <section className="bg-white px-4 py-10 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-7xl">
@@ -95,57 +94,19 @@ export default function PricingPage() {
           </div>
         </section>
 
-        <section className="bg-slate-50 px-4 py-10 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-7xl">
-            <SectionHeader
-              align="center"
-              title="Enterprise"
-              description=""
-            />
-            <div className="mx-auto mt-10 max-w-5xl">
-              <PricingPlans segment="services" />
-            </div>
-          </div>
-        </section>
+        <section aria-label="Enterprise" className="bg-white px-4 pb-16 sm:px-6 lg:px-8"><div className="mx-auto max-w-7xl"><PricingPlans segment="services" /></div></section>
       </PublicPricingCatalog>
 
       <PublicChannelCapabilities />
 
-      <section className="border-y border-slate-200 bg-slate-950 px-4 py-16 text-white sm:px-6 lg:px-8">
-        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-8 md:flex-row md:items-center">
-          <div>
-            <h2 className="text-3xl font-semibold tracking-tight">
-              Ready to set up WhatsApp for your business?
-            </h2>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">
-              Start with one pilot tenant, validate the inbox and campaign loop,
-              then add automation and AI where the workflow is ready.
-            </p>
-          </div>
-          <Link
-            href={signupHref}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#eef4e9] px-5 py-3 text-sm font-semibold text-[#233c15] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-          >
-            Create account
-            <ArrowRight aria-hidden="true" className="h-4 w-4" />
-          </Link>
-        </div>
-      </section>
-
-      <section className="bg-white px-4 py-10 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-4xl">
-          <SectionHeader align="center" title="Pricing FAQ" />
-          <div className="mt-10 divide-y divide-slate-200 rounded-lg border border-slate-200">
-            {questions.map((item) => (
-              <div key={item.q} className="p-6">
-                <h3 className="font-semibold text-slate-950">{item.q}</h3>
-                <p className="mt-2 text-sm leading-6 text-slate-600">{item.a}</p>
-              </div>
-            ))}
-          </div>
-          <Link href="/partners" className="mt-5 inline-block text-sm font-semibold text-[#5147c3] underline">View partner program</Link>
-        </div>
-      </section>
+      <section aria-labelledby="words-title" className={stage.section}><div className={stage.inner}>
+        <div className={stage.head}><h2 id="words-title">Words you&apos;ll see <em>on the bill</em></h2></div><Points items={WORDS} />
+      </div></section>
+      <section aria-labelledby="pricing-questions" className={`${stage.section} ${stage.tint}`}><div className={`${stage.inner} ${stage.split}`} style={{ alignItems: "start" }}>
+        <div><h2 id="pricing-questions">Pricing <em>questions</em></h2><p>Selling to your own clients? <Link href="/partners" className="font-semibold text-[#166534] underline underline-offset-4">View partner program</Link></p></div>
+        <Questions items={questions} />
+      </div>
+      <div className="mt-16"><DemoBand title="Ready to set up WhatsApp?" text="Start with the free account and your team inbox. Add a paid plan when you need more." /></div></section>
     </MarketingPageShell>
   );
 }

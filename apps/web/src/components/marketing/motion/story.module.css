@@ -137,3 +137,5 @@
 .tourNow a { display: inline-flex; min-height: 32px; align-items: center; gap: 6px; color: #166534; font-weight: 700; white-space: nowrap; }
 @media (max-width: 1023px) { .tour { grid-template-columns: minmax(0, 1fr); } .tour ol { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 599px) { .tour ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tour li button { padding: 0 11px; gap: 8px; font-size: 14.5px; } .tour video { border-radius: 16px; } .tourNow { min-height: 104px; } }
+.sound { display: inline-flex; min-height: 44px; align-items: center; gap: 9px; margin-top: 14px; padding: 0 18px; border: 1px solid #cfe0d6; border-radius: 99px; background: #fff; color: #14532d; font-size: 14.5px; font-weight: 600; }
+.sound:hover { border-color: #15803d; } .sound:focus-visible { outline: 3px solid #0f766e; outline-offset: 3px; }

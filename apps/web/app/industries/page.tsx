@@ -1,7 +1,6 @@
 import { ClosingBand } from "../../src/components/marketing/v3/ClosingBand";
 import { IndustryDirectory } from "../../src/components/marketing/experience/IndustryDirectory";
 import { publicPageMetadata } from "../../src/lib/publicSeo";
-import Link from "next/link";
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
 import { INDUSTRIES } from "../../src/components/marketing/industries";
 import { TEMPLATE_STARTERS } from "../templates/templateStarters";
@@ -21,10 +20,7 @@ export default function IndustriesPage() {
         </div>
       </section>
       <section className="px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
-        <IndustryDirectory items={INDUSTRIES.map(({slug,name,short,starterKey})=>({slug,name,short,templates:TEMPLATE_STARTERS.filter(t=>t.industry===starterKey).length}))}/>
-        <p className="mx-auto mt-8 max-w-7xl text-sm text-[#565663]">
-          Don&apos;t see yours? The same chatbots, reminders and campaigns work for any business. <Link href="/contact-us" className="font-semibold text-[#34571b] underline underline-offset-4">Tell us what you need</Link>.
-        </p>
+        <IndustryDirectory items={INDUSTRIES.map(({slug,name,short,starterKey,icon:Icon,chat})=>({slug,name,short,icon:<Icon size={21} aria-hidden="true"/>,chat:chat.slice(0,2),templates:TEMPLATE_STARTERS.filter(t=>t.industry===starterKey).length}))}/>
       </section>
     <ClosingBand /></MarketingPageShell>
   );

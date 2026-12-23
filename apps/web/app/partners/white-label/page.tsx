@@ -4,9 +4,10 @@ import { ArrowLeft } from "lucide-react";
 import { MarketingPageShell } from "../../../src/components/marketing/MarketingShell";
 import { PartnerRegistrationForm } from "../../../src/components/marketing/PartnerRegistrationForm";
 import { IconField } from "../../../src/components/marketing/v3/IconField";
+import { ScreenWall } from "../../../src/components/marketing/pages/Screens";
 import stage from "../../../src/components/marketing/v3/stage.module.css";
 import { BrandPreview } from "../../../src/components/marketing/pages/BrandPreview";
-import { Points } from "../../../src/components/marketing/pages/parts";
+import { Points, Questions } from "../../../src/components/marketing/pages/parts";
 import pages from "../../../src/components/marketing/pages/pages.module.css";
 import { publicPageMetadata } from "../../../src/lib/publicSeo";
 import { partnerPortalHref } from "../../../src/lib/portalLinks";
@@ -23,6 +24,12 @@ const CONTROLS = [
 ];
 const STEPS = ["Create your account and verify your email.", "Add wallet credit and activate your plan.", "Upload your logo and choose colours.", "Add two DNS records for your domain.", "Create your first client account."];
 
+const QUESTIONS = [
+  { q: "When does my domain go live?", a: "After both DNS records and the security certificate are checked. Until then, customers can't open it by mistake." },
+  { q: "Can I choose which tools clients see?", a: "Yes. You choose the menu for your clients, within what their plan includes." },
+  { q: "What happens after I sign up?", a: "You verify your email, add wallet credit and activate the plan. Then you add your brand and first client." },
+];
+
 export default async function WhiteLabelRegistrationPage({
   searchParams,
 }: {
@@ -34,7 +41,7 @@ export default async function WhiteLabelRegistrationPage({
       <section className="bg-[#f7f8f4] px-4 py-12 sm:px-6 sm:py-16">
         <div className="mx-auto grid max-w-5xl gap-8 lg:grid-cols-2 lg:gap-14">
           <div>
-            <Link href="/partners#partner-account" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[#34571b]">
+            <Link href="/partners#partner-account" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[#86efac] hover:underline">
               <ArrowLeft aria-hidden="true" size={16} /> Partner account options
             </Link>
             <h1 className="nx-display mt-4 text-4xl text-[#17171f] sm:text-5xl">Create a White-label account</h1>
@@ -42,7 +49,7 @@ export default async function WhiteLabelRegistrationPage({
               Choose a plan and verify your work email to set your password. In Partner Portal, add wallet credits, activate the plan and set up your branded customer workspace.
             </p>
             <Link href={partnerPortalHref("/partner/dashboard")} prefetch={false}
-              className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-[#34571b] underline underline-offset-4">
+              className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-[#86efac] underline underline-offset-4">
               Already registered? Open Partner Portal
             </Link>
           </div>
@@ -60,6 +67,12 @@ export default async function WhiteLabelRegistrationPage({
         <div className={stage.teamHead}><h2 id="order-title">From sign-up to <em>your own portal</em></h2></div>
         <ol className={pages.steps}>{STEPS.map((text) => <li key={text}>{text}</li>)}</ol>
         <p className={pages.need}>Your domain goes live only after both DNS records and the certificate are checked.</p>
+      </div></section>
+      <section aria-labelledby="clients-title" className={stage.section}><div className={stage.inner}>
+        <div className={stage.head}><h2 id="clients-title">What your <em>clients get</em></h2><p>Real screens with a sample shop. Your clients see your brand instead.</p></div><ScreenWall ids={["inbox", "chatbot", "campaigns"]} />
+      </div></section>
+      <section aria-labelledby="ask-title" className={`${stage.section} ${stage.tint}`}><div className={`${stage.inner} ${stage.split}`} style={{ alignItems: "start" }}>
+        <div><h2 id="ask-title">Common <em>questions</em></h2><p>Compare every option on the <Link href="/partners" className="font-semibold text-[#166534] underline underline-offset-4">partner page</Link>.</p></div><Questions items={QUESTIONS} />
       </div></section>
     </MarketingPageShell>
   );

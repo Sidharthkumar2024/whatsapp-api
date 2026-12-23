@@ -116,7 +116,7 @@ test("Storage keeps a saved secret when blank, saves exact media provider and re
   await page.getByLabel("Region", { exact: true }).fill("ap-south-1"); await page.getByRole("button", { name: "Save configuration", exact: true }).click(); await expect(page.getByText("Configuration saved.", { exact: true })).toBeVisible();
   expect(writes[0]).toMatchObject({ method: "PUT", path: "/api/v1/admin/storage-config", body: { bucket: "fixture-assets", region: "ap-south-1", enabled: true, accessKeyId: "fixture-key-id" } }); expect(writes[0].body).not.toHaveProperty("secretAccessKey");
   await page.getByRole("radio", { name: /Amazon S3/ }).check(); await page.getByRole("button", { name: "Save upload provider", exact: true }).click();
-  expect(writes[1]).toEqual({ method: "PUT", path: "/api/v1/admin/storage-config/chat-media", body: { provider: "S3" } });
+  await expect.poll(() => writes[1]).toEqual({ method: "PUT", path: "/api/v1/admin/storage-config/chat-media", body: { provider: "S3" } });
   await page.reload(); await expect(page.getByLabel("Region", { exact: true })).toHaveValue("ap-south-1"); await expect(page.getByRole("radio", { name: /Amazon S3/ })).toBeChecked();
 });
 test("Storage retries its failed independent settings read while blank writes remain blocked", async ({ page, baseURL }) => {

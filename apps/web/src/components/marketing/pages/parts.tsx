@@ -8,10 +8,10 @@ import { industryBySlug } from "../industries";
 import stage from "../v3/stage.module.css";
 import styles from "./pages.module.css";
 
-export function Hero({ crumbs, title, text, children }: { crumbs: ReadonlyArray<{ label: string; href: string }>; title: React.ReactNode; text: string; children: React.ReactNode }) {
+export function Hero({ crumbs, here, title, text, children }: { crumbs: ReadonlyArray<{ label: string; href: string }>; here?: string; title: React.ReactNode; text: string; children: React.ReactNode }) {
   return <section className={styles.hero}><div className={styles.heroRow}>
     <div>
-      <nav aria-label="Breadcrumb">{crumbs.map(({ label, href }) => <span key={href}><Link href={href}>{label}</Link> <span aria-hidden="true">/</span> </span>)}</nav>
+      <nav aria-label="Breadcrumb">{crumbs.map(({ label, href }, index) => <span key={href}>{index > 0 && <span aria-hidden="true"> / </span>}<Link href={href}>{label}</Link></span>)}{here && <><span aria-hidden="true"> / </span><span aria-current="page">{here}</span></>}</nav>
       <h1>{title}</h1><p>{text}</p>
       <div className={`${stage.actions} ${styles.start}`}><a href={customerPortalHref("/signup")} className={stage.start}>Start free<ArrowRight size={18} aria-hidden="true" /></a><Link href="/contact-us" className={stage.second}><CalendarClock size={18} aria-hidden="true" />Book a demo</Link></div>
     </div>
