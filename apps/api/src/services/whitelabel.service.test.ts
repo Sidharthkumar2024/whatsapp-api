@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   brandingFindUnique: vi.fn(),
   brandingCreate: vi.fn(),
+  brandingUpsert: vi.fn(),
   brandingUpdate: vi.fn(),
   brandingDelete: vi.fn(),
   tenantFindUnique: vi.fn(),
@@ -14,6 +15,7 @@ vi.mock("@nexaflow/db", () => ({
       findUnique: mocks.brandingFindUnique,
       create: mocks.brandingCreate,
       update: mocks.brandingUpdate,
+      upsert: mocks.brandingUpsert,
       delete: mocks.brandingDelete,
     },
     tenant: { findUnique: mocks.tenantFindUnique },
@@ -66,9 +68,9 @@ describe("getBranding", () => {
 
   it("creates default branding when none exists", async () => {
     mocks.brandingFindUnique.mockResolvedValue(null);
-    mocks.brandingCreate.mockResolvedValue({ tenantId: "t1", primaryColor: "#0066cc" });
+    mocks.brandingUpsert.mockResolvedValue({ tenantId: "t1", primaryColor: "#0066cc" });
     const b = await getBranding("t1");
-    expect(mocks.brandingCreate).toHaveBeenCalledOnce();
+    expect(mocks.brandingUpsert).toHaveBeenCalledOnce();
     expect(b.primaryColor).toBe("#0066cc");
   });
 });

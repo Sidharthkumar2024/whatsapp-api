@@ -202,7 +202,7 @@ export function ModernButton({
       "bg-transparent text-[var(--nx-text)] border-2 border-[var(--nx-border-strong)] hover:bg-[var(--nx-surface-raised)]",
     ghost: "bg-transparent text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)]",
     gradient:
-      "bg-[#5c52d6] text-white hover:bg-[#4b41be] shadow-lg hover:shadow-glow-primary",
+      "bg-[#0b8560] text-white hover:bg-[#096b4d] shadow-lg hover:shadow-glow-primary",
     danger: "nx-button-danger border",
     destructive: "nx-button-danger border",
   };

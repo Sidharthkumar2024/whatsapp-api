@@ -9,6 +9,7 @@ import Link from "next/link";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { plainWords } from "../../src/lib/utils";
 
 interface Row {
   id: string; name: string; status: string;
@@ -160,7 +161,7 @@ export default function PartnerHealthPage() {
                 <tr key={r.id} className="border-t border-slate-100 align-top">
                   <td className="px-3 py-2">
                     <Link href={`/tenants/${r.id}`} className="font-semibold text-slate-900 underline-offset-2 hover:underline">{r.name}</Link>
-                    {r.status !== "ACTIVE" && <span className="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-700">{r.status}</span>}
+                    {r.status !== "ACTIVE" && <span className="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-700">{plainWords(r.status)}</span>}
                     {r.attention.length > 0 && (
                       <ul className="mt-1 space-y-0.5">
                         {r.attention.map((a) => <li key={a} className="text-xs font-medium text-amber-800">• {a}</li>)}

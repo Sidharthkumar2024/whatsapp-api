@@ -245,7 +245,7 @@ function DomainsWorkspace({ user, features, signOut, canEdit }: { user: AuthUser
                 <option value="">Select tenant</option>
                 {tenants.map((tenant) => (
                   <option key={tenant.id} value={tenant.id}>
-                    {tenant.name} ({tenant.type})
+                    {tenant.name} ({tenant.type === "WHITE_LABEL" ? "partner" : "customer"})
                   </option>
                 ))}
               </select>

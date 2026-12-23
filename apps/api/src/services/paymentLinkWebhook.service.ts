@@ -142,7 +142,7 @@ export async function handlePaymentLinkWebhook(args: {
   try {
     const order = await prisma.order.findFirst({ where: { tenantId: row.tenantId, paymentRef: linkId }, select: { id: true, contactId: true } });
     if (!order?.contactId) {
-      await note(row.id, `No order in NexaFlow for ${linkId}.`);
+      await note(row.id, `No order in Nexadly for ${linkId}.`);
       return { status: 200, body: { success: true, data: { outcome: "unknown_link" } } };
     }
     const result = await syncPaymentLink({

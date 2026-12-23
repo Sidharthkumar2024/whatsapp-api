@@ -12,8 +12,8 @@ import { TenantType } from "@nexaflow/shared";
 export interface PartnerOverviewRow {
   id: string;
   name: string;
-  /** PartnerModel enum value: RESELLER | BRING_YOUR_OWN_META | HYBRID. */
-  type: string;
+  /** PartnerModel value, or null until the platform chooses one. Credits need it. */
+  type: string | null;
   /** PARTNER_CREDIT wallet balance in credits (0 if no partner wallet yet). */
   walletBalance: number;
   /** Customer orgs provisioned under this partner. */
@@ -23,7 +23,7 @@ export interface PartnerOverviewRow {
 export interface PartnerAggregateInput {
   id: string;
   name: string;
-  partnerModel: string;
+  partnerModel: string | null;
   wallets: { type: string; balanceCredits: number }[];
   /** One entry per child org. */
   children: unknown[];
@@ -50,10 +50,10 @@ export function summarizePartners(rows: PartnerAggregateInput[]): PartnerOvervie
     .sort((a, b) => b.walletBalance - a.walletBalance || a.name.localeCompare(b.name));
 }
 
-/** Load every partner (Tenant with a partnerModel) and build the overview. */
+/** Load every white-label partner and build the overview. */
 export async function listPartnerOverview(): Promise<PartnerOverviewRow[]> {
   const partners = await prisma.tenant.findMany({
-    where: { type: TenantType.WHITE_LABEL, partnerModel: { not: null } },
+    where: { type: TenantType.WHITE_LABEL },
     select: {
       id: true,
       name: true,
@@ -67,7 +67,7 @@ export async function listPartnerOverview(): Promise<PartnerOverviewRow[]> {
     partners.map((p) => ({
       id: p.id,
       name: p.name,
-      partnerModel: String(p.partnerModel),
+      partnerModel: p.partnerModel,
       wallets: p.wallets.map((w) => ({ type: String(w.type), balanceCredits: w.balanceCredits })),
       children: p.resellChildren.map(() => ({})),
     })),

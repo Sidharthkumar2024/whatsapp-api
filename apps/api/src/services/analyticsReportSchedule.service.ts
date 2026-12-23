@@ -205,8 +205,8 @@ async function sendReportSchedule(schedule: AnalyticsReportSchedule) {
     await sendEmail({
       tenantId: schedule.tenantId ?? undefined,
       to: schedule.recipientEmail,
-      subject: `NexaFlow ${scopeLabel} analytics report`,
-      text: `Your scheduled NexaFlow ${scopeLabel} analytics report is attached.\n\nFrequency: ${schedule.frequency}\nFormat: ${schedule.format}`,
+      subject: `Nexadly ${scopeLabel} analytics report`,
+      text: `Your scheduled Nexadly ${scopeLabel} analytics report is attached.\n\nFrequency: ${schedule.frequency}\nFormat: ${schedule.format}`,
       attachments: [attachment],
     });
 

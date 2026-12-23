@@ -87,9 +87,9 @@ export function buildSubscriptionLifecycleEmail(event: Event, planName: string, 
   const name = planName.replace(/\s+/g, " ").trim();
   if (event === "ACTIVATED") {
     const end = new Intl.DateTimeFormat("en-IN", { dateStyle: "long", timeZone: "Asia/Kolkata" }).format(periodEnd);
-    return { subject: "Your Nexa Flow plan is active", text: `Your ${name} plan is active through ${end} (India time). You can view your plan and billing details in Billing.` };
+    return { subject: "Your Nexadly plan is active", text: `Your ${name} plan is active through ${end} (India time). You can view your plan and billing details in Billing.` };
   }
-  return { subject: "Your Nexa Flow plan has expired", text: `Your ${name} plan has expired. Open Billing in Nexa Flow to request a renewal or choose another plan.` };
+  return { subject: "Your Nexadly plan has expired", text: `Your ${name} plan has expired. Open Billing in Nexadly to request a renewal or choose another plan.` };
 }
 
 const CLAIM_LEASE_MS = 15 * 60_000;

@@ -57,7 +57,7 @@ test("Owner assigns the exact plan/tenant/status and sees saved data after reloa
   await assign(page).getByRole("button", { name: "Create Subscription", exact: true }).click();
   await expect(page.getByText("Subscription created.", { exact: true })).toBeVisible();
   expect(f.state.writes).toEqual([{ tenantId: "customer", planId: "growth", status: "PAST_DUE" }]);
-  await page.reload(); await expect(page.getByRole("cell", { name: "PAST_DUE", exact: true })).toBeVisible();
+  await page.reload(); await expect(page.getByRole("cell", { name: "Past due", exact: true })).toBeVisible();
 });
 
 test("Owner activates the selected request without changing catalog prices", async ({ page, baseURL }) => {

@@ -205,7 +205,8 @@ export function PlatformCustomerDirectory({ scope }: { scope: "direct" | "white-
         {!currentResult && <p role="status" className="p-6 text-sm text-[var(--nx-muted)]">Loading workspaces…</p>}
         {rows && rows.tenants.length === 0 && (
           <p role="status" className="p-6 text-sm text-[var(--nx-muted)]">
-            {page > 1 ? "No more workspaces. Return to the previous page." : filterQuery ? "No workspaces match these filters." : "No workspaces yet."}
+            {page > 1 ? "No more workspaces. Return to the previous page." : filterQuery ? "No workspaces match these filters." : whiteLabel ? "No partner has added a customer yet." : "No direct customers yet."}
+            {page === 1 && !filterQuery && !whiteLabel && <> Customers added by partners are under <Link href="/white-label-customers" className="font-semibold text-[var(--ag-green-strong)] underline">White-label customers</Link>.</>}
           </p>
         )}
         {rows && rows.tenants.length > 0 && (

@@ -19,6 +19,16 @@ export interface TimelineEvent {
   sourceId: string;
 }
 
+const CHANNEL_NAMES: Record<string, string> = {
+  WHATSAPP: "WhatsApp", INSTAGRAM: "Instagram", FACEBOOK: "Messenger", WEBCHAT: "Website", TELEGRAM: "Telegram", SMS: "SMS",
+};
+
+/** "NO_SHOW" reads as "No show". */
+function words(value: string): string {
+  const text = value.toLowerCase().replace(/_/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** Drop events with no timestamp, sort newest-first, cap to `limit`. Pure. */
 export function mergeTimeline(events: TimelineEvent[], limit = 50): TimelineEvent[] {
   return events
@@ -42,8 +52,8 @@ export async function getContactTimeline(
 
   const [conversations, calls, appointments, leads] = await Promise.all([
     prisma.conversation.findMany({
-      where: { contactId },
-      select: { id: true, lastMessageAt: true, createdAt: true },
+      where: { tenantId, contactId },
+      select: { id: true, channel: true, lastMessageAt: true, createdAt: true },
       orderBy: { lastMessageAt: "desc" },
       take: 50,
     }),
@@ -54,13 +64,13 @@ export async function getContactTimeline(
       take: 50,
     }),
     prisma.appointment.findMany({
-      where: { contactId },
+      where: { tenantId, contactId },
       select: { id: true, status: true, scheduledAt: true },
       orderBy: { scheduledAt: "desc" },
       take: 50,
     }),
     prisma.lead.findMany({
-      where: { contactId },
+      where: { tenantId, contactId },
       select: { id: true, title: true, status: true, value: true, createdAt: true },
       orderBy: { createdAt: "desc" },
       take: 50,
@@ -71,28 +81,28 @@ export async function getContactTimeline(
     ...conversations.map((c) => ({
       type: "conversation" as const,
       at: c.lastMessageAt ?? c.createdAt,
-      title: "WhatsApp conversation",
+      title: `${CHANNEL_NAMES[c.channel] ?? words(c.channel)} chat`,
       sourceId: c.id,
     })),
     ...calls.map((c) => ({
       type: "call" as const,
       at: c.startedAt ?? c.createdAt,
       title: `${c.direction === "INBOUND" ? "Inbound" : "Outbound"} call`,
-      detail: `${c.status.toLowerCase().replace(/_/g, " ")} · ${c.durationSeconds}s`,
+      detail: `${words(c.status)} · ${c.durationSeconds}s`,
       sourceId: c.id,
     })),
     ...appointments.map((a) => ({
       type: "appointment" as const,
       at: a.scheduledAt,
       title: "Appointment",
-      detail: a.status,
+      detail: words(a.status),
       sourceId: a.id,
     })),
     ...leads.map((l) => ({
       type: "lead" as const,
       at: l.createdAt,
       title: `Lead: ${l.title}`,
-      detail: l.value != null ? `${l.status} · ${l.value}` : l.status,
+      detail: l.value != null ? `${words(l.status)} · ${l.value.toLocaleString("en-IN")}` : words(l.status),
       sourceId: l.id,
     })),
   ];

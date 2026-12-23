@@ -316,7 +316,7 @@ function ProviderRoutesWorkspace({ auth }: { auth: ReturnType<typeof useAuth> })
             <button
               onClick={() => void scanHealth()}
               disabled={incidentBusy === "scan"}
-              className="text-indigo-700 nx-workspace-button min-h-10 rounded-xl px-4"
+              className="text-emerald-700 nx-workspace-button min-h-10 rounded-xl px-4"
             >
               {incidentBusy === "scan" ? "Scanning…" : "Scan provider health"}
             </button>
@@ -409,7 +409,7 @@ function ProviderRoutesWorkspace({ auth }: { auth: ReturnType<typeof useAuth> })
                       value={incidentNotes[incident.id] ?? ""}
                       onChange={(event) => setIncidentNotes((current) => ({ ...current, [incident.id]: event.target.value }))}
                       placeholder="Required operator note…"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-indigo-500"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-emerald-500"
                     />
                     <div className="flex flex-wrap gap-2">
                       {incident.status === "OPEN" && (

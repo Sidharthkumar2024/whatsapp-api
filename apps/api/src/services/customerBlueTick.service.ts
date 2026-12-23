@@ -16,7 +16,7 @@ async function requireDirectCustomer(db: Pick<Prisma.TransactionClient, "tenant"
   const tenant = await db.tenant.findFirst({
     where: { id: tenantId, type: "DIRECT", status: "ACTIVE", parentTenantId: null }, select: { id: true },
   });
-  if (!tenant) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "This add-on is available to direct Nexa Flow customers.");
+  if (!tenant) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "This add-on is available to direct Nexadly customers.");
 }
 
 async function lockBlueTickOrders(tx: Prisma.TransactionClient, tenantId: string) {

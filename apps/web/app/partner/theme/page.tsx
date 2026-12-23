@@ -314,9 +314,10 @@ export default function ThemeBuilderPage() {
                   key={m}
                   type="button"
                   onClick={() => setPreviewMode(m)}
-                  className={`rounded px-2 py-0.5 transition ${
+                  aria-pressed={previewMode === m}
+                  className={`min-h-9 rounded-lg px-3 transition ${
                     previewMode === m
-                      ? "min-h-12 bg-[#0b8560] text-white"
+                      ? "bg-[#0b8560] text-white"
                       : "text-[var(--nx-muted)] hover:text-[var(--nx-text)]"
                   }`}
                 >

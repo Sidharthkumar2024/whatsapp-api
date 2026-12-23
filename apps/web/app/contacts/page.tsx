@@ -401,7 +401,7 @@ function ContactsWorkspace({ initialSearch }: { initialSearch: string }) {
             </select>
           </div>
         </div>
-        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Scrollable contacts">
+        <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label="Scrollable contacts">
         <table className="w-full min-w-[54rem] text-sm" aria-busy={listLoading}>
           <thead className="sticky top-0 z-10 bg-[var(--nx-surface-raised)] text-left text-xs text-[var(--nx-muted)]">
             <tr>

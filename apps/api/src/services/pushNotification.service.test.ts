@@ -103,7 +103,7 @@ describe("browser push", () => {
     expect(fetcher.mock.calls[1][0]).toBe(endpoint);
     expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ message: {
       token: "browser-token",
-      data: { kind: "nexaflow-browser-notification", type: "message", title: "Nexa Flow", body: "You have a new WhatsApp message." },
+      data: { kind: "nexaflow-browser-notification", type: "message", title: "Nexadly", body: "You have a new WhatsApp message." },
       webpush: { headers: { TTL: "300" } },
     } });
     expect(fetcher.mock.calls[2][0]).toBe(endpoint);

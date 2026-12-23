@@ -218,7 +218,7 @@ export default function DeveloperPage() {
 
       <nav aria-label="Developer resources" className="mb-5 grid gap-3 md:grid-cols-3">
         {DEVELOPER_RESOURCES.map(({ href, title, description, icon: Icon }) => (
-          <Link key={href} href={href} className="flex min-w-0 items-start gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 hover:border-[#c6c2ef] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5c52d6]">
+          <Link key={href} href={href} className="flex min-w-0 items-start gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 hover:border-[#c6c2ef] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0b8560]">
             <Icon aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-[#5147c3]" />
             <div>
               <p className="text-sm font-semibold text-[var(--nx-text)]">{title}</p>

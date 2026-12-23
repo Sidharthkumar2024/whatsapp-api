@@ -3338,3 +3338,23 @@ Those forms are gone; each channel has one "Connect now" button.
   and an upgrade were rehearsed on disposable databases with no drift. If
   `ApiTemplateSendAttempt` was created by hand on a server, mark that migration as
   applied there first.
+
+## ADR-127 — One partner portal, and platform holds stay with the platform (2026-12-24)
+
+- A partner sees the same partner menu on every page, including wallet, billing and
+  support. The support-session banner shows there too, so a session can be ended.
+- A partner cannot lift a suspension placed by the platform, revive a deleted
+  customer, or delete and re-add a suspended domain. Removing a partner team member
+  signs that person out at once.
+- Partner API keys are created by the same service as customer keys. Keys made
+  before this change could never sign in and must be created again.
+- Every white-label tenant is listed under Partners. One without a saved model shows
+  "Not chosen" and cannot receive a manual credit until the platform picks a model.
+- A reply by text or location stamps the first response time and clears the SLA breach.
+- Emails, invoices and push messages say Nexadly. Header names (`X-NexaFlow-*`) and
+  plan feature keys keep the old name because customers' systems rely on them. Saved
+  sign-in email defaults from the old brand follow the new wording; edited ones do not.
+- On phones the header keeps the page name, search, numbers, alerts and profile.
+  Appearance moves into the menu.
+- The portal's brand colour is green in light and dark. Blue marks a middle status
+  (scheduled, verified, sent) so it never looks the same as a finished one.

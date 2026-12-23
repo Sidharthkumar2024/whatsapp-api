@@ -1762,7 +1762,7 @@ export default function MetaAdsPage() {
                             href={ad.adSourceUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-indigo-600 hover:underline"
+                            className="text-emerald-700 hover:underline"
                           >
                             view
                           </a>

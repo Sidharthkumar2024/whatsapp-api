@@ -25,7 +25,7 @@ const STATUS_LABEL: Record<Status, string> = {
 function statusColor(s: Status): string {
   switch (s) {
     case "NEW":
-      return "bg-indigo-100 text-indigo-800";
+      return "bg-emerald-100 text-emerald-800";
     case "OPEN":
       return "bg-amber-100 text-amber-800";
     case "PENDING_CUSTOMER":
@@ -116,7 +116,7 @@ export default function PartnerTicketsPage() {
       )}
 
       {/* Stat cards */}
-      <div className="mb-6 grid gap-3 sm:grid-cols-4">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatCard label="Total" value={stats.total} accent="slate" />
         <StatCard
           label="New / open"
@@ -141,11 +141,7 @@ export default function PartnerTicketsPage() {
               type="button"
               aria-pressed={filter === s}
               onClick={() => setFilter(s)}
-              className={`rounded-full px-3 py-1 font-medium ${
-                filter === s
-                  ? "min-h-12 bg-[#0b8560] text-white"
-                  : "bg-[var(--nx-surface-raised)] text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)]"
-              }`}
+              className="nx-filter-chip"
             >
               {s === "ALL" ? "All" : STATUS_LABEL[s]}
             </button>

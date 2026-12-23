@@ -67,7 +67,7 @@ const postStatuses = [
 const statusTones: Record<string, string> = {
   CONNECTED: "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
   PUBLISHED: "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
-  SCHEDULED: "bg-indigo-50 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200",
+  SCHEDULED: "bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-200",
   PUBLISHING: "bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
   PROCESSING: "bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
   FAILED: "bg-rose-50 text-rose-800 dark:bg-rose-950 dark:text-rose-200",
@@ -679,7 +679,7 @@ function SocialWorkspace({ features, tenantId }: { features: Record<string, bool
             <fieldset className="space-y-2">
               <legend className="text-sm font-semibold text-[var(--nx-text)]">Delivery</legend>
               <div className="grid gap-2 sm:grid-cols-3">
-                {([["DRAFT", "Save as draft", "Keep editing before publication."], ["SCHEDULE", "Schedule for later", "Choose a future date and time."], ["NOW", "Post immediately", "Publish only when you submit."]] as const).map(([value, label, description]) => <label key={value} className={`flex min-w-0 cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm text-[var(--nx-text)] ${delivery === value ? "border-[var(--nx-brand)] bg-[var(--nx-brand-soft)]" : "border-[var(--nx-border)] bg-[var(--nx-surface)]"}`}>
+                {([["DRAFT", "Save as draft", "Keep editing before publication."], ["SCHEDULE", "Schedule for later", "Choose a future date and time."], ["NOW", "Post immediately", "Publish only when you submit."]] as const).map(([value, label, description]) => <label key={value} className={`flex min-w-0 cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm text-[var(--nx-text)] ${delivery === value ? "border-[var(--nx-brand)] bg-[var(--nx-live-soft)]" : "border-[var(--nx-border)] bg-[var(--nx-surface)]"}`}>
                   <input type="radio" name="social-delivery" aria-label={label} className="mt-1 shrink-0" checked={delivery === value} disabled={Boolean(busy)} onChange={() => { setDelivery(value); if (value !== "SCHEDULE") setScheduledAt(""); }} />
                   <span className="min-w-0"><span className="block font-semibold">{label}</span><span className="mt-1 block text-xs leading-5 text-[var(--nx-muted)]">{description}</span></span>
                 </label>)}

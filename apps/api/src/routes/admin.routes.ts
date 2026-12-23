@@ -336,6 +336,9 @@ router.post(
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Queue job not found.");
       }
 
+      if (!await job.isFailed()) {
+        throw new ApiError(ErrorCodes.CONFLICT, 409, "This job is no longer failed. Refresh the queue before trying again.");
+      }
       await job.retry("failed");
 
       await logAudit({
@@ -955,6 +958,7 @@ router.post(
       const end =
         body.currentPeriodEnd ??
         planPeriodEnd(start, plan.billingCycle);
+      if (end <= start) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "The plan must end after it starts.");
 
       const result = await prisma.$transaction(async (tx) => {
         await lockTenantPlans(tx, body.tenantId);
@@ -1133,7 +1137,12 @@ router.patch(
 
         const change = await tx.subscription.updateMany({
           where: { id: req.params.id, updatedAt: existing.updatedAt },
-          data: body,
+          data: {
+            ...body,
+            ...(targetStatus !== existing.status
+              ? { cancelledAt: targetStatus === SubscriptionStatus.CANCELLED ? new Date() : null }
+              : {}),
+          },
         });
         if (!change.count) throw new ApiError(ErrorCodes.CONFLICT, 409, "Subscription changed. Reload it and try again.");
         const row = await tx.subscription.findUniqueOrThrow({

@@ -191,17 +191,14 @@ export default function PartnerMenuPage() {
                         <div>
                           <div className="flex items-center gap-2 text-sm font-medium text-[var(--nx-text)]">
                             <span>{item.icon}</span>
-                            <span>{item.key}</span>
-                          </div>
-                          <div className="font-mono text-[10px] text-[var(--nx-muted)]">
-                            /partner/{item.key.toLowerCase()}
+                            <span>{item.label || item.key}</span>
                           </div>
                         </div>
                       </div>
 
                       {item.enabled ? (
                         <div className="flex flex-wrap gap-2">
-                          <label className="block text-[10px] font-medium text-[var(--nx-muted)]">
+                          <label className="block text-xs font-medium text-[var(--nx-muted)]">
                             Icon
                             <input
                               type="text"
@@ -210,10 +207,10 @@ export default function PartnerMenuPage() {
                                 patch(item.key, { icon: e.target.value.slice(0, 4) })
                               }
                               maxLength={4}
-                              className="min-h-12 mt-1 w-12 rounded border border-[var(--nx-border)] px-2 py-1 text-center text-xs"
+                              className="nx-workspace-field mt-1 block w-14 text-center"
                             />
                           </label>
-                          <label className="block text-[10px] font-medium text-[var(--nx-muted)]">
+                          <label className="block min-w-0 text-xs font-medium text-[var(--nx-muted)]">
                             Label
                             <input
                               type="text"
@@ -222,7 +219,7 @@ export default function PartnerMenuPage() {
                                 patch(item.key, { label: e.target.value })
                               }
                               maxLength={40}
-                              className="mt-1 w-48 rounded border border-[var(--nx-border)] px-2 py-1 text-xs"
+                              className="nx-workspace-field mt-1 block w-52 max-w-full"
                             />
                           </label>
                         </div>

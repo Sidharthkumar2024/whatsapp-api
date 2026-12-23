@@ -53,7 +53,7 @@ function MessageCard({ type, enabled, onToggle, description, feedback, onSubmit,
     <form aria-labelledby={heading} onSubmit={onSubmit} className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
       <fieldset disabled={feedback.saving} className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-start gap-3 border-b border-[var(--nx-border)] p-4 sm:p-5">
-          <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${type === "welcome" ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"}`}>
+          <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${type === "welcome" ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-blue-500/10 text-blue-700 dark:text-blue-300"}`}>
             <Icon aria-hidden="true" className="size-5" />
           </span>
           <div className="min-w-0 flex-1">

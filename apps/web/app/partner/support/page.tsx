@@ -39,15 +39,17 @@ const SUPPORT_CHANNELS = [
   {
     title: "Platform Support",
     description: "Get help from our support team",
-    contact: "Create a support ticket for the platform team",
+    href: "/dashboard/support",
+    action: "Contact platform support",
     hours: "Follow updates and replies in your support ticket",
     icon: Mail,
   },
   {
-    title: "Support Tickets",
-    description: "Track your support requests in the portal",
-    contact: "Create a ticket in Support Tickets section",
-    hours: "Your conversation history stays in one place",
+    title: "Customer tickets",
+    description: "Answer the requests your customers send you",
+    href: "/partner/tickets",
+    action: "Open customer tickets",
+    hours: "Each customer conversation stays in one place",
     icon: MessageSquare,
   },
 ];
@@ -104,12 +106,12 @@ export default function SupportPage() {
             return (
               <div key={channel.title} className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
                 <div className="flex items-start gap-3">
-                  <Icon className="h-5 w-5 mt-0.5 text-indigo-600 flex-shrink-0" />
+                  <Icon className="h-5 w-5 mt-0.5 text-emerald-700 flex-shrink-0" />
                   <div className="min-w-0 flex-1">
                     <h3 className="font-semibold text-[var(--nx-text)]">{channel.title}</h3>
                     <p className="mt-1 text-sm text-[var(--nx-muted)]">{channel.description}</p>
                     <div className="mt-3 space-y-1">
-                      <a href="/partner/tickets" className="nx-button nx-button-secondary min-h-12">Open support tickets</a>
+                      <a href={channel.href} className="nx-button nx-button-secondary min-h-12">{channel.action}</a>
                       <p className="text-xs text-[var(--nx-muted)]">{channel.hours}</p>
                     </div>
                   </div>

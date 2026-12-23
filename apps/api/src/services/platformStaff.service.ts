@@ -178,10 +178,10 @@ async function sendPlatformStaffInvite(args: {
   await sendEmail({
     tenantId: args.tenantId,
     to: args.email,
-    subject: "You're invited as a NexaFlow platform administrator",
+    subject: "You're invited as a Nexadly platform administrator",
     text:
       `Hi ${args.name},\n\n` +
-      "You've been invited to administer the NexaFlow platform.\n\n" +
+      "You've been invited to administer the Nexadly platform.\n\n" +
       `Set your password and activate your account (link expires in 48 hours):\n${args.inviteUrl}\n\n` +
       "If you were not expecting this invitation, you can ignore this email.",
   });

@@ -77,7 +77,7 @@ const STATUS_CLASS: Record<MigrationStatus, string> = {
   ELIGIBLE: "border-blue-200 bg-blue-50 text-blue-700",
   NOT_ELIGIBLE: "border-amber-200 bg-amber-50 text-amber-700",
   OTP_REQUESTED: "border-purple-200 bg-purple-50 text-purple-700",
-  OTP_VERIFIED: "border-indigo-200 bg-indigo-50 text-indigo-700",
+  OTP_VERIFIED: "border-cyan-200 bg-cyan-50 text-cyan-800",
   MIGRATING: "border-orange-200 bg-orange-50 text-orange-700",
   COMPLETED: "border-emerald-200 bg-emerald-50 text-emerald-700",
   FAILED: "border-red-200 bg-red-50 text-red-700",

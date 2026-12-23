@@ -36,6 +36,7 @@ import {
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { invalidateAuthContext } from "../lib/redis";
 import { disconnectAccountSessionVersion } from "../lib/realtime";
+import { createApiKey } from "../services/apiKey.service";
 import { authService } from "../services/auth.service";
 import { sendEmail } from "../services/email.service";
 import {
@@ -86,6 +87,7 @@ import { publicPlan } from "../services/planCatalog.service";
 import { getWebUrl } from "../services/platformSettings.service";
 import {
   assertPartnerCanGrantProduct,
+  findActiveProductByKey,
   assertPartnerOwnsCustomer,
 } from "../services/productAccess.service";
 import {
@@ -1246,6 +1248,22 @@ router.patch(
         const where = { id: req.params.customerId, ...childTenantWhere(partner.id) };
         const customer = await tx.tenant.findFirst({ where, select: customerPortfolioSelect });
         if (!customer) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer not found.");
+        if (customer.status === TenantStatus.DELETED) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer not found.");
+        if (body.status === TenantStatus.ACTIVE && customer.status === TenantStatus.SUSPENDED && !customer.partnerActivationSuspendedAt) {
+          // A suspension by the platform can only be lifted by the platform.
+          const suspension = await tx.auditLog.findFirst({
+            where: {
+              resourceId: customer.id,
+              resource: { in: ["Tenant", "ComplianceEscalation", "PartnerCustomerStatus"] },
+              OR: [{ newValues: { contains: '"status":"SUSPENDED"' } }, { newValues: { contains: '"stage":"SUSPEND"' } }],
+            },
+            orderBy: { createdAt: "desc" },
+            select: { resource: true },
+          });
+          if (suspension && suspension.resource !== "PartnerCustomerStatus") {
+            throw new ApiError(ErrorCodes.FORBIDDEN, 403, "The platform team suspended this customer. Contact support to restore access.");
+          }
+        }
         if (customer.status === body.status && !customer.partnerActivationSuspendedAt) return { customer, updated: customer, members: [] };
         let clearDeadline = false;
         if (body.status === TenantStatus.ACTIVE && customer.partnerActivationSuspendedAt) {
@@ -1632,9 +1650,12 @@ router.delete(
           await assertAnotherPartnerOwner(tx, tenantId, member.id, "Cannot remove the last owner.");
         }
         // Their audit history must stay, so the account is closed, not erased.
-        await tx.user.update({ where, data: { status: UserStatus.DELETED } });
-        return member;
+        const closed = await tx.user.update({
+          where, data: { status: UserStatus.DELETED, authSessionVersion: { increment: 1 } }, select: { authSessionVersion: true },
+        });
+        return { ...member, revokedVersion: closed.authSessionVersion - 1 };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      disconnectAccountSessionVersion(member.id, member.revokedVersion);
       await invalidateAuthContext(member.id);
       await logAudit({
         tenantId: req.tenantId!,
@@ -1697,12 +1718,18 @@ router.get(
         orderBy: { createdAt: "desc" },
       });
 
+      // A number without its business account or sign-in token cannot send.
+      const usable = new Set((await prisma.tenant.findMany({
+        where: { id: { in: childIds }, wabaId: { not: null }, wabaPhoneNumber: { not: null }, wabaAccessToken: { not: null } },
+        select: { id: true },
+      })).map((t) => t.id));
+
       // Compute derived flags so the UI doesn't have to (and so they're
       // consistent if we add multi-WABA-per-tenant later).
       const now = Date.now();
       const TWO_WEEKS_MS = 14 * 24 * 60 * 60 * 1000;
       const data = channels.map((c) => {
-        const isConnected = Boolean(c.wabaPhoneNumber);
+        const isConnected = usable.has(c.id);
         const expiresInMs = c.wabaTokenExpiresAt
           ? c.wabaTokenExpiresAt.getTime() - now
           : null;
@@ -2006,10 +2033,10 @@ router.patch(
         partner.id,
         req.params.customerId,
       );
-      const { product } = await assertPartnerCanGrantProduct(
-        partner.id,
-        req.params.productKey,
-      );
+      // Switching a product off must work even after the partner loses it.
+      const product = body.enabled
+        ? (await assertPartnerCanGrantProduct(partner.id, req.params.productKey)).product
+        : await findActiveProductByKey(req.params.productKey);
 
       const access = await prisma.customerProductAccess.upsert({
         where: {
@@ -2643,8 +2670,8 @@ router.get(
     try {
       const partner = await assertPartnerTenant(req.tenantId!);
       const { limit = "50", offset = "0" } = req.query;
-      const take = Math.min(parseInt(String(limit)) || 50, 100);
-      const skip = parseInt(String(offset)) || 0;
+      const take = Math.max(1, Math.min(parseInt(String(limit), 10) || 50, 100));
+      const skip = Math.max(0, Math.min(parseInt(String(offset), 10) || 0, 1_000_000));
 
       const [logs, total] = await Promise.all([
         prisma.auditLog.findMany({
@@ -2721,39 +2748,15 @@ router.post(
       const { tenantId, userId } = req as RequestWithAuth;
       const partner = await assertPartnerTenant(tenantId!);
 
-      const schema = z.object({
-        name: z.string().min(1).max(100),
-        rateLimit: z.number().int().positive().default(1000),
+      const body = z.object({
+        name: z.string().trim().min(1).max(100),
+        rateLimit: z.number().int().min(60).max(10_000).default(1000),
+      }).parse(req.body);
+
+      // Shared generator: requests only accept keys in this format.
+      const { apiKey, secret } = await createApiKey({
+        tenantId: partner.id, userId: userId!, name: body.name, rateLimit: body.rateLimit,
       });
-
-      const body = schema.parse(req.body);
-
-      // Generate a random API key
-      const rawKey = crypto.randomBytes(32).toString("hex");
-      const keyHash = crypto.createHash("sha256").update(rawKey).digest("hex");
-
-      const apiKey = await prisma.apiKey.create({
-        data: {
-          tenantId: partner.id,
-          userId: userId!,
-          name: body.name,
-          keyHash,
-          rateLimit: body.rateLimit,
-        },
-      });
-
-      // Only return the raw key once during creation
-      res.status(201).json({
-        success: true,
-        data: {
-          id: apiKey.id,
-          name: apiKey.name,
-          key: rawKey,
-          prefix: rawKey.substring(0, 8),
-          createdAt: apiKey.createdAt,
-        },
-      });
-
       await logAudit({
         tenantId: partner.id,
         userId: userId!,
@@ -2761,6 +2764,13 @@ router.post(
         resource: "ApiKey",
         resourceId: apiKey.id,
         newValues: { name: apiKey.name, rateLimit: apiKey.rateLimit },
+        ...extractRequestMeta(req),
+      });
+
+      // The secret is only returned once, during creation.
+      res.status(201).json({
+        success: true,
+        data: { id: apiKey.id, name: apiKey.name, key: secret, prefix: secret.slice(0, 13), createdAt: apiKey.createdAt },
       });
     } catch (err) {
       next(err);
@@ -2780,15 +2790,11 @@ router.delete(
       const { keyId } = req.params;
       const partner = await assertPartnerTenant(tenantId!);
 
-      const apiKey = await prisma.apiKey.findUnique({ where: { id: keyId } });
-
-      if (!apiKey || apiKey.tenantId !== partner.id) {
+      const apiKey = await prisma.apiKey.findFirst({ where: { id: keyId, tenantId: partner.id }, select: { name: true } });
+      const removed = apiKey ? await prisma.apiKey.deleteMany({ where: { id: keyId, tenantId: partner.id } }) : { count: 0 };
+      if (!apiKey || !removed.count) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "API key not found");
       }
-
-      await prisma.apiKey.delete({ where: { id: keyId } });
-
-      res.json({ success: true });
 
       await logAudit({
         tenantId: partner.id,
@@ -2797,7 +2803,9 @@ router.delete(
         resource: "ApiKey",
         resourceId: keyId,
         oldValues: { name: apiKey.name },
+        ...extractRequestMeta(req),
       });
+      res.json({ success: true });
     } catch (err) {
       next(err);
     }
@@ -2897,14 +2905,6 @@ router.put(
         });
       }
 
-      res.json({
-        success: true,
-        data: {
-          account: updatedPartner,
-          user: updatedUser,
-        },
-      });
-
       const changes: Record<string, unknown> = {};
       if (body.name !== oldPartnerName) {
         changes.partnerName = body.name;
@@ -2925,8 +2925,10 @@ router.put(
             userName: oldUserName,
           },
           newValues: changes,
+          ...extractRequestMeta(req),
         });
       }
+      res.json({ success: true, data: { account: updatedPartner, user: updatedUser } });
     } catch (err) {
       next(err);
     }
@@ -2946,7 +2948,7 @@ router.put(
 
       const schema = z.object({
         currentPassword: z.string().min(1),
-        newPassword: z.string().min(8),
+        newPassword: z.string().min(8).max(128),
       });
 
       const body = schema.parse(req.body);
@@ -2980,8 +2982,6 @@ router.put(
       await invalidateAuthContext(userId!);
       await clearTrustedDevices(userId!);
 
-      res.json({ success: true });
-
       await logAudit({
         tenantId: tenantId!,
         userId: userId!,
@@ -2989,7 +2989,9 @@ router.put(
         resource: "Password",
         resourceId: userId!,
         newValues: { changed: true },
+        ...extractRequestMeta(req),
       });
+      res.json({ success: true });
     } catch (err) {
       next(err);
     }

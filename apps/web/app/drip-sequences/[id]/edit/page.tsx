@@ -133,7 +133,7 @@ function DripStepNode({ data, selected }: { data: DripNodeData; selected: boolea
   return (
     <div
       className={`w-[235px] rounded-xl border bg-white shadow-sm transition-all ${
-        selected ? "border-[#5c52d6] ring-2 ring-[#5c52d6]/30" : "border-slate-200"
+        selected ? "border-[#0b8560] ring-2 ring-[#0b8560]/30" : "border-slate-200"
       }`}
     >
       <Handle type="target" position={Position.Top} className="!h-2.5 !w-2.5 !bg-slate-400" />

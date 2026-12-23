@@ -79,7 +79,7 @@ test("Partner dashboard uses real fixture totals and readable theme controls", a
   await expect(page.locator(".nx-partner-shell")).toHaveAttribute("data-portal-appearance", "dark");
   await expect(page.locator(".nx-partner-shell")).toHaveCSS("background-color", "rgb(10, 10, 11)");
   await expect(page.locator(".nx-surface").first()).toHaveCSS("border-top-color", "rgb(38, 38, 43)");
-  await expect(page.getByRole("link", { name: "View customers", exact: true })).toHaveCSS("color", "rgb(188, 181, 255)");
+  await expect(page.getByRole("link", { name: "View customers", exact: true })).toHaveCSS("color", "rgb(141, 217, 183)");
   await expect(assistant).toHaveCSS("color", "rgb(244, 244, 245)");
   await expectReadable(assistant);
   await expectReadable(page.getByRole("link", { name: "View customers", exact: true }));

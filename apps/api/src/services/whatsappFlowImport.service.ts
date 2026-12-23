@@ -183,7 +183,7 @@ export function flowJsonToForm(json: unknown): ImportResult {
       questions,
     });
   }
-  if (screens.length === 0) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This flow has no fields NexaFlow can edit.");
+  if (screens.length === 0) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This flow has no fields Nexadly can edit.");
   return { screens, skipped: [...new Set(skipped)] };
 }
 

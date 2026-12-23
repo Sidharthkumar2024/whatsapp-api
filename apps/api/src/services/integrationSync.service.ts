@@ -62,7 +62,7 @@ async function dispatchSync(args: {
       tenantId,
       integrationId: integration.id,
       event: "integration.test",
-      data: { message: "NexaFlow connector delivery test" },
+      data: { message: "Nexadly connector delivery test" },
     });
   }
   if (

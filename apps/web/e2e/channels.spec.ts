@@ -187,8 +187,9 @@ test("mobile channel actions remain readable on hover and keyboard focus in both
   const button = page.getByRole("link", { name: "Manage Instagram", exact: true });
   await expect(button).toBeVisible();
   for (const appearance of ["Light", "Dark"]) {
-    await page.getByRole("button", { name: "Appearance", exact: true }).click();
+    await page.getByRole("button", { name: "Open menu", exact: true }).click();
     await page.getByRole("button", { name: appearance, exact: true }).click();
+    await page.getByRole("button", { name: "Close menu", exact: true }).click();
     await expect(page.locator(".nx-console")).toHaveAttribute("data-portal-appearance", appearance.toLowerCase());
     await readable(page.getByRole("heading", { name: "Connected channels", exact: true }));
     await readable(card(page, "Instagram DMs").getByText("Settings saved", { exact: true }));

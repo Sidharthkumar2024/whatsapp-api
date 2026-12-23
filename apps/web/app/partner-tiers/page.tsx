@@ -10,6 +10,7 @@ import { api, ApiClientError } from "../../src/lib/api";
 import { useScopedUiSession } from "../../src/hooks/useScopedUiSession";
 import { canManagePlatformFinance, canRevealPlatformSecrets, platformActorUiKey } from "../../src/lib/platformNavigation";
 import { AccountBundleEditor, type AccountBundleOffer } from "../../src/components/partner/AccountBundleEditor";
+import { plainWords } from "../../src/lib/utils";
 
 interface Tier {
   id: string; code: string; name: string; description: string | null; feePaise: number; termMonths: number; whiteLabel: boolean;
@@ -201,7 +202,7 @@ function PartnerTiersWorkspace({ auth }: { auth: PageAuth }) {
                   {data.partners.map((p) => (
                     <tr key={p.id} className="border-t border-slate-100">
                       <td className="px-3 py-2 font-medium">{p.name}</td>
-                      <td className="px-3 py-2">{p.status}</td>
+                      <td className="px-3 py-2">{plainWords(p.status)}</td>
                       <td className="px-3 py-2">
                         <select disabled={!canManage} aria-label={`Tier for ${p.name}`} value={p.partnerTierId ?? ""} onChange={(e) => void assign(p.id, e.target.value)} className="rounded-md border border-slate-300 px-2 py-1 text-sm">
                           <option value="">No tier (accounts not charged)</option>

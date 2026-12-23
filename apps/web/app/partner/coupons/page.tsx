@@ -150,7 +150,7 @@ export default function PartnerCouponsPage() {
       <div className="mx-auto max-w-7xl space-y-6">
         <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-indigo-700">
+            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-emerald-700">
               Revenue controls
             </p>
             <h1 className="mt-1 text-3xl font-semibold tracking-tight text-[var(--nx-text)]">

@@ -15,6 +15,7 @@ import { useEffect, useState } from "react";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { ApiClientError, api } from "../../../src/lib/api";
+import { plainWords } from "../../../src/lib/utils";
 
 type ProposalStatus = "DRAFT" | "SENT" | "ACCEPTED" | "DECLINED";
 
@@ -192,7 +193,7 @@ export default function PartnerProposalsPage() {
     <PartnerShell user={user} signOut={signOut}>
       <div className="mb-8 flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-700">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">
             Partner sales
           </p>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-[var(--nx-text)]">
@@ -206,11 +207,11 @@ export default function PartnerProposalsPage() {
           aria-label="Filter proposal status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as ProposalStatus | "ALL")}
-          className="min-h-10 w-fit rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-xs font-semibold text-[var(--nx-text)] outline-none focus:border-indigo-500"
+          className="min-h-10 w-fit rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-xs font-semibold text-[var(--nx-text)] outline-none focus:border-emerald-500"
         >
           <option value="ALL">All statuses</option>
           {STATUS_OPTIONS.map((status) => (
-            <option key={status} value={status}>{status}</option>
+            <option key={status} value={status}>{plainWords(status)}</option>
           ))}
         </select>
       </div>
@@ -223,7 +224,7 @@ export default function PartnerProposalsPage() {
 
       <div className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
         <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-xl shadow-black/5">
-          <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-indigo-400/20 bg-indigo-500/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-indigo-700">
+          <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-emerald-400/20 bg-[#0b8560]/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
             <Sparkles className="h-3.5 w-3.5" />
             Draft builder
           </div>
@@ -265,7 +266,7 @@ export default function PartnerProposalsPage() {
                 onChange={(e) => setBrief((prev) => ({ ...prev, goals: e.target.value }))}
                 placeholder="Missed appointment leads, slow replies, no campaign analytics..."
                 rows={4}
-                className="min-h-28 mt-1 w-full resize-none rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-indigo-500"
+                className="min-h-28 mt-1 w-full resize-none rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-emerald-500"
               />
             </label>
             <button
@@ -303,7 +304,7 @@ export default function PartnerProposalsPage() {
               rows={15}
               spellCheck={false}
               placeholder="Generated proposal JSON appears here."
-              className="min-h-28 w-full resize-y rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 font-mono text-xs leading-5 text-[var(--nx-text)] outline-none focus:border-indigo-500"
+              className="min-h-28 w-full resize-y rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 font-mono text-xs leading-5 text-[var(--nx-text)] outline-none focus:border-emerald-500"
             />
           </div>
         </div>
@@ -345,21 +346,21 @@ export default function PartnerProposalsPage() {
                   <div key={`${step.phase}-${step.duration}`} className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
                     <div className="flex items-center justify-between gap-3">
                       <div className="text-sm font-bold text-[var(--nx-text)]">{step.phase}</div>
-                      <div className="text-xs font-semibold text-indigo-700">{step.duration}</div>
+                      <div className="text-xs font-semibold text-emerald-700">{step.duration}</div>
                     </div>
                     <p className="mt-1 text-xs leading-5 text-[var(--nx-muted)]">{step.detail}</p>
                   </div>
                 ))}
               </div>
 
-              <div className="rounded-lg border border-indigo-500/20 bg-indigo-500/10 p-4 text-sm font-semibold leading-6 text-indigo-700">
+              <div className="rounded-lg border border-emerald-500/20 bg-[#0b8560]/10 p-4 text-sm font-semibold leading-6 text-emerald-700">
                 {preview.callToAction}
               </div>
             </div>
           ) : (
             <div className="flex min-h-[560px] items-center justify-center rounded-lg border border-dashed border-[var(--nx-border)] p-8 text-center">
               <div>
-                <FileText className="mx-auto h-10 w-10 text-indigo-700" />
+                <FileText className="mx-auto h-10 w-10 text-emerald-700" />
                 <h2 className="mt-3 text-base font-bold text-[var(--nx-text)]">Proposal preview appears here</h2>
                 <p className="mt-2 max-w-md text-sm leading-6 text-[var(--nx-muted)]">
                   Generate a draft from a prospect brief, then save it into your proposal pipeline.
@@ -495,7 +496,7 @@ function Field({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-indigo-500"
+        className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-emerald-500"
       />
     </label>
   );
@@ -521,7 +522,7 @@ function StatusBadge({ status }: { status: ProposalStatus }) {
     status === "ACCEPTED"
       ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-800"
       : status === "SENT"
-        ? "border-indigo-500/20 bg-indigo-500/10 text-indigo-700"
+        ? "border-blue-500/20 bg-blue-500/10 text-blue-700"
         : status === "DECLINED"
           ? "border-rose-500/20 bg-rose-500/10 text-rose-700"
           : "border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-[var(--nx-text)]";

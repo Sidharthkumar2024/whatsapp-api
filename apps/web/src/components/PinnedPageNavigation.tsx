@@ -52,7 +52,7 @@ export function PagePinButton({ href, label, workspace }: { href: string; label:
   return <button type="button" aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${label} page`}
     title={full ? `Pin up to ${LIMIT} pages. Unpin a page first.` : `${pinned ? "Unpin" : "Pin"} ${label} page`}
     disabled={full} onClick={() => pins.toggle(href)}
-    className={`inline-flex size-8 shrink-0 items-center justify-center rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] disabled:opacity-40 ${workspace ? "text-[#b8cbc2] hover:bg-[#20382e] hover:text-white focus-visible:outline-[#8dd9b7]" : "text-[#536273] hover:bg-[#eaf8f1] hover:text-[#126248] focus-visible:outline-[#126248]"}`}>
+    className={`nx-page-pin inline-flex size-8 shrink-0 items-center justify-center rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] disabled:opacity-40 ${workspace ? "text-[#b8cbc2] hover:bg-[#20382e] hover:text-white focus-visible:outline-[#8dd9b7]" : "text-[#536273] hover:bg-[#eaf8f1] hover:text-[#126248] focus-visible:outline-[#126248]"}`}>
     <Icon aria-hidden="true" className="size-3.5" />
   </button>;
 }

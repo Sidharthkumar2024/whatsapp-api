@@ -124,7 +124,7 @@ export function SupportAccessDialog({
         <form onSubmit={submit} className="space-y-5 px-6 py-6">
           <div className="rounded-2xl border border-[#e4e4eb] bg-[#f8f8fb] p-4">
             <div className="flex items-center gap-2 text-sm font-semibold text-[#33333d]">
-              <KeyRound className="h-4 w-4 text-[#5c52d6]" />
+              <KeyRound className="h-4 w-4 text-[#0b8560]" />
               One-time support PIN
             </div>
             <input

@@ -57,7 +57,7 @@ describe("authentication email delivery", () => {
   it("uses configured SMTP and rejects a provider failure without fallback", async () => {
     mocks.getActiveSmtpCreds.mockResolvedValue({
       host: "smtp.example.test", port: 587, secure: false,
-      user: "fixture", pass: "fixture", fromName: "NexaFlow", fromEmail: "auth@example.test",
+      user: "fixture", pass: "fixture", fromName: "Nexadly", fromEmail: "auth@example.test",
     });
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -75,7 +75,7 @@ describe("partner SMTP", () => {
     partnerTenantId: "p1", host: "smtp.partner.test", port: 587, secure: false,
     user: "u", pass: "partner-secret", fromEmail: "hi@partner.test", fromName: "Partner",
   };
-  const platform = { host: "smtp.example.test", port: 587, secure: false, user: "f", pass: "f", fromName: "NexaFlow", fromEmail: "auth@example.test" };
+  const platform = { host: "smtp.example.test", port: 587, secure: false, user: "f", pass: "f", fromName: "Nexadly", fromEmail: "auth@example.test" };
 
   it("keeps branded app email on the partner sender when that sender is unavailable", async () => {
     mocks.requiresPartnerAppSmtp.mockResolvedValue(true);
@@ -133,7 +133,7 @@ describe("durable subscription email delivery", () => {
 
 describe("marketing transport acceptance and final claim guard", () => {
   const mail = { to: "asha@example.test", tenantId: "workspace", subject: "Offer", text: "Offer", requireDelivery: true, noTransportFallback: true, headers: { "List-Unsubscribe": "<https://api.example.test/unsubscribe>" } };
-  const platform = { host: "smtp.example.test", port: 587, secure: false, user: "f", pass: "f", fromName: "Nexa Flow", fromEmail: "sender@example.test" };
+  const platform = { host: "smtp.example.test", port: 587, secure: false, user: "f", pass: "f", fromName: "Nexadly", fromEmail: "sender@example.test" };
   it("checks the claim before SMTP write and requires the exact accepted recipient", async () => {
     mocks.getActiveSmtpCreds.mockResolvedValue(platform);
     const guard = vi.fn(async () => { expect(mocks.sendMail).not.toHaveBeenCalled(); });
@@ -169,7 +169,7 @@ describe("account email templates", () => {
     expect(result.text).toContain(url);
     expect(result.text).toContain(expiry);
     expect(result.html).toContain(expiry);
-    expect(result.html).toContain("Nexa Flow by Nexadly");
+    expect(result.html).toContain("Nexadly");
     expect(result.html).toContain(`href="https://example.test/${route}?token=example&amp;plan=&quot;GROWTH&quot;"`);
   });
 
@@ -180,7 +180,7 @@ describe("account email templates", () => {
       tenantName: "A & B's Salon",
       appUrl: "https://whatsapp.example.test/",
     });
-    expect(result.subject).toBe("Thanks for signing up for Nexa Flow");
+    expect(result.subject).toBe("Thanks for signing up for Nexadly");
     expect(result.text).toContain("A & B's Salon");
     expect(result.html).toContain("&lt;img src=&quot;x&quot;&gt;");
     expect(result.html).toContain("A &amp; B&#39;s Salon");

@@ -176,7 +176,7 @@ export async function generateCopy(
     feature: "copywriting_byok",
     schema: z.object({ variants: z.array(z.object({ text: z.string().trim().min(1).max(12_000) }).strict()).min(1).max(payload.variantCount ?? 3) }).strict(),
     system:
-      "You are a senior performance marketing copywriter for a multi-tenant SaaS called NexaFlow.",
+      "You are a senior performance marketing copywriter for a multi-tenant SaaS called Nexadly.",
     prompt: lines.join("\n"),
     maxTokens: 800,
     temperature: 0.8,
@@ -515,7 +515,7 @@ export async function planCampaignAutopilot(
     tenantId,
     feature: "campaign_autopilot",
     system:
-      "You are NexaFlow's Campaign Autopilot. You design full WhatsApp campaigns. Never invent tags. Output strict JSON.",
+      "You are Nexadly's Campaign Autopilot. You design full WhatsApp campaigns. Never invent tags. Output strict JSON.",
     prompt,
     maxTokens: 1500,
     temperature: 0.5,
@@ -675,7 +675,7 @@ export async function recommendLeadFollowUp(
     tenantId,
     feature: "lead_follow_up",
     system:
-      "You are NexaFlow's AI sales follow-up assistant. You recommend compliant, concise WhatsApp follow-ups that move leads forward without overpromising. Output strict JSON.",
+      "You are Nexadly's AI sales follow-up assistant. You recommend compliant, concise WhatsApp follow-ups that move leads forward without overpromising. Output strict JSON.",
     prompt,
     maxTokens: 700,
     temperature: 0.4,

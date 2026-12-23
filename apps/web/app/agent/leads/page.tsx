@@ -52,7 +52,7 @@ const STATUS_TONE: Record<LeadStatus, string> = {
   NEW: "bg-sky-50 text-sky-700",
   QUALIFIED: "bg-violet-50 text-violet-700",
   NEGOTIATION: "bg-amber-50 text-amber-700",
-  PROPOSAL_SENT: "bg-indigo-50 text-indigo-700",
+  PROPOSAL_SENT: "bg-cyan-50 text-cyan-800",
   NEGOTIATION_FAILED: "bg-orange-50 text-orange-700",
   CLOSED_WON: "bg-emerald-50 text-emerald-700",
   CLOSED_LOST: "bg-slate-100 text-slate-600",

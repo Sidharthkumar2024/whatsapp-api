@@ -547,7 +547,7 @@ export default function PlatformSettingsPage() {
             <section className="rounded-lg border border-slate-200 bg-white p-5">
               <div className="flex items-start justify-between gap-4">
                 <div><h2 className="text-sm font-semibold text-slate-900">Paid customer notifications</h2><p className="mt-1 text-xs leading-5 text-slate-500">Choose approved utility templates for optional platform notifications. These settings are separate from customer-owned review-request delivery.</p></div>
-                <label className="flex items-center gap-2 text-xs font-medium text-slate-600"><input type="checkbox" checked={form.whatsappNotificationsEnabled} onChange={(e) => setForm({ ...form, whatsappNotificationsEnabled: e.target.checked })} className="h-4 w-4 rounded border-slate-300 text-indigo-600" />Enabled</label>
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-600"><input type="checkbox" checked={form.whatsappNotificationsEnabled} onChange={(e) => setForm({ ...form, whatsappNotificationsEnabled: e.target.checked })} className="h-4 w-4 rounded border-slate-300 text-emerald-700" />Enabled</label>
               </div>
               <div className="mt-4 grid gap-4">
                 <NotificationTemplateSelect label="Successful login" hint="Variables: {{1}} user name, {{2}} date/time, {{3}} IP address" value={form.loginAlertTemplateId} onChange={(value) => setForm({ ...form, loginAlertTemplateId: value })} templates={templates} minimumVariables={3} />

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
+import { plainWords } from "../../src/lib/utils";
 
 interface FlowSummary {
   id: string;
@@ -720,7 +721,7 @@ export default function FlowsPage() {
                       >
                         <summary className="flex cursor-pointer items-center justify-between">
                           <span>
-                            <b className="font-mono">{r.status}</b>
+                            <b className="font-mono">{plainWords(r.status)}</b>
                             <span className="ml-2 text-slate-500">
                               {new Date(r.startedAt).toLocaleString()}
                             </span>

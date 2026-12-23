@@ -87,7 +87,7 @@ export function nextInvoiceSequence(args: {
 const PLATFORM_SETTING_ID = "platform";
 const INVOICE_TEMPLATE_DEFAULTS = {
   issuerName: "Nexadly Technologies Private Limited",
-  footerText: "Questions about this invoice? Contact Nexa Flow support.",
+  footerText: "Questions about this invoice? Contact Nexadly support.",
 };
 
 export interface InvoiceTemplate {

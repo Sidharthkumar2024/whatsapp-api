@@ -313,7 +313,7 @@ async function openPlanCheckoutLink(checkout: CustomerPlanCheckout, now: Date) {
   try {
     link = await createPlatformPlanPaymentLink({
       referenceId: current.id, amount: current.amountInPaisa, currency: current.currency,
-      description: `Nexa Flow ${current.planName}`, callbackUrl: returnUrl.toString(), expiresAt: current.expiresAt,
+      description: `Nexadly ${current.planName}`, callbackUrl: returnUrl.toString(), expiresAt: current.expiresAt,
     });
   } catch (error) {
     // A unique provider reference lets retries recover when a response was lost.

@@ -308,7 +308,7 @@ function PartnerTeamMembersWorkspace({ user, signOut }: {
     <PartnerShell user={user} signOut={signOut}>
       <div className="mb-7 flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-700">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">
             Reseller portal
           </p>
           <h1 className="mt-2 text-3xl font-black tracking-tight text-[var(--nx-text)]">
@@ -392,7 +392,7 @@ function PartnerTeamMembersWorkspace({ user, signOut }: {
 
             <section className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
               <div className="flex items-center gap-2 text-xs font-bold text-[var(--nx-text)]">
-                <ShieldCheck className="h-4 w-4 text-indigo-700" aria-hidden="true" />
+                <ShieldCheck className="h-4 w-4 text-emerald-700" aria-hidden="true" />
                 How access works
               </div>
               <div className="mt-3 space-y-3">
@@ -424,7 +424,7 @@ function PartnerTeamMembersWorkspace({ user, signOut }: {
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Search by name or email"
-                  className="min-h-12 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] py-2 pl-9 pr-3 text-sm text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-muted)] focus:border-indigo-400"
+                  className="min-h-12 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] py-2 pl-9 pr-3 text-sm text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-muted)] focus:border-emerald-400"
                 />
               </label>
             </div>
@@ -465,14 +465,14 @@ function PartnerTeamMembersWorkspace({ user, signOut }: {
                         <tr key={member.id} className="transition hover:bg-[var(--nx-surface-raised)]">
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-3">
-                              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-500/15 text-xs font-bold text-indigo-700">
+                              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0b8560]/15 text-xs font-bold text-emerald-700">
                                 {member.name.slice(0, 1).toUpperCase()}
                               </span>
                               <div className="min-w-0">
                                 <p className="truncate font-semibold text-[var(--nx-text)]">
                                   {member.name}
                                   {isSelf ? (
-                                    <span className="ml-2 text-[10px] font-medium text-indigo-700">
+                                    <span className="ml-2 text-[10px] font-medium text-emerald-700">
                                       You
                                     </span>
                                   ) : null}
@@ -489,7 +489,7 @@ function PartnerTeamMembersWorkspace({ user, signOut }: {
                               }
                               disabled={busy || !membersReady || isSelf}
                               aria-label={"Change role for " + member.name}
-                              className="min-h-12 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--nx-text)] outline-none focus:border-indigo-400 disabled:cursor-not-allowed disabled:opacity-50"
+                              className="min-h-12 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--nx-text)] outline-none focus:border-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <option value="OWNER">Owner</option>
                               <option value="ADMIN">Admin</option>
@@ -550,7 +550,7 @@ function PartnerTeamMembersWorkspace({ user, signOut }: {
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-indigo-700">
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700">
                   Reseller access
                 </p>
                 <h2 id="invite-partner-title" className="mt-1 text-xl font-bold text-[var(--nx-text)]">
@@ -580,7 +580,7 @@ function PartnerTeamMembersWorkspace({ user, signOut }: {
                   value={form.name}
                   onChange={(event) => setForm({ ...form, name: event.target.value })}
                   placeholder="Riya Shah"
-                  className="min-h-12 mt-1.5 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-sm font-normal text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-muted)] focus:border-indigo-400"
+                  className="min-h-12 mt-1.5 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-sm font-normal text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-muted)] focus:border-emerald-400"
                 />
               </label>
               <label className="text-xs font-semibold text-[var(--nx-text)]">
@@ -591,7 +591,7 @@ function PartnerTeamMembersWorkspace({ user, signOut }: {
                   value={form.email}
                   onChange={(event) => setForm({ ...form, email: event.target.value })}
                   placeholder="riya@agency.com"
-                  className="min-h-12 mt-1.5 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-sm font-normal text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-muted)] focus:border-indigo-400"
+                  className="min-h-12 mt-1.5 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-sm font-normal text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-muted)] focus:border-emerald-400"
                 />
               </label>
               <label className="text-xs font-semibold text-[var(--nx-text)]">
@@ -603,7 +603,7 @@ function PartnerTeamMembersWorkspace({ user, signOut }: {
                   value={form.password}
                   onChange={(event) => setForm({ ...form, password: event.target.value })}
                   placeholder="Minimum 8 characters"
-                  className="min-h-12 mt-1.5 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-sm font-normal text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-muted)] focus:border-indigo-400"
+                  className="min-h-12 mt-1.5 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-sm font-normal text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-muted)] focus:border-emerald-400"
                 />
               </label>
               <label className="text-xs font-semibold text-[var(--nx-text)]">
@@ -613,7 +613,7 @@ function PartnerTeamMembersWorkspace({ user, signOut }: {
                   onChange={(event) =>
                     setForm({ ...form, partnerRole: event.target.value as PartnerRole })
                   }
-                  className="min-h-12 mt-1.5 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-sm font-normal text-[var(--nx-text)] outline-none focus:border-indigo-400"
+                  className="min-h-12 mt-1.5 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-sm font-normal text-[var(--nx-text)] outline-none focus:border-emerald-400"
                 >
                   <option value="STAFF">Staff</option>
                   <option value="ADMIN">Admin</option>
@@ -622,8 +622,8 @@ function PartnerTeamMembersWorkspace({ user, signOut }: {
               </label>
             </fieldset>
 
-            <div className="mt-4 rounded-xl border border-indigo-400/15 bg-indigo-400/10 p-3 text-xs leading-5 text-indigo-700">
-              <strong className="text-indigo-700">
+            <div className="mt-4 rounded-xl border border-emerald-400/15 bg-emerald-400/10 p-3 text-xs leading-5 text-emerald-700">
+              <strong className="text-emerald-700">
                 {ROLE_COPY[form.partnerRole].label}:
               </strong>{" "}
               {ROLE_COPY[form.partnerRole].description}

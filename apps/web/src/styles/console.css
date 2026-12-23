@@ -110,7 +110,7 @@ body:has(.nx-console[data-portal-appearance="dark"]) [data-portal-appearance-ove
   color: currentColor !important;
 }
 .nx-console [data-portal-sidebar] [class*="bg-[#0b8560]"],
-.nx-console [data-portal-sidebar] [class*="bg-[#5c52d6]"] {
+.nx-console [data-portal-sidebar] [class*="bg-[#0b8560]"] {
   background: var(--nx-console-primary-bg) !important;
   color: var(--nx-console-primary-text) !important;
 }

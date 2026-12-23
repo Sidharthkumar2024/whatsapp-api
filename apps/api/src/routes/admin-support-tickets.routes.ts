@@ -101,7 +101,8 @@ router.post(
           if (!ticket) return;
           await notifyTenantRoles({
             tenantId: ticket.tenantId,
-            roles: [UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD],
+            // A partner raises its own tickets with the platform too.
+            roles: [UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD, UserRole.WHITE_LABEL_ADMIN],
             type: "SUPPORT_REPLY",
             title: `Support replied to "${ticket.subject}"`,
             linkUrl: "/dashboard/support",

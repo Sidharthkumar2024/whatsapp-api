@@ -89,7 +89,7 @@ export default function AiSegmentPage() {
               key={p}
               type="button"
               onClick={() => setRequest(p)}
-              className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600 hover:bg-slate-50"
+              className="nx-filter-chip max-w-full !whitespace-normal py-1.5 text-left"
             >
               {p}
             </button>

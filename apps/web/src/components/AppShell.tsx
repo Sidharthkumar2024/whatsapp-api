@@ -106,7 +106,7 @@ import { useI18n } from "../i18n/I18nProvider";
 import { HEADER_ICON_ACTION, HeaderInbox, HeaderNotifications, UserMenu } from "./HeaderAccountActions";
 import { HeaderPageHelp } from "./HeaderPageHelp";
 import { HeaderWhatsAppNumbers } from "./HeaderWhatsAppNumbers";
-import { PortalAppearance, usePortalAppearance } from "./PortalAppearance";
+import { PortalAppearance, usePortalAppearance, PortalAppearanceChoices } from "./PortalAppearance";
 import { AiCommandBar } from "./AiCommandBar";
 import { NavigationPendingIcon } from "./NavigationPendingIcon";
 import { PagePinButton, PinnedPageNavigationProvider, usePinnedPages } from "./PinnedPageNavigation";
@@ -720,7 +720,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/ai-providers",
         label: "AI Providers",
         icon: Bot,
-        roles: ["SUPER_ADMIN", "BUSINESS_ADMIN", "TEAM_LEAD"],
+        roles: ["SUPER_ADMIN", "BUSINESS_ADMIN"],
       },
       {
         href: "/cdp",
@@ -1398,12 +1398,12 @@ export function Sidebar({
     >
       <div
         className={cn(
-          "flex shrink-0 items-center border-b px-4",
+          "flex shrink-0 items-center border-b px-3",
           workspace ? "h-14 border-[#25382f] bg-[#11221d]" : "h-16 border-[#e3eaf2]",
-          collapsed ? "justify-center" : "justify-between gap-3",
+          collapsed ? "justify-center" : "justify-between gap-2",
         )}
       >
-        <Link href={platformAppHref("/dashboard")} aria-label={`${PRODUCT_NAME} dashboard`} className="flex min-w-0 items-center gap-3">
+        <Link href={platformAppHref("/dashboard")} aria-label={`${PRODUCT_NAME} dashboard`} className="flex min-w-0 items-center gap-2.5">
           <Image src="/brand/nexadly-mark.png" alt="" width={workspace ? 30 : 36} height={workspace ? 30 : 36} className="flex-none" />
           {!collapsed && (
             <span className="flex min-w-0 flex-col leading-tight">
@@ -1531,7 +1531,7 @@ function SidebarUserCard({
   return (
     <div className={cn("border", workspace ? "rounded-[10px] border-[#2c4438] bg-[#172c24] p-2.5" : "rounded-2xl border-[var(--nx-border)] bg-[var(--nx-canvas)] p-3")}>
       <div className="flex items-center gap-3">
-        <span className={cn("inline-flex shrink-0 items-center justify-center text-sm font-black text-white", workspace ? "h-8 w-8 rounded-[10px] bg-[#0b8560]" : "h-9 w-9 rounded-xl bg-[#5c52d6] shadow-sm")}>
+        <span className={cn("inline-flex shrink-0 items-center justify-center text-sm font-black text-white", workspace ? "h-8 w-8 rounded-[10px] bg-[#0b8560]" : "h-9 w-9 rounded-xl bg-[#0b8560] shadow-sm")}>
           {user.name.slice(0, 1).toUpperCase()}
         </span>
         <div className="min-w-0">
@@ -1675,6 +1675,12 @@ export function MobileDrawer({
         </nav>
 
         <div className={cn("border-t p-4", workspace ? "border-[#25382f]" : "border-[#e3eaf2]")}>
+          {INBOX_ROLES.includes(user.role) && (
+            <div className={preferenceRow}>
+              <span className="text-xs font-semibold">Appearance</span>
+              <PortalAppearanceChoices />
+            </div>
+          )}
           <div className={preferenceRow}>
             <span className="text-xs font-semibold">Currency</span>
             <CurrencySwitcher
@@ -1821,7 +1827,7 @@ export function Topbar({
           aria-keyshortcuts="Control+K Meta+K"
           className={cn(
             "gap-2 text-left text-sm lg:w-auto lg:justify-start lg:px-3",
-            workspace ? `${WORKSPACE_TOPBAR_ACTION} lg:min-w-[12.5rem]` : "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#e4e4eb] bg-[#f8f8fb] text-[#626572] transition hover:border-[#cbc9ec] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5c52d6] lg:min-w-[15rem]",
+            workspace ? `${WORKSPACE_TOPBAR_ACTION} lg:min-w-[12.5rem]` : "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#e4e4eb] bg-[#f8f8fb] text-[#626572] transition hover:border-[#cbc9ec] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b8560] lg:min-w-[15rem]",
           )}
         >
           <Search className={cn("h-4 w-4", workspace ? "text-[#648478]" : "text-[#9696a3]")} />
@@ -1844,9 +1850,11 @@ export function Topbar({
           </Link>
         )}
 
-        {workspace && <HeaderPageHelp pathname={pathname} canOpenSupport={canOpenSupport} />}
-
-        {INBOX_ROLES.includes(user.role) && <PortalAppearance />}
+        {/* On a phone the page name needs this room; both stay one tap away in the menu. */}
+        <div className="flex items-center gap-2 max-md:hidden">
+          {workspace && <HeaderPageHelp pathname={pathname} canOpenSupport={canOpenSupport} />}
+          {INBOX_ROLES.includes(user.role) && <PortalAppearance />}
+        </div>
 
         {INBOX_ROLES.includes(user.role) && <HeaderNotifications key={`${user.tenantId}:${user.id}`} user={user} />}
 
@@ -1995,7 +2003,7 @@ export function BottomNav({
               <NavigationPendingIcon icon={Icon}
                 className={cn(
                   "h-5 w-5",
-                  active ? "text-[#5c52d6]" : "text-slate-400",
+                  active ? "text-[#0b8560]" : "text-slate-400",
                 )}
               />
               <span className="max-w-full truncate">

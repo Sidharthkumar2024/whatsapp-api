@@ -8,6 +8,7 @@ import { DashboardShell } from "../../src/components/DashboardShell";
 import { ActionRequiredNotice } from "../../src/components/ActionRequiredNotice";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError, browserSessionIsCurrent, captureBrowserSession } from "../../src/lib/api";
+import { plainWords } from "../../src/lib/utils";
 
 interface ReviewTemplate {
   id: string;
@@ -409,7 +410,7 @@ function ReviewWorkspace({ canSend, canConfigure }: { canSend: boolean; canConfi
                     <tbody className="divide-y divide-[var(--nx-border)] text-[var(--nx-text)]">
                       {detail.messages.map(message => <tr key={message.id}>
                         <td className="p-2">{message.conversation.contact.name ?? "Customer"}<span className="block text-[var(--nx-muted)]">{message.conversation.contact.phoneNumber}</span></td>
-                        <td className="p-2">{message.status}</td><td className="max-w-52 break-words p-2">{message.failureReason ?? "—"}</td>
+                        <td className="p-2">{plainWords(message.status)}</td><td className="max-w-52 break-words p-2">{message.failureReason ?? "—"}</td>
                       </tr>)}
                       {detail.messages.length === 0 && <tr><td colSpan={3} className="p-2 text-[var(--nx-muted)]">No send attempts have been recorded.</td></tr>}
                     </tbody>

@@ -276,6 +276,9 @@ describe("channel rollout restrictions", () => {
   });
   it("refuses bulk read changes on a disabled WhatsApp channel", async () => {
     vi.mocked(assertChannelAvailable).mockRejectedValueOnce(new ApiError("FORBIDDEN", 403, "Channel disabled"));
+    expect((await fetch(`${base}/read-all`, { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"wabaNumberId":"num1"}' })).status).toBe(403);
+    expect(mocks.markRead).not.toHaveBeenCalled();
+    vi.mocked(getConversationHistoryChannelAvailability).mockResolvedValueOnce({ channels: {} } as never);
     expect((await fetch(`${base}/read-all`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).status).toBe(403);
     expect(mocks.markRead).not.toHaveBeenCalled();
   });
@@ -564,12 +567,18 @@ describe("direct conversation authorization", () => {
   });
 
   it("lets an agent view and send to an assigned conversation", async () => {
-    mocks.send.mockResolvedValue({ message: { id: "outbound", createdAt: new Date() } });
+    const sentAt = new Date();
+    mocks.send.mockResolvedValue({ message: { id: "outbound", createdAt: sentAt },
+      conversation: { firstResponseSeconds: null, lastInboundAt: new Date(sentAt.getTime() - 90_000) } });
     expect((await fetch(`${base}/owned`)).status).toBe(200);
     expect((await fetch(`${base}/owned/messages`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ body: "Hello" }),
     })).status).toBe(201);
     expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "owned", tenantId: "tenant-a" }));
+    // A text reply stops the response timer and clears the breach.
+    expect(mocks.updateConversation).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ firstResponseSeconds: 90, slaBreachedAt: null, lastOutboundAt: sentAt }),
+    }));
   });
 
   it.each([UserRole.AGENT, UserRole.TEAM_LEAD])("lets %s pick and send a published form from the open WhatsApp conversation", async (role) => {

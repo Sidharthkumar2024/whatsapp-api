@@ -6,6 +6,7 @@ import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
 import { resolveApiBase } from "../../../src/lib/apiBase";
+import { plainWords } from "../../../src/lib/utils";
 
 type Connection = { id: string; provider: string; label: string; status: string; hasCredential: boolean };
 type VaultSecret = { id: string; label: string };
@@ -99,7 +100,7 @@ export default function ZapierIntegrationPage() {
         <ul className="mt-4 divide-y divide-slate-100">
           {connections.map((connection) => (
             <li key={connection.id} className="flex items-center justify-between gap-4 py-3 text-sm">
-              <span>{connection.label} <span className="text-xs text-slate-500">{connection.status}</span></span>
+              <span>{connection.label} <span className="text-xs text-slate-500">{plainWords(connection.status)}</span></span>
               <button onClick={() => void test(connection)} disabled={working || connection.status === "DISABLED"} className="font-semibold text-emerald-700 disabled:opacity-50">Send test event</button>
             </li>
           ))}

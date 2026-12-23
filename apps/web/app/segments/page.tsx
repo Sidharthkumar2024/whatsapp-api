@@ -114,7 +114,7 @@ export default function SegmentsPage() {
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-6 flex items-start justify-between">
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-slate-950">Segments</h1>
           <p className="max-w-2xl text-sm text-slate-500">

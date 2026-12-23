@@ -62,7 +62,7 @@ export function summarizeUsage(rows: UsageRow[]): UsageSummary {
     inputTokens += r.inputTokens;
     outputTokens += r.outputTokens;
     costCents += r.costInCents;
-    bump(byBillingSource, r.ownKey ? "Own provider key" : "Nexa Flow AI", r);
+    bump(byBillingSource, r.ownKey ? "Own provider key" : "Nexadly", r);
     bump(byFeature, r.feature || "unknown", r);
     bump(byModel, r.model || "unknown", r);
   }

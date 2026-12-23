@@ -16,7 +16,7 @@ describe("normalizeSmtpInput", () => {
     expect(n.username).toBe("u");
     expect(n.fromEmail).toBe("a@b.c");
     expect(n.port).toBe(587);
-    expect(n.fromName).toBe("NexaFlow AI");
+    expect(n.fromName).toBe("Nexadly");
     expect(n.secure).toBe(false);
     expect(n.enabled).toBe(false);
   });
@@ -65,7 +65,7 @@ describe("toSafeSmtpConfig", () => {
       secure: false,
       username: "",
       fromEmail: "",
-      fromName: "NexaFlow AI",
+      fromName: "Nexadly",
       enabled: false,
       passwordCipher: null,
       passwordLast4: null,
@@ -86,12 +86,12 @@ describe("renderOtpEmail", () => {
     expect(r.html).toBe("<p>Code 123456, expires 5m.</p>");
   });
 
-  it("defaults minutes=10 and appName=NexaFlow", () => {
+  it("defaults minutes=10 and appName=Nexadly", () => {
     const r = renderOtpEmail(
       { subject: "x", body: "{{code}} {{minutes}} {{appName}}" },
       { code: "999" },
     );
-    expect(r.text).toBe("999 10 NexaFlow");
+    expect(r.text).toBe("999 10 Nexadly");
   });
 
   it("passes an html template body through untouched", () => {
@@ -107,13 +107,22 @@ describe("renderOtpEmail", () => {
       },
       { code: "012345", minutes: 5 },
     );
-    expect(r.subject).toBe("Your Nexa Flow verification code");
+    expect(r.subject).toBe("Your Nexadly verification code");
     expect(r.subject).not.toContain("012345");
     expect(r.text).toContain("012345");
     expect(r.html).toContain("012345");
     expect(r.text).toContain("5 minutes");
     expect(r.html).toContain("5 minutes");
-    expect(r.html).toContain("Nexa Flow by Nexadly");
+    expect(r.html).toContain("Nexadly security check");
+  });
+
+  it("moves a saved copy of the previous default to the current brand", () => {
+    const r = renderOtpEmail({
+      subject: "Your Nexa Flow verification code",
+      body: "Your Nexa Flow verification code is {{code}}.\n\nThis code expires in {{minutes}} minutes. Keep this code private. If you didn't request it, you can ignore this email.",
+    }, { code: "012345", minutes: 5 });
+    expect(`${r.subject} ${r.text} ${r.html}`).not.toMatch(/Nexa ?Flow/);
+    expect(r.text).toContain("012345");
   });
 
   it("escapes placeholder values inside custom HTML without replacing its structure", () => {

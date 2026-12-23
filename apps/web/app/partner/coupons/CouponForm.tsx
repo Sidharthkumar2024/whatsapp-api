@@ -2,7 +2,7 @@ import { FormEvent } from "react";
 import { DiscountType, DraftCoupon } from "./types";
 
 const INPUT_CLASS =
-  "min-h-12 mt-1.5 w-full rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-sm text-[var(--nx-text)] outline-none focus:border-indigo-400";
+  "min-h-12 mt-1.5 w-full rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-sm text-[var(--nx-text)] outline-none focus:border-emerald-400";
 
 interface CouponFormProps {
   busy: boolean;

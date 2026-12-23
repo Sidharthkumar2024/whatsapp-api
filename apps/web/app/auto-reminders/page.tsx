@@ -12,6 +12,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 import styles from "./reminders.module.css";
+import { plainWords } from "../../src/lib/utils";
 
 type Kind = "appointment" | "date_field" | "monthly_tag" | "no_reply" | "tag_repeat" | "event";
 interface AlreadyPaid { buttonText: string; claimTag: string; askText: string; thanksText: string }
@@ -678,7 +679,7 @@ function AutoReminders() {
                 <tr key={row.id} className="border-t border-[var(--nx-border)]">
                   <td className="px-3 py-2">{new Date(row.createdAt).toLocaleString()}</td>
                   <td className="px-3 py-2">{row.rule.name}{row.testMode ? " (test)" : ""}</td>
-                  <td className="px-3 py-2">{row.status}</td>
+                  <td className="px-3 py-2">{plainWords(row.status)}</td>
                   <td className="px-3 py-2 text-slate-600">{row.reason ?? ""}</td>
                 </tr>
               ))}

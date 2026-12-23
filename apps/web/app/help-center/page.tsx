@@ -179,9 +179,8 @@ export default function HelpCenterPage() {
           <button
             key={f}
             onClick={() => setStatus(f)}
-            className={`rounded-full px-3 py-1 text-xs font-medium ${
-              status === f ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-            }`}
+            aria-pressed={status === f}
+              className="nx-filter-chip"
           >
             {f.charAt(0) + f.slice(1).toLowerCase()}
           </button>

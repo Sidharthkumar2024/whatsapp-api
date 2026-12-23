@@ -6,6 +6,7 @@ import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { api, ApiClientError } from "../../../src/lib/api";
 import { useCustomerToolPresentation } from "../../../src/hooks/useCustomerToolPresentation";
+import { plainWords } from "../../../src/lib/utils";
 
 const USAGE_PERIOD_LABELS = {
   "7d": "Last 7 days",
@@ -138,7 +139,7 @@ export default function PartnerDashboardPage() {
   const marginPct = ((data?.partnerMarginBps ?? 0) / 100).toFixed(1);
   const baseMrrInPaisa = data?.baseMrrInPaisa ?? 0;
   const agencyProfitInPaisa = data?.agencyProfitInPaisa ?? 0;
-  const planColors = ["bg-emerald-500", "bg-indigo-500", "bg-purple-500", "bg-cyan-500", "bg-amber-500"];
+  const planColors = ["bg-emerald-500", "bg-blue-500", "bg-purple-500", "bg-cyan-500", "bg-amber-500"];
   const plans = (data?.planDistribution ?? []).map((plan, index) => ({
     ...plan,
     percentageText: `${plan.percentage.toFixed(1)}%`,
@@ -197,7 +198,7 @@ export default function PartnerDashboardPage() {
       )}
       {!dashboard && <p role="status" className="mb-6 text-sm text-[var(--nx-muted)]">Loading dashboard…</p>}
 
-      {data && <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4 mb-6">
+      {data && <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4 mb-6">
         <StatCard
           label="Agency Monthly Profit"
           value={formatMoneyFromPaisa(agencyProfitInPaisa, billingCurrency)}
@@ -228,7 +229,7 @@ export default function PartnerDashboardPage() {
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
           <div className="max-w-3xl">
             <div className="mb-2 flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-[var(--nx-border)] bg-[var(--nx-brand-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--nx-brand)]">
+              <span className="rounded-full border border-[var(--nx-border)] bg-[var(--nx-live-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--nx-brand)]">
                 AI Partner Assistant
               </span>
               {assistantSummary && (
@@ -325,7 +326,7 @@ export default function PartnerDashboardPage() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="truncate text-sm font-semibold text-[var(--nx-text)]">{row.tenantName}</div>
-                    <div className="mt-1 text-xs tracking-wide text-[var(--nx-muted)]">{row.status}</div>
+                    <div className="mt-1 text-xs tracking-wide text-[var(--nx-muted)]">{plainWords(row.status)}</div>
                   </div>
                   <div className="text-right">
                     <div className="text-2xl font-semibold text-[var(--nx-text)]">{row.score}</div>
@@ -453,7 +454,7 @@ function TierBadge({ tier }: { tier: CustomerHealthRow["tier"] }) {
     tier === "THRIVING"
       ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20"
       : tier === "HEALTHY"
-        ? "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/20"
+        ? "bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/20"
         : tier === "AT_RISK"
           ? "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20"
           : "bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/20";
@@ -466,7 +467,7 @@ function TierBadge({ tier }: { tier: CustomerHealthRow["tier"] }) {
 
 function tierBarColor(tier: CustomerHealthRow["tier"]) {
   if (tier === "THRIVING") return "bg-emerald-500";
-  if (tier === "HEALTHY") return "bg-indigo-500";
+  if (tier === "HEALTHY") return "bg-[#0b8560]";
   if (tier === "AT_RISK") return "bg-amber-500";
   return "bg-rose-500";
 }

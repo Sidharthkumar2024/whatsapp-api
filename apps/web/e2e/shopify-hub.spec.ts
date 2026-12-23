@@ -89,8 +89,9 @@ test("webhook setup is explicit, preserves partial outcomes and can be repeated 
   expect(writes).toEqual([{}, {}, {}]);
   expect(unexpectedWrites).toEqual([]);
   for (const appearance of ["Light", "Dark"]) {
-    await page.getByRole("button", { name: "Appearance", exact: true }).click();
+    await page.getByRole("button", { name: "Open menu", exact: true }).click();
     await page.getByRole("button", { name: appearance, exact: true }).click();
+    await page.getByRole("button", { name: "Close menu", exact: true }).click();
     await expect(page.locator(".nx-console")).toHaveAttribute("data-portal-appearance", appearance.toLowerCase());
     await readableText(page.getByRole("heading", { name: "Shopify workspace" }));
     await readableText(page.getByRole("heading", { name: "Webhook readiness" }));

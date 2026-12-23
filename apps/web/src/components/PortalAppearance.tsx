@@ -114,3 +114,24 @@ export function PortalAppearance({ className }: { className?: string }) {
     </Popover.Root>
   );
 }
+
+/** The same choice laid out in place, for the phone menu where a popover cannot open. */
+export function PortalAppearanceChoices() {
+  const { preference, setPreference } = usePortalAppearance();
+  return (
+    <div role="group" aria-label="Appearance" className="flex gap-1">
+      {choices.map(({ value, label, icon: ChoiceIcon }) => (
+        <button
+          key={value}
+          type="button"
+          aria-label={label}
+          aria-pressed={preference === value}
+          onClick={() => setPreference(value)}
+          className="nx-portal-appearance-option grid size-10 place-items-center rounded-md"
+        >
+          <ChoiceIcon aria-hidden="true" className="h-4 w-4" />
+        </button>
+      ))}
+    </div>
+  );
+}

@@ -1484,7 +1484,7 @@ export async function runMetaCampaignOptimizer(args: {
     feature: "meta_ads_optimizer_byok",
     schema: z.object({ summary: z.string().trim().min(1).max(4000), findings: z.array(z.object({ campaignId: z.string().min(1).max(200), campaignName: z.string().min(1).max(300), severity: z.enum(["low", "medium", "high"]), issue: z.string().min(1).max(500), suggestion: z.string().min(1).max(1000), reasoning: z.string().min(1).max(2000) }).strict()).max(6) }).strict(),
     system:
-      "You are NexaFlow's Meta Ads optimizer. You return strict JSON, never invent metric values, and only recommend tactics with clear evidence in the data provided.",
+      "You are Nexadly's Meta Ads optimizer. You return strict JSON, never invent metric values, and only recommend tactics with clear evidence in the data provided.",
     prompt,
     maxTokens: 1500,
     temperature: 0.3,

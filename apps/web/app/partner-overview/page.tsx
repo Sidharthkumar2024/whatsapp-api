@@ -3,6 +3,7 @@
 // Nexadly — SuperAdmin Partners overview ("Partners Wallet Management").
 // Partner balances and org counts, with manual credits for finance operators.
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -13,7 +14,7 @@ import { modalProps } from "../../src/lib/modalProps";
 interface PartnerRow {
   id: string;
   name: string;
-  type: string;
+  type: string | null;
   walletBalance: number;
   totalOrgs: number;
 }
@@ -23,6 +24,8 @@ const TYPE_LABELS: Record<string, string> = {
   BRING_YOUR_OWN_META: "Own Meta/BSP (B)",
   HYBRID: "Hybrid (C)",
 };
+
+const typeLabel = (type: string | null) => (type ? TYPE_LABELS[type] ?? type : "Not chosen");
 
 export default function PartnerOverviewPage() {
   const { user, features, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
@@ -98,7 +101,7 @@ export default function PartnerOverviewPage() {
     const csv = partnersToCsv(
       rows.map((r) => ({
         name: r.name,
-        type: TYPE_LABELS[r.type] ?? r.type,
+        type: typeLabel(r.type),
         walletBalance: r.walletBalance,
         totalOrgs: r.totalOrgs,
       })),
@@ -120,30 +123,30 @@ export default function PartnerOverviewPage() {
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <div className="mb-6 flex items-start justify-between gap-4">
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-sm font-medium text-emerald-700">Super Admin</p>
-          <h1 className="text-2xl font-semibold text-slate-950">Partners Wallet Management</h1>
+          <h1 className="text-2xl font-semibold text-slate-950">Partners</h1>
           <p className="mt-1 max-w-2xl text-sm text-slate-500">
-            Wallet balance and organization count for every partner.
+            Each partner's wallet credits and customer accounts.
           </p>
         </div>
         <button
           onClick={exportCsv}
           disabled={rows.length === 0}
-          className="flex-none rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+          className="nx-workspace-button"
         >
-          Export Report
+          Export CSV
         </button>
       </div>
 
-      {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
+      {err && !creditTarget && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
       {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
         {[
           { label: "Partners", value: totals.partners },
-          { label: "Total orgs", value: totals.orgs },
+          { label: "Customer accounts", value: totals.orgs },
           { label: "Wallet credits", value: totals.balance.toLocaleString() },
         ].map((s) => (
           <div key={s.label} className="rounded-md border border-slate-200 bg-white p-3 shadow-sm">
@@ -165,15 +168,15 @@ export default function PartnerOverviewPage() {
           />
         </div>
         {filtered.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">No partners found.</div>
+          <div className="p-8 text-center text-sm text-slate-500">{query ? "No partner matches this search." : "No partners yet."}</div>
         ) : (
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-sm">
             <thead>
               <tr className="border-b border-slate-100 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
                 <th className="px-4 py-3">Partner name</th>
                 <th className="px-4 py-3">Type</th>
                 <th className="px-4 py-3 text-right">Wallet balance</th>
-                <th className="px-4 py-3 text-right">Total orgs</th>
+                <th className="px-4 py-3 text-right">Customers</th>
                 {canAddCredits && <th className="px-4 py-3 text-right">Actions</th>}
               </tr>
             </thead>
@@ -181,23 +184,27 @@ export default function PartnerOverviewPage() {
               {filtered.map((r) => (
                 <tr key={r.id} className="hover:bg-slate-50">
                   <td className="px-4 py-3 font-medium text-slate-800">{r.name}</td>
-                  <td className="px-4 py-3 text-slate-600">{TYPE_LABELS[r.type] ?? r.type}</td>
+                  <td className="px-4 py-3 text-slate-600">{typeLabel(r.type)}</td>
                   <td className="px-4 py-3 text-right font-semibold text-slate-900">{r.walletBalance.toLocaleString()}</td>
                   <td className="px-4 py-3 text-right text-slate-700">{r.totalOrgs}</td>
                   {canAddCredits && (
                     <td className="px-4 py-3 text-right">
-                      <button
+                      {!r.type ? (
+                        <Link href={`/tenants/${r.id}`} className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">
+                          Choose type first
+                        </Link>
+                      ) : <button
                         onClick={() => { setCreditTarget(r); setAmount(""); setReason(""); setErr(null); }}
                         className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                       >
                         Add credits
-                      </button>
+                      </button>}
                     </td>
                   )}
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </div>
 
@@ -228,6 +235,7 @@ export default function PartnerOverviewPage() {
                 className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
               />
             </label>
+            {err && <p role="alert" className="mt-3 text-sm text-red-700">{err}</p>}
             <div className="mt-5 flex justify-end gap-2">
               <button
                 onClick={() => setCreditTarget(null)}

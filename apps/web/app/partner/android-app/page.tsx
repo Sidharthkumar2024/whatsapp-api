@@ -318,7 +318,7 @@ export default function PartnerAndroidAppPage() {
       <div className="mx-auto max-w-6xl space-y-5">
         <header className="nx-surface flex flex-wrap items-start justify-between gap-4 p-5 sm:p-6">
           <div className="flex min-w-0 items-start gap-4">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--nx-brand-soft)] text-[var(--nx-brand)]">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--nx-brand)]">
               <Smartphone aria-hidden="true" className="h-6 w-6" />
             </span>
             <div>

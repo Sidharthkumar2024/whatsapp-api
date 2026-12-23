@@ -551,10 +551,14 @@ router.patch("/email-sender", async (req: RequestWithAuth, res, next) => {
     const body = emailSenderSchema.parse(req.body);
     const data: Record<string, unknown> = {};
     if (body.emailFromAddress !== undefined) {
+      const current = await prisma.tenant.findUnique({ where: { id: req.tenantId! }, select: { emailFromAddress: true } });
       data.emailFromAddress = body.emailFromAddress;
-      // Changing the address invalidates the verification — operator
-      // must re-verify after a change.
-      data.emailDomainVerifiedAt = null;
+      // The check is about the domain: only a different domain needs a new one.
+      const domainOf = (address?: string | null) => address?.split("@")[1]?.toLowerCase() ?? null;
+      if (domainOf(current?.emailFromAddress) !== domainOf(body.emailFromAddress)) {
+        data.emailDomainVerifiedAt = null;
+        data.emailDomainLastError = null;
+      }
     }
     if (body.emailFromName !== undefined) {
       data.emailFromName = body.emailFromName;

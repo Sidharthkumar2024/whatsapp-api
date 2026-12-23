@@ -5,17 +5,17 @@
 /* NexaFlow product design system.
    Partners can still override the RGB primary ramp at runtime. */
 :root {
-  --nx-primary-50: 246 246 255;
-  --nx-primary-100: 235 234 255;
-  --nx-primary-200: 216 214 255;
-  --nx-primary-300: 184 179 255;
-  --nx-primary-400: 139 130 246;
-  --nx-primary-500: 92 82 214;
-  --nx-primary-600: 75 65 190;
-  --nx-primary-700: 61 52 155;
-  --nx-primary-800: 49 44 121;
-  --nx-primary-900: 42 39 96;
-  --nx-primary-950: 24 22 58;
+  --nx-primary-50: 236 248 242;
+  --nx-primary-100: 213 239 226;
+  --nx-primary-200: 174 223 199;
+  --nx-primary-300: 123 200 164;
+  --nx-primary-400: 63 169 123;
+  --nx-primary-500: 15 148 104;
+  --nx-primary-600: 11 133 96;
+  --nx-primary-700: 10 107 78;
+  --nx-primary-800: 11 85 63;
+  --nx-primary-900: 10 70 53;
+  --nx-primary-950: 5 40 30;
   --nx-control-selected: #dcf1e7;
   --nx-control-selected-border: #8bc6ad;
 
@@ -29,8 +29,8 @@
   --nx-text: #17171f;
   --nx-muted: #6c6c78;
   --nx-subtle: #9696a3;
-  --nx-brand: #5c52d6;
-  --nx-brand-strong: #4b41be;
+  --nx-brand: #0b8560;
+  --nx-brand-strong: #096b4d;
   --nx-brand-soft: #eeedff;
   --nx-live: #159669;
   --nx-live-soft: #e9f8f1;
@@ -267,7 +267,7 @@ button:disabled {
   }
 
   .nx-button-brand {
-    @apply border-[#5c52d6] bg-[#5c52d6] text-white shadow-[0_8px_20px_rgba(92,82,214,.2)] hover:-translate-y-px hover:bg-[#4b41be];
+    @apply border-[#0b8560] bg-[#0b8560] text-white shadow-[0_8px_20px_rgba(11,133,96,.2)] hover:-translate-y-px hover:bg-[#096b4d];
   }
 
   .nx-button-secondary {
@@ -302,11 +302,21 @@ button:disabled {
     @apply border-[#0b8560] bg-[#0b8560] text-white hover:border-[#0b7454] hover:bg-[#0b7454];
   }
 
+  /* One size for every row of status filters, selected or not. */
+  .nx-filter-chip {
+    @apply inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3.5 text-[13px] font-medium text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] max-sm:min-h-11;
+  }
+
+  .nx-filter-chip[aria-pressed="true"] {
+    @apply border-[#0b8560] bg-[#0b8560] text-white;
+  }
+
   .nx-workspace-field {
     @apply min-h-10 min-w-0 rounded-xl border border-[#d8dfdc] bg-white px-3 text-sm text-[#0f1f1a] placeholder:text-[#60716a] focus:border-[#0b8560];
   }
 
   .nx-workspace-button:focus-visible,
+  .nx-filter-chip:focus-visible,
   .nx-workspace-field:focus-visible {
     outline: 2px solid #0b8560;
     outline-offset: 2px;
@@ -343,8 +353,8 @@ button:disabled {
 .wa-wallpaper {
   background-color: #f7f7fa;
   background-image:
-    radial-gradient(rgba(92, 82, 214, 0.07) 1px, transparent 1px),
-    linear-gradient(135deg, rgba(92, 82, 214, 0.025), rgba(21, 150, 105, 0.025));
+    radial-gradient(rgba(11, 133, 96, 0.07) 1px, transparent 1px),
+    linear-gradient(135deg, rgba(11, 133, 96, 0.025), rgba(21, 150, 105, 0.025));
   background-size:
     22px 22px,
     100% 100%;
@@ -401,8 +411,8 @@ button:disabled {
 
 .nx-grid-bg {
   background-image:
-    linear-gradient(rgba(92, 82, 214, 0.055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(92, 82, 214, 0.055) 1px, transparent 1px);
+    linear-gradient(rgba(11, 133, 96, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(11, 133, 96, 0.055) 1px, transparent 1px);
   background-size: 42px 42px;
   mask-image: linear-gradient(to bottom, black, transparent 88%);
 }
@@ -417,7 +427,7 @@ button:disabled {
     linear-gradient(135deg, #7569f0, #4c42bd 62%, #2b285f);
   box-shadow:
     inset 0 1px rgba(255, 255, 255, 0.28),
-    0 14px 34px rgba(92, 82, 214, 0.28);
+    0 14px 34px rgba(11, 133, 96, 0.28);
 }
 
 .nx-auth-card h1 {
@@ -532,8 +542,8 @@ html[data-portal-canvas="dark"]:has([data-portal-appearance="light"]) {
 }
 
 .nx-partner-shell[data-portal-appearance="dark"] {
-  --nx-brand: #bcb5ff;
-  --nx-brand-strong: #d8d2ff;
+  --nx-brand: #8dd9b7;
+  --nx-brand-strong: #b9ead3;
 }
 
 /* Older views still use literal light utility colors. Explicit dark utilities
@@ -560,7 +570,7 @@ html[data-portal-canvas="dark"]:has([data-portal-appearance="light"]) {
 
 :where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
   :is(.bg-emerald-50, .bg-emerald-100, .bg-green-50, .bg-green-100, .bg-teal-50, .bg-teal-100,
-      [class~="bg-emerald-50/50"], [class~="bg-emerald-50/60"], [class~="bg-[#e3f3eb]"],
+      [class~="bg-emerald-50/40"], [class~="bg-emerald-50/50"], [class~="bg-emerald-50/60"], [class~="bg-[#e3f3eb]"],
       [class~="bg-[#e9f5ef]"], [class~="bg-[#e9f8f1]"], [class~="bg-[#f5f8ef]"], [class~="bg-[#eaf3e0]"]) {
   background-color: var(--nx-live-soft);
 }
@@ -609,7 +619,7 @@ html[data-portal-canvas="dark"]:has([data-portal-appearance="light"]) {
 :where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
   :is(.text-indigo-600, .text-indigo-700, .text-indigo-800, .text-indigo-900, .text-blue-600, .text-blue-700, .text-blue-800,
       .text-sky-700, .text-sky-800, .text-sky-900, .text-cyan-600, .text-cyan-800, .text-violet-600, .text-violet-700, .text-violet-800,
-      .text-purple-700, .text-purple-800, .text-purple-900, [class~="text-[#5c52d6]"], [class~="text-[#5147c3]"], [class~="text-[#5147c2]"]) {
+      .text-purple-700, .text-purple-800, .text-purple-900, [class~="text-[#5147c3]"], [class~="text-[#5147c2]"]) {
   color: #bcb6ff;
 }
 
@@ -680,6 +690,19 @@ button.nx-workspace-button:not(.nx-workspace-button-primary):disabled {
 .nx-button-secondary:focus-visible {
   outline: 2px solid var(--nx-focus-ring);
   outline-offset: 3px;
+}
+
+/* A pin on every row cut the page names short; it appears when its row is used. */
+@media (hover: hover) and (min-width: 768px) {
+  :not(:hover, :focus-within) > .nx-page-pin[aria-pressed="false"] {
+    width: 4px;
+    opacity: 0;
+  }
+}
+
+/* Plain fields without their own surface fell back to the browser's grey. */
+:where([data-portal-appearance="dark"]) :where(textarea, select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="submit"], [type="button"])) {
+  background-color: var(--nx-surface-raised);
 }
 
 :where([data-portal-appearance="dark"]) :is(.nx-input, .nx-workspace-field):focus {

@@ -34,6 +34,7 @@ import {
 import { featurePreviewHref } from "../lib/featureDiscovery";
 import { api } from "../lib/api";
 import { PRODUCT_NAME } from "../lib/brand";
+import { ImpersonationBanner } from "./ImpersonationBanner";
 import { PortalAppearance, usePortalAppearance } from "./PortalAppearance";
 import "../styles/console.css";
 
@@ -512,6 +513,7 @@ export function PartnerShell({
       className={`nx-console nx-partner-shell flex h-dvh flex-col overflow-hidden font-sans ${style.wrapper}`}
     >
       <a className="nx-portal-skip-link" href="#portal-main">Skip to content</a>
+      <ImpersonationBanner />
       {/* Top Header Navigation */}
       <header data-portal-header
         className={`sticky top-0 z-40 flex h-16 shrink-0 items-center justify-between border-b px-4 sm:px-6 ${style.header}`}

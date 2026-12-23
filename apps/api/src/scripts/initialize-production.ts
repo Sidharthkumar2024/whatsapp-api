@@ -68,7 +68,7 @@ async function initialize() {
       const platform = await tx.tenant.upsert({
         where: { domain: "platform.nexaflow.local" },
         update: {},
-        create: { name: "NexaFlow Platform", domain: "platform.nexaflow.local", type: "DIRECT", status: "ACTIVE" },
+        create: { name: "Nexadly Platform", domain: "platform.nexaflow.local", type: "DIRECT", status: "ACTIVE" },
       });
       if (platform.type !== "DIRECT" || platform.status !== "ACTIVE") return "recovery_required" as const;
 

@@ -37,7 +37,7 @@ function CouponRow({
     <tr className="transition hover:bg-white/[0.025]">
       <td className="px-4 py-4">
         <p className="font-semibold text-[var(--nx-text)]">{coupon.name}</p>
-        <code className="mt-1 inline-flex rounded bg-[var(--nx-surface)] px-2 py-0.5 text-xs text-indigo-700">
+        <code className="mt-1 inline-flex rounded bg-[var(--nx-surface)] px-2 py-0.5 text-xs text-emerald-700">
           {coupon.code}
         </code>
       </td>
@@ -156,7 +156,7 @@ export function CouponTable(props: CouponTableProps) {
     <section className="overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-xl shadow-black/5">
       <div className="flex flex-col justify-between gap-3 border-b border-[var(--nx-border)] p-4 sm:flex-row sm:items-center">
         <div className="flex items-center gap-2 text-sm font-semibold text-[var(--nx-text)]">
-          <Tag className="h-4 w-4 text-indigo-700" />
+          <Tag className="h-4 w-4 text-emerald-700" />
           {props.coupons.length} configured offers
         </div>
         <form onSubmit={props.onSearch} className="relative flex sm:w-80">
@@ -169,7 +169,7 @@ export function CouponTable(props: CouponTableProps) {
             value={props.search}
             onChange={(event) => props.onSearchChange(event.target.value)}
             placeholder="Search name or code"
-            className="min-h-12 w-full rounded-l-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] py-2 pl-9 pr-3 text-sm text-[var(--nx-text)] outline-none focus:border-indigo-400"
+            className="min-h-12 w-full rounded-l-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] py-2 pl-9 pr-3 text-sm text-[var(--nx-text)] outline-none focus:border-emerald-400"
           />
           <button
             type="submit"

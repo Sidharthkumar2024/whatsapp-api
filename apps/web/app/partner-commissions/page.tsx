@@ -250,7 +250,7 @@ export default function PartnerCommissionsConsolePage() {
         </div>
         <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-soft">
           <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Reserved in batches</p>
-          <p className="mt-1 text-2xl font-bold text-indigo-600">{money(totalReserved, currency)}</p>
+          <p className="mt-1 text-2xl font-bold text-emerald-700">{money(totalReserved, currency)}</p>
         </div>
         <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-soft">
           <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Total paid out</p>
@@ -338,7 +338,7 @@ export default function PartnerCommissionsConsolePage() {
             <td className="px-4 py-3 text-right font-semibold text-amber-600">
               {money(r.accruedAmount, r.currency)}
             </td>
-            <td className="px-4 py-3 text-right font-medium text-indigo-600">
+            <td className="px-4 py-3 text-right font-medium text-emerald-700">
               {money(r.reservedAmount, r.currency)}
             </td>
             <td className="px-4 py-3">
@@ -368,13 +368,13 @@ export default function PartnerCommissionsConsolePage() {
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-slate-900">{settlement.partnerName}</span>
-                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${settlement.status === "RECONCILED" ? "bg-emerald-50 text-emerald-700" : settlement.status === "FAILED" || settlement.status === "CANCELLED" ? "bg-rose-50 text-rose-700" : "bg-indigo-50 text-indigo-700"}`}>{settlement.status.toLowerCase()}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${settlement.status === "RECONCILED" ? "bg-emerald-50 text-emerald-700" : settlement.status === "FAILED" || settlement.status === "CANCELLED" ? "bg-rose-50 text-rose-700" : "bg-blue-50 text-blue-700"}`}>{settlement.status.toLowerCase()}</span>
                   <span className="font-mono text-[11px] text-slate-400">{settlement.taxDocumentNumber}</span>
                 </div>
                 <div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-5">
                   <div><p className="text-slate-400">Gross</p><p className="font-semibold">{money(settlement.grossAmount, settlement.currency)}</p></div>
                   <div><p className="text-slate-400">Withheld</p><p className="font-semibold">{money(settlement.taxWithheldAmount, settlement.currency)}</p></div>
-                  <div><p className="text-slate-400">Net</p><p className="font-semibold text-indigo-700">{money(settlement.netAmount, settlement.currency)}</p></div>
+                  <div><p className="text-slate-400">Net</p><p className="font-semibold text-emerald-700">{money(settlement.netAmount, settlement.currency)}</p></div>
                   <div><p className="text-slate-400">Paid</p><p className="font-semibold">{settlement.paidAmount === null ? "—" : money(settlement.paidAmount, settlement.currency)}</p></div>
                   <div><p className="text-slate-400">Rows</p><p className="font-semibold">{settlement.commissionCount}</p></div>
                 </div>

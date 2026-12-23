@@ -478,7 +478,7 @@ app.get("/health", (_req: Request, res: Response) => {
 app.get("/api/v1/health", (_req: Request, res: Response) => {
   res.json({
     status: "ok",
-    api: "NexaFlow AI v0.1.0",
+    api: "Nexadly v0.1.0",
     timestamp: new Date().toISOString(),
   });
 });
@@ -823,7 +823,7 @@ if (START_HTTP) {
         mode: APP_MODE,
         nodeEnv: process.env.NODE_ENV,
       },
-      "🚀 NexaFlow API started",
+      "🚀 Nexadly API started",
     );
 
     logger.info(
@@ -862,7 +862,7 @@ if (START_HTTP) {
 if (START_WORKERS) {
   void startWorkers();
   if (!START_HTTP) {
-    logger.info({ mode: APP_MODE }, "⚙️ NexaFlow worker process started");
+    logger.info({ mode: APP_MODE }, "⚙️ Nexadly worker process started");
   }
 }
 

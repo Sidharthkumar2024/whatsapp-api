@@ -85,8 +85,8 @@ async function requestPartnerRegistration(input: RegistrationInput, tierCode?: s
   await sendEmail({
     authentication: true,
     to: email,
-    subject: `Activate your Nexa Flow ${account}`,
-    text: `Set your password to activate your Nexa Flow ${account}. ${plan}\n\n${url.href}\n\nThis link expires in ${TOKEN_HOURS} hours. If you did not request it, you can ignore this email.`,
+    subject: `Activate your Nexadly ${account}`,
+    text: `Set your password to activate your Nexadly ${account}. ${plan}\n\n${url.href}\n\nThis link expires in ${TOKEN_HOURS} hours. If you did not request it, you can ignore this email.`,
   }).catch(() => {
     // SMTP can time out after accepting a message. Keep the existing link valid
     // and let the recipient request another link after the cooldown.

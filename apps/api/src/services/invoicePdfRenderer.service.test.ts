@@ -101,11 +101,11 @@ describe("buildStubBodyLines", () => {
     expect(buildStubBodyLines({ invoice: invoice as never })).not.toContain("Item: Studio Inbox");
   });
 
-  it("issuer defaults to NexaFlow AI", () => {
+  it("issuer defaults to Nexadly", () => {
     const lines = buildStubBodyLines({
       invoice: fixtureInvoice() as never,
     });
-    expect(lines[0]).toContain("NexaFlow AI");
+    expect(lines[0]).toContain("Nexadly");
   });
 
   it("issuer can be overridden", () => {

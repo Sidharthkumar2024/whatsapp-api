@@ -11,13 +11,16 @@ import { escapeEmailHtml, renderAuthEmailHtml } from "./email.service";
 // =====================================================================
 
 const CONFIG_ID = "default";
-const LEGACY_OTP_SUBJECT = "Your NexaFlow verification code";
-const LEGACY_OTP_TEMPLATE =
-  "Your verification code is {{code}}. It expires in {{minutes}} minutes. If you did not request this, ignore this email.";
-const DEFAULT_OTP_SUBJECT = "Your Nexa Flow verification code";
+const LEGACY_OTP_SUBJECTS = ["Your NexaFlow verification code", "Your Nexa Flow verification code"];
+const DEFAULT_OTP_SUBJECT = "Your Nexadly verification code";
 const OTP_EXPIRY = "This code expires in {{minutes}} minutes.";
 const OTP_NOTICE = "Keep this code private. If you didn't request it, you can ignore this email.";
-const DEFAULT_OTP_TEMPLATE = `Your Nexa Flow verification code is {{code}}.\n\n${OTP_EXPIRY} ${OTP_NOTICE}`;
+// Saved copies of earlier defaults follow the current wording; edited ones are kept.
+const LEGACY_OTP_TEMPLATES = [
+  "Your verification code is {{code}}. It expires in {{minutes}} minutes. If you did not request this, ignore this email.",
+  `Your Nexa Flow verification code is {{code}}.\n\n${OTP_EXPIRY} ${OTP_NOTICE}`,
+];
+const DEFAULT_OTP_TEMPLATE = `Your Nexadly verification code is {{code}}.\n\n${OTP_EXPIRY} ${OTP_NOTICE}`;
 
 export interface SmtpConfigInput {
   host?: string;
@@ -78,7 +81,7 @@ export function normalizeSmtpInput(input: SmtpConfigInput): {
     secure: Boolean(input.secure),
     username: (input.username ?? "").trim(),
     fromEmail: (input.fromEmail ?? "").trim(),
-    fromName: (input.fromName ?? "").trim() || "NexaFlow AI",
+    fromName: (input.fromName ?? "").trim() || "Nexadly",
     otpSubject: (input.otpSubject ?? "").trim() || DEFAULT_OTP_SUBJECT,
     otpTemplate: (input.otpTemplate ?? "").trim() || DEFAULT_OTP_TEMPLATE,
     enabled: Boolean(input.enabled),
@@ -93,13 +96,13 @@ export function renderOtpEmail(
   template: { subject: string; body: string },
   vars: { code: string; minutes?: number; appName?: string },
 ): { subject: string; text: string; html: string } {
-  const values = { code: vars.code, minutes: String(vars.minutes ?? 10), appName: vars.appName ?? "NexaFlow" };
+  const values = { code: vars.code, minutes: String(vars.minutes ?? 10), appName: vars.appName ?? "Nexadly" };
   const substitute = (source: string, html = false) => source.replace(
     /\{\{\s*(code|minutes|appName)\s*\}\}/g,
     (_match, key: keyof typeof values) => html ? escapeEmailHtml(values[key]) : values[key],
   );
-  const defaultBody = !template.body || template.body === DEFAULT_OTP_TEMPLATE || template.body === LEGACY_OTP_TEMPLATE;
-  const subjectTemplate = defaultBody && template.subject === LEGACY_OTP_SUBJECT ? DEFAULT_OTP_SUBJECT : template.subject;
+  const defaultBody = !template.body || template.body === DEFAULT_OTP_TEMPLATE || LEGACY_OTP_TEMPLATES.includes(template.body);
+  const subjectTemplate = defaultBody && LEGACY_OTP_SUBJECTS.includes(template.subject) ? DEFAULT_OTP_SUBJECT : template.subject;
   const subject = substitute(subjectTemplate).trim() || DEFAULT_OTP_SUBJECT;
   const text = substitute(defaultBody ? DEFAULT_OTP_TEMPLATE : template.body);
   if (defaultBody) {
@@ -107,7 +110,7 @@ export function renderOtpEmail(
       subject,
       text,
       html: renderAuthEmailHtml("Your one-time verification code", `
-        <p>Use this code to continue your Nexa Flow security check.</p>
+        <p>Use this code to continue your Nexadly security check.</p>
         <p style="display:inline-block;margin:0;padding:12px 18px;background:#ecfdf5;color:#065f46;border-radius:6px;font-size:24px;font-weight:bold;letter-spacing:4px">${escapeEmailHtml(vars.code)}</p>
         <p>${substitute(OTP_EXPIRY, true)} ${OTP_NOTICE}</p>
       `),
@@ -155,7 +158,7 @@ const EMPTY: SafeSmtpConfig = {
   secure: false,
   username: "",
   fromEmail: "",
-  fromName: "NexaFlow AI",
+  fromName: "Nexadly",
   otpSubject: DEFAULT_OTP_SUBJECT,
   otpTemplate: DEFAULT_OTP_TEMPLATE,
   enabled: false,
@@ -212,7 +215,7 @@ export async function getActiveSmtpCreds(): Promise<ActiveSmtpCreds | null> {
     user: row.username,
     pass,
     fromEmail: row.fromEmail || row.username,
-    fromName: row.fromName || "NexaFlow AI",
+    fromName: row.fromName || "Nexadly",
   };
 }
 
@@ -237,9 +240,9 @@ export async function sendTestEmail(to: string): Promise<void> {
   });
   const fromEmail = row.fromEmail || row.username;
   await transporter.sendMail({
-    from: `${row.fromName || "NexaFlow AI"} <${fromEmail}>`,
+    from: `${row.fromName || "Nexadly"} <${fromEmail}>`,
     to,
-    subject: "NexaFlow SMTP test",
-    text: "This is a test email confirming your NexaFlow SMTP configuration works.",
+    subject: "Nexadly SMTP test",
+    text: "This is a test email confirming your Nexadly SMTP configuration works.",
   });
 }

@@ -181,21 +181,13 @@ export async function prepareWhiteLabelSetup(
  * - Creates branding record on first access
  */
 export async function getBranding(tenantId: string) {
-  let branding = await prisma.branding.findUnique({
+  const branding = await prisma.branding.findUnique({ where: { tenantId } });
+  // Two first visits at once must not collide on the unique tenant row.
+  return branding ?? prisma.branding.upsert({
     where: { tenantId },
+    create: { tenantId, ...THEME_DEFAULTS },
+    update: {},
   });
-
-  // Create default branding if not exists
-  if (!branding) {
-    branding = await prisma.branding.create({
-      data: {
-        tenantId,
-        ...THEME_DEFAULTS,
-      },
-    });
-  }
-
-  return branding;
 }
 
 /**

@@ -168,11 +168,8 @@ function RechargeRequestsPageWorkspace({ auth }: { auth: ReturnType<typeof useAu
             <button
               key={s}
               onClick={() => setStatusFilter(s)}
-              className={`rounded-full px-3 py-1 text-xs font-medium ${
-                statusFilter === s
-                  ? "bg-slate-900 text-white"
-                  : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-              }`}
+              aria-pressed={statusFilter === s}
+              className="nx-filter-chip"
             >
               {STATUS_META[s].label}
               {statusFilter === s && requests.length > 0 ? ` (${counts[s]})` : ""}

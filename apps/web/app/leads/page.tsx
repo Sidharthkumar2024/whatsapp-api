@@ -240,7 +240,7 @@ export default function LeadsPage() {
           <h1 className="nx-display text-3xl text-[#17171f]">{t("leads.title")}</h1>
           <p className="mt-2 text-sm text-slate-500">{t("leads.subtitle")}</p>
         </div>
-        <button type="button" onClick={() => void openCreateLead()} className="nx-button nx-button-primary">
+        <button type="button" onClick={() => void openCreateLead()} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">
           <Plus className="h-4 w-4" /> New lead
         </button>
       </header>

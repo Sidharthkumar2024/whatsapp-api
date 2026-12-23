@@ -8,6 +8,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { plainWords } from "../../src/lib/utils";
 
 const GOALS = ["leads", "sales", "bookings", "awareness"] as const;
 
@@ -160,7 +161,7 @@ export default function LandingPagesPage() {
                           p.status === "PUBLISHED" ? "bg-emerald-50 text-emerald-700"
                           : p.status === "ARCHIVED" ? "bg-slate-100 text-slate-600"
                           : "bg-amber-50 text-amber-700"
-                        }`}>{p.status}</span>
+                        }`}>{plainWords(p.status)}</span>
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         {p.status !== "PUBLISHED" && (

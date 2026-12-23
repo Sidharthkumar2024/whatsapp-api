@@ -11,12 +11,12 @@ const rows: UsageRow[] = [
 ];
 
 describe("summarizeUsage", () => {
-  it("separates estimated costs for own keys and Nexa Flow AI", () => {
+  it("separates estimated costs for own keys and Nexadly", () => {
     const row = { model: "gpt-4", feature: "ai_agent", inputTokens: 10, outputTokens: 5, costInCents: 4 };
     const result = summarizeUsage([{ ...row, ownKey: true }, { ...row, costInCents: 2 }]);
     expect(result.byBillingSource.map(({ key, costCents }) => [key, costCents])).toEqual([
       ["Own provider key", 4],
-      ["Nexa Flow AI", 2],
+      ["Nexadly", 2],
     ]);
   });
 

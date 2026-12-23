@@ -26,7 +26,7 @@ export const CONNECTOR_CATALOG: Connector[] = [
   { provider: "SHIPROCKET", name: "Shiprocket", category: "ecommerce", authType: "webhook", description: "Receive signed shipment tracking updates from Shiprocket.", supportedDirections: ["IMPORT"], codeComplete: true },
   { provider: "GOOGLE_SHEETS", name: "Google Sheets", category: "productivity", authType: "oauth", description: "OAuth-backed bidirectional contact sync.", supportedDirections: ["IMPORT", "EXPORT"], codeComplete: true },
   { provider: "GOOGLE_CALENDAR", name: "Google Calendar", category: "productivity", authType: "oauth", description: "OAuth-backed appointment event export and linked-event refresh.", supportedDirections: ["IMPORT", "EXPORT"], codeComplete: true },
-  { provider: "ZAPIER", name: "Zapier", category: "automation", authType: "webhook", description: "Trigger Zaps from NexaFlow events.", supportedDirections: ["EXPORT"], codeComplete: true },
+  { provider: "ZAPIER", name: "Zapier", category: "automation", authType: "webhook", description: "Trigger Zaps from Nexadly events.", supportedDirections: ["EXPORT"], codeComplete: true },
   { provider: "MAKE", name: "Make", category: "automation", authType: "webhook", description: "Trigger Make scenarios from events.", supportedDirections: ["EXPORT"], codeComplete: true },
   { provider: "N8N", name: "n8n", category: "automation", authType: "webhook", description: "Trigger n8n workflows from events.", supportedDirections: ["EXPORT"], codeComplete: true },
   { provider: "HUBSPOT", name: "HubSpot", category: "crm", authType: "oauth", description: "OAuth-backed bidirectional contact sync.", supportedDirections: ["IMPORT", "EXPORT"], codeComplete: true },

@@ -451,7 +451,7 @@ function LanguagesWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
                       <span
                         className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                           language.direction === "RTL"
-                            ? "bg-indigo-50 text-indigo-700"
+                            ? "bg-blue-50 text-blue-700"
                             : "bg-slate-100 text-slate-600"
                         }`}
                       >

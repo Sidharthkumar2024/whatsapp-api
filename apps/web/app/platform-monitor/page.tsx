@@ -40,9 +40,11 @@ const SEVERITY_COLOR: Record<Severity, string> = {
   LOW: "bg-slate-100 text-slate-700 border-slate-200",
 };
 
+const STATUS_LABEL: Record<Status | "ALL", string> = { ALL: "All", OPEN: "Open", ACKED: "Acknowledged", SNOOZED: "Snoozed", RESOLVED: "Resolved", DISMISSED: "Dismissed" };
+
 const STATUS_COLOR: Record<Status, string> = {
   OPEN: "bg-blue-100 text-blue-800",
-  ACKED: "bg-indigo-100 text-indigo-800",
+  ACKED: "bg-cyan-100 text-cyan-800",
   RESOLVED: "bg-emerald-100 text-emerald-800",
   DISMISSED: "bg-slate-100 text-slate-600",
   SNOOZED: "bg-purple-100 text-purple-800",
@@ -281,7 +283,7 @@ function PlatformMonitorWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }
             type="button"
             onClick={() => void handleSummarize()}
             disabled={!canManage || summarizing || busy}
-            className="text-indigo-700 nx-workspace-button min-h-10 rounded-xl px-4"
+            className="text-emerald-700 nx-workspace-button min-h-10 rounded-xl px-4"
           >
             {summarizing ? "Summarizing…" : "✦ Daily summary"}
           </button>
@@ -330,10 +332,10 @@ function PlatformMonitorWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }
       )}
 
       {summary && (
-        <section className="mb-6 rounded-xl border border-indigo-200 bg-indigo-50/60 p-5">
+        <section className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50/60 p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="max-w-2xl">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-700">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">
                 {summary.source === "ai" ? "AI daily summary" : "Suggested triage"}
               </p>
               <h2 className="mt-1 text-base font-semibold text-slate-950">
@@ -386,7 +388,7 @@ function PlatformMonitorWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }
         </div>
       )}
 
-      <div className="mb-6 grid gap-3 sm:grid-cols-4">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatCard label="Urgent" value={totals.urgent} accent="red" />
         <StatCard label="High" value={totals.high} accent="orange" />
         <StatCard label="Medium" value={totals.medium} accent="amber" />
@@ -401,21 +403,17 @@ function PlatformMonitorWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }
             key={s}
             type="button"
             onClick={() => setStatusFilter(s)}
-            className={`rounded-full px-3 py-1 font-medium ${
-              statusFilter === s
-                ? "bg-slate-900 text-white"
-                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-            }`}
+            aria-pressed={statusFilter === s}
+              className="nx-filter-chip"
           >
-            {s}
+            {STATUS_LABEL[s]}
           </button>
         ))}
       </div>
 
       {!busy && items.length === 0 && (
         <div className="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
-          No items in this filter. Nothing currently needs SuperAdmin
-          attention 🎉
+          Nothing needs your attention in this view.
         </div>
       )}
 
@@ -439,7 +437,7 @@ function PlatformMonitorWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${STATUS_COLOR[item.status]}`}
                   >
-                    {item.status}
+                    {STATUS_LABEL[item.status]}
                   </span>
                   <span className="font-mono text-[10px] text-slate-500">
                     {item.code}

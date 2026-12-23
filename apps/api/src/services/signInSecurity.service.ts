@@ -34,7 +34,7 @@ export function parseUserAgent(ua: string | null | undefined): { browser: string
     : /Firefox\//.test(s) ? "Firefox"
     : /Chrome\/|CriOS\//.test(s) ? "Chrome"
     : /Safari\//.test(s) ? "Safari"
-    : /okhttp|Dart\//.test(s) ? "NexaFlow app"
+    : /okhttp|Dart\//.test(s) ? "Nexadly app"
     : /curl\//i.test(s) ? "Command line"
     : "Other browser";
   const os =

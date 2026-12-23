@@ -26,7 +26,7 @@ describe("analyticsSummaryToPdf", () => {
     const text = pdf.toString("utf8");
     expect(text.startsWith("%PDF-1.4")).toBe(true);
     expect(text).toContain("/BaseFont /Helvetica");
-    expect(text).toContain("NexaFlow Analytics Report");
+    expect(text).toContain("Nexadly Analytics Report");
     expect(text).toContain("Totals | contacts | 12");
     expect(text).toContain("Campaigns By Status | COMPLETED | 2");
     expect(text.trim().endsWith("%%EOF")).toBe(true);

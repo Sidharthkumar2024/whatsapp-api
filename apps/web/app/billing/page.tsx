@@ -1,5 +1,6 @@
 "use client";
 
+import { plainWords } from "../../src/lib/utils";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -929,10 +930,10 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
                 onChange={(event) => setStatus(event.target.value)}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
               >
-                <option value="ACTIVE">ACTIVE</option>
-                <option value="PAST_DUE">PAST_DUE</option>
-                <option value="CANCELLED">CANCELLED</option>
-                <option value="EXPIRED">EXPIRED</option>
+                <option value="ACTIVE">Active</option>
+                <option value="PAST_DUE">Past due</option>
+                <option value="CANCELLED">Cancelled</option>
+                <option value="EXPIRED">Expired</option>
               </select>
             </label>
             <button
@@ -979,7 +980,7 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
                         : "bg-slate-100 text-slate-600"
                     }`}
                   >
-                    {subscription.status}
+                    {plainWords(subscription.status)}
                   </span>
                 </td>
                 <td className="px-4 py-3 text-slate-500">

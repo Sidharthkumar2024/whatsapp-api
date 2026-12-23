@@ -159,7 +159,7 @@ export default function AiVisibilityPage() {
           </div>
           <button
             type="submit"
-            className="inline-flex h-11 items-center gap-2 rounded-xl bg-gradient-to-br from-primary-500 to-primary-700 px-4 text-sm font-semibold text-white hover:from-primary-600 hover:to-primary-800"
+            className="nx-workspace-button nx-workspace-button-primary min-h-11 rounded-xl px-4"
           >
             <Sparkles className="h-4 w-4" />
             Track
@@ -205,7 +205,7 @@ export default function AiVisibilityPage() {
                 <button
                   onClick={() => void runCheck(q.id)}
                   disabled={checking === q.id}
-                  className="border-primary-200 text-primary-700 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
+                  className="border-emerald-200 text-emerald-700 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                 >
                   {checking === q.id ? "Checking…" : "Check now"}
                 </button>

@@ -205,12 +205,12 @@ export default function PartnerCommissionsPage() {
         </div>
         <div className="mt-3 flex items-center justify-between gap-3">
           <p className="text-xs text-[var(--nx-muted)]">Current withholding: {taxProfile?.withholdingRate ?? 0}%</p>
-          <button type="button" onClick={() => void saveTaxProfile()} disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-xl px-3 text-xs">{busy ? "Saving…" : "Submit for verification"}</button>
+          <button type="button" onClick={() => void saveTaxProfile()} disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">{busy ? "Saving…" : "Submit for verification"}</button>
         </div>
       </section>
 
       {data && (
-        <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
             <p className="text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">
               Awaiting payout
@@ -222,7 +222,7 @@ export default function PartnerCommissionsPage() {
           </div>
           <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
             <p className="text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">Reserved in settlement</p>
-            <p className="mt-1 text-2xl font-semibold text-indigo-600">{money(data.summary.reservedAmount, data.summary.currency)}</p>
+            <p className="mt-1 text-2xl font-semibold text-emerald-700">{money(data.summary.reservedAmount, data.summary.currency)}</p>
             <p className="text-xs text-[var(--nx-muted)]">{data.summary.reservedCount} reserved accrual(s)</p>
           </div>
           <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
@@ -246,16 +246,13 @@ export default function PartnerCommissionsPage() {
         </div>
       )}
 
-      <div className="mb-3 flex items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         {(["", "ACCRUED", "RESERVED", "PAID"] as const).map((s) => (
           <button
             key={s || "all"}
             onClick={() => setStatus(s)}
-            className={`rounded-full px-3 py-1 text-xs font-medium ${
-              status === s
-                ? "min-h-12 bg-[#0b8560] text-white"
-                : "border border-[var(--nx-border)] text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)]"
-            }`}
+            aria-pressed={status === s}
+              className="nx-filter-chip"
           >
             {s === "" ? "All" : s === "ACCRUED" ? "Awaiting payout" : s === "RESERVED" ? "In settlement" : "Paid"}
           </button>
@@ -291,7 +288,7 @@ export default function PartnerCommissionsPage() {
                       row.status === "PAID"
                         ? "bg-emerald-50 text-emerald-700"
                         : row.status === "RESERVED"
-                          ? "bg-indigo-50 text-indigo-700"
+                          ? "bg-blue-50 text-blue-700"
                           : "bg-amber-50 text-amber-700"
                     }`}
                     title={row.payoutRef ? `Payout ${row.payoutRef}` : undefined}
@@ -328,7 +325,7 @@ export default function PartnerCommissionsPage() {
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-[var(--nx-text)]">{money(settlement.netAmount, settlement.currency)} net payout</span>
-                  <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">{settlement.status.toLowerCase()}</span>
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">{settlement.status.toLowerCase()}</span>
                   <span className="font-mono text-[11px] text-[var(--nx-muted)]">{settlement.taxDocumentNumber}</span>
                 </div>
                 <p className="mt-1 text-xs text-[var(--nx-muted)]">Gross {money(settlement.grossAmount, settlement.currency)} · Tax {money(settlement.taxWithheldAmount, settlement.currency)} · {settlement.commissionCount} commission rows · {new Date(settlement.periodStart).toLocaleDateString()}–{new Date(settlement.periodEnd).toLocaleDateString()}</p>

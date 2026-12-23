@@ -371,7 +371,7 @@ router.post("/link/complete", requireAuth, async (req: RequestWithAuth, res: Res
     if (!user || !activeAccount(user) || user.tenantId !== link.tenantId ||
         googleLoginProof(user.password) !== link.passwordProof) throw invalidSignIn();
     if (identity.email !== user.email.toLowerCase() || !isEmailDomainAllowed(identity.email, creds.allowedDomains)) {
-      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Choose a Google account with the same permitted email as your NexaFlow account.");
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Choose a Google account with the same permitted email as your Nexadly account.");
     }
     const providerKey = { provider: CONFIRMED_GOOGLE_PROVIDER, providerAccountId: identity.sub };
     const account = await prisma.$transaction(async (tx) => {
@@ -391,7 +391,7 @@ router.post("/link/complete", requireAuth, async (req: RequestWithAuth, res: Res
       });
     });
     if (account?.userId !== user.id) {
-      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "This Google account is already connected to another NexaFlow account.");
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "This Google account is already connected to another Nexadly account.");
     }
     await logAudit({
       tenantId: user.tenantId,

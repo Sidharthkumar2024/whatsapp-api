@@ -444,7 +444,7 @@ export default function TeamsSettingsPage() {
           </button>
         </header>
 
-        <section className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <section className="mb-6 grid grid-cols-2 gap-3 xl:grid-cols-4">
           <SummaryCard icon={Users} label="Team members" value={roster.members.length} />
           <SummaryCard icon={CheckCircle2} label="Active now" value={activeCount} />
           <SummaryCard icon={MailPlus} label="Pending invites" value={pendingCount} />
@@ -485,7 +485,6 @@ export default function TeamsSettingsPage() {
             </button>
           ))}
         </div>
-        {user.role === "BUSINESS_ADMIN" && <Link href="/settings/roles" className="nx-workspace-button mb-4">Roles</Link>}
 
         <div id={`team-panel-${activeTab}`} role="tabpanel" aria-labelledby={`team-tab-${activeTab}`} className="min-h-[calc(100dvh-7.5rem)]">
         {activeTab === "members" ? (

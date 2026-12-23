@@ -179,6 +179,17 @@ function decodeCursor(raw: string): ConversationCursor | null {
   }
 }
 
+/** A human answer ends the SLA breach and records the first response once. */
+function answeredFields(conversation: { firstResponseSeconds: number | null; lastInboundAt: Date | null }, at: Date) {
+  return {
+    lastOutboundAt: at,
+    slaBreachedAt: null,
+    ...(conversation.firstResponseSeconds === null && conversation.lastInboundAt
+      ? { firstResponseSeconds: Math.max(0, Math.round((at.getTime() - conversation.lastInboundAt.getTime()) / 1000)) }
+      : {}),
+  };
+}
+
 const replySchema = z
   .object({
     body: z.string().max(4096).optional().default(""),
@@ -643,9 +654,14 @@ router.patch(
 
 router.post("/read-all", requirePermission(Permissions.CONVERSATION_READ), async (req: RequestWithAuth, res, next) => {
   try {
-    await assertChannelAvailable("WHATSAPP", req.tenantId);
     const { wabaNumberId } = z.object({ wabaNumberId: inboxNumberId.optional() }).strict().parse(req.body);
     const tenantId = req.tenantId!;
+    if (wabaNumberId) await assertChannelAvailable("WHATSAPP", tenantId);
+    // Without a number, clear only the channels this inbox can show.
+    const availability = await getConversationHistoryChannelAvailability(tenantId);
+    const open = SUPPORTED_INBOX_CHANNELS.filter(channel => availability.channels[channel]);
+    if (!open.length) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "This messaging channel is unavailable.");
+    const channelScope = wabaNumberId ? undefined : { channel: { in: open } };
     const readAt = new Date();
     const numberScope = wabaNumberId ? await inboxNumberScope(tenantId, wabaNumberId, true) : undefined;
     const inboxConditions: Prisma.ConversationWhereInput[] = [
@@ -661,6 +677,7 @@ router.post("/read-all", requirePermission(Permissions.CONVERSATION_READ), async
         createdAt: { lte: readAt },
         conversation: {
           tenantId,
+          ...channelScope,
           ...numberScope?.where,
           AND: inboxConditions,
         },
@@ -809,7 +826,7 @@ router.post(
 
       // Shared send pipeline (compliance → afford → throttle → send → debit →
       // persist). Compliance is enforced (default) on this agent-reply path.
-      const { message, metaMessageId } = await sendConversationReply({
+      const { message, metaMessageId, conversation } = await sendConversationReply({
         tenantId: req.tenantId!,
         conversationId: req.params.id,
         body: await applyInboxSignature(req, body, includeSignature),
@@ -823,7 +840,7 @@ router.post(
       });
       await prisma.conversation.update({
         where: { id: req.params.id },
-        data: { lastMessageAt: message.createdAt, isActive: true },
+        data: { lastMessageAt: message.createdAt, isActive: true, ...answeredFields(conversation, message.createdAt) },
       });
 
       // Best-effort realtime broadcast so other open clients (web + future
@@ -1216,28 +1233,13 @@ router.post(
             enforceComplianceCheck: false,
           });
 
-      // Compute first-response duration once, on the conversation's first
-      // outbound after an inbound. Once stamped we never overwrite it.
       const now = new Date();
-      const firstResponseSeconds =
-        conversation.firstResponseSeconds === null && conversation.lastInboundAt
-          ? Math.max(
-              0,
-              Math.round(
-                (now.getTime() - conversation.lastInboundAt.getTime()) / 1000,
-              ),
-            )
-          : undefined;
-
       const updated = await prisma.conversation.update({
         where: { id: conversation.id },
         data: {
           agentId: conversation.agentId ?? req.userId,
           lastMessageAt: now,
-          lastOutboundAt: now,
-          // Replying clears any SLA breach for this inbound cycle.
-          slaBreachedAt: null,
-          ...(firstResponseSeconds !== undefined ? { firstResponseSeconds } : {}),
+          ...answeredFields(conversation, now),
         },
         include: {
           contact: true,
@@ -1318,8 +1320,7 @@ router.post(
         data: {
           agentId: conversation.agentId ?? req.userId,
           lastMessageAt: now,
-          lastOutboundAt: now,
-          slaBreachedAt: null,
+          ...answeredFields(conversation, now),
         },
         include: { contact: true, agent: { select: { id: true, name: true } } },
       });

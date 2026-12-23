@@ -55,10 +55,10 @@ export function PublicCmsPage({
     <MarketingPageShell>
       <section className="border-b border-[#e4e4eb] bg-[radial-gradient(circle_at_top_left,#eeedff,transparent_38%),#fbfbfd] px-4 py-16 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-4xl">
-          <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[#5c52d6] text-white shadow-[0_12px_30px_rgba(92,82,214,.22)]">
+          <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[#0b8560] text-white shadow-[0_12px_30px_rgba(11,133,96,.22)]">
             <Icon className="h-5 w-5" />
           </span>
-          <p className="nx-mono mt-7 text-[9px] font-semibold text-[#5c52d6]">{PUBLIC_BRAND}</p>
+          <p className="nx-mono mt-7 text-[9px] font-semibold text-[#0b8560]">{PUBLIC_BRAND}</p>
           <h1 className="nx-display mt-3 max-w-3xl text-4xl text-[#17171f] sm:text-5xl">{title}</h1>
           <p className="mt-5 max-w-2xl text-base leading-7 text-[#6c6c78]">{excerpt}</p>
         </div>

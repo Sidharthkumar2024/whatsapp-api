@@ -102,7 +102,7 @@ function AgentHomeWorkspace({ user, signOut }: { user: NonNullable<ReturnType<ty
     <AgentShell user={user} signOut={signOut}>
       <div className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
-          <p className="nx-mono mb-2 text-[9px] font-semibold text-[#5c52d6]">Agent command desk</p>
+          <p className="nx-mono mb-2 text-[9px] font-semibold text-[#0b8560]">Agent command desk</p>
           <h1 className="nx-display text-3xl text-[#17171f]">My Queue</h1>
           <p className="mt-1 text-sm text-[#6c6c78]">
           Hi {user.name.split(" ")[0]} — here&apos;s what needs you.

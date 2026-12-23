@@ -408,7 +408,7 @@ async function loadCustomer(tx: Tx, partnerTenantId: string, customerTenantId: s
 async function yearlyCustomerAccount(tx: Tx, partnerTenantId: string, customerTenantId: string, action: "activate" | "renew", now: Date) {
   const partner = await partnerWithTier(tx, partnerTenantId);
   const tier = partner?.partnerTier;
-  if (!partner || !tier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your account has no partner tier yet. Ask Nexa Flow to assign one.");
+  if (!partner || !tier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your account has no partner tier yet. Ask Nexadly to assign one.");
   if (partner.status !== "ACTIVE") throw new ApiError(ErrorCodes.FORBIDDEN, 403, "This partner account is not active.");
   assertTierFeePaid(partner, now);
   const { subscription } = await loadCustomer(tx, partner.id, customerTenantId);

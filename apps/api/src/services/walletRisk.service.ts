@@ -226,7 +226,7 @@ async function runLlmNarrative(args: {
 
   const d = args.deterministic;
   const prompt = [
-    "You are NexaFlow's Wallet Risk advisor.",
+    "You are Nexadly's Wallet Risk advisor.",
     `Tenant: ${args.tenantName}`,
     `Billing mode: ${args.billingMode}`,
     `Auto-recharge enabled: ${args.autoRechargeEnabled}`,
@@ -261,7 +261,7 @@ async function runLlmNarrative(args: {
       tenantId: args.tenantId,
       feature: "wallet_risk_assessment",
       system:
-        "You are NexaFlow's Wallet Risk advisor. You output strict JSON. You only recommend actions from the supplied list and never invent metric values; you only reason from the snapshot we give you.",
+        "You are Nexadly's Wallet Risk advisor. You output strict JSON. You only recommend actions from the supplied list and never invent metric values; you only reason from the snapshot we give you.",
       prompt,
       maxTokens: 400,
       temperature: 0.2,

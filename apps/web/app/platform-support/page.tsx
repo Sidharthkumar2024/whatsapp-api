@@ -64,7 +64,7 @@ const STATUS_LABEL: Record<Status, string> = {
 function statusColor(s: Status): string {
   switch (s) {
     case "NEW":
-      return "bg-indigo-100 text-indigo-800";
+      return "bg-emerald-100 text-emerald-800";
     case "OPEN":
       return "bg-amber-100 text-amber-800";
     case "PENDING_CUSTOMER":
@@ -557,7 +557,7 @@ function TicketConversation({
                   m.internalNote
                     ? "border-amber-300 bg-amber-50 text-amber-900"
                     : isSupport
-                      ? "border-indigo-200 bg-indigo-50 text-indigo-900"
+                      ? "border-blue-200 bg-blue-50 text-blue-900"
                       : isSystem
                         ? "border-slate-200 bg-slate-50 text-slate-700"
                         : "border-slate-200 bg-white text-slate-800"
@@ -604,7 +604,7 @@ function TicketConversation({
           className={`nx-workspace-field w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-1 disabled:opacity-60 ${
             internal
               ? "border-amber-300 bg-amber-50 focus:border-amber-500 focus:ring-amber-500"
-              : "border-slate-300 focus:border-indigo-500 focus:ring-indigo-500"
+              : "border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
           }`}
         />
         <p className="mt-1 text-xs text-slate-500">{detail.status === "CLOSED" ? "This ticket is closed. Reopen it to reply." : internal ? "Only platform operators can read this note." : "Your reply will be visible to the customer."} <span className="whitespace-nowrap">{reply.length.toLocaleString()} / 5,000</span></p>

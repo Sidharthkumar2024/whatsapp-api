@@ -116,7 +116,7 @@ router.post("/register/options", requireAuth, root(async (req, res) => {
   });
   if (keys.length >= PASSKEY_LIMIT) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Remove a passkey before adding another.");
   const options = await generateRegistrationOptions({
-    rpName: "Nexa Flow by Nexadly",
+    rpName: "Nexadly",
     rpID: rpId,
     userID: Buffer.from(user.id),
     userName: user.email,

@@ -16,8 +16,8 @@ describe("buildSecurityAlertEmail", () => {
     }
   });
 
-  it("defaults the app name to NexaFlow", () => {
-    expect(buildSecurityAlertEmail("two_factor_enabled").text).toContain("NexaFlow");
+  it("defaults the app name to Nexadly", () => {
+    expect(buildSecurityAlertEmail("two_factor_enabled").text).toContain("Nexadly");
   });
 
   it("uses distinct subjects per event", () => {

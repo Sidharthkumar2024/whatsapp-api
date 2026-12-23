@@ -189,7 +189,7 @@ interface SendResult {
 const webMessageData = {
   kind: "nexaflow-browser-notification",
   type: "message",
-  title: "Nexa Flow",
+  title: "Nexadly",
   body: "You have a new WhatsApp message.",
 };
 

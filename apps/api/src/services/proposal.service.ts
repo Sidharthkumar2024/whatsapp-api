@@ -98,7 +98,7 @@ function fallbackProposal(brief: ProposalBrief): GeneratedProposal {
   const content: ProposalContent = {
     executiveSummary:
       `${name} can turn WhatsApp into its highest-converting channel. ` +
-      `This proposal outlines how NexaFlow automates customer conversations, ` +
+      `This proposal outlines how Nexadly automates customer conversations, ` +
       `qualifies leads, and recovers revenue for a ${industry} business — without ` +
       `adding headcount.`,
     painPoints: [
@@ -134,11 +134,11 @@ function fallbackProposal(brief: ProposalBrief): GeneratedProposal {
     ],
     callToAction:
       `Ready to get started? Reply to this proposal and we'll have ${name} live on ` +
-      `NexaFlow within a week.`,
+      `Nexadly within a week.`,
   };
 
   return {
-    title: `NexaFlow proposal for ${name}`,
+    title: `Nexadly proposal for ${name}`,
     content,
     currency,
     estimatedValue: priceMonthly,
@@ -180,8 +180,8 @@ export async function generateProposalDraft(args: {
       tenantId: partnerTenantId,
       feature: "proposal_generator",
       system:
-        "You are a NexaFlow solutions consultant writing a sales proposal for a " +
-        "partner's prospect. NexaFlow is a WhatsApp Business automation platform " +
+        "You are a Nexadly solutions consultant writing a sales proposal for a " +
+        "partner's prospect. Nexadly is a WhatsApp Business automation platform " +
         "(team inbox, AI agents, broadcast campaigns, automation flows, analytics). " +
         "Return a JSON object of this exact shape:\n" +
         '{\n' +
@@ -250,7 +250,7 @@ export async function generateProposalDraft(args: {
     return {
       title:
         clampStr(llm.title, 160) ||
-        `NexaFlow proposal for ${clampStr(brief.prospectName, 80, "prospect")}`,
+        `Nexadly proposal for ${clampStr(brief.prospectName, 80, "prospect")}`,
       content,
       currency: planCurrency,
       estimatedValue: planPrice,

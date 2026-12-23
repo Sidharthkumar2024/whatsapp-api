@@ -700,7 +700,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
           <div className="max-h-[calc(100dvh-2rem)] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-2xl sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#5c52d6]">
+                <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#0b8560]">
                   Campaign experiment
                 </p>
                 <h2 className="mt-1 text-xl font-bold text-slate-950">

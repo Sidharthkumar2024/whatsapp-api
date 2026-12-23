@@ -1,5 +1,6 @@
 "use client";
 
+import { CopyButton } from "../../src/components/CopyButton";
 import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -33,7 +34,6 @@ export default function ServicesPage() {
   const [items, setItems] = useState<Service[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [form, setForm, formStatus, clearForm] = useAutoSave<{
     name: string;
     description: string;
@@ -113,7 +113,7 @@ export default function ServicesPage() {
 
   return (
     <DashboardShell user={user} signOut={signOut}>
-      <header className="mb-6 flex items-center justify-between">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Services</h1>
           <p className="text-sm text-slate-500">
@@ -150,16 +150,11 @@ export default function ServicesPage() {
 
       <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm">
         <div className="font-medium text-emerald-900">Your public booking link</div>
-        <div className="mt-1 flex items-center gap-2">
-          <code className="min-w-0 flex-1 break-all rounded bg-white px-2 py-1 text-xs">
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <code className="min-w-0 flex-1 max-sm:basis-full break-all rounded bg-white px-2 py-1 text-xs">
             {bookingUrl}
           </code>
-          <button
-            onClick={() => void navigator.clipboard.writeText(bookingUrl).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })}
-            className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs"
-          >
-            {copied ? "Copied" : "Copy"}
-          </button>
+          <CopyButton text={bookingUrl} />
           <a
             href={bookingUrl}
             target="_blank"
@@ -252,8 +247,8 @@ export default function ServicesPage() {
         </form>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <table className="w-full text-sm">
+      <div className="relative overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <table className="w-full min-w-[520px] text-sm">
           <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-4 py-3">Service</th>

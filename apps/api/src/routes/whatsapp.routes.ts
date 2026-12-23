@@ -1706,7 +1706,7 @@ router.post(
         throw new ApiError(
           ErrorCodes.BAD_REQUEST,
           400,
-          "Template must exist in NexaFlow before sending so Compliance Firewall can review it.",
+          "Template must exist in Nexadly before sending so Compliance Firewall can review it.",
         );
       }
       const unsupportedHeader = bodyOnlyTemplateHeaderError(template.headerType);

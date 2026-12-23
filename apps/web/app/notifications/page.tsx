@@ -109,7 +109,7 @@ export default function NotificationsPage() {
         <div className="flex items-center gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">Notifications</h1>
           {unread > 0 && (
-            <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-xs font-semibold text-white">
+            <span className="rounded-full bg-[#0b8560] px-2 py-0.5 text-xs font-semibold text-white">
               {unread} unread
             </span>
           )}
@@ -155,7 +155,7 @@ export default function NotificationsPage() {
               <div className="flex items-start gap-3">
                 <span
                   className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
-                    n.read ? "bg-transparent" : "bg-indigo-500"
+                    n.read ? "bg-transparent" : "bg-[#0b8560]"
                   }`}
                   aria-hidden
                 />
@@ -179,7 +179,7 @@ export default function NotificationsPage() {
               </div>
             );
             return (
-              <li key={n.id} className={n.read ? "" : "bg-indigo-50/40"}>
+              <li key={n.id} className={n.read ? "" : "bg-emerald-50/40"}>
                 {n.linkUrl ? (
                   <a
                     href={n.linkUrl}

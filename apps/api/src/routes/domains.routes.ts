@@ -134,6 +134,21 @@ async function assertDomainAccess(req: RequestWithAuth, domainId: string) {
   );
 }
 
+async function assertNotPlatformSuspended(domainId: string) {
+  const suspension = await prisma.auditLog.findFirst({
+    where: {
+      resource: "Domain", resourceId: domainId, newValues: { contains: '"status":"SUSPENDED"' },
+      // Later edits also record the status, so look for the change itself.
+      NOT: { oldValues: { contains: '"status":"SUSPENDED"' } },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { user: { select: { role: true } } },
+  });
+  if (suspension?.user.role === UserRole.SUPER_ADMIN) {
+    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "The platform team suspended this domain. Contact support to reactivate it.");
+  }
+}
+
 function infrastructurePartnerId(
   req: RequestWithAuth,
   requested?: string,
@@ -467,14 +482,7 @@ router.patch(
 
       // A suspension by the platform can only be lifted by the platform.
       if (body.status && existing.status === DomainStatus.SUSPENDED && req.userRole !== UserRole.SUPER_ADMIN) {
-        const suspension = await prisma.auditLog.findFirst({
-          where: { resource: "Domain", resourceId: existing.id, newValues: { contains: '"status":"SUSPENDED"' } },
-          orderBy: { createdAt: "desc" },
-          select: { user: { select: { role: true } } },
-        });
-        if (suspension?.user.role === UserRole.SUPER_ADMIN) {
-          throw new ApiError(ErrorCodes.FORBIDDEN, 403, "The platform team suspended this domain. Contact support to reactivate it.");
-        }
+        await assertNotPlatformSuspended(existing.id);
       }
       // Nobody, including the platform team, can serve an unverified domain.
       const activating = body.status === DomainStatus.LIVE || body.status === DomainStatus.SSL_ACTIVE;
@@ -546,6 +554,8 @@ router.delete(
     try {
       const existing = await assertDomainAccess(req, req.params.id);
       assertExternallyManagedDomain(existing);
+      // Removing and re-adding the domain would lift the suspension.
+      if (existing.status === DomainStatus.SUSPENDED && req.userRole !== UserRole.SUPER_ADMIN) await assertNotPlatformSuspended(existing.id);
       await prisma.domain.delete({ where: { id: existing.id } });
 
       await logAudit({

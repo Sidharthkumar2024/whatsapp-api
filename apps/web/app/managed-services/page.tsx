@@ -8,6 +8,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { plainWords } from "../../src/lib/utils";
 
 const INTERVALS = ["ONE_TIME", "MONTHLY", "YEARLY"] as const;
 
@@ -171,7 +172,7 @@ export default function ManagedServicesPage() {
               <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Name" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
               <input type="number" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Price" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
               <select value={interval} onChange={(e) => setInterval(e.target.value)} className="rounded-xl border border-slate-300 px-2 py-2 text-sm">
-                {INTERVALS.map((i) => <option key={i} value={i}>{i}</option>)}
+                {INTERVALS.map((i) => <option key={i} value={i}>{plainWords(i)}</option>)}
               </select>
             </div>
             <input value={deliverables} onChange={(e) => setDeliverables(e.target.value)} placeholder="Deliverables, comma-separated" className="mt-3 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
@@ -187,7 +188,7 @@ export default function ManagedServicesPage() {
                     {p.isActive ? "active" : "inactive"}
                   </button>
                 </div>
-                <p className="mt-1 text-xs text-slate-400">{p.key} · {money(p.priceCents, p.currency)} / {p.interval}</p>
+                <p className="mt-1 text-xs text-slate-400">{p.key} · {money(p.priceCents, p.currency)} / {plainWords(p.interval)}</p>
                 {p.deliverables.length > 0 && <p className="mt-1 text-xs text-slate-500">{p.deliverables.join(" · ")}</p>}
                 <code className="mt-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">{p.id}</code>
               </div>
@@ -209,7 +210,7 @@ export default function ManagedServicesPage() {
               <div key={en.id} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-slate-500">tenant {en.tenantId.slice(0, 10)}… · {money(en.priceCentsSnapshot, en.currency)}</span>
-                  <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[en.status]}`}>{en.status}</span>
+                  <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[en.status]}`}>{plainWords(en.status)}</span>
                 </div>
                 {NEXT[en.status]?.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-2">

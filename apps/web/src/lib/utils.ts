@@ -90,3 +90,10 @@ export function stringToColor(str: string): string {
 
   return colors[Math.abs(hash) % colors.length];
 }
+
+/** Shows a stored code such as PAST_DUE as words: "Past due". */
+export function plainWords(code: string | null | undefined): string {
+  if (!code) return "—";
+  const words = code.replace(/_/g, " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}

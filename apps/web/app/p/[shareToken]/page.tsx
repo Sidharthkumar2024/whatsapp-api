@@ -257,7 +257,7 @@ function StatusPill({ status }: { status: ProposalStatus }) {
   const className =
     status === "ACCEPTED"
       ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-      : "border-indigo-200 bg-indigo-50 text-indigo-700";
+      : "border-blue-200 bg-blue-50 text-blue-700";
   return (
     <span className={`rounded-full border px-3 py-1 text-xs font-bold ${className}`}>
       {label}

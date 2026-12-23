@@ -132,7 +132,7 @@ export async function generateDemoBlueprint(args: {
       tenantId: partnerTenantId,
       feature: "demo_blueprint",
       system:
-        "You are a NexaFlow solutions architect building a tailored WhatsApp demo " +
+        "You are a Nexadly solutions architect building a tailored WhatsApp demo " +
         "for a partner's prospect. Return a JSON object that matches this shape:\n" +
         '{\n' +
         '  "industry": "...",\n' +

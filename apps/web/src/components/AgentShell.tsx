@@ -153,7 +153,7 @@ export function AgentShell({
         <div className="border-t border-[var(--nx-border)] p-3">
           <div role="region" aria-label="Agent account" className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3.5 text-[var(--nx-text)]">
             <div className="flex items-start gap-3">
-              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#5c52d6] text-xs font-bold text-white">
+              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0b8560] text-xs font-bold text-white">
                 {user.name.slice(0, 1).toUpperCase()}
               </span>
               <div className="min-w-0">

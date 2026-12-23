@@ -558,7 +558,7 @@ export default function IntegrationsPage() {
                       )}
                       <div className="mt-3 flex flex-wrap gap-1.5">
                         {connector.supportedDirections.map((direction) => (
-                          <span key={direction} className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                          <span key={direction} className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
                             {direction.toLowerCase()}
                           </span>
                         ))}
@@ -732,7 +732,7 @@ export default function IntegrationsPage() {
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
                   placeholder={connectingConnector.name}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-400 focus:outline-none focus:ring-1 focus:ring-indigo-200"
+                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-400 focus:outline-none focus:ring-1 focus:ring-emerald-200"
                 />
               </label>}
               {connectingField && (
@@ -746,7 +746,7 @@ export default function IntegrationsPage() {
                     onChange={(e) => setConfigValue(e.target.value)}
                     placeholder={connectingField.placeholder}
                     required={connectingField.required}
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-400 focus:outline-none focus:ring-1 focus:ring-indigo-200"
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-400 focus:outline-none focus:ring-1 focus:ring-emerald-200"
                   />
                 </label>
               )}
@@ -761,7 +761,7 @@ export default function IntegrationsPage() {
                   onChange={(e) => setSecretValue(e.target.value)}
                   placeholder="Stored encrypted in the Secret Vault"
                   required={SECRET_REQUIRED.has(connectingProvider)}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-400 focus:outline-none focus:ring-1 focus:ring-indigo-200"
+                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-400 focus:outline-none focus:ring-1 focus:ring-emerald-200"
                 />
               </label>}
               {usesOAuth && !oauthReadiness[connectingProvider] && (

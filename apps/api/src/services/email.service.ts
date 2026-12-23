@@ -59,12 +59,12 @@ function getFormattedFrom(
   override?: { address: string; name: string | null } | null,
 ): string {
   if (override?.address) {
-    const name = override.name ?? process.env.EMAIL_FROM_NAME ?? "NexaFlow AI";
+    const name = override.name ?? process.env.EMAIL_FROM_NAME ?? "Nexadly";
     return `${name} <${override.address}>`;
   }
   const from = getFromAddress();
   if (from.includes("<")) return from;
-  const name = process.env.EMAIL_FROM_NAME ?? "NexaFlow AI";
+  const name = process.env.EMAIL_FROM_NAME ?? "Nexadly";
   return `${name} <${from}>`;
 }
 
@@ -350,7 +350,7 @@ export async function getMarketingEmailReadiness(tenantId: string): Promise<Mark
   return { ...result, configured: true, reason: null };
 }
 
-const AUTH_EMAIL_BRAND = "Nexa Flow by Nexadly";
+const AUTH_EMAIL_BRAND = "Nexadly";
 const EMAIL_HTML_ENTITIES: Record<string, string> = {
   "&": "&amp;",
   "<": "&lt;",
@@ -385,7 +385,7 @@ export function buildPasswordResetEmail(
   resetUrl: string,
   partnerBrand?: string,
 ): EmailPayload {
-  const subject = `Reset your ${partnerBrand || "Nexa Flow"} password`;
+  const subject = `Reset your ${partnerBrand || "Nexadly"} password`;
   const intro = "We received a request to reset your password.";
   const expiry = "This link expires in 30 minutes.";
   const notice = "If you didn't request a reset, you can ignore this email.";
@@ -405,7 +405,7 @@ export function buildVerifyEmailEmail(
   to: string,
   verifyUrl: string,
 ): EmailPayload {
-  const subject = "Verify your email for Nexa Flow";
+  const subject = "Verify your email for Nexadly";
   const intro = "Confirm your email address to activate your account.";
   const expiry = "This link expires in 24 hours.";
   const notice = "If you didn't sign up, you can ignore this email.";
@@ -448,7 +448,7 @@ export function buildWelcomeEmail(opts: {
 }): EmailPayload {
   const { to, recipientName, tenantName } = opts;
   const appUrl = (opts.appUrl ?? DEFAULT_APP_URL).replace(/\/+$/, "");
-  const subject = "Thanks for signing up for Nexa Flow";
+  const subject = "Thanks for signing up for Nexadly";
   const setupUrl = `${appUrl}/onboarding`;
   const supportUrl = `${appUrl}/dashboard/support`;
   const steps = [
@@ -500,7 +500,7 @@ export function buildLowBalanceEmail(opts: {
     subject: isEmpty
       ? `[Action needed] ${tenantName} wallet is empty`
       : `[Heads up] ${tenantName} wallet is low`,
-    text: `Hi ${recipientName},\n\n${tenantName} wallet balance is ${fmtCredits(balanceCredits)} credits (threshold ${fmtCredits(threshold)}).\n\n${urgency}.\n\nRecharge: ${APP_URL}/wallets\n\n— NexaFlow`,
+    text: `Hi ${recipientName},\n\n${tenantName} wallet balance is ${fmtCredits(balanceCredits)} credits (threshold ${fmtCredits(threshold)}).\n\n${urgency}.\n\nRecharge: ${APP_URL}/wallets\n\n— Nexadly`,
     html: `
       <div style="font-family:Arial,sans-serif;line-height:1.6;color:#111827;max-width:560px">
         <h2 style="margin:0 0 8px;color:${isEmpty ? "#b91c1c" : "#b45309"}">
@@ -538,7 +538,7 @@ export function buildAgentDisabledEmail(opts: {
   return {
     to,
     subject: `[${tenantName}] AI agent "${agentName}" is disabled`,
-    text: `Hi ${recipientName},\n\nThe AI agent "${agentName}" is no longer answering inbound conversations.\n\nReason: ${reason}\n\nReview + re-enable: ${APP_URL}/ai-agents\n\n— NexaFlow`,
+    text: `Hi ${recipientName},\n\nThe AI agent "${agentName}" is no longer answering inbound conversations.\n\nReason: ${reason}\n\nReview + re-enable: ${APP_URL}/ai-agents\n\n— Nexadly`,
     html: `
       <div style="font-family:Arial,sans-serif;line-height:1.6;color:#111827;max-width:560px">
         <h2 style="margin:0 0 8px;color:#b45309">AI agent disabled</h2>

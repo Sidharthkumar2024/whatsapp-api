@@ -231,7 +231,7 @@ export function EnrollDripModal({
           <label className="block text-sm font-semibold text-[var(--nx-text)]">
             Contact CSV
             <input type="file" accept=".csv,text/csv,text/plain" onChange={(event) => void onFile(event)} disabled={fileLoading}
-              className="nx-input mt-1 block h-auto py-1.5 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-[#5c52d6] file:px-3 file:py-2 file:font-semibold file:text-white" />
+              className="nx-input mt-1 block h-auto py-1.5 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-[#0b8560] file:px-3 file:py-2 file:font-semibold file:text-white" />
           </label>
           <p className="text-xs text-[var(--nx-muted)]">Include a header row. Maximum file size is 4 MB.</p>
           {fileLoading && <p role="status" className="text-xs text-[var(--nx-muted)]">Reading contacts…</p>}

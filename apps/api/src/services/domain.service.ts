@@ -288,7 +288,7 @@ export function getDomainRecordInstructions(domain: {
       type: "CNAME",
       host: domain.cnameHost,
       value: domain.cnameValue,
-      purpose: "Route this portal to NexaFlow.",
+      purpose: "Route this portal to Nexadly.",
     },
     {
       type: "TXT",

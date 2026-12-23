@@ -18,6 +18,7 @@
 //      they actually live (/ai-agents, inbox), instead of faking a
 //      playground that would 404 against a partner-tenant context.
 
+import { CopyButton } from "../../../src/components/CopyButton";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -180,7 +181,7 @@ export default function PartnerAiPage() {
       )}
 
       {/* This-month rollup */}
-      <section className="mb-6 grid gap-3 sm:grid-cols-4">
+      <section className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatCard
           label="AI spend this month"
           value={usage ? rupees(usage.totalCostInCents) : "—"}
@@ -410,15 +411,7 @@ export default function PartnerAiPage() {
                   <span className="font-semibold uppercase tracking-wide text-emerald-700">
                     Variant {idx + 1}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(v.text);
-                    }}
-                    className="text-[10px] font-medium text-[var(--nx-muted)] hover:text-[var(--nx-text)]"
-                  >
-                    Copy
-                  </button>
+                  <CopyButton text={v.text} />
                 </div>
                 <p className="whitespace-pre-wrap leading-relaxed text-[var(--nx-text)]">
                   {v.text}
@@ -459,12 +452,12 @@ function StatCard({
   const accents = {
     slate: "border-[var(--nx-border)] bg-[var(--nx-surface)]",
     emerald: "border-emerald-200 bg-emerald-50",
-    indigo: "border-indigo-200 bg-indigo-50",
+    indigo: "border-emerald-200 bg-emerald-50",
   } as const;
   const numColor = {
     slate: "text-[var(--nx-text)]",
     emerald: "text-emerald-800",
-    indigo: "text-indigo-800",
+    indigo: "text-emerald-800",
   } as const;
   return (
     <div className={`rounded-lg border p-4 ${accents[accent]}`}>

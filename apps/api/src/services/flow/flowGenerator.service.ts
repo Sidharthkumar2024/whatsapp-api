@@ -346,7 +346,7 @@ export async function generateFlowFromPrompt(args: {
       tenantId: args.tenantId,
       feature: "flow_plain_english",
       system:
-        "You convert WhatsApp automation requests into safe NexaFlow flow JSON. Return strict JSON only. Prefer simple, short flows.",
+        "You convert WhatsApp automation requests into safe Nexadly flow JSON. Return strict JSON only. Prefer simple, short flows.",
       prompt: [
         "Create an inactive WhatsApp automation flow from this request.",
         `Request: ${prompt}`,

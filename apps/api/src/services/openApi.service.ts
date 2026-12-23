@@ -74,7 +74,7 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
   return {
     openapi: "3.0.3",
     info: {
-      title: "NexaFlow Public API",
+      title: "Nexadly Public API",
       version: "1.0.0",
       description:
         "Tenant-scoped REST API for contacts, leads, conversations, messages, integration health, and automation events. " +

@@ -8,6 +8,7 @@ import {
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
+import { plainWords } from "../../../src/lib/utils";
 
 const initialPreference = {
   phoneNumber: "",
@@ -236,7 +237,7 @@ export default function WhatsAppNotificationsPage() {
                             {item.failureReason ? ` · ${item.failureReason}` : ""}
                           </p>
                         </div>
-                        <span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${tone}`}>{item.status}</span>
+                        <span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${tone}`}>{plainWords(item.status)}</span>
                       </li>
                     );
                   })}

@@ -13,6 +13,7 @@ import { api, ApiClientError } from "../../src/lib/api";
 import { PROOF_KINDS } from "../../src/components/marketing/motion/proofContent";
 import { CustomerToolAvailabilityEditor } from "../../src/components/CustomerToolAvailabilityEditor";
 import { CUSTOMER_TOOL_POLICY_SLUG, isCustomerToolPolicySlug } from "../../src/lib/customerToolPresentation";
+import { plainWords } from "../../src/lib/utils";
 
 const TYPES = ["PAGE", "BLOG", "FAQ", "TESTIMONIAL", "LEGAL", "SEO_META"] as const;
 const STATUSES = ["DRAFT", "PUBLISHED", "ARCHIVED"] as const;
@@ -291,7 +292,7 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
       <div className="mb-6">
-        <p className="nx-mono text-[9px] font-semibold text-[#5c52d6]">SUPER ADMIN · WEBSITE</p>
+        <p className="nx-mono text-[9px] font-semibold text-[#0b8560]">SUPER ADMIN · WEBSITE</p>
         <h1 className="nx-display mt-2 text-3xl text-[#17171f]">Website &amp; legal pages</h1>
         <p className="mt-1 max-w-2xl text-sm text-slate-500">
           Manage landing/pricing pages, blogs, FAQs, testimonials, legal pages and SEO meta. Published content is served on the public site.
@@ -343,7 +344,7 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
         <form onSubmit={create} className="h-fit rounded-2xl border border-[#e4e4eb] bg-white p-5 shadow-sm lg:sticky lg:top-20"><fieldset disabled={!canMutate || creating} className="min-w-0">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-base font-bold text-slate-950">{editingId ? "Edit content" : "New content"}</h2>
-            {editingId && <button type="button" onClick={resetEditor} className="text-xs font-semibold text-[#5c52d6] hover:underline">Cancel edit</button>}
+            {editingId && <button type="button" onClick={resetEditor} className="text-xs font-semibold text-[#0b8560] hover:underline">Cancel edit</button>}
           </div>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Type
@@ -419,7 +420,7 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
                     <span className="ml-2 text-xs text-slate-400">{c.type} · /{c.slug} · {c.locale}</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[c.status]}`}>{c.status}</span>
+                    <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[c.status]}`}>{plainWords(c.status)}</span>
                     <button onClick={() => void remove(c.id)} disabled={!canMutate} className="text-xs text-slate-400 hover:text-red-600">Delete</button>
                   </div>
                 </div>

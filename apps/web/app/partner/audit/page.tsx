@@ -25,7 +25,7 @@ const ACTION_COLORS: Record<string, string> = {
   CREATE: "bg-green-50 text-green-700 border-green-200",
   UPDATE: "bg-blue-50 text-blue-700 border-blue-200",
   DELETE: "bg-red-50 text-red-700 border-red-200",
-  LOGIN: "bg-purple-50 text-indigo-700 border-purple-200",
+  LOGIN: "bg-purple-50 text-purple-700 border-purple-200",
   LOGOUT: "bg-[var(--nx-surface-raised)] text-[var(--nx-text)] border-[var(--nx-border)]",
 };
 

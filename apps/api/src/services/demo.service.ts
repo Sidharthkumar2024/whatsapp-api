@@ -499,7 +499,7 @@ async function seedDemoData(
     data: {
       tenantId,
       name: "welcome_demo",
-      bodyText: "Hello {{name}}, welcome to our NexaFlow demo.",
+      bodyText: "Hello {{name}}, welcome to our Nexadly demo.",
       status: "APPROVED",
       headerText: "Welcome",
       footerText: "Demo Message",

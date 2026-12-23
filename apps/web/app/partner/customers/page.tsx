@@ -1,5 +1,6 @@
 "use client";
 
+import { CopyButton } from "../../../src/components/CopyButton";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -631,7 +632,7 @@ export default function PartnerCustomersPage() {
         </div>
       </div>
 
-      <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="mb-6 grid grid-cols-2 gap-3 xl:grid-cols-5">
         <SummaryCard
           label="Total customers"
           value={formatNumber(portfolioSummary.totalCustomers)}
@@ -709,18 +710,12 @@ export default function PartnerCustomersPage() {
               </div>
             </div>
             <div className="flex shrink-0 gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  void navigator.clipboard.writeText(
-                    `${adminResetResult.loginUrl}\n${adminResetResult.admin.email}\n${adminResetResult.temporaryPassword}`,
-                  )
-                }
+              <CopyButton
+                text={`${adminResetResult.loginUrl}\n${adminResetResult.admin.email}\n${adminResetResult.temporaryPassword}`}
+                label="Copy access"
                 className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4"
-              >
-                <Copy className="h-3.5 w-3.5" />
-                Copy access
-              </button>
+                icon={<Copy className="h-3.5 w-3.5" />}
+              />
               <button
                 type="button"
                 onClick={() => setAdminResetResult(null)}
@@ -875,7 +870,7 @@ export default function PartnerCustomersPage() {
           <label className="flex items-center gap-2 text-sm text-[var(--nx-muted)]">
             <input
               type="checkbox"
-              className="h-4 w-4 rounded border-[var(--nx-border-strong)] text-[var(--nx-brand)] focus:ring-indigo-500"
+              className="h-4 w-4 rounded border-[var(--nx-border-strong)] text-[var(--nx-brand)] focus:ring-emerald-500"
               checked={form.seedStarterPack}
               onChange={(e) =>
                 setForm({ ...form, seedStarterPack: e.target.checked })

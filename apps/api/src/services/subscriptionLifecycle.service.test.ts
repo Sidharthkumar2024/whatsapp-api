@@ -103,7 +103,7 @@ describe("direct paid subscription lifecycle", () => {
     } }));
     expect(mocks.send).toHaveBeenCalledTimes(1);
     expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({
-      to: "owner@example.test", subject: "Your Nexa Flow plan is active", tenantId: subscription.tenantId,
+      to: "owner@example.test", subject: "Your Nexadly plan is active", tenantId: subscription.tenantId,
       requireDelivery: true, idempotencyKey: `subscription-${event.id}`,
     }));
     expect(mocks.claim).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ outcome: "ACCEPTED" }) }));
@@ -126,7 +126,7 @@ describe("direct paid subscription lifecycle", () => {
     await dispatchSubscriptionLifecycleEmails(afterExpiry);
     warning.mockRestore();
 
-    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ subject: "Your Nexa Flow plan has expired", idempotencyKey: `subscription-${event.id}` }));
+    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ subject: "Your Nexadly plan has expired", idempotencyKey: `subscription-${event.id}` }));
     expect(mocks.claim).toHaveBeenCalledWith(expect.objectContaining({ data: {
       claimedAt: null, availableAt: new Date(afterExpiry.getTime() + 300_000), outcome: "RETRY",
     } }));

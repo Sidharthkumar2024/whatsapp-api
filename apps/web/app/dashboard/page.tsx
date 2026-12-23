@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { AuthUserPublic } from "@nexaflow/shared";
 import { showPlatformLink } from "../../src/lib/platformNavigation";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -102,6 +102,7 @@ function DashboardContent() {
   const { t } = useI18n();
   const { user, features, products, loading, signOut } = useAuth({ required: true });
   const params = useSearchParams();
+  const router = useRouter();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [summaryFailed, setSummaryFailed] = useState(false);
   const [summaryRetry, setSummaryRetry] = useState(0);
@@ -142,7 +143,13 @@ function DashboardContent() {
     return () => controller.abort();
   }, [userId, role, setupRetry]);
 
-  if (loading || !user) {
+  // Partners have their own home. A chosen plan still shows here first.
+  const toPartnerHome = role === "WHITE_LABEL_ADMIN" && !billingIntent.billing;
+  useEffect(() => {
+    if (toPartnerHome && !readBillingIntentFromWindow().billing) router.replace("/partner/dashboard");
+  }, [toPartnerHome, router]);
+
+  if (loading || !user || toPartnerHome) {
     return <div className="p-10 text-sm text-slate-500">{t("common.loading")}</div>;
   }
 
@@ -410,14 +417,14 @@ function BusinessDashboardHeader({ name, numberId, analyticsHref, campaignsEnabl
         <p className="mt-2 text-sm text-[var(--nx-muted)]">Your conversations, team and business activity at a glance.</p>
       </div>
       <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-        {analyticsHref && <Link href={analyticsHref} className="nx-workspace-button min-h-10 flex-1 px-2 sm:flex-none sm:px-3">Open analytics</Link>}
+        {analyticsHref && <Link href={analyticsHref} className="nx-workspace-button min-h-10 flex-1 whitespace-nowrap px-3 sm:flex-none">Open analytics</Link>}
         <a
           href={platformAppHref(numberId ? `/inbox?${new URLSearchParams({ number: numberId })}` : "/inbox")}
-          className={`nx-workspace-button min-h-10 flex-1 px-2 sm:flex-none sm:px-3${campaignsEnabled ? "" : " nx-workspace-button-primary"}`}
+          className={`nx-workspace-button min-h-10 flex-1 whitespace-nowrap px-3 sm:flex-none${campaignsEnabled ? "" : " nx-workspace-button-primary"}`}
         >
           <MessageSquare aria-hidden="true" className="h-4 w-4" /> Open inbox
         </a>
-        {campaignsEnabled && <Link href="/broadcast/create" className="nx-workspace-button nx-workspace-button-primary min-h-10 flex-1 px-2 sm:flex-none sm:px-3">
+        {campaignsEnabled && <Link href="/broadcast/create" className="nx-workspace-button nx-workspace-button-primary min-h-10 flex-1 whitespace-nowrap px-3 sm:flex-none">
           <Plus aria-hidden="true" className="h-4 w-4" /> New campaign
         </Link>}
       </div>

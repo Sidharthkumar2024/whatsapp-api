@@ -57,7 +57,7 @@ function buildLines(summary: Record<string, unknown>): PdfTextLine[] {
       ?.value ?? new Date().toISOString();
   const lines: PdfTextLine[] = [
     {
-      text: "NexaFlow Analytics Report",
+      text: "Nexadly Analytics Report",
       font: "F2",
       size: 18,
       x: MARGIN_X,

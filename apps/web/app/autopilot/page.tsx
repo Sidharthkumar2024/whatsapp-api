@@ -1,5 +1,6 @@
 "use client";
 
+import { CopyButton } from "../../src/components/CopyButton";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -162,7 +163,7 @@ export default function AutopilotPage() {
               type="button"
               key={p}
               onClick={() => setGoal(p.replace(/&apos;/g, "'"))}
-              className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600 hover:bg-slate-50"
+              className="nx-filter-chip max-w-full !whitespace-normal py-1.5 text-left"
               dangerouslySetInnerHTML={{ __html: p }}
             />
           ))}
@@ -291,12 +292,7 @@ export default function AutopilotPage() {
                     {v.rationale}
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <button
-                      onClick={() => navigator.clipboard.writeText(v.text)}
-                      className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
-                    >
-                      Copy
-                    </button>
+                    <CopyButton text={v.text} className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs" />
                     <button
                       onClick={() => launch(i)}
                       disabled={launching !== null || launched !== null}

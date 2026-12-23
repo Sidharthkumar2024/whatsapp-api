@@ -320,7 +320,7 @@ function methodColor(m: string): string {
     case "GET":
       return "bg-emerald-100 text-emerald-800";
     case "POST":
-      return "bg-indigo-100 text-indigo-800";
+      return "bg-emerald-100 text-emerald-800";
     case "PATCH":
       return "bg-amber-100 text-amber-800";
     default:

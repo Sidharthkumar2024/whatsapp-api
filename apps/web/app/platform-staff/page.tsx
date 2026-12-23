@@ -247,7 +247,7 @@ export default function PlatformStaffPage() {
                   type="button"
                   onClick={() => void updateSeatPolicy()}
                   disabled={busy === "policy" || Number(maxSeats) === roster.seatPolicy.maxSeats}
-                  className="text-indigo-700 nx-workspace-button min-h-10 rounded-xl px-4"
+                  className="text-emerald-700 nx-workspace-button min-h-10 rounded-xl px-4"
                 >
                   {busy === "policy" ? "Saving…" : "Save limit"}
                 </button>
@@ -310,7 +310,7 @@ export default function PlatformStaffPage() {
             {busy === "invite" ? "Inviting…" : "Invite admin"}
           </button>
         </form> : (
-          <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-800 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-200">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-500/20 dark:bg-[#0b8560]/10 dark:text-emerald-200">
             Signed in as {effectiveRole.toLowerCase()}. The roster is read-only; only a platform owner can manage roles, invitations and seats.
           </div>
         )}
@@ -370,7 +370,7 @@ export default function PlatformStaffPage() {
                           ))}
                         </select>
                       ) : (
-                        <span className="rounded-full bg-indigo-50 px-2 py-1 text-xs font-medium text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
+                        <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 dark:bg-[#0b8560]/10 dark:text-emerald-300">
                           {s.platformRole.toLowerCase()}
                         </span>
                       )}

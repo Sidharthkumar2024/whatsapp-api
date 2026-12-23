@@ -630,7 +630,7 @@ export default function WhitelabelPage() {
               <span className={`rounded px-2.5 py-1 text-center font-medium ${check.dkimPresent ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-rose-50 text-rose-700 border border-rose-200"}`}>
                 DKIM: {check.dkimPresent ? "✓ Verified" : "✗ Stale"}
               </span>
-              <span className="rounded px-2.5 py-1 text-center font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">
+              <span className="rounded px-2.5 py-1 text-center font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
                 DMARC: {check.dmarcPresent ? "Present" : "Missing (optional)"}
               </span>
             </div>

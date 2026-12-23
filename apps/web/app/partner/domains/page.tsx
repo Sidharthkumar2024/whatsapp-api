@@ -81,7 +81,7 @@ interface RemediationRun {
 const STATUS_TONE: Record<DomainStatus, string> = {
   LIVE: "border-emerald-200 bg-emerald-50 text-emerald-800",
   SSL_ACTIVE: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  TXT_VERIFIED: "border-indigo-200 bg-indigo-50 text-indigo-700",
+  TXT_VERIFIED: "border-blue-200 bg-blue-50 text-blue-700",
   SSL_PENDING: "border-amber-200 bg-amber-50 text-amber-800",
   DNS_FOUND: "border-amber-200 bg-amber-50 text-amber-800",
   PENDING_DNS: "border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]",
@@ -556,7 +556,7 @@ export default function PartnerDomainsPage() {
                           <button
                             type="button"
                             onClick={() => void explain(row.domainId)}
-                            className="text-indigo-700 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
+                            className="text-emerald-700 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                           >
                             ✦ Explain this error
                           </button>
@@ -570,7 +570,7 @@ export default function PartnerDomainsPage() {
                       onClick={() => void remediate(row.domainId)}
                       disabled={infraLoad !== "ready" || infraBusy !== null || !infrastructure?.autoRemediation ||
                         !infrastructure.hasApiToken || !infrastructure.zoneId || row.status === "SUSPENDED"}
-                      className="text-indigo-700 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
+                      className="text-emerald-700 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                     >
                       {infraBusy === row.domainId ? "Repairing…" : "Repair DNS & SSL"}
                     </button>
@@ -634,9 +634,9 @@ function ExplanationPanel({
   onClose: () => void;
 }) {
   return (
-    <div className="mt-1 max-w-md rounded-md border border-indigo-200 bg-indigo-50 p-3 text-xs">
+    <div className="mt-1 max-w-md rounded-md border border-emerald-200 bg-emerald-50 p-3 text-xs">
       <div className="mb-1 flex items-center justify-between gap-2">
-        <span className="font-semibold uppercase tracking-wide text-indigo-700">
+        <span className="font-semibold uppercase tracking-wide text-emerald-700">
           {explanation.source === "ai" ? "AI diagnosis" : "Suggested fix"}
         </span>
         <button

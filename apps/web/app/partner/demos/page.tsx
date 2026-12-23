@@ -255,7 +255,7 @@ export default function PartnerDemosPage() {
     <PartnerShell user={user} signOut={signOut}>
       <div className="mb-8 flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-700">Automation-first</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">Automation-first</p>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-[var(--nx-text)]">Demo-to-Paid Engine</h1>
           <p className="mt-1 text-sm text-[var(--nx-muted)]">
             Track sandbox activity, score conversion readiness, and generate the next partner follow-up.
@@ -267,7 +267,7 @@ export default function PartnerDemosPage() {
             onChange={(e) => setDemoName(e.target.value)}
             aria-label="Demo account name"
             placeholder="Demo account name"
-            className="min-h-10 min-w-0 flex-1 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-indigo-500 sm:w-72"
+            className="min-h-10 min-w-0 flex-1 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-emerald-500 sm:w-72"
           />
           <button
             onClick={createDemo}
@@ -283,7 +283,7 @@ export default function PartnerDemosPage() {
       <div className="mb-6 rounded-xl border border-violet-500/20 bg-[var(--nx-surface)] p-5 shadow-xl shadow-black/5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-violet-400/20 bg-violet-500/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-indigo-700">
+            <div className="inline-flex items-center gap-2 rounded-full border border-violet-400/20 bg-violet-500/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
               <Sparkles className="h-3.5 w-3.5" />
               AI Demo Builder
             </div>
@@ -415,7 +415,7 @@ export default function PartnerDemosPage() {
             ) : (
               <div className="flex h-full min-h-80 items-center justify-center rounded-xl border border-dashed border-[var(--nx-border)] p-6 text-center">
                 <div>
-                  <Sparkles className="mx-auto h-8 w-8 text-indigo-700" />
+                  <Sparkles className="mx-auto h-8 w-8 text-emerald-700" />
                   <h3 className="mt-3 text-sm font-bold text-[var(--nx-text)]">Blueprint preview appears here</h3>
                   <p className="mt-1 max-w-md text-xs leading-5 text-[var(--nx-muted)]">
                     Generate a prospect-specific demo before provisioning, or use the quick create box above for the default seed.
@@ -501,9 +501,9 @@ export default function PartnerDemosPage() {
                   <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
                     <div className="text-xs font-semibold uppercase tracking-wider text-[var(--nx-muted)]">Conversion score</div>
                     <div className="mt-2 text-4xl font-black text-[var(--nx-text)]">{rec.score}</div>
-                    <div className="mt-1 text-sm font-semibold text-indigo-700">{rec.stage.replace("_", " ")}</div>
+                    <div className="mt-1 text-sm font-semibold text-emerald-700">{rec.stage.replace("_", " ")}</div>
                     <div className="mt-4 h-2 rounded-full bg-[var(--nx-surface-raised)]">
-                      <div className="h-full rounded-full bg-indigo-500" style={{ width: `${rec.score}%` }} />
+                      <div className="h-full rounded-full bg-[#0b8560]" style={{ width: `${rec.score}%` }} />
                     </div>
                     <div className="mt-3 text-xs text-[var(--nx-muted)]">
                       {rec.signals.messages} messages, {rec.signals.campaigns} campaigns, {rec.signals.inboundMessages} inbound.
@@ -511,7 +511,7 @@ export default function PartnerDemosPage() {
                   </div>
                   <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-xs font-semibold text-indigo-700">
+                      <span className="rounded-full bg-[#0b8560]/10 px-2 py-0.5 text-xs font-semibold text-emerald-700">
                         {rec.recommendedAction.replaceAll("_", " ")}
                       </span>
                       {rec.aiUsed ? (

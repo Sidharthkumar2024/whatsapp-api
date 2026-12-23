@@ -65,7 +65,7 @@ export function KpiCard({ label, value, note, Icon, series, chart = "bars", acce
 /** A responsive row of number cards. */
 export function KpiRow({ items, label }: { items: readonly KpiCardProps[]; label: string }) {
   return (
-    <section aria-label={label} className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+    <section aria-label={label} className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-5">
       {items.map((item) => <KpiCard key={item.label} {...item} />)}
     </section>
   );

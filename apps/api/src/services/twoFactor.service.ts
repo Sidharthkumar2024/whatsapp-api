@@ -22,7 +22,7 @@ import { sendEmail } from "./email.service";
 // enforcement and recovery codes wire in as follow-ups.
 // =====================================================================
 
-const ISSUER = "NexaFlow";
+const ISSUER = "Nexadly";
 const PERIOD = 30; // seconds
 const DIGITS = 6;
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -454,7 +454,7 @@ export async function issueAndSendEmailOtp(
     const cfg = await getSafeSmtpConfig();
     const rendered = renderOtpEmail(
       { subject: cfg.otpSubject, body: cfg.otpTemplate },
-      { code, minutes: EMAIL_OTP_TTL_MIN, appName: cfg.fromName || "NexaFlow" },
+      { code, minutes: EMAIL_OTP_TTL_MIN, appName: cfg.fromName || "Nexadly" },
     );
     await sendEmail({
       to: user.email,

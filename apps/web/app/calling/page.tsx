@@ -2,6 +2,7 @@
 
 // Persisted call snapshots and existing Twilio click-to-call controls.
 
+import { CopyButton } from "../../src/components/CopyButton";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Download, History, Radio, RefreshCw, Settings } from "lucide-react";
@@ -10,6 +11,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError, AUTH_TOKEN_CHANGED_EVENT, browserSessionIsCurrent, captureBrowserSession } from "../../src/lib/api";
 import { CallRecords } from "./CallRecords";
 import { ACTIVE_CALL_STATUSES, CALL_STATUSES, callsCsv, filterCalls, type CallRecord } from "./call-log-view";
+import { plainWords } from "../../src/lib/utils";
 
 const VIEWS = [
   { id: "monitor", label: "Live Monitor", icon: Radio },
@@ -464,8 +466,8 @@ function CallingWorkspace() {
           <div className="text-sm font-medium text-slate-700">
             <label htmlFor="manual-call-direction">Direction</label>
             <select id="manual-call-direction" value={direction} onChange={(e) => setDirection(e.target.value)} className="mt-1 block rounded-xl border border-slate-300 px-3 py-2 text-sm">
-              <option value="OUTBOUND">OUTBOUND</option>
-              <option value="INBOUND">INBOUND</option>
+              <option value="OUTBOUND">Outbound</option>
+              <option value="INBOUND">Inbound</option>
             </select>
           </div>
           <label className="text-sm font-medium text-slate-700">
@@ -499,13 +501,13 @@ function CallingWorkspace() {
           <button disabled={twilioBusy} className="mt-3 rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{twilioBusy ? "Connecting…" : "Encrypt & connect"}</button>
         </form>
       {providerSetup && (
-        <section className="mb-6 rounded-xl border border-violet-200 bg-violet-50 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-violet-700">Twilio incoming-call webhook · POST</p>
-          <div className="mt-2 flex gap-2"><code className="min-w-0 flex-1 break-all rounded bg-white p-2 text-xs text-slate-700">{providerSetup}</code><button onClick={() => void navigator.clipboard.writeText(providerSetup)} className="rounded-xl bg-violet-700 px-3 py-2 text-xs font-semibold text-white">Copy</button></div>
+        <section className="mb-6 rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Twilio incoming-call webhook · POST</p>
+          <div className="mt-2 flex gap-2"><code className="min-w-0 flex-1 break-all rounded bg-white p-2 text-xs text-slate-700">{providerSetup}</code><CopyButton text={providerSetup} /></div>
         </section>
       )}
 
-      <section className="mb-6 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 shadow-sm">
+      <section className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-base font-semibold text-slate-950">
@@ -595,11 +597,11 @@ function CallingWorkspace() {
             <li key={n.id} className="flex items-center justify-between py-2 text-sm">
               <span className="font-mono text-slate-800">{n.phoneNumber}{n.label ? ` · ${n.label}` : ""}</span>
               <span className="flex items-center gap-2">
-                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${n.status === "ACTIVE" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{n.status}</span>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${n.status === "ACTIVE" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{plainWords(n.status)}</span>
                 {n.status === "ACTIVE" && (
                   <>
                     {n.provider === "TWILIO" && <button onClick={() => void testProvider(n)} className="rounded-xl border border-sky-200 px-2 py-0.5 text-xs font-semibold text-sky-700">Test</button>}
-                    {n.provider === "TWILIO" && <button onClick={() => void showProviderSetup(n)} className="rounded-xl border border-violet-200 px-2 py-0.5 text-xs font-semibold text-violet-700">Webhook</button>}
+                    {n.provider === "TWILIO" && <button onClick={() => void showProviderSetup(n)} className="rounded-xl border border-violet-200 px-2 py-0.5 text-xs font-semibold text-slate-600">Webhook</button>}
                     <button onClick={() => void releaseNumber(n.id)} className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs">Release</button>
                   </>
                 )}

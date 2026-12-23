@@ -415,7 +415,7 @@ function TenantDetailWorkspace({ id, user, signOut }: { id?: string; user: AuthU
         <div>
           <Link
             href={directory.href}
-            className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-[#5c52d6]"
+            className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-[#0b8560]"
           >
             <ArrowLeft className="h-4 w-4" />
             Customers

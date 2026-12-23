@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   invalidate: vi.fn(),
   invite: vi.fn(),
   paidSubscription: vi.fn(),
+  suspension: vi.fn(),
+  keyCreate: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", async (importOriginal) => ({
@@ -35,6 +37,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
   prisma: {
     tenant: { findFirst: mocks.partnerLookup, findMany: mocks.customerList, count: vi.fn() },
     domain: { findMany: mocks.domains },
+    apiKey: { create: mocks.keyCreate },
     $transaction: mocks.transaction,
     user: { findFirst: mocks.adminLookup, findUnique: mocks.accountLookup, update: mocks.directUserUpdate, upsert: mocks.memberUpsert },
   },
@@ -125,6 +128,7 @@ beforeEach(() => {
     $executeRaw: vi.fn(),
     tenant: { findFirst: mocks.customerLookup, create: mocks.tenantCreate, update: mocks.tenantUpdate },
     subscription: { findFirst: mocks.paidSubscription },
+    auditLog: { findFirst: mocks.suspension },
     user: { findFirst: mocks.adminLookup, create: mocks.adminCreate, findMany: mocks.members,
       count: mocks.ownerCount, update: mocks.memberUpdate, delete: mocks.memberDelete },
   }));
@@ -204,6 +208,30 @@ describe("partner customer provisioning", () => {
     expect((await write(`${base}/customer-1/status`, "PATCH", { status: "SUSPENDED" })).status).toBe(200);
     expect(mocks.tenantUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: { status: "SUSPENDED", partnerActivationSuspendedAt: null } }));
     expect(mocks.invalidate).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a platform suspension until the platform lifts it", async () => {
+    mocks.customerLookup.mockResolvedValue({ ...customer, status: "SUSPENDED" });
+    for (const resource of ["Tenant", "ComplianceEscalation"]) {
+      mocks.suspension.mockResolvedValueOnce({ resource });
+      expect((await write(`${base}/customer-1/status`, "PATCH", { status: "ACTIVE" })).status).toBe(403);
+    }
+    expect(mocks.tenantUpdate).not.toHaveBeenCalled();
+    mocks.suspension.mockResolvedValueOnce({ resource: "PartnerCustomerStatus" });
+    expect((await write(`${base}/customer-1/status`, "PATCH", { status: "ACTIVE" })).status).toBe(200);
+  });
+
+  it("never revives a deleted customer", async () => {
+    mocks.customerLookup.mockResolvedValue({ ...customer, status: "DELETED" });
+    expect((await write(`${base}/customer-1/status`, "PATCH", { status: "ACTIVE" })).status).toBe(404);
+    expect(mocks.tenantUpdate).not.toHaveBeenCalled();
+  });
+
+  it("issues API keys in the format that requests accept", async () => {
+    mocks.keyCreate.mockImplementation(async ({ data }) => ({ id: "key-1", createdAt: new Date(), user: null, ...data }));
+    const response = await write(base.replace("/customers", "/api-keys"), "POST", { name: "Reporting" });
+    expect(response.status).toBe(201);
+    expect((await response.json()).data.key).toMatch(/^nxf_live_/);
   });
 
   it("checks the normalized login in the transaction and returns only selected admin fields", async () => {
@@ -320,8 +348,10 @@ describe("partner team ownership", () => {
 
   it("closes a removed member's account and keeps their history", async () => {
     mocks.adminLookup.mockResolvedValueOnce(actor).mockResolvedValueOnce({ ...activeOwner, partnerRole: "STAFF" });
+    mocks.memberUpdate.mockResolvedValueOnce({ authSessionVersion: 4 });
     expect((await write(team(), "DELETE", undefined)).status).toBe(200);
-    expect(mocks.memberUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: { status: "DELETED" } }));
+    expect(mocks.memberUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: { status: "DELETED", authSessionVersion: { increment: 1 } } }));
+    expect(mocks.disconnectVersion).toHaveBeenCalledWith("member-1", 3);
     expect(mocks.memberDelete).not.toHaveBeenCalled();
     expect(mocks.invalidate).toHaveBeenCalledWith("member-1");
   });

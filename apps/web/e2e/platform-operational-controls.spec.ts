@@ -83,8 +83,8 @@ test("Platform monitor acknowledges, resolves and summarizes exact fixture state
     return reply("Unexpected endpoint", 404);
   });
   await page.goto("/platform-monitor"); await page.getByRole("button", { name: "Ack", exact: true }).click(); await expect(page.getByText("Failed to load items: Fixture status conflict", { exact: true })).toHaveCount(0); await expect(page.getByText("Fixture status conflict", { exact: false })).toBeVisible();
-  await page.getByRole("button", { name: "Ack", exact: true }).click(); await page.getByRole("button", { name: "ALL", exact: true }).click(); await expect(page.getByRole("listitem").getByText("ACKED", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Resolve", exact: true }).click(); await expect(page.getByRole("listitem").getByText("RESOLVED", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Ack", exact: true }).click(); await page.getByRole("button", { name: "All", exact: true }).click(); await expect(page.getByRole("listitem").getByText("Acknowledged", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Resolve", exact: true }).click(); await expect(page.getByRole("listitem").getByText("Resolved", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /Daily summary/ }).click(); await expect(page.getByText("Fixture summary", { exact: true })).toBeVisible(); await page.getByRole("button", { name: "Dismiss summary" }).click(); await expect(page.getByText("Fixture summary", { exact: true })).toHaveCount(0);
   expect(writes.slice(0, 3).map(row => row.body)).toEqual([{ status: "ACKED" }, { status: "ACKED" }, { status: "RESOLVED" }]);
 });

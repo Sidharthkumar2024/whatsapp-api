@@ -42,7 +42,7 @@ const COPY: Record<SecurityEvent, { subject: string; body: string }> = {
 /** Pure: render a security-alert email. Exported for unit testing. */
 export function buildSecurityAlertEmail(
   event: SecurityEvent,
-  appName = "NexaFlow",
+  appName = "Nexadly",
 ): { subject: string; text: string; html: string } {
   const c = COPY[event];
   const text = c.body.replace(/\{\{\s*appName\s*\}\}/g, appName);

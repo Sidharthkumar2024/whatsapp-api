@@ -110,7 +110,7 @@ export default function AiReceptionistPage() {
             {/* Master switch */}
             <NxCard className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-primary-500 to-primary-700 text-white shadow-sm">
+                <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-700 text-white shadow-sm">
                   <Bot className="h-6 w-6" />
                 </span>
                 <div>
@@ -128,8 +128,10 @@ export default function AiReceptionistPage() {
                 onClick={() => void save({ enabled: !config.enabled })}
                 disabled={saving || !config.hasDefaultAgent}
                 className={`relative h-7 w-12 rounded-full transition disabled:opacity-40 ${
-                  config.enabled ? "bg-primary-600" : "bg-slate-300"
+                  config.enabled ? "bg-[#0b8560]" : "bg-slate-400"
                 }`}
+                role="switch"
+                aria-checked={config.enabled}
                 aria-label="Toggle receptionist"
               >
                 <span
@@ -158,7 +160,7 @@ export default function AiReceptionistPage() {
                   return (
                     <div key={cap.key} className="flex items-center justify-between rounded-xl border border-slate-100 p-3">
                       <div className="flex items-center gap-3">
-                        <span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl ${on ? "bg-primary-50 text-primary-600" : "bg-slate-100 text-slate-400"}`}>
+                        <span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl ${on ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-400"}`}>
                           <Icon className="h-4.5 w-4.5" />
                         </span>
                         <div>
@@ -169,7 +171,9 @@ export default function AiReceptionistPage() {
                       <button
                         onClick={() => void save({ [cap.key]: !on } as Partial<ReceptionistConfig>)}
                         disabled={saving}
-                        className={`relative h-6 w-11 rounded-full transition disabled:opacity-50 ${on ? "bg-primary-600" : "bg-slate-300"}`}
+                        className={`relative h-6 w-11 rounded-full transition disabled:opacity-50 ${on ? "bg-[#0b8560]" : "bg-slate-400"}`}
+                        role="switch"
+                        aria-checked={on}
                         aria-label={`Toggle ${cap.title}`}
                       >
                         <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${on ? "left-[22px]" : "left-0.5"}`} />
@@ -222,13 +226,13 @@ export default function AiReceptionistPage() {
           <NxCard className="h-fit">
             <h3 className="text-sm font-bold text-slate-950">How it works</h3>
             <ol className="mt-3 space-y-3 text-sm text-slate-600">
-              <li className="flex gap-2"><span className="font-bold text-primary-600">1.</span> A customer messages your WhatsApp number.</li>
-              <li className="flex gap-2"><span className="font-bold text-primary-600">2.</span> The AI agent answers, using your knowledge base.</li>
-              <li className="flex gap-2"><span className="font-bold text-primary-600">3.</span> If they want to book, it schedules an appointment.</li>
-              <li className="flex gap-2"><span className="font-bold text-primary-600">4.</span> It sends a payment link to confirm.</li>
-              <li className="flex gap-2"><span className="font-bold text-primary-600">5.</span> After the visit, it asks for a review.</li>
+              <li className="flex gap-2"><span className="font-bold text-emerald-700">1.</span> A customer messages your WhatsApp number.</li>
+              <li className="flex gap-2"><span className="font-bold text-emerald-700">2.</span> The AI agent answers, using your knowledge base.</li>
+              <li className="flex gap-2"><span className="font-bold text-emerald-700">3.</span> If they want to book, it schedules an appointment.</li>
+              <li className="flex gap-2"><span className="font-bold text-emerald-700">4.</span> It sends a payment link to confirm.</li>
+              <li className="flex gap-2"><span className="font-bold text-emerald-700">5.</span> After the visit, it asks for a review.</li>
             </ol>
-            <p className="mt-4 rounded-xl bg-primary-50 p-3 text-xs text-primary-700">
+            <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-xs text-emerald-700">
               Every step runs on capabilities you already have — one switch turns them into an AI employee.
             </p>
           </NxCard>

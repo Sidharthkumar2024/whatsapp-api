@@ -112,7 +112,7 @@ function badge(category: string): string {
     BILLING: "bg-emerald-100 text-emerald-800",
     INTEGRATION: "bg-blue-100 text-blue-700",
     SUPPORT: "bg-amber-100 text-amber-800",
-    DEVELOPER: "bg-indigo-100 text-indigo-800",
+    DEVELOPER: "bg-slate-200 text-slate-800",
     COMPLIANCE: "bg-red-100 text-red-800",
     MARKETING: "bg-pink-100 text-pink-800",
   };
@@ -325,10 +325,10 @@ export default function PartnerProductsPage() {
                                     !effectiveEnabled,
                                   )
                                 }
-                                className={`rounded-lg px-3 py-2 text-xs font-bold ${
+                                className={`min-h-10 rounded-lg px-3 text-xs font-bold ${
                                   effectiveEnabled
-                                    ? "min-h-12 bg-emerald-500/15 text-emerald-800 ring-1 ring-emerald-400/30"
-                                    : "bg-[var(--nx-surface)] text-[var(--nx-text)] ring-1 ring-white/10"
+                                    ? "bg-emerald-500/15 text-emerald-800 ring-1 ring-emerald-400/30"
+                                    : "bg-[var(--nx-surface)] text-[var(--nx-text)] ring-1 ring-[var(--nx-border)]"
                                 } disabled:cursor-not-allowed disabled:opacity-40`}
                               >
                                 {effectiveEnabled ? "Enabled" : "Disabled"}
@@ -435,7 +435,7 @@ function InventoryCard({
       onClick={onClick}
       className={`rounded-xl border p-4 text-left transition ${
         active
-          ? "min-h-12 border-indigo-400/60 bg-[#0b8560]/15"
+          ? "min-h-12 border-emerald-400/60 bg-[#0b8560]/15"
           : "border-[var(--nx-border)] bg-white/[0.04] hover:bg-white/[0.07]"
       }`}
     >

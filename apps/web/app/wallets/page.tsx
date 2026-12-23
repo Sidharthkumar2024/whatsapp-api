@@ -162,7 +162,7 @@ const CUSTOMER_WALLET_TYPES: Array<{
     shortLabel: "AI Credit",
     description:
       "AI agents, reply suggestions, scoring, and creative generation.",
-    accent: "from-violet-500 to-indigo-500",
+    accent: "from-violet-500 to-blue-500",
   },
 ];
 const USAGE_CATEGORIES: Array<{
@@ -1086,7 +1086,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-6">
         <p className="text-xs font-bold uppercase tracking-[0.14em] text-[var(--ag-green-strong)]">
-          {canSelfRecharge ? "Billing" : "Platform finance"}
+          {canSelfRecharge ? "Billing" : "Credits"}
         </p>
         <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-950">
           {canSelfRecharge ? "Payment history & wallet" : "Wallets"}
@@ -1145,7 +1145,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                       {row.tenant.name}
                     </div>
                     <div className="mt-1 text-xs text-slate-500">
-                      {row.tenant.type}
+                      {row.tenant.type === "WHITE_LABEL" ? "Your partner account" : "Customer"}
                     </div>
                   </div>
                   <span

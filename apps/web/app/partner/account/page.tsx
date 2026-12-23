@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
+import { plainWords } from "../../../src/lib/utils";
 
 interface AccountData {
   user: {
@@ -162,7 +163,7 @@ export default function AccountPage() {
                   type="text"
                   value={accountName}
                   onChange={(e) => setAccountName(e.target.value)}
-                  className="min-h-12 w-full rounded border border-[var(--nx-border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="min-h-12 w-full rounded border border-[var(--nx-border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
                 <p className="mt-1 text-xs text-[var(--nx-muted)]">
                   Created {formatDate(data.account.createdAt)}
@@ -177,7 +178,7 @@ export default function AccountPage() {
                   type="text"
                   value={userName}
                   onChange={(e) => setUserName(e.target.value)}
-                  className="min-h-12 w-full rounded border border-[var(--nx-border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="min-h-12 w-full rounded border border-[var(--nx-border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
 
@@ -225,7 +226,7 @@ export default function AccountPage() {
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                   placeholder="Enter your current password"
-                  className="min-h-12 w-full rounded border border-[var(--nx-border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="min-h-12 w-full rounded border border-[var(--nx-border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
 
@@ -238,7 +239,7 @@ export default function AccountPage() {
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="At least 8 characters"
-                  className="min-h-12 w-full rounded border border-[var(--nx-border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="min-h-12 w-full rounded border border-[var(--nx-border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
 
@@ -251,7 +252,7 @@ export default function AccountPage() {
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Confirm your new password"
-                  className="min-h-12 w-full rounded border border-[var(--nx-border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="min-h-12 w-full rounded border border-[var(--nx-border)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
 
@@ -279,7 +280,7 @@ export default function AccountPage() {
             <div className="space-y-3 text-sm">
               <div className="flex justify-between">
                 <span className="text-[var(--nx-muted)]">Account Type:</span>
-                <span className="font-medium text-[var(--nx-text)]">{data.account.type}</span>
+                <span className="font-medium text-[var(--nx-text)]">{data.account.type === "WHITE_LABEL" ? "White-label partner" : plainWords(data.account.type)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[var(--nx-muted)]">Account Created:</span>

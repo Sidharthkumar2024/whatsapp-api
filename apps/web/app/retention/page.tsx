@@ -310,7 +310,7 @@ export default function RetentionPage() {
       </section>
 
       {config && (
-        <section className="mb-6 rounded-xl border border-indigo-200 bg-indigo-50/40 p-5">
+        <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
             <div className="max-w-2xl">
               <h2 className="text-base font-semibold text-slate-950">
@@ -365,7 +365,7 @@ export default function RetentionPage() {
                 value={config.mode}
                 onChange={(e) => void saveConfig({ mode: e.target.value as RetentionMode })}
                 disabled={savingConfig}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-indigo-500"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-emerald-500"
               >
                 <option value="MANUAL">Manual</option>
                 <option value="ASSISTED">Assisted</option>
@@ -382,7 +382,7 @@ export default function RetentionPage() {
                   void saveConfig({ winbackSequenceId: e.target.value || null })
                 }
                 disabled={savingConfig}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-indigo-500"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-emerald-500"
               >
                 <option value="">— none —</option>
                 {activeSequences.map((s) => (
@@ -417,13 +417,13 @@ export default function RetentionPage() {
                   })
                 }
                 disabled={savingConfig}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-indigo-500"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-emerald-500"
               />
             </label>
           </div>
 
           {runResult && (
-            <div className="mt-4 rounded-xl border border-indigo-200 bg-white px-4 py-3 text-sm text-slate-700">
+            <div className="mt-4 rounded-xl border border-emerald-200 bg-white px-4 py-3 text-sm text-slate-700">
               <span className="font-medium">{runResult.candidates}</span> candidate
               {runResult.candidates === 1 ? "" : "s"}
               {runResult.enrolled > 0 && (
@@ -516,7 +516,7 @@ export default function RetentionPage() {
                           <button
                             type="button"
                             onClick={() => void suggestWinback(row.contactId)}
-                            className="text-indigo-700 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
+                            className="text-emerald-700 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                           >
                             ✦ Suggest win-back copy
                           </button>
@@ -598,16 +598,16 @@ function DraftPanel({
 }) {
   const isCopied = copiedId === contactId;
   return (
-    <div className="rounded-md border border-indigo-200 bg-indigo-50/60 p-3 text-xs">
+    <div className="rounded-md border border-emerald-200 bg-emerald-50/60 p-3 text-xs">
       <div className="mb-1 flex items-center justify-between gap-2">
-        <span className="font-semibold uppercase tracking-wide text-indigo-700">
+        <span className="font-semibold uppercase tracking-wide text-emerald-700">
           {draft.source === "ai" ? "AI draft" : "Suggested copy"}
         </span>
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => onCopy(draft.message)}
-            className="text-indigo-700 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
+            className="text-emerald-700 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
           >
             {isCopied ? "Copied!" : "Copy"}
           </button>
@@ -624,7 +624,7 @@ function DraftPanel({
       <p className="whitespace-pre-wrap text-slate-800">{draft.message}</p>
       {draft.variants.length > 0 && (
         <details className="mt-2">
-          <summary className="cursor-pointer text-[11px] font-medium text-indigo-700">
+          <summary className="cursor-pointer text-[11px] font-medium text-emerald-700">
             {draft.variants.length} alternate variant
             {draft.variants.length === 1 ? "" : "s"}
           </summary>

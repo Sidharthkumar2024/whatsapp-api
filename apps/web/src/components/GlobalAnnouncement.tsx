@@ -53,7 +53,7 @@ export function GlobalAnnouncement() {
       aria-label="Platform announcement"
       className="mb-5 flex items-start gap-3 rounded-2xl border border-[#d9d6ff] bg-[linear-gradient(110deg,#f3f1ff,#f7fbff)] px-4 py-3 text-[#29244f] shadow-sm"
     >
-      <span className="mt-0.5 grid h-8 w-8 flex-none place-items-center rounded-xl bg-[#5c52d6] text-white">
+      <span className="mt-0.5 grid h-8 w-8 flex-none place-items-center rounded-xl bg-[#0b8560] text-white">
         <Megaphone className="h-4 w-4" />
       </span>
       <div className="min-w-0 flex-1">
