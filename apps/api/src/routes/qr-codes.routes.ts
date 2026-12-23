@@ -3,6 +3,7 @@
 // Each item renders to a wa.me QR SVG. Gated by TEAM_MANAGE.
 // ============================================================================
 
+import { auditAfter } from "../middleware/auditAfter";
 import { Router, Response, NextFunction } from "express";
 import QRCode from "qrcode";
 import { z } from "zod";
@@ -60,7 +61,7 @@ router.post("/preview", async (req: RequestWithAuth, res: Response, next: NextFu
   }
 });
 
-router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.post("/", auditAfter("CREATE", "QrCode"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = createSchema.parse(req.body);
     res.status(201).json({ success: true, data: await createQrCode(req.tenantId!, body) });
@@ -69,7 +70,7 @@ router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction)
   }
 });
 
-router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.patch("/:id", auditAfter("UPDATE", "QrCode"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = updateSchema.parse(req.body);
     res.json({ success: true, data: await updateQrCode(req.tenantId!, req.params.id, body) });
@@ -78,7 +79,7 @@ router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunct
   }
 });
 
-router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.delete("/:id", auditAfter("DELETE", "QrCode"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     await deleteQrCode(req.tenantId!, req.params.id);
     res.json({ success: true, data: { deleted: true } });

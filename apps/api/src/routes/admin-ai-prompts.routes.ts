@@ -6,6 +6,7 @@
 // mutation is audited. Pure template engine lives in the service.
 // ============================================================================
 
+import { queryBoolean } from "../lib/queryBoolean";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { UserRole } from "@nexaflow/shared";
@@ -26,7 +27,7 @@ router.use(requireAuth, requireRole(UserRole.SUPER_ADMIN));
 
 const listQuerySchema = z.object({
   category: z.string().trim().max(80).optional(),
-  activeOnly: z.coerce.boolean().optional(),
+  activeOnly: queryBoolean().optional(),
 });
 
 const keySchema = z

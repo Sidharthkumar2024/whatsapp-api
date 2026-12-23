@@ -4,8 +4,8 @@ import { ApiError, UserRole } from "@nexaflow/shared";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import routes from "./admin.routes";
 
-const m = vi.hoisted(() => ({ depth: vi.fn(), jobs: vi.fn() }));
-vi.mock("@nexaflow/db", () => ({ prisma: {}, prismaRead: {} }));
+const m = vi.hoisted(() => ({ depth: vi.fn(), jobs: vi.fn(), audit: vi.fn(), groupBy: vi.fn(), risks: vi.fn() }));
+vi.mock("@nexaflow/db", () => ({ prisma: { walletRiskAssessment: { groupBy: m.groupBy, findMany: m.risks } }, prismaRead: {} }));
 vi.mock("../middleware/auth", () => ({ requireAuth: (_req: Request, _res: Response, next: NextFunction) => next() }));
 vi.mock("../lib/queue", () => {
   const queue = (name: string) => () => ({ name, getJobs: m.jobs });
@@ -23,7 +23,7 @@ vi.mock("../lib/redis", () => ({ pingRedis: vi.fn() }));
 vi.mock("../lib/observability", () => ({ metricsRegistry: {} }));
 vi.mock("../services/ai.service", () => ({}));
 vi.mock("../services/features.service", () => ({ ALL_FEATURES: [], FEATURE_LABELS: {} }));
-vi.mock("../services/audit.service", () => ({}));
+vi.mock("../services/audit.service", () => ({ logAudit: m.audit, extractRequestMeta: () => ({}) }));
 vi.mock("../services/walletReconciliation.service", () => ({}));
 vi.mock("../services/adminBillingOverview.service", () => ({}));
 vi.mock("../services/serverSecurity.service", () => ({}));
@@ -81,4 +81,19 @@ it("allows a platform reader to inspect failed native scans but blocks retry mut
 it.each([UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD, UserRole.AGENT, UserRole.WHITE_LABEL_ADMIN])("keeps %s outside platform queue diagnostics", async role => {
   expect((await fetch(`${base}/queues`, { headers: { "x-role": role } })).status).toBe(403);
   expect(m.depth).not.toHaveBeenCalled();
+});
+
+it("records queue changes made by a super admin who has no tenant", async () => {
+  const response = await fetch(`${base}/queues/webhook-delivery/retry-failed`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  expect(response.status).toBe(200);
+  expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ tenantId: null, userId: "platform-operator", resource: "QueueJob", resourceId: "webhook-delivery" }));
+});
+
+it("filters wallet risk by the current assessment, not an older one", async () => {
+  const old = new Date("2026-12-01"), now = new Date("2026-12-20");
+  m.groupBy.mockResolvedValueOnce([{ tenantId: "recovered", _max: { assessedAt: old } }, { tenantId: "critical", _max: { assessedAt: now } }])
+    .mockResolvedValueOnce([{ tenantId: "recovered", _max: { assessedAt: now } }, { tenantId: "critical", _max: { assessedAt: now } }]);
+  m.risks.mockResolvedValue([]);
+  expect((await fetch(`${base}/wallet-risk?tier=CRITICAL`)).status).toBe(200);
+  expect(m.risks).toHaveBeenCalledWith(expect.objectContaining({ where: { OR: [{ tenantId: "critical", assessedAt: now }] } }));
 });

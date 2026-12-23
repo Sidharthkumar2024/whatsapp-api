@@ -138,7 +138,7 @@ test("extra number onboarding and credential refresh use separate scoped endpoin
   await page.getByRole("button", { name: "Add number", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Choose how to add another number" })).toBeVisible();
   expect(writes).toEqual([]);
-  await page.getByRole("button", { name: "Continue with Meta", exact: true }).click();
+  await page.getByRole("button", { name: "Connect now", exact: true }).click();
   await completeMetaPopup(page, replacement);
   await page.getByRole("dialog", { name: "Last step: register your number" }).getByRole("button", { name: "Do this later" }).click();
   await expect(page.getByText("Number access saved, but it stays pending at Meta until you finish registration. Open the number to retry the webhook subscription.")).toBeVisible();
@@ -164,7 +164,7 @@ test("extra number onboarding and credential refresh use separate scoped endpoin
 test("a new number asks for its PIN right after Facebook connect and leaves Pending once registered", async ({ page, baseURL }) => {
   const writes = await mockSettings(page, baseURL!, { secondary: true, rejectFirstPin: true });
   await page.getByRole("button", { name: "Add number", exact: true }).click();
-  await page.getByRole("button", { name: "Continue with Meta", exact: true }).click();
+  await page.getByRole("button", { name: "Connect now", exact: true }).click();
   await completeMetaPopup(page, replacement);
   const step = page.getByRole("dialog", { name: "Last step: register your number" });
   const pin = step.getByLabel("Meta two-step PIN");
@@ -185,7 +185,7 @@ test("a new number asks for its PIN right after Facebook connect and leaves Pend
 test("postponed registration stays visible on the number card", async ({ page, baseURL }) => {
   const writes = await mockSettings(page, baseURL!, { secondary: true });
   await page.getByRole("button", { name: "Add number", exact: true }).click();
-  await page.getByRole("button", { name: "Continue with Meta", exact: true }).click();
+  await page.getByRole("button", { name: "Connect now", exact: true }).click();
   await completeMetaPopup(page, replacement);
   await page.getByRole("button", { name: "Do this later" }).click();
   const card = page.locator("li").filter({ has: page.getByRole("link", { name: /Extra line/ }) });
@@ -272,7 +272,7 @@ test("existing-app and provider-move choices offer guidance without opening stan
   const writes = await mockSettings(page, baseURL!, { saved: false });
   const choices = page.getByRole("region", { name: "Choose how to connect" });
   await expect(choices.getByRole("heading", { name: "Connect a new number" })).toBeVisible();
-  await expect(choices.getByRole("button", { name: "Connect with Meta" })).toBeEnabled();
+  await expect(choices.getByRole("button", { name: "Connect now" })).toBeEnabled();
 
   const coexistenceSupport = choices.getByRole("link", { name: "Ask about Coexistence" });
   await expect(coexistenceSupport).toBeVisible();
@@ -297,7 +297,7 @@ for (const saved of [false, true]) {
     } else {
       await expect(page.getByRole("button", { name: "Reconnect primary number" })).toHaveCount(0);
     }
-    await page.getByRole("button", { name: saved ? "Open full Meta setup" : "Connect with Meta" }).click();
+    await page.getByRole("button", { name: saved ? "Open full Meta setup" : "Connect now" }).click();
     await completeMetaPopup(page, replacement);
     await expect(page.getByText("WhatsApp account connected. Last step: register the number with a PIN below. It stays pending at Meta until then.")).toBeVisible();
     await expect(page.locator("#number-registration").getByLabel("Six-digit PIN")).toBeInViewport();
@@ -321,9 +321,9 @@ for (const theme of ["light", "dark"] as const) test(`extra-number chooser stays
   await page.getByRole("button", { name: "Add number", exact: true }).click();
   const choices = page.getByRole("dialog", { name: "Choose how to add another number" });
   await expect(choices).toBeVisible();
-  await expect(choices.getByRole("button", { name: "Continue with Meta", exact: true })).toBeDisabled();
+  await expect(choices.getByRole("button", { name: "Connect now", exact: true })).toBeDisabled();
   await expect(choices.getByRole("status")).toContainText("needs platform setup");
-  await expect(choices.getByRole("link", { name: "Open manual number setup" })).toHaveAttribute("href", "/whatsapp-settings#whatsapp-numbers");
+  await expect(choices.getByText(/manual/i)).toHaveCount(0);
   expect(await choices.evaluate(e => e.getBoundingClientRect().right <= innerWidth && e.getBoundingClientRect().left >= 0)).toBe(true);
   if (process.env.CONNECTION_SCREENSHOTS) await choices.screenshot({ path: `${process.env.CONNECTION_SCREENSHOTS}/extra-number-${theme}-390.png` });
   await choices.getByRole("button", { name: "Close number setup options" }).click();
@@ -335,16 +335,14 @@ for (const theme of ["light", "dark"] as const) test(`extra-number chooser stays
 });
 
 
-test("Settings numbers panel offers automatic extra-number setup before manual fields", async ({ page, baseURL }) => {
+test("Settings numbers panel adds an extra number only through Meta sign-in", async ({ page, baseURL }) => {
   const writes = await mockSettings(page, baseURL!, { primaryHealth: { calls: 0, connected: false }, directBilling: true });
   const panel = page.getByRole("region", { name: "WhatsApp numbers", exact: true });
   await panel.getByRole("button", { name: "Add number", exact: true }).click();
   const choices = page.getByRole("dialog", { name: "Choose how to add another number" });
-  await expect(choices.getByRole("button", { name: "Continue with Meta", exact: true })).toBeEnabled();
+  await expect(choices.getByRole("button", { name: "Connect now", exact: true })).toBeEnabled();
   expect(writes).toEqual([]);
-  await choices.getByRole("link", { name: "Open manual number setup" }).click();
-  await expect(choices).toBeHidden();
-  await expect(panel.getByRole("heading", { name: "Add a number manually" })).toBeVisible();
-  await expect(panel.getByLabel("Meta phone number ID", { exact: true })).toHaveValue("");
+  await expect(choices.getByRole("textbox")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: /manually/i })).toHaveCount(0);
   expect(writes).toEqual([]);
 });

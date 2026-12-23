@@ -2,6 +2,7 @@
 // Email marketing — saved templates and broadcasts. Gated by TEAM_MANAGE.
 // ============================================================================
 
+import { auditAfter } from "../middleware/auditAfter";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
@@ -152,7 +153,7 @@ router.post("/campaigns/:id/start", requirePermission(Permissions.CAMPAIGN_SEND)
 router.post("/campaigns/:id/cancel", requirePermission(Permissions.CAMPAIGN_SEND), async (req: RequestWithAuth, res, next) => {
   try { await cancelEmailCampaign(req.tenantId!, req.params.id); await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "EmailMarketingCampaign", resourceId: req.params.id, ...extractRequestMeta(req) }); res.json({ success: true, data: null }); } catch (error) { next(error); }
 });
-router.post("/broadcast", requirePermission(Permissions.CAMPAIGN_SEND), requireFeature("campaigns"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.post("/broadcast", auditAfter("CREATE", "EmailCampaign"), requirePermission(Permissions.CAMPAIGN_SEND), requireFeature("campaigns"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = broadcastSchema.parse(req.body);
     const campaign = await createEmailCampaign({ ...body, mode: "SEND", clientRequestId: body.clientRequestId ?? randomUUID(), tenantId: req.tenantId!, requestedByUserId: req.userId! });

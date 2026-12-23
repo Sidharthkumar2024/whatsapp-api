@@ -131,13 +131,11 @@ export function WabaNumbersPanel({ primaryHealthTarget, onPrimaryHealthChange }:
 }) {
   const [numbers, setNumbers] = useState<WabaNumber[] | null>(null);
   const [capacity, setCapacity] = useState<NumberCapacity | null>(null);
-  const [form, setForm] = useState(emptyForm);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [adding, setAdding] = useState(false);
   const [rename, setRename] = useState<{ id: string; label: string } | null>(null);
   const [search, setSearch] = useState("");
   const [layout, setLayout] = useState<"grid" | "list">("grid");
@@ -161,37 +159,6 @@ export function WabaNumbersPanel({ primaryHealthTarget, onPrimaryHealthChange }:
   }, []);
 
   useEffect(() => { void load(); }, [load]);
-
-  async function onAdd(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (busy) return;
-    const phoneNumberId = form.phoneNumberId.trim();
-    if (!phoneNumberId) {
-      setError("Enter a Meta phone number ID.");
-      return;
-    }
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      const created = await api.post<WabaNumber>(numbersPath, {
-        phoneNumberId,
-        displayPhoneNumber: form.displayPhoneNumber.trim() || null,
-        label: form.label.trim() || null,
-        accessToken: form.accessToken.trim() || null,
-      });
-      setNumbers((current) => current ? [...current, created] : current);
-      setForm(emptyForm);
-      setAdding(false);
-      setSearch("");
-      setNotice(`${numberName(created)} was added to your inbox.`);
-      await load();
-    } catch (err) {
-      setError(errorMessage(err, "Failed to add number."));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function updateNumber(number: WabaNumber, patch: { label: string | null } | { status: "ACTIVE" | "DISABLED" }) {
     if (busy) return;
@@ -287,25 +254,10 @@ export function WabaNumbersPanel({ primaryHealthTarget, onPrimaryHealthChange }:
           </p>
         </div>
         <div className="flex flex-wrap items-start gap-2">
-        {hasPrimary && <SecondaryNumberSignup triggerLabel="Add number" disabled={busy || loading || atLimit} onManualSetup={() => { setAdding(true); setError(null); }} onConnected={({ webhookSubscribed, registered }) => {
+        {hasPrimary && <SecondaryNumberSignup triggerLabel="Add number" disabled={busy || loading || atLimit} onConnected={({ webhookSubscribed, registered }) => {
           setNotice(`${registered ? "Extra number saved and registered at Meta." : "Extra number saved but still pending at Meta. Open it to finish registration."}${webhookSubscribed ? "" : " Open it to retry the webhook subscription."}`);
           void load();
         }} />}
-        <button
-          type="button"
-          aria-expanded={adding}
-          aria-controls="add-inbox-number"
-          disabled={busy || loading || (!adding && atLimit)}
-          onClick={() => {
-            if (adding) setForm(emptyForm);
-            setAdding(!adding);
-            setError(null);
-          }}
-          className={hasPrimary ? buttonClass : primaryButtonClass}
-        >
-          {!adding && <Plus aria-hidden="true" className="h-4 w-4" />}
-          {adding ? "Close manual setup" : "Add manually"}
-        </button>
         </div>
       </div>
 
@@ -332,38 +284,6 @@ export function WabaNumbersPanel({ primaryHealthTarget, onPrimaryHealthChange }:
       {error && <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
 
-      {adding && (
-        <form id="add-inbox-number" onSubmit={onAdd} className="mt-4 grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
-          <h3 className="text-sm font-semibold text-slate-900 sm:col-span-2">Add a number manually</h3>
-          <label className="text-xs font-semibold text-slate-700">
-            Meta phone number ID
-            <input value={form.phoneNumberId} onChange={(e) => setForm({ ...form, phoneNumberId: e.target.value })}
-              required maxLength={120} disabled={busy} className={fieldClass} />
-          </label>
-          <label className="text-xs font-semibold text-slate-700">
-            Display phone (optional)
-            <input value={form.displayPhoneNumber} onChange={(e) => setForm({ ...form, displayPhoneNumber: e.target.value })}
-              type="tel" maxLength={40} disabled={busy} placeholder="+91 98765 43210" className={fieldClass} />
-          </label>
-          <label className="text-xs font-semibold text-slate-700">
-            Number label (optional)
-            <input value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })}
-              maxLength={60} disabled={busy} placeholder="Sales or Support" className={fieldClass} />
-          </label>
-          <label className="text-xs font-semibold text-slate-700">
-            Meta access token
-            <input value={form.accessToken} onChange={(e) => setForm({ ...form, accessToken: e.target.value })}
-              type="password" autoComplete="off" minLength={10} maxLength={5000} disabled={busy}
-              aria-describedby="inbox-number-token-help" className={fieldClass} />
-            <span id="inbox-number-token-help" className="mt-1 block font-normal text-slate-600">Leave blank to reuse the primary token.</span>
-          </label>
-          <div className="flex flex-wrap gap-2 sm:col-span-2">
-            <button type="submit" disabled={busy} className={primaryButtonClass}>{busy ? "Saving…" : "Save number"}</button>
-            <button type="button" disabled={busy} onClick={() => { setAdding(false); setForm(emptyForm); setError(null); }}
-              className={buttonClass}>Cancel</button>
-          </div>
-        </form>
-      )}
 
       {numbers && (numbers.length > 1 || search) && (
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
@@ -389,7 +309,7 @@ export function WabaNumbersPanel({ primaryHealthTarget, onPrimaryHealthChange }:
       {!numbers && loading && <p role="status" className="mt-4 text-sm text-slate-600">Loading numbers…</p>}
       {numbers?.length === 0 && (
         <p className="mt-4 rounded-lg border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-600">
-          No numbers configured. Connect your primary number above or add a number manually.
+          No numbers configured. Use Connect now above to add your first number.
         </p>
       )}
       {query && visibleNumbers?.length === 0 && (

@@ -1,3 +1,4 @@
+import { planPeriodEnd } from "../lib/planPeriod";
 import { prisma } from "@nexaflow/db";
 import {
   ApiError, ErrorCodes, PlanName, SubscriptionStatus, TenantStatus, TenantType, UserRole, UserStatus,
@@ -9,13 +10,6 @@ export function normalizeRequestedPlanName(value: string | undefined): PlanName 
   if (!value) return null;
   const normalized = value.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_");
   return Object.values(PlanName).includes(normalized as PlanName) ? normalized as PlanName : null;
-}
-
-function planPeriodEnd(start: Date, billingCycle: string): Date {
-  const end = new Date(start);
-  if (billingCycle.toLowerCase().includes("annual")) end.setFullYear(end.getFullYear() + 1);
-  else end.setMonth(end.getMonth() + 1);
-  return end;
 }
 
 interface SignupInput {

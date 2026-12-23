@@ -3,7 +3,7 @@
 // The Hindi reels in one row. It moves along by itself while on screen, and
 // each reel opens in a tall player.
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Pause, Play, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Play, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import styles from "./story.module.css";
 import { useTurns } from "./useTurns";
@@ -18,7 +18,7 @@ const REELS = [
 ] as const;
 
 export function ReelSlider() {
-  const { box, active, canPlay, wanted, choose, toggle } = useTurns(REELS.length, 4500);
+  const { box, active, choose } = useTurns(REELS.length, 4500);
   const row = useRef<HTMLUListElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState<(typeof REELS)[number] | null>(null);
@@ -45,7 +45,6 @@ export function ReelSlider() {
     </li>)}</ul>
     <div className={styles.reelBar}>
       <div>{REELS.map((reel, index) => <button key={reel.id} type="button" aria-label={`Go to reel ${index + 1}`} aria-current={index === active ? "true" : undefined} onClick={() => choose(index)}><i /></button>)}</div>
-      {canPlay && <button type="button" onClick={toggle} aria-label={wanted ? "Pause the slider" : "Play the slider"}>{wanted ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}</button>}
       <button type="button" aria-label="Previous reel" onClick={() => choose((active + REELS.length - 1) % REELS.length)}><ArrowLeft size={19} aria-hidden="true" /></button>
       <button type="button" aria-label="Next reel" onClick={() => choose((active + 1) % REELS.length)}><ArrowRight size={19} aria-hidden="true" /></button>
     </div>

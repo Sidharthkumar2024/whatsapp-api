@@ -71,7 +71,7 @@ test("channels show branded saved settings, real setup actions and visible comme
   await expect(card(page, "Instagram DMs").getByText("@studio", { exact: true })).toBeVisible();
   await expect(card(page, "Website live chat").getByText("Installation not checked", { exact: true })).toBeVisible();
   await expect(card(page, "WhatsApp").getByText(/Meta sign-in is configured/)).toBeVisible();
-  await expect(card(page, "Instagram DMs").getByText(/publishing sign-in below does not enable DMs/)).toBeVisible();
+  await expect(card(page, "Instagram DMs").getByText(/There is nothing to copy or paste/)).toBeVisible();
   for (const provider of ["whatsapp", "instagram", "messenger"]) await expect(page.locator(`[data-provider-icon="${provider}"] svg path`)).toHaveAttribute("d", /M/);
   for (const [label, href] of [["Manage WhatsApp", "/whatsapp-settings"], ["Manage Instagram", "/instagram?view=account"], ["Manage Facebook Pages", "/social#social-accounts-heading"], ["Set up website chat", "/webchat"], ["Open Shopify hub", "/integrations/shopify"], ["Open store integrations", "/integrations"], ["Open orders & catalogs", "/commerce"]]) await expect(page.getByRole("link", { name: label, exact: true })).toHaveAttribute("href", href);
   await expect(card(page, "Ecommerce & store integrations").getByRole("heading", { name: "WooCommerce", exact: true })).toBeVisible();
@@ -101,8 +101,8 @@ test("incomplete saved tokens and expired credentials need attention rather than
   await page.goto("/channels");
   for (const name of ["WhatsApp", "Instagram DMs", "Facebook Messenger"]) await expect(card(page, name).getByText("Needs attention", { exact: true })).toBeVisible();
   await expect(card(page, "WhatsApp").getByText(/saved token has expired/)).toBeVisible();
-  await expect(card(page, "WhatsApp").getByText(/Meta sign-in is not configured/)).toBeVisible();
-  await expect(card(page, "Facebook Messenger").getByText(/Review each Page/)).toBeVisible();
+  await expect(card(page, "WhatsApp").getByText(/Meta sign-in needs platform setup/)).toBeVisible();
+  await expect(card(page, "Facebook Messenger").getByText(/need to be connected again/)).toBeVisible();
   await expect(page.getByText("Connected", { exact: true })).toHaveCount(0);
 });
 
@@ -120,13 +120,13 @@ test("empty accounts provide actual setup links and do not imply web chat is ins
   // Social publishing is hidden by default; Messenger setup must stay reachable.
   await page.goto("/channels");
   await expect(page.getByRole("link", { name: "Set up WhatsApp", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Set up Instagram", exact: true })).toBeVisible();
-  const messenger = page.getByRole("link", { name: "Set up Messenger", exact: true });
-  await expect(messenger).toBeVisible();
+  await expect(card(page, "Instagram DMs").getByRole("button", { name: "Connect Instagram inbox now", exact: true })).toBeVisible();
+  await expect(card(page, "Facebook Messenger").getByRole("button", { name: "Connect Messenger now", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open publishing connections", exact: true })).toHaveCount(0);
   await expect(card(page, "Website live chat").getByText(/cannot confirm whether the script is installed/)).toBeVisible();
-  await messenger.click();
-  await expect(page).toHaveURL(/\/social#social-accounts-heading$/);
+  // Nothing on the screen asks for an ID, a token or a webhook address.
+  await expect(page.locator("main").getByRole("textbox")).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText(/access token|webhook destination|Page ID/i);
 });
 
 test("independent channel checks survive a slow endpoint, show errors and recover with refresh", async ({ page, baseURL }) => {
@@ -192,7 +192,7 @@ test("mobile channel actions remain readable on hover and keyboard focus in both
     await expect(page.locator(".nx-console")).toHaveAttribute("data-portal-appearance", appearance.toLowerCase());
     await readable(page.getByRole("heading", { name: "Connected channels", exact: true }));
     await readable(card(page, "Instagram DMs").getByText("Settings saved", { exact: true }));
-    await readable(card(page, "Instagram DMs").getByText(/publishing sign-in below does not enable DMs/));
+    await readable(card(page, "Instagram DMs").getByText(/There is nothing to copy or paste/));
     await button.hover();
     await readable(button);
     await button.focus();
@@ -202,19 +202,4 @@ test("mobile channel actions remain readable on hover and keyboard focus in both
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: `/private/tmp/nexa-channels-${appearance.toLowerCase()}-20261127.png`, fullPage: true });
   }
-});
-
-test("webhook copy fails visibly and keeps provider instructions accessible from the keyboard", async ({ page, baseURL }) => {
-  await fixture(page, baseURL!);
-  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => { throw new Error("blocked"); } }, configurable: true }));
-  await page.goto("/channels");
-  const instagram = card(page, "Instagram DMs");
-  const summary = instagram.locator("summary");
-  await summary.focus();
-  await page.keyboard.press("Enter");
-  const button = instagram.getByRole("button", { name: "Copy Instagram DMs webhook URL", exact: true });
-  await button.click();
-  await expect(instagram.getByRole("status").filter({ hasText: "Copy was blocked" })).toBeVisible();
-  await expect(instagram.locator("code")).toContainText("/api/v1/instagram/webhook");
-  await expect(instagram.getByText(/destination alone does not subscribe/)).toBeVisible();
 });

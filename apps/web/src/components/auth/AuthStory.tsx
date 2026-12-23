@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  Bell, Bot, CalendarCheck, Check, FileText, Headphones, Megaphone, PackageCheck, Pause, Play, Send, Star, Users,
+  Bell, Bot, CalendarCheck, Check, FileText, Headphones, Megaphone, PackageCheck, Send, Star, Users,
   type LucideIcon,
 } from "lucide-react";
 import { BrandIcon } from "../marketing/v3/brandIcons";
@@ -89,7 +89,7 @@ const MORE_SLIDES: Slide[] = [
 
 /**
  * The picture beside the sign-in and sign-up forms. It never touches the form.
- * It moves only on wide screens, can be paused, and is a still picture for
+ * It moves only on wide screens, stops when someone picks a slide, and is a still picture for
  * people who prefer less motion.
  */
 export function AuthStory({ scene, brand, lead, note }: {
@@ -130,8 +130,6 @@ export function AuthStory({ scene, brand, lead, note }: {
           aria-current={active === i ? "true" : undefined} onClick={() => { setActive(i); setPaused(true); }}><span /></button>)}
       </div>}
       <p className={styles.note}><Check aria-hidden="true" />{note}</p>
-      <button type="button" className={styles.pause} onClick={() => setPaused((value) => !value)}
-        aria-label={paused ? "Play the picture" : "Pause the picture"}>{paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}</button>
     </div>
   </div>;
 }

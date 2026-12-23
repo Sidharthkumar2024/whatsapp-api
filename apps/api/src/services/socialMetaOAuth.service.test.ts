@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decryptToken } from "../lib/tokenCrypto";
 
-const mocks = vi.hoisted(() => ({ set: vi.fn(), get: vi.fn(), getDel: vi.fn(), actor: vi.fn(), transaction: vi.fn(), find: vi.fn(), create: vi.fn(), update: vi.fn(),
+const mocks = vi.hoisted(() => ({ set: vi.fn(), get: vi.fn(), getDel: vi.fn(), actor: vi.fn(), transaction: vi.fn(), find: vi.fn(), create: vi.fn(), update: vi.fn(), socialFind: vi.fn(), igFind: vi.fn(), igUnique: vi.fn(), igUpsert: vi.fn(),
   api: vi.fn(), web: vi.fn(), credentials: vi.fn(), session: vi.fn(), channel: vi.fn(), product: vi.fn(), audit: vi.fn(), capacity: vi.fn(), lock: vi.fn(), fetch: vi.fn() }));
-vi.mock("@nexaflow/db", () => ({ prisma: { user: { findFirst: mocks.actor }, $transaction: mocks.transaction } }));
+vi.mock("@nexaflow/db", () => ({ prisma: { user: { findFirst: mocks.actor }, socialAccount: { findFirst: mocks.socialFind }, instagramAccount: { findFirst: mocks.igFind }, $transaction: mocks.transaction } }));
 vi.mock("../lib/redis", () => ({ getRedis: async () => ({ set: mocks.set, get: mocks.get, getDel: mocks.getDel }) }));
 vi.mock("./platformSettings.service", () => ({ getApiUrl: mocks.api, getWebUrl: mocks.web, getMetaAppCredentials: mocks.credentials }));
 vi.mock("./platformSession.service", () => ({ isPlatformSessionActive: mocks.session }));
@@ -17,12 +17,14 @@ import { completeMetaConnect, getMetaConnectAttempt, metaConnectReadiness, selec
 const actor = { tenantId: "tenant-a", userId: "owner", authSessionVersion: 3, platformSessionId: "browser-a" };
 const allowed = { role: "BUSINESS_ADMIN", customRole: null, tenant: { parentTenant: null } };
 const page = { id: "101", name: "Business Page", access_token: "page-secret", tasks: ["CREATE_CONTENT"],
-  instagram_business_account: { id: "202", username: "professional", account_type: "BUSINESS" } };
+  instagram_business_account: { id: "202", username: "professional" } };
 const allScopes = ["pages_show_list", "pages_read_engagement", "pages_read_user_content", "pages_manage_posts", "instagram_basic", "instagram_content_publish"];
 let values: Map<string, string>;
+let subscribed: string[] = [], subscribeOk = true;
 let provider: { appId: string; scopes: string[]; pages: unknown[]; granted: string[]; granular?: { scope: string; target_ids: string[] }[]; valid?: boolean };
 
 beforeEach(() => {
+  subscribed = []; subscribeOk = true;
   vi.resetAllMocks(); vi.stubGlobal("fetch", mocks.fetch); values = new Map();
   mocks.set.mockImplementation(async (key: string, data: string) => { values.set(key, data); return "OK"; });
   mocks.get.mockImplementation(async (key: string) => values.get(key) ?? null);
@@ -30,14 +32,20 @@ beforeEach(() => {
   mocks.api.mockResolvedValue("https://api.example.test"); mocks.web.mockResolvedValue("https://portal.example.test");
   mocks.credentials.mockResolvedValue({ appId: "123456", appSecret: "app-secret" }); mocks.actor.mockResolvedValue(allowed); mocks.session.mockResolvedValue(true);
   mocks.find.mockResolvedValue([]); mocks.create.mockResolvedValue({ id: "saved-account" }); mocks.update.mockResolvedValue({ count: 1 });
-  mocks.transaction.mockImplementation(fn => fn({ user: { findFirst: mocks.actor }, socialAccount: { findMany: mocks.find, create: mocks.create, updateMany: mocks.update } }));
+  mocks.transaction.mockImplementation(fn => fn({ user: { findFirst: mocks.actor }, socialAccount: { findFirst: mocks.socialFind, findMany: mocks.find, create: mocks.create, updateMany: mocks.update },
+    instagramAccount: { findFirst: mocks.igFind, findUnique: mocks.igUnique, upsert: mocks.igUpsert } }));
+  mocks.socialFind.mockResolvedValue(null); mocks.igFind.mockResolvedValue(null); mocks.igUnique.mockResolvedValue(null); mocks.igUpsert.mockResolvedValue({ id: "saved-instagram" });
   provider = { appId: "123456", scopes: allScopes, granted: allScopes, pages: [page] };
-  mocks.fetch.mockImplementation(async (input: URL | string) => {
+  mocks.fetch.mockImplementation(async (input: URL | string, init?: RequestInit) => {
     const url = new URL(String(input));
     if (url.pathname.endsWith("/oauth/access_token")) return Response.json({ access_token: "user-secret" });
     if (url.pathname.endsWith("/debug_token")) return Response.json({ data: { app_id: provider.appId, user_id: "444", is_valid: provider.valid ?? true, scopes: provider.scopes, granular_scopes: provider.granular } });
     if (url.pathname.endsWith("/me/permissions")) return Response.json({ data: provider.granted.map(permission => ({ permission, status: "granted" })) });
     if (url.pathname.endsWith("/me/accounts")) return Response.json({ data: provider.pages });
+    if (url.pathname.endsWith("/101/subscribed_apps")) {
+      if (init?.method === "POST") { subscribed.push(String(init.body)); return Response.json({ success: subscribeOk }); }
+      return Response.json({ data: [{ id: "123456", subscribed_fields: ["leadgen"] }, { id: "777", subscribed_fields: ["other_app"] }] });
+    }
     throw new Error("Unexpected provider destination");
   });
 });
@@ -187,7 +195,7 @@ describe("Meta publishing connection", () => {
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
-  it.each(["wrong-app", "scope", "denied", "tasks", "generic-page-access", "granular", "invalid-token", "personal-ig"])("rejects provider mismatch: %s", async kind => {
+  it.each(["wrong-app", "scope", "denied", "tasks", "generic-page-access", "granular", "invalid-token", "no-ig"])("rejects provider mismatch: %s", async kind => {
     if (kind === "wrong-app") provider.appId = "999";
     if (kind === "scope") provider.scopes = ["public_profile"];
     if (kind === "denied") provider.granted = ["pages_show_list"];
@@ -195,8 +203,8 @@ describe("Meta publishing connection", () => {
     if (kind === "generic-page-access") provider.pages = [{ ...page, tasks: ["PROFILE_PLUS_FACEBOOK_ACCESS"] }];
     if (kind === "granular") provider.granular = [{ scope: "pages_show_list", target_ids: ["909"] }];
     if (kind === "invalid-token") provider.valid = false;
-    if (kind === "personal-ig") provider.pages = [{ ...page, instagram_business_account: { ...page.instagram_business_account, account_type: "PERSONAL" } }];
-    const ready = await authorized(kind === "personal-ig" ? "INSTAGRAM" : "FACEBOOK");
+    if (kind === "no-ig") provider.pages = [{ ...page, instagram_business_account: undefined }];
+    const ready = await authorized(kind === "no-ig" ? "INSTAGRAM" : "FACEBOOK");
     const attempt = await getMetaConnectAttempt(actor, ready.attemptId); expect(attempt.status).toBe("ERROR");
     expect(JSON.stringify(attempt)).not.toMatch(/user-secret|page-secret|app-secret/); expect(mocks.create).not.toHaveBeenCalled();
   });
@@ -269,5 +277,70 @@ describe("Meta publishing connection", () => {
     await completeMetaConnect({ state: started.state, browserNonce: started.browserNonce, code: "provider-code" });
     expect((await getMetaConnectAttempt(actor, started.attemptId)).status).toBe("ERROR");
     expect(mocks.fetch.mock.calls.every(([url]) => new URL(String(url)).hostname === "graph.facebook.com")).toBe(true);
+  });
+});
+
+describe("Meta inbox connection", () => {
+  const messenger = ["pages_show_list", "pages_read_engagement", "pages_manage_metadata", "pages_messaging"];
+  const instagram = ["pages_show_list", "pages_read_engagement", "pages_manage_metadata", "instagram_basic", "instagram_manage_messages"];
+  async function inbox(platform: MetaPublishPlatform, granted: string[], tasks = ["MODERATE"]) {
+    provider.scopes = provider.granted = granted; provider.pages = [{ ...page, tasks }];
+    const started = await startMetaConnect(actor, platform, "channels", "inbox");
+    const redirect = await completeMetaConnect({ state: started.state, browserNonce: started.browserNonce, code: "provider-code" });
+    return { ...started, redirect };
+  }
+
+  it("asks Meta for message access and returns to the inbox setup, without needing the publishing product", async () => {
+    mocks.product.mockRejectedValue(new Error("product disabled"));
+    const ready = await inbox("FACEBOOK", messenger);
+    const scope = new URL(ready.authorizationUrl).searchParams.get("scope")!.split(",");
+    expect(scope).toEqual([...messenger, "pages_read_user_content", "pages_manage_engagement"]);
+    expect(scope).not.toContain("pages_manage_posts");
+    expect(ready.redirect).toBe(`https://portal.example.test/channels?metaConnect=${ready.attemptId}&metaInbox=FACEBOOK`);
+  });
+
+  it("subscribes the Page to messages, keeps fields it already sends, then saves it", async () => {
+    const ready = await inbox("FACEBOOK", messenger);
+    await expect(selectMetaConnectAsset(actor, ready.attemptId, "101")).resolves.toMatchObject({ accountId: "saved-account" });
+    expect(new URLSearchParams(subscribed[0]).get("subscribed_fields")).toBe("leadgen,messages,messaging_postbacks");
+    expect(mocks.create.mock.calls[0][0].data).toMatchObject({ platform: "FACEBOOK", externalId: "101", tenantId: "tenant-a" });
+  });
+
+  it("saves the Instagram inbox with an encrypted Page token and an audit entry", async () => {
+    const ready = await inbox("INSTAGRAM", instagram);
+    await expect(selectMetaConnectAsset(actor, ready.attemptId, "202")).resolves.toMatchObject({ accountId: "saved-instagram", externalId: "202" });
+    const saved = mocks.igUpsert.mock.calls[0][0];
+    expect(saved.where).toEqual({ tenantId: "tenant-a" }); expect(saved.create).toMatchObject({ igUserId: "202", pageId: "101", connected: true });
+    expect(saved.create.accessToken).not.toContain("page-secret"); expect(decryptToken(saved.create.accessToken)).toBe("page-secret");
+    expect(mocks.audit.mock.calls[0][0]).toMatchObject({ resource: "InstagramAccount", newValues: { purpose: "inbox", externalId: "202" } });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it.each(["FACEBOOK", "INSTAGRAM"] as const)("refuses a %s account another workspace already uses", async platform => {
+    const ready = await inbox(platform, platform === "FACEBOOK" ? messenger : instagram);
+    (platform === "FACEBOOK" ? mocks.socialFind : mocks.igFind).mockResolvedValue({ id: "elsewhere" });
+    await expect(selectMetaConnectAsset(actor, ready.attemptId, platform === "FACEBOOK" ? "101" : "202")).rejects.toMatchObject({ statusCode: 409 });
+    expect(subscribed).toEqual([]); expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.igUpsert).not.toHaveBeenCalled();
+  });
+
+  it("does not save an account when Meta refuses the subscription", async () => {
+    const ready = await inbox("FACEBOOK", messenger); subscribeOk = false;
+    await expect(selectMetaConnectAsset(actor, ready.attemptId, "101")).rejects.toMatchObject({ statusCode: 400 });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("explains missing access, cancelled sign-in and a missing account in plain words", async () => {
+    const partial = await inbox("FACEBOOK", messenger.slice(0, 3));
+    expect((await getMetaConnectAttempt(actor, partial.attemptId)).error).toContain("not approved");
+    const none = await inbox("INSTAGRAM", instagram, ["ADVERTISE"]);
+    expect((await getMetaConnectAttempt(actor, none.attemptId)).error).toContain("No professional Instagram account");
+    const cancelled = await startMetaConnect(actor, "FACEBOOK", "channels", "inbox");
+    await completeMetaConnect({ state: cancelled.state, browserNonce: cancelled.browserNonce, denied: true });
+    expect((await getMetaConnectAttempt(actor, cancelled.attemptId)).error).toContain("cancelled");
+  });
+
+  it("follows team management, not publishing permission", async () => {
+    mocks.actor.mockResolvedValue({ ...allowed, role: "TEAM_LEAD", customRole: { tenantId: "tenant-a", permissions: ["social:manage"] } });
+    await expect(startMetaConnect(actor, "FACEBOOK", "channels", "inbox")).rejects.toMatchObject({ statusCode: 403 });
   });
 });

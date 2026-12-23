@@ -41,7 +41,7 @@ test("the chatbot sample runs and can be stopped", async ({ page }) => {
   await expect(bot.getByText("Talk to the team")).toBeVisible({ timeout: 9000 });
   await bot.getByRole("button", { name: "Sell in chat" }).click();
   await expect(bot.getByText("What is the price of the hoodie?")).toBeVisible();
-  await expect(bot.getByRole("button", { name: "Play the chatbot example" })).toBeVisible();
+  await expect(bot.getByRole("button", { name: /^(Pause|Play) / })).toHaveCount(0);
 });
 
 test("a comment brings a private reply and a saved contact", async ({ page }) => {

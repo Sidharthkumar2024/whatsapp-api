@@ -1,5 +1,6 @@
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
+import { assertManualConnectAllowed } from "../lib/manualConnect";
 import { Permissions } from "@nexaflow/shared";
 import {
   requireAuth,
@@ -67,6 +68,7 @@ router.post(
   requirePermission(Permissions.GOOGLE_ADS_MANAGE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      assertManualConnectAllowed("Google");
       const body = connectSchema.parse(req.body);
       const conn = await saveGoogleAdsConnection({
         tenantId: req.tenantId!,

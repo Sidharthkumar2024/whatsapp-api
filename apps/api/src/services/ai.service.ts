@@ -62,6 +62,10 @@ function extractJson(raw: string): unknown {
   }
 }
 
+/** Super admin tools run for the platform itself: there is no tenant row, so
+ *  no wallet to check or charge and no AiUsage row to attach. */
+export const PLATFORM_AI_TENANT_ID = "__platform__";
+
 interface CallLlmOpts {
   tenantId: string;
   feature: string;
@@ -78,7 +82,8 @@ export async function runTenantLlmJson<T>(opts: CallLlmOpts): Promise<T> {
 
 async function callLlmJson<T>(opts: CallLlmOpts): Promise<T> {
   const anthropic = getClient();
-  await assertCanAffordAi(opts.tenantId, opts.feature);
+  const platform = opts.tenantId === PLATFORM_AI_TENANT_ID;
+  if (!platform) await assertCanAffordAi(opts.tenantId, opts.feature);
 
   const response = await anthropic.messages.create({
     model: MODEL,
@@ -98,6 +103,11 @@ async function callLlmJson<T>(opts: CallLlmOpts): Promise<T> {
     (inputTokens * INPUT_USD_PER_TOKEN + outputTokens * OUTPUT_USD_PER_TOKEN) *
       100,
   );
+
+  if (platform) {
+    console.info("[ai] platform usage", { feature: opts.feature, model: MODEL, inputTokens, outputTokens, costInCents });
+    return parsed;
+  }
 
   try {
     const usage = await prisma.aiUsage.create({

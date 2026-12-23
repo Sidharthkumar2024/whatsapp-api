@@ -12,7 +12,6 @@ test("Social Publishing filters real post statuses and limits scheduling to supp
     { id: "historical", captionPreview: "Historical campaign", mediaCount: 0, targetCount: 1, scheduledAt: null, status: "FAILED",
       targets: [{ id: legacy.id, platform: legacy.platform }] },
   ];
-  const connectRequests: unknown[] = [];
   const scheduleRequests: unknown[] = [];
   const publishRequests: string[] = [];
   await page.addInitScript(() => {
@@ -32,11 +31,6 @@ test("Social Publishing filters real post statuses and limits scheduling to supp
     const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
     if (url.pathname === "/api/v1/auth/me") return success({ user: { id: "owner", role: "BUSINESS_ADMIN", tenantId: "business", name: "Owner", email: "owner@example.test" } });
     if (url.pathname === "/api/v1/social/accounts") {
-      if (request.method() === "POST") {
-        connectRequests.push(request.postDataJSON());
-        accounts.push(instagram);
-        return success(instagram);
-      }
       return success(accounts);
     }
     if (url.pathname === "/api/v1/social/posts") {
@@ -82,17 +76,11 @@ test("Social Publishing filters real post statuses and limits scheduling to supp
   const composer = page.getByRole("region", { name: "Compose a post" });
   await expect(composer.getByRole("button", { name: /LinkedIn/ })).toHaveCount(0);
 
-  await page.getByText("Advanced manual connection", { exact: true }).click();
-  await page.getByRole("button", { name: "Connect account" }).click();
-  const connection = page.getByRole("form", { name: "Publishing connection" });
-  await expect(connection.getByRole("option")).toHaveText(["Facebook", "Instagram"]);
-  await connection.getByRole("combobox", { name: "Platform", exact: true }).selectOption("INSTAGRAM");
-  await connection.getByLabel("Account handle").fill(instagram.handle);
-  await connection.getByLabel("Instagram account ID").fill(instagram.externalId);
-  await connection.getByLabel("Access token").fill("fixture-token");
-  await connection.getByRole("button", { name: "Save connection" }).click();
+  // Accounts are added by Meta sign-in; the page never asks for an ID or token.
+  await expect(page.getByText(/manual connection/i)).toHaveCount(0);
+  accounts.push(instagram);
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(composer.getByRole("button", { name: /Instagram/ })).toBeVisible();
-  expect(connectRequests).toEqual([{ platform: "INSTAGRAM", handle: instagram.handle, externalId: instagram.externalId, accessToken: "fixture-token" }]);
   await composer.getByRole("button", { name: /Instagram/ }).click();
   await composer.getByLabel("Caption").fill("New photo schedule");
   await composer.getByLabel("Schedule for", { exact: true }).fill("2099-12-25T10:30");

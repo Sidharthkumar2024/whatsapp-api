@@ -13,7 +13,6 @@ import {
 import { requirePermission } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { simulateFlow } from "../services/flow/simulator";
-import { waitsForButtonReply } from "../services/flow/buttonReply";
 import { listNodeTypes } from "../services/flow/nodes";
 import { generateFlowFromPrompt } from "../services/flow/flowGenerator.service";
 import { requireFeature } from "../services/features.service";
@@ -21,7 +20,7 @@ import { summarizeFlowRuns } from "../services/flowAnalytics.service";
 import { listNativeChannelOptions, NATIVE_AI_CHANNELS } from "../services/aiAgentChannelBinding.service";
 import { nativeFlowCapabilities } from "../services/flow/nativeFlowCapabilities";
 import { listNativeFlowBindings, replaceNativeFlowBindings } from "../services/flow/nativeFlowBinding.service";
-import { createFlowSchema, flowDefinitionSchema, validateConfiguredRoutes, validateFlowDefinition, validateIncomingTrigger } from "../services/flow/flowValidation";
+import { createFlowSchema, flowDefinitionSchema, validateFlowDefinition, validateIncomingTrigger } from "../services/flow/flowValidation";
 import {
   draftContent, flowContent, flowNotFound, publishFlow, recordRuntimeVersion, requireVersion,
   saveFlowDraft, updateFlowDirectly, versionSummaryFields, type FlowContent,
@@ -308,11 +307,8 @@ router.patch(
           } else if ((body.isActive && !flow.isActive) || (body.isPublished && !flow.isPublished)) {
             const existingDefinition = flowDefinitionSchema.safeParse(readDefinition(flow));
             if (existingDefinition.success) {
-              if (existingDefinition.data.nodes.some(waitsForButtonReply)) {
-                validateFlowDefinition(existingDefinition.data, true);
-              } else {
-                validateConfiguredRoutes(existingDefinition.data.nodes);
-              }
+              // The switch must be as strict as Publish: an unfinished bot would fail on its first customer.
+              validateFlowDefinition(existingDefinition.data, true);
             }
           }
           const savedDefinition = flowDefinitionSchema.safeParse(readDefinition(flow));

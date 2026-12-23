@@ -156,7 +156,7 @@ router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction)
     });
 
     await logAudit({
-      tenantId: auditTenant(req, product.id),
+      tenantId: req.tenantId ?? null,
       userId: req.userId!,
       action: "CREATE",
       resource: "Product",
@@ -330,7 +330,7 @@ router.post(
       });
 
       await logAudit({
-        tenantId: auditTenant(req, product.id),
+        tenantId: req.tenantId ?? null,
         userId: req.userId!,
         action: "CREATE",
         resource: "ProductAddOn",
@@ -379,7 +379,7 @@ router.patch(
       });
 
       await logAudit({
-        tenantId: auditTenant(req, product.id),
+        tenantId: req.tenantId ?? null,
         userId: req.userId!,
         action: "UPDATE",
         resource: "ProductAddOn",
@@ -419,7 +419,7 @@ router.patch(
       });
 
       await logAudit({
-        tenantId: auditTenant(req, product.id),
+        tenantId: req.tenantId ?? null,
         userId: req.userId!,
         action: "UPDATE",
         resource: "Product",

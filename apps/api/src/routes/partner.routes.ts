@@ -1,3 +1,5 @@
+import { queryBoolean } from "../lib/queryBoolean";
+import { planPeriodEnd } from "../lib/planPeriod";
 import { getPartnerPricingCatalog } from "../services/partnerPricingCatalog.service";
 import { getManagedResellerSubdomain, reserveManagedResellerSubdomain } from "../services/managedResellerSubdomain.service";
 import { paidWhiteLabelSetupAvailable } from "../services/domain.service";
@@ -338,17 +340,6 @@ function tenantLimitDataFromPlan(plan: {
   };
 }
 
-function defaultSubscriptionEnd(start: Date, billingCycle: string): Date {
-  const normalized = billingCycle.trim().toLowerCase();
-  const end = new Date(start);
-  if (normalized === "annual" || normalized === "yearly") {
-    end.setFullYear(end.getFullYear() + 1);
-  } else {
-    end.setMonth(end.getMonth() + 1);
-  }
-  return end;
-}
-
 // GET /api/v1/partner/plans
 //
 // Partner onboarding uses the same SuperAdmin-managed plan catalog as the
@@ -592,7 +583,7 @@ router.get(
       const partner = await assertPartnerTenant(req.tenantId!);
       const query = z
         .object({
-          refresh: z.coerce.boolean().default(false),
+          refresh: queryBoolean().default(false),
           limit: z.coerce.number().int().min(1).max(100).default(25),
         })
         .parse(req.query);
@@ -882,7 +873,7 @@ router.post(
                 planId: selectedPlan.id,
                 status: SubscriptionStatus.ACTIVE,
                 currentPeriodStart: subscriptionStart,
-                currentPeriodEnd: defaultSubscriptionEnd(
+                currentPeriodEnd: planPeriodEnd(
                   subscriptionStart,
                   selectedPlan.billingCycle,
                 ),
@@ -1187,7 +1178,7 @@ router.patch(
               planId: plan.id,
               status: SubscriptionStatus.ACTIVE,
               currentPeriodStart: start,
-              currentPeriodEnd: defaultSubscriptionEnd(
+              currentPeriodEnd: planPeriodEnd(
                 start,
                 plan.billingCycle,
               ),

@@ -67,7 +67,9 @@ export async function dispatchFlowTriggers(args: {
         trigger: args.trigger,
       },
       select: { id: true, triggerKeywords: true, ...(groupedInboundTriggers.has(args.trigger) ? { nodes: true } : {}) },
-      ...(groupedInboundTriggers.has(args.trigger) ? {} : { take: MAX_RUNS_PER_EVENT + 1 }),
+      // Bots for other tags are filtered out below, so a limit here could hide the matching one.
+      ...(groupedInboundTriggers.has(args.trigger) || args.trigger === "tag_added" ? {} : { take: MAX_RUNS_PER_EVENT + 1 }),
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
 
     const matched =

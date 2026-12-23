@@ -4,6 +4,7 @@
 // mutates their own notifications.
 // ============================================================================
 
+import { queryBoolean } from "../lib/queryBoolean";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
@@ -18,7 +19,7 @@ const router = Router();
 router.use(requireAuth, requireTenantScope);
 
 const listSchema = z.object({
-  unreadOnly: z.coerce.boolean().optional(),
+  unreadOnly: queryBoolean().optional(),
   page: z.coerce.number().int().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });

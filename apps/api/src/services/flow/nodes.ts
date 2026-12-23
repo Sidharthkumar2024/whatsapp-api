@@ -535,8 +535,8 @@ const aiResponseHandler: NodeHandler = {
     // conversations the AI needs recent context to draft a relevant
     // reply; the original greeting is useless. desc + take, then
     // reverse before handing to the suggester.
-    const conversation = await prisma.conversation.findUnique({
-      where: { id: ctx.conversationId },
+    const conversation = await prisma.conversation.findFirst({
+      where: { id: ctx.conversationId, tenantId: ctx.tenantId },
       include: {
         contact: { select: { name: true } },
         tenant: { select: { name: true } },

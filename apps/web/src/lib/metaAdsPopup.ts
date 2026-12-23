@@ -1,3 +1,5 @@
+export type MetaAdsOutcome = "success" | "error" | "choose" | "no-accounts" | "closed";
+
 /** Only a trusted Meta authorization URL may navigate the reserved popup. */
 export function metaAdsAuthorizationUrl(value: string): string {
   const url = new URL(value);
@@ -6,11 +8,11 @@ export function metaAdsAuthorizationUrl(value: string): string {
 }
 
 /** Observe only the owned popup and an exact same-origin return route. */
-export function waitForMetaAdsPopup(popup: Window, origin: string, signal: AbortSignal): Promise<"success" | "error" | "closed"> {
+export function waitForMetaAdsPopup(popup: Window, origin: string, signal: AbortSignal): Promise<MetaAdsOutcome> {
   return new Promise((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = Date.now() + 10 * 60_000;
-    const finish = (outcome?: "success" | "error" | "closed", error?: Error) => {
+    const finish = (outcome?: MetaAdsOutcome, error?: Error) => {
       clearTimeout(timer); signal.removeEventListener("abort", cancel);
       if (error) reject(error); else resolve(outcome!);
     };
@@ -22,7 +24,7 @@ export function waitForMetaAdsPopup(popup: Window, origin: string, signal: Abort
         const url = new URL(popup.location.href);
         if (url.origin === origin && url.pathname === "/meta-ads") {
           const outcome = url.searchParams.get("oauth");
-          if (outcome === "success" || outcome === "error") { finish(outcome); return; }
+          if (outcome === "success" || outcome === "error" || outcome === "choose" || outcome === "no-accounts") { finish(outcome); return; }
         }
       } catch { /* Cross-origin Meta window: wait for the verified return. */ }
       if (Date.now() >= deadline) { finish(undefined, new Error("Meta sign-in timed out. Check the saved connection before trying again.")); return; }

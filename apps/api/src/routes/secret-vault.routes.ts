@@ -1,3 +1,4 @@
+import { queryBoolean } from "../lib/queryBoolean";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { SecretProvider, SecretStatus } from "@nexaflow/db";
@@ -35,7 +36,7 @@ function contextFor(req: RequestWithAuth) {
 
 const listSchema = z.object({
   provider: z.nativeEnum(SecretProvider).optional(),
-  includeDisabled: z.coerce.boolean().optional(),
+  includeDisabled: queryBoolean().optional(),
 });
 
 const createSchema = z.object({

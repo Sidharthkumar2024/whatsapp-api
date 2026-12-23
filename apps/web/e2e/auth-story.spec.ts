@@ -37,7 +37,7 @@ for (const path of ["/login", "/signup"]) for (const [width, height] of [[1024, 
   });
 }
 
-test("sign-up slides change by themselves, by hand, and stop when paused", async ({ page }) => {
+test("sign-up slides change by themselves, by hand, and stop once picked", async ({ page }) => {
   await page.clock.install();
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page, "/signup");
@@ -48,8 +48,7 @@ test("sign-up slides change by themselves, by hand, and stop when paused", async
   await expect(page.getByText("Follow-ups nobody forgets", { exact: true })).toBeVisible();
   await page.clock.runFor(13000);
   await expect(page.getByText("Follow-ups nobody forgets", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Play the picture" }).click();
-  await expect(page.getByRole("button", { name: "Pause the picture" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Pause|Play) / })).toHaveCount(0);
 });
 
 test("a long form does not stretch the picture", async ({ page }) => {

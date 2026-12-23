@@ -1,3 +1,4 @@
+import { addPlanMonths as addMonths } from "../lib/planPeriod";
 import { assertPartnerFirstTermPaid, firstTermPaymentRequired, firstTermPaymentSelect } from "./partnerFirstTerm.service";
 import { prisma, Prisma, SubscriptionStatus } from "@nexaflow/db";
 import { ApiError, ErrorCodes, WalletTransactionDirection, WalletTransactionType, WalletType } from "@nexaflow/shared";
@@ -24,12 +25,6 @@ import { levelOf, normalizeDiscounts, quoteUpgrade, quoteYear, type PartnerLevel
 type Tx = Prisma.TransactionClient;
 const YEAR_MONTHS = 12;
 const RENEW_WINDOW_DAYS = 30;
-
-function addMonths(date: Date, months: number): Date {
-  const d = new Date(date);
-  d.setUTCMonth(d.getUTCMonth() + months);
-  return d;
-}
 
 // ---------------------------------------------------------------------------
 // Tiers (Super Admin)

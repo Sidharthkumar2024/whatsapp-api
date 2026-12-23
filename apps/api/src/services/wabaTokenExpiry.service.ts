@@ -94,7 +94,7 @@ export async function scanWabaTokenExpiry(now = new Date()): Promise<ScanResult>
     await prisma.tenant.update({
       where: { id: t.id },
       data: {
-        wabaLastSyncError: `WhatsApp access token expires in ${days} day(s) (${expiresAt.toISOString()}). Re-run Connect with Meta to refresh.`,
+        wabaLastSyncError: `WhatsApp access token expires in ${days} day(s) (${expiresAt.toISOString()}). Re-run Connect now to refresh.`,
         wabaTokenExpiryWarnedAt: now,
       },
     });
@@ -114,7 +114,7 @@ export async function scanWabaTokenExpiry(now = new Date()): Promise<ScanResult>
     await prisma.tenant.update({
       where: { id: t.id },
       data: {
-        wabaLastSyncError: `WhatsApp access token expired at ${expiresAt.toISOString()}. Re-run Connect with Meta.`,
+        wabaLastSyncError: `WhatsApp access token expired at ${expiresAt.toISOString()}. Re-run Connect now.`,
         wabaTokenExpiryWarnedAt: now,
       },
     });

@@ -4,7 +4,7 @@
 // it, the workspace shows it working, then the finished screen. All names and
 // figures are sample data.
 
-import { ArrowUp, CalendarCheck, Check, Headphones, Home, Inbox, Loader2, Megaphone, MousePointer2, Pause, Play, ShoppingBag, Sparkles, Users, type LucideIcon } from "lucide-react";
+import { ArrowUp, CalendarCheck, Check, Headphones, Home, Inbox, Loader2, Megaphone, MousePointer2, ShoppingBag, Sparkles, Users, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { PRODUCT_NAME } from "../../../lib/brand";
 import styles from "./stage.module.css";
@@ -88,7 +88,6 @@ export function HeroStage() {
     <p className={styles.ready}><i aria-hidden="true" />Your helpers are ready</p>
     <div className={styles.promptRow}>
       <p className={styles.prompt}><Sparkles size={19} aria-hidden="true" /><span key={`${active}-${turn}`} className={styles.typed}>{task.ask}</span><span className={styles.send} data-sent={beat > 0 || undefined} aria-hidden="true"><ArrowUp size={18} /></span></p>
-      <button type="button" className={styles.pause} onClick={() => setPlaying((on) => !on)} aria-label={playing ? "Pause examples" : "Play examples"}>{playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}</button>
     </div>
     <svg className={styles.wires} viewBox="0 0 1000 60" preserveAspectRatio="none" aria-hidden="true">{[125, 375, 625, 875].map((x, index) => <path key={x} data-active={index === active || undefined} d={`M500 0C500 40 ${x} 18 ${x} 60`} />)}</svg>
     <div className={styles.agents}>{TASKS.map(({ Icon, name, tag }, index) => <button key={name} type="button" aria-pressed={index === active} onClick={() => choose(index)}>

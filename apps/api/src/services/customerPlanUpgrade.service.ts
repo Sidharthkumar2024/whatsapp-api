@@ -1,8 +1,11 @@
+import { addPlanMonths, customerPlanPeriodMonths } from "../lib/planPeriod";
 import type { Prisma } from "@nexaflow/db";
 
 const dayMs = 86_400_000;
 const historicalActivationWindowMs = 10 * 60_000;
 const ranks = ["STARTER", "SOLO", "GROWTH", "PRO", "PRO_PLUS"];
+
+export { addPlanMonths, customerPlanPeriodMonths };
 
 export type UpgradeFunding = {
   checkoutId: string;
@@ -26,31 +29,6 @@ type ActiveSubscription = {
 export function directPlanRank(name: string): number | undefined {
   const rank = ranks.indexOf(name);
   return rank < 0 ? undefined : rank;
-}
-
-export function customerPlanPeriodMonths(cycle: string) {
-  switch (cycle.trim().toLowerCase()) {
-    case "annual":
-    case "yearly":
-      return 12;
-    case "quarterly":
-      return 3;
-    case "monthly":
-      return 1;
-    default:
-      return null;
-  }
-}
-
-export function addPlanMonths(start: Date, months: number) {
-  const end = new Date(start);
-  const day = end.getUTCDate();
-  end.setUTCDate(1);
-  end.setUTCMonth(end.getUTCMonth() + months);
-  const lastDay = new Date(end);
-  lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0);
-  end.setUTCDate(Math.min(day, lastDay.getUTCDate()));
-  return end;
 }
 
 export async function readUpgradeFunding(

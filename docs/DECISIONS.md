@@ -3144,7 +3144,7 @@ in the repository, and invented proof would mislead visitors.
   review band shows product facts instead.
 - Links and pictures must use `https://`. The API rejects others and the public
   reader ignores them. No average rating is calculated from chosen reviews.
-- Homepage samples are labelled as samples, can be paused and do not start for
+- Homepage samples are labelled as samples, stop when used (ADR-124) and do not start for
   visitors who prefer less motion.
 - Cards that spread from the logo grow as one grid. Separate timings per card
   let them cross each other in the middle of the scroll.
@@ -3207,7 +3207,7 @@ pixel offsets, so they overlapped on small phones and grew past the screen on
 large ones. They now take their size from their container and the screen height.
 
 - The rings use one script clock and positions relative to the box. They stop
-  off screen, while someone points at or tabs into them, with the pause button,
+  off screen, while someone points at or tabs into them, (ADR-124 removed the pause button)
   and for visitors who prefer less motion.
 - The "One inbox" cards sit in columns of 2, 3, 4 and 5 and grow from one point
   at one rate, so they cannot cross. Below 1024px they are a plain grid.
@@ -3240,4 +3240,55 @@ used the same drawn demo everywhere and never showed the app itself.
   content"; built-in words are only the fallback. On a partner's domain the
   picture uses the partner's initial and colour, and our free plan is not mentioned.
 - No customer logos or customer counts are shown until real ones exist (ADR-116).
-- Motion can be paused and is off for people who prefer less motion.
+- Motion stops when used (ADR-124) and is off for people who prefer less motion.
+
+## ADR-122 — Accounts are connected by signing in, never by typing a token (2026-12-24)
+
+Customers were asked for WABA IDs, Page IDs and access tokens on six screens.
+Those forms are gone; each channel has one "Connect now" button.
+
+- `assertManualConnectAllowed` refuses typed Meta and Google Ads credentials on
+  the WhatsApp, Instagram, Social, Meta Ads and Google Ads routes with 403.
+  Saved connections keep working and a saved token can still be removed.
+  `MANUAL_CREDENTIAL_CONNECT_ENABLED=true` reopens the routes for an operator
+  recovery; there is no screen for it. **Risk:** where Meta sign-in is not set up
+  or approved, nobody can connect a new account until it is.
+- The Meta sign-in has a purpose, `publish` or `inbox` (see
+  `META_PUBLISHING_CONNECT.md`). `inbox` subscribes the Page to message events
+  itself, so there is no webhook step for the customer.
+- `account_type` is no longer requested from Meta: that field does not exist on an
+  Instagram account reached through Facebook Login.
+- Meta Ads no longer needs a typed ad account ID. One account is saved directly;
+  with several, the person picks from a list held encrypted for ten minutes for
+  that person only. Google Ads still needs the customer ID, but no token.
+- Ads sign-in is now tied to the browser that started it, and the person's
+  permission is checked again when it returns.
+- Services without a sign-in flow for us (Telegram bot, payment gateways, SMS,
+  email, AI providers) still use their own keys.
+
+## ADR-123 — One plan-length rule, and history for every change (2026-12-24)
+
+- `lib/planPeriod.ts` is the only place that turns a billing cycle into an end
+  date or a monthly amount. Super admin and partner plan changes used to treat a
+  quarterly plan as one month, and revenue figures counted its full price as
+  monthly. Month-end dates now stay in the target month (31 January + 1 month is
+  the end of February).
+- `queryBoolean()` replaces `z.coerce.boolean()` in routes, which read the text
+  `false` as true.
+- `auditAfter(action, resource)` records a change on routes whose service writes
+  no history itself. It stores field names only, never values, so keys and message
+  text cannot reach the log.
+- Platform-level history uses `tenantId: null`. Entries that skipped a super admin
+  without a tenant, or used a product or user id as the tenant, never got saved.
+- Super admin AI tools run as the platform: no customer wallet is checked or
+  charged. Their token use goes to the server log, because `AiUsage` needs a tenant.
+
+## ADR-124 — No pause buttons on public pages (2026-12-24)
+
+- The owner asked for the round pause buttons to go from every moving sample on
+  the public, sign-in and sign-up pages. They were removed, not hidden.
+- Movement still stops for good when someone picks a sample or reaches it with
+  the keyboard, stays off for people who prefer less motion, and rests while off
+  screen. Video players and "Pause bot" in the inbox are real controls and stay.
+- Trade-off: a reader using only a mouse has no separate stop control, which
+  WCAG 2.2.2 asks for on content that moves by itself for over five seconds.

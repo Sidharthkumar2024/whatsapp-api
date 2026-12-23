@@ -9,11 +9,10 @@ import { useMetaSignupSetup } from "../../hooks/useMetaSignupSetup";
 type SignupResult = { id: string; webhookSubscribed: boolean };
 type PhoneHealth = { status: "available" | "unavailable"; phoneStatus?: string | null };
 
-export function SecondaryNumberSignup({ numberId, onConnected, onManualSetup, disabled = false, triggerLabel = "Connect extra number with Meta" }: {
+export function SecondaryNumberSignup({ numberId, onConnected, disabled = false, triggerLabel = "Connect extra number with Meta" }: {
   numberId?: string;
   triggerLabel?: string;
   disabled?: boolean;
-  onManualSetup?: () => void;
   onConnected: (result: SignupResult & { registered: boolean }) => void;
 }) {
   const { setup, error: setupError, retry } = useMetaSignupSetup();
@@ -83,7 +82,7 @@ export function SecondaryNumberSignup({ numberId, onConnected, onManualSetup, di
   const message = error || setupError;
   const feedback = <>
     {setup === undefined && <p role="status" className="text-xs text-[var(--nx-muted)]">Loading Meta sign-in…</p>}
-    {setup === null && !setupError && <p role="status" className="text-xs text-[var(--nx-muted)]">Meta sign-in needs platform setup. Ask your administrator to finish Meta configuration, or review manual setup.</p>}
+    {setup === null && !setupError && <p role="status" className="text-xs text-[var(--nx-muted)]">Meta sign-in needs platform setup. Ask your administrator to finish Meta configuration.</p>}
     {setupError && <button type="button" className="nx-workspace-button min-h-10" onClick={retry}>Retry loading Meta sign-in</button>}
     {message && <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{message}</p>}
   </>;
@@ -124,10 +123,9 @@ export function SecondaryNumberSignup({ numberId, onConnected, onManualSetup, di
         <section className="space-y-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
           <h3 className="font-semibold">Connect automatically with Meta</h3>
           <p className="text-sm leading-6 text-[var(--nx-muted)]">Choose another Cloud API number you control. Approve access and select its business account and phone number in Meta. This adds an extra number and keeps your primary sender.</p>
-          <button type="button" disabled={!setup || busy} className="nx-workspace-button nx-workspace-button-primary min-h-10" onClick={() => void connect()}>{busy ? authorizing ? "Connecting with Meta…" : "Saving number…" : "Continue with Meta"}</button>
+          <button type="button" disabled={!setup || busy} className="nx-workspace-button nx-workspace-button-primary min-h-10" onClick={() => void connect()}>{busy ? authorizing ? "Connecting with Meta…" : "Saving number…" : "Connect now"}</button>
           {progress}{feedback}
         </section>
-        <section className="mt-4 space-y-2"><h3 className="font-semibold">Already have Meta credentials?</h3><p className="text-sm leading-6 text-[var(--nx-muted)]">Manual setup is available for a WhatsApp account and phone number you already manage.</p><Link href="/whatsapp-settings#whatsapp-numbers" className="nx-workspace-button min-h-10" aria-disabled={busy && !authorizing} onClick={event => { if (busy && !authorizing) event.preventDefault(); else { closeChoice(); onManualSetup?.(); } }}>Open manual number setup</Link></section>
         <section className="mt-4 space-y-2 border-t border-[var(--nx-border)] pt-4"><h3 className="font-semibold">Business app or another provider</h3><p className="text-sm leading-6 text-[var(--nx-muted)]">Coexistence and provider moves have separate prerequisites and guided support.</p><Link href="/whatsapp-settings#number-setup-options" aria-disabled={busy && !authorizing} onClick={event => { if (busy && !authorizing) event.preventDefault(); else closeChoice(); }} className="nx-workspace-button min-h-10">Review existing-number options</Link></section></>}
       </dialog>}
     </div>

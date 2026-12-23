@@ -3,7 +3,7 @@
 // Message types a business can send, each built up step by step on a phone.
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Bot, Check, ClipboardList, CreditCard, ExternalLink, GalleryHorizontal, ImageIcon, PackageCheck, Pause, Play, type LucideIcon } from "lucide-react";
+import { ArrowRight, Bot, Check, ClipboardList, CreditCard, ExternalLink, GalleryHorizontal, ImageIcon, PackageCheck, type LucideIcon } from "lucide-react";
 import { useId, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { PhoneFrame } from "./PhoneFrame";
 import styles from "./showcase.module.css";
@@ -52,7 +52,7 @@ const TURNS = STORIES.flatMap((story, tab) => story.shots.map((_, shot) => ({ ta
 const TURN = 3600;
 
 export function MessageShowcase() {
-  const { box, active, playing, canPlay, wanted, choose, toggle } = useTurns(TURNS.length, TURN);
+  const { box, active, playing, choose } = useTurns(TURNS.length, TURN);
   const id = useId();
   const now = TURNS[active];
   const open = (tab: number, shot = 0) => choose(TURNS.findIndex((turn) => turn.tab === tab && turn.shot === shot));
@@ -70,7 +70,6 @@ export function MessageShowcase() {
       </button>)}
     </div>
     <div className={styles.stage}>
-      {canPlay && <button type="button" className={styles.pause} onClick={toggle} aria-label={wanted ? "Pause message examples" : "Play message examples"}>{wanted ? <Pause size={17} aria-hidden="true" /> : <Play size={17} aria-hidden="true" />}</button>}
       {STORIES.map((story, tab) => {
         const at = tab === now.tab ? now.shot : 0;
         const shot = story.shots[at];

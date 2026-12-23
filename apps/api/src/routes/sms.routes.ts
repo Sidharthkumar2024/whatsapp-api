@@ -2,6 +2,7 @@
 // SMS gateway — tenant-scoped config + send + log. Gated by TEAM_MANAGE.
 // ============================================================================
 
+import { auditAfter } from "../middleware/auditAfter";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
@@ -77,7 +78,7 @@ router.get("/config", async (req: RequestWithAuth, res: Response, next: NextFunc
   }
 });
 
-router.put("/config", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.put("/config", auditAfter("UPDATE", "SmsConfig"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = configSchema.parse(req.body);
     res.json({ success: true, data: await upsertConfig(req.tenantId!, body) });
@@ -97,7 +98,7 @@ router.post("/send", requirePermission(Permissions.CAMPAIGN_SEND), requireFeatur
   }
 });
 
-router.post("/broadcast", requirePermission(Permissions.CAMPAIGN_SEND), requireFeature("campaigns"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.post("/broadcast", auditAfter("CREATE", "SmsBroadcast"), requirePermission(Permissions.CAMPAIGN_SEND), requireFeature("campaigns"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const { segmentId, body } = broadcastSchema.parse(req.body);
     const result = await broadcastToSegment(req.tenantId!, segmentId, body, req.userId!);

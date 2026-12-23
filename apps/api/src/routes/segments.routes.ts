@@ -3,6 +3,7 @@
 // CONTACT_READ, writes by CONTACT_CREATE, delete by CONTACT_DELETE.
 // ============================================================================
 
+import { auditAfter } from "../middleware/auditAfter";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { Permissions } from "@nexaflow/shared";
@@ -85,7 +86,7 @@ router.get(
 );
 
 router.post(
-  "/",
+  "/", auditAfter("CREATE", "ContactSegment"),
   requirePermission(Permissions.CONTACT_CREATE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
@@ -98,7 +99,7 @@ router.post(
 );
 
 router.patch(
-  "/:id",
+  "/:id", auditAfter("UPDATE", "ContactSegment"),
   requirePermission(Permissions.CONTACT_CREATE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
@@ -111,7 +112,7 @@ router.patch(
 );
 
 router.delete(
-  "/:id",
+  "/:id", auditAfter("DELETE", "ContactSegment"),
   requirePermission(Permissions.CONTACT_DELETE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {

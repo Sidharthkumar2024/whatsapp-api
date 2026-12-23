@@ -3,6 +3,7 @@
 // Final Currency/Language PDF §7.
 // ============================================================================
 
+import { queryBoolean } from "../lib/queryBoolean";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { UserRole } from "@nexaflow/shared";
@@ -33,7 +34,7 @@ const upsertCurrencySchema = z.object({
 });
 
 const listSchema = z.object({
-  activeOnly: z.coerce.boolean().optional(),
+  activeOnly: queryBoolean().optional(),
 });
 
 const customerSettingSchema = z.object({

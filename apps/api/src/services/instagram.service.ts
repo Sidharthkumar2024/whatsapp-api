@@ -1,3 +1,4 @@
+import { encryptToken } from "../lib/tokenCrypto";
 import { assertNativeConnectionCapacity } from "./planConnectionLimits.service";
 import { lockPlanConnectionTenant } from "./planEntitlements.service";
 import { prisma, ConversationChannel } from "@nexaflow/db";
@@ -107,7 +108,7 @@ export async function upsertAccount(tenantId: string, input: AccountInput): Prom
     pageId: input.pageId?.trim() || null,
     connected,
     connectedAt: connected ? new Date() : null,
-    ...(input.accessToken ? { accessToken: input.accessToken } : {}),
+    ...(input.accessToken ? { accessToken: encryptToken(input.accessToken) } : {}),
   };
   const row = await prisma.$transaction(async tx => {
     if (connected) await lockPlanConnectionTenant(tx, tenantId);

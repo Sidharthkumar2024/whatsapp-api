@@ -160,7 +160,7 @@ test("Home preserves Inbox access while retrying and minimizing setup", async ({
   const connection = home.getByRole("region", { name: "Connect WhatsApp Business" });
   const connect = connection.getByRole("link", { name: "Connect now" });
   await expect(connect).toHaveAttribute("href", "/whatsapp-settings#number-setup-options");
-  await expect(connection.getByRole("link", { name: "Other setup options" })).toHaveAttribute("href", "/whatsapp-settings#advanced-whatsapp-heading");
+  await expect(connection.getByRole("link", { name: "Other setup options" })).toHaveAttribute("href", "/whatsapp-settings#number-setup-options");
   await expect(home.getByRole("region", { name: "WhatsApp Business connected" })).toHaveCount(0);
   await expect(home.getByText("Setup progress could not be loaded.")).toBeVisible();
   data.restoreSetup();

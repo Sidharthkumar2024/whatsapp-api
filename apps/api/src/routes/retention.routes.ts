@@ -1,3 +1,4 @@
+import { queryBoolean } from "../lib/queryBoolean";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { Permissions } from "@nexaflow/shared";
@@ -28,7 +29,7 @@ router.use(
 );
 
 const listSchema = z.object({
-  refresh: z.coerce.boolean().default(false),
+  refresh: queryBoolean().default(false),
   tier: z.nativeEnum(RetentionTier).optional(),
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });

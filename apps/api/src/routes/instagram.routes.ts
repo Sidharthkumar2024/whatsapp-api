@@ -6,6 +6,7 @@
 import { Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
+import { assertManualConnectAllowed } from "../lib/manualConnect";
 import { Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
@@ -147,7 +148,12 @@ router.get("/account", async (req: RequestWithAuth, res: Response, next: NextFun
 
 router.put("/account", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    res.json({ success: true, data: await upsertAccount(req.tenantId!, accountSchema.parse(req.body)) });
+    const body = accountSchema.parse(req.body);
+    if (body.connected !== false || body.accessToken) assertManualConnectAllowed();
+    const data = await upsertAccount(req.tenantId!, body);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "InstagramAccount", resourceId: req.tenantId!,
+      newValues: { igUserId: data.igUserId, connected: data.connected }, ...extractRequestMeta(req) });
+    res.json({ success: true, data });
   } catch (err) {
     next(err);
   }
@@ -155,7 +161,10 @@ router.put("/account", async (req: RequestWithAuth, res: Response, next: NextFun
 
 router.post("/account/disconnect", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    res.json({ success: true, data: await disconnectAccount(req.tenantId!) });
+    const data = await disconnectAccount(req.tenantId!);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "InstagramAccount", resourceId: req.tenantId!,
+      newValues: { connected: false }, ...extractRequestMeta(req) });
+    res.json({ success: true, data });
   } catch (err) {
     next(err);
   }

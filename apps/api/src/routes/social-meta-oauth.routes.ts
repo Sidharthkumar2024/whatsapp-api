@@ -1,4 +1,4 @@
-import { Router, type Request } from "express";
+import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, type RequestWithAuth } from "../middleware/auth";
@@ -34,25 +34,31 @@ router.get("/callback", async (req: Request, res, next) => {
   }
 });
 
-router.use(requireAuth, requireTenantScope, requirePermission(Permissions.SOCIAL_MANAGE));
-router.get("/readiness", async (_req, res, next) => {
+router.use(requireAuth, requireTenantScope);
+/** Messages follow team management, like the rest of the inbox setup; posts need publishing access. */
+const mayConnect = (req: RequestWithAuth, res: Response, next: NextFunction) =>
+  requirePermission(req.body?.purpose === "inbox" ? Permissions.TEAM_MANAGE : Permissions.SOCIAL_MANAGE)(req, res, next);
+/** Reads: either kind may look. The service then checks the attempt's own purpose. */
+const mayRead = (req: RequestWithAuth, res: Response, next: NextFunction) =>
+  requirePermission(Permissions.SOCIAL_MANAGE)(req, res, error => error ? requirePermission(Permissions.TEAM_MANAGE)(req, res, next) : next());
+router.get("/readiness", mayRead, async (_req, res, next) => {
   try { res.json({ success: true, data: await metaConnectReadiness() }); } catch (error) { next(error); }
 });
-router.post("/start", async (req: RequestWithAuth, res, next) => {
+router.post("/start", mayConnect, async (req: RequestWithAuth, res, next) => {
   try {
-    if (req.impersonating) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "End impersonation before connecting a Meta publishing account.");
-    const body = z.object({ platform: z.enum(["FACEBOOK", "INSTAGRAM"]), returnTo: z.enum(["social", "channels"]).optional() }).strict().parse(req.body);
-    const started = await startMetaConnect(actor(req), body.platform, body.returnTo);
+    if (req.impersonating) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "End impersonation before connecting a Meta account.");
+    const body = z.object({ platform: z.enum(["FACEBOOK", "INSTAGRAM"]), returnTo: z.enum(["social", "channels", "instagram"]).optional(), purpose: z.enum(["publish", "inbox"]).optional() }).strict().parse(req.body);
+    const started = await startMetaConnect(actor(req), body.platform, body.returnTo, body.purpose);
     res.cookie(cookieName(started.state, started.secure), started.browserNonce, { httpOnly: true, secure: started.secure, sameSite: "lax", path: "/", maxAge: META_CONNECT_TTL_SECONDS * 1000 });
     res.json({ success: true, data: { authorizationUrl: started.authorizationUrl, attemptId: started.attemptId, expiresInSeconds: started.expiresInSeconds } });
   } catch (error) { next(error); }
 });
-router.get("/attempts/:id", async (req: RequestWithAuth, res, next) => {
+router.get("/attempts/:id", mayRead, async (req: RequestWithAuth, res, next) => {
   try { res.json({ success: true, data: await getMetaConnectAttempt(actor(req), req.params.id) }); } catch (error) { next(error); }
 });
-router.post("/attempts/:id/select", async (req: RequestWithAuth, res, next) => {
+router.post("/attempts/:id/select", mayRead, async (req: RequestWithAuth, res, next) => {
   try {
-    if (req.impersonating) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "End impersonation before connecting a Meta publishing account.");
+    if (req.impersonating) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "End impersonation before connecting a Meta account.");
     const body = z.object({ assetId: z.string().regex(/^[1-9][0-9]{0,39}$/) }).strict().parse(req.body);
     const result = await selectMetaConnectAsset(actor(req), req.params.id, body.assetId, extractRequestMeta(req));
     res.json({ success: true, data: result });

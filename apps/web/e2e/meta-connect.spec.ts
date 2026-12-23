@@ -57,16 +57,14 @@ async function fixture(page: Page, baseURL: string, options: {
   return { calls, writes, state, releaseAttempt };
 }
 
-test("missing Meta setup keeps Connect now disabled and manual credentials under Advanced", async ({ page, baseURL }) => {
+test("missing Meta setup keeps Connect now disabled and never asks for a token", async ({ page, baseURL }) => {
   const f = await fixture(page, baseURL!, { configured: false });
   await page.goto("/social");
   await expect(connectRegion(page)).toContainText("Meta sign-in needs platform setup");
   await expect(page.getByRole("button", { name: "Connect Instagram now" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Connect Facebook now" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Connect account", exact: true })).toBeHidden();
-  await page.getByText("Advanced manual connection", { exact: true }).click();
-  await page.getByRole("button", { name: "Connect account", exact: true }).click();
-  await expect(page.getByRole("form", { name: "Publishing connection" }).getByLabel("Access token")).toBeVisible();
+  await expect(page.getByText(/manual connection/i)).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Accounts", exact: true }).getByRole("textbox")).toHaveCount(0);
   expect(f.writes).toEqual([]);
 });
 
@@ -180,7 +178,9 @@ for (const restricted of ["permission", "product", "channels"] as const) test(`M
   await page.goto("/channels");
   await expect(page.getByRole("heading", { name: "Connected channels", exact: true })).toBeVisible();
   await expect(connectRegion(page)).toHaveCount(0);
-  expect(f.calls.some(path => path.startsWith(endpoint))).toBe(false);
+  // Messages do not need the publishing product, so that card may still check sign-in.
+  if (restricted !== "product") expect(f.calls.some(path => path.startsWith(endpoint))).toBe(false);
+  expect(f.writes).toEqual([]);
 });
 
 test("starting Meta sign-in preserves an unsaved social draft when leaving is declined", async ({ page, baseURL }) => {
@@ -191,4 +191,20 @@ test("starting Meta sign-in preserves an unsaved social draft when leaving is de
   await page.getByRole("button", { name: "Connect Instagram now" }).click();
   await expect(page.getByRole("textbox", { name: "Caption", exact: true })).toHaveValue("Keep my unsaved draft");
   expect(f.writes).toEqual([]);
+});
+
+test("messages connect from the channel card, and only that card continues the sign-in", async ({ page, baseURL }) => {
+  const f = await fixture(page, baseURL!, { platform: "INSTAGRAM" });
+  await page.goto("/channels");
+  await page.getByRole("button", { name: "Connect Instagram inbox now" }).click();
+  await expect(page).toHaveURL(/^https:\/\/www\.facebook\.com\/v25\.0\/dialog\/oauth\?/);
+  expect(f.writes).toEqual([{ path: `${endpoint}/start`, body: { platform: "INSTAGRAM", returnTo: "channels", purpose: "inbox" } }]);
+  await page.goto(`/channels?metaConnect=${attemptId}&metaInbox=INSTAGRAM`);
+  const picker = page.getByRole("form", { name: "Choose account for messages" });
+  await expect(picker).toBeVisible();
+  await expect(accountPicker(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/\/channels$/);
+  await picker.getByRole("combobox").selectOption("asset-2");
+  await picker.getByRole("button", { name: "Save selected account" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Instagram is connected" })).toBeVisible();
 });

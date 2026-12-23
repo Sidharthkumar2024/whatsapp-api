@@ -1,3 +1,4 @@
+import { queryBoolean } from "../lib/queryBoolean";
 import { getRedis } from "../lib/redis";
 import { sendWhatsAppReadReceipt } from "../services/whatsappReadReceipt.service";
 import { Router, Response, NextFunction } from "express";
@@ -122,7 +123,7 @@ const listSchema = z.object({
   // Cursor-based pagination (T-102). Opaque base64 token returned in
   // `nextCursor` on the previous page.
   cursor: z.string().min(1).max(128).optional(),
-  assignedToMe: z.coerce.boolean().optional(),
+  assignedToMe: queryBoolean().optional(),
   assignment: z.enum(["mine", "unassigned", "assigned", "all"]).optional(),
   assignedAgentId: z.string().trim().min(1).max(64).optional(),
   isActive: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
@@ -130,7 +131,7 @@ const listSchema = z.object({
   status: z.enum(["open", "pending", "done"]).optional(),
   unreadOnly: z.literal("true").optional(),
   label: z.string().trim().min(1).max(40).optional(),
-  slaBreached: z.coerce.boolean().optional(),
+  slaBreached: queryBoolean().optional(),
   // Multi-number inbox (T-035): filter threads by the WABA number they
   // arrived on / reply from.
   wabaNumberId: inboxNumberId.optional(),

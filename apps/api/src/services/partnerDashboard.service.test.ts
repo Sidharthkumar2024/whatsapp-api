@@ -67,6 +67,7 @@ describe("partnerDashboard.service", () => {
     expect(monthlyPriceInPaisa(120_000, "annual")).toBe(10_000);
     expect(monthlyPriceInPaisa(120_000, "YEARLY")).toBe(10_000);
     expect(monthlyPriceInPaisa(4_500, "monthly")).toBe(4_500);
+    expect(monthlyPriceInPaisa(213_750, "quarterly")).toBe(71_250);
   });
 
   it("dedupes each customer to the latest active subscription and groups plans", () => {

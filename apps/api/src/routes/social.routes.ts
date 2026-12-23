@@ -3,8 +3,10 @@
 // posts + the publish worker land in following slices. Gated by SOCIAL_MANAGE.
 // ============================================================================
 
+import { auditAfter } from "../middleware/auditAfter";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
+import { assertManualConnectAllowed } from "../lib/manualConnect";
 import { Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
@@ -58,11 +60,12 @@ router.get(
 );
 
 router.post(
-  "/accounts",
+  "/accounts", auditAfter("CREATE", "SocialAccount"),
   requirePermission(Permissions.SOCIAL_MANAGE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = connectSchema.parse(req.body);
+      if (body.platform === "FACEBOOK" || body.platform === "INSTAGRAM") assertManualConnectAllowed();
       res.status(201).json({ success: true, data: await connectAccount(req.tenantId!, body) });
     } catch (err) {
       next(err);
@@ -71,7 +74,7 @@ router.post(
 );
 
 router.patch(
-  "/accounts/:id",
+  "/accounts/:id", auditAfter("UPDATE", "SocialAccount"),
   requirePermission(Permissions.SOCIAL_MANAGE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
@@ -87,7 +90,7 @@ router.patch(
 );
 
 router.delete(
-  "/accounts/:id",
+  "/accounts/:id", auditAfter("DELETE", "SocialAccount"),
   requirePermission(Permissions.SOCIAL_MANAGE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
@@ -140,7 +143,7 @@ router.get(
 );
 
 router.post(
-  "/posts",
+  "/posts", auditAfter("CREATE", "SocialPost"),
   requirePermission(Permissions.SOCIAL_MANAGE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
@@ -168,7 +171,7 @@ router.patch(
 );
 
 router.delete(
-  "/posts/:id",
+  "/posts/:id", auditAfter("DELETE", "SocialPost"),
   requirePermission(Permissions.SOCIAL_MANAGE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
@@ -182,7 +185,7 @@ router.delete(
 
 // Publish now — dispatch immediately rather than waiting for the schedule.
 router.post(
-  "/posts/:id/publish",
+  "/posts/:id/publish", auditAfter("UPDATE", "SocialPost"),
   requirePermission(Permissions.SOCIAL_MANAGE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {

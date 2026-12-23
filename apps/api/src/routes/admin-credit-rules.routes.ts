@@ -4,6 +4,7 @@
 // No hardcoded credit rules. Every mutation is audited.
 // ============================================================================
 
+import { queryBoolean } from "../lib/queryBoolean";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { UserRole } from "@nexaflow/shared";
@@ -23,7 +24,7 @@ import {
 const router = Router();
 router.use(requireAuth, requireRole(UserRole.SUPER_ADMIN));
 
-const listQuerySchema = z.object({ activeOnly: z.coerce.boolean().optional() });
+const listQuerySchema = z.object({ activeOnly: queryBoolean().optional() });
 
 const createSchema = z.object({
   action: z.string().trim().min(2).max(80),

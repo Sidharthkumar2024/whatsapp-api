@@ -11,6 +11,7 @@ import Link from "next/link";
 import { Activity, ArrowLeft, Bot, CheckCircle2, EyeOff, Facebook, GitBranch, Instagram, Layers, Link2, MessageSquare, Pencil, Plus, RefreshCw, Search, Send, Settings2, ShieldCheck, Sparkles, ThumbsUp, Trash2 } from "lucide-react";
 import { Permissions, RolePermissions, type Permission } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
+import { MetaPublishingConnect } from "../../src/components/MetaPublishingConnect";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { AutomationChannelsNav } from "../../src/components/AutomationChannelsNav";
 import { api, ApiClientError, browserSessionIsCurrent, captureBrowserSession, type BrowserSessionSnapshot } from "../../src/lib/api";
@@ -150,10 +151,6 @@ function InstagramWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
   const editorSession = useRef<BrowserSessionSnapshot | null>(null);
 
   // account fields
-  const [username, setUsername] = useState("");
-  const [igUserId, setIgUserId] = useState("");
-  const [pageId, setPageId] = useState("");
-  const [accessToken, setAccessToken] = useState("");
 
   // new rule
   const [rName, setRName] = useState("");
@@ -232,9 +229,6 @@ function InstagramWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
       setReplies(log);
       setSummary(stats);
       setAccount(a);
-      setUsername(a.username ?? "");
-      setIgUserId(a.igUserId ?? "");
-      setPageId(a.pageId ?? "");
       setRules(r.filter(rule => rule.trigger === "DM" ? instagramEnabled : rule.platform === "ALL" ? instagramEnabled || facebookEnabled : rule.platform === "FACEBOOK" ? facebookEnabled : instagramEnabled));
       setRulesLoaded(true);
     } catch (e) {
@@ -282,36 +276,6 @@ function InstagramWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
       if (!controller.signal.aborted && browserSessionIsCurrent(session)) setNumbersError(error instanceof ApiClientError ? error.message : "WhatsApp numbers could not load.");
     } finally {
       if (!controller.signal.aborted && browserSessionIsCurrent(session)) setNumbersLoading(false);
-    }
-  }
-
-  async function saveAccount() {
-    actionRequest.current?.abort();
-    const controller = new AbortController();
-    actionRequest.current = controller;
-    const session = captureBrowserSession();
-    refreshRequest.current?.abort();
-    clearAccountResults();
-    setBusy(true);
-    setErr(null);
-    setOk(null);
-    try {
-      await api.put("/api/v1/instagram/account", {
-        username: username || null,
-        igUserId: igUserId || null,
-        pageId: pageId || null,
-        accessToken: accessToken || undefined,
-        connected: true,
-      }, { signal: controller.signal });
-      if (controller.signal.aborted || !browserSessionIsCurrent(session)) return;
-      setAccessToken("");
-      setOk("Instagram account settings saved.");
-      await refresh();
-    } catch (e) {
-      if (controller.signal.aborted || !browserSessionIsCurrent(session)) return;
-      setErr(e instanceof ApiClientError ? e.message : "Unable to save account.");
-    } finally {
-      if (!controller.signal.aborted && browserSessionIsCurrent(session)) setBusy(false);
     }
   }
 
@@ -368,7 +332,6 @@ function InstagramWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
 
   function backToRules() {
     clearPostResults();
-    setAccessToken("");
     setErr(null);
     setOk(null);
     editorSession.current = null;
@@ -587,13 +550,13 @@ function InstagramWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
       {view === "account" && <div className="space-y-4">
       {instagramEnabled && auth.products?.social_scheduling !== false && hasPermission(Permissions.SOCIAL_MANAGE) && <section className="nx-surface space-y-3 rounded-xl border border-[var(--nx-border)] p-5">
         <h2 className="font-semibold text-[var(--nx-text)]">Instagram publishing &amp; scheduling</h2>
-        <p className="text-sm leading-6 text-[var(--nx-muted)]">Connect your professional Instagram account through Meta in Social Publishing, then create a post and choose its schedule. Inbox DMs and comment rules use the separate account setup below.</p>
+        <p className="text-sm leading-6 text-[var(--nx-muted)]">Connect your professional Instagram account through Meta in Social Publishing, then create a post and choose its schedule. Messages and comment rules use the Connect now button below.</p>
         <div className="flex flex-wrap gap-2"><Link href="/social#social-accounts-heading" className={`${button} nx-workspace-button-primary`}>Connect Instagram for publishing</Link><Link href="/social#social-posts-heading" className={button}>Schedule Instagram posts</Link></div>
       </section>}
       {facebookEnabled && <section className="nx-surface rounded-xl border border-[var(--nx-border)] p-5">
         <h2 className="font-semibold text-[var(--nx-text)]">Facebook Page</h2>
-        <p className="mt-1 text-sm text-[var(--nx-muted)]">Comment rules use the Facebook Page connected in Social publishing.</p>
-        <a href="/social" className={`${button} mt-3`}>Open Social publishing</a>
+        <p className="mt-1 text-sm text-[var(--nx-muted)]">Comment rules use the Facebook Page you connect in Connected channels.</p>
+        <a href="/channels" className={`${button} mt-3`}>Open Connected channels</a>
       </section>}
       {instagramEnabled && <div className="nx-surface rounded-xl border border-[var(--nx-border)] p-5">
         <div className="mb-3 flex items-center justify-between">
@@ -606,18 +569,8 @@ function InstagramWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
             {account.connected ? `Settings saved${account.username ? ` · @${account.username}` : ""}` : "Not configured"}
           </span>}
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <input aria-label="Instagram username" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="IG username" className={field} />
-          <input aria-label="Instagram user ID" value={igUserId} onChange={(e) => setIgUserId(e.target.value)} placeholder="IG user ID" className={field} />
-          <input aria-label="Facebook Page ID" value={pageId} onChange={(e) => setPageId(e.target.value)} placeholder="Facebook Page ID" className={field} />
-          <input aria-label="Access token" type="password" autoComplete="off" value={accessToken} onChange={(e) => setAccessToken(e.target.value)}
-            placeholder={account?.hasAccessToken ? "Access token (saved — leave blank to keep)" : "Access token"}
-            className={field} />
-        </div>
+        <MetaPublishingConnect purpose="inbox" compact platforms={["INSTAGRAM"]} returnTo="instagram" onConnected={() => refresh()} disabled={busy} />
         <div className="mt-3 flex items-center gap-2">
-          <button onClick={saveAccount} disabled={busy} className={primaryButton}>
-            {account?.connected ? "Save" : "Connect"}
-          </button>
           {account?.connected && (
             <button onClick={disconnect} disabled={busy} className="text-sm text-red-600 hover:underline disabled:opacity-60">Disconnect</button>
           )}

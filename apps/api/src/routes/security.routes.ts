@@ -30,7 +30,7 @@ router.delete("/trusted-devices/:id", async (req: RequestWithAuth, res: Response
   try {
     refuseWhileImpersonating(req);
     await removeTrustedDevice(req.userId!, req.params.id);
-    if (req.tenantId) await logAudit({ tenantId: req.tenantId, userId: req.userId!, action: "DELETE", resource: "TrustedDevice", resourceId: req.params.id, ...extractRequestMeta(req) });
+    await logAudit({ tenantId: req.tenantId ?? null, userId: req.userId!, action: "DELETE", resource: "TrustedDevice", resourceId: req.params.id, ...extractRequestMeta(req) });
     res.json({ success: true, data: { removed: 1 } });
   } catch (err) { next(err); }
 });
@@ -39,7 +39,7 @@ router.delete("/trusted-devices", async (req: RequestWithAuth, res: Response, ne
   try {
     refuseWhileImpersonating(req);
     const removed = await clearTrustedDevices(req.userId!);
-    if (req.tenantId) await logAudit({ tenantId: req.tenantId, userId: req.userId!, action: "DELETE", resource: "TrustedDevice", resourceId: req.userId!, newValues: { removed }, ...extractRequestMeta(req) });
+    await logAudit({ tenantId: req.tenantId ?? null, userId: req.userId!, action: "DELETE", resource: "TrustedDevice", resourceId: req.userId!, newValues: { removed }, ...extractRequestMeta(req) });
     res.json({ success: true, data: { removed } });
   } catch (err) { next(err); }
 });

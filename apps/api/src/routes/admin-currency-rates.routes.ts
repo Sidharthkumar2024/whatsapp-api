@@ -7,6 +7,7 @@
 // responses serialize it to a string. Every mutation is audited.
 // ============================================================================
 
+import { queryBoolean } from "../lib/queryBoolean";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { UserRole } from "@nexaflow/shared";
@@ -30,7 +31,7 @@ const microsSchema = z.union([z.number().int(), z.string().regex(/^-?\d+$/)]);
 const listQuerySchema = z.object({
   baseCurrency: z.string().trim().min(1).max(8).optional(),
   quoteCurrency: z.string().trim().min(1).max(8).optional(),
-  activeOnly: z.coerce.boolean().optional(),
+  activeOnly: queryBoolean().optional(),
 });
 
 const createSchema = z.object({

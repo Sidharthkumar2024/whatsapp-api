@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowUpRight, Copy, Globe2, Mail, Megaphone, MessageSquare, PhoneCall, RefreshCw, Send, Share2, ShieldCheck, ShoppingBag, Youtube } from "lucide-react";
+import { ArrowUpRight, Globe2, Mail, Megaphone, MessageSquare, PhoneCall, RefreshCw, Send, Share2, ShieldCheck, ShoppingBag, Youtube } from "lucide-react";
 import { Permissions, RolePermissions, type Permission } from "@nexaflow/shared";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { BrandIcon } from "../../src/components/marketing/v3/brandIcons";
@@ -11,7 +11,6 @@ import { MetaPublishingConnect } from "../../src/components/MetaPublishingConnec
 import { isMetaPublicConnectPaused, isMetaPublicRouteVisible } from "../../src/lib/metaPublicAvailability";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, AUTH_TOKEN_CHANGED_EVENT, browserSessionIsCurrent, captureBrowserSession } from "../../src/lib/api";
-import { resolveApiBase } from "../../src/lib/apiBase";
 import { channelEnabled } from "../../src/lib/channelAvailability";
 import { platformActorUiKey } from "../../src/lib/platformNavigation";
 import { useScopedUiSession } from "../../src/hooks/useScopedUiSession";
@@ -24,10 +23,9 @@ interface WhatsAppConfig { phoneNumberId: string | null; displayPhoneNumber: str
 interface InstagramAccount { connected: boolean; username: string | null; igUserId: string | null; hasAccessToken: boolean }
 interface SocialAccount { platform: string; handle: string; externalId: string | null; status: string; hasToken: boolean }
 interface ChannelAccess { whatsapp: boolean; instagram: boolean; facebook: boolean }
-interface Access extends ChannelAccess { integrations: boolean; commerce: boolean; inbox: boolean; telegram: boolean; outreach: boolean; calling: boolean; publishing: boolean; ads: boolean; visible: Record<ChannelKey | "webchat" | "telegram", boolean> }
+interface Access extends ChannelAccess { integrations: boolean; commerce: boolean; inbox: boolean; telegram: boolean; outreach: boolean; calling: boolean; publishing: boolean; ads: boolean; teamManage: boolean; visible: Record<ChannelKey | "webchat" | "telegram", boolean> }
 
 const action = "nx-workspace-button min-h-10 px-3";
-const apiBase = resolveApiBase();
 const labels: Record<ChannelState["status"], string> = {
   loading: "Checking settings", saved: "Settings saved", setup: "Setup needed",
   attention: "Needs attention", unavailable: "Check unavailable", restricted: "Admin access needed",
@@ -111,17 +109,14 @@ function ChannelsWorkspace({ access }: { access: Access }) {
   const [states, setStates] = useState(() => initialStates(access));
   const [signup, setSignup] = useState<"loading" | "ready" | "missing" | "unknown">("loading");
   const [sessionChanged, setSessionChanged] = useState(false);
-  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
   const [telegramRefresh, setTelegramRefresh] = useState(0);
   const [telegramState, setTelegramState] = useState<ChannelState>({ status: "loading", guidance: "Checking Telegram availability…" });
   const request = useRef<AbortController | null>(null);
-  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { whatsapp, instagram, facebook } = access;
 
   const invalidateSession = useCallback(() => {
     request.current?.abort();
     setSessionChanged(true);
-    setCopyFeedback(null);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -150,7 +145,7 @@ function ChannelsWorkspace({ access }: { access: Access }) {
           identifiers: config.phoneNumberId ? [{ label: "Phone ID", value: config.phoneNumberId }] : [],
           guidance: config.tokenExpiryWarning === "expired" ? "The saved token has expired. Reconnect in WhatsApp settings."
             : saved ? "Review phone registration, Meta payment and messaging health in settings. A saved number alone does not confirm message delivery."
-            : "Connect a business number through Meta, or use the existing manual configuration in WhatsApp settings.",
+            : "Connect a business number through Meta, then choose the number you want to use.",
         });
       }).catch(() => unavailable("whatsapp")) : Promise.resolve(),
       whatsapp ? api.get<{ appId: string; configId: string } | null>("/api/v1/whatsapp/embedded-signup/config", { signal: controller.signal }).then(config => {
@@ -162,8 +157,8 @@ function ChannelsWorkspace({ access }: { access: Access }) {
           status: complete ? "saved" : account.connected || account.igUserId ? "attention" : "setup",
           detail: account.username ? `@${account.username.replace(/^@/, "")}` : undefined,
           identifiers: account.igUserId ? [{ label: "Account ID", value: account.igUserId }] : [],
-          guidance: complete ? "Account details are saved. Confirm Meta permissions and webhook subscription, then test a new DM."
-            : "Add the professional account ID and its valid access token in Instagram setup. Review permissions and subscribe the webhook in Meta.",
+          guidance: complete ? "Connected. Send yourself a new DM to check that it arrives."
+            : account.igUserId ? "This account needs to be connected again." : "Not connected yet.",
         });
       }).catch(() => unavailable("instagram")) : Promise.resolve(),
       facebook ? api.get<SocialAccount[]>("/api/v1/social/accounts", { signal: controller.signal }).then(accounts => {
@@ -173,9 +168,9 @@ function ChannelsWorkspace({ access }: { access: Access }) {
           status: pages.length === 0 ? "setup" : complete.length === pages.length ? "saved" : "attention",
           detail: pages.map(page => page.handle).join(" · ") || undefined,
           identifiers: pages.filter(page => page.externalId).map(page => ({ label: "Page ID", value: page.externalId! })),
-          guidance: pages.length === 0 ? "Add your Facebook Page ID and a valid Page access token in Social publishing, then subscribe the Page webhook in Meta."
-            : complete.length !== pages.length ? "One or more saved Pages need a Page ID, valid token or reconnection. Review each Page in Social publishing."
-            : "Page details are saved. Confirm Page messaging permissions and webhook subscription, then test a new message.",
+          guidance: pages.length === 0 ? "Not connected yet."
+            : complete.length !== pages.length ? "One or more saved Pages need to be connected again."
+            : "Page saved. If it was connected for posts only, use Connect Messenger now. Then send a new message to check.",
         });
       }).catch(() => unavailable("facebook")) : Promise.resolve(),
     ]);
@@ -189,22 +184,10 @@ function ChannelsWorkspace({ access }: { access: Access }) {
     void refresh();
     return () => {
       request.current?.abort();
-      if (copyTimer.current) clearTimeout(copyTimer.current);
       window.removeEventListener(AUTH_TOKEN_CHANGED_EVENT, check);
       window.removeEventListener("storage", check);
     };
   }, [refresh, invalidateSession]);
-
-  async function copyWebhook(key: ChannelKey) {
-    const session = captureBrowserSession();
-    try {
-      await navigator.clipboard.writeText(`${apiBase}/api/v1/${key}/webhook`);
-      if (!browserSessionIsCurrent(session)) return invalidateSession();
-      setCopyFeedback(`${key}:copied`);
-    } catch { if (browserSessionIsCurrent(session)) setCopyFeedback(`${key}:failed`); }
-    if (copyTimer.current) clearTimeout(copyTimer.current);
-    copyTimer.current = setTimeout(() => setCopyFeedback(null), 2500);
-  }
 
   if (sessionChanged) return <section className="nx-surface space-y-3 p-5"><h2 className="font-semibold text-[var(--nx-text)]">Your browser account changed</h2><p role="alert" className="text-sm text-[var(--nx-muted)]">Reload to check channels for the current workspace.</p><button type="button" className={action} onClick={() => window.location.reload()}>Reload channels</button></section>;
 
@@ -240,20 +223,12 @@ function ChannelsWorkspace({ access }: { access: Access }) {
             </div>
             <p className="mt-4 text-sm text-[var(--nx-muted)]">{card.description}</p>
             <p role={state.status === "unavailable" ? "alert" : "status"} className="mt-2 text-sm leading-6 text-[var(--nx-text)]">{state.guidance}</p>
-            {card.key === "whatsapp" && canManage && <p className="mt-3 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-xs leading-5 text-[var(--nx-muted)]">{signup === "ready" ? "Meta sign-in is configured. Start or reconnect from WhatsApp settings, then approve access in Meta."
-              : signup === "missing" ? "Meta sign-in is not configured by the platform operator. Manual settings remain available."
+            {card.key === "whatsapp" && canManage && <p className="mt-3 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-xs leading-5 text-[var(--nx-muted)]">{signup === "ready" ? "Meta sign-in is configured. Connect or reconnect from WhatsApp settings, then approve access in Meta."
+              : signup === "missing" ? "Meta sign-in needs platform setup. Ask your administrator to finish it."
               : signup === "unknown" ? "Meta sign-in availability could not be checked. Open settings or refresh to retry."
               : "Checking Meta sign-in availability…"}</p>}
-            {card.key !== "whatsapp" && canManage && <>
-              <p className="mt-3 text-xs leading-5 text-[var(--nx-muted)]">Manual Inbox setup · publishing sign-in below does not enable DMs or Messenger messages. Meta account eligibility and app permissions still apply.</p>
-              <details className="mt-3 rounded-lg border border-[var(--nx-border)] p-3 text-xs text-[var(--nx-muted)]">
-                <summary className="cursor-pointer font-semibold text-[var(--nx-text)]">Webhook destination</summary>
-                <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2"><code className="min-w-0 flex-1 break-all text-xs leading-5">{apiBase}/api/v1/{card.key}/webhook</code><button type="button" onClick={() => void copyWebhook(card.key)} className={action} aria-label={`Copy ${card.name} webhook URL`}><Copy size={14} aria-hidden="true" />Copy</button></div>
-                {copyFeedback?.startsWith(`${card.key}:`) && <p role="status" className="mt-2">{copyFeedback.endsWith(":copied") ? "Webhook URL copied." : "Copy was blocked. Select and copy the URL above."}</p>}
-                <p className="mt-2 leading-5">The destination alone does not subscribe your account. Complete verification and message subscriptions in your Meta app.</p>
-              </details>
-            </>}
-            {canManage && <div className="mt-auto pt-4"><Link href={card.href} data-messenger-setup={card.key === "facebook" || undefined} className={`${action} nx-workspace-button-primary`}>{state.status === "setup" ? card.setup : card.manage}<ArrowUpRight size={14} aria-hidden="true" /></Link></div>}
+            {card.key !== "whatsapp" && canManage && access.teamManage && <div className="mt-4"><MetaPublishingConnect purpose="inbox" compact platforms={[card.key === "instagram" ? "INSTAGRAM" : "FACEBOOK"]} returnTo="channels" onConnected={() => refresh()} /></div>}
+            {canManage && (card.key === "whatsapp" || state.status !== "setup") && <div className="mt-auto pt-4"><Link href={card.href} data-messenger-setup={card.key === "facebook" || undefined} className={`${action} ${card.key === "whatsapp" ? "nx-workspace-button-primary" : ""}`}>{state.status === "setup" ? card.setup : card.manage}<ArrowUpRight size={14} aria-hidden="true" /></Link></div>}
           </section>;
         })}
         {telegramVisible && <TelegramChannelCard refreshVersion={telegramRefresh} onStateChange={setTelegramState} />}
@@ -290,7 +265,7 @@ export default function ChannelsPage() {
     whatsapp: visible.whatsapp && user.role === "BUSINESS_ADMIN" && can(Permissions.WABA_CONFIGURE), instagram: visible.instagram && can(Permissions.TEAM_MANAGE),
     facebook: visible.facebook && products?.social_scheduling !== false && can(Permissions.SOCIAL_MANAGE),
     telegram: visible.telegram && can(Permissions.CONVERSATION_READ),
-    outreach: can(Permissions.TEAM_MANAGE), calling: user.role === "BUSINESS_ADMIN" && can(Permissions.CALL_MANAGE), publishing: products?.social_scheduling !== false && can(Permissions.SOCIAL_MANAGE),
+    outreach: can(Permissions.TEAM_MANAGE), teamManage: can(Permissions.TEAM_MANAGE), calling: user.role === "BUSINESS_ADMIN" && can(Permissions.CALL_MANAGE), publishing: products?.social_scheduling !== false && can(Permissions.SOCIAL_MANAGE),
     ads: features?.adsIntegration !== false && can(Permissions.META_ADS_VIEW),
     integrations: user.role === "BUSINESS_ADMIN" && features?.integrations !== false && can(Permissions.INTEGRATION_MANAGE),
     commerce: user.role === "BUSINESS_ADMIN" && products?.commerce !== false && can(Permissions.COMMERCE_MANAGE), inbox: Object.values(visible).some(Boolean) && can(Permissions.CONVERSATION_READ),

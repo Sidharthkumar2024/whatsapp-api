@@ -55,7 +55,7 @@ test("public developer setup describes the API-key boundary and keeps the real i
   await expect(scope).toContainText("off by default");
   await expect(scope).toContainText("A key scoped to one WhatsApp number cannot call workspace automation endpoints");
   await expect(page.locator("#meta-connections")).toContainText("A connection save does not register the phone, add a card or prove live delivery");
-  await expect(page.locator("#meta-connections")).toContainText("Publishing does not configure Instagram DM or Messenger");
+  await expect(page.locator("#meta-connections")).toContainText("Connecting for posts does not connect messages");
   await expect(page.locator("#youtube-authorization")).toContainText("External Testing");
   const webhook = page.locator("#incoming-webhook");
   await expect(webhook).toContainText("/api/public/v1/flows/webhook");

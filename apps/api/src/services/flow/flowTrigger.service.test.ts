@@ -122,6 +122,17 @@ describe("dispatchFlowTriggers", () => {
     expect(mocks.startFlowRun).toHaveBeenCalledTimes(2);
   });
 
+  it("looks at every tag bot, so a matching one is never cut off by a limit", async () => {
+    mocks.findMany.mockResolvedValue([
+      ...Array.from({ length: 8 }, (_, i) => ({ id: `other-${i}`, triggerKeywords: [`tag-${i}`] })),
+      { id: "vip-only", triggerKeywords: ["vip"] },
+    ]);
+    const { dispatchFlowTriggers } = await import("./flowTrigger.service");
+    await dispatchFlowTriggers({ tenantId: "t1", trigger: "tag_added", contactId: "c1", tag: "vip" });
+    expect(mocks.findMany.mock.calls.at(-1)![0]).not.toHaveProperty("take");
+    expect(mocks.startFlowRun).toHaveBeenCalledTimes(1);
+  });
+
   it("skips tag_added flow when tag not in keyword list", async () => {
     mocks.findMany.mockResolvedValue([
       { id: "vip-only", triggerKeywords: ["vip"] },

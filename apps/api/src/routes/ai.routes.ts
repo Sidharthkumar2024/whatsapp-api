@@ -1,3 +1,4 @@
+import { queryBoolean } from "../lib/queryBoolean";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
@@ -140,7 +141,7 @@ router.post(
 
 const segmentSchema = z.object({
   request: z.string().min(3).max(400),
-  preview: z.coerce.boolean().default(true),
+  preview: queryBoolean().default(true),
 });
 
 router.post(

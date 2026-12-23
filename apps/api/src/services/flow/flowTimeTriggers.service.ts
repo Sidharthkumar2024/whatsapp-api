@@ -31,7 +31,7 @@ const SCAN_INTERVAL_MS = 5 * 60 * 1000;
 const MAX_FLOWS_PER_SCAN = 500;
 const MAX_STARTS_PER_FLOW = 200;
 const CONTACT_PAGE = 1000;
-const MAX_CONTACT_PAGES = 10;
+const CHAT_PAGE = 200;
 
 export interface ContactDateConfig {
   field: string;
@@ -128,9 +128,9 @@ export async function scanContactDateTriggers(now = new Date()): Promise<number>
 
     let cursor: string | undefined;
     let startedForFlow = 0;
-    for (let page = 0; page < MAX_CONTACT_PAGES && startedForFlow < MAX_STARTS_PER_FLOW; page++) {
+    while (startedForFlow < MAX_STARTS_PER_FLOW) {
       const contacts = await prisma.contact.findMany({
-        where: { tenantId: flow.tenantId, optedOut: false, customFields: { contains: `"${config.field}"` } },
+        where: { tenantId: flow.tenantId, channel: "WHATSAPP", optedOut: false, customFields: { contains: `"${config.field}"` } },
         select: { id: true, customFields: true },
         orderBy: { id: "asc" },
         take: CONTACT_PAGE,
@@ -177,40 +177,51 @@ export async function scanNoReplyTriggers(now = new Date()): Promise<number> {
     const dueBefore = new Date(now.getTime() - hours * 3_600_000);
     // Only silences that became due in the last day; older chats are not nudged.
     const dueAfter = new Date(dueBefore.getTime() - 24 * 3_600_000);
-    const conversations = await prisma.conversation.findMany({
-      where: {
-        tenantId: flow.tenantId,
-        channel: "WHATSAPP",
-        isActive: true,
-        lastOutboundAt: { lte: dueBefore, gt: dueAfter },
-        contact: { tenantId: flow.tenantId, optedOut: false },
-      },
-      select: { id: true, contactId: true, lastInboundAt: true, lastOutboundAt: true },
-      orderBy: { lastOutboundAt: "asc" },
-      take: MAX_STARTS_PER_FLOW,
-    });
-    for (const chat of conversations) {
-      if (!chat.lastOutboundAt) continue;
-      // Our message must be the last one; a later customer message is a reply.
-      if (chat.lastInboundAt && chat.lastInboundAt >= chat.lastOutboundAt) continue;
-      // One nudge per silence: skip if this bot already ran since the customer last wrote.
-      if (await alreadyRan(flow.id, {
-        tenantId: flow.tenantId, conversationId: chat.id,
-        ...(chat.lastInboundAt ? { startedAt: { gt: chat.lastInboundAt } } : {}),
-      })) continue;
-      if (await isConversationChatbotPaused({ tenantId: flow.tenantId, conversationId: chat.id })) continue;
-      try {
-        await startFlowRun({
+    // Page through every silent chat: ones already nudged must not hide the rest.
+    let cursor: string | undefined;
+    let startedForFlow = 0;
+    while (startedForFlow < MAX_STARTS_PER_FLOW) {
+      const conversations = await prisma.conversation.findMany({
+        where: {
           tenantId: flow.tenantId,
-          flowId: flow.id,
-          contactId: chat.contactId,
-          conversationId: chat.id,
-          initialVars: { noReplyHours: hours, lastOutboundAt: chat.lastOutboundAt.toISOString() },
-        });
-        started += 1;
-      } catch (err) {
-        console.error("[flow-time-trigger:no-reply]", err);
+          channel: "WHATSAPP",
+          isActive: true,
+          lastOutboundAt: { lte: dueBefore, gt: dueAfter },
+          contact: { tenantId: flow.tenantId, optedOut: false },
+        },
+        select: { id: true, contactId: true, lastInboundAt: true, lastOutboundAt: true },
+        orderBy: { id: "asc" },
+        take: CHAT_PAGE,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      });
+      if (conversations.length === 0) break;
+      cursor = conversations[conversations.length - 1].id;
+      for (const chat of conversations) {
+        if (startedForFlow >= MAX_STARTS_PER_FLOW) break;
+        if (!chat.lastOutboundAt) continue;
+        // Our message must be the last one; a later customer message is a reply.
+        if (chat.lastInboundAt && chat.lastInboundAt >= chat.lastOutboundAt) continue;
+        // One nudge per silence: skip if this bot already ran since the customer last wrote.
+        if (await alreadyRan(flow.id, {
+          tenantId: flow.tenantId, conversationId: chat.id,
+          ...(chat.lastInboundAt ? { startedAt: { gt: chat.lastInboundAt } } : {}),
+        })) continue;
+        if (await isConversationChatbotPaused({ tenantId: flow.tenantId, conversationId: chat.id })) continue;
+        try {
+          await startFlowRun({
+            tenantId: flow.tenantId,
+            flowId: flow.id,
+            contactId: chat.contactId,
+            conversationId: chat.id,
+            initialVars: { noReplyHours: hours, lastOutboundAt: chat.lastOutboundAt.toISOString() },
+          });
+          startedForFlow += 1;
+          started += 1;
+        } catch (err) {
+          console.error("[flow-time-trigger:no-reply]", err);
+        }
       }
+      if (conversations.length < CHAT_PAGE) break;
     }
   }
   return started;

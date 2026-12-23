@@ -2,7 +2,7 @@
 
 // The chatbot builder at work: a flow runs step by step on the canvas while
 // the customer's side of it appears on a phone. Sample data only.
-import { Bell, CalendarCheck, CreditCard, KeyRound, List, MessageSquare, MousePointerClick, PackageSearch, Pause, Play, ShoppingBag, UserCheck, type LucideIcon } from "lucide-react";
+import { Bell, CalendarCheck, CreditCard, KeyRound, List, MessageSquare, MousePointerClick, PackageSearch, ShoppingBag, UserCheck, type LucideIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 import { PhoneFrame } from "./PhoneFrame";
 import styles from "./story.module.css";
@@ -35,14 +35,13 @@ const BOTS: readonly Bot[] = [
 const TURNS = BOTS.flatMap((bot, at) => bot.steps.map((_, step) => ({ bot: at, step })));
 
 export function ChatbotStage() {
-  const { box, active, canPlay, wanted, choose, toggle } = useTurns(TURNS.length, 2800);
+  const { box, active, choose } = useTurns(TURNS.length, 2800);
   const now = TURNS[active];
   const bot = BOTS[now.bot];
   const nodes = [...bot.steps, bot.fallback];
   const lines = bot.steps.slice(0, now.step + 1).flatMap((step, at) => step.lines.map((line) => ({ line, fresh: at === now.step })));
   return <div ref={box} className={styles.bot}>
-    <div className={styles.botTabs} role="group" aria-label="Sample chatbots">{BOTS.map(({ name }, index) => <button key={name} type="button" aria-pressed={index === now.bot} onClick={() => choose(index * 4)}>{name}</button>)}
-      {canPlay && <button type="button" className={styles.botPause} onClick={toggle} aria-label={wanted ? "Pause the chatbot example" : "Play the chatbot example"}>{wanted ? <Pause size={17} aria-hidden="true" /> : <Play size={17} aria-hidden="true" />}</button>}</div>
+    <div className={styles.botTabs} role="group" aria-label="Sample chatbots">{BOTS.map(({ name }, index) => <button key={name} type="button" aria-pressed={index === now.bot} onClick={() => choose(index * 4)}>{name}</button>)}</div>
     <div className={styles.botGrid}>
       <div className={styles.canvas}>
         <p className={styles.canvasBar}><b>{bot.name}</b><span>Test run</span></p>

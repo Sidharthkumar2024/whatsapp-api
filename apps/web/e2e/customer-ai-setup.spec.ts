@@ -109,8 +109,11 @@ test("Meta analysis discards late and completed results when date or connected a
     const ok = async (data: unknown) => { await route.fulfill({ headers, json: { success: true, data } }).catch(() => undefined); return true; };
     if (path === "/api/v1/meta-ads/connection") {
       if (method === "DELETE") connection = null;
-      if (method === "POST") connection = { adAccountId: "222", adAccountName: "Replacement fixture ad account", currency: "INR" };
       return ok(connection);
+    }
+    if (path === "/api/v1/ads-oauth/meta/accounts") {
+      if (method === "POST") { expect(route.request().postDataJSON()).toEqual({ adAccountId: "222" }); connection = { adAccountId: "222", adAccountName: "Replacement fixture ad account", currency: "INR" }; return ok({ adAccountId: "222" }); }
+      return ok([{ id: "222", name: "Replacement", currency: "INR" }, { id: "333", name: "Other", currency: "USD" }]);
     }
     if (path === "/api/v1/meta-ads/optimizer" && method === "POST") {
       const call = ++calls; if (call === 1) await gate;
@@ -132,10 +135,11 @@ test("Meta analysis discards late and completed results when date or connected a
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Disconnect", exact: true }).click();
   await expect(page.getByText("Completed first-account analysis", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Connect ad account", exact: true }).click();
-  await page.getByLabel("Ad account ID", { exact: true }).fill("222");
-  await page.getByLabel("Access token", { exact: true }).fill("local-fixture-token-never-sent-to-meta");
-  await page.getByRole("button", { name: "Save & verify", exact: true }).click();
+  // Meta returned several ad accounts: the person picks one, nothing is typed.
+  await page.goto("/meta-ads?oauth=choose");
+  const choice = page.getByRole("form", { name: "Choose ad account" });
+  await choice.getByRole("combobox").selectOption("222");
+  await choice.getByRole("button", { name: "Save ad account", exact: true }).click();
   await expect(page.getByText("Replacement fixture ad account", { exact: true })).toBeVisible();
   await expect(run).toBeEnabled();
   await expect(page.getByText("Completed first-account analysis", { exact: true })).toHaveCount(0);

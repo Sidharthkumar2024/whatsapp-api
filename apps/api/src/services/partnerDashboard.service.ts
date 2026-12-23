@@ -1,3 +1,4 @@
+import { customerPlanPeriodMonths } from "../lib/planPeriod";
 import { prisma } from "@nexaflow/db";
 
 export const DEFAULT_PARTNER_MARGIN_BPS = 1500;
@@ -57,16 +58,7 @@ export function monthlyPriceInPaisa(
   billingCycle: string,
 ): number {
   const safePrice = Math.max(0, Math.round(priceInPaisa));
-  const normalizedCycle = billingCycle.trim().toLowerCase();
-  if (
-    normalizedCycle === "annual" ||
-    normalizedCycle === "annually" ||
-    normalizedCycle === "year" ||
-    normalizedCycle === "yearly"
-  ) {
-    return Math.round(safePrice / 12);
-  }
-  return safePrice;
+  return Math.round(safePrice / (customerPlanPeriodMonths(billingCycle) ?? 1));
 }
 
 export function normalizePartnerMarginBps(value: number): number {

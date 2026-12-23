@@ -56,7 +56,7 @@ test("Home opens the existing setup choices without loading Meta or sending a re
   await expect(page.getByText("Keep using the WhatsApp Business app",{exact:true})).toBeVisible();
   expect(await page.evaluate(()=>(window as MetaWindow).metaLogins.length)).toBe(0);expect(f.writes).toEqual([]);
 });
-const connectButton=(p:Page)=>p.getByRole("button",{name:"Connect with Meta",exact:true});
+const connectButton=(p:Page)=>p.getByRole("button",{name:"Connect now",exact:true});
 test("explicit Settings click waits for SDK then saves the selected Meta number only",async({page,baseURL})=>{
   const f=await fixture(page,baseURL!,"delayed");await page.goto("/whatsapp-settings");
   await expect(connectButton(page)).toBeDisabled();expect(f.writes).toEqual([]);
@@ -81,8 +81,8 @@ test("SDK launch failure and backend rejection recover without a connected claim
   await page.evaluate(()=>{(window as MetaWindow).throwMeta=true;});await connectButton(page).click();await expect(page.getByRole("alert").first()).toContainText("Allow pop-ups");await expect(page.getByRole("alert").first()).not.toContainText("provider-detail");
   await page.evaluate(()=>{(window as MetaWindow).throwMeta=false;});await connectButton(page).click();await finish(page);await expect(page.getByRole("alert").first()).toContainText("unavailable for this account");await expect(connectButton(page)).toBeEnabled();expect(f.writes).toHaveLength(1);
 });
-test("missing config leaves setup choices and manual navigation visible",async({page,baseURL})=>{
-  const f=await fixture(page,baseURL!,"no-config");await page.goto("/dashboard");await expect(card(page).getByRole("link",{name:"Other setup options"})).toHaveAttribute("href","/whatsapp-settings#advanced-whatsapp-heading");expect(f.loads()).toBe(0);
+test("missing config leaves setup choices visible",async({page,baseURL})=>{
+  const f=await fixture(page,baseURL!,"no-config");await page.goto("/dashboard");await expect(card(page).getByRole("link",{name:"Other setup options"})).toHaveAttribute("href","/whatsapp-settings#number-setup-options");expect(f.loads()).toBe(0);
   await card(page).getByRole("link",{name:"Connect now"}).click();await expect(connectButton(page)).toBeDisabled();await expect(page.getByText("Meta sign-in is unavailable. Ask your platform administrator to finish setup.")).toBeVisible();expect(f.writes).toEqual([]);
 });
 test("SDK network error retries loading without automatically launching",async({page,baseURL})=>{

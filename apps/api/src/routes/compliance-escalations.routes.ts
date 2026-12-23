@@ -1,3 +1,4 @@
+import { queryBoolean } from "../lib/queryBoolean";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { UserRole } from "@nexaflow/shared";
@@ -19,7 +20,7 @@ router.use(requireAuth, requireRole(UserRole.SUPER_ADMIN));
 
 const listSchema = z.object({
   stage: z.nativeEnum(ComplianceEscalationStage).optional(),
-  pendingSuspendConfirmation: z.coerce.boolean().optional(),
+  pendingSuspendConfirmation: queryBoolean().optional(),
 });
 
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {

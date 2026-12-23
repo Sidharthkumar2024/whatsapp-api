@@ -35,10 +35,12 @@ function BrowserPushDevice({ userId, tenantId, allowInboxFallback }: { userId: s
       if (!controller.signal.aborted) {
         setStatus(next);
         setInboxFallbackEnabled(allowInboxFallback && inboxDesktopAlertsEnabled({ id: userId, tenantId }));
+        return next.kind;
       }
     } catch {
-      if (!controller.signal.aborted) setStatus({ kind: "unavailable", canDisable: false });
+      if (!controller.signal.aborted) { setStatus({ kind: "unavailable", canDisable: false }); return "unavailable" as const; }
     }
+    return null;
   }, [allowInboxFallback, tenantId, userId]);
 
   useEffect(() => {
@@ -76,10 +78,13 @@ function BrowserPushDevice({ userId, tenantId, allowInboxFallback }: { userId: s
     }
   }
 
-  function retryStatus() {
+  async function retryStatus() {
     setStatus(null);
     setError(null);
-    void checkStatus();
+    const kind = await checkStatus();
+    // Without this, a check that changes nothing looks like a dead button.
+    if (kind === "blocked") setError("Still blocked. Allow notifications for this site in your browser settings, then check again.");
+    else if (kind === "unavailable") setError("Still unavailable. Try again in a moment.");
   }
 
   const inboxFallbackAvailable = allowInboxFallback && status?.kind === "unconfigured" && !status.canDisable &&
@@ -141,7 +146,7 @@ function BrowserPushDevice({ userId, tenantId, allowInboxFallback }: { userId: s
           </button>
         )}
         {(status?.kind === "blocked" || status?.kind === "unavailable") && (
-          <button type="button" className={buttonClass} onClick={retryStatus} disabled={working !== null}>Check again</button>
+          <button type="button" className={buttonClass} onClick={() => void retryStatus()} disabled={working !== null}>Check again</button>
         )}
       </div>
     </section>

@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { BrandIcon } from "./marketing/v3/brandIcons";
 import { useScopedUiSession } from "../hooks/useScopedUiSession";
-import { api } from "../lib/api";
+import { api, ApiClientError } from "../lib/api";
 import { metaAuthorizationUrl, metaConnectApi, metaPlatformLabel, validMetaAttemptId, type MetaConnectAttempt, type MetaPublishPlatform } from "../lib/metaConnect";
 
 import { isMetaPublicConnectPaused, META_APPROVAL_PENDING_MESSAGE } from "../lib/metaPublicAvailability";
@@ -11,14 +11,25 @@ import { isMetaPublicConnectPaused, META_APPROVAL_PENDING_MESSAGE } from "../lib
 const button = "nx-workspace-button min-h-10 px-3";
 type Readiness = "loading" | "ready" | "missing" | "unavailable" | "approval_pending";
 
-export function MetaPublishingConnect({ platforms, returnTo, onConnected, beforeStart, disabled = false }: {
+/** One Meta sign-in for posts ("publish") and for customer messages ("inbox"). */
+export function MetaPublishingConnect({ platforms, returnTo, purpose = "publish", compact = false, onConnected, beforeStart, disabled = false }: {
   platforms: readonly MetaPublishPlatform[];
-  returnTo: "social" | "channels";
+  returnTo: "social" | "channels" | "instagram";
+  purpose?: "publish" | "inbox";
+  /** Inside a card that already introduces the channel. */
+  compact?: boolean;
   onConnected: () => Promise<void>;
   beforeStart?: () => boolean;
   disabled?: boolean;
 }) {
   const headingId = useId();
+  const inbox = purpose === "inbox";
+  const nameOf = (platform: MetaPublishPlatform) => !inbox ? metaPlatformLabel(platform) : platform === "FACEBOOK" ? "Messenger" : "Instagram inbox";
+  const savedNotice = (platform: MetaPublishPlatform) => inbox
+    ? `${platform === "FACEBOOK" ? "Messenger" : "Instagram"} is connected. New messages will arrive in your inbox. Send yourself one to check.`
+    : `${metaPlatformLabel(platform)} publishing connection saved. Connect messages separately in Connected channels.`;
+  const savedNoticeRef = useRef(savedNotice);
+  useEffect(() => { savedNoticeRef.current = savedNotice; });
   const approvalPending = isMetaPublicConnectPaused("social");
   const { isCurrent, invalidated } = useScopedUiSession();
   const [readiness, setReadiness] = useState<Readiness>("loading");
@@ -42,12 +53,16 @@ export function MetaPublishingConnect({ platforms, returnTo, onConnected, before
     const returnedAttempt = url.searchParams.get("metaConnect");
     const rejectedCallback = url.searchParams.has("metaConnectError");
     if (returnedAttempt === null && !rejectedCallback) return;
+    // Several connect buttons can share a page: only the one that started this sign-in continues it.
+    const startedInbox = url.searchParams.get("metaInbox");
+    if (inbox ? !startedInbox || !platformKey.split(",").includes(startedInbox) : startedInbox !== null) return;
+    url.searchParams.delete("metaInbox");
     url.searchParams.delete("metaConnect");
     url.searchParams.delete("metaConnectError");
     window.history.replaceState(window.history.state, "", url);
     if (returnedAttempt && !rejectedCallback && validMetaAttemptId(returnedAttempt)) setAttemptId(returnedAttempt);
     else setError("This Meta sign-in link is invalid. Start a new connection below.");
-  }, [isCurrent]);
+  }, [isCurrent, inbox, platformKey]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -82,7 +97,7 @@ export function MetaPublishingConnect({ platforms, returnTo, onConnected, before
         } else if (result.status === "CONNECTED") {
           setAttemptId(null);
           setAttempt(null);
-          setNotice(`${metaPlatformLabel(result.platform)} publishing connection saved. Inbox messaging has separate setup.`);
+          setNotice(savedNoticeRef.current(result.platform));
           await connectedCallback.current();
         } else if (result.status === "ERROR") {
           setAttemptId(null);
@@ -106,7 +121,7 @@ export function MetaPublishingConnect({ platforms, returnTo, onConnected, before
     activeRequest.current = true;
     setBusy(true); setError(""); setNotice("");
     try {
-      const result = await api.post<{ authorizationUrl: string; attemptId: string }>(`${metaConnectApi}/start`, { platform, returnTo }, { credentials: "include" });
+      const result = await api.post<{ authorizationUrl: string; attemptId: string }>(`${metaConnectApi}/start`, { platform, returnTo, ...(inbox && { purpose }) }, { credentials: "include" });
       if (!isCurrent()) return;
       if (!validMetaAttemptId(result.attemptId)) throw new Error("Invalid attempt");
       window.location.assign(metaAuthorizationUrl(result.authorizationUrl));
@@ -127,11 +142,13 @@ export function MetaPublishingConnect({ platforms, returnTo, onConnected, before
       await api.post(`${metaConnectApi}/attempts/${encodeURIComponent(attemptId)}/select`, { assetId });
       if (!isCurrent()) return;
       setAttemptId(null); setAttempt(null); setAssetId("");
-      setNotice(`${metaPlatformLabel(attempt.platform)} publishing connection saved. Inbox messaging has separate setup.`);
+      setNotice(savedNotice(attempt.platform));
       try { await connectedCallback.current(); }
       catch { if (isCurrent()) setError("Connection saved, but the account list could not refresh. Reload this page to check it."); }
-    } catch {
-      if (isCurrent()) setError("Could not save this connection. Check its status or start again if the sign-in has expired.");
+    } catch (cause) {
+      // A conflict carries our own explanation, such as an account used by another workspace.
+      if (isCurrent() && cause instanceof ApiClientError && cause.status === 409) { setAttemptId(null); setAttempt(null); setAssetId(""); setError(cause.message); }
+      else if (isCurrent()) setError("Could not save this connection. Check its status or start again if the sign-in has expired.");
     } finally {
       activeRequest.current = false;
       if (isCurrent()) setBusy(false);
@@ -141,15 +158,17 @@ export function MetaPublishingConnect({ platforms, returnTo, onConnected, before
   if (invalidated) return <p role="status" className="text-sm text-[var(--nx-muted)]">Your account changed. Reload before connecting Meta.</p>;
   if (!platforms.length) return null;
   const pending = Boolean(attemptId && (!attempt || attempt.status === "PENDING"));
-  return <section aria-labelledby={headingId} className="nx-surface min-w-0 space-y-4 p-4 sm:p-5">
-    <div><h3 id={headingId} className="font-semibold text-[var(--nx-text)]">Connect Meta for publishing</h3>
+  return <section aria-labelledby={headingId} className={compact ? "min-w-0 space-y-3" : "nx-surface min-w-0 space-y-4 p-4 sm:p-5"}>
+    {inbox ? <div><h3 id={headingId} className={compact ? "sr-only" : "font-semibold text-[var(--nx-text)]"}>{platforms.map(nameOf).join(" and ")} connection</h3>
+      <p className={`${compact ? "text-xs leading-5" : "mt-2 max-w-3xl text-sm leading-6"} text-[var(--nx-muted)]`}>{platforms.includes("INSTAGRAM") ? "Sign in to Meta and choose your professional Instagram account. It must be linked to a Facebook Page you manage." : "Sign in to Meta and choose the Facebook Page your customers message."} There is nothing to copy or paste.</p></div>
+    : <div><h3 id={headingId} className="font-semibold text-[var(--nx-text)]">Connect Meta for publishing</h3>
       <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--nx-muted)]">Sign in to Meta, approve access and choose your Facebook Page or professional Instagram account. Instagram must be linked to a Facebook Page. Your account is saved only after you confirm the selection.</p>
-      <p className="mt-2 text-xs leading-5 text-[var(--nx-muted)]">This connects publishing. Instagram DMs and Messenger Inbox setup are separate. Account eligibility, Meta products, permissions and App Review still apply.</p></div>
-    {readiness !== "ready" && <div role="status" className="text-sm text-[var(--nx-muted)]">{readiness === "approval_pending" ? META_APPROVAL_PENDING_MESSAGE : readiness === "loading" ? "Checking Meta sign-in availability…" : readiness === "missing" ? "Meta sign-in needs platform setup. Ask your administrator to finish the Meta app configuration. Advanced manual connection remains available in Social Publishing." : "Meta sign-in availability could not be checked. Try again or use Advanced manual connection in Social Publishing."}
-      {(readiness === "missing" || readiness === "unavailable") && <button type="button" className={`${button} ml-2`} onClick={() => setReadinessRetry(value => value + 1)}>Recheck Meta setup</button>}</div>}
-    {!attemptId && <div className="flex flex-wrap gap-2">{platforms.map(platform => <button key={platform} type="button" className={`${button} nx-workspace-button-primary`} disabled={approvalPending || disabled || busy || readiness !== "ready"} onClick={() => void start(platform)}><BrandIcon name={platform === "FACEBOOK" ? "facebook" : "instagram"} className="size-4" />{approvalPending ? `${metaPlatformLabel(platform)} · Coming soon` : busy ? "Opening Meta sign-in…" : `Connect ${metaPlatformLabel(platform)} now`}</button>)}</div>}
+      <p className="mt-2 text-xs leading-5 text-[var(--nx-muted)]">This connects publishing. Messages have their own Connect now button in Connected channels. Account eligibility, Meta permissions and App Review still apply.</p></div>}
+    {readiness !== "ready" && <div role="status" className="text-sm text-[var(--nx-muted)]">{readiness === "approval_pending" ? META_APPROVAL_PENDING_MESSAGE : readiness === "loading" ? "Checking Meta sign-in availability…" : readiness === "missing" ? "Meta sign-in needs platform setup. Ask your administrator to finish the Meta app configuration." : "Meta sign-in availability could not be checked. Try again."}
+      {(readiness === "missing" || readiness === "unavailable") && <button type="button" className={`${button} mt-2 flex`} onClick={() => setReadinessRetry(value => value + 1)}>Recheck Meta setup</button>}</div>}
+    {!attemptId && <div className="flex flex-wrap gap-2">{platforms.map(platform => <button key={platform} type="button" className={`${button} nx-workspace-button-primary`} disabled={approvalPending || disabled || busy || readiness !== "ready"} onClick={() => void start(platform)}><BrandIcon name={platform === "INSTAGRAM" ? "instagram" : inbox ? "messenger" : "facebook"} className="size-4" />{approvalPending ? `${nameOf(platform)} · Coming soon` : busy ? "Opening Meta sign-in…" : `Connect ${nameOf(platform)} now`}</button>)}</div>}
     {pending && <p role="status" className="text-sm text-[var(--nx-muted)]">Checking your Meta sign-in… No account has been saved yet.</p>}
-    {attempt?.status === "SELECT_ASSET" && <form onSubmit={selectAsset} aria-label="Choose Meta publishing account" className="grid max-w-xl gap-3 rounded-xl border border-[var(--nx-border)] p-4">
+    {attempt?.status === "SELECT_ASSET" && <form onSubmit={selectAsset} aria-label={inbox ? "Choose account for messages" : "Choose Meta publishing account"} className="grid max-w-xl gap-3 rounded-xl border border-[var(--nx-border)] p-4">
       <label className="grid gap-2 text-sm font-medium text-[var(--nx-text)]">{attempt.platform === "FACEBOOK" ? "Facebook Page" : "Professional Instagram account"}
         <select className="nx-workspace-input nx-workspace-select min-w-0" required disabled={busy || disabled} value={assetId} onChange={event => setAssetId(event.target.value)}>
           <option value="">Choose an account…</option>

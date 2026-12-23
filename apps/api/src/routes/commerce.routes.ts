@@ -3,6 +3,7 @@
 // COMMERCE_MANAGE. Meta catalog connect/sync + orders land in following slices.
 // ============================================================================
 
+import { auditAfter } from "../middleware/auditAfter";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
@@ -83,7 +84,7 @@ router.get("/catalogs", async (req: RequestWithAuth, res: Response, next: NextFu
   }
 });
 
-router.post("/catalogs", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.post("/catalogs", auditAfter("CREATE", "CommerceCatalog"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = catalogSchema.parse(req.body);
     res.status(201).json({ success: true, data: await createCatalog(req.tenantId!, body.name) });
@@ -92,7 +93,7 @@ router.post("/catalogs", async (req: RequestWithAuth, res: Response, next: NextF
   }
 });
 
-router.delete("/catalogs/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.delete("/catalogs/:id", auditAfter("DELETE", "CommerceCatalog"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     await deleteCatalog(req.tenantId!, req.params.id);
     res.json({ success: true });
@@ -104,7 +105,7 @@ router.delete("/catalogs/:id", async (req: RequestWithAuth, res: Response, next:
 const connectMetaSchema = z.object({ metaCatalogId: z.string().trim().min(1).max(120) });
 
 router.post(
-  "/catalogs/:id/connect-meta",
+  "/catalogs/:id/connect-meta", auditAfter("UPDATE", "CommerceCatalog"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = connectMetaSchema.parse(req.body);
@@ -159,7 +160,7 @@ router.post(
   },
 );
 
-router.patch("/products/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.patch("/products/:id", auditAfter("UPDATE", "CatalogProduct"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = productUpdateSchema.parse(req.body);
     res.json({ success: true, data: await updateProduct(req.tenantId!, req.params.id, body) });
@@ -168,7 +169,7 @@ router.patch("/products/:id", async (req: RequestWithAuth, res: Response, next: 
   }
 });
 
-router.delete("/products/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.delete("/products/:id", auditAfter("DELETE", "CatalogProduct"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     await deleteProduct(req.tenantId!, req.params.id);
     res.json({ success: true });
@@ -259,7 +260,7 @@ router.patch("/orders/:id", async (req: RequestWithAuth, res: Response, next: Ne
   }
 });
 
-router.delete("/orders/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.delete("/orders/:id", auditAfter("DELETE", "Order"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     await deleteOrder(req.tenantId!, req.params.id);
     res.json({ success: true });

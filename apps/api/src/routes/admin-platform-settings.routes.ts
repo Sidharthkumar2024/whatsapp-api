@@ -265,26 +265,24 @@ router.put("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
       }
     }
     const data = await updatePlatformSettings(body);
-    // AuditLog is tenant-scoped; attribute to the super-admin's tenant when
-    // present (never log the secret value — only which fields changed).
-    if (req.tenantId) {
-      await logAudit({
-        tenantId: req.tenantId,
-        userId: req.userId!,
-        action: "UPDATE",
-        resource: "PlatformSetting",
-        resourceId: "platform",
-        newValues: {
-          fields: Object.keys(body).filter(
-            (k) =>
-              k !== "metaAppSecret" &&
-              k !== "metaWebhookVerifyToken" &&
-              k !== "reviewWabaAccessToken",
-          ),
-        },
-        ...extractRequestMeta(req),
-      });
-    }
+    // Platform-level entry: a super admin may have no tenant. Never log the
+    // secret value — only which fields changed.
+    await logAudit({
+      tenantId: req.tenantId ?? null,
+      userId: req.userId!,
+      action: "UPDATE",
+      resource: "PlatformSetting",
+      resourceId: "platform",
+      newValues: {
+        fields: Object.keys(body).filter(
+          (k) =>
+            k !== "metaAppSecret" &&
+            k !== "metaWebhookVerifyToken" &&
+            k !== "reviewWabaAccessToken",
+        ),
+      },
+      ...extractRequestMeta(req),
+    });
     res.json({ success: true, data });
   } catch (err) {
     next(err);

@@ -1,3 +1,4 @@
+import { queryBoolean } from "../lib/queryBoolean";
 import { listKeyEvents, logKeyEvent } from "../services/aiProviderKeyLog.service";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
@@ -38,7 +39,7 @@ function contextFor(req: RequestWithAuth) {
 
 const listSchema = z.object({
   kind: z.nativeEnum(AiProviderKind).optional(),
-  includeDisabled: z.coerce.boolean().optional(),
+  includeDisabled: queryBoolean().optional(),
 });
 
 const modulesSchema = z.array(z.enum(CUSTOMER_AI_MODULES)).max(CUSTOMER_AI_MODULES.length).nullable().optional();

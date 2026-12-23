@@ -24,6 +24,7 @@ import { metaAdsAuthorizationUrl, waitForMetaAdsPopup } from "../../src/lib/meta
 
 import { isMetaPublicConnectPaused, META_APPROVAL_PENDING_MESSAGE } from "../../src/lib/metaPublicAvailability";
 
+interface AdAccountChoice { id: string; name: string; currency: string | null }
 interface Connection {
   adAccountId: string;
   adAccountName: string | null;
@@ -232,8 +233,8 @@ export default function MetaAdsPage() {
   useEffect(() => () => campaignRequest.current?.abort(), []);
   const currentCampaigns = campaignResultScope === campaignScope ? campaigns : [];
   const [showForm, setShowForm] = useState(false);
-  const [accessToken, setAccessToken] = useState("");
   const [adAccountId, setAdAccountId] = useState("");
+  const [choices, setChoices] = useState<AdAccountChoice[]>([]);
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [oauthReady, setOauthReady] = useState<boolean | null>(null);
@@ -395,6 +396,8 @@ export default function MetaAdsPage() {
         .catch(() => setOauthReady(false));
       const outcome = new URLSearchParams(window.location.search).get("oauth");
       if (outcome === "success") setConnErr(null);
+      if (outcome === "choose") void loadChoices().catch(() => setConnErr("Could not load your ad accounts. Connect again."));
+      if (outcome === "no-accounts") setConnErr("Meta returned no ad account for this login.");
       if (outcome === "error") {
         setConnErr("Meta authorization was cancelled or could not be completed.");
       }
@@ -426,23 +429,24 @@ export default function MetaAdsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn?.adAccountId, datePreset]);
 
-  async function handleSave(e: FormEvent) {
+  async function loadChoices(signal?: AbortSignal) {
+    const accounts = await api.get<AdAccountChoice[]>("/api/v1/ads-oauth/meta/accounts", { signal });
+    if (signal?.aborted) return;
+    setChoices(accounts); setAdAccountId(""); setShowForm(true);
+    if (!accounts.length) setSaveErr("This Meta sign-in has expired. Connect again.");
+  }
+
+  async function chooseAccount(e: FormEvent) {
     e.preventDefault();
-    setSaving(true);
-    setSaveErr(null);
+    if (saving || !adAccountId) return;
+    setSaving(true); setSaveErr(null);
     try {
-      await api.post("/api/v1/meta-ads/connection", {
-        accessToken: accessToken.trim(),
-        adAccountId: adAccountId.trim(),
-      });
-      setShowForm(false);
-      setAccessToken("");
-      setAdAccountId("");
+      await api.post("/api/v1/ads-oauth/meta/accounts", { adAccountId });
+      setChoices([]); setAdAccountId(""); setShowForm(false);
+      setOauthNotice("Ad account connected.");
       await loadConnection();
     } catch (e) {
-      setSaveErr(
-        e instanceof ApiClientError ? e.message : "Failed to save connection.",
-      );
+      setSaveErr(e instanceof ApiClientError ? e.message : "Could not save this ad account. Try again.");
     } finally {
       setSaving(false);
     }
@@ -450,13 +454,9 @@ export default function MetaAdsPage() {
 
   async function handleOAuthConnect() {
     if (approvalPending || oauthAttempt.current || saving || oauthReady !== true) return;
-    if (!adAccountId.trim()) {
-      setSaveErr("Enter the Meta ad account ID before continuing.");
-      return;
-    }
     // Reserve synchronously from the click, before the authenticated request.
     const popup = window.open("about:blank", `nexaflow-meta-ads-${crypto.randomUUID()}`, "popup,width=600,height=760");
-    if (!popup) { setSaveErr("Allow pop-ups for this site, then choose Continue with Meta again. Your current page stays open."); return; }
+    if (!popup) { setSaveErr("Allow pop-ups for this site, then choose Connect now again. Your current page stays open."); return; }
     try { popup.opener = null; popup.document.title = "Meta ad account sign-in"; } catch { /* The browser may isolate the popup. */ }
     const controller = new AbortController();
     const attempt = { popup, controller }, session = captureBrowserSession();
@@ -466,18 +466,20 @@ export default function MetaAdsPage() {
     try {
       const result = await api.post<{ authorizationUrl: string }>(
         "/api/v1/ads-oauth/meta/start",
-        { adAccountId: adAccountId.trim() },
-        { signal: controller.signal },
+        {},
+        { signal: controller.signal, credentials: "include" },
       );
       if (!current()) return;
       popup.location.replace(metaAdsAuthorizationUrl(result.authorizationUrl));
       const outcome = await waitForMetaAdsPopup(popup, window.location.origin, controller.signal);
       if (!current()) return;
       if (outcome === "error") throw new Error("Meta authorization was cancelled or could not be completed. Check your Meta account and try again.");
+      if (outcome === "no-accounts") throw new Error("Meta returned no ad account for this login. Ask for access to one in Meta Business settings, then try again.");
+      if (outcome === "choose") { await loadChoices(controller.signal); return; }
       const saved = await api.get<Connection | null>("/api/v1/meta-ads/connection", { signal: controller.signal });
       if (!current()) return;
       setConn(saved); setConnErr(null);
-      if (outcome === "success" && saved?.authMethod === "OAUTH" && saved.adAccountId.replace(/^act_/, "") === adAccountId.trim().replace(/^act_/, "")) {
+      if (outcome === "success" && saved?.authMethod === "OAUTH") {
         setShowForm(false);
         setOauthNotice("Meta returned successfully. Review the saved ad account and permissions below.");
       } else setOauthNotice("The Meta window closed. Saved connection status has been refreshed; review the account before trying again.");
@@ -826,7 +828,7 @@ export default function MetaAdsPage() {
             onClick={() => setShowForm(true)}
             className="mt-4 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
-            Connect ad account
+            Connect now
           </button> : <p className="mt-4 text-sm font-medium text-slate-700">Ask your account admin to connect it.</p>}
         </section>
       )}
@@ -851,79 +853,34 @@ export default function MetaAdsPage() {
             </button>
           </div>
           <p className="mb-3 text-xs text-slate-500">
-            Recommended: enter the account ID and continue through Meta&apos;s
-            consent screen in a separate window. This page stays open. Manual token setup remains under the fallback form.
+            Sign in with Meta in a separate window and approve access. If you manage several ad accounts, you choose one next. This page stays open.
           </p>
-          <label className="mb-3 block text-xs font-semibold text-slate-700">
-            Ad account ID
-            <input
-              required
-              value={adAccountId}
-              onChange={(e) => setAdAccountId(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm"
-              placeholder="act_1234567890"
-            />
-          </label>
           <button
             type="button"
             onClick={() => void handleOAuthConnect()}
             disabled={approvalPending || saving || oauthReady !== true}
             className="mb-4 w-full rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
           >
-            {approvalPending ? "Coming soon" : oauthReady === false ? "Meta OAuth not configured" : saving ? "Opening Meta…" : "Continue with Meta"}
+            {approvalPending ? "Coming soon" : oauthReady === false ? "Meta sign-in needs platform setup" : saving ? "Opening Meta…" : "Connect now"}
           </button>
           {oauthPending && <div role="status" className="mb-4 space-y-2 text-sm text-[var(--nx-muted)]"><p>Continue in the Meta sign-in window. No new connection is claimed until its saved status is checked.</p><button type="button" className="nx-workspace-button min-h-10" onClick={() => {
             oauthAttempt.current?.controller.abort(); try { oauthAttempt.current?.popup.close(); } catch { /* Browser isolated the popup. */ }
             setOauthNotice("Meta sign-in was stopped here. Refresh the connection to check whether authorization completed.");
           }}>Stop waiting for Meta sign-in</button></div>}
-          <div className="mb-3 border-t border-slate-200 pt-3 text-xs text-slate-500">
-            Manual fallback: get a long-lived token from{" "}
-            <a
-              href="https://developers.facebook.com/tools/explorer/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-emerald-700 hover:text-emerald-800"
-            >
-              Graph API Explorer
-            </a>{" "}
-            with the <code className="font-mono">ads_read</code> permission,
-            then exchange it for a long-lived token.
-          </div>
           {saveErr && (
             <div role="alert" className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
               {saveErr}
             </div>
           )}
-          <form onSubmit={handleSave} className="space-y-3">
-            <label className="block text-xs font-semibold text-slate-700">
-              Access token
-              <textarea
-                required
-                value={accessToken}
-                onChange={(e) => setAccessToken(e.target.value)}
-                rows={3}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                placeholder="EAAB..."
-              />
+          {choices.length > 0 && <form onSubmit={chooseAccount} aria-label="Choose ad account" className="space-y-3">
+            <label className="block text-sm font-semibold text-slate-700">Ad account
+              <select required value={adAccountId} disabled={saving} onChange={(e) => setAdAccountId(e.target.value)} className="nx-workspace-input nx-workspace-select mt-1 w-full">
+                <option value="">Choose an ad account…</option>
+                {choices.map((account) => <option key={account.id} value={account.id}>{account.name} · {account.id}{account.currency ? ` · ${account.currency}` : ""}</option>)}
+              </select>
             </label>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowForm(false)}
-                disabled={saving}
-                className="nx-workspace-button min-h-10 rounded-xl px-4"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
-              >
-                {saving ? "Verifying…" : "Save & verify"}
-              </button>
-            </div>
-          </form>
+            <button type="submit" disabled={saving || !adAccountId} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">{saving ? "Saving…" : "Save ad account"}</button>
+          </form>}
         </section>
       )}
 

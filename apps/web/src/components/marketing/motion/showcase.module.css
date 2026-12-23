@@ -17,8 +17,7 @@
 .lines > [data-side="out"] { align-self: flex-end; background: #c9f0d3; }
 .lines > [data-side="card"] { max-width: 100%; align-self: center; padding: 7px 13px; border-radius: 10px; background: #fff; box-shadow: inset 0 0 0 1px #bfe3ca; color: #14532d; font-size: 13px; font-weight: 600; }
 @keyframes arrive { from { opacity: 0; transform: translateY(12px) scale(.97); } }
-.pause { position: absolute; z-index: 3; top: 18px; right: 18px; display: grid; width: 44px; height: 44px; place-items: center; border-radius: 50%; background: #fff; color: #14532d; box-shadow: 0 4px 16px #14532d24; }
-.pause:focus-visible, .channels button:focus-visible, .tabs button:focus-visible, .scene a:focus-visible, .shots button:focus-visible, .galaxy a:focus-visible, .drift a:focus-visible, .press a:focus-visible { outline: 3px solid #0f766e; outline-offset: 3px; }
+.channels button:focus-visible, .tabs button:focus-visible, .scene a:focus-visible, .shots button:focus-visible, .galaxy a:focus-visible, .drift a:focus-visible, .press a:focus-visible { outline: 3px solid #0f766e; outline-offset: 3px; }
 
 /* ---- Channels ---- */
 .channels { position: relative; max-width: 1160px; margin: 0 auto; }
@@ -43,7 +42,6 @@
 @keyframes travel { 0% { opacity: 0; transform: none; } 20%, 75% { opacity: 1; } 100% { opacity: 0; transform: translateX(calc(100% - 26px)); } }
 @keyframes travelBack { 0% { opacity: 0; transform: none; } 20%, 75% { opacity: 1; } 100% { opacity: 0; transform: translateX(calc(26px - 100%)); } }
 
-.channels .pause { top: auto; right: calc(50% - 215px); bottom: 12px; }
 
 /* ---- Message types ---- */
 .tabs { display: flex; gap: 4px; margin-bottom: 18px; padding: 7px; overflow-x: auto; border: 1px solid #dfe7e2; border-radius: 20px; background: #fff; scrollbar-width: none; }
@@ -100,7 +98,6 @@
 .galaxy a svg { width: 48%; height: 48%; }
 .galaxy a span { position: absolute; z-index: 2; top: calc(100% + 7px); padding: 4px 10px; border-radius: 8px; background: #0c2b22; color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; opacity: 0; transition: opacity .15s; pointer-events: none; }
 .galaxy a:hover span, .galaxy a:focus-visible span { opacity: 1; }
-.galaxyWrap .pause { top: auto; right: 0; bottom: 0; }
 .core { position: absolute; top: 50%; left: 50%; display: grid; justify-items: center; gap: 4px; color: #0a0a0b; font-size: 21px; font-weight: 700; letter-spacing: -.02em; transform: translate(-50%, -50%); pointer-events: none; }
 
 /* ---- Film ---- */
@@ -166,7 +163,6 @@
   .channels b { width: 54px; height: 54px; }
   .channels li[data-active="true"] b { box-shadow: 0 0 0 2px var(--tint), 0 0 0 7px color-mix(in srgb, var(--tint) 14%, transparent); }
   .channels .trail { display: none; }
-  .channels .pause { position: static; margin: 16px auto 0; }
   .scene { grid-template-columns: minmax(0, 1fr); gap: 30px; padding: 74px 20px 30px; }
   .proof { grid-template-columns: minmax(0, 1fr); }
   .lead a { margin-top: 24px; }
@@ -174,7 +170,6 @@
 @media (max-width: 767px) {
   .galaxy { max-width: 460px; aspect-ratio: 1; }
   .core { font-size: 0; } .core img { width: 11cqw; height: auto; }
-  .galaxyWrap .pause { position: static; margin: 14px auto 0; }
   .stage { border-radius: 26px; }
   .copy { gap: 22px; }
   .film { padding: 44px 16px 0; border-radius: 28px; }

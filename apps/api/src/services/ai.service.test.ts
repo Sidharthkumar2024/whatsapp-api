@@ -41,6 +41,19 @@ describe("ai.service wallet billing", () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
+  it("runs a platform assistant without touching any customer wallet", async () => {
+    mocks.anthropicCreate.mockResolvedValue({
+      content: [{ type: "text", text: JSON.stringify({ severity: "ok", headline: "Healthy", observations: [], recommendations: [] }) }],
+      usage: { input_tokens: 10, output_tokens: 5 },
+    });
+    const { PLATFORM_AI_TENANT_ID, runPlatformMonitor } = await import("./ai.service");
+    const result = await runPlatformMonitor(PLATFORM_AI_TENANT_ID, { totals: { tenants: 1, activeTenants: 1, messagesPerHour: 0, failedSendsPerHour: 0, p95LatencyMs: 1, redisQueueDepth: 0 } });
+    expect(result.severity).toBe("ok");
+    expect(mocks.assertCanAffordAi).not.toHaveBeenCalled();
+    expect(mocks.debitAi).not.toHaveBeenCalled();
+    expect(mocks.aiUsageCreate).not.toHaveBeenCalled();
+  });
+
   it("pre-checks the wallet, logs usage, and debits after a successful AI call", async () => {
     mocks.anthropicCreate.mockResolvedValue({
       content: [

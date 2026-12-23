@@ -1,3 +1,4 @@
+import { assertManualConnectAllowed } from "../lib/manualConnect";
 import { enqueueBusinessWhatsAppAlert } from "../services/businessWhatsAppAlerts.service";
 import { raw, Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
@@ -974,6 +975,7 @@ router.patch(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = configSchema.parse(req.body);
+      if (body.wabaId || body.phoneNumberId || body.accessToken) assertManualConnectAllowed();
       const config = await updateWhatsAppConfig(req.tenantId!, body);
       await logAudit({
         tenantId: req.tenantId!,
@@ -1511,6 +1513,7 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = addNumberSchema.parse(req.body);
+      assertManualConnectAllowed();
       const data = await addNumber(req.tenantId!, body);
       await logAudit({
         tenantId: req.tenantId!,
@@ -1534,6 +1537,7 @@ router.patch(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = updateNumberSchema.parse(req.body);
+      if (body.accessToken) assertManualConnectAllowed();
       const data = await updateNumber(req.tenantId!, req.params.id, body);
       await logAudit({
         tenantId: req.tenantId!,

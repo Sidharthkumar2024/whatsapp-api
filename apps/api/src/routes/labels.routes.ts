@@ -3,6 +3,7 @@
 // definitions. Gated by TEAM_MANAGE.
 // ============================================================================
 
+import { auditAfter } from "../middleware/auditAfter";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { Permissions } from "@nexaflow/shared";
@@ -42,7 +43,7 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
   }
 });
 
-router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.post("/", auditAfter("CREATE", "Label"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = createSchema.parse(req.body);
     res.status(201).json({ success: true, data: await createLabel(req.tenantId!, body) });
@@ -51,7 +52,7 @@ router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction)
   }
 });
 
-router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.patch("/:id", auditAfter("UPDATE", "Label"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = updateSchema.parse(req.body);
     res.json({ success: true, data: await updateLabel(req.tenantId!, req.params.id, body) });
@@ -60,7 +61,7 @@ router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunct
   }
 });
 
-router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.delete("/:id", auditAfter("DELETE", "Label"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     await deleteLabel(req.tenantId!, req.params.id);
     res.json({ success: true });

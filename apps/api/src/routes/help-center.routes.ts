@@ -4,6 +4,7 @@
 // reader endpoints are out of scope for this slice.
 // ============================================================================
 
+import { auditAfter } from "../middleware/auditAfter";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { Permissions } from "@nexaflow/shared";
@@ -85,7 +86,7 @@ router.get("/categories", async (req: RequestWithAuth, res: Response, next: Next
   }
 });
 
-router.post("/categories", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.post("/categories", auditAfter("CREATE", "HelpCenterCategory"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = categoryCreateSchema.parse(req.body);
     res.status(201).json({ success: true, data: await createCategory(req.tenantId!, body) });
@@ -94,7 +95,7 @@ router.post("/categories", async (req: RequestWithAuth, res: Response, next: Nex
   }
 });
 
-router.patch("/categories/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.patch("/categories/:id", auditAfter("UPDATE", "HelpCenterCategory"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = categoryUpdateSchema.parse(req.body);
     res.json({ success: true, data: await updateCategory(req.tenantId!, req.params.id, body) });
@@ -104,7 +105,7 @@ router.patch("/categories/:id", async (req: RequestWithAuth, res: Response, next
 });
 
 router.delete(
-  "/categories/:id",
+  "/categories/:id", auditAfter("DELETE", "HelpCenterCategory"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       await deleteCategory(req.tenantId!, req.params.id);
@@ -123,7 +124,7 @@ router.get("/articles/:id", async (req: RequestWithAuth, res: Response, next: Ne
   }
 });
 
-router.post("/articles", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.post("/articles", auditAfter("CREATE", "HelpCenterArticle"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = createSchema.parse(req.body);
     res.status(201).json({ success: true, data: await createArticle(req.tenantId!, body) });
@@ -132,7 +133,7 @@ router.post("/articles", async (req: RequestWithAuth, res: Response, next: NextF
   }
 });
 
-router.patch("/articles/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.patch("/articles/:id", auditAfter("UPDATE", "HelpCenterArticle"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = updateSchema.parse(req.body);
     res.json({ success: true, data: await updateArticle(req.tenantId!, req.params.id, body) });
@@ -142,7 +143,7 @@ router.patch("/articles/:id", async (req: RequestWithAuth, res: Response, next: 
 });
 
 router.post(
-  "/articles/:id/publish",
+  "/articles/:id/publish", auditAfter("UPDATE", "HelpCenterArticle"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       res.json({ success: true, data: await publishArticle(req.tenantId!, req.params.id) });
@@ -153,7 +154,7 @@ router.post(
 );
 
 router.post(
-  "/articles/:id/archive",
+  "/articles/:id/archive", auditAfter("UPDATE", "HelpCenterArticle"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       res.json({ success: true, data: await archiveArticle(req.tenantId!, req.params.id) });
@@ -163,7 +164,7 @@ router.post(
   },
 );
 
-router.delete("/articles/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.delete("/articles/:id", auditAfter("DELETE", "HelpCenterArticle"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     await deleteArticle(req.tenantId!, req.params.id);
     res.json({ success: true });

@@ -104,7 +104,6 @@ export default function GoogleAdsPage() {
   const [campaignsBusy, setCampaignsBusy] = useState(false);
   const [campaignsErr, setCampaignsErr] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
-  const [refreshToken, setRefreshToken] = useState("");
   const [customerId, setCustomerId] = useState("");
   const [loginCustomerId, setLoginCustomerId] = useState("");
   const [saving, setSaving] = useState(false);
@@ -173,30 +172,6 @@ export default function GoogleAdsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn?.customerId, datePreset]);
 
-  async function handleSave(e: FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    setSaveErr(null);
-    try {
-      await api.post("/api/v1/google-ads/connection", {
-        refreshToken: refreshToken.trim(),
-        customerId: customerId.trim(),
-        loginCustomerId: loginCustomerId.trim() || undefined,
-      });
-      setShowForm(false);
-      setRefreshToken("");
-      setCustomerId("");
-      setLoginCustomerId("");
-      await loadConnection();
-    } catch (e) {
-      setSaveErr(
-        e instanceof ApiClientError ? e.message : "Failed to save connection.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
-
   async function handleOAuthConnect() {
     if (!customerId.trim()) {
       setSaveErr("Enter the Google Ads customer ID before continuing.");
@@ -211,6 +186,7 @@ export default function GoogleAdsPage() {
           customerId: customerId.trim(),
           loginCustomerId: loginCustomerId.trim() || undefined,
         },
+        { credentials: "include" },
       );
       window.location.assign(result.authorizationUrl);
     } catch (e) {
@@ -326,16 +302,14 @@ export default function GoogleAdsPage() {
             </button>
           </div>
           <p className="mb-3 text-xs text-slate-500">
-            Enter the customer details, then use first-party OAuth with the{" "}
-            <code className="font-mono">https://www.googleapis.com/auth/adwords</code>{" "}
-            scope. The manual token field below is retained as an operational fallback.
+            Enter the Google Ads customer ID shown at the top of your Google Ads account, then sign in with Google and approve access.
           </p>
           {saveErr && (
             <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
               {saveErr}
             </div>
           )}
-          <form onSubmit={handleSave} className="space-y-3">
+          <form onSubmit={(e: FormEvent) => { e.preventDefault(); void handleOAuthConnect(); }} className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-xs font-semibold text-slate-700">
                 Customer ID
@@ -358,26 +332,12 @@ export default function GoogleAdsPage() {
               </label>
             </div>
             <button
-              type="button"
-              onClick={() => void handleOAuthConnect()}
+              type="submit"
               disabled={saving || oauthReady !== true}
               className="w-full rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
             >
-              {oauthReady === false ? "Google Ads OAuth not configured" : saving ? "Opening Google…" : "Continue with Google"}
+              {oauthReady === false ? "Google sign-in needs platform setup" : saving ? "Opening Google…" : "Connect now"}
             </button>
-            <div className="border-t border-slate-200 pt-3">
-              <label className="block text-xs font-semibold text-slate-700">
-                Manual refresh token fallback
-                <textarea
-                  required
-                  value={refreshToken}
-                  onChange={(e) => setRefreshToken(e.target.value)}
-                  rows={3}
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
-                  placeholder="1//0g..."
-                />
-              </label>
-            </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -386,13 +346,6 @@ export default function GoogleAdsPage() {
                 className="nx-workspace-button min-h-10 rounded-xl px-4"
               >
                 Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
-              >
-                {saving ? "Verifying…" : "Save & verify"}
               </button>
             </div>
           </form>
@@ -547,12 +500,6 @@ export default function GoogleAdsPage() {
         </section>
       )}
 
-      <div className="mt-6 rounded-md border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600">
-        <strong>Slice 1 scope:</strong> read-only campaigns + metrics. Future
-        slices: AI quality-score insights, smart bidding recommendations,
-        call tracking integration, full OAuth consent flow (so customers
-        don&apos;t paste refresh tokens).
-      </div>
     </DashboardShell>
   );
 }

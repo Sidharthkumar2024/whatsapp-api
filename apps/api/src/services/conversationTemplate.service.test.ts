@@ -157,7 +157,7 @@ describe("Inbox approved templates", () => {
   });
 
   it.each([
-    [{ tenant: { ...conversation.tenant, metaBusinessId: null } }, /verified primary WhatsApp connection.*Continue with Meta.*manual token/s],
+    [{ tenant: { ...conversation.tenant, metaBusinessId: null } }, /verified primary WhatsApp connection.*Connect now.*manual token/s],
     [{ contact: { ...conversation.contact, optedOut: true } }, /opted out/i],
     [{ wabaNumber: { ...conversation.wabaNumber, phoneNumberId: "secondary" } }, /active primary WhatsApp number/i],
     [{ channel: "INSTAGRAM" }, /WhatsApp conversation/i],

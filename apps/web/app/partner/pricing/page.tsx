@@ -22,7 +22,7 @@ type Catalog = {
   customerCheckout?: { onlineCheckoutEnabled: boolean; liveGatewayReady: boolean };
 };
 type Draft = { displayName: string; price: string; isActive: boolean };
-const cycleLabel = (cycle: string) => ["annual", "yearly"].includes(cycle.toLowerCase()) ? "year" : cycle.toLowerCase() === "monthly" ? "month" : cycle;
+const cycleLabel = (cycle: string) => ["annual", "yearly"].includes(cycle.toLowerCase()) ? "year" : cycle.toLowerCase() === "monthly" ? "month" : cycle.toLowerCase() === "quarterly" ? "quarter" : cycle;
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(paise / 100);
 const draftFor = (price: RetailPrice | null): Draft => ({ displayName: price?.displayName ?? "", price: price ? (price.priceInPaisa / 100).toFixed(2) : "", isActive: price?.isActive ?? false });
 
@@ -125,7 +125,7 @@ export default function PartnerRetailPricingPage() {
             const name = `${plan.displayName} (${cycleLabel(plan.billingCycle)})`;
             if (reseller) {
               const wholesale = catalog.wholesale?.[plan.wholesaleLevel];
-              const annualPrice = cycleLabel(plan.billingCycle) === "month" ? plan.priceInPaisa * 12 : cycleLabel(plan.billingCycle) === "year" ? plan.priceInPaisa : null;
+              const annualPrice = cycleLabel(plan.billingCycle) === "month" ? plan.priceInPaisa * 12 : cycleLabel(plan.billingCycle) === "quarter" ? plan.priceInPaisa * 4 : cycleLabel(plan.billingCycle) === "year" ? plan.priceInPaisa : null;
               return <article key={plan.id} className="nx-surface space-y-4 p-5 sm:p-6"><h2 className="text-lg font-semibold text-[var(--nx-text)]">{plan.displayName}</h2><p className="text-xl font-semibold text-[var(--nx-text)]">{["ENTERPRISE", "CUSTOM"].includes(plan.name) ? "Request a quote" : plan.priceInPaisa === 0 ? "Free" : `${money(plan.priceInPaisa)} / ${cycleLabel(plan.billingCycle)}`}</p><p className="text-sm text-[var(--nx-muted)]">{plan.description}</p><ul className="space-y-2 text-sm text-[var(--nx-muted)]">{plan.features.map(feature => <li key={feature}>{feature}</li>)}</ul>{annualPrice !== null && annualPrice > 0 && wholesale && <p className="text-sm text-[var(--nx-muted)]">Yearly listed price minus wholesale: {money(annualPrice - wholesale.chargedPaise)}. Taxes, provider fees and your operating costs are separate.</p>}<Link href="/partner/customers" className="nx-workspace-button min-h-10 px-4">Manage customer accounts</Link></article>;
             }
             if (!whiteLabel) return null;

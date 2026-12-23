@@ -27,7 +27,7 @@ async function fixture(page: Page, baseURL: string, options: { readiness?: boole
     if (path === "/api/v1/instagram/account") return ok({ connected: false, username: null, igUserId: null, pageId: null, hasAccessToken: false });
     if (path === "/api/v1/meta-ads/connection") { state.reads++; return ok(state.saved ? { adAccountId: "123456789", adAccountName: "Sample ad account", authMethod: "OAUTH", currency: "INR" } : null); }
     if (path === "/api/v1/ads-oauth/readiness") return ok({ metaAds: true, googleAds: false });
-    if (path === "/api/v1/ads-oauth/meta/start") { expect(request.postDataJSON()).toEqual({ adAccountId: "act_123456789" }); state.saved = options.popup === "success"; return ok({ authorizationUrl: options.invalidUrl ? "https://example.test/steal" : "https://www.facebook.com/v24.0/dialog/oauth?client_id=fixture&state=opaque" }); }
+    if (path === "/api/v1/ads-oauth/meta/start") { expect(request.postDataJSON()).toEqual({}); state.saved = options.popup === "success"; return ok({ authorizationUrl: options.invalidUrl ? "https://example.test/steal" : "https://www.facebook.com/v24.0/dialog/oauth?client_id=fixture&state=opaque" }); }
     if (path === "/api/v1/meta-ads/lead-forms" || path === "/api/v1/meta-ads/audiences") return ok([]);
     if (path === "/api/v1/meta-ads/ctwa-report") return ok({ ads: [] });
     if (path === "/api/v1/meta-ads/campaigns") return ok({ datePreset: "last_7d", campaigns: [] });
@@ -46,21 +46,20 @@ for (const readiness of [false, "unknown"] as const) test(`Social shows unavaila
   await expect(page.getByRole("button", { name: "Connect YouTube", exact: true })).toBeEnabled(); expect(state.writes).toEqual([]);
 });
 
-test("Instagram account entry separates publishing and scheduling from DM credentials", async ({ page, baseURL }) => {
+test("Instagram account entry offers one sign-in for messages and a separate one for posts", async ({ page, baseURL }) => {
   const state = await fixture(page, baseURL!); await showCustomerTools(page, baseURL!); await page.goto("/instagram?view=account");
   await expect(page.getByRole("heading", { name: "Account settings", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Connect Instagram for publishing", exact: true })).toHaveAttribute("href", "/social#social-accounts-heading");
   await expect(page.getByRole("link", { name: "Schedule Instagram posts", exact: true })).toHaveAttribute("href", "/social#social-posts-heading");
-  await expect(page.getByLabel("Instagram username")).toBeVisible(); expect(state.writes).toEqual([]);
+  await expect(page.getByRole("button", { name: "Connect Instagram inbox now", exact: true })).toBeVisible(); await expect(page.locator("main").getByRole("textbox")).toHaveCount(0); expect(state.writes).toEqual([]);
   if (process.env.CONNECTION_SCREENSHOTS) await page.locator("main").screenshot({ path: `${process.env.CONNECTION_SCREENSHOTS}/instagram-account-entry.png` });
   await page.getByRole("link", { name: "Connect Instagram for publishing", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Accounts", exact: true })).toBeInViewport(); expect(state.writes).toEqual([]);
 });
 
 async function start(page: Page) {
-  await page.goto("/meta-ads"); await page.getByRole("button", { name: "Connect ad account", exact: true }).click();
-  await page.getByLabel("Ad account ID", { exact: true }).fill("act_123456789");
-  await page.getByRole("button", { name: "Continue with Meta", exact: true }).click();
+  await page.goto("/meta-ads"); await page.getByRole("button", { name: "Connect now", exact: true }).click();
+  await page.getByRole("button", { name: "Connect now", exact: true }).click();
 }
 
 test("Meta Ads popup success keeps the main page and confirms the saved scoped account", async ({ page, baseURL }) => {
@@ -97,5 +96,5 @@ test("Meta Ads wait can stop without implying the provider authorization was und
   if (process.env.CONNECTION_SCREENSHOTS) await page.locator("main").screenshot({ path: `${process.env.CONNECTION_SCREENSHOTS}/meta-ads-popup-pending.png` });
   await page.getByRole("button", { name: "Stop waiting for Meta sign-in" }).click();
   await expect(page.getByRole("status").filter({ hasText: "check whether authorization completed" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Continue with Meta", exact: true })).toBeEnabled(); expect(state.reads).toBe(1); await expect(page).toHaveURL(/\/meta-ads$/);
+  await expect(page.getByRole("button", { name: "Connect now", exact: true })).toBeEnabled(); expect(state.reads).toBe(1); await expect(page).toHaveURL(/\/meta-ads$/);
 });

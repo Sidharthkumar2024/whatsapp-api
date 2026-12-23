@@ -137,3 +137,20 @@ describe("scanNoReplyTriggers", () => {
     expect(mocks.startFlowRun).not.toHaveBeenCalled();
   });
 });
+
+describe("large workspaces", () => {
+  it("nudges a silent chat behind a full page of chats that were already nudged", async () => {
+    const now = new Date("2026-11-12T12:00:00Z");
+    const sent = new Date("2026-11-11T10:00:00Z");
+    const chat = (id: string) => ({ id, contactId: `contact-${id}`, lastInboundAt: null, lastOutboundAt: sent });
+    mocks.flowFindMany.mockResolvedValue([{ id: "f1", tenantId: "t1", triggerKeywords: ["24"] }]);
+    mocks.conversationFindMany
+      .mockResolvedValueOnce(Array.from({ length: 200 }, (_, i) => chat(`old-${i}`)))
+      .mockResolvedValueOnce([chat("new")]);
+    mocks.flowRunFindFirst.mockImplementation(async ({ where }: { where: { conversationId: string } }) =>
+      where.conversationId.startsWith("old-") ? { id: "done" } : null);
+    expect(await scanNoReplyTriggers(now)).toBe(1);
+    expect(mocks.startFlowRun).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "new" }));
+    expect(mocks.conversationFindMany.mock.calls[1][0]).toMatchObject({ cursor: { id: "old-199" }, skip: 1 });
+  });
+});

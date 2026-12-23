@@ -7,6 +7,7 @@
 // audited.
 // ============================================================================
 
+import { queryBoolean } from "../lib/queryBoolean";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import {
@@ -38,7 +39,7 @@ const listQuerySchema = z.object({
   category: z.nativeEnum(WhatsAppUsageCategory).optional(),
   providerKey: z.nativeEnum(WhatsAppProviderKey).optional(),
   currency: z.string().trim().min(1).max(8).optional(),
-  activeOnly: z.coerce.boolean().optional(),
+  activeOnly: queryBoolean().optional(),
 });
 
 const createSchema = z.object({

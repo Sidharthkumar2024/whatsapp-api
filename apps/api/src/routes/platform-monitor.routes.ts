@@ -64,7 +64,7 @@ router.patch(
         snoozedUntil: body.snoozedUntil ?? null,
       });
       await logAudit({
-        tenantId: updated.targetTenantId ?? req.userId!,
+        tenantId: updated.targetTenantId ?? null,
         userId: req.userId!,
         action: "UPDATE",
         resource: "PlatformActionItem",
@@ -85,7 +85,7 @@ router.post(
     try {
       const result = await runDailyScan();
       await logAudit({
-        tenantId: req.userId!,
+        tenantId: null,
         userId: req.userId!,
         action: "CREATE",
         resource: "PlatformActionScan",
@@ -160,7 +160,7 @@ router.post(
     try {
       const result = await triggerSummaryNow();
       await logAudit({
-        tenantId: req.tenantId ?? req.userId!,
+        tenantId: req.tenantId ?? null,
         userId: req.userId!,
         action: "CREATE",
         resource: "PlatformSummaryRun",

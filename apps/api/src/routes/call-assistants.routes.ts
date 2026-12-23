@@ -2,6 +2,7 @@
 // AI Call Assistants — voice-agent configuration. Gated by CALL_MANAGE.
 // ============================================================================
 
+import { auditAfter } from "../middleware/auditAfter";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
@@ -124,7 +125,7 @@ router.get("/:id", async (req: RequestWithAuth, res: Response, next: NextFunctio
   }
 });
 
-router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.post("/", auditAfter("CREATE", "CallAssistant"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     res.status(201).json({ success: true, data: await createAssistant(req.tenantId!, bodySchema.parse(req.body)) });
   } catch (err) {
@@ -132,7 +133,7 @@ router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction)
   }
 });
 
-router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.patch("/:id", auditAfter("UPDATE", "CallAssistant"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     res.json({ success: true, data: await updateAssistant(req.tenantId!, req.params.id, updateBodySchema.parse(req.body)) });
   } catch (err) {
@@ -140,7 +141,7 @@ router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunct
   }
 });
 
-router.patch("/:id/status", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.patch("/:id/status", auditAfter("UPDATE", "CallAssistant"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const { status } = statusSchema.parse(req.body);
     res.json({ success: true, data: await setStatus(req.tenantId!, req.params.id, status) });
@@ -149,7 +150,7 @@ router.patch("/:id/status", async (req: RequestWithAuth, res: Response, next: Ne
   }
 });
 
-router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.delete("/:id", auditAfter("DELETE", "CallAssistant"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     await deleteAssistant(req.tenantId!, req.params.id);
     res.json({ success: true });

@@ -12,6 +12,7 @@
 // re-uses the same order instead of double-charging.
 // ============================================================================
 
+import { auditAfter } from "../middleware/auditAfter";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import {
@@ -656,7 +657,7 @@ router.get(
  * stay admin-only.
  */
 router.put(
-  "/settings",
+  "/settings", auditAfter("UPDATE", "WalletSettings"),
   requirePermission(Permissions.WALLET_VIEW),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {

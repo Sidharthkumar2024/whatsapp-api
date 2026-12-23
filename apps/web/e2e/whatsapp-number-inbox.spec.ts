@@ -1688,7 +1688,7 @@ test("A number without an approved template shows the empty state", async ({ pag
 
 test("Template picker explains a manual connection without treating it as an empty approved list or logging out", async ({ page, baseURL }) => {
   const { openedConvo, templateSends } = await mockInbox(page, baseURL!, "AGENT");
-  const guidance = "Approved template sending requires a verified primary WhatsApp connection. Reconnect through Continue with Meta in WhatsApp Settings, or ask your workspace admin. Saving a manual token does not complete this verification.";
+  const guidance = "Approved template sending requires a verified primary WhatsApp connection. Reconnect through Connect now in WhatsApp Settings, or ask your workspace admin. Saving a manual token does not complete this verification.";
   await page.route(`**/api/v1/conversations/${openedConvo.id}/approved-templates?explainUnavailable=1`, async route => {
     const headers = {
       "Access-Control-Allow-Origin": new URL(baseURL!).origin,

@@ -60,11 +60,8 @@
 .dots [aria-current] span { width: 24px; background: #15803d; }
 .note { display: flex; align-items: center; gap: 8px; margin: 0; color: #45594d; font-size: 12px; line-height: 1.6; }
 .note svg { width: 16px; height: 16px; flex-shrink: 0; color: #15803d; }
-.pause { display: grid; width: 40px; height: 40px; flex-shrink: 0; margin-left: auto; place-items: center; border-radius: 50%; background: #ffffffb3; color: #166534; cursor: pointer; }
-.pause svg { width: 16px; height: 16px; }
-.dots button:focus-visible, .pause:focus-visible { border-radius: 12px; outline: 2px solid #15803d; outline-offset: 1px; }
+.dots button:focus-visible { border-radius: 12px; outline: 2px solid #15803d; outline-offset: 1px; }
 
-@media (prefers-reduced-motion: reduce) { .pause { display: none; } }
 @media (prefers-reduced-motion: no-preference) {
   .lines path { animation: flow 1.1s linear infinite; }
   .tile, .card, .tool { animation: arrive .6s cubic-bezier(.2,.8,.2,1) calc(var(--order) * .12s) backwards; }

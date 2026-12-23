@@ -1,7 +1,6 @@
 "use client";
 
 // Every channel feeds the same inbox: pick one, or watch them take turns.
-import { Pause, Play } from "lucide-react";
 import type { CSSProperties } from "react";
 import { CHANNEL_STRIP } from "../v3/content";
 import { Glyph } from "../v3/Glyph";
@@ -22,7 +21,7 @@ const CHATS: Record<string, { tint: string; lines: readonly Line[] }> = {
 };
 
 export function ChannelHub() {
-  const { box, active, playing, canPlay, wanted, choose, toggle } = useTurns(CHANNEL_STRIP.length, 4200);
+  const { box, active, playing, choose } = useTurns(CHANNEL_STRIP.length, 4200);
   const current = CHANNEL_STRIP[active];
   const half = Math.ceil(CHANNEL_STRIP.length / 2);
   return <div ref={box} className={styles.channels} data-playing={playing}>
@@ -39,6 +38,5 @@ export function ChannelHub() {
     <div className={styles.channelPhone}><PhoneFrame name="Rivaaz Studio" status={`Sample chat · ${current.label}`}>
       <div key={active} className={styles.lines}>{(CHATS[current.label]?.lines ?? []).map(([side, text], index) => <span key={text} data-side={side} style={{ "--i": index } as CSSProperties}>{text}</span>)}</div>
     </PhoneFrame></div>
-    {canPlay && <button type="button" className={styles.pause} onClick={toggle} aria-label={wanted ? "Pause channel examples" : "Play channel examples"}>{wanted ? <Pause size={17} aria-hidden="true" /> : <Play size={17} aria-hidden="true" />}</button>}
   </div>;
 }

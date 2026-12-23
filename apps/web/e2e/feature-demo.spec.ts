@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { featurePages } from "../src/components/marketing/data";
 import { DEMO_SCENES } from "../src/components/marketing/experience/demoScenes";
 
-test("a feature demo plays itself, and its steps and pause button take over", async ({ page }) => {
+test("a feature demo plays itself, and its steps take over", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/features/workflows");
   const demo = page.getByRole("group", { name: "Chatbot builder sample workspace" }).first();
@@ -12,12 +12,10 @@ test("a feature demo plays itself, and its steps and pause button take over", as
   await expect(frame).toContainText("Test passed. Ready to publish");
   await demo.getByRole("button", { name: "Connect the steps" }).click();
   await expect(frame).toHaveAttribute("data-stage", "3");
-  await expect(demo.getByRole("button", { name: "Play the Chatbot builder demo" })).toBeVisible();
+  await expect(demo.getByRole("button", { name: /^(Pause|Play) / })).toHaveCount(0);
   await page.waitForTimeout(2600);
   await expect(frame).toHaveAttribute("data-stage", "3");
   await expect(demo.getByRole("button", { name: "Connect the steps" })).toHaveAttribute("aria-current", "step");
-  await demo.getByRole("button", { name: "Play the Chatbot builder demo" }).click();
-  await expect(frame).toHaveAttribute("data-stage", "5", { timeout: 8_000 });
 });
 
 test("reduced motion and no JavaScript show the finished demo", async ({ browser, baseURL }) => {
@@ -48,6 +46,7 @@ test("the home story follows the reader and its step buttons", async ({ page }) 
   await page.goto("/");
   const steps = page.getByRole("list", { name: "Customer journey" }).getByRole("listitem");
   const buttons = page.getByRole("group", { name: "Customer journey: go to a step" }).getByRole("button");
+  await expect(buttons.nth(3)).toBeVisible();
   await expect(steps).toHaveCount(await buttons.count());
   await steps.nth(1).scrollIntoViewIfNeeded();
   await buttons.nth(3).click();
@@ -66,7 +65,7 @@ test("the home demo works through a request and then shows the result", async ({
   await demo.getByRole("button", { name: /Sales assistant/ }).click();
   await expect(demo.getByText("Creating the payment link")).toBeVisible();
   await expect(demo.getByText("Pay ₹1,299")).toBeVisible({ timeout: 8_000 });
-  await expect(demo.getByRole("button", { name: "Play examples" })).toBeVisible();
+  await expect(demo.getByRole("button", { name: /^(Pause|Play) / })).toHaveCount(0);
 });
 
 test("reduced motion shows the finished home demo and does not cycle", async ({ page }) => {

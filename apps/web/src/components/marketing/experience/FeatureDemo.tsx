@@ -5,7 +5,7 @@
 // it also reads well without JavaScript or with reduced motion.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, MousePointer2, Pause, Play } from "lucide-react";
+import { Check, MousePointer2 } from "lucide-react";
 import { PRODUCT_NAME } from "../../../lib/brand";
 import { DEMO_SCENES } from "./demoScenes";
 import styles from "./demo.module.css";
@@ -111,7 +111,6 @@ export function FeatureDemo({ slug = "inbox", compact = false, still, onEnd }: {
       <ol>{scene.steps.map(([title], index) => <li key={title}><button type="button" aria-current={index === step ? "step" : undefined} onClick={() => show(index === 0 ? 1 : index === 1 ? 3 : LAST)}>
         {title}<span className={styles.track} aria-hidden="true"><i key={`${step}-${running}`} data-run={(running && index === step) || undefined} style={{ animationDuration: `${wait[index]}ms` }} /></span>
       </button></li>)}</ol>
-      <button type="button" className={styles.pause} onClick={() => setPlaying((on) => !on)} aria-label={playing ? `Pause the ${scene.title} demo` : `Play the ${scene.title} demo`}>{playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}</button>
     </div>}
     <p className="sr-only">{`Example: ${scene.steps.map(([title, text]) => `${title}. ${text}`).join(" ")}`}</p>
   </div>;

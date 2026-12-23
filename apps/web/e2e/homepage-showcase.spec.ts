@@ -54,7 +54,9 @@ test("a visitor can pick a channel and stop the examples", async ({ page }) => {
   await channels.getByRole("button", { name: "Email" }).click();
   await expect(channels.getByText("Sample chat · Email")).toBeVisible();
   await expect(channels.getByRole("button", { name: "Email" })).toHaveAttribute("aria-pressed", "true");
-  await expect(channels.getByRole("button", { name: "Play channel examples" })).toBeVisible();
+  await expect(channels.getByRole("button", { name: /^(Pause|Play) / })).toHaveCount(0);
+  await page.waitForTimeout(4600);
+  await expect(channels.getByText("Sample chat · Email")).toBeVisible();
 });
 
 test("message types work with a click and with the keyboard", async ({ page }) => {

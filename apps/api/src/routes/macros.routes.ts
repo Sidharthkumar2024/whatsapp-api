@@ -3,6 +3,7 @@
 // snippets. Gated by TEAM_MANAGE.
 // ============================================================================
 
+import { auditAfter } from "../middleware/auditAfter";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { Permissions } from "@nexaflow/shared";
@@ -53,7 +54,7 @@ router.get("/:id", async (req: RequestWithAuth, res: Response, next: NextFunctio
   }
 });
 
-router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.post("/", auditAfter("CREATE", "Macro"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = createSchema.parse(req.body);
     res.status(201).json({ success: true, data: await createMacro(req.tenantId!, body) });
@@ -62,7 +63,7 @@ router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction)
   }
 });
 
-router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.patch("/:id", auditAfter("UPDATE", "Macro"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = updateSchema.parse(req.body);
     res.json({ success: true, data: await updateMacro(req.tenantId!, req.params.id, body) });
@@ -71,7 +72,7 @@ router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunct
   }
 });
 
-router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.delete("/:id", auditAfter("DELETE", "Macro"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     await deleteMacro(req.tenantId!, req.params.id);
     res.json({ success: true });

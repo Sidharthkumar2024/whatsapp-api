@@ -4,6 +4,7 @@
 // Every mutation is audited. Lifecycle/validation lives in the service.
 // ============================================================================
 
+import { queryBoolean } from "../lib/queryBoolean";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { ManagedServiceInterval, ManagedServiceStatus } from "@nexaflow/db";
@@ -32,7 +33,7 @@ router.use(requireAuth, requireRole(UserRole.SUPER_ADMIN));
 
 const packageListSchema = z.object({
   category: z.string().trim().max(80).optional(),
-  activeOnly: z.coerce.boolean().optional(),
+  activeOnly: queryBoolean().optional(),
 });
 
 const createPackageSchema = z.object({

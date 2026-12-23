@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { AdsOAuthProvider, Prisma, prisma } from "@nexaflow/db";
-import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, Permissions, RolePermissions, type Permission } from "@nexaflow/shared";
+import { getRedis } from "../lib/redis";
 import { decryptTokenIfNeeded, encryptToken } from "../lib/tokenCrypto";
 import {
   getApiUrl,
@@ -20,6 +21,7 @@ const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const STATE_TTL_MS = 10 * 60 * 1000;
 
 type OAuthMetadata = {
+  browserHash?: string;
   adAccountId?: string;
   customerId?: string;
   loginCustomerId?: string;
@@ -64,6 +66,9 @@ async function createOAuthState(args: {
   metadata: OAuthMetadata;
   codeVerifier?: string;
 }) {
+  // The browser that starts sign-in must be the one that finishes it. Without
+  // this, a copied sign-in link could attach someone else's ad account here.
+  const browserNonce = crypto.randomBytes(32).toString("base64url");
   const rawState = crypto.randomBytes(32).toString("base64url");
   await prisma.adsOAuthState.create({
     data: {
@@ -74,7 +79,7 @@ async function createOAuthState(args: {
       codeVerifierEncrypted: args.codeVerifier
         ? encryptToken(args.codeVerifier)
         : null,
-      metadata: args.metadata as Prisma.InputJsonValue,
+      metadata: { ...args.metadata, browserHash: sha256(browserNonce) } as Prisma.InputJsonValue,
       expiresAt: new Date(Date.now() + STATE_TTL_MS),
     },
   });
@@ -84,8 +89,10 @@ async function createOAuthState(args: {
       where: { expiresAt: { lt: new Date(Date.now() - 24 * 60 * 60 * 1000) } },
     })
     .catch(() => undefined);
-  return rawState;
+  return { state: rawState, browserNonce };
 }
+
+export const adsOAuthCookieName = (state: string, secure: boolean) => `${secure ? "__Host-" : ""}nx_ads_oauth_${sha256(state).slice(0, 24)}`;
 
 export function buildMetaAdsAuthorizationUrl(args: {
   appId: string;
@@ -143,7 +150,8 @@ export async function getAdsOAuthReadiness() {
 export async function startMetaAdsOAuth(args: {
   tenantId: string;
   userId: string;
-  adAccountId: string;
+  /** Omit to choose from the accounts Meta returns after sign-in. */
+  adAccountId?: string;
 }) {
   const credentials = await getMetaAppCredentials();
   if (!nonPlaceholder(credentials.appId) || !nonPlaceholder(credentials.appSecret)) {
@@ -154,11 +162,11 @@ export async function startMetaAdsOAuth(args: {
     );
   }
   const redirectUri = await callbackUrl(AdsOAuthProvider.META_ADS);
-  const state = await createOAuthState({
+  const { state, browserNonce } = await createOAuthState({
     tenantId: args.tenantId,
     userId: args.userId,
     provider: AdsOAuthProvider.META_ADS,
-    metadata: { adAccountId: args.adAccountId.trim() },
+    metadata: args.adAccountId?.trim() ? { adAccountId: args.adAccountId.trim() } : {},
   });
   return {
     authorizationUrl: buildMetaAdsAuthorizationUrl({
@@ -167,6 +175,9 @@ export async function startMetaAdsOAuth(args: {
       state,
     }),
     expiresInSeconds: STATE_TTL_MS / 1000,
+    state,
+    browserNonce,
+    secure: redirectUri.startsWith("https:"),
   };
 }
 
@@ -179,7 +190,7 @@ export async function startGoogleAdsOAuth(args: {
   const credentials = googleCredentials();
   const redirectUri = await callbackUrl(AdsOAuthProvider.GOOGLE_ADS);
   const verifier = crypto.randomBytes(48).toString("base64url");
-  const state = await createOAuthState({
+  const { state, browserNonce } = await createOAuthState({
     tenantId: args.tenantId,
     userId: args.userId,
     provider: AdsOAuthProvider.GOOGLE_ADS,
@@ -199,10 +210,13 @@ export async function startGoogleAdsOAuth(args: {
       codeChallenge: base64UrlSha256(verifier),
     }),
     expiresInSeconds: STATE_TTL_MS / 1000,
+    state,
+    browserNonce,
+    secure: redirectUri.startsWith("https:"),
   };
 }
 
-async function consumeOAuthState(rawState: string, provider: AdsOAuthProvider) {
+async function consumeOAuthState(rawState: string, provider: AdsOAuthProvider, browserNonce: string) {
   if (!rawState || rawState.length > 256) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "OAuth state is invalid.");
   }
@@ -213,6 +227,7 @@ async function consumeOAuthState(rawState: string, provider: AdsOAuthProvider) {
     !row ||
     row.provider !== provider ||
     row.consumedAt ||
+    !browserNonce || (row.metadata as OAuthMetadata | null)?.browserHash !== sha256(browserNonce) ||
     row.expiresAt <= now
   ) {
     throw new ApiError(
@@ -253,15 +268,70 @@ async function readJson(response: Response) {
   }
 }
 
+/** The person may have lost access while the provider window was open. */
+async function assertStillAllowed(state: { tenantId: string; userId: string }, permission: Permission) {
+  const user = await prisma.user.findFirst({
+    where: { id: state.userId, tenantId: state.tenantId, status: "ACTIVE", tenant: { status: "ACTIVE" } },
+    select: { role: true, customRole: { select: { permissions: true } } },
+  });
+  if (!user || !RolePermissions[user.role]?.includes(permission) || (user.customRole && !user.customRole.permissions.includes(permission))) {
+    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Your access to ad accounts changed. Sign in and start again.");
+  }
+}
+
+export interface MetaAdAccountChoice { id: string; name: string; currency: string | null }
+interface PendingChoice { encryptedToken: string; tokenExpiresAt: string | null; accounts: MetaAdAccountChoice[] }
+const choiceKey = (tenantId: string, userId: string) => `ads:meta:choice:${tenantId}:${userId}`;
+
+async function listMetaAdAccounts(token: string): Promise<MetaAdAccountChoice[]> {
+  const accounts: MetaAdAccountChoice[] = [];
+  let after = "";
+  for (let page = 0; page < 5; page += 1) {
+    const url = new URL(`${META_GRAPH_BASE}/me/adaccounts`);
+    url.search = new URLSearchParams({ fields: "account_id,name,currency", limit: "100", ...(after && { after }) }).toString();
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(15_000) });
+    const body = await readJson(response) as { data?: { account_id?: unknown; name?: unknown; currency?: unknown }[]; paging?: { next?: string; cursors?: { after?: string } } };
+    if (!response.ok || !Array.isArray(body.data)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Meta did not return your ad accounts.");
+    for (const row of body.data) {
+      if (typeof row.account_id !== "string" || !/^\d{1,30}$/.test(row.account_id)) continue;
+      accounts.push({ id: row.account_id, name: typeof row.name === "string" && row.name.trim() ? row.name.slice(0, 160) : row.account_id, currency: typeof row.currency === "string" ? row.currency.slice(0, 8) : null });
+    }
+    const next = body.paging?.next ? body.paging.cursors?.after : undefined;
+    if (!next || next === after) break;
+    after = next;
+  }
+  return accounts;
+}
+
+async function readChoice(tenantId: string, userId: string): Promise<PendingChoice | null> {
+  const raw = await (await getRedis()).get(choiceKey(tenantId, userId));
+  return raw ? JSON.parse(raw) as PendingChoice : null;
+}
+
+export async function getMetaAdAccountChoices(tenantId: string, userId: string): Promise<MetaAdAccountChoice[]> {
+  return (await readChoice(tenantId, userId))?.accounts ?? [];
+}
+
+/** Saves one of the accounts Meta returned to this same person. */
+export async function chooseMetaAdAccount(tenantId: string, userId: string, adAccountId: string) {
+  const choice = await readChoice(tenantId, userId);
+  const token = choice ? decryptTokenIfNeeded(choice.encryptedToken) : null;
+  if (!choice || !token) throw new ApiError(ErrorCodes.CONFLICT, 409, "This Meta sign-in has expired. Connect again.");
+  if (!choice.accounts.some((account) => account.id === adAccountId)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose one of the ad accounts from the list.");
+  const connection = await saveMetaAdsConnection({ tenantId, accessToken: token, adAccountId, authMethod: "OAUTH",
+    tokenExpiresAt: choice.tokenExpiresAt ? new Date(choice.tokenExpiresAt) : null });
+  await (await getRedis()).del(choiceKey(tenantId, userId)).catch(() => undefined);
+  return connection;
+}
+
 export async function completeMetaAdsOAuth(args: {
+  browserNonce: string;
   state: string;
   code: string;
 }) {
-  const state = await consumeOAuthState(args.state, AdsOAuthProvider.META_ADS);
+  const state = await consumeOAuthState(args.state, AdsOAuthProvider.META_ADS, args.browserNonce);
+  await assertStillAllowed(state, Permissions.META_ADS_MANAGE);
   const metadata = state.metadata as OAuthMetadata;
-  if (!metadata.adAccountId) {
-    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Ad account ID is missing from OAuth state.");
-  }
   const credentials = await getMetaAppCredentials();
   if (!credentials.appId || !credentials.appSecret) {
     throw new ApiError(ErrorCodes.CONFLICT, 409, "Meta Ads OAuth is no longer configured.");
@@ -299,27 +369,40 @@ export async function completeMetaAdsOAuth(args: {
       : typeof short.expires_in === "number"
         ? short.expires_in
         : null;
+  const tokenExpiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null;
+  let adAccountId = metadata.adAccountId;
+  if (!adAccountId) {
+    const accounts = await listMetaAdAccounts(accessToken);
+    if (accounts.length === 0) return { tenantId: state.tenantId, userId: state.userId, connectionId: null, outcome: "no-accounts" as const };
+    if (accounts.length > 1) {
+      const choice: PendingChoice = { encryptedToken: encryptToken(accessToken), tokenExpiresAt: tokenExpiresAt?.toISOString() ?? null, accounts };
+      await (await getRedis()).set(choiceKey(state.tenantId, state.userId), JSON.stringify(choice), { EX: STATE_TTL_MS / 1000 });
+      return { tenantId: state.tenantId, userId: state.userId, connectionId: null, outcome: "choose" as const };
+    }
+    adAccountId = accounts[0].id;
+  }
   const connection = await saveMetaAdsConnection({
     tenantId: state.tenantId,
     accessToken,
-    adAccountId: metadata.adAccountId,
+    adAccountId,
     authMethod: "OAUTH",
-    tokenExpiresAt: expiresIn
-      ? new Date(Date.now() + expiresIn * 1000)
-      : null,
+    tokenExpiresAt,
   });
   return {
     tenantId: state.tenantId,
     userId: state.userId,
     connectionId: connection.id,
+    outcome: "success" as const,
   };
 }
 
 export async function completeGoogleAdsOAuth(args: {
+  browserNonce: string;
   state: string;
   code: string;
 }) {
-  const state = await consumeOAuthState(args.state, AdsOAuthProvider.GOOGLE_ADS);
+  const state = await consumeOAuthState(args.state, AdsOAuthProvider.GOOGLE_ADS, args.browserNonce);
+  await assertStillAllowed(state, Permissions.GOOGLE_ADS_MANAGE);
   const metadata = state.metadata as OAuthMetadata;
   if (!metadata.customerId || !state.codeVerifierEncrypted) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Google Ads OAuth state is incomplete.");

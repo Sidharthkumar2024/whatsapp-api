@@ -81,7 +81,7 @@ for (const theme of ["light", "dark"] as const) {
     expect(bounds.every(Boolean)).toBe(true);
     expect(Math.max(...bounds.map(box => box!.height)) - Math.min(...bounds.map(box => box!.height))).toBeLessThanOrEqual(1);
     expect(Math.max(...bounds.map(box => box!.y)) - Math.min(...bounds.map(box => box!.y))).toBeLessThanOrEqual(1);
-    const actions = [choices.getByRole("button", { name: "Connect with Meta", exact: true }), choices.getByRole("link", { name: "Ask about Coexistence", exact: true }), choices.getByRole("link", { name: "Ask about a provider move", exact: true })];
+    const actions = [choices.getByRole("button", { name: "Connect now", exact: true }), choices.getByRole("link", { name: "Ask about Coexistence", exact: true }), choices.getByRole("link", { name: "Ask about a provider move", exact: true })];
     const actionBounds = await Promise.all(actions.map(action => action.boundingBox()));
     expect(actionBounds.every(Boolean)).toBe(true);
     expect(Math.max(...actionBounds.map(box => box!.y + box!.height)) - Math.min(...actionBounds.map(box => box!.y + box!.height))).toBeLessThanOrEqual(1);

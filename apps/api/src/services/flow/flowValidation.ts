@@ -178,6 +178,12 @@ export function validateFlowDefinition(def: z.infer<typeof flowDefinitionSchema>
         throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Enter a valid latitude and longitude on "${node.id}".`);
       }
     }
+    if (readyToRun && node.type === "GO_TO_STEP") {
+      const target = typeof node.config.targetNodeId === "string" ? node.config.targetNodeId.trim() : "";
+      if (!target || target === node.id || !ids.has(target)) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Choose the step to go to on "${node.id}".`);
+      }
+    }
     if (readyToRun && node.type === "PAYMENT_LINK") {
       const { amount, description } = node.config;
       const variable = typeof amount === "string" && amount.includes("{{");

@@ -14,6 +14,7 @@
 //   - a wallet-credit payout claims the rows and writes the wallet ledger
 //     entry in one serializable transaction, so rows can't be paid twice.
 // =====================================================================
+import { addPlanMonths } from "../lib/planPeriod";
 import crypto from "node:crypto";
 import { prisma, Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, WalletTransactionDirection, WalletTransactionType } from "@nexaflow/shared";
@@ -160,8 +161,7 @@ export async function getCustomerReferralOverview(tenantId: string, webUrl: stri
     months,
     totals: totalsOf(byStatus),
     referrals: referred.map((r) => {
-      const until = r.referredByCustomerAt ? new Date(r.referredByCustomerAt) : null;
-      if (until) until.setUTCMonth(until.getUTCMonth() + months);
+      const until = r.referredByCustomerAt ? addPlanMonths(r.referredByCustomerAt, months) : null;
       return {
         id: r.id,
         name: maskBusinessName(r.name),

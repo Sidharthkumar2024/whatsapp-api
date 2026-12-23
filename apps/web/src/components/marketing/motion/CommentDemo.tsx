@@ -5,7 +5,7 @@
 // word. Runs in the browser with sample data; nothing is sent.
 
 import Image from "next/image";
-import { Bookmark, Check, Heart, MessageCircle, Pause, Send, UserPlus } from "lucide-react";
+import { Bookmark, Check, Heart, MessageCircle, Send, UserPlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import styles from "./story.module.css";
 
@@ -50,7 +50,7 @@ export function CommentDemo() {
       <p className={styles.postBar} aria-hidden="true"><Heart size={21} /><MessageCircle size={21} /><Send size={21} /><Bookmark size={21} /></p>
       <p className={styles.caption}><b>Rivaaz Studio</b> Warm, roomy and back in stock. Comment PRICE, SIZE or BOOK.</p>
       <p key={choice.word} className={styles.typed}><i aria-hidden="true">A</i><span><b>Asha</b> {choice.word}</span></p>
-      <div className={styles.hint}><p id="comment-demo-hint">Tap a word to comment</p>{auto && <button type="button" aria-label="Pause the comment example" onClick={() => { used.current = true; setAuto(false); }}><Pause size={16} aria-hidden="true" /></button>}</div>
+      <div className={styles.hint}><p id="comment-demo-hint">Tap a word to comment</p></div>
       <div className={styles.words} aria-describedby="comment-demo-hint">{WORDS.map(({ word }, index) => <button key={word} type="button" aria-pressed={picked === index} onClick={() => pick(index)}>{word}</button>)}</div>
     </div>
     <ol className={styles.checks}>{STEPS.map((text, index) => <li key={text} data-state={index < step ? "done" : index === step ? "now" : "next"}><i aria-hidden="true">{index < step ? <Check size={15} /> : index + 1}</i>{text}</li>)}</ol>

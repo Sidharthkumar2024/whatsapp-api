@@ -64,7 +64,7 @@ describe("Meta publishing OAuth route boundary", () => {
     expect(body.data).toEqual({ authorizationUrl: `https://www.facebook.com/v25.0/dialog/oauth?state=${state}`, attemptId, expiresInSeconds: 600 });
     expect(JSON.stringify(body)).not.toContain(nonce); expect(response.headers.get("set-cookie")).toContain(`${cookie}; Max-Age=600; Path=/;`);
     expect(response.headers.get("set-cookie")).toContain("HttpOnly; Secure; SameSite=Lax");
-    expect(mocks.start).toHaveBeenCalledExactlyOnceWith({ tenantId: "tenant-a", userId: "owner", authSessionVersion: 3, platformSessionId: "browser-a" }, "FACEBOOK", "channels");
+    expect(mocks.start).toHaveBeenCalledExactlyOnceWith({ tenantId: "tenant-a", userId: "owner", authSessionVersion: 3, platformSessionId: "browser-a" }, "FACEBOOK", "channels", undefined);
   });
 
   it("rejects invented return URLs, caller tenant IDs, unsupported platforms and impersonation", async () => {

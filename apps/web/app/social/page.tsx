@@ -182,8 +182,6 @@ function SocialWorkspace({ features, tenantId }: { features: Record<string, bool
   const activeRequest = useRef(false);
   const publishingDeepLinkHandled = useRef(false);
 
-  const [connection, setConnection] = useState<Connection | null>(null);
-  const advancedConnection = useRef<HTMLDetailsElement>(null);
   const [title, setTitle] = useState("");
   const [caption, setCaption] = useState("");
   const [format, setFormat] = useState<PostFormat>("FEED");
@@ -340,16 +338,6 @@ function SocialWorkspace({ features, tenantId }: { features: Record<string, bool
     });
   }
 
-  function openConnection(account?: Account) {
-    const platform = account?.platform ?? availablePlatforms[0];
-    if (!platform || !isPublishPlatform(platform) || !availablePlatforms.includes(platform)) return;
-    if (advancedConnection.current) advancedConnection.current.open = true;
-    setError(null);
-    setConnection({
-      platform, handle: account?.handle ?? "", externalId: account?.externalId ?? "", accessToken: "", savedAccount: account,
-    });
-  }
-
   function connectOAuth(platform: OAuthPlatform) {
     if (!oauthEnabled[platform]) return;
     void perform(platform, async () => {
@@ -370,27 +358,6 @@ function SocialWorkspace({ features, tenantId }: { features: Record<string, bool
       setSelectedIds(selectsYouTube || selectsLinkedIn ? [account.id] : [...selectedIds, account.id]);
     }
     setError(null);
-  }
-
-  async function saveConnection(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!connection || !availablePlatforms.includes(connection.platform)) return;
-    if (!connection.handle.trim() || !connection.externalId.trim()) {
-      return setError("Enter the account handle and provider account ID.");
-    }
-    if (!connection.accessToken.trim() && !connection.savedAccount?.hasToken) return setError("Enter an access token.");
-    await perform("connect", async () => {
-      await api.post(`${apiBase}/accounts`, {
-        platform: connection.platform,
-        handle: connection.handle.trim(),
-        externalId: connection.externalId.trim(),
-        accessToken: connection.accessToken.trim() || undefined,
-      });
-      if (browserSessionIsCurrent(session)) {
-        setConnection(null);
-        setNotice("Connection saved.");
-      }
-    });
   }
 
   async function savePost(event: FormEvent<HTMLFormElement>) {
@@ -743,41 +710,6 @@ function SocialWorkspace({ features, tenantId }: { features: Record<string, bool
             </div>
           </div>
           {availablePlatforms.length > 0 && <MetaPublishingConnect platforms={availablePlatforms} returnTo="social" onConnected={() => refresh()} disabled={Boolean(busy)} beforeStart={() => !dirty || window.confirm("Leave unsaved post changes and open Meta sign-in? Save your draft first to keep it.")} />}
-          {availablePlatforms.length > 0 && <details ref={advancedConnection} className={`${panel} p-4`}>
-            <summary className="cursor-pointer text-sm font-semibold text-[var(--nx-text)]">Advanced manual connection</summary>
-            <p className="my-3 text-sm text-[var(--nx-muted)]">Use a provider account ID and token if you already manage your own Meta credentials. Meta permissions and account eligibility still apply.</p>
-            {!connection && <button type="button" className={button} disabled={Boolean(busy)} onClick={() => openConnection()}>Connect account</button>}
-          {connection && (
-            <form aria-label="Publishing connection" onSubmit={saveConnection} className={`${panel} grid gap-3 p-4 sm:grid-cols-2`}>
-              <label className="grid gap-1 text-sm font-medium text-[var(--nx-text)]">Platform
-                <select className={`${field} nx-workspace-select`} value={connection.platform} disabled={Boolean(connection.savedAccount)}
-                  onChange={e => setConnection({ ...connection, platform: e.target.value as PublishPlatform })}>
-                  {availablePlatforms.map(platform => <option key={platform} value={platform}>{labelFor(platform)}</option>)}
-                </select>
-              </label>
-              <label className="grid gap-1 text-sm font-medium text-[var(--nx-text)]">Account handle
-                <input className={field} required maxLength={120} value={connection.handle} readOnly={Boolean(connection.savedAccount)}
-                  onChange={e => setConnection({ ...connection, handle: e.target.value })} />
-              </label>
-              <label className="grid gap-1 text-sm font-medium text-[var(--nx-text)]">
-                {connection.platform === "FACEBOOK" ? "Facebook Page ID" : "Instagram account ID"}
-                <input className={field} required maxLength={200} value={connection.externalId}
-                  onChange={e => setConnection({ ...connection, externalId: e.target.value })} />
-              </label>
-              <label className="grid gap-1 text-sm font-medium text-[var(--nx-text)]">Access token
-                <input className={field} type="password" autoComplete="off" maxLength={4096} required={!connection.savedAccount?.hasToken}
-                  placeholder={connection.savedAccount?.hasToken ? "Leave blank to keep the saved token" : undefined} value={connection.accessToken}
-                  onChange={e => setConnection({ ...connection, accessToken: e.target.value })} />
-              </label>
-              <div className="flex flex-wrap gap-2 sm:col-span-2">
-                <button type="submit" className={primaryButton} disabled={Boolean(busy)}>
-                  {busy === "connect" ? "Saving…" : "Save connection"}
-                </button>
-                <button type="button" className={button} disabled={Boolean(busy)} onClick={() => setConnection(null)}>Cancel</button>
-              </div>
-            </form>
-          )}
-          </details>}
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {accounts.map(account => {
               const oauth = isOAuthPlatform(account.platform) ? account.platform : null;
@@ -793,11 +725,8 @@ function SocialWorkspace({ features, tenantId }: { features: Record<string, bool
                     <StatusBadge status={account.status} />
                   </div>
                   {!supported ? <p className="mt-2 text-sm text-[var(--nx-muted)]">Publishing is unavailable for this platform.</p>
-                    : (!account.hasToken || !account.externalId) && <p className="nx-action-danger mt-2 text-sm">{oauth ? `Reconnect this account through ${oauthProviders[oauth].label}.` : "Add the account ID and token to publish."}</p>}
+                    : (!account.hasToken || !account.externalId) && <p className="nx-action-danger mt-2 text-sm">{oauth ? `Reconnect this account through ${oauthProviders[oauth].label}.` : "Use Connect now above to publish from this account."}</p>}
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {canEdit && (
-                      <button type="button" className={button} disabled={Boolean(busy)} onClick={() => openConnection(account)}>Edit connection</button>
-                    )}
                     {(!oauth || account.status === "CONNECTED" || oauthEnabled[oauth]) && (
                       <button type="button" className={button} disabled={Boolean(busy) || Boolean(!oauth && supported && !canEdit && account.status !== "CONNECTED")}
                         onClick={() => {

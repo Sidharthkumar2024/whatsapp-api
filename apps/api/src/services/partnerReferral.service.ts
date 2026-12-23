@@ -6,6 +6,7 @@
  * partnerCommission.service), with the same idempotency and snapshot rules as
  * commissions on partner-owned customers.
  */
+import { addPlanMonths as addMonths } from "../lib/planPeriod";
 import crypto from "node:crypto";
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
@@ -16,12 +17,6 @@ export const REFERRAL_CODE_PATTERN = /^[A-HJ-NP-Z2-9]{8}$/;
 
 export function newReferralCode(bytes: Buffer = crypto.randomBytes(8)): string {
   return Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join("");
-}
-
-function addMonths(date: Date, months: number): Date {
-  const d = new Date(date);
-  d.setUTCMonth(d.getUTCMonth() + months);
-  return d;
 }
 
 /** Pure: the share a referral earns on a payment made at `paidAt`, or 0. */

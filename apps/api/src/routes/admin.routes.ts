@@ -1,3 +1,4 @@
+import { planPeriodEnd } from "../lib/planPeriod";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma, prismaRead } from "@nexaflow/db";
@@ -34,6 +35,7 @@ import {
   getLastReconciliationRun,
 } from "../services/walletReconciliation.service";
 import {
+  PLATFORM_AI_TENANT_ID,
   runComplianceAuditor,
   runPlatformMonitor,
   runRevenueIntelligence,
@@ -115,17 +117,6 @@ function tenantLimitDataFromPlan(plan: {
     aiCreditsPerMonth: plan.aiCreditsPerMonth,
     campaignLimit: plan.campaignLimit,
   };
-}
-
-function defaultSubscriptionEnd(start: Date, billingCycle: string): Date {
-  const normalized = billingCycle.trim().toLowerCase();
-  const end = new Date(start);
-  if (normalized === "annual" || normalized === "yearly") {
-    end.setFullYear(end.getFullYear() + 1);
-  } else {
-    end.setMonth(end.getMonth() + 1);
-  }
-  return end;
 }
 
 const auditQuerySchema = z.object({
@@ -347,21 +338,19 @@ router.post(
 
       await job.retry("failed");
 
-      if (req.tenantId) {
-        await logAudit({
-          tenantId: req.tenantId,
-          userId: req.userId!,
-          action: "UPDATE",
-          resource: "QueueJob",
-          resourceId: job.id ?? req.params.jobId,
-          newValues: {
-            queue: queue.name,
-            jobId: job.id,
-            action: "retry_one",
-          },
-          ...extractRequestMeta(req),
-        });
-      }
+      await logAudit({
+        tenantId: req.tenantId ?? null,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "QueueJob",
+        resourceId: job.id ?? req.params.jobId,
+        newValues: {
+          queue: queue.name,
+          jobId: job.id,
+          action: "retry_one",
+        },
+        ...extractRequestMeta(req),
+      });
 
       res.json({
         success: true,
@@ -393,22 +382,20 @@ router.delete(
       }
       await job.remove({ removeChildren: false });
 
-      if (req.tenantId) {
-        await logAudit({
-          tenantId: req.tenantId,
-          userId: req.userId!,
-          action: "DELETE",
-          resource: "QueueJob",
-          resourceId: job.id ?? req.params.jobId,
-          oldValues: {
-            queue: queue.name,
-            jobId: job.id,
-            name: job.name,
-            failedReason: job.failedReason,
-          },
-          ...extractRequestMeta(req),
-        });
-      }
+      await logAudit({
+        tenantId: req.tenantId ?? null,
+        userId: req.userId!,
+        action: "DELETE",
+        resource: "QueueJob",
+        resourceId: job.id ?? req.params.jobId,
+        oldValues: {
+          queue: queue.name,
+          jobId: job.id,
+          name: job.name,
+          failedReason: job.failedReason,
+        },
+        ...extractRequestMeta(req),
+      });
 
       res.json({
         success: true,
@@ -437,23 +424,21 @@ router.post(
         body.state,
       );
 
-      if (req.tenantId) {
-        await logAudit({
-          tenantId: req.tenantId,
-          userId: req.userId!,
-          action: "DELETE",
-          resource: "QueueJob",
-          resourceId: queue.name,
-          newValues: {
-            queue: queue.name,
-            state: body.state,
-            graceHours: body.graceHours,
-            limit: body.limit,
-            removed: removedIds.length,
-          },
-          ...extractRequestMeta(req),
-        });
-      }
+      await logAudit({
+        tenantId: req.tenantId ?? null,
+        userId: req.userId!,
+        action: "DELETE",
+        resource: "QueueJob",
+        resourceId: queue.name,
+        newValues: {
+          queue: queue.name,
+          state: body.state,
+          graceHours: body.graceHours,
+          limit: body.limit,
+          removed: removedIds.length,
+        },
+        ...extractRequestMeta(req),
+      });
 
       res.json({
         success: true,
@@ -493,23 +478,21 @@ router.post(
         }
       }
 
-      if (req.tenantId) {
-        await logAudit({
-          tenantId: req.tenantId,
-          userId: req.userId!,
-          action: "UPDATE",
-          resource: "QueueJob",
-          resourceId: queue.name,
-          newValues: {
-            queue: queue.name,
-            action: "retry_failed",
-            count: body.count,
-            retried,
-            failed,
-          },
-          ...extractRequestMeta(req),
-        });
-      }
+      await logAudit({
+        tenantId: req.tenantId ?? null,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "QueueJob",
+        resourceId: queue.name,
+        newValues: {
+          queue: queue.name,
+          action: "retry_failed",
+          count: body.count,
+          retried,
+          failed,
+        },
+        ...extractRequestMeta(req),
+      });
 
       res.json({
         success: true,
@@ -684,12 +667,10 @@ router.get(
 // T-053: SuperAdmin AI suite
 //
 // Four assistants. Each takes a structured snapshot the caller assembled
-// from existing services and returns analysis. The SuperAdmin tenantId is
-// used as the billing tenant for the LLM calls. Permission guard is the
+// from existing services and returns analysis. These calls belong to the
+// platform, so no customer wallet is checked or charged. Permission guard is the
 // `requireRole(SUPER_ADMIN)` already applied to this whole router.
 // ---------------------------------------------------------------------------
-
-const PLATFORM_TENANT_ID = "__platform__";
 
 const platformMonitorSchema = z.object({
   totals: z.object({
@@ -712,7 +693,7 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = platformMonitorSchema.parse(req.body);
-      const result = await runPlatformMonitor(PLATFORM_TENANT_ID, body);
+      const result = await runPlatformMonitor(PLATFORM_AI_TENANT_ID, body);
       res.json({ success: true, data: result });
     } catch (err) {
       next(err);
@@ -738,7 +719,7 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = complianceAuditorSchema.parse(req.body);
-      const result = await runComplianceAuditor(PLATFORM_TENANT_ID, body);
+      const result = await runComplianceAuditor(PLATFORM_AI_TENANT_ID, body);
       res.json({ success: true, data: result });
     } catch (err) {
       next(err);
@@ -757,7 +738,7 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = supportCopilotSchema.parse(req.body);
-      const result = await runSupportCopilot(PLATFORM_TENANT_ID, body);
+      const result = await runSupportCopilot(PLATFORM_AI_TENANT_ID, body);
       res.json({ success: true, data: result });
     } catch (err) {
       next(err);
@@ -790,7 +771,7 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = revenueIntelligenceSchema.parse(req.body);
-      const result = await runRevenueIntelligence(PLATFORM_TENANT_ID, body);
+      const result = await runRevenueIntelligence(PLATFORM_AI_TENANT_ID, body);
       res.json({ success: true, data: result });
     } catch (err) {
       next(err);
@@ -973,7 +954,7 @@ router.post(
       const start = body.currentPeriodStart ?? new Date();
       const end =
         body.currentPeriodEnd ??
-        defaultSubscriptionEnd(start, plan.billingCycle);
+        planPeriodEnd(start, plan.billingCycle);
 
       const result = await prisma.$transaction(async (tx) => {
         await lockTenantPlans(tx, body.tenantId);
@@ -1350,7 +1331,18 @@ router.get(
         take: 500,
       });
 
+      // A tier filter must match the tenant's current assessment, not an
+      // older one: drop tenants that have been assessed again since.
+      const current = Object.keys(tierFilter).length && newest.length
+        ? new Map((await prisma.walletRiskAssessment.groupBy({
+            by: ["tenantId"],
+            _max: { assessedAt: true },
+            where: { tenantId: { in: newest.map((row) => row.tenantId) } },
+          })).map((row) => [row.tenantId, row._max.assessedAt?.getTime()]))
+        : null;
+
       const pairs = newest
+        .filter((row) => !current || current.get(row.tenantId) === row._max.assessedAt?.getTime())
         .map((row) => ({
           tenantId: row.tenantId,
           assessedAt: row._max.assessedAt,

@@ -100,10 +100,6 @@ export default function WhatsAppSettingsPage() {
     roles: ["BUSINESS_ADMIN"],
   });
   const [config, setConfig] = useState<WhatsAppConfig | null>(null);
-  const [wabaId, setWabaId] = useState("");
-  const [phoneNumberId, setPhoneNumberId] = useState("");
-  const [accessToken, setAccessToken] = useState("");
-  const [clearToken, setClearToken] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -285,8 +281,6 @@ export default function WhatsAppSettingsPage() {
       const data = await api.get<WhatsAppConfig>("/api/v1/whatsapp/config", { signal });
       if (signal?.aborted) return;
       setConfig(data);
-      setWabaId(data.wabaId ?? "");
-      setPhoneNumberId(data.phoneNumberId ?? "");
       setProfileAbout(data.businessAbout ?? "");
       setProfileVertical(data.businessVertical ?? "");
     } catch (e) {
@@ -304,30 +298,18 @@ export default function WhatsAppSettingsPage() {
     };
   }, [user, loadConfig]);
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (signupAttempt.current) return;
-    if (clearToken && accessToken.trim()) {
-      setErr("Choose either a new access token or Clear stored token before saving.");
-      return;
-    }
+  async function removeAccess() {
+    if (busy || signupAttempt.current || !window.confirm("Remove the saved Meta access? Sending, templates, campaigns and chatbot replies on this number stop until you connect again.")) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
     try {
-      const saved = await api.patch<WhatsAppConfig>("/api/v1/whatsapp/config", {
-        wabaId: wabaId.trim() || null,
-        phoneNumberId: phoneNumberId.trim() || null,
-        ...(accessToken.trim() ? { accessToken: accessToken.trim() } : {}),
-        clearAccessToken: clearToken,
-      });
+      const saved = await api.patch<WhatsAppConfig>("/api/v1/whatsapp/config", { clearAccessToken: true });
       setConfig(saved);
       setConnectionRevision((revision) => revision + 1);
-      setAccessToken("");
-      setClearToken(false);
-      setNotice("WhatsApp configuration saved.");
+      setNotice("Meta access removed. Use Connect now to sign in again.");
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Save failed");
+      setErr(e instanceof ApiClientError ? e.message : "Could not remove Meta access.");
     } finally {
       setBusy(false);
     }
@@ -567,7 +549,7 @@ export default function WhatsAppSettingsPage() {
                   <p className={styles.optionDescription}>Use a number you control with no active WhatsApp connection. Meta will guide you through account selection and number verification.</p>
                   <div className={styles.optionFooter}>
                     <button type="button" disabled={!signupReady} onClick={() => void startEmbeddedSignup("connect")} className={primaryButton}>
-                      {signupAction === "connect" ? "Connecting…" : "Connect with Meta"}
+                      {signupAction === "connect" ? "Connecting…" : "Connect now"}
                     </button>
                   </div>
                 </article>
@@ -686,85 +668,11 @@ export default function WhatsAppSettingsPage() {
 
       <section aria-labelledby="advanced-whatsapp-heading" className={styles.advanced}>
         <h2 id="advanced-whatsapp-heading" className="scroll-mt-20 text-lg font-semibold text-slate-950">Advanced settings</h2>
-        <details className={disclosureClass}>
-          <summary className="cursor-pointer text-sm font-semibold">Advanced manual connection</summary>
-          <form onSubmit={save} className="mt-3">
-            <p className="mt-1 text-xs text-slate-500">
-              Enter the credentials for a WhatsApp Business Account you already manage. Use the phone number ID from Meta.
-            </p>
-
-            <label className="mt-5 block text-sm">
-              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
-                WABA ID
-              </span>
-              <input
-                value={wabaId}
-                onChange={(event) => setWabaId(event.target.value)}
-                placeholder="123456789012345"
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
-              />
-            </label>
-
-            <label className="mt-4 block text-sm">
-              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
-                Phone Number ID
-              </span>
-              <input
-                value={phoneNumberId}
-                onChange={(event) => setPhoneNumberId(event.target.value)}
-                placeholder="123456789012345"
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
-              />
-            </label>
-
-            <label className="mt-4 block text-sm">
-              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
-                Access Token
-              </span>
-              <input
-                value={accessToken}
-                onChange={(event) => {
-                  setAccessToken(event.target.value);
-                  if (event.target.value.trim()) setClearToken(false);
-                }}
-                placeholder={
-                  config?.hasAccessToken
-                    ? `Stored: ${config.accessTokenPreview}`
-                    : "Paste a permanent Meta system-user token"
-                }
-                type="password"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
-              />
-            </label>
-
-            {config?.hasAccessToken && <label className="mt-4 flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
-              <input
-                type="checkbox"
-                checked={clearToken}
-                onChange={(event) => {
-                  setClearToken(event.target.checked);
-                  if (event.target.checked) setAccessToken("");
-                }}
-                className="mt-0.5"
-              />
-              <span>
-                <span className="block font-medium text-slate-700">Clear stored token</span>
-                <span className="text-xs text-slate-500">
-                  This disables outbound sends, templates, appointments, campaigns, and flow message nodes.
-                </span>
-              </span>
-            </label>}
-
-            <div className="mt-5 flex flex-wrap gap-2">
-              <button
-                disabled={busy || signupAction !== null}
-                className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
-              >
-                {busy ? "Saving..." : "Save settings"}
-              </button>
-            </div>
-          </form>
-        </details>
+        {config?.hasAccessToken && <details className={disclosureClass}>
+          <summary className="cursor-pointer text-sm font-semibold">Remove saved Meta access</summary>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600">Sending, templates, appointments, campaigns and chatbot replies on this number stop until you sign in with Meta again.</p>
+          <button type="button" className={`${actionButton} mt-3`} disabled={busy || signupAction !== null} onClick={() => void removeAccess()}>{busy ? "Removing…" : "Remove access"}</button>
+        </details>}
 
         {savedPrimary && (
           <details className={disclosureClass}>

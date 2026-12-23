@@ -5,7 +5,7 @@
 // while someone points at or tabs into them, and while they are off screen.
 import Image from "next/image";
 import Link from "next/link";
-import { Building2, FileInput, Pause, Play, Plug, Store, type LucideIcon } from "lucide-react";
+import { Building2, FileInput, Plug, Store, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, type CSSProperties } from "react";
 import { INTEGRATION_PAGES, integrationLogo } from "../../../content/integrationPages";
 import styles from "./showcase.module.css";
@@ -21,7 +21,7 @@ const BADGES = RINGS.flatMap(({ reach, seconds, items }, ring) => items.map((ite
 const place = (angle: number) => [Math.cos(angle).toFixed(4), Math.sin(angle).toFixed(4)];
 
 export function IntegrationGalaxy() {
-  const { box, playing, canPlay, wanted, toggle } = useTurns(1, 60_000);
+  const { box, playing } = useTurns(1, 60_000);
   const list = useRef<HTMLUListElement>(null);
   const clock = useRef(0);
   useEffect(() => {
@@ -63,6 +63,5 @@ export function IntegrationGalaxy() {
       })}</ul>
       <div className={styles.core}><Image src="/brand/nexadly-mark.png" width={48} height={48} alt="" /><span>Nexadly</span></div>
     </div>
-    {canPlay && <button type="button" className={styles.pause} onClick={toggle} aria-label={wanted ? "Pause the moving tools" : "Move the tools"}>{wanted ? <Pause size={17} aria-hidden="true" /> : <Play size={17} aria-hidden="true" />}</button>}
   </div>;
 }
