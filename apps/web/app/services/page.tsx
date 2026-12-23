@@ -33,6 +33,7 @@ export default function ServicesPage() {
   const [items, setItems] = useState<Service[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [form, setForm, formStatus, clearForm] = useAutoSave<{
     name: string;
     description: string;
@@ -154,10 +155,10 @@ export default function ServicesPage() {
             {bookingUrl}
           </code>
           <button
-            onClick={() => navigator.clipboard.writeText(bookingUrl)}
+            onClick={() => void navigator.clipboard.writeText(bookingUrl).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })}
             className="rounded-md border border-emerald-300 bg-white px-3 py-1 text-xs hover:bg-emerald-100"
           >
-            Copy
+            {copied ? "Copied" : "Copy"}
           </button>
           <a
             href={bookingUrl}

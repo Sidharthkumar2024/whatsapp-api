@@ -30,7 +30,7 @@ function formatDate(dateString: string): string {
 }
 
 export default function AccountPage() {
-  const { user, loading, signOut } = useAuth({ required: true });
+  const { user, loading, signOut } = useAuth({ required: true, roles: ["WHITE_LABEL_ADMIN"] });
   const [data, setData] = useState<AccountData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);

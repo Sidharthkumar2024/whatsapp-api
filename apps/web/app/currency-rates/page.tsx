@@ -94,6 +94,7 @@ function CurrencyRatesPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
 
   const load = useCallback(async () => {
     if (!isCurrent()) return;
+    if ([base, quote].some((code) => code.trim().length > 8)) { setErr("Enter a currency code of up to 8 letters, such as INR."); return; }
     const version = ++readVersion.current; setReadReady(false);
     setBusy(true);
     setErr(null);

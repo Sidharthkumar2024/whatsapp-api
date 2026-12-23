@@ -38,7 +38,7 @@ function defaultSchedule(): DaySchedule[] {
 export default function BusinessHoursPage() {
   const { user, features, loading, signOut } = useAuth({
     required: true,
-    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["BUSINESS_ADMIN"],
   });
   const [timezone, setTimezone] = useState("UTC");
   const [enabled, setEnabled] = useState(false);

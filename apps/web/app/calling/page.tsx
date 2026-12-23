@@ -39,7 +39,7 @@ interface CallFlow {
 }
 
 export default function CallingPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN", "BUSINESS_ADMIN"] });
   if (loading || !user) return <div className="p-8 text-sm text-slate-500">Loading...</div>;
   return <DashboardShell user={user} features={features} signOut={signOut}>
     <CallingWorkspace key={`${user.tenantId}:${user.id}`} />

@@ -50,7 +50,7 @@ function snippetFor(id: string): string {
 export default function ChatWidgetsPage() {
   const { user, features, loading, signOut } = useAuth({
     required: true,
-    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["BUSINESS_ADMIN"],
   });
   const [widgets, setWidgets] = useState<Widget[]>([]);
   const [form, setForm] = useState<FormState | null>({ ...BLANK });

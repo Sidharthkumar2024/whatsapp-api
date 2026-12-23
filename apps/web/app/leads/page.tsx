@@ -6,6 +6,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 import { useI18n } from "../../src/i18n/I18nProvider";
+import { modalProps } from "../../src/lib/modalProps";
 
 type LeadStatus =
   | "NEW"
@@ -330,7 +331,7 @@ export default function LeadsPage() {
       </div>
 
       {createOpen && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/45 p-4" onClick={() => setCreateOpen(false)}>
+        <div {...modalProps("Create lead", () => setCreateOpen(false))} className="fixed inset-0 z-50 grid place-items-center bg-slate-950/45 p-4" onClick={() => setCreateOpen(false)}>
           <form
             onSubmit={createLead}
             onClick={(event) => event.stopPropagation()}

@@ -653,7 +653,7 @@ test("Home prioritizes the owner’s setup action, then Inbox after setup", asyn
   await expect(home.getByRole("link", { name: "Open inbox" })).toHaveAttribute("href", "/inbox");
   await expect(home.getByText("0 of 1 steps complete")).toBeVisible();
   await expect(home.getByRole("region", { name: "Daily tools" }).getByRole("link", { name: /Templates/ })).toHaveAttribute("href", "/templates");
-  await expect(home.getByText(/AI credits|Recharge|Wallet/i)).toHaveCount(0);
+  await expect(home.getByRole("region", { name: "Wallet and plan" }).getByRole("link", { name: "Add credits" })).toHaveAttribute("href", "/dashboard/wallet");
   await expect(home.getByRole("navigation", { name: "Account resources" })).toHaveCount(0);
   await page.getByRole("button", { name: "Open menu" }).click();
   const navigation = page.getByRole("navigation", { name: "Portal navigation" });

@@ -2890,6 +2890,7 @@ router.put(
             id: true,
             email: true,
             name: true,
+            createdAt: true,
           },
         });
       }

@@ -30,7 +30,7 @@ function getClient(): Anthropic {
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
       400,
-      "ANTHROPIC_API_KEY is not configured. Set a real key in the API .env to enable AI features.",
+      "AI isn't set up yet. Ask your account admin to connect an AI provider.",
     );
   }
   client = new Anthropic({ apiKey: apiKey! });

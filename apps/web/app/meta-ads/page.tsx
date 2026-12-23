@@ -216,6 +216,7 @@ export default function MetaAdsPage() {
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
 
+  const canConnect = Boolean(user && RolePermissions[user.role].includes(Permissions.META_ADS_MANAGE));
   const [conn, setConn] = useState<Connection | null>(null);
   const [connBusy, setConnBusy] = useState(true);
   const [connErr, setConnErr] = useState<string | null>(null);
@@ -820,13 +821,13 @@ export default function MetaAdsPage() {
             Authorize Nexadly with Meta Business Login. The resulting
             long-lived token is encrypted and never shown again.
           </p>
-          <button
+          {canConnect ? <button
             type="button"
             onClick={() => setShowForm(true)}
             className="mt-4 rounded-md bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
           >
             Connect ad account
-          </button>
+          </button> : <p className="mt-4 text-sm font-medium text-slate-700">Ask your account admin to connect it.</p>}
         </section>
       )}
 
@@ -963,6 +964,7 @@ export default function MetaAdsPage() {
             </div>
           </div>
           <div className="flex gap-2 sm:flex-col">
+            {canConnect && <>
             <button
               type="button"
               onClick={() => setShowForm(true)}
@@ -977,6 +979,7 @@ export default function MetaAdsPage() {
             >
               Disconnect
             </button>
+            </>}
           </div>
         </section>
       )}

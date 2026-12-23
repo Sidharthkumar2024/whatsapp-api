@@ -21,7 +21,7 @@ interface LandingPage {
 }
 
 export default function LandingPagesPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN", "BUSINESS_ADMIN"] });
   const [items, setItems] = useState<LandingPage[]>([]);
   const [businessName, setBusinessName] = useState("");
   const [industry, setIndustry] = useState("");

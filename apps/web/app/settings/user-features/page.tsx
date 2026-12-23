@@ -35,7 +35,7 @@ interface UserFeaturesResponse {
 export default function UserFeaturesPage() {
   const { user, loading, signOut } = useAuth({
     required: true,
-    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["BUSINESS_ADMIN"],
   });
   const [members, setMembers] = useState<Member[]>([]);
   const [selectedId, setSelectedId] = useState<string>("");

@@ -18,6 +18,7 @@ import {
 } from "../../src/lib/billingIntent";
 import { PUBLIC_BRAND } from "../../src/lib/brand";
 import { platformAppHref } from "../../src/lib/platformOrigins";
+import { HomeAssistant, HomeNumberLink, HomeShortcuts, HomeWalletPlan } from "../../src/components/HomeSide";
 import { HomeUpcomingBookings } from "../../src/components/HomeUpcomingBookings";
 import {
   Users,
@@ -524,8 +525,11 @@ function BusinessCards({
           <Link href={`/dashboard?${new URLSearchParams({ number: attentionNumber.id })}`} className="nx-workspace-button min-h-9">Review number</Link>
         </section>
       )}
+      <div className={canManageWorkspace ? "grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_21rem] xl:grid-rows-[auto_1fr]" : undefined}>
+      {canManageWorkspace && features?.aiStudio !== false && <div className="min-w-0 xl:col-start-1 xl:row-start-1"><HomeAssistant /></div>}
+      {canManageWorkspace && <aside aria-label="Setup and account" className="grid min-w-0 gap-4 xl:col-start-2 xl:row-span-2 xl:row-start-1 [&>section]:mb-0">
       {canManageWorkspace && (workspaceConnected || showConnect) && (
-        <section aria-labelledby="home-whatsapp-connection" className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 sm:p-5 ${workspaceConnected ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)]" : "nx-card"}`}>
+        <section aria-labelledby="home-whatsapp-connection" className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 sm:p-5 ${workspaceConnected ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)]" : "nx-card"}`}>
           <div className="flex min-w-0 items-center gap-3">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--nx-surface)] text-[var(--ag-green-strong)]">
               {workspaceConnected ? <CheckCircle2 aria-hidden="true" className="size-5" /> : <Smartphone aria-hidden="true" className="size-5" />}
@@ -544,7 +548,7 @@ function BusinessCards({
       )}
 
       {canManageWorkspace && savedActiveNumber && !localPreview && (
-        <section className="nx-card mb-4 flex flex-wrap items-center justify-between gap-3 p-4">
+        <section className="nx-card flex flex-wrap items-center justify-between gap-3 p-4">
           <div>
             <h2 className="font-semibold">WhatsApp number saved</h2>
             <p className="text-sm text-[var(--nx-muted)]">Verify the Meta connection in WhatsApp Numbers.</p>
@@ -559,11 +563,14 @@ function BusinessCards({
       {canManageWorkspace && workspaceConnected && (!numberId || selectedNumber?.isPrimary) && (
         <HomeMetaPaymentWarning key={`meta-payment:${primaryNumber?.id ?? "primary"}`} />
       )}
-      {!workspaceConnected && setup && <div className="mb-6">{setup}</div>}
+      {setup && <div>{setup}</div>}
 
+      {workspaceConnected && connectedNumber?.displayPhoneNumber && !localPreview && <HomeNumberLink label={connectedNumber.label} phone={connectedNumber.displayPhoneNumber} />}
+      {tenantId && <HomeWalletPlan tenantId={tenantId} />}
+      <HomeShortcuts />
+      </aside>}
+      <div className="min-w-0 xl:col-start-1 [&>section:first-child]:mt-0">
       {tenantId && <HomeWorkspaceAnalytics report={report} retry={retryHomeActivity} numberId={numberId} campaignsEnabled={campaignsEnabled} />}
-
-      {workspaceConnected && setup && <div className="mt-6">{setup}</div>}
 
       <section className="mt-7" aria-labelledby="business-activity-heading" aria-busy={!summary && !summaryFailed}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -596,7 +603,7 @@ function BusinessCards({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="business-tools-heading" className="text-lg font-semibold text-slate-900">Daily tools</h2>
         </div>
-        <div className="mt-3 grid auto-rows-fr grid-cols-2 gap-3 xl:grid-cols-4">
+        <div className="mt-3 grid auto-rows-fr grid-cols-2 gap-3">
           {availableTools.map(({ title, description, href, icon: Icon }) => (
             <Link key={href} href={href} className="flex min-w-0 items-center gap-2.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2.5 transition-colors hover:border-[var(--nx-control-selected-border)] hover:bg-[var(--nx-surface-raised)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] active:bg-[var(--nx-control-selected)] sm:p-3">
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]">
@@ -704,7 +711,8 @@ function BusinessCards({
           </div>}
         </section>
       )}
-
+      </div>
+      </div>
     </>
   );
 }
@@ -854,7 +862,7 @@ function HomeWorkspaceAnalytics({ report, retry, numberId, campaignsEnabled }: {
               );
             })}
           </dl>
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
             <HomeMessageChart days={data.days} selectedNumber={!!data.scope} />
             <section aria-labelledby="home-conversations-heading" className="nx-card p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -882,7 +890,7 @@ function HomeWorkspaceAnalytics({ report, retry, numberId, campaignsEnabled }: {
               <p className="mt-2 text-xs leading-5 text-[var(--nx-muted)]">Open counts exclude snoozed chats. Closed chats were updated in this period.</p>
             </section>
           </div>
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
             {campaignsEnabled && data.recentCampaigns && <HomeCampaigns campaigns={data.recentCampaigns} />}
             <HomeUpcomingBookings />
           </div>
@@ -1074,7 +1082,7 @@ function BusinessActivationCard({
                 </span>
                 <div className="min-w-[9rem] flex-1">
                   <h2 className="text-sm font-semibold text-[var(--nx-text)]">{step.title}</h2>
-                  {!step.done && step.description && <p className="mt-0.5 text-sm text-[var(--nx-muted)]">{step.description}</p>}
+                  {step === nextStep && step.description && <p className="mt-0.5 text-sm text-[var(--nx-muted)]">{step.description}</p>}
                 </div>
                 {!step.done && (
                   <Link href={platformAppHref(step.ctaHref)} className={`nx-workspace-button min-h-10 rounded-xl ${step === nextStep ? "nx-workspace-button-primary" : ""}`}>

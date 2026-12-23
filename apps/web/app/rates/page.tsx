@@ -113,6 +113,10 @@ export default function RatesPage() {
   const canManage = user?.platformRole == null || user.platformRole === "OWNER" || user.platformRole === "FINANCE";
 
   const load = async () => {
+    if (country.trim() && !/^[a-z]{2}$/i.test(country.trim())) {
+      setErr("Enter a 2-letter country code, such as IN.");
+      return;
+    }
     setBusy(true);
     setErr(null);
     try {

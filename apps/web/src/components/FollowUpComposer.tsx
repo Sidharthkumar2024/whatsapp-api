@@ -9,6 +9,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiClientError } from "../lib/api";
+import { modalProps } from "../lib/modalProps";
 
 export interface FollowUpComposerProps {
   /** Closes the modal — caller controls visibility. */
@@ -135,7 +136,7 @@ export function FollowUpComposer(props: FollowUpComposerProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+      {...modalProps("Schedule follow-up", () => !creating && onClose())} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
       onClick={() => !creating && onClose()}
     >
       <div

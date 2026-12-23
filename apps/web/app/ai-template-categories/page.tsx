@@ -9,6 +9,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
 import { useScopedUiSession } from "../../src/hooks/useScopedUiSession";
 import { api, ApiClientError } from "../../src/lib/api";
+import { modalProps } from "../../src/lib/modalProps";
 
 interface Category {
   id: string;
@@ -213,7 +214,7 @@ function AiTemplateCategoriesPageWorkspace({ auth }: { auth: ReturnType<typeof u
       )}
 
       {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+        <div {...modalProps(editId ? "Edit category" : "Create category", () => setShowForm(false))} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <form onSubmit={submit} className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 shadow-xl"><fieldset disabled={!canMutate || busy} className="min-w-0">
             <h2 className="text-base font-semibold text-slate-950">{editId ? "Edit category" : "Create category"}</h2>
             <label className="mt-4 block text-sm font-medium text-slate-700">

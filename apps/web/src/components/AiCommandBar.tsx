@@ -22,6 +22,8 @@ type Result =
 
 const KINDS: Array<[Kind, string]> = [["auto", "Auto"], ["broadcast", "Broadcast"], ["quick_reply", "Quick reply"], ["template", "Template"]];
 const SUGGESTIONS = ["Diwali offer: 20% off all services this weekend", "Quick reply for when someone asks about parking", "Build a chatbot that books appointments"];
+/** Dispatch with the request as `detail` to open the panel and draft it. */
+export const AI_DRAFT_EVENT = "nx-ai-draft";
 const HIDE_KEY = "nx_ai_bar_hidden";
 
 function readHidden() {
@@ -101,9 +103,9 @@ export function AiCommandBar() {
     return () => window.removeEventListener("keydown", onKey);
   }, [close, open, show]);
 
-  async function draft(event?: FormEvent) {
+  async function draft(event?: FormEvent, request = prompt) {
     event?.preventDefault();
-    const text = prompt.trim();
+    const text = request.trim();
     if (text.length < 5 || busy) return;
     setBusy(true);
     setErr(null);
@@ -117,6 +119,19 @@ export function AiCommandBar() {
       setBusy(false);
     }
   }
+
+  const latest = useRef({ show, draft });
+  useEffect(() => { latest.current = { show, draft }; });
+  useEffect(() => {
+    const onRequest = (event: Event) => {
+      const text = String((event as CustomEvent<unknown>).detail ?? "").slice(0, 1000);
+      setPrompt(text);
+      latest.current.show();
+      void latest.current.draft(undefined, text);
+    };
+    window.addEventListener(AI_DRAFT_EVENT, onRequest);
+    return () => window.removeEventListener(AI_DRAFT_EVENT, onRequest);
+  }, []);
 
   async function createFlow(text: string) {
     setBusy(true);

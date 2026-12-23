@@ -7,7 +7,7 @@
 
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { UserRole } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, UserRole } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/rbac";
 import {
@@ -70,7 +70,12 @@ router.put("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
 router.post("/test", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const { to } = testSchema.parse(req.body ?? {});
-    await sendTestEmail(to);
+    try {
+      await sendTestEmail(to);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "Unknown error";
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `The test email could not be sent. Check the host, port and sign-in details. (${reason})`);
+    }
     res.json({ success: true, data: { sent: true, to } });
   } catch (err) {
     next(err);

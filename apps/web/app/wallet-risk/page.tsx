@@ -75,7 +75,7 @@ function fmtDays(n: number | null | undefined): string {
 export default function WalletRiskPage() {
   const { user, features, loading, signOut } = useAuth({
     required: true,
-    roles: ["SUPER_ADMIN", "WHITE_LABEL_ADMIN", "BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["SUPER_ADMIN", "WHITE_LABEL_ADMIN", "BUSINESS_ADMIN"],
   });
 
   const [assessment, setAssessment] = useState<Assessment | null>(null);
@@ -166,17 +166,17 @@ export default function WalletRiskPage() {
           <p className="mt-1 text-sm text-slate-600">
             14-day burn-rate analysis with an AI-recommended action when the
             tier is anything other than OK. The scheduled scan runs every 6
-            hours; click <em>Refresh</em> to run one now.
+            hours.
           </p>
         </div>
-        <button
+        {user.role !== "BUSINESS_ADMIN" && <button
           type="button"
           onClick={() => void handleRefresh()}
           disabled={refreshing || busy}
           className="rounded-md bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
         >
           {refreshing ? "Assessing…" : "Refresh now"}
-        </button>
+        </button>}
       </header>
 
       {err && (

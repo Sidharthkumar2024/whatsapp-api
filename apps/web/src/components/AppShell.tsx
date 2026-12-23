@@ -366,7 +366,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/qr-codes",
         label: "QR Codes",
         icon: QrCode,
-        roles: BUSINESS_ROLES,
+        roles: ["BUSINESS_ADMIN"],
         activeRoutes: ["/qr-codes"],
       },
       {
@@ -380,7 +380,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/chat-widgets",
         label: "Chat Widget",
         icon: MessageSquare,
-        roles: BUSINESS_ROLES,
+        roles: ["BUSINESS_ADMIN"],
         activeRoutes: ["/chat-widgets", "/qr-codes"],
       },
       { href: "/ads-planner", label: "Ads planner", icon: Megaphone, roles: BUSINESS_ROLES, feature: "adsIntegration" },
@@ -493,7 +493,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/ai-usage",
         label: "AI Usage Report",
         icon: BarChart3,
-        roles: BUSINESS_ROLES,
+        roles: ["BUSINESS_ADMIN"],
         activeRoutes: ["/ai-usage"],
       },
       {
@@ -502,12 +502,6 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         icon: Sparkles,
         roles: BUSINESS_ROLES,
         feature: "aiStudio",
-      },
-      {
-        href: "/managed-services",
-        label: "Managed",
-        icon: Zap,
-        roles: BUSINESS_ROLES,
       },
     ],
   },
@@ -663,13 +657,13 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/settings/custom-attributes",
         label: "Form Fields",
         icon: LayoutGrid,
-        roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+        roles: ["BUSINESS_ADMIN"],
       },
       {
         href: "/settings/macros",
         label: "Macros",
         icon: Zap,
-        roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+        roles: ["BUSINESS_ADMIN"],
       },
       {
         href: "/settings/automation",
@@ -681,7 +675,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/settings/business-hours",
         label: "Business Hours",
         icon: Calendar,
-        roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+        roles: ["BUSINESS_ADMIN"],
       },
       {
         href: "/auto-reminders",
@@ -2293,7 +2287,7 @@ function AppShellContent({
           {menu.temporary && <p role="status">Browser storage unavailable. Menu changes are temporary.</p>}
           <ReadOnlyBanner />
           <GlobalAnnouncement />
-          {(user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") && resolvedFeatures?.aiStudio !== false && !inboxLayout && !builderLayout && <AiCommandBar />}
+          {user.role === "BUSINESS_ADMIN" && resolvedFeatures?.aiStudio !== false && !inboxLayout && !builderLayout && <AiCommandBar />}
           {children}
         </main>
       </div>

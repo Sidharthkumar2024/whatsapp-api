@@ -47,7 +47,7 @@ function formatValue(value: unknown): string {
 }
 
 export default function PartnerAuditPage() {
-  const { user, loading, signOut } = useAuth({ required: true });
+  const { user, loading, signOut } = useAuth({ required: true, roles: ["WHITE_LABEL_ADMIN"] });
   const [data, setData] = useState<AuditResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);

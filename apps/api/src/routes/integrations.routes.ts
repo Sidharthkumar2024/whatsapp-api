@@ -250,7 +250,7 @@ router.get("/catalog", (_req: RequestWithAuth, res: Response) => {
 
 const starterProviderSchema = z.enum(COMMERCE_STARTER_PROVIDERS);
 const importStartersSchema = z.object({
-  items: z.array(z.string().min(1).max(100).regex(/^[a-z0-9-]+$/)).min(1).max(100).optional(),
+  items: z.array(z.string().min(1).max(100).regex(/^[a-z0-9_-]+$/)).min(1).max(100).optional(),
 }).strict();
 
 router.post(

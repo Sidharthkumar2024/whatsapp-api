@@ -7,6 +7,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 import { contactDisplayName, contactIdentityLabel } from "../../src/lib/contactIdentity";
+import { modalProps } from "../../src/lib/modalProps";
 
 interface Group {
   id: string;
@@ -268,7 +269,7 @@ export default function ContactGroupsPage() {
       </div>
 
       {manage && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={() => setManage(null)}>
+        <div {...modalProps(`Members of ${manage.name}`, () => setManage(null))} className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={() => setManage(null)}>
           <div className="max-h-[85vh] w-full max-w-lg overflow-auto rounded-lg bg-white p-5" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-semibold text-slate-900">Members — {manage.name}</h2>

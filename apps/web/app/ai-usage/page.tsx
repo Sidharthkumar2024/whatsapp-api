@@ -44,7 +44,7 @@ const num = (n: number) => n.toLocaleString();
 export default function AiUsagePage() {
   const { user, access, features, loading, signOut } = useAuth({
     required: true,
-    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["BUSINESS_ADMIN"],
   });
   const [activity, setActivity] = useState<Array<{ id: string; action: string; resource: string; createdAt: string; user: { name: string } }> | null>(null);
   const [activityError, setActivityError] = useState(false);

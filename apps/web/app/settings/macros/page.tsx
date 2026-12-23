@@ -77,7 +77,7 @@ const EMPTY = { name: "", description: "", actions: [{ type: "SEND_MESSAGE" as A
 export default function MacrosPage() {
   const { user, features, loading, signOut } = useAuth({
     required: true,
-    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["BUSINESS_ADMIN"],
   });
   const [items, setItems] = useState<Macro[]>([]);
   const [err, setErr] = useState<string | null>(null);

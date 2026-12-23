@@ -64,7 +64,7 @@ async function qrPng(svg: string, size: number): Promise<Blob> {
 export default function QrCodesPage() {
   const { user, features, loading, signOut } = useAuth({
     required: true,
-    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["BUSINESS_ADMIN"],
   });
   const [items, setItems] = useState<QrCode[]>([]);
   const [err, setErr] = useState<string | null>(null);

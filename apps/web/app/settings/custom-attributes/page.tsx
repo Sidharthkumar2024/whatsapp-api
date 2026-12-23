@@ -86,7 +86,7 @@ function StatCard({
 export default function CustomAttributesPage() {
   const { user, features, loading, signOut } = useAuth({
     required: true,
-    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["BUSINESS_ADMIN"],
   });
   const [items, setItems] = useState<Attr[]>([]);
   const [err, setErr] = useState<string | null>(null);

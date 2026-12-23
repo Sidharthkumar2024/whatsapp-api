@@ -276,11 +276,11 @@ export default function SegmentsPage() {
                 ))
               )}
             </div>
-            <div className="mt-3 border-t border-slate-100 pt-2 text-xs">
+            {user.role === "BUSINESS_ADMIN" && <div className="mt-3 border-t border-slate-100 pt-2 text-xs">
               <button onClick={() => remove(seg.id)} className="text-red-600 hover:underline">
                 Delete
               </button>
-            </div>
+            </div>}
           </div>
         ))}
         {segments.length === 0 && !creating && (

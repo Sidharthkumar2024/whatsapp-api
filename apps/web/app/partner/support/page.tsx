@@ -53,7 +53,7 @@ const SUPPORT_CHANNELS = [
 ];
 
 export default function SupportPage() {
-  const { user, loading, signOut } = useAuth({ required: true });
+  const { user, loading, signOut } = useAuth({ required: true, roles: ["WHITE_LABEL_ADMIN"] });
 
   if (loading || !user) {
     return <div className="p-8 text-sm text-[var(--nx-muted)]">Loading...</div>;

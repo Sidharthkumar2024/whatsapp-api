@@ -232,7 +232,7 @@ const ENDPOINTS: Record<string, string> = {
 type TabState = { loading: boolean; error?: string; data?: unknown };
 
 export default function PartnerPortalNative() {
-  const { user, loading } = useAuth({ required: true });
+  const { user, loading } = useAuth({ required: true, roles: ["WHITE_LABEL_ADMIN"] });
   useDesignFonts();
   const [dash, setDash] = useState<Dashboard | null>(null);
   const [dashError, setDashError] = useState<string | null>(null);

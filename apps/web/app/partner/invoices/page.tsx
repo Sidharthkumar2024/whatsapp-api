@@ -41,7 +41,7 @@ function formatDate(dateString: string): string {
 
 export default function PartnerInvoicesPage() {
   // Partner-scoped wholesale invoices, listed newest-first.
-  const { user, loading, signOut } = useAuth({ required: true });
+  const { user, loading, signOut } = useAuth({ required: true, roles: ["WHITE_LABEL_ADMIN"] });
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);

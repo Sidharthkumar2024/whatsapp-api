@@ -52,7 +52,7 @@ const money = (cents: number | null, currency: string | null) =>
   cents == null ? "—" : `${(cents / 100).toFixed(2)} ${currency ?? "USD"}`;
 
 export default function ManagedServicesPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
   const [packages, setPackages] = useState<Pkg[]>([]);
   const [engagements, setEngagements] = useState<Engagement[]>([]);
   const [err, setErr] = useState<string | null>(null);

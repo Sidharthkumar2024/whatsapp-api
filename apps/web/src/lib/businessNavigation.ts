@@ -20,6 +20,17 @@ export const BUSINESS_NAV_GROUPS = [
     ],
   },
   {
+    label: "Audience & CRM",
+    items: [
+      { href: "/dashboard/contacts", label: "Contacts" },
+      { href: "/contact-groups", label: "Contact groups" },
+      { href: "/pipelines", label: "Sales pipeline" },
+      { href: "/appointments", label: "Appointments" },
+      { href: "/follow-ups", label: "Follow-ups" },
+      { href: "/cdp", label: "Customer data" },
+    ],
+  },
+  {
     label: "Marketing",
     items: [
       { href: "/dashboard/campaigns", label: "Campaigns" },
@@ -38,17 +49,6 @@ export const BUSINESS_NAV_GROUPS = [
       { href: "/whatsapp-ads", label: "WhatsApp Ads" },
       { href: "/google-ads", label: "Google Ads" },
       { href: "/review-requests", label: "Ask for Reviews" },
-    ],
-  },
-  {
-    label: "Audience & CRM",
-    items: [
-      { href: "/dashboard/contacts", label: "Contacts" },
-      { href: "/contact-groups", label: "Contact groups" },
-      { href: "/pipelines", label: "Sales pipeline" },
-      { href: "/appointments", label: "Appointments" },
-      { href: "/follow-ups", label: "Follow-ups" },
-      { href: "/cdp", label: "Customer data" },
     ],
   },
   {
@@ -75,14 +75,6 @@ export const BUSINESS_NAV_GROUPS = [
     ],
   },
   {
-    label: "Voice",
-    items: [
-      { href: "/calling", label: "Calls & numbers" },
-      { href: "/call-assistants", label: "AI call assistants" },
-      { href: "/ai-receptionist", label: "AI receptionist" },
-    ],
-  },
-  {
     label: "Commerce & Growth",
     items: [
       { href: "/commerce", label: "Commerce" },
@@ -92,6 +84,14 @@ export const BUSINESS_NAV_GROUPS = [
       { href: "/lead-sources", label: "Lead sources" },
       { href: "/chat-widgets", label: "Growth tools" },
       { href: "/qr-codes", label: "Links & QR codes" },
+    ],
+  },
+  {
+    label: "Voice",
+    items: [
+      { href: "/calling", label: "Calls & numbers" },
+      { href: "/call-assistants", label: "AI call assistants" },
+      { href: "/ai-receptionist", label: "AI receptionist" },
     ],
   },
   {

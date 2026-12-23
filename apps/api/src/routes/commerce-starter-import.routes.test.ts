@@ -70,6 +70,11 @@ it.each(["shopify", "woocommerce", "shiprocket"] as const)("imports the %s pack 
   }));
 });
 
+it.each(["chairmanage_salon", "chairmanage_restaurant"] as const)("accepts the chosen drafts of the %s pack", async provider => {
+  const items = getCommerceStarterCatalog(provider).map(({ id }) => id);
+  expect((await request(provider, { items })).status).toBe(200);
+});
+
 it("requires each chosen artifact's permission, and applies the flow feature to chatbot imports", async () => {
   const catalog = getCommerceStarterCatalog("shopify");
   const template = catalog.find(item => item.kind === "template")!;

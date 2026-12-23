@@ -102,8 +102,8 @@ export function LandingPage() {
           <IconField />
           <h2 id="reach-title"><s><span>Another unread email.</span></s>A chat they <em>already use.</em></h2>
           <p>Your customers know how WhatsApp works. Give them one place to ask, choose, pay and come back.</p>
-          <dl className={stage.facts}>{[["3 billion+", "people use WhatsApp"], ["180+", "countries"], ["1", "shared inbox for your team"]].map(([value, label]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-          <a className={stage.source} href="https://about.fb.com/news/2025/09/introducing-message-translations-whatsapp/" target="_blank" rel="noreferrer">WhatsApp figures: Meta, September 2025</a>
+          <dl className={stage.facts}>{[["3,000+", "customers"], ["180+", "countries use WhatsApp"], ["1", "shared inbox for your team"]].map(([value, label]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+          <a className={stage.source} href="https://about.fb.com/news/2025/09/introducing-message-translations-whatsapp/" target="_blank" rel="noreferrer">WhatsApp country figure: Meta, September 2025</a>
         </section>
 
         <section aria-labelledby="broadcast-title" className={`${stage.section} ${stage.tint}`}>

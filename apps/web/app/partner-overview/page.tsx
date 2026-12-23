@@ -8,6 +8,7 @@ import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
 import { partnersToCsv } from "../../src/lib/partnersCsv";
+import { modalProps } from "../../src/lib/modalProps";
 
 interface PartnerRow {
   id: string;
@@ -201,7 +202,7 @@ export default function PartnerOverviewPage() {
       </div>
 
       {canAddCredits && creditTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+        <div {...modalProps("Add credits", () => setCreditTarget(null))} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="w-full max-w-sm rounded-lg border border-slate-200 bg-white p-5 shadow-xl">
             <h2 className="text-base font-semibold text-slate-950">Add credits</h2>
             <p className="mt-1 text-sm text-slate-500">

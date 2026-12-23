@@ -8,6 +8,7 @@ import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 import { useI18n } from "../../src/i18n/I18nProvider";
 import { shareOfSent } from "../../src/lib/campaignRates";
+import { modalProps } from "../../src/lib/modalProps";
 
 interface Campaign {
   id: string;
@@ -628,7 +629,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
       </section>
 
       {retargetFor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+        <div {...modalProps(`Retarget ${retargetFor.name}`, () => setRetargetFor(null))} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] shadow-xl">
             <h2 className="break-words text-base font-semibold">
               Retarget “{retargetFor.name}”
@@ -695,7 +696,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
       )}
 
       {experimentFor ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+        <div {...modalProps("Campaign experiment", () => setExperimentFor(null))} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
           <div className="max-h-[calc(100dvh-2rem)] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-2xl sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>

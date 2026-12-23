@@ -8,6 +8,7 @@
 // Marketing API. Slice 2 will wire the full OAuth consent flow.
 
 import { FormEvent, useEffect, useState } from "react";
+import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import Link from "next/link";
@@ -94,6 +95,7 @@ export default function GoogleAdsPage() {
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
 
+  const canConnect = Boolean(user && RolePermissions[user.role].includes(Permissions.GOOGLE_ADS_MANAGE));
   const [conn, setConn] = useState<Connection | null>(null);
   const [connBusy, setConnBusy] = useState(true);
   const [connErr, setConnErr] = useState<string | null>(null);
@@ -296,13 +298,13 @@ export default function GoogleAdsPage() {
             Authorize through Google&apos;s consent screen. Nexadly stores only
             the encrypted offline refresh token.
           </p>
-          <button
+          {canConnect ? <button
             type="button"
             onClick={() => setShowForm(true)}
             className="mt-4 rounded-md bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
           >
             Connect customer account
-          </button>
+          </button> : <p className="mt-4 text-sm font-medium text-slate-700">Ask your account admin to connect it.</p>}
         </section>
       )}
 
@@ -439,6 +441,7 @@ export default function GoogleAdsPage() {
             </div>
           </div>
           <div className="flex gap-2 sm:flex-col">
+            {canConnect && <>
             <button
               type="button"
               onClick={() => setShowForm(true)}
@@ -453,6 +456,7 @@ export default function GoogleAdsPage() {
             >
               Disconnect
             </button>
+            </>}
           </div>
         </section>
       )}
