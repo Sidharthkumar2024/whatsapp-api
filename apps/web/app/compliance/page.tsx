@@ -203,7 +203,7 @@ export default function CompliancePage() {
         </div>
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,420px)_1fr]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,420px)_1fr]">
         <section className="rounded-lg border border-slate-200 bg-white p-4">
           <h2 className="text-sm font-semibold text-slate-900">{t("compliance.manualCheck")}</h2>
           <form className="mt-4 space-y-4" onSubmit={submitCheck}>

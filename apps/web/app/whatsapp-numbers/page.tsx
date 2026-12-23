@@ -281,9 +281,11 @@ export default function WhatsAppNumbersPage() {
           <button type="button" onClick={() => void refreshHealth()} disabled={refreshing || activeNumbers.length === 0} className="nx-workspace-button min-h-10 sm:min-h-9"><RefreshCw size={16} aria-hidden="true" /> {refreshing ? "Refreshing…" : "Refresh from Meta"}</button>
           {atLimit ? <button type="button" disabled className="inline-flex min-h-10 cursor-not-allowed items-center gap-2 rounded-lg bg-[#9bc6b5] px-3 text-sm font-medium text-[#173a2d] dark:bg-[var(--nx-control-selected)] dark:text-[var(--nx-muted)] sm:min-h-9"><Plus size={16} aria-hidden="true" /> Plan limit reached</button>
             : !numbers?.some(number => number.isPrimary && number.status === "ACTIVE") && <Link href="/whatsapp-settings#number-setup-options" className="nx-workspace-button nx-workspace-button-primary min-h-10 sm:min-h-9"><Plus size={16} aria-hidden="true" /> Add number</Link>}
-          {!atLimit && numbers?.some((number) => number.isPrimary && number.status === "ACTIVE") && <SecondaryNumberSignup triggerLabel="Add number" onConnected={({ webhookSubscribed }) => {
+          {!atLimit && numbers?.some((number) => number.isPrimary && number.status === "ACTIVE") && <SecondaryNumberSignup triggerLabel="Add number" onConnected={({ id, webhookSubscribed, registered }) => {
             setRetry((value) => value + 1);
-            setRefreshNotice(webhookSubscribed ? "Number access saved. Meta confirmed the webhook subscription. Open the number to check registration and messaging readiness." : "Number access saved. Open the number to check registration and retry the webhook subscription.");
+            setRefreshNotice(`${registered ? "Number connected and registered at Meta." : "Number access saved, but it stays pending at Meta until you finish registration."}${webhookSubscribed ? "" : " Open the number to retry the webhook subscription."}`);
+            void api.get<HealthResult>(`/api/v1/whatsapp/numbers/${encodeURIComponent(id)}/health`)
+              .then((result) => setHealth((previous) => ({ ...previous, [id]: result }))).catch(() => undefined);
           }} />}
         </div>}
       </header>
@@ -377,6 +379,7 @@ export default function WhatsAppNumbersPage() {
                     {n.healthUnavailable && <dd className="col-span-2 text-amber-700 dark:text-amber-300">Live health unavailable</dd>}
                   </dl>
                   <p className="mt-2 text-xs text-[var(--nx-muted)]">{connection.detail}</p>
+                  {active && n.phoneStatus?.toUpperCase() === "PENDING" && <Link href={n.isPrimary ? "/whatsapp-settings#number-registration" : `${detail}?tab=connection#register-number`} className="nx-workspace-button nx-workspace-button-primary mt-2 min-h-10 self-start">Finish registration</Link>}
                   <div className="mt-2 flex flex-wrap gap-0.5" aria-label="Number shortcuts" role="group">
                     {n.isPrimary && <Link href="/dashboard/templates" aria-label="Templates" title="Templates" className={iconAction}><FileText size={16} aria-hidden="true" /></Link>}
                     {active && <Link href={`/inbox?number=${encodeURIComponent(n.id)}`} aria-label="Inbox" title="Inbox" className={iconAction}><Inbox size={16} aria-hidden="true" /></Link>}

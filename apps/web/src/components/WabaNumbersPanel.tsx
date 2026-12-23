@@ -287,8 +287,8 @@ export function WabaNumbersPanel({ primaryHealthTarget, onPrimaryHealthChange }:
           </p>
         </div>
         <div className="flex flex-wrap items-start gap-2">
-        {hasPrimary && <SecondaryNumberSignup triggerLabel="Add number" disabled={busy || loading || atLimit} onManualSetup={() => { setAdding(true); setError(null); }} onConnected={({ webhookSubscribed }) => {
-          setNotice(webhookSubscribed ? "Extra number saved and webhook subscription confirmed." : "Extra number saved. Open it to retry the webhook subscription.");
+        {hasPrimary && <SecondaryNumberSignup triggerLabel="Add number" disabled={busy || loading || atLimit} onManualSetup={() => { setAdding(true); setError(null); }} onConnected={({ webhookSubscribed, registered }) => {
+          setNotice(`${registered ? "Extra number saved and registered at Meta." : "Extra number saved but still pending at Meta. Open it to finish registration."}${webhookSubscribed ? "" : " Open it to retry the webhook subscription."}`);
           void load();
         }} />}
         <button

@@ -994,3 +994,29 @@ test('list menu choices appear on the canvas and follow inspector edits without 
  await page.reload();
  await expect(canvas.getByText('Track my order',{exact:true})).toBeVisible();
 });
+
+test("Undo and Redo follow canvas edits and disable at each end of the history", async ({ page, baseURL }) => {
+  await mockBuilder(page, baseURL!);
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.goto("/flows/builder-fixture/edit");
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const redo = page.getByRole("button", { name: "Redo", exact: true });
+  const nodes = page.locator(".react-flow__node");
+  await expect(nodes.first()).toBeVisible();
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled();
+  const before = await nodes.count();
+  // Let the opening canvas become the first history entry.
+  await page.waitForTimeout(600);
+  await page.getByTestId("rf__node-reply").click();
+  await page.getByRole("button", { name: "Delete node" }).click();
+  await expect(nodes).toHaveCount(before - 1);
+  await expect(undo).toBeEnabled();
+  await undo.click();
+  await expect(nodes).toHaveCount(before);
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeEnabled();
+  await redo.click();
+  await expect(nodes).toHaveCount(before - 1);
+  await expect(redo).toBeDisabled();
+});

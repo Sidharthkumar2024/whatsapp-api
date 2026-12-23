@@ -150,7 +150,7 @@ export default function ServicesPage() {
       <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm">
         <div className="font-medium text-emerald-900">📅 Your public booking link</div>
         <div className="mt-1 flex items-center gap-2">
-          <code className="flex-1 rounded bg-white px-2 py-1 text-xs">
+          <code className="min-w-0 flex-1 break-all rounded bg-white px-2 py-1 text-xs">
             {bookingUrl}
           </code>
           <button

@@ -724,7 +724,7 @@ export function FlowEditor({
   const [rfInstance, setRfInstance] = useState<ReactFlowInstance | null>(null);
   const history = useRef<{ list: EditorSnapshot[]; index: number }>({ list: [], index: -1 });
   const restoringHistory = useRef(false);
-  const [historyVersion, setHistoryVersion] = useState(0);
+  const [historyPosition, setHistoryPosition] = useState({ index: -1, length: 0 });
   const clipboard = useRef<NexaNode | null>(null);
   const [hasClipboard, setHasClipboard] = useState(false);
   const [problems, setProblems] = useState<FlowProblem[] | null>(null);
@@ -772,6 +772,7 @@ export function FlowEditor({
           ...(isTrigger && triggerSummary ? { subtitle: triggerSummary } : {}),
           canAddTriggerStep: isTrigger && canAddTriggerStep,
           addingTriggerStep: isTrigger && connectedAdd?.id === node.id && !connectedAdd.edgeId,
+          // eslint-disable-next-line react-hooks/refs -- runs only on click; no ref is read while rendering
           beginConnectedAdd: isTrigger ? (button: HTMLButtonElement) => beginConnectedAdd(node.id, null, button) : undefined,
         },
       };
@@ -849,13 +850,13 @@ export function FlowEditor({
       if (current && snapshotKey(current) === snapshotKey(snap)) return;
       h.list = [...h.list.slice(0, h.index + 1), snap].slice(-HISTORY_LIMIT);
       h.index = h.list.length - 1;
-      setHistoryVersion((v) => v + 1);
+      setHistoryPosition({ index: h.index, length: h.list.length });
     }, 350);
     return () => clearTimeout(timer);
   }, [nexaNodes, rfNodes, rfEdges]);
 
-  const canUndo = historyVersion >= 0 && history.current.index > 0;
-  const canRedo = historyVersion >= 0 && history.current.index < history.current.list.length - 1;
+  const canUndo = historyPosition.index > 0;
+  const canRedo = historyPosition.index < historyPosition.length - 1;
 
   const applySnapshot = useCallback((snap: EditorSnapshot) => {
     restoringHistory.current = true;
@@ -864,7 +865,7 @@ export function FlowEditor({
     setRfEdges(snap.edges);
     setSelectedId(null);
     setConnectedAdd(null);
-    setHistoryVersion((v) => v + 1);
+    setHistoryPosition({ index: history.current.index, length: history.current.list.length });
     markDirty();
   }, [markDirty]);
 
@@ -1185,12 +1186,13 @@ export function FlowEditor({
       config: { ...nextCleanConfig, _editor: selectedNode.config._editor },
     };
     const outputs = replyOutputs(nextNode);
+    let dropBranches = false;
     if (["BUTTONS", "AB_SPLIT", "RANDOMIZER", "ASK_QUESTION", "ASK_LOCATION", "WEBHOOK", "BOOK_APPOINTMENT", "LOOKUP_ORDER", "CONDITION"].includes(selectedNode.type)) {
       setRfEdges((edges) => edges.filter((edge) => edge.source !== nextNode.id ||
         (outputs ? outputs.some(({ key }) => key === edge.sourceHandle) : !edge.sourceHandle)));
-      if (!outputs && (isReplyBranchNode(selectedNode) || selectedNode.type === "WEBHOOK" || selectedNode.type === "CONDITION")) delete nextNode.branches;
+      if (!outputs && (isReplyBranchNode(selectedNode) || selectedNode.type === "WEBHOOK" || selectedNode.type === "CONDITION")) dropBranches = true;
     }
-    updateNode(nextNode);
+    updateNode(dropBranches ? { ...nextNode, branches: undefined } : nextNode);
   }
 
   function updateNode(nextNode: NexaNode) {
@@ -1765,6 +1767,7 @@ export function FlowEditor({
             <h2 className="text-sm font-semibold text-[var(--nx-text)]">Trigger settings</h2>
             <button type="button" aria-label="Close trigger settings" onClick={closeTriggerSettings} className={`${editorControl} w-8 px-0`}><X aria-hidden="true" className="h-4 w-4" /></button>
           </div>
+          {/* eslint-disable-next-line react-hooks/refs -- save and update run only from the panel's event handlers */}
           {triggerSettings({ start: startNode, update: (options) => {
             if (!startNode) return;
             updateNode({ ...startNode, config: { ...startNode.config, triggerOptions: options } });
@@ -2358,13 +2361,10 @@ const messageVariableGroups = [
 
 function CustomerBubble({ text, buttons }: {text:string; buttons?:{title?:string}[]}) {
   const samples = new Map([["first_name","Asha"],["name","Asha Patel"],["phone","+919000000000"]]);
-  let dynamic = false;
-  const render = (value:string) => value.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (token,key) => {
-    const sample = !buttons && samples.get(key);
-    if (sample) return sample;
-    dynamic = true;
-    return token;
-  });
+  const token = /\{\{\s*([\w.]+)\s*\}\}/g;
+  const sampleFor = (key:string) => buttons ? undefined : samples.get(key);
+  const render = (value:string) => value.replace(token, (match,key:string) => sampleFor(key) ?? match);
+  const dynamic = [text, ...(buttons?.map(b=>b.title ?? "") ?? [])].some(value => [...value.matchAll(token)].some(([,key]) => !sampleFor(key)));
   const body = render(text);
   const choices = buttons?.map(b=>render(b.title ?? "").trim().slice(0,20)).filter(Boolean).slice(0,3);
   return <section aria-label="Customer preview" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-slate-900">

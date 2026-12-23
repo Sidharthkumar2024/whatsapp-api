@@ -546,7 +546,8 @@ html[data-portal-canvas="dark"]:has([data-portal-appearance="light"]) {
 }
 
 :where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
-  :is([class~="bg-[#f7f7fa]"], .bg-gray-50, .bg-slate-50, .bg-zinc-50, .bg-neutral-50) {
+  :is([class~="bg-[#f7f7fa]"], .bg-gray-50, .bg-slate-50, .bg-zinc-50, .bg-neutral-50,
+      [class~="bg-slate-50/60"], [class~="bg-slate-50/70"], [class~="bg-slate-50/80"]) {
   background-color: var(--nx-canvas);
 }
 
@@ -558,23 +559,28 @@ html[data-portal-canvas="dark"]:has([data-portal-appearance="light"]) {
 }
 
 :where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
-  :is(.bg-emerald-50, .bg-emerald-100, .bg-green-50, .bg-green-100, [class~="bg-[#e3f3eb]"],
+  :is(.bg-emerald-50, .bg-emerald-100, .bg-green-50, .bg-green-100, .bg-teal-50, .bg-teal-100,
+      [class~="bg-emerald-50/50"], [class~="bg-emerald-50/60"], [class~="bg-[#e3f3eb]"],
       [class~="bg-[#e9f5ef]"], [class~="bg-[#e9f8f1]"], [class~="bg-[#f5f8ef]"], [class~="bg-[#eaf3e0]"]) {
   background-color: var(--nx-live-soft);
 }
 
 :where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
-  :is(.bg-indigo-50, .bg-indigo-100, .bg-violet-50, .bg-violet-100, .bg-blue-50, .bg-blue-100, [class~="bg-[#eeedff]"]) {
+  :is(.bg-indigo-50, .bg-indigo-100, .bg-violet-50, .bg-violet-100, .bg-blue-50, .bg-blue-100,
+      .bg-sky-50, .bg-sky-100, .bg-cyan-50, .bg-cyan-100, .bg-purple-50, .bg-purple-100,
+      [class~="bg-indigo-50/40"], [class~="bg-indigo-50/60"], [class~="bg-sky-50/40"], [class~="bg-violet-50/70"],
+      [class~="bg-purple-50/40"], [class~="bg-[#eeedff]"],
+      [class~="bg-[#f4f2ff]"]) {
   background-color: var(--nx-brand-soft);
 }
 
 :where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
-  :is(.bg-amber-50, .bg-amber-100, .bg-yellow-50, .bg-yellow-100, .bg-orange-50, .bg-orange-100) {
+  :is(.bg-amber-50, .bg-amber-100, .bg-yellow-50, .bg-yellow-100, .bg-orange-50, .bg-orange-100, [class~="bg-amber-50/60"]) {
   background-color: var(--nx-warning-soft);
 }
 
 :where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
-  :is(.bg-red-50, .bg-red-100, .bg-rose-50, .bg-rose-100) {
+  :is(.bg-red-50, .bg-red-100, .bg-rose-50, .bg-rose-100, .bg-pink-50, .bg-pink-100) {
   background-color: #422a32;
 }
 
@@ -595,23 +601,26 @@ html[data-portal-canvas="dark"]:has([data-portal-appearance="light"]) {
 }
 
 :where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
-  :is(.text-emerald-700, .text-emerald-800, .text-green-700, .text-green-800, [class~="text-[#0f7a57]"],
+  :is(.text-emerald-700, .text-emerald-800, .text-emerald-900, .text-emerald-950, .text-green-700, .text-green-800, .text-green-950, .text-teal-800, [class~="text-[#0f7a57]"],
       [class~="text-[#126248]"], [class~="text-[#076248]"], [class~="text-[#34571b]"], [class~="text-[#0b8560]"]) {
   color: var(--ag-green-strong);
 }
 
 :where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
-  :is(.text-indigo-600, .text-indigo-700, .text-blue-600, .text-blue-700, [class~="text-[#5c52d6]"], [class~="text-[#5147c3]"]) {
+  :is(.text-indigo-600, .text-indigo-700, .text-indigo-800, .text-indigo-900, .text-blue-600, .text-blue-700, .text-blue-800,
+      .text-sky-700, .text-sky-800, .text-sky-900, .text-cyan-600, .text-cyan-800, .text-violet-600, .text-violet-700, .text-violet-800,
+      .text-purple-700, .text-purple-800, .text-purple-900, [class~="text-[#5c52d6]"], [class~="text-[#5147c3]"], [class~="text-[#5147c2]"]) {
   color: #bcb6ff;
 }
 
 :where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
-  :is(.text-red-600, .text-red-700, .text-red-800, .text-rose-700, .text-rose-800) {
+  :is(.text-red-600, .text-red-700, .text-red-800, .text-rose-600, .text-rose-700, .text-rose-800, .text-pink-600, .text-pink-800) {
   color: #fca5ad;
 }
 
 :where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
-  :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-orange-700) {
+  :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900:where(:not(.bg-amber-200)), .text-amber-950:where(:not(.bg-amber-200)),
+      .text-orange-700, .text-orange-800) {
   color: #f3c982;
 }
 

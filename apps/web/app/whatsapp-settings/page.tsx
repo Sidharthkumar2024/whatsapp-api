@@ -202,7 +202,7 @@ export default function WhatsAppSettingsPage() {
         setRegistrationPin("");
         setBillingCheck(null);
         setNotice(saved.webhookSubscribed
-          ? "WhatsApp account connected. Finish phone registration and Meta payment setup below."
+          ? "WhatsApp account connected. Last step: register the number with a PIN below. It stays pending at Meta until then."
           : "WhatsApp account connected. Webhook subscription needs a retry. Use Re-subscribe webhook below.");
       }
       await loadConfig(attempt.signal);
@@ -234,7 +234,9 @@ export default function WhatsAppSettingsPage() {
         phoneNumberId,
         pin: registrationPin,
       });
-      setRegisteredConnection(registrationConnection);
+      // A new revision re-reads Meta status, so the number card stops showing Pending.
+      setRegisteredConnection(`${config.wabaId}:${phoneNumberId}:${connectionRevision + 1}`);
+      setConnectionRevision((revision) => revision + 1);
       await loadConfig();
     } catch (error) {
       setErr(error instanceof Error ? error.message : "Phone registration failed.");
@@ -392,6 +394,13 @@ export default function WhatsAppSettingsPage() {
       setSyncingProfile(false);
     }
   }
+
+  // Bring the PIN step into view after connecting, or from a "Finish registration" link.
+  useEffect(() => {
+    if (!registrationConnection) return;
+    if (signupPhone !== config?.phoneNumberId && window.location.hash !== "#number-registration") return;
+    document.getElementById("number-registration")?.scrollIntoView({ block: "center" });
+  }, [registrationConnection, signupPhone, config?.phoneNumberId]);
 
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">Loading...</div>;
@@ -611,7 +620,7 @@ export default function WhatsAppSettingsPage() {
                 ) : metaPhoneStatus === null && (
                   <p className="mt-2 text-xs text-slate-700">Meta has not confirmed the phone status. <a className="font-semibold underline underline-offset-2" href="#whatsapp-numbers">Check Meta health under WhatsApp numbers</a> or register below.</p>
                 )}
-                <details className="mt-2" open={signupPhone === config.phoneNumberId}>
+                <details className="mt-2" open={signupPhone === config.phoneNumberId || metaPhoneStatus?.toUpperCase() === "PENDING"}>
                   <summary className="cursor-pointer text-xs font-medium text-slate-700">Set up or retry registration</summary>
                   <form className="mt-2 space-y-3" onSubmit={registerPhone}>
                     <p className="text-xs leading-relaxed text-slate-600">

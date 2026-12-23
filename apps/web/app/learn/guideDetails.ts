@@ -110,6 +110,12 @@ export const GUIDE_DETAILS: Readonly<Record<string, LearnGuideDetails>> = {
     checks: ["You can sign in to the intended workspace.", "You have saved recovery codes securely if you enabled an authenticator."],
     troubleshooting: [{ issue: "The verification or reset email is missing", resolution: "Check spam and confirm the mailbox address. Use the resend option when available; ask Support if delivery keeps failing." }], relatedGuideIds: ["team", "mobile"],
   },
+  "choose-billing-period": {
+    prerequisites: ["Business administrator access to Billing for a purchase. Public pricing can be compared without signing in.", "The number of WhatsApp numbers, agent seats and contacts your team needs."], roles: ["Business administrator"],
+    stepTitles: ["Choose a billing period", "Compare plan limits", "Select the exact plan and period", "Confirm the full amount before paying", "Set up Meta messaging payments separately", "Review an existing paid term"],
+    checks: ["The plan and billing period in Billing match the offer you selected.", "The full period amount, applicable GST and renewal date are confirmed before payment.", "Meta messaging charges are reviewed separately from the software subscription."],
+    troubleshooting: [{ issue: "The billing period you want is unavailable", resolution: "Existing paid terms keep their original subscription. Contact Support to ask about changing the billing period." }], relatedGuideIds: ["subscription", "numbers"],
+  },
   subscription: {
     prerequisites: ["Business administrator access to Billing.", "The name of the workspace and plan you want to review."], roles: ["Business administrator"],
     stepTitles: ["Review software Billing", "Check your connected-number allowance", "Review Meta messaging payments separately"],

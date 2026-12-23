@@ -1152,7 +1152,8 @@ function filterSections(
 
   const discoverySection: AppNavSection = {
     label: "Feature previews",
-    items: FEATURE_DISCOVERY.map((item) => ({
+    // Calling depends on WhatsApp, so it follows that channel's availability.
+    items: FEATURE_DISCOVERY.filter((item) => item.slug !== "calling" || !BUSINESS_ROLES.includes(user.role as RoleName) || features?.channelWhatsApp !== false).map((item) => ({
       href: item.slug === "calling" && BUSINESS_ROLES.includes(user.role as RoleName) ? "/whatsapp-calls" : featurePreviewHref(item.slug), label: item.title, icon: item.slug === "calling" ? Headphones : Sparkles,
       roles: [user.role as RoleName], discoveryStatus: featureDiscoveryStatus(item.slug) ?? item.status,
     })),
@@ -1271,7 +1272,8 @@ function NavigationGroup({
 }) {
   const { t } = useI18n();
   const sectionActive = section.items.some((item) => item.href === activeHref);
-  const [open, setOpen] = useState(workspace ? false : defaultOpen || sectionActive);
+  // Workspace groups start closed; the user's own pinned pages (index -1) stay visible.
+  const [open, setOpen] = useState(workspace ? sectionIndex < 0 && defaultOpen : defaultOpen || sectionActive);
   const sectionLabel = translatedNavLabel(t, section.label ?? "Portal");
   const panelId = `${idPrefix}-${sectionIndex}-${(section.label ?? "workspace")
     .toLowerCase()

@@ -30,7 +30,7 @@ export function numberConnectionStatus(localStatus: string, health?: {
       : "Meta status could not be checked. Try Health check again.",
   } as const;
   const phone = health.phoneStatus?.toUpperCase(), sending = health.messagingStatus?.toUpperCase();
-  if (phone === "PENDING") return { label: "Pending at Meta", tone: "warning", detail: "Phone verification and Meta registration are separate. Messaging is not confirmed ready." } as const;
+  if (phone === "PENDING") return { label: "Pending at Meta", tone: "warning", detail: "Register this number with its six-digit PIN to finish setup. Phone verification alone does not complete it." } as const;
   if (sending === "BLOCKED") return { label: "Messaging blocked", tone: "warning", detail: "Meta reports a messaging restriction. Open health details for the account status." } as const;
   if (sending === "LIMITED") return { label: "Messaging limited", tone: "warning", detail: "Meta reports limited messaging. Check the phone and account details." } as const;
   if (phone === "CONNECTED" && sending === "AVAILABLE") return { label: "Connected", tone: "success", detail: "Meta reports this phone connected and messaging available." } as const;

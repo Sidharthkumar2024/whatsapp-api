@@ -1273,7 +1273,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
 
               {canSelfRecharge && (
                 <section className="overflow-hidden rounded-3xl border border-[#e5e2ff] bg-white shadow-soft">
-                  <div className="border-b border-slate-100 bg-gradient-to-r from-[#f6f5ff] via-white to-[#effaff] px-5 py-5 sm:px-6">
+                  <div className="border-b border-slate-100 bg-[#f4f2ff] px-5 py-5 sm:px-6">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#5c52d6]">
@@ -1440,7 +1440,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                             disabled={
                               applyingCoupon || recharging || !couponCode.trim()
                             }
-                            className="h-11 rounded-xl border border-[#6d62e4] bg-[#f4f2ff] px-4 text-sm font-bold text-[#5147c2] hover:bg-[#ebe9ff] disabled:opacity-50"
+                            className="h-11 rounded-xl border border-[#6d62e4] bg-[#f4f2ff] px-4 text-sm font-bold text-[#5147c2] hover:brightness-95 disabled:opacity-50"
                           >
                             {applyingCoupon ? "Checking…" : "Apply"}
                           </button>

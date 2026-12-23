@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { CreditCard, RefreshCw, X } from "lucide-react";
 import { api, ApiClientError, getBrowserAccessToken } from "../lib/api";
 import { INBOX_ACTION_BUTTON } from "../lib/inboxStyles";
@@ -33,7 +33,7 @@ export function InboxPaymentRequest({ scopeKey, conversationId, contactName, con
   const [busyKeys, setBusyKeys] = useState<Record<string, "send" | "refresh">>({});
   const locks = useRef(new Set<string>());
   const current = useRef({ conversationId, ready, windowExpired, scopeKey, contactPhone });
-  current.current = { conversationId, ready, windowExpired, scopeKey, contactPhone };
+  useLayoutEffect(() => { current.current = { conversationId, ready, windowExpired, scopeKey, contactPhone }; });
   const activeKey = conversationId ? `${scopeKey}:${conversationId}` : null;
   const state = opened ? states[opened.key] ?? emptyState() : emptyState();
   const operation = opened ? busyKeys[opened.key] : undefined;

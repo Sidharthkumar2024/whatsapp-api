@@ -276,7 +276,7 @@ export default function PlatformSettingsPage() {
               <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[.16em] text-[#25D366]">
                 <RadioTower className="h-4 w-4" /> WhatsApp operations
               </p>
-              <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
+              <h1 className="mt-3 text-3xl font-bold tracking-tight !text-white sm:text-4xl">
                 WhatsApp Business API
               </h1>
               <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300">

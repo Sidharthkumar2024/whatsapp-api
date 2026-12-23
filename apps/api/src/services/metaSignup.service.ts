@@ -452,6 +452,17 @@ export async function registerSecondaryWhatsAppPhone(tenantId: string, numberId:
   return registerMetaPhone({ phoneNumberId: credentials.phoneNumberId, accessToken: credentials.accessToken }, pin);
 }
 
+// Meta Cloud API registration failures the customer can act on. Raw provider
+// text is never returned.
+const META_REGISTRATION_ERRORS: Record<string, string> = {
+  "133005": "The two-step PIN does not match the one saved at Meta for this number. Enter the existing PIN, or reset it in WhatsApp Manager under Two-step verification.",
+  "133006": "Meta has not verified this phone number yet. Finish the SMS or call code step in WhatsApp Manager, then register it here.",
+  "133008": "Too many wrong PIN attempts. Meta has locked registration for now. Try again later with the correct PIN.",
+  "133009": "The PIN was entered too quickly. Wait a few minutes, then try again.",
+  "133015": "This number was recently deleted at Meta and the deletion is still finishing. Wait at least five minutes, then try again.",
+  "133016": "Meta has limited registration attempts for this number. Wait before trying again; the limit can last up to 72 hours.",
+};
+
 async function registerMetaPhone({ phoneNumberId, accessToken }: { phoneNumberId: string; accessToken: string }, pin: string): Promise<{ registered: true }> {
   const response = await fetch(`${META_GRAPH_BASE}/${encodeURIComponent(phoneNumberId)}/register`, {
     method: "POST",
@@ -460,6 +471,9 @@ async function registerMetaPhone({ phoneNumberId, accessToken }: { phoneNumberId
     redirect: "error",
     signal: AbortSignal.timeout(10000),
   }).catch(() => null);
+  const result = (await response?.json().catch(() => null)) as { success?: boolean | string; error?: { code?: number | string } } | null | undefined;
+  const reason = response && !response.ok ? META_REGISTRATION_ERRORS[String(result?.error?.code)] : undefined;
+  if (reason) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, reason);
   if (!response || response.status >= 500) {
     throw new ApiError(
       ErrorCodes.INTERNAL_SERVER_ERROR,
@@ -470,7 +484,6 @@ async function registerMetaPhone({ phoneNumberId, accessToken }: { phoneNumberId
   if (response.status === 429) {
     throw new ApiError(ErrorCodes.TOO_MANY_REQUESTS, 429, "Meta has limited registration attempts. Try again later.");
   }
-  const result = (await response.json().catch(() => null)) as { success?: boolean | string } | null;
   if (!response.ok || (result?.success !== true && result?.success !== "true")) {
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,

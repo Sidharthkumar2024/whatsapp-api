@@ -103,7 +103,7 @@ describe("buildWebchatWidgetJs", () => {
 });
 
 describe("pre-chat connection", () => {
-  async function mount(ok = true) {
+  async function mount(ok = true, { stored = {} as Record<string, string>, history = [] as unknown[] } = {}) {
     const { runInNewContext } = await import("node:vm");
     const nodes: ElementStub[] = [];
     class ElementStub {
@@ -129,16 +129,16 @@ describe("pre-chat connection", () => {
     runInNewContext(buildWebchatWidgetJs("tenant-prechat"), {
       window: { addEventListener() {} }, crypto: { randomUUID: () => "test-request-id" },
       document: { addEventListener() {}, hidden: false, body, currentScript: { src: "https://api.example.com/widget.js", hasAttribute: () => false }, createElement: () => { const node = new ElementStub(); nodes.push(node); return node; } },
-      localStorage: { getItem: () => "session-123", setItem() {} }, URL,
+      localStorage: { getItem: (key: string) => stored[key] ?? null, setItem: (key: string, value: string) => { stored[key] = value; } }, URL,
       setInterval: () => 1, clearInterval() {}, setTimeout, clearTimeout,
-      fetch: async (url: string, init?: { body: string }) => { fetches.push({ url, body: init?.body }); return { ok, json: async () => ({ data: init ? { messageId: "created-message" } : [] }) }; },
+      fetch: async (url: string, init?: { body: string }) => { fetches.push({ url, body: init?.body }); return { ok, json: async () => ({ data: init ? { messageId: "created-message" } : history }) }; },
     });
     const name = nodes.find(node => node.type === "text" && node !== nodes.find(n => n.attributes["aria-label"]))!;
     const phone = nodes.find(node => node.type === "tel")!;
     const connect = nodes.find(node => node.textContent === "Connect")!;
     const intro = connect.parentNode!;
     const event = { preventDefault() {} };
-    return { nodes, fetches, name, phone, connect, intro, event };
+    return { nodes, stored, fetches, name, phone, connect, intro, event };
   }
 
   it("requires valid visitor details and posts them before opening the conversation", async () => {
@@ -151,9 +151,40 @@ describe("pre-chat connection", () => {
     expect(w.connect.disabled).toBe(false);
     w.intro.listeners.submit(w.event);
     await new Promise(resolve => setTimeout(resolve, 0));
-    expect(JSON.parse(w.fetches[0].body!)).toMatchObject({ name: "Visitor", sessionId: "session-123", text: "Live chat enquiry — Visitor | Phone: +1 202 555 0123" });
+    expect(JSON.parse(w.fetches[0].body!)).toMatchObject({ name: "Visitor", sessionId: "s_test-request-id", text: "Live chat enquiry — Visitor | Phone: +1 202 555 0123" });
     expect(w.intro.style.display).toBe("none");
     expect(w.fetches[1].url).toContain("/messages?sessionId=");
+  });
+
+  const key = "nxwebchat:tenant-prechat";
+  const open = (w: Awaited<ReturnType<typeof mount>>) => w.nodes.find(node => node.attributes["aria-expanded"] !== undefined)!.listeners.click(w.event);
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  const reply = { id: "r1", from: "business", text: "Your order has shipped", at: "2026-12-20T10:00:00.000Z" };
+
+  it("restores the conversation for a connected visitor after a reload", async () => {
+    const first = await mount();
+    first.name.value = "Visitor"; first.phone.value = "2025550123"; first.phone.listeners.input(first.event);
+    first.intro.listeners.submit(first.event);
+    await settle();
+    const again = await mount(true, { stored: first.stored, history: [reply] });
+    open(again); await settle();
+    expect(again.intro.style.display).toBe("none");
+    expect(again.nodes.some(node => node.textContent === reply.text)).toBe(true);
+    expect(again.fetches.every(({ body }) => body === undefined)).toBe(true);
+  });
+
+  it("recognizes conversations started before the connected flag was saved", async () => {
+    const w = await mount(true, { stored: { [key]: "session-123" }, history: [{ ...reply, id: "v1", from: "visitor", text: "Hello" }, reply] });
+    open(w); await settle(); await settle();
+    expect(w.intro.style.display).toBe("none");
+    expect(w.stored[`${key}:connected`]).toBe("1");
+  });
+
+  it("still asks a returning visitor without a conversation for details", async () => {
+    const w = await mount(true, { stored: { [key]: "session-123" } });
+    open(w); await settle(); await settle();
+    expect(w.intro.style.display).toBe("flex");
+    expect(w.stored[`${key}:connected`]).toBeUndefined();
   });
 
   it("keeps the form available after a failed connection", async () => {

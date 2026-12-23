@@ -79,17 +79,19 @@ export function buildWebchatWidgetJs(
 
   // Stable per-visitor session id.
   var KEY = "nxwebchat:" + CFG.tenantId;
-  var sessionId = null;
+  var sessionId = null, returning = false, connected = false;
   if (!preview) {
     try { sessionId = localStorage.getItem(KEY); } catch(_){}
     if (typeof sessionId !== "string" || sessionId.length < 6 || sessionId.length > 120) sessionId = null;
+    returning = !!sessionId;
+    if (returning) { try { connected = localStorage.getItem(KEY + ":connected") === "1"; } catch(_){} }
     if (!sessionId) {
       sessionId = "s_" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
       try { localStorage.setItem(KEY, sessionId); } catch(_){}
     }
   }
 
-  var connected = false, visitorName = "", connectRequestId = null;
+  var visitorName = "", connectRequestId = null;
   var open = false, since = null, seen = {}, rendered = {}, poll = null, es = null, choiceEpoch = 0;
 
   var btn = document.createElement("button");
@@ -359,11 +361,26 @@ export function buildWebchatWidgetJs(
     if (preview || !connected || !open || document.hidden) return;
     fetchMessages(); startStream(); if (!poll) poll = setInterval(fetchMessages, 10000);
   }
+  function markConnected(){
+    connected = true;
+    if (!preview) { try { localStorage.setItem(KEY + ":connected", "1"); } catch(_){} }
+  }
+  // Sessions saved before the connected flag existed: ask the server once
+  // whether this visitor already has a conversation.
+  function restoreConversation(){
+    if (preview || connected || !returning) return;
+    returning = false;
+    fetch(base + "/messages?sessionId=" + encodeURIComponent(sessionId)).then(function(r){ return r.json(); }).then(function(j){
+      var known = (j && j.data || []).some(function(m){ return m.from === "visitor"; });
+      if (!known || connected) return;
+      markConnected(); showMessages(); startLive();
+    }).catch(function(){ returning = true; });
+  }
   function setOpen(value){
     open = value;
     panel.style.display = open ? "flex" : "none";
     btn.setAttribute("aria-expanded", open ? "true" : "false");
-    if (open){ startLive(); (connected ? input : nameField).focus(); }
+    if (open){ restoreConversation(); startLive(); (connected ? input : nameField).focus(); }
     else { stopLive(); btn.focus(); }
   }
   intro.addEventListener("submit", function(e){
@@ -371,10 +388,11 @@ export function buildWebchatWidgetJs(
     visitorName = nameField.value.trim(); connect.disabled = true; connect.textContent = "Connecting…"; error.textContent = "";
     if (!connectRequestId) connectRequestId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : undefined;
     var request = preview ? Promise.resolve() : postVisitor("Live chat enquiry — " + visitorName + " | Phone: " + phoneField.value.trim(), undefined, connectRequestId);
-    request.then(function(){ connected = true; intro.style.display = "none"; welcome.style.display = "none"; panel.style.height = "480px"; log.style.display = "block"; form.style.display = "flex"; if(open){ showMessages(); startLive(); (preview ? close : input).focus(); } })
+    request.then(function(){ markConnected(); intro.style.display = "none"; welcome.style.display = "none"; panel.style.height = "480px"; log.style.display = "block"; form.style.display = "flex"; if(open){ showMessages(); startLive(); (preview ? close : input).focus(); } })
       .catch(function(){ error.textContent = "Unable to connect. Please try again."; })
       .finally(function(){ connect.textContent = "Connect"; updateConnect(); });
   });
+  if (connected) showMessages();
   btn.addEventListener("click", function(){ setOpen(!open); });
   close.addEventListener("click", function(){ setOpen(false); });
   panel.addEventListener("keydown", function(event){ if (event.key === "Escape"){ event.preventDefault(); setOpen(false); } });

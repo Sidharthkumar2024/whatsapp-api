@@ -1,25 +1,29 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { api, assertBrowserSessionCurrent, captureBrowserSession } from "../../lib/api";
 import { launchMetaEmbeddedSignup } from "../../lib/metaEmbeddedSignup";
 import { useMetaSignupSetup } from "../../hooks/useMetaSignupSetup";
 
 type SignupResult = { id: string; webhookSubscribed: boolean };
+type PhoneHealth = { status: "available" | "unavailable"; phoneStatus?: string | null };
 
 export function SecondaryNumberSignup({ numberId, onConnected, onManualSetup, disabled = false, triggerLabel = "Connect extra number with Meta" }: {
   numberId?: string;
   triggerLabel?: string;
   disabled?: boolean;
   onManualSetup?: () => void;
-  onConnected: (result: SignupResult) => void;
+  onConnected: (result: SignupResult & { registered: boolean }) => void;
 }) {
   const { setup, error: setupError, retry } = useMetaSignupSetup();
   const [waiting, setWaiting] = useState(false);
   const [authorizing, setAuthorizing] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Meta keeps a newly connected phone PENDING until it is registered with a PIN.
+  const [unregistered, setUnregistered] = useState<SignupResult | null>(null);
+  const [pin, setPin] = useState("");
   const attempt = useRef<AbortController | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -40,13 +44,39 @@ export function SecondaryNumberSignup({ numberId, onConnected, onManualSetup, di
       setAuthorizing(false); setWaiting(false);
       const path = numberId ? `/api/v1/whatsapp/numbers/${encodeURIComponent(numberId)}/embedded-signup` : "/api/v1/whatsapp/numbers/embedded-signup";
       const result = await api.post<SignupResult>(path, input, { signal: controller.signal });
-      if (!controller.signal.aborted) { dialog.current?.close(); onConnected(result); }
+      if (controller.signal.aborted) return;
+      const health = await api.get<PhoneHealth>(`/api/v1/whatsapp/numbers/${encodeURIComponent(result.id)}/health`, { signal: controller.signal }).catch(() => null);
+      if (controller.signal.aborted) return;
+      const registered = health?.status === "available" && health.phoneStatus?.toUpperCase() === "CONNECTED";
+      if (numberId || registered) { dialog.current?.close(); onConnected({ ...result, registered }); }
+      else setUnregistered(result);
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Meta could not connect this number.");
     } finally {
       if (attempt.current === controller) {
         attempt.current = null; setBusy(false); setWaiting(false); setAuthorizing(false);
       }
+    }
+  }
+
+  function finishRegistration(registered: boolean) {
+    if (!unregistered) return;
+    dialog.current?.close();
+    setUnregistered(null); setPin(""); setError("");
+    onConnected({ ...unregistered, registered });
+  }
+
+  async function register(event: FormEvent) {
+    event.preventDefault();
+    if (!unregistered || busy || !/^\d{6}$/.test(pin)) return;
+    setBusy(true); setError("");
+    try {
+      await api.post(`/api/v1/whatsapp/numbers/${encodeURIComponent(unregistered.id)}/register`, { pin });
+      finishRegistration(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Meta could not register this number.");
+    } finally {
+      setPin(""); setBusy(false);
     }
   }
 
@@ -66,6 +96,7 @@ export function SecondaryNumberSignup({ numberId, onConnected, onManualSetup, di
   </div>;
   function closeChoice() {
     if (busy && !authorizing) return;
+    if (unregistered) return finishRegistration(false);
     attempt.current?.abort(); attempt.current = null; setBusy(false); setWaiting(false); setAuthorizing(false);
     dialog.current?.close();
   }
@@ -76,7 +107,20 @@ export function SecondaryNumberSignup({ numberId, onConnected, onManualSetup, di
         {busy ? "Connecting with Meta…" : numberId ? "Refresh Meta connection" : triggerLabel}
       </button>
       {numberId ? <>{progress}{feedback}</> : <dialog ref={dialog} aria-labelledby="extra-number-choice-heading" className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] shadow-xl backdrop:bg-black/50" onCancel={event => { event.preventDefault(); closeChoice(); }}>
-        <div className="mb-4 flex items-start justify-between gap-3"><h2 id="extra-number-choice-heading" className="text-lg font-semibold">Choose how to add another number</h2><button type="button" aria-label="Close number setup options" disabled={busy && !authorizing} onClick={closeChoice} className="nx-workspace-button min-h-10">Close</button></div>
+        {unregistered ? <form onSubmit={register} className="space-y-3">
+          <h2 id="extra-number-choice-heading" className="text-lg font-semibold">Last step: register your number</h2>
+          <p className="text-sm leading-6 text-[var(--nx-muted)]">Facebook access is saved. Meta keeps the number pending until it is registered with a six-digit PIN.</p>
+          <label className="block text-sm font-medium">Meta two-step PIN
+            <input type="password" inputMode="numeric" autoComplete="off" autoFocus maxLength={6} pattern="[0-9]{6}" required disabled={busy} aria-describedby="extra-number-pin-help"
+              value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, ""))} className="nx-workspace-field mt-1 block min-h-11 w-40" />
+          </label>
+          <p id="extra-number-pin-help" className="text-xs leading-5 text-[var(--nx-muted)]">If this number already has a PIN, use it. Otherwise choose a new one and keep it safe. This is not the SMS code.</p>
+          {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" disabled={busy || pin.length !== 6} className="nx-workspace-button nx-workspace-button-primary min-h-11">{busy ? "Registering…" : "Register number"}</button>
+            <button type="button" disabled={busy} onClick={closeChoice} className="nx-workspace-button min-h-11">Do this later</button>
+          </div>
+        </form> : <><div className="mb-4 flex items-start justify-between gap-3"><h2 id="extra-number-choice-heading" className="text-lg font-semibold">Choose how to add another number</h2><button type="button" aria-label="Close number setup options" disabled={busy && !authorizing} onClick={closeChoice} className="nx-workspace-button min-h-10">Close</button></div>
         <section className="space-y-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
           <h3 className="font-semibold">Connect automatically with Meta</h3>
           <p className="text-sm leading-6 text-[var(--nx-muted)]">Choose another Cloud API number you control. Approve access and select its business account and phone number in Meta. This adds an extra number and keeps your primary sender.</p>
@@ -84,7 +128,7 @@ export function SecondaryNumberSignup({ numberId, onConnected, onManualSetup, di
           {progress}{feedback}
         </section>
         <section className="mt-4 space-y-2"><h3 className="font-semibold">Already have Meta credentials?</h3><p className="text-sm leading-6 text-[var(--nx-muted)]">Manual setup is available for a WhatsApp account and phone number you already manage.</p><Link href="/whatsapp-settings#whatsapp-numbers" className="nx-workspace-button min-h-11" aria-disabled={busy && !authorizing} onClick={event => { if (busy && !authorizing) event.preventDefault(); else { closeChoice(); onManualSetup?.(); } }}>Open manual number setup</Link></section>
-        <section className="mt-4 space-y-2 border-t border-[var(--nx-border)] pt-4"><h3 className="font-semibold">Business app or another provider</h3><p className="text-sm leading-6 text-[var(--nx-muted)]">Coexistence and provider moves have separate prerequisites and guided support.</p><Link href="/whatsapp-settings#number-setup-options" aria-disabled={busy && !authorizing} onClick={event => { if (busy && !authorizing) event.preventDefault(); else closeChoice(); }} className="nx-workspace-button min-h-11">Review existing-number options</Link></section>
+        <section className="mt-4 space-y-2 border-t border-[var(--nx-border)] pt-4"><h3 className="font-semibold">Business app or another provider</h3><p className="text-sm leading-6 text-[var(--nx-muted)]">Coexistence and provider moves have separate prerequisites and guided support.</p><Link href="/whatsapp-settings#number-setup-options" aria-disabled={busy && !authorizing} onClick={event => { if (busy && !authorizing) event.preventDefault(); else closeChoice(); }} className="nx-workspace-button min-h-11">Review existing-number options</Link></section></>}
       </dialog>}
     </div>
   );

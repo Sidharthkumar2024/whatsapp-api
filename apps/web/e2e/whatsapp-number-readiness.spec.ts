@@ -161,7 +161,7 @@ test("enabling a saved connection does not claim Meta reconnection or register t
   await page.goto(`/whatsapp-numbers/${number.id}`);
   await page.getByRole("tab", { name: "Move / Disconnect", exact: true }).click();
   await page.getByRole("button", { name: "Enable saved connection", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Saved connection enabled in Nexa Flow. Check Meta registration");
+  await expect(page.getByRole("status")).toContainText("Saved connection enabled in Nexadly. Check Meta registration");
   await expect(page.getByRole("status")).not.toContainText("Number reconnected");
   await page.getByRole("tab", { name: "Connection", exact: true }).click();
   await expect(page.getByText("Pending at Meta", { exact: true })).toBeVisible();

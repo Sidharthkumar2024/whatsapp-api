@@ -915,7 +915,7 @@ export default function CreateTemplatePage() {
                 {isMediaHeader(headerType) && (
                   <HeaderMediaInput key={headerType} type={headerType} label="Header sample media URL" value={headerMediaUrl}
                     onChange={setHeaderMediaUrl} busy={busy} uploading={mediaUploading}
-                    uploadPending={mediaUploadPending} onUploading={setMediaUploading} />
+                    uploadPendingRef={mediaUploadPending} onUploading={setMediaUploading} />
                 )}
                 {headerType === "LOCATION" && (
                   <div className="flex items-center gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-2.5 text-xs text-[var(--nx-muted)]">
@@ -1120,7 +1120,7 @@ export default function CreateTemplatePage() {
                       <div className="mt-2">
                         <HeaderMediaInput key={`${card.id}-${card.headerType}`} type={card.headerType} label="Card media URL" value={card.headerMediaUrl}
                           onChange={(headerMediaUrl) => setCards((current) => current.map((entry) => entry.id === card.id ? { ...entry, headerMediaUrl } : entry))}
-                          busy={busy} uploading={mediaUploading} uploadPending={mediaUploadPending} onUploading={setMediaUploading} />
+                          busy={busy} uploading={mediaUploading} uploadPendingRef={mediaUploadPending} onUploading={setMediaUploading} />
                       </div>
                     )}
                   </div>
@@ -1941,14 +1941,14 @@ function PhonePreview({
   );
 }
 
-function HeaderMediaInput({ type, label, value, onChange, busy, uploading, uploadPending, onUploading }: {
+function HeaderMediaInput({ type, label, value, onChange, busy, uploading, uploadPendingRef, onUploading }: {
   type: MediaHeaderType;
   label: string;
   value: string;
   onChange: (value: string) => void;
   busy: boolean;
   uploading: boolean;
-  uploadPending: { current: boolean };
+  uploadPendingRef: { current: boolean };
   onUploading: (value: boolean) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -1959,8 +1959,8 @@ function HeaderMediaInput({ type, label, value, onChange, busy, uploading, uploa
   const media = TEMPLATE_MEDIA[type];
 
   async function chooseFile(file?: File) {
-    if (!file || uploadPending.current || busy) return;
-    uploadPending.current = true;
+    if (!file || uploadPendingRef.current || busy) return;
+    uploadPendingRef.current = true;
     setError("");
     onUploading(true);
     try {
@@ -1971,7 +1971,7 @@ function HeaderMediaInput({ type, label, value, onChange, busy, uploading, uploa
     } catch (error) {
       setError(error instanceof Error ? error.message : "Could not upload the media sample.");
     } finally {
-      uploadPending.current = false;
+      uploadPendingRef.current = false;
       onUploading(false);
     }
   }

@@ -43,13 +43,15 @@ export function WhatsAppCalling() {
   const refreshSequence = useRef(0), appliedSequence = useRef(0);
   const panelId = useRef<string | undefined>(undefined);
   const generation = useRef(0), binding = useRef<Binding | null>(null);
+  // Rendered copy of the bound account; async work keeps checking the ref.
+  const [account, setAccount] = useState<CallAccount | null>(null);
   const valid = useCallback((session: Binding) => mounted.current && binding.current === session && generation.current === session.generation && callAccountIsCurrent(session.account), []);
   const request = useCallback(<T,>(session: Binding, method: "get" | "post" | "put", target: string, body?: unknown) => callAccountRequest<T>(session.account, () => valid(session), method, target, body), [valid]);
   const reset = useCallback(() => {
     generation.current += 1; binding.current = null;
     // Stops tracks synchronously; old-account network cleanup is deliberately not replayed.
     rtc.current?.closeLocal(); rtc.current = undefined; selected.current = undefined; busy.current = false;
-    setEnabled(false); setCalls([]); setNumbers([]); setNumberStatus({}); setDismissed([]); setOpen(false); setError(""); setPhase(undefined); setCallId(undefined); setSettingsNumber(undefined); setRingSaving([]); setNumberFilter(""); setStateFilter(""); setCanConfigure(false); setMuted(false);
+    setAccount(null); setEnabled(false); setCalls([]); setNumbers([]); setNumberStatus({}); setDismissed([]); setOpen(false); setError(""); setPhase(undefined); setCallId(undefined); setSettingsNumber(undefined); setRingSaving([]); setNumberFilter(""); setStateFilter(""); setCanConfigure(false); setMuted(false);
     setCheckingNumbers([]); setEndingCalls([]); setRefreshing(false); setRefreshedAt(undefined); autoOpenSuppressed.current.clear();
   }, []);
   const refresh = useCallback(async (session = binding.current) => {
@@ -97,7 +99,7 @@ export function WhatsAppCalling() {
         const account = callTokenAccount(token);
         if (!account) { reset(); unavailableUntil = Infinity; return; }
         if (!session || session.account.key !== account.key) {
-          reset(); session = { account, generation: generation.current }; binding.current = session;
+          reset(); session = { account, generation: generation.current }; binding.current = session; setAccount(account);
         }
         const me = await request<MeResponse>(session,"get","/api/v1/auth/me");
         if (cancelled || !valid(session)) return;
@@ -181,7 +183,7 @@ export function WhatsAppCalling() {
     catch(reason){if(valid(session)){setNumbers(old=>old.map(number=>number.id===id?{...number,ringEnabled:before}:number));setCalls(old=>old.map(call=>call.numberId===id?{...call,ringForMe:before}:call));setError(reason instanceof Error?reason.message:"Ring preference was not saved.");}}
     finally{if(valid(session))setRingSaving(old=>old.filter(item=>item!==id));}
   };
-  const ringtone=useCallRingtone(enabled&&calls.some(call=>call.status==="RINGING"&&call.answerAvailable!==false&&call.ringForMe!==false&&!dismissed.includes(call.id)&&new Date(call.expiresAt).getTime()>clock),binding.current?.account.key);
+  const ringtone=useCallRingtone(enabled&&calls.some(call=>call.status==="RINGING"&&call.answerAvailable!==false&&call.ringForMe!==false&&!dismissed.includes(call.id)&&new Date(call.expiresAt).getTime()>clock),account?.key);
   const openPanel = () => {
     focusPanel.current = true;
     if (open) { focusPanel.current = false; heading.current?.focus(); }
@@ -235,7 +237,7 @@ export function WhatsAppCalling() {
         {error && <p role="alert" className="nx-status-danger rounded-xl border p-3 text-sm">{error}</p>}
         {phase && phase !== "ended" && <div role="status" className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
           <p className="break-words font-semibold">{current?.caller ?? "WhatsApp caller"}</p><p className="mt-1 text-sm">{phase === "microphone" ? "Waiting for microphone permission" : phase === "connecting" ? "Connecting audio — microphone muted" : `Connected · ${elapsed}s`}</p>
-          {current?.conversationId && <Link target="_blank" rel="noopener noreferrer" className="nx-button nx-workspace-button mt-3 min-h-11" href={`${binding.current?.account.role === "AGENT" ? "/agent/inbox" : "/inbox"}?conversation=${encodeURIComponent(current.conversationId)}`}>Open chat</Link>}
+          {current?.conversationId && <Link target="_blank" rel="noopener noreferrer" className="nx-button nx-workspace-button mt-3 min-h-11" href={`${account?.role === "AGENT" ? "/agent/inbox" : "/inbox"}?conversation=${encodeURIComponent(current.conversationId)}`}>Open chat</Link>}
           <div className="mt-3 flex flex-wrap gap-2">
             {phase === "connected" && <><button type="button" className="nx-button nx-workspace-button min-h-12" aria-pressed={muted} onClick={() => { rtc.current?.mute(!muted); setMuted(!muted); }}>{muted ? <MicOff className="h-4 w-4" aria-hidden="true" /> : <Mic className="h-4 w-4" aria-hidden="true" />}{muted ? "Unmute" : "Mute"}</button><button type="button" className="nx-button nx-workspace-button min-h-12" onClick={() => { void audio.current?.play().catch(() => setError("Allow audio playback in this browser.")); }}>Play call audio</button></>}
             <button type="button" className="nx-button nx-workspace-button nx-button-danger min-h-12" onClick={() => { void hangup(); }}><PhoneOff className="h-4 w-4" aria-hidden="true" />Hang up</button>
@@ -262,6 +264,6 @@ export function WhatsAppCalling() {
         </section>
       </div>
     </section>}
-    {settingsNumber&&binding.current&&<CallingNumberSettings key={settingsNumber} numberId={settingsNumber} label={numbers.find(number=>number.id===settingsNumber)?.label??"WhatsApp number"} request={settingsRequest} onClose={closeSettings} onSaved={()=>{void refresh().catch(()=>undefined);}}/>}
+    {settingsNumber&&account&&<CallingNumberSettings key={settingsNumber} numberId={settingsNumber} label={numbers.find(number=>number.id===settingsNumber)?.label??"WhatsApp number"} request={settingsRequest} onClose={closeSettings} onSaved={()=>{void refresh().catch(()=>undefined);}}/>}
   </div>;
 }

@@ -73,7 +73,7 @@ export function useWorkspaceMenu(identity:string, groups:Group[], active:string|
     setEditing(false);
   }
   const open=()=>setEditing(true);
-  const launcher=enabled && <button type="button" onClick={open} className="my-1 flex min-h-11 w-full items-center gap-2 rounded-xl bg-emerald-100 px-3 text-sm font-semibold text-emerald-950 hover:bg-emerald-200"><SlidersHorizontal size={16}/>Customise menu</button>;
+  const launcher=enabled && <button type="button" onClick={open} className="my-1 flex min-h-11 w-full items-center gap-2 rounded-xl bg-emerald-100 px-3 text-sm font-semibold text-emerald-950 hover:brightness-95"><SlidersHorizontal size={16}/>Customise menu</button>;
   const welcome=current?.first && <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
     <div className="flex-1"><b>Make this workspace yours</b><p>Choose your pages and put everyday tools first.</p></div>
     <button type="button" onClick={open} className="rounded-lg bg-emerald-900 px-4 py-3 font-semibold text-white">Choose my menu</button>

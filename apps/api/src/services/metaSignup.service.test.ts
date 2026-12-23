@@ -448,6 +448,23 @@ describe("metaSignup.service", () => {
     expect(mocks.tenantUpdate).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [400, 133005, 400, /PIN does not match/],
+    [400, 133006, 400, /not verified this phone number/],
+    [400, 133015, 400, /recently deleted/],
+    [429, 133016, 400, /limited registration attempts for this number/],
+    [500, 133008, 400, /Too many wrong PIN attempts/],
+    [400, 999999, 400, /could not register this phone/],
+    [503, undefined, 502, /registration is unavailable/],
+  ])("explains a Meta %s/%s registration failure without provider text", async (status, code, statusCode, message) => {
+    const { registerTenantWhatsAppPhone } = await import("./metaSignup.service");
+    mocks.tenantFindUnique.mockResolvedValue(connectedTenant);
+    fetchMock.mockResolvedValueOnce(jsonResponse(status, { error: { code, message: "raw provider text" } }));
+    const error = await registerTenantWhatsAppPhone("t_1", "phone_3", "012345").catch((caught: Error) => caught);
+    expect(error).toMatchObject({ statusCode, message: expect.stringMatching(message) });
+    expect((error as Error).message).not.toContain("raw provider text");
+  });
+
   it("rejects a stale registration form without sending the PIN to Meta", async () => {
     const { registerTenantWhatsAppPhone } = await import("./metaSignup.service");
     mocks.tenantFindUnique.mockResolvedValue(connectedTenant);

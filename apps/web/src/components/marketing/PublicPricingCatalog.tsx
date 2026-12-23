@@ -16,7 +16,9 @@ const CatalogContext = createContext(initialCatalog);
 
 export function PublicPricingCatalog({ children }: { children: ReactNode }) {
   const [catalog, setCatalog] = useState(initialCatalog);
-  const [cycle, setCycle] = useState("monthly");
+  const [chosenCycle, setCycle] = useState<string | null>(null);
+  // Until the visitor chooses, open on a period that actually has paid plans.
+  const cycle = chosenCycle ?? ["monthly", "quarterly", "yearly"].find(period => catalog.plans.some(p => p.priceInPaisa > 0 && p.billingCycle === period)) ?? "monthly";
 
   useEffect(() => {
     const controller = new AbortController();
