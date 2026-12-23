@@ -1440,7 +1440,7 @@ router.get(
     try {
       await assertPartnerTenant(req.tenantId!);
       const users = await prisma.user.findMany({
-        where: { tenantId: req.tenantId, role: UserRole.WHITE_LABEL_ADMIN },
+        where: { tenantId: req.tenantId, role: UserRole.WHITE_LABEL_ADMIN, status: { not: UserStatus.DELETED } },
         orderBy: { createdAt: "desc" },
         select: {
           id: true,
@@ -1461,9 +1461,9 @@ router.get(
 );
 
 const inviteSchema = z.object({
-  email: z.string().email(),
-  name: z.string().min(1).max(120),
-  password: z.string().min(8),
+  email: z.string().trim().email().max(160),
+  name: z.string().trim().min(1).max(120),
+  password: z.string().min(8).max(128),
   // Partner sub-role (T-030b). Platform role stays WHITE_LABEL_ADMIN for all
   // members; partnerRole is the finer tier. Default STAFF (least privilege).
   partnerRole: z.enum(["OWNER", "ADMIN", "STAFF"]).default("STAFF"),
@@ -1504,8 +1504,11 @@ router.post(
     try {
       await assertPartnerTenant(req.tenantId!);
       const body = inviteSchema.parse(req.body);
+      // Someone removed from this team earlier can be added back.
+      const removedMember = { tenantId: req.tenantId!, role: UserRole.WHITE_LABEL_ADMIN, status: UserStatus.DELETED };
       const existing = await prisma.user.findFirst({
-        where: { email: body.email.toLowerCase() },
+        where: { email: body.email.toLowerCase(), NOT: removedMember },
+        select: { id: true },
       });
       if (existing) {
         throw new ApiError(
@@ -1515,8 +1518,13 @@ router.post(
         );
       }
       const passwordHash = await authService.hashPassword(body.password);
-      const user = await prisma.user.create({
-        data: {
+      const user = await prisma.user.upsert({
+        where: { email_tenantId: { email: body.email.toLowerCase(), tenantId: req.tenantId! }, ...removedMember },
+        update: {
+          name: body.name, password: passwordHash, partnerRole: body.partnerRole, status: UserStatus.ACTIVE, emailVerified: new Date(),
+          authSessionVersion: { increment: 1 },
+        },
+        create: {
           email: body.email.toLowerCase(),
           name: body.name,
           password: passwordHash,
@@ -1538,6 +1546,7 @@ router.post(
           createdAt: true,
         },
       });
+      await invalidateAuthContext(user.id);
       await logAudit({
         tenantId: req.tenantId!,
         userId: req.userId!,
@@ -1575,7 +1584,7 @@ router.patch(
       const tenantId = req.tenantId!;
       const { member, updated } = await prisma.$transaction(async (tx) => {
         await assertCurrentPartnerOwner(tx, tenantId, req.userId!);
-        const where = { id: req.params.id, tenantId, role: UserRole.WHITE_LABEL_ADMIN };
+        const where = { id: req.params.id, tenantId, role: UserRole.WHITE_LABEL_ADMIN, status: { not: UserStatus.DELETED } };
         const member = await tx.user.findFirst({ where, select: { id: true, partnerRole: true, status: true } });
         if (!member) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Team member not found.");
         if (member.status === UserStatus.ACTIVE && (member.partnerRole ?? "OWNER") === "OWNER" && partnerRole !== "OWNER") {
@@ -1625,13 +1634,14 @@ router.delete(
       const tenantId = req.tenantId!;
       const member = await prisma.$transaction(async (tx) => {
         await assertCurrentPartnerOwner(tx, tenantId, req.userId!);
-        const where = { id: req.params.id, tenantId, role: UserRole.WHITE_LABEL_ADMIN };
+        const where = { id: req.params.id, tenantId, role: UserRole.WHITE_LABEL_ADMIN, status: { not: UserStatus.DELETED } };
         const member = await tx.user.findFirst({ where, select: { id: true, email: true, name: true, partnerRole: true, status: true } });
         if (!member) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Team member not found.");
         if (member.status === UserStatus.ACTIVE && (member.partnerRole ?? "OWNER") === "OWNER") {
           await assertAnotherPartnerOwner(tx, tenantId, member.id, "Cannot remove the last owner.");
         }
-        await tx.user.delete({ where });
+        // Their audit history must stay, so the account is closed, not erased.
+        await tx.user.update({ where, data: { status: UserStatus.DELETED } });
         return member;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
       await invalidateAuthContext(member.id);
@@ -2860,8 +2870,8 @@ router.put(
       const partner = await assertPartnerTenant(tenantId!);
 
       const schema = z.object({
-        name: z.string().min(1).max(255),
-        userDisplayName: z.string().min(1).max(255).optional(),
+        name: z.string().trim().min(1).max(120),
+        userDisplayName: z.string().trim().min(1).max(120).optional(),
       });
 
       const body = schema.parse(req.body);

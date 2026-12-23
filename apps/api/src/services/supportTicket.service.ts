@@ -130,6 +130,9 @@ export async function partnerReplyToTicket(args: {
         where: { id: args.ticketId },
         data: {
           status: SupportTicketStatus.PENDING_CUSTOMER,
+          // Answering a finished ticket opens it again.
+          resolvedAt: null,
+          closedAt: null,
           lastRepliedByUserId: args.partnerUserId,
           lastRepliedAt: message.createdAt,
         },
@@ -159,10 +162,7 @@ export async function updatePartnerTicket(args: {
       data.resolvedAt = new Date();
     } else if (args.status === SupportTicketStatus.CLOSED) {
       data.closedAt = new Date();
-    } else if (
-      args.status === SupportTicketStatus.OPEN ||
-      args.status === SupportTicketStatus.NEW
-    ) {
+    } else {
       // Re-opening clears resolution/closure stamps so the timeline
       // reflects the current state.
       data.resolvedAt = null;
@@ -262,7 +262,7 @@ export async function customerReplyToTicket(args: {
         tenantId: args.tenantId,
         status: { not: SupportTicketStatus.CLOSED },
       },
-      data: { status: SupportTicketStatus.OPEN },
+      data: { status: SupportTicketStatus.OPEN, resolvedAt: null, closedAt: null },
     });
     if (updated.count === 0) {
       throw new ApiError(ErrorCodes.CONFLICT, 409, "This ticket has been closed. Open a new ticket if you still need help.");
@@ -390,6 +390,9 @@ export async function platformReplyToTicket(args: {
         where: { id: args.ticketId },
         data: {
           status: SupportTicketStatus.PENDING_CUSTOMER,
+          // Answering a finished ticket opens it again.
+          resolvedAt: null,
+          closedAt: null,
           lastRepliedByUserId: args.platformUserId,
           lastRepliedAt: message.createdAt,
         },
@@ -417,10 +420,7 @@ export async function updatePlatformTicket(args: {
       data.resolvedAt = new Date();
     } else if (args.status === SupportTicketStatus.CLOSED) {
       data.closedAt = new Date();
-    } else if (
-      args.status === SupportTicketStatus.OPEN ||
-      args.status === SupportTicketStatus.NEW
-    ) {
+    } else {
       data.resolvedAt = null;
       data.closedAt = null;
     }

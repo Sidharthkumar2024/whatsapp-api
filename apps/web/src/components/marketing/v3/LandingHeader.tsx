@@ -106,27 +106,27 @@ export function LandingHeader({ productName, links, signInHref, startHref, light
 
   return (
     <header ref={header} data-solid={solid} className={`${styles.header} fixed inset-x-0 top-0 z-40 border-b border-transparent`}>
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6 lg:px-8">
-        <div className="flex min-w-0 items-center gap-7">
+      <div className="mx-auto flex h-16 max-w-[1480px] items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6 lg:px-8 xl:gap-2">
+        <div className="flex min-w-0 items-center gap-7 xl:gap-4 2xl:gap-7">
           <Link href="/" aria-label={`${productName} home`} className="flex shrink-0 items-center gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#4ade80]">
             <PublicBrandLockup dark={!solid} />
           </Link>
           <nav data-public-desktop aria-label="Main" onKeyDownCapture={enterPanel} className="hidden xl:block">
-            <ul className="flex items-center gap-3">
+            <ul className="flex items-center gap-0.5 min-[1360px]:gap-2 2xl:gap-3">
               {links.map((item) => (
                 <li key={item.href}>
                   {item.groups ? <MarketingMenu className="group">
-                    <summary aria-controls={`desktop-${item.label.toLowerCase()}`} className={`inline-flex min-h-11 cursor-pointer list-none items-center gap-1 whitespace-nowrap rounded-lg px-1 text-sm font-semibold [&::-webkit-details-marker]:hidden ${focus} ${link}`}>{item.label}<ChevronDown size={13} aria-hidden="true" className="transition-transform group-open:rotate-180 motion-reduce:transition-none" /></summary>
+                    <summary aria-controls={`desktop-${item.label.toLowerCase()}`} className={`inline-flex min-h-11 cursor-pointer list-none items-center gap-1 whitespace-nowrap rounded-lg px-1 text-[13px] min-[1360px]:text-sm font-semibold [&::-webkit-details-marker]:hidden ${focus} ${link}`}>{item.label}<ChevronDown size={13} aria-hidden="true" className="transition-transform group-open:rotate-180 motion-reduce:transition-none" /></summary>
                     <div id={`desktop-${item.label.toLowerCase()}`} role="region" aria-label={`${item.label} pages`} className="absolute left-1/2 top-full w-[min(1160px,calc(100vw-3rem))] -translate-x-1/2 rounded-b-2xl border border-[#e2e7e3] bg-white p-5 shadow-[0_24px_70px_rgba(10,20,14,.18)]">
                       <div className="max-h-[calc(100dvh-7rem)] overflow-y-auto overscroll-contain p-1"><NavigationGroups item={item} close={closeAll} /></div>
                     </div>
-                  </MarketingMenu> : <a href={item.href} onClick={closeAll} className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-1 text-sm font-semibold ${focus} ${link}`}>{item.label}</a>}
+                  </MarketingMenu> : <a href={item.href} onClick={closeAll} className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-1 text-[13px] min-[1360px]:text-sm font-semibold ${focus} ${link}`}>{item.label}</a>}
                 </li>
               ))}
             </ul>
           </nav>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3 xl:gap-1.5 2xl:gap-3">
           <a href={signInHref} onClick={closeAll} className={`${accountButton} hidden whitespace-nowrap lg:inline-flex`}>Customer sign in</a>
           <a href={partnerHref} onClick={closeAll} className={`${accountButton} hidden whitespace-nowrap sm:inline-flex`}>Partner portal</a>
           <a href={startHref} onClick={closeAll} className={`${styles.pill} whitespace-nowrap ${solid ? "bg-[#0a0a0b] text-white hover:bg-[#2a2a30]" : "bg-white text-[#0a0a0b] hover:bg-white/85"}`}>

@@ -1,7 +1,6 @@
 "use client";
 
-// Two tabbed sections: the customer's journey in one chat, and the tools by
-// stage. Every panel is rendered, so the copy is there without JavaScript.
+// Tools by stage, in tabs. Every panel is rendered, so the copy is there without JavaScript.
 
 import Link from "next/link";
 import { ArrowRight, type LucideIcon } from "lucide-react";
@@ -13,7 +12,7 @@ const TURN = 6000;
 export type TabItem = { key: string; group?: string; label: string; title: string; text: string; href: string; link: string; icon: ReactNode; lines: ReadonlyArray<readonly ["in" | "out" | "card", string]> };
 export type { LucideIcon };
 
-export function LandingTabs({ items, label, tall = false }: { items: readonly TabItem[]; label: string; tall?: boolean }) {
+export function LandingTabs({ items, label }: { items: readonly TabItem[]; label: string }) {
   const [active, setActive] = useState(0);
   const [playing, setPlaying] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -38,8 +37,8 @@ export function LandingTabs({ items, label, tall = false }: { items: readonly Ta
     if (next === undefined) return;
     event.preventDefault(); stop(); setActive(next); document.getElementById(`${id}-tab-${next}`)?.focus();
   };
-  return <div ref={box} onPointerEnter={stop} onFocus={stop} className={tall ? styles.journey : styles.stages}>
-    <div role="tablist" aria-label={label} aria-orientation={tall ? "vertical" : "horizontal"} onKeyDown={move} className={styles.tabs}>
+  return <div ref={box} onPointerEnter={stop} onFocus={stop} className={styles.stages}>
+    <div role="tablist" aria-label={label} aria-orientation={"horizontal"} onKeyDown={move} className={styles.tabs}>
       {items.map((item, index) => <button key={item.key} type="button" role="tab" id={`${id}-tab-${index}`} aria-controls={`${id}-panel-${index}`} aria-selected={index === active} tabIndex={index === active ? 0 : -1} onClick={() => { stop(); setActive(index); }}>
         {item.group && <small>{item.group}</small>}<span>{item.icon}{item.label}</span>
         {playing && index === active && <i className={styles.fill} style={{ animationDuration: `${TURN}ms` }} aria-hidden="true" />}

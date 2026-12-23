@@ -926,7 +926,7 @@ router.post(
 // Internal notes (sub-resource of conversation)
 // ----------------------------------------------------------------------------
 
-const noteSchema = z.object({ body: z.string().min(1).max(2000) });
+const noteSchema = z.object({ body: z.string().trim().min(1).max(2000) });
 
 router.get(
   "/:id/notes",
@@ -987,12 +987,16 @@ router.post(
           body,
         },
       });
+      emitToConversation(req.tenantId!, convo.id, "conversation:updated", { conversationId: convo.id, notesChanged: true });
       res.status(201).json({ success: true, data: note });
     } catch (err) {
       next(err);
     }
   },
 );
+
+// Teammates may remove their own notes. Admins and team leads may remove any.
+const noteModerators: string[] = [UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD];
 
 router.delete(
   "/:id/notes/:noteId",
@@ -1009,7 +1013,15 @@ router.delete(
       if (!note) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Note not found.");
       }
-      await prisma.conversationNote.delete({ where: { id: note.id } });
+      if (note.authorId !== req.userId && !noteModerators.includes(req.userRole ?? "")) {
+        throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Only the person who wrote this note, or an admin, can delete it.");
+      }
+      await prisma.conversationNote.deleteMany({ where: { id: note.id, tenantId: req.tenantId! } });
+      await logAudit({
+        tenantId: req.tenantId!, userId: req.userId!, action: "DELETE", resource: "ConversationNote", resourceId: note.id,
+        oldValues: { conversationId: note.conversationId, authorId: note.authorId }, ...extractRequestMeta(req),
+      });
+      emitToConversation(req.tenantId!, note.conversationId, "conversation:updated", { conversationId: note.conversationId, notesChanged: true });
       res.json({ success: true });
     } catch (err) {
       next(err);
@@ -1045,6 +1057,12 @@ router.post(
       });
       // Both the old and new Agent need to refetch through their access filters.
       emitToTenant(req.tenantId!, "conversation:assigned", {});
+      if (body.agentId !== convo.agentId) {
+        await logAudit({
+          tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "ConversationAssignment", resourceId: updated.id,
+          oldValues: { agentId: convo.agentId }, newValues: { agentId: body.agentId }, ...extractRequestMeta(req),
+        });
+      }
       if (body.agentId && body.agentId !== convo.agentId) {
         void emitWebhookEvent(req.tenantId!, "CONVERSATION_ASSIGNED", {
           conversationId: updated.id,
@@ -1083,10 +1101,13 @@ router.post(
         res.json({ success: true, data: convo });
         return;
       }
-      const updated = await prisma.conversation.update({
-        where: { id: convo.id },
-        data: { labels: [...convo.labels, label] },
+      // Appended in the database, so two people labelling at once both succeed.
+      await prisma.conversation.updateMany({
+        where: { id: convo.id, tenantId: req.tenantId!, NOT: { labels: { has: label } } },
+        data: { labels: { push: label } },
       });
+      const updated = await prisma.conversation.findFirst({ where: { id: convo.id, tenantId: req.tenantId! } });
+      emitToConversation(req.tenantId!, convo.id, "conversation:updated", { conversationId: convo.id });
       res.json({ success: true, data: updated });
     } catch (err) {
       next(err);
@@ -1106,11 +1127,12 @@ router.delete(
       if (!convo) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
       }
-      const next = convo.labels.filter((l) => l !== label);
-      const updated = await prisma.conversation.update({
-        where: { id: convo.id },
-        data: { labels: next },
-      });
+      // Removed in the database, so a label added meanwhile is kept.
+      await prisma.$executeRaw`
+        UPDATE "Conversation" SET "labels" = array_remove("labels", ${label})
+        WHERE "id" = ${convo.id} AND "tenantId" = ${req.tenantId!}`;
+      const updated = await prisma.conversation.findFirst({ where: { id: convo.id, tenantId: req.tenantId! } });
+      emitToConversation(req.tenantId!, convo.id, "conversation:updated", { conversationId: convo.id });
       res.json({ success: true, data: updated });
     } catch (err) {
       next(err);

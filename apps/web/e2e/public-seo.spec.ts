@@ -43,8 +43,8 @@ test("sitemap covers content inventories and excludes authentication and private
   const xml = await response.text();
   const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => new URL(match[1]));
   const paths = urls.map(url => url.pathname);
-  for (const path of ["/", "/features", "/industries", "/docs", "/learn", ...Object.keys(featurePages).map(slug => `/features/${slug}`), ...INDUSTRIES.map(industry => `/industries/${industry.slug}`), "/learn/guide/shopify-commerce", "/learn/guide/comment-to-dm", "/learn/guide/connected-channels"]) expect(paths, path).toContain(path);
-  for (const path of ["/login", "/signup", "/dashboard", "/partner/dashboard", "/integrations/shopify", "/learn/search", "/partners/reseller", "/partners/white-label"]) expect(paths, path).not.toContain(path);
+  for (const path of ["/", "/features", "/solutions", "/solutions/marketing", "/integration-library", "/integration-library/shopify", "/partners/reseller", "/partners/white-label", "/industries", "/docs", "/learn", ...Object.keys(featurePages).map(slug => `/features/${slug}`), ...INDUSTRIES.map(industry => `/industries/${industry.slug}`), "/learn/guide/shopify-commerce", "/learn/guide/comment-to-dm", "/learn/guide/connected-channels"]) expect(paths, path).toContain(path);
+  for (const path of ["/login", "/signup", "/dashboard", "/partner/dashboard", "/integrations/shopify", "/learn/search"]) expect(paths, path).not.toContain(path);
   expect(new Set(paths).size).toBe(paths.length);
   const robots = await request.get("/robots.txt");
   expect(robots.status()).toBe(200);
@@ -53,7 +53,7 @@ test("sitemap covers content inventories and excludes authentication and private
 });
 
 test("authentication, search and private account pages publish noindex", async ({ request }) => {
-  for (const path of ["/login", "/signup", "/dashboard", "/partner/dashboard", "/integrations/shopify", "/learn/search", "/partners/reseller", "/partners/white-label"]) {
+  for (const path of ["/login", "/signup", "/dashboard", "/partner/dashboard", "/integrations/shopify", "/learn/search"]) {
     const response = await request.get(path);
     expect(response.status(), path).toBeLessThan(400);
     expect(tagAttribute(await response.text(), "meta", 'name="robots"', "content"), path).toContain("noindex");

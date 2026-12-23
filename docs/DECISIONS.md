@@ -3101,3 +3101,28 @@ key, create a new one.
 `nx-workspace-button` is 40px on a computer and 44px on phones. Compact row
 buttons use `min-h-8`. Do not set other heights per page.
 
+
+## ADR-114 — A domain goes live only when verified, and removed people keep their history
+
+- **Domains:** `PATCH /domains/:id` to `LIVE` or `SSL_ACTIVE` needs both DNS records
+  and the certificate verified, for Super Admins too. A partner cannot lift a
+  suspension made by the platform team.
+- **Partner team:** removing a member sets `UserStatus.DELETED` and ends their
+  session. `AuditLog.userId` has no cascade, so a hard delete failed for anyone
+  with history. Adding the same email back reopens the account with a new
+  password and a new session version.
+- **Workspace status:** a Super Admin status change clears cached sign-ins at once.
+- **Branding:** picture and font links must be http(s); `null` clears a picture.
+  Values are cleaned again when the brand CSS is made.
+- **Commissions:** totals cover one currency, the one with unpaid money first.
+- **Inbox:** labels change with one atomic database write. Teammates delete their
+  own notes; admins and team leads delete any. Assignment and note deletion are audited.
+
+## ADR-115 — Public solution and integration pages, and scroll effects
+
+- `/solutions` and `/integration-library` are public and indexed. `/integrations`
+  stays the signed-in page. Each integration listed must exist in the product.
+- Reseller and white-label pages are indexed because they now carry real content.
+- Scroll effects live in `components/marketing/motion`. Content is in the page
+  without JavaScript, and nothing moves when reduced motion is on.
+- `overflow: hidden` on a parent breaks scroll timelines; use `overflow: clip`.

@@ -11,6 +11,7 @@ import {
 } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/rbac";
+import { invalidateAuthContext } from "../lib/redis";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { authService } from "../services/auth.service";
 import { platformCustomerWhatsAppConnectionRouter } from "./customer-whatsapp-connection.routes";
@@ -20,6 +21,12 @@ import {
 } from "../lib/tenantPublic";
 
 const router = Router();
+
+/** A suspended or closed workspace stops working at once, not when the cached sign-in expires. */
+async function signOutCachedMembers(tenantId: string) {
+  const members = await prisma.user.findMany({ where: { tenantId }, select: { id: true } });
+  await Promise.all(members.map(({ id }) => invalidateAuthContext(id)));
+}
 
 const customerScopeSchema = z.enum(["direct", "white-label"]);
 type CustomerScope = z.infer<typeof customerScopeSchema>;
@@ -95,10 +102,10 @@ const createSchema = z.object({
 });
 
 const updateSchema = z.object({
-  name: z.string().min(1).max(120).optional(),
+  name: z.string().trim().min(1).max(120).optional(),
   status: z.nativeEnum(TenantStatus).optional(),
   domain: z.string().trim().max(120).optional(),
-  logoUrl: z.string().url().optional(),
+  logoUrl: z.string().trim().url().max(2_000).regex(/^https?:\/\//i, "Use a web address that starts with https://.").optional(),
   brandColors: z.record(z.string(), z.string()).optional(),
   customCss: z.string().max(10_000).optional(),
   messageQuotaPerMonth: z.number().int().positive().optional(),
@@ -298,6 +305,8 @@ router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunct
       },
     });
 
+    if (body.status !== undefined && body.status !== existing.status) await signOutCachedMembers(updated.id);
+
     await logAudit({
       tenantId: updated.id,
       userId: req.userId!,
@@ -331,6 +340,7 @@ router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunc
       select: { id: true },
       data: { status: TenantStatus.DELETED },
     });
+    await signOutCachedMembers(existing.id);
     await logAudit({
       tenantId: existing.id,
       userId: req.userId!,

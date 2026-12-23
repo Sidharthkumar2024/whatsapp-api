@@ -35,10 +35,15 @@ const router = Router();
 // SCHEMAS
 // ============================================================================
 
+const brandingUrl = z.string().trim().url().max(2_000).regex(/^https?:\/\//i, "Use a web address that starts with https://.");
+/** Goes into generated CSS, so only characters found in font names. */
+const fontName = z.string().trim().min(1).max(100).regex(/^[\p{L}\p{N} ,_'-]+$/u, "Use a font name like Inter or Open Sans.");
+
 const updateBrandingSchema = z.object({
-  logoUrl: z.string().url().optional(),
-  logoSquareUrl: z.string().url().optional(),
-  faviconUrl: z.string().url().optional(),
+  // null clears the picture.
+  logoUrl: brandingUrl.nullable().optional(),
+  logoSquareUrl: brandingUrl.nullable().optional(),
+  faviconUrl: brandingUrl.nullable().optional(),
   primaryColor: z
     .string()
     .regex(/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/)
@@ -51,8 +56,8 @@ const updateBrandingSchema = z.object({
     .string()
     .regex(/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/)
     .optional(),
-  fontFamily: z.string().min(1).max(100).optional(),
-  fontUrl: z.string().url().optional(),
+  fontFamily: fontName.optional(),
+  fontUrl: brandingUrl.optional(),
   customCss: z.string().max(10000).optional(),
 });
 
@@ -84,9 +89,9 @@ const setupSchema = z.object({
   }).strict().optional(),
   branding: updateBrandingSchema.omit({ fontUrl: true, customCss: true }).extend({
     brandName: z.string().trim().min(1).max(60).optional(),
-    logoUrl: z.string().url().regex(/^https?:\/\//i).optional(),
-    logoSquareUrl: z.string().url().regex(/^https?:\/\//i).optional(),
-    faviconUrl: z.string().url().regex(/^https?:\/\//i).optional(),
+    logoUrl: brandingUrl.optional(),
+    logoSquareUrl: brandingUrl.optional(),
+    faviconUrl: brandingUrl.optional(),
   }).strict().default({}),
 }).strict();
 

@@ -103,7 +103,7 @@
 .chat > :nth-child(2) { animation-delay: .3s; }
 .chat > :nth-child(3) { animation-delay: .75s; }
 
-.dark { position: relative; isolation: isolate; overflow: hidden; background: radial-gradient(50% 70% at 50% 110%, #135c36 0, transparent 100%), #06140e; color: #fff; }
+.dark { position: relative; isolation: isolate; overflow: clip; background: radial-gradient(50% 70% at 50% 110%, #135c36 0, transparent 100%), #06140e; color: #fff; }
 .band { padding: 92px 20px; text-align: center; }
 .band h2, .teamHead h2 { font-size: clamp(2rem, 4.6vw, 3.5rem); font-weight: 700; line-height: 1.12; letter-spacing: -.035em; text-wrap: balance; }
 .dark > :not([aria-hidden]) { position: relative; z-index: 1; }
@@ -162,8 +162,6 @@
 .team li p { margin: 8px 12px 0; color: #c6d5cc; line-height: 1.6; }
 .team a { display: inline-flex; min-height: 44px; align-items: center; gap: 8px; margin: 8px 12px 0; color: #6ee79a; font-weight: 600; }
 
-.journey { display: grid; grid-template-columns: 300px 1fr; gap: 28px; }
-.journey .tabs { display: flex; flex-direction: column; gap: 6px; }
 .stages .tabs { display: flex; overflow-x: auto; gap: 10px; padding: 4px 4px 20px; }
 .tabs button { position: relative; overflow: hidden; flex: none; padding: 13px 16px; border: 1px solid #dfe7e2; border-radius: 13px; background: #fff; color: #1f2937; font-weight: 600; text-align: start; }
 .tabs small { display: block; margin-bottom: 3px; color: #4b5563; font-size: 12.5px; font-weight: 500; }
@@ -206,7 +204,7 @@
 @keyframes strike { from { background-size: 0 4px; } }
 @keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
 @media (max-width: 900px) {
-  .agents, .team, .split, .join, .journey, .panel { grid-template-columns: 1fr; }
+  .agents, .team, .split, .join, .panel { grid-template-columns: 1fr; }
   .agents { grid-template-columns: 1fr 1fr; margin-top: 16px; }
   .wires, .menu { display: none; }
   .workspace { grid-template-columns: 72px minmax(0, 1fr); }
@@ -214,7 +212,6 @@
   .band::before, .close::before { background: linear-gradient(transparent, #06140ee0 18%, #06140ee0 70%, transparent); }
   .split { gap: 40px; }
   .section { padding: 72px 20px; }
-  .journey .tabs { flex-direction: row; overflow-x: auto; padding: 4px 4px 8px; }
   .panel, .join { padding: 24px; }
   .panel { min-height: 0; }
 }

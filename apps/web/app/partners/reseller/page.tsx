@@ -2,13 +2,20 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { MarketingPageShell } from "../../../src/components/marketing/MarketingShell";
+import { EarningsPlanner } from "../../../src/components/marketing/pages/EarningsPlanner";
+import { Points } from "../../../src/components/marketing/pages/parts";
+import stage from "../../../src/components/marketing/v3/stage.module.css";
+import { publicPageMetadata } from "../../../src/lib/publicSeo";
 import { partnerPortalHref } from "../../../src/lib/portalLinks";
 import { PartnerRegistrationForm } from "../../../src/components/marketing/PartnerRegistrationForm";
 
-export const metadata: Metadata = {
-  title: "Create a reseller account",
-  description: "Start a Nexadly reseller workspace with no platform fee.",
-};
+export const metadata: Metadata = publicPageMetadata("/partners/reseller", "Become a WhatsApp platform reseller", "Create a reseller account with no platform fee. Set up client accounts, manage plans and renewals, and plan your own margin.");
+
+const TASKS = [
+  { title: "Set up clients", text: "Create each business, choose a plan and invite its owner." },
+  { title: "Look after renewals", text: "See what is due and renew from your partner wallet." },
+  { title: "Help when asked", text: "Answer tickets and see which accounts need attention." },
+];
 
 export default function ResellerRegistrationPage() {
   const portal = partnerPortalHref("/partner/dashboard?portal=reseller");
@@ -41,6 +48,12 @@ export default function ResellerRegistrationPage() {
           <PartnerRegistrationForm mode="reseller" />
         </div>
       </section>
+      <section aria-labelledby="reseller-title" className={stage.section}><div className={stage.inner}>
+        <div className={stage.head}><h2 id="reseller-title">What you do <em>in the portal</em></h2></div><Points items={TASKS} />
+      </div></section>
+      <section aria-labelledby="margin-title" className={`${stage.section} ${stage.tint}`}><div className={stage.inner}>
+        <div className={stage.head}><h2 id="margin-title">Plan <em>your margin</em></h2><p>Use your own prices and costs. This is a calculator, not an earnings promise.</p></div><EarningsPlanner />
+      </div></section>
     </MarketingPageShell>
   );
 }

@@ -39,9 +39,14 @@ test("desktop menus expose every feature and industry with keyboard and pointer 
   await nav.locator("summary").filter({ hasText: "Solutions" }).click();
   const solutions = nav.getByRole("region", { name: "Solutions pages" });
   for (const industry of INDUSTRIES) await expect(solutions.locator(`a[href="/industries/${industry.slug}"]`)).toBeVisible();
-  await expect(solutions.locator('a[href="/partners/reseller"]')).toBeVisible();
-  await expect(solutions.locator('a[href="/partners/white-label"]')).toBeVisible();
+  await expect(solutions.locator('a[href="/solutions/marketing"]')).toBeVisible();
   await expect(featurePanel).toBeHidden();
+  await nav.locator("summary").filter({ hasText: "Integrations" }).click();
+  await expect(nav.getByRole("region", { name: "Integrations pages" }).locator('a[href="/integration-library/shopify"]')).toBeVisible();
+  await nav.locator("summary").filter({ hasText: "Partners" }).click();
+  const partners = nav.getByRole("region", { name: "Partners pages" });
+  await expect(partners.locator('a[href="/partners/reseller"]')).toBeVisible();
+  await expect(partners.locator('a[href="/partners/white-label"]')).toBeVisible();
   await nav.locator("summary").filter({ hasText: "Resources" }).click();
   const resources = nav.getByRole("region", { name: "Resources pages" });
   for (const path of ["/learn", "/learn/search", "/docs", "/whatsapp-cost-calculator", "/compare", "/mobile", "/contact-us", "/privacy-policy", "/#faq"]) await expect(resources.locator(`a[href="${path}"]`).first()).toBeVisible();

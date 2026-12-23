@@ -141,15 +141,23 @@ export interface CommissionSummary {
 export async function getPartnerCommissionSummary(
   partnerTenantId: string,
 ): Promise<CommissionSummary> {
+  // One currency at a time (unpaid money first): a payout settles a single
+  // currency, so rupees and dollars must never be added together.
+  const unpaid = await prisma.partnerCommission.findFirst({
+    where: { partnerTenantId, status: { in: ["ACCRUED", "RESERVED"] } },
+    orderBy: { createdAt: "asc" },
+    select: { currency: true },
+  });
+  const anyRow = unpaid ?? await prisma.partnerCommission.findFirst({
+    where: { partnerTenantId },
+    orderBy: { createdAt: "desc" },
+    select: { currency: true },
+  });
   const grouped = await prisma.partnerCommission.groupBy({
     by: ["status"],
-    where: { partnerTenantId },
+    where: { partnerTenantId, ...(anyRow ? { currency: anyRow.currency } : {}) },
     _sum: { commissionAmount: true },
     _count: { _all: true },
-  });
-  const anyRow = await prisma.partnerCommission.findFirst({
-    where: { partnerTenantId },
-    select: { currency: true },
   });
   const summary: CommissionSummary = {
     accruedAmount: 0,
@@ -200,13 +208,15 @@ export async function listPartnersWithCommissions(): Promise<
     orderBy: { name: "asc" },
   });
   const grouped = await prisma.partnerCommission.groupBy({
-    by: ["partnerTenantId", "status"],
+    by: ["partnerTenantId", "status", "currency"],
     _sum: { commissionAmount: true },
   });
   const [currencies, taxProfiles] = await Promise.all([
+    // "ACCRUED" sorts first, so the currency still owed is the one shown.
     prisma.partnerCommission.findMany({
       where: { partnerTenantId: { in: partners.map((p) => p.id) } },
       distinct: ["partnerTenantId"],
+      orderBy: [{ partnerTenantId: "asc" }, { status: "asc" }, { createdAt: "asc" }],
       select: { partnerTenantId: true, currency: true },
     }),
     prisma.partnerTaxProfile.findMany({
@@ -223,13 +233,13 @@ export async function listPartnersWithCommissions(): Promise<
 
   return partners.map((p) => {
     const accrued = grouped.find(
-      (g) => g.partnerTenantId === p.id && g.status === "ACCRUED",
+      (g) => g.partnerTenantId === p.id && g.currency === currencyByPartner.get(p.id) && g.status === "ACCRUED",
     );
     const paid = grouped.find(
-      (g) => g.partnerTenantId === p.id && g.status === "PAID",
+      (g) => g.partnerTenantId === p.id && g.currency === currencyByPartner.get(p.id) && g.status === "PAID",
     );
     const reserved = grouped.find(
-      (g) => g.partnerTenantId === p.id && g.status === "RESERVED",
+      (g) => g.partnerTenantId === p.id && g.currency === currencyByPartner.get(p.id) && g.status === "RESERVED",
     );
     const tax = taxByPartner.get(p.id);
     return {

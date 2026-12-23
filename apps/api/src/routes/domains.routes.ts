@@ -465,6 +465,23 @@ router.patch(
         );
       }
 
+      // A suspension by the platform can only be lifted by the platform.
+      if (body.status && existing.status === DomainStatus.SUSPENDED && req.userRole !== UserRole.SUPER_ADMIN) {
+        const suspension = await prisma.auditLog.findFirst({
+          where: { resource: "Domain", resourceId: existing.id, newValues: { contains: '"status":"SUSPENDED"' } },
+          orderBy: { createdAt: "desc" },
+          select: { user: { select: { role: true } } },
+        });
+        if (suspension?.user.role === UserRole.SUPER_ADMIN) {
+          throw new ApiError(ErrorCodes.FORBIDDEN, 403, "The platform team suspended this domain. Contact support to reactivate it.");
+        }
+      }
+      // Nobody, including the platform team, can serve an unverified domain.
+      const activating = body.status === DomainStatus.LIVE || body.status === DomainStatus.SSL_ACTIVE;
+      if (activating && (existing.dnsStatus !== DomainDnsStatus.TXT_VERIFIED || existing.sslStatus !== DomainSslStatus.ACTIVE)) {
+        throw new ApiError(ErrorCodes.CONFLICT, 409, "Verify both DNS records and the certificate first. Use Check to verify them.");
+      }
+
       const updated = await prisma.$transaction(async (tx) => {
         if (body.isPrimary) {
           await tx.domain.updateMany({
@@ -478,21 +495,12 @@ router.patch(
         const data: {
           isPrimary?: boolean;
           status?: DomainStatus;
-          dnsStatus?: DomainDnsStatus;
-          sslStatus?: DomainSslStatus;
           lastError?: string | null;
         } = {
           isPrimary: body.isPrimary,
           status: body.status,
         };
-        if (
-          body.status === DomainStatus.LIVE ||
-          body.status === DomainStatus.SSL_ACTIVE
-        ) {
-          data.dnsStatus = DomainDnsStatus.TXT_VERIFIED;
-          data.sslStatus = DomainSslStatus.ACTIVE;
-          data.lastError = null;
-        }
+        if (activating) data.lastError = null;
 
         return tx.domain.update({
           where: { id: existing.id },

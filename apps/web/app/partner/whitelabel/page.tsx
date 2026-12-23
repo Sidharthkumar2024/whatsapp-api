@@ -210,9 +210,10 @@ export default function WhitelabelPage() {
     setNotice(null);
     try {
       const updated = await api.put<Branding>("/api/v1/partner/whitelabel", {
-        logoUrl: logoUrl.trim() || undefined,
-        logoSquareUrl: logoSquareUrl.trim() || undefined,
-        faviconUrl: faviconUrl.trim() || undefined,
+        // An emptied box removes the picture.
+        logoUrl: logoUrl.trim() || null,
+        logoSquareUrl: logoSquareUrl.trim() || null,
+        faviconUrl: faviconUrl.trim() || null,
         primaryColor,
         secondaryColor,
         accentColor,

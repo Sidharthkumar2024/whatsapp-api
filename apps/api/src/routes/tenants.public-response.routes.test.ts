@@ -5,10 +5,11 @@ import { ZodError } from "zod";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { RequestWithAuth } from "../middleware/auth";
 
-const m = vi.hoisted(() => ({ count: vi.fn(), list: vi.fn(), lookup: vi.fn(), scope: vi.fn(), create: vi.fn(), update: vi.fn(), userLookup: vi.fn(), userCreate: vi.fn(), transaction: vi.fn(), hash: vi.fn(), audit: vi.fn() }));
+const m = vi.hoisted(() => ({ count: vi.fn(), list: vi.fn(), lookup: vi.fn(), scope: vi.fn(), create: vi.fn(), update: vi.fn(), userLookup: vi.fn(), userCreate: vi.fn(), transaction: vi.fn(), hash: vi.fn(), audit: vi.fn(), members: vi.fn(), invalidate: vi.fn() }));
+vi.mock("../lib/redis", async original => ({ ...await original<typeof import("../lib/redis")>(), invalidateAuthContext: m.invalidate }));
 vi.mock("@nexaflow/db", async original => ({ ...await original<typeof import("@nexaflow/db")>(), prisma: {
   tenant: { count: m.count, findMany: m.list, findUnique: m.lookup, findFirst: m.scope, create: m.create, update: m.update },
-  user: { findFirst: m.userLookup, create: m.userCreate }, $transaction: m.transaction,
+  user: { findFirst: m.userLookup, create: m.userCreate, findMany: m.members }, $transaction: m.transaction,
 } }));
 vi.mock("../middleware/auth", () => ({ requireAuth: ((req: RequestWithAuth, _res, next) => {
   if (!req.headers.authorization) return next(new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Authentication required."));
@@ -57,7 +58,7 @@ beforeAll(async () => {
 });
 afterAll(() => new Promise<void>(resolve => server.close(() => resolve())));
 beforeEach(() => {
-  vi.clearAllMocks(); m.count.mockResolvedValue(1); m.list.mockResolvedValue([tenant()]);
+  vi.clearAllMocks(); m.members.mockResolvedValue([{ id: "member-a" }, { id: "member-b" }]); m.count.mockResolvedValue(1); m.list.mockResolvedValue([tenant()]);
   m.lookup.mockImplementation(async ({ where }: { where: { domain?: string } }) => where.domain ? null : tenant());
   m.scope.mockResolvedValue(null); m.userLookup.mockResolvedValue(null); m.hash.mockResolvedValue("CANARY_HASH_CREATED"); m.audit.mockResolvedValue(undefined);
   m.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ ...tenant(), ...data }));
@@ -161,4 +162,12 @@ it("keeps missing detail/update and invalid filters fail closed", async () => {
   expect((await request("/missing", { method: "PATCH", body: { name: "Changed" } })).status).toBe(404);
   expect((await request("?customerScope=partner")).status).toBe(400);
   expect(m.list).not.toHaveBeenCalled(); expect(m.update).not.toHaveBeenCalled(); expect(m.audit).not.toHaveBeenCalled();
+});
+
+it("ends cached sign-ins as soon as a workspace is suspended or closed", async () => {
+  expect((await request("/fixture-customer", { method: "PATCH", body: { status: "SUSPENDED" } })).status).toBe(200);
+  expect(m.invalidate.mock.calls).toEqual([["member-a"], ["member-b"]]);
+  m.invalidate.mockClear();
+  expect((await request("/fixture-customer", { method: "PATCH", body: { name: "Renamed" } })).status).toBe(200);
+  expect(m.invalidate).not.toHaveBeenCalled();
 });

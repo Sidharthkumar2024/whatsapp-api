@@ -18,9 +18,9 @@ import { assertPartnerFirstTermPaid, firstTermPaymentSelect } from "./partnerFir
  */
 
 export interface BrandingInput {
-  logoUrl?: string;
-  logoSquareUrl?: string;
-  faviconUrl?: string;
+  logoUrl?: string | null;
+  logoSquareUrl?: string | null;
+  faviconUrl?: string | null;
   primaryColor?: string;
   secondaryColor?: string;
   accentColor?: string;
@@ -275,9 +275,10 @@ export async function updateBranding(
   const updated = await prisma.branding.update({
     where: { tenantId },
     data: {
-      logoUrl: input.logoUrl ?? undefined,
-      logoSquareUrl: input.logoSquareUrl ?? undefined,
-      faviconUrl: input.faviconUrl ?? undefined,
+      // null clears the picture; undefined keeps it.
+      logoUrl: input.logoUrl,
+      logoSquareUrl: input.logoSquareUrl,
+      faviconUrl: input.faviconUrl,
       primaryColor: input.primaryColor ?? undefined,
       secondaryColor: input.secondaryColor ?? undefined,
       accentColor: input.accentColor ?? undefined,
@@ -332,19 +333,24 @@ export function resetBrandingTheme(tenantId: string) {
  * Used by frontend to inject dynamic styles
  */
 export function generateBrandingCss(branding: any): string {
+  // Values saved before the stricter checks still must not break out of the CSS.
+  const color = (value: string, fallback: string) => (isValidColor(value ?? "") ? value : fallback);
+  const font = String(branding.fontFamily ?? "").replace(/[^\p{L}\p{N} ,_'-]/gu, "").trim() || THEME_DEFAULTS.fontFamily;
+  const fontUrl = branding.fontUrl && isValidUrl(branding.fontUrl)
+    ? new URL(branding.fontUrl).href.replace(/['()\\]/g, encodeCssUrlCharacter) : null;
   const css = `
 :root {
-  --color-primary: ${branding.primaryColor};
-  --color-secondary: ${branding.secondaryColor};
-  --color-accent: ${branding.accentColor};
-  --font-family: "${branding.fontFamily}", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  ${branding.fontUrl ? `--font-url: url('${branding.fontUrl}');` : ""}
+  --color-primary: ${color(branding.primaryColor, THEME_DEFAULTS.primaryColor)};
+  --color-secondary: ${color(branding.secondaryColor, THEME_DEFAULTS.secondaryColor)};
+  --color-accent: ${color(branding.accentColor, THEME_DEFAULTS.accentColor)};
+  --font-family: "${font}", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  ${fontUrl ? `--font-url: url('${fontUrl}');` : ""}
 }
 
-@font-face {
-  ${branding.fontUrl ? `src: url('${branding.fontUrl}');` : ""}
-  font-family: "${branding.fontFamily}";
-}
+${fontUrl ? `@font-face {
+  src: url('${fontUrl}');
+  font-family: "${font}";
+}` : ""}
 
 body {
   font-family: var(--font-family);
@@ -360,7 +366,7 @@ ${branding.customCss || ""}
  * Delete all branding data (reset to defaults)
  */
 export async function deleteBranding(tenantId: string): Promise<void> {
-  await prisma.branding.delete({
+  await prisma.branding.deleteMany({
     where: { tenantId },
   });
 }
@@ -374,10 +380,13 @@ function isValidColor(color: string): boolean {
   return /^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/.test(color);
 }
 
+function encodeCssUrlCharacter(character: string): string {
+  return `%${character.charCodeAt(0).toString(16).toUpperCase()}`;
+}
+
 function isValidUrl(url: string): boolean {
   try {
-    new URL(url);
-    return true;
+    return ["http:", "https:"].includes(new URL(url).protocol);
   } catch {
     return false;
   }

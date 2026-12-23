@@ -93,6 +93,32 @@ describe("updateBranding validation", () => {
     await expect(updateBranding("t1", { logoUrl: "not a url" })).rejects.toThrow("Invalid logoUrl");
   });
 
+  it.each(["javascript:alert(1)", "data:text/html,x"])("rejects %s as a picture", async (logoUrl) => {
+    mocks.tenantFindUnique.mockResolvedValue({ id: "t1" });
+    await expect(updateBranding("t1", { logoUrl })).rejects.toThrow("Invalid logoUrl");
+  });
+
+  it("clears a picture with null and keeps the ones left out", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({ id: "t1" });
+    mocks.brandingFindUnique.mockResolvedValue({ tenantId: "t1" });
+    mocks.brandingUpdate.mockResolvedValue({ tenantId: "t1" });
+    await updateBranding("t1", { logoUrl: null });
+    const { data } = mocks.brandingUpdate.mock.calls.at(-1)![0];
+    expect(data.logoUrl).toBeNull();
+    expect(data.faviconUrl).toBeUndefined();
+  });
+
+  it("keeps older saved values from breaking out of the brand CSS", () => {
+    const css = generateBrandingCss({
+      primaryColor: "red;} body{display:none", secondaryColor: "#ffffff", accentColor: "#000000",
+      fontFamily: 'Inter"; } body { display: none', fontUrl: "https://fonts.example/a.woff2?x=');}body{display:none}",
+    });
+    expect(css).toContain("--color-primary: #0066cc;");
+    expect(css).toContain("a.woff2?x=%27%29;}body{display:none}')");
+    expect(css).not.toMatch(/"Inter"; \}/);
+    expect(generateBrandingCss({ fontFamily: "Inter", fontUrl: null })).not.toContain("@font-face");
+  });
+
   it("updates when inputs are valid", async () => {
     mocks.tenantFindUnique.mockResolvedValue({ id: "t1" });
     mocks.brandingFindUnique.mockResolvedValue({ tenantId: "t1" });

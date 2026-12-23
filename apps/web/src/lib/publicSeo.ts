@@ -35,6 +35,6 @@ export function publicPageMetadata(path: string, title: string, description: str
 }
 
 export const PUBLIC_STATIC_PATHS = [
-  "/", "/features", "/industries", "/pricing", "/partners", "/docs", "/learn", "/mobile",
+  "/", "/features", "/solutions", "/industries", "/integration-library", "/pricing", "/partners", "/partners/white-label", "/partners/reseller", "/docs", "/learn", "/mobile",
   "/whatsapp-for-ecommerce", "/whatsapp-cost-calculator", "/compare", "/contact-us", "/privacy-policy", "/terms-and-conditions", "/refund-cancellation", "/data-deletion",
 ] as const;

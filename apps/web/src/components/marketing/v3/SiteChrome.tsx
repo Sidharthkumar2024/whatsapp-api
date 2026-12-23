@@ -5,6 +5,7 @@
 import { PublicBrandLockup } from "../PublicBrandLockup";
 import Link from "next/link";
 import { INDUSTRIES } from "../industries";
+import { SOLUTIONS } from "../../../content/solutions";
 import { PUBLIC_PRODUCTS } from "../../../content/products";
 import { COMPARISONS } from "../../../content/comparisons";
 import { PublicAppLinks } from "../PublicAppLinks";
@@ -42,11 +43,12 @@ export function SiteFooter() {
       <div className="grid gap-9 pt-10 sm:grid-cols-2 lg:grid-cols-5">
         <FooterColumn title="Products" links={PUBLIC_PRODUCTS.map(p=>[p.title,`/platform-products/${p.slug}`] as const)}/>
         <FooterColumn title="Features" links={[["Shared inbox","/features/inbox"],["Campaigns","/features/campaigns"],["AI agents","/features/ai-agents"],["Chatbot builder","/features/workflows"],["WhatsApp forms","/features/forms"],["Templates","/features/templates"],["Commerce","/features/commerce"],["Calling Beta","/features/calling"],["All platform features","/features"]]}/>
-        <FooterColumn title="Learn & explore" links={[["Blog & guides","/blog"],["Template library","/template-library"],["Product tour","/product-tour"],["Developer docs","/docs"],["Cost calculator","/whatsapp-cost-calculator"],["Android app","/mobile"],["Help centre","/learn"]]}/>
+        <FooterColumn title="Learn & explore" links={[["Blog & guides","/blog"],["Template library","/template-library"],["Product tour","/product-tour"],["Integrations","/integration-library"],["Developer docs","/docs"],["Cost calculator","/whatsapp-cost-calculator"],["Android app","/mobile"],["Help centre","/learn"]]}/>
         <FooterColumn title="Compare platforms" links={[...COMPARISONS.map(c=>[`Nexadly vs ${c.name}`,`/compare/${c.slug}`] as const),["Compare setup options","/compare"],["Plans & pricing","/pricing"]]}/>
         <FooterColumn title="Company & account" links={[["Nexadly website","https://nexadly.com/"],["Contact us","/contact-us"],["Partner program","/partners"],["Customer sign in",SIGN_IN],["Create account",customerPortalHref("/signup")],["Partner portal",partnerPortalHref("/partner/dashboard")]]}/>
       </div>
-      <div className="mt-10 border-t border-white/10 pt-7"><h3 className="text-[11px] font-bold uppercase tracking-widest text-white/55">Solutions by industry</h3><div className="mt-4 flex flex-wrap gap-x-6 gap-y-3">{INDUSTRIES.map(i=><Link key={i.slug} href={`/industries/${i.slug}`} className="text-sm text-white/70 hover:text-white">{i.name}</Link>)}</div></div>
+      <div className="mt-10 border-t border-white/10 pt-7"><h3 className="text-[11px] font-bold uppercase tracking-widest text-white/55">Solutions by goal</h3><div className="mt-4 flex flex-wrap gap-x-6 gap-y-3">{SOLUTIONS.map(item=><Link key={item.slug} href={`/solutions/${item.slug}`} className="text-sm text-white/70 hover:text-white">{item.name}</Link>)}</div></div>
+      <div className="mt-8 border-t border-white/10 pt-7"><h3 className="text-[11px] font-bold uppercase tracking-widest text-white/55">Solutions by industry</h3><div className="mt-4 flex flex-wrap gap-x-6 gap-y-3">{INDUSTRIES.map(i=><Link key={i.slug} href={`/industries/${i.slug}`} className="text-sm text-white/70 hover:text-white">{i.name}</Link>)}</div></div>
       <div className="mt-8 flex flex-wrap gap-x-6 gap-y-3 border-t border-white/10 pt-7 text-xs text-white/65"><Link href="/privacy-policy">Privacy policy</Link><a href="https://whatsapp.nexadly.com/terms-and-conditions">Terms & conditions</a><a href="https://whatsapp.nexadly.com/refund-cancellation">Refund & cancellation</a><a href="https://whatsapp.nexadly.com/data-deletion">Data deletion</a><span>WhatsApp Cloud API connection · role-based workspace access</span></div>
     </div>
     <p className="mx-auto mt-14 max-w-7xl border-t border-white/[0.06] pt-6 text-xs text-white/60">

@@ -47,6 +47,8 @@ const mocks = vi.hoisted(() => ({
   updateChatbotPause: vi.fn(),
   abortChatbotRuns: vi.fn(),
   groupActiveRuns: vi.fn(),
+  findNote: vi.fn(),
+  deleteNote: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", async (importOriginal) => ({
@@ -63,6 +65,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
       update: mocks.updateConversation,
     },
     flowRun: { groupBy: mocks.groupActiveRuns },
+    conversationNote: { findFirst: mocks.findNote, deleteMany: mocks.deleteNote },
     message: { findFirst: mocks.findLatestInbound, updateMany: mocks.markRead },
     whatsAppForm: { findMany: mocks.listForms },
     wabaNumber: { findFirst: mocks.findNumber },
@@ -958,3 +961,22 @@ vi.mock("../services/channelAvailability.service", () => ({
   assertChannelAvailable: vi.fn(async () => {}), isChannelAvailable: vi.fn(async () => true),
   getEffectiveChannelAvailability: vi.fn(async () => ({ channels: { WHATSAPP: true, INSTAGRAM: true, FACEBOOK: true, WEBCHAT: true, TELEGRAM: false }, updatedAt: null })),
 }));
+
+describe("deleting an internal note", () => {
+  const remove = (role: UserRole) => fetch(`${base}/owned/notes/note-1`, { method: "DELETE", headers: { "x-test-role": role } });
+
+  it("lets an agent delete only their own notes, and records it", async () => {
+    mocks.findNote.mockResolvedValue({ id: "note-1", conversationId: "owned", authorId: "agent-b" });
+    expect((await remove(UserRole.AGENT)).status).toBe(403);
+    expect(mocks.deleteNote).not.toHaveBeenCalled();
+    mocks.findNote.mockResolvedValue({ id: "note-1", conversationId: "owned", authorId: "agent-a" });
+    expect((await remove(UserRole.AGENT)).status).toBe(200);
+    expect(mocks.deleteNote).toHaveBeenCalledWith({ where: { id: "note-1", tenantId: "tenant-a" } });
+    expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "DELETE", resource: "ConversationNote" }));
+  });
+
+  it("lets an admin delete a teammate's note", async () => {
+    mocks.findNote.mockResolvedValue({ id: "note-1", conversationId: "owned", authorId: "agent-b" });
+    expect((await remove(UserRole.BUSINESS_ADMIN)).status).toBe(200);
+  });
+});

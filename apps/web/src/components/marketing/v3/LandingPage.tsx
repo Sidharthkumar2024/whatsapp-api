@@ -3,11 +3,16 @@
 // claim maps to a feature in the product today, and demos use sample data.
 
 import Link from "next/link";
-import { ArrowRight, CalendarClock, CheckCircle2, ClipboardList, CreditCard, Inbox, Magnet, Megaphone, MousePointerClick, PackageCheck, PlugZap, Repeat2, Send, ShieldCheck, ShoppingBag, Sparkles, Users, Workflow } from "lucide-react";
+import { ArrowRight, AtSign, CalendarClock, CheckCircle2, ClipboardList, CreditCard, Inbox, Magnet, Megaphone, MessageCircle, MousePointerClick, PackageCheck, Phone, PlugZap, Repeat2, Send, ShieldCheck, ShoppingBag, Sparkles, Users, Workflow } from "lucide-react";
 import { PRODUCT_NAME } from "../../../lib/brand";
+import { isMetaPublicConnectPaused } from "../../../lib/metaPublicAvailability";
 import { customerPortalHref } from "../../../lib/portalLinks";
 import { PublicPricingCatalog } from "../PublicPricingCatalog";
 import { FeatureDemo } from "../experience/FeatureDemo";
+import { CommentDemo } from "../motion/CommentDemo";
+import { FanOut } from "../motion/FanOut";
+import { ScrollEffects } from "../motion/ScrollEffects";
+import { ScrollStory, type StoryStep } from "../motion/ScrollStory";
 import { LandingFilm, LandingIndustries, LandingJournal, OwnedReels } from "../experience/LandingDiscovery";
 import { ProductFilmButton } from "../experience/ProductFilmButton";
 import { FAQS } from "../v2/landingContent";
@@ -44,7 +49,7 @@ const BROADCAST = [
 ] as const;
 
 const icon = (Icon: typeof Send) => <Icon size={17} aria-hidden="true" />;
-const JOURNEY: readonly TabItem[] = [
+const JOURNEY: readonly StoryStep[] = [
   { key: "enquire", label: "A lead arrives", icon: icon(Magnet), title: "Reply while they are still interested.", text: "Bring enquiries from supported portals, website forms and QR codes into WhatsApp. Save the contact and send your approved welcome message.", href: "/features/lead-sources", link: "See lead sources", lines: [["card", "New enquiry: 2 BHK in Baner"], ["out", "Hi Asha, thanks for asking about Baner. When can we call?"], ["in", "After 5 today"]] },
   { key: "answer", label: "AI answers", icon: icon(Sparkles), title: "Clear answers, from your own facts.", text: "Your AI agent uses the documents you give it. A teammate can take over the same chat at any point.", href: "/features/ai-agents", link: "See AI agents", lines: [["in", "Is parking included?"], ["out", "Yes, one covered space with each home."], ["card", "Rohan joined the chat"]] },
   { key: "choose", label: "They choose", icon: icon(ShoppingBag), title: "Show the product without leaving the chat.", text: "Share items from your catalogue and keep the choice, size and questions in one conversation.", href: "/features/commerce", link: "See commerce", lines: [["card", "Linen shirt · ₹1,499"], ["in", "Medium, in white"], ["out", "Added. Anything else?"]] },
@@ -57,8 +62,15 @@ const TOOLS: readonly TabItem[] = [
   { key: "flows", group: "Capture", label: "Chatbot builder", icon: icon(Workflow), title: "Build a chatbot by connecting steps.", text: "Drag in messages, questions, conditions and handovers, then test the path before you publish.", href: "/features/workflows", link: "Explore chatbots", lines: [["in", "Hi"], ["out", "Sales or support?"], ["card", "Next step: ask for order number"]] },
   { key: "campaigns", group: "Convert", label: "Campaigns", icon: icon(Megaphone), title: "Send the right message to the right group.", text: "Use approved templates, segments and schedules, with replies landing in the team inbox.", href: "/features/campaigns", link: "Explore campaigns", lines: [["card", "Audience: bought in the last 60 days"], ["out", "Your refill is ready to order"], ["in", "Send me one"]] },
   { key: "inbox", group: "Convert", label: "Team inbox", icon: icon(Inbox), title: "Give every chat a clear owner.", text: "Assign chats, add private notes and use saved replies without sharing one phone.", href: "/features/inbox", link: "Explore the inbox", lines: [["in", "Can someone call me?"], ["card", "Assigned to Meera"], ["out", "Hi, Meera here. Calling you now."]] },
-  { key: "integrations", group: "Grow", label: "Integrations", icon: icon(PlugZap), title: "Connect the store and tools you already use.", text: "Start messages from Shopify, WooCommerce, Google Sheets or your own systems.", href: "/features/integrations", link: "Explore integrations", lines: [["card", "New Shopify order #1042"], ["out", "Thanks! Your order is confirmed."]] },
+  { key: "integrations", group: "Grow", label: "Integrations", icon: icon(PlugZap), title: "Connect the store and tools you already use.", text: "Start messages from Shopify, WooCommerce, Google Sheets or your own systems.", href: "/integration-library", link: "Browse integrations", lines: [["card", "New Shopify order #1042"], ["out", "Thanks! Your order is confirmed."]] },
 ];
+
+const FAN = ([
+  ["Team inbox", "inbox", Inbox], ["AI agents", "ai-agents", Sparkles], ["Chatbot builder", "workflows", Workflow],
+  ["Campaigns", "campaigns", Megaphone], ["WhatsApp forms", "forms", ClipboardList], ["Lead sources", "lead-sources", Magnet],
+  ["Appointments", "appointments", CalendarClock], ["Orders and payments", "commerce", CreditCard], ["Contacts", "contacts", Users],
+  ["Website chat", "website-chat", MessageCircle], ["Comment to message", "comment-to-dm", AtSign], ["Calling", "calling", Phone],
+] as const).map(([label, slug, Icon]) => ({ label, href: `/features/${slug}`, icon: <Icon size={19} aria-hidden="true" /> }));
 
 function TwoTone({ id, lead, rest, tone, className = "" }: {
   id?: string; lead: string; rest: string; tone: "hero" | "light"; className?: string;
@@ -81,6 +93,7 @@ export function LandingPage() {
       </a>
       <LandingHeader light productName={PRODUCT_NAME} links={SITE_LINKS} signInHref={SIGN_IN} startHref={START} />
 
+      <ScrollEffects />
       <main id="main-content" tabIndex={-1}>
         <section aria-labelledby="hero-title" className={stage.hero}>
           <Link href="/features/lead-sources" className={stage.badge}><b>New</b>Send portal leads straight to WhatsApp</Link>
@@ -124,8 +137,13 @@ export function LandingPage() {
         <LandingFilm />
 
         <section aria-labelledby="journey-title" className={`${stage.section} ${stage.tint}`}>
-          <div className={stage.inner}><div className={stage.head}><h2 id="journey-title">From first question to <em>next order</em></h2><p>Follow one customer through a single WhatsApp chat.</p></div><LandingTabs tall items={JOURNEY} label="Customer journey" /></div>
+          <div className={stage.inner}><div className={stage.head}><h2 id="journey-title">From first question to <em>next order</em></h2><p>Scroll to follow one customer through a single WhatsApp chat.</p></div><ScrollStory steps={JOURNEY} label="Customer journey" business="Rivaaz Studio" /></div>
         </section>
+
+        {!isMetaPublicConnectPaused("social") && <section aria-labelledby="comment-title" className={stage.section}>
+          <div className={stage.inner}><div className={stage.head}><h2 id="comment-title">A comment today. <em>A customer tomorrow.</em></h2><p>Try it: comment on the sample post and see what a keyword can start.</p></div><CommentDemo />
+            <p className="mt-8 text-center"><Link href="/features/comment-to-dm" className={stage.second}>See comment to message<ArrowRight size={16} aria-hidden="true" /></Link></p></div>
+        </section>}
 
         <section aria-labelledby="join-title" className={stage.section}>
           <div className={`${stage.inner} ${stage.join}`}>
@@ -133,6 +151,10 @@ export function LandingPage() {
               <ul>{["Connect through Meta’s own sign-in", "Import contacts and invite your team", "Try chatbots and AI before going live", "Pay Meta directly for WhatsApp messages"].map((text) => <li key={text}><CheckCircle2 size={19} aria-hidden="true" />{text}</li>)}</ul></div>
             <div className={stage.joinCard}><ShieldCheck className="mx-auto text-[#15803d]" size={30} aria-hidden="true" /><h3>Create your free account</h3><p>No card needed. You can connect WhatsApp after you look around.</p><a href={START} className={stage.start}>Create account<ArrowRight size={18} aria-hidden="true" /></a><a href={SIGN_IN} className={stage.second}>Sign in</a></div>
           </div>
+        </section>
+
+        <section aria-labelledby="fan-title" className={`${stage.section} ${stage.tint}`}>
+          <div className={stage.inner}><div className={stage.head}><h2 id="fan-title">One inbox. <em>Everything around it.</em></h2><p>The tools your team opens every day, working from the same customer record.</p></div><FanOut items={FAN} /></div>
         </section>
 
         <section id="all-features" aria-labelledby="tools-title" className={`${stage.section} ${stage.tint} scroll-mt-20`}>

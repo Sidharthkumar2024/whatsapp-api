@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   ownerCount: vi.fn(),
   memberUpdate: vi.fn(),
   memberDelete: vi.fn(),
+  memberUpsert: vi.fn(),
   members: vi.fn(),
   invalidate: vi.fn(),
   invite: vi.fn(),
@@ -35,7 +36,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
     tenant: { findFirst: mocks.partnerLookup, findMany: mocks.customerList, count: vi.fn() },
     domain: { findMany: mocks.domains },
     $transaction: mocks.transaction,
-    user: { findFirst: mocks.adminLookup, findUnique: mocks.accountLookup, update: mocks.directUserUpdate },
+    user: { findFirst: mocks.adminLookup, findUnique: mocks.accountLookup, update: mocks.directUserUpdate, upsert: mocks.memberUpsert },
   },
 }));
 vi.mock("../middleware/auth", () => ({
@@ -304,7 +305,7 @@ describe("partner team ownership", () => {
     expect((await write(`${team()}/role`, "PATCH", { partnerRole: "STAFF" })).status).toBe(200);
     expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
     expect(mocks.adminLookup).toHaveBeenNthCalledWith(1, { where: { ...activeOwnerScope, id: "partner-admin" }, select: { id: true } });
-    expect(mocks.memberUpdate).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "member-1", tenantId: "partner-1", role: "WHITE_LABEL_ADMIN" } }));
+    expect(mocks.memberUpdate).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "member-1", tenantId: "partner-1", role: "WHITE_LABEL_ADMIN", status: { not: "DELETED" } } }));
     expect(mocks.invalidate).toHaveBeenCalledWith("member-1");
   });
 
@@ -313,8 +314,27 @@ describe("partner team ownership", () => {
     expect(mocks.memberDelete).not.toHaveBeenCalled();
     mocks.adminLookup.mockResolvedValueOnce(actor);
     expect((await write(team(), "DELETE", undefined)).status).toBe(404);
-    expect(mocks.adminLookup).toHaveBeenLastCalledWith(expect.objectContaining({ where: { id: "member-1", tenantId: "partner-1", role: "WHITE_LABEL_ADMIN" } }));
+    expect(mocks.adminLookup).toHaveBeenLastCalledWith(expect.objectContaining({ where: { id: "member-1", tenantId: "partner-1", role: "WHITE_LABEL_ADMIN", status: { not: "DELETED" } } }));
     expect(mocks.memberDelete).not.toHaveBeenCalled();
+  });
+
+  it("closes a removed member's account and keeps their history", async () => {
+    mocks.adminLookup.mockResolvedValueOnce(actor).mockResolvedValueOnce({ ...activeOwner, partnerRole: "STAFF" });
+    expect((await write(team(), "DELETE", undefined)).status).toBe(200);
+    expect(mocks.memberUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: { status: "DELETED" } }));
+    expect(mocks.memberDelete).not.toHaveBeenCalled();
+    expect(mocks.invalidate).toHaveBeenCalledWith("member-1");
+  });
+
+  it("adds a removed member back with fresh sessions", async () => {
+    mocks.adminLookup.mockResolvedValueOnce(null);
+    mocks.memberUpsert.mockResolvedValueOnce({ id: "member-1", email: "back@example.test", role: "WHITE_LABEL_ADMIN", partnerRole: "STAFF" });
+    const response = await write(new URL("/partner/team", base).href, "POST", { email: "Back@example.test", name: "Back", password: "only-fixture-password" });
+    expect(response.status).toBe(201);
+    expect(mocks.memberUpsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ email_tenantId: { email: "back@example.test", tenantId: "partner-1" }, status: "DELETED" }),
+      update: expect.objectContaining({ status: "ACTIVE", authSessionVersion: { increment: 1 } }),
+    }));
   });
 
   it("returns a retryable conflict without invalidating sessions when concurrent removal is rolled back", async () => {

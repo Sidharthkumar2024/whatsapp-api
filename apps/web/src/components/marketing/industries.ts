@@ -2,7 +2,7 @@
 // feature the product has today. Template examples on each page come from
 // the product's own starters (app/templates/templateStarters.ts).
 import type { LucideIcon } from "lucide-react";
-import { Building2, CalendarHeart, GraduationCap, HeartPulse, Landmark, Plane, Scissors, ShoppingBag, UtensilsCrossed, Wrench } from "lucide-react";
+import { Building2, CalendarHeart, GraduationCap, HeartPulse, Landmark, Plane, Scissors, ShoppingBag, UtensilsCrossed, Wrench, Dumbbell, Gem, Truck } from "lucide-react";
 import type { STARTER_INDUSTRIES } from "../../../app/templates/templateStarters";
 
 export interface IndustryPage {
@@ -277,6 +277,84 @@ export const INDUSTRIES: readonly IndustryPage[] = [
     questions: [
       { q: "Can field staff use it on their phones?", a: "Yes. Add the panel to the home screen and reply, assign and add notes on the go." },
       { q: "Can I send quotes as PDFs?", a: "Yes. Attach documents from the inbox." },
+    ],
+  },
+  {
+    slug: "jewellery",
+    starterKey: "jewellery",
+    name: "Jewellery",
+    short: "Design enquiries, store visits, scheme reminders and repairs.",
+    headline: "Give every buyer the attention they get in your store",
+    intro: "Share designs, book a store visit and remind customers about scheme payments or repairs, with one person looking after each buyer.",
+    icon: Gem,
+    useCases: [
+      { title: "Share designs in the chat", text: "Send catalogue pieces with a photo and price, then keep the shortlist in one conversation.", href: "/features/commerce", link: "Catalogue sharing" },
+      { title: "Book a private viewing", text: "Offer free times for the store or a video call and confirm the visit.", href: "/features/appointments", link: "Appointments" },
+      { title: "Scheme and balance reminders", text: "Send approved reminders before a due date and include a payment link.", href: "/features/workflows", link: "Auto reminders" },
+      { title: "Festive launches", text: "Show a new collection to customers who asked to hear about it.", href: "/features/campaigns", link: "Campaigns" },
+    ],
+    chat: [
+      { from: "customer", text: "Do you have light gold bangles under 60,000?" },
+      { from: "business", text: "Yes. Here are three designs in 22K. Would you like to see them in store?" },
+      { from: "customer", text: "Saturday afternoon?" },
+      { from: "business", text: "Booked for 3 pm. Kavita will have them ready." },
+    ],
+    reminders: ["Payment due", "Appointment", "After-visit feedback"],
+    questions: [
+      { q: "Can prices change each day?", a: "Yes. Your team can send the price that applies when the customer asks, or update the catalogue." },
+      { q: "Can one person handle a family?", a: "Yes. Assign the chat to one teammate, and add notes the customer can't see." },
+    ],
+  },
+  {
+    slug: "logistics",
+    starterKey: "logistics",
+    name: "Logistics & delivery",
+    short: "Pickups, delivery times, address checks and proof of delivery.",
+    headline: "Fewer missed deliveries, fewer status calls",
+    intro: "Confirm the address, share the delivery time and let customers change it in the chat. Your own system can start each message.",
+    icon: Truck,
+    useCases: [
+      { title: "Status updates from your system", text: "Use the API to send an approved message when a shipment moves.", href: "/features/developer-api", link: "Developer API" },
+      { title: "Address and time checks", text: "Ask the customer to confirm or change details before the driver leaves.", href: "/features/workflows", link: "Chatbot builder" },
+      { title: "Pickup requests", text: "Collect the address, parcel size and time in a short form.", href: "/features/forms", link: "WhatsApp forms" },
+      { title: "Help when something goes wrong", text: "Send damaged or missing parcel chats straight to the right team.", href: "/features/inbox", link: "Team inbox" },
+    ],
+    chat: [
+      { from: "business", text: "Your parcel arrives tomorrow, 10 am to 1 pm. Is that good?" },
+      { from: "customer", text: "Can it come after 4?" },
+      { from: "business", text: "Done. New time: 4 pm to 6 pm." },
+      { from: "customer", text: "Thank you" },
+    ],
+    reminders: ["Documents pending", "No reply", "After-visit feedback"],
+    questions: [
+      { q: "Can our tracking software send the messages?", a: "Yes, through the API or a signed webhook. Messages that start a chat need a template approved by Meta." },
+      { q: "Can drivers use it?", a: "Give drivers their own login and limit them to their own chats." },
+    ],
+  },
+  {
+    slug: "fitness",
+    starterKey: "fitness",
+    name: "Gyms & fitness",
+    short: "Trial bookings, class reminders and renewals.",
+    headline: "Turn a trial into a habit",
+    intro: "Reply to trial requests quickly, remind members about classes and follow up before a plan ends.",
+    icon: Dumbbell,
+    useCases: [
+      { title: "Book a trial", text: "Show free class times and confirm the visit without a phone call.", href: "/features/appointments", link: "Appointments" },
+      { title: "Class and renewal reminders", text: "Remind members on time, inside the quiet hours you set.", href: "/features/workflows", link: "Auto reminders" },
+      { title: "Bring people back", text: "Invite members who have not visited lately, if they agreed to messages.", href: "/features/campaigns", link: "Campaigns" },
+      { title: "Collect the fee", text: "Send a payment link and see when it is paid.", href: "/features/commerce", link: "Payment links" },
+    ],
+    chat: [
+      { from: "customer", text: "Do you have a free trial?" },
+      { from: "business", text: "Yes! Strength at 7 am or yoga at 6 pm tomorrow?" },
+      { from: "customer", text: "Yoga please" },
+      { from: "business", text: "See you at 6. Bring water and a towel." },
+    ],
+    reminders: ["Appointment", "Renewal due", "No reply"],
+    questions: [
+      { q: "Can each branch have its own number?", a: "Yes. Connect a number for each branch, within your plan's limit, and choose who sees which." },
+      { q: "Can trainers manage their own bookings?", a: "Yes. Add each trainer with their own hours and services." },
     ],
   },
 ];

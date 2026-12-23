@@ -1,0 +1,66 @@
+/* Solution, integration and partner pages. */
+.hero { padding: 7.5rem 20px 4.5rem !important; }
+.heroRow { display: grid; max-width: 1160px; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); align-items: center; gap: 56px; margin: 0 auto; }
+.hero nav { font-size: 14px; }
+.hero nav a:hover { text-decoration: underline; }
+.hero h1 { max-width: 640px; margin-top: 18px; font-size: clamp(2.2rem, 4.6vw, 3.7rem); text-wrap: balance; }
+.hero h1 + p { max-width: 560px; margin-top: 18px; font-size: 18px; line-height: 1.65; }
+.start { justify-content: flex-start; }
+.pair { display: flex; align-items: center; margin-top: 22px; }
+.pair > i { width: 64px; height: 2px; background: repeating-linear-gradient(90deg, #15803d 0 7px, transparent 7px 13px); background-size: 13px 2px; animation: run .7s linear infinite; }
+@keyframes run { to { background-position: 13px 0; } }
+.mark { display: grid; width: 56px; height: 56px; flex: none; place-items: center; overflow: hidden; border: 1px solid #dfe7e2; border-radius: 16px; background: #fff; color: #15803d; font-size: 21px; font-weight: 700; }
+.mark img { width: 32px; height: 32px; object-fit: contain; }
+.cards, .points { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 16px; }
+.cards a { display: flex; height: 100%; flex-direction: column; padding: 20px; border: 1px solid #dfe7e2; border-radius: 20px; background: #fff; transition: transform .25s, border-color .25s, box-shadow .25s; }
+.cards a:hover { border-color: #15803d; box-shadow: 0 18px 38px #14532d1c; transform: translateY(-4px); }
+.cards b { margin-top: 16px; color: #0a0a0b; font-size: 18px; }
+.cards a > span:not(.mark) { flex: 1; margin-top: 6px; color: #4b5563; font-size: 15px; line-height: 1.55; }
+.cards em { display: inline-flex; align-items: center; gap: 7px; margin-top: 14px; color: #166534; font-size: 14.5px; font-style: normal; font-weight: 700; }
+.cards em svg { transition: transform .25s; }
+.cards a:hover em svg { transform: translateX(4px); }
+.points { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 20px; }
+.points li { padding: 26px; border: 1px solid #dfe7e2; border-radius: 22px; background: #fff; }
+.points i { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 11px; background: #dcf5e3; color: #15803d; }
+.points h3 { margin-top: 18px; color: #0a0a0b; font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
+.points p { margin-top: 8px; color: #4b5563; line-height: 1.6; }
+.pills { display: flex; flex-wrap: wrap; gap: 10px; }
+.pills a { display: inline-flex; min-height: 44px; align-items: center; gap: 9px; padding: 0 18px; border: 1px solid #dfe7e2; border-radius: 99px; background: #fff; color: #14532d; font-weight: 600; }
+.pills a:hover { border-color: #15803d; }
+.goals { display: grid; grid-template-columns: repeat(6, 1fr); gap: 18px; }
+.goals li { grid-column: span 2; }
+.goals li:nth-child(-n+2) { grid-column: span 3; }
+.goals a { display: flex; height: 100%; min-height: 270px; flex-direction: column; padding: 26px; border: 1px solid #dfe7e2; border-radius: 26px; background: linear-gradient(150deg, #fff 40%, #e4f7e9); transition: transform .25s, box-shadow .25s; }
+.goals a:hover { box-shadow: 0 22px 46px #14532d1f; transform: translateY(-4px); }
+.goals h2, .goals h3 { color: #0a0a0b; font-size: 24px; font-weight: 700; letter-spacing: -.025em; }
+.goals p { margin-top: 8px; color: #4b5563; line-height: 1.6; }
+.goals [data-chat] { display: grid; gap: 8px; margin-top: auto; padding-top: 22px; font-size: 14px; }
+.goals [data-chat] span { max-width: 88%; justify-self: start; padding: 9px 13px; border-radius: 13px; background: #fff; box-shadow: 0 2px 8px #14532d17; color: #111827; }
+.goals [data-chat] span[data-side="business"] { justify-self: end; background: #c9f0d3; }
+.bar { position: sticky; z-index: 20; top: 64px; display: flex; gap: 8px; overflow-x: auto; padding: 12px 20px; border-block: 1px solid #e3ebe6; background: #fffffff2; }
+.bar > :first-child { margin-inline-start: auto; }
+.bar > :last-child { margin-inline-end: auto; }
+.bar a, .bar button { display: inline-flex; min-height: 44px; flex: none; align-items: center; padding: 0 17px; border: 1px solid #dfe7e2; border-radius: 99px; background: #fff; color: #1f2937; font-size: 14.5px; font-weight: 600; }
+.bar [aria-current], .bar a:hover { border-color: #15803d; background: #dcf5e3; color: #14532d; }
+.group { display: grid; max-width: 1160px; grid-template-columns: 280px minmax(0, 1fr); gap: 48px; margin: 0 auto; padding: 56px 0; scroll-margin-top: 120px; }
+.group + .group { border-top: 1px solid #e3ebe6; }
+.group > div { position: sticky; top: 150px; align-self: start; }
+.group h2 { color: #0a0a0b; font-size: 30px; font-weight: 700; line-height: 1.15; }
+.group > div p { margin-top: 10px; color: #4b5563; line-height: 1.6; }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 16px; counter-reset: step; }
+.steps li { position: relative; padding: 24px; border: 1px solid #ffffff24; border-radius: 20px; background: #12271ee8; line-height: 1.6; counter-increment: step; }
+.steps li::before { content: counter(step); display: grid; width: 38px; height: 38px; place-items: center; margin-bottom: 16px; border-radius: 12px; background: #4ade80; color: #06140e; font-weight: 700; }
+.need { margin-top: 24px; color: #c6d5cc; text-align: center; }
+.measure { display: grid; gap: 10px; }
+.measure li { display: flex; min-height: 54px; align-items: center; gap: 12px; padding: 0 18px; border: 1px solid #dfe7e2; border-radius: 14px; background: #fff; color: #0a0a0b; font-weight: 600; }
+.measure svg { flex: none; color: #15803d; }
+.hero a:focus-visible, .cards a:focus-visible, .goals a:focus-visible, .pills a:focus-visible, .bar a:focus-visible { outline: 3px solid #0f766e; outline-offset: 3px; }
+@media (max-width: 900px) {
+  .heroRow, .group { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .goals { grid-template-columns: minmax(0, 1fr); }
+  .goals li, .goals li:nth-child(-n+2) { grid-column: auto; }
+  .goals a { min-height: 0; }
+  .group > div { position: static; }
+  .bar > :first-child, .bar > :last-child { margin-inline: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .pair > i { animation: none; } .cards a, .goals a, .cards em svg { transition: none; } .cards a:hover, .goals a:hover { transform: none; } }

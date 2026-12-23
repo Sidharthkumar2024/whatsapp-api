@@ -354,7 +354,7 @@ function DomainsWorkspace({ user, features, signOut, canEdit }: { user: AuthUser
                       Make primary
                     </button>
                   )}
-                  {isSuperAdmin && item.status !== "LIVE" && (
+                  {isSuperAdmin && item.status !== "LIVE" && item.dnsStatus === "TXT_VERIFIED" && item.sslStatus === "ACTIVE" && (
                     <button
                       type="button"
                       onClick={() => void patchDomain(item.id, { status: "LIVE" })}

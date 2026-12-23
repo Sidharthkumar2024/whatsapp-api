@@ -43,14 +43,16 @@ test("the features page moves through demos until someone picks one", async ({ p
   await expect(page.getByRole("link", { name: "Learn more" })).toHaveAttribute("href", "/features/lead-sources");
 });
 
-test("home journey tabs work by pointer and arrow keys", async ({ page }) => {
+test("the home story follows the reader and its step buttons", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto("/");
-  const tabs = page.getByRole("tablist", { name: "Customer journey" }).getByRole("tab");
-  await tabs.nth(3).click();
-  await expect(page.getByRole("tabpanel", { name: "They pay" })).toContainText("Payment received");
-  await page.keyboard.press("ArrowDown");
-  await expect(tabs.nth(4)).toBeFocused();
-  await expect(tabs.nth(4)).toHaveAttribute("aria-selected", "true");
+  const steps = page.getByRole("list", { name: "Customer journey" }).getByRole("listitem");
+  const buttons = page.getByRole("group", { name: "Customer journey: go to a step" }).getByRole("button");
+  await expect(steps).toHaveCount(await buttons.count());
+  await steps.nth(1).scrollIntoViewIfNeeded();
+  await buttons.nth(3).click();
+  await expect(buttons.nth(3)).toHaveAttribute("aria-current", "step");
+  await expect(steps.nth(3)).toHaveAttribute("data-active", "true");
 });
 
 test("every available feature has its own demo", () => {

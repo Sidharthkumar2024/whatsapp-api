@@ -871,11 +871,13 @@ export function WhatsAppInbox({
     }
   }
 
-  const loadNotes = useCallback(async (id: string) => {
+  const loadNotes = useCallback(async (id: string, background = false) => {
+    // A slow answer for the previous chat must not show under this one.
     try {
-      setNotes(await api.get<Note[]>(`/api/v1/conversations/${id}/notes`));
+      const loaded = await api.get<Note[]>(`/api/v1/conversations/${id}/notes`);
+      if (currentConversationId.current === id) setNotes(loaded);
     } catch {
-      setNotes([]);
+      if (!background && currentConversationId.current === id) setNotes([]);
     }
   }, []);
 
@@ -1033,8 +1035,9 @@ export function WhatsAppInbox({
     if (!id) return;
     const controller = new AbortController();
     void loadThread(id, controller.signal, true);
+    void loadNotes(id, true);
     return () => controller.abort();
-  }, [convos, loadThread]);
+  }, [convos, loadThread, loadNotes]);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;

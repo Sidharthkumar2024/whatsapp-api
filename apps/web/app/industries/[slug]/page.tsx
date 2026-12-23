@@ -65,7 +65,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ slug:
         </div>
       </section>
 
-      <IndustryJourney slug={industry.slug} name={industry.name} />
+      <IndustryJourney slug={industry.slug} name={industry.name} chat={chat} />
 
       <section aria-labelledby="use-cases" className="bg-white px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
         <div className="mx-auto max-w-7xl">

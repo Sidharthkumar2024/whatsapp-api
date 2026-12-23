@@ -14,7 +14,8 @@ async function expectThemeToken(locator: Locator, property: "backgroundColor" | 
 
 async function expectReadable(locator: Locator) {
   await expect(locator).toBeVisible();
-  const contrast = await locator.evaluate((element) => {
+  // Colours fade when the theme changes, so wait for the settled value.
+  await expect.poll(() => locator.evaluate((element) => {
     const luminance = (color: string) => {
       const channels = color.match(/[\d.]+/g)!.slice(0, 3).map(Number).map(value => {
         const c = value / 255;
@@ -31,8 +32,7 @@ async function expectReadable(locator: Locator) {
     }
     const [low, high] = [luminance(getComputedStyle(element).color), luminance(background)].sort((a, b) => a - b);
     return (high + .05) / (low + .05);
-  });
-  expect(contrast).toBeGreaterThanOrEqual(4.5);
+  })).toBeGreaterThanOrEqual(4.5);
 }
 
 test("Partner customer cards keep provisioning, filtering and status actions usable in both themes", async ({ page, baseURL }) => {

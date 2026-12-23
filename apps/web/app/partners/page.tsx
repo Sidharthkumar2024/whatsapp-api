@@ -7,6 +7,10 @@ import { resolveApiBase } from "../../src/lib/apiBase";
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
 import { PRODUCT_NAME, PUBLIC_BRAND } from "../../src/lib/brand";
 import { partnerPortalHref } from "../../src/lib/portalLinks";
+import { ScrollStory } from "../../src/components/marketing/motion/ScrollStory";
+import { EarningsPlanner } from "../../src/components/marketing/pages/EarningsPlanner";
+import partner from "../../src/components/marketing/pages/partner.module.css";
+import stage from "../../src/components/marketing/v3/stage.module.css";
 import { PartnerApplyForm } from "../../src/components/marketing/PartnerApplyForm";
 
 const rupees = new Intl.NumberFormat("en-IN", {
@@ -94,6 +98,20 @@ const launchSteps = [
   { title: "Onboard your first client", description: "Referral partners can copy their referral link from Partner plan. Resellers can activate accounts in Customers. White-label partners can also connect their own domain." },
 ] as const;
 
+const roles = [
+  ["Who the client sees", "Nexadly", "Nexadly", "Your brand"],
+  ["Client accounts", "We set them up", "You manage them", "You manage them"],
+  ["Your own domain", "No", "No", "Yes"],
+  ["Prices your clients pay", "Our plans", "Agreed with you", "You decide"],
+  ["Best for", "Introducing a business", "Agencies running accounts", "Building your own product"],
+] as const;
+
+const journey = [
+  { key: "invite", label: "Create", title: "Open an account for your client.", text: "Add the business, choose a plan and send the invitation from Partner Portal.", icon: <Building2 size={18} aria-hidden="true" />, lines: [["card", "New client · Asha Clinic"], ["card", "Plan chosen · invitation sent"]] },
+  { key: "connect", label: "Connect", title: "They connect their own number.", text: "The client signs in with Meta and keeps ownership of the number. You can see what is still to do.", icon: <Layers size={18} aria-hidden="true" />, lines: [["card", "WhatsApp number connected"], ["in", "Is this the clinic?"], ["out", "Yes! How can we help?"]] },
+  { key: "grow", label: "Support", title: "Help them get value every month.", text: "Watch account health, renewals and support tickets for all your clients in one place.", icon: <Users size={18} aria-hidden="true" />, lines: [["card", "Asha Clinic · renewal in 30 days"], ["card", "Support ticket answered"]] },
+] as const;
+
 const questions = [
   {
     question: "What comes with each client account?",
@@ -140,8 +158,8 @@ function PartnerPlanCard({ plan, terms, termsLoaded }: { plan: PartnerPlan; term
     ...(terms?.includedFullAccounts ? [`${terms.includedFullAccounts} Full`] : []),
   ];
   return (
-    <article className="flex min-w-0 flex-col rounded-3xl border border-[#e4e4eb] bg-white p-6 shadow-[0_12px_30px_rgba(31,29,73,.05)] sm:p-7">
-      <p className="text-xs font-semibold text-[#5147c3]">{plan.audience}</p>
+    <article className="flex min-w-0 flex-col rounded-3xl border border-[#e4e4eb] bg-white p-6 shadow-[0_12px_30px_rgba(20,83,45,.05)] sm:p-7">
+      <p className="text-xs font-semibold text-[#166534]">{plan.audience}</p>
       <h3 className="mt-2 text-xl font-bold tracking-tight text-[#17171f]">{plan.name}</h3>
       <p className="mt-3 text-sm leading-6 text-[#5f5f6b]">{plan.description}</p>
       {terms ? (
@@ -174,12 +192,12 @@ function PartnerPlanCard({ plan, terms, termsLoaded }: { plan: PartnerPlan; term
             Choose {plan.name} <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
           </Link>
         )}
-        <Link href={`/partners?tier=${plan.tierCode}#apply`} prefetch={false} className="inline-flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-[#d7d4f5] px-4 py-2 text-sm font-semibold text-[#5147c3] hover:bg-[#f1efff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]">
+        <Link href={`/partners?tier=${plan.tierCode}#apply`} prefetch={false} className="inline-flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-[#bfdcc8] px-4 py-2 text-sm font-semibold text-[#166534] hover:bg-[#eefaf2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]">
           {plan.cta}
           <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
         </Link>
         {plan.tierCode === "RESELLER" ? (
-          <Link href={resellerPortal} prefetch={false} className="inline-flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-[#d7d4f5] px-4 py-2 text-sm font-semibold text-[#5147c3] hover:bg-[#f1efff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]">
+          <Link href={resellerPortal} prefetch={false} className="inline-flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-[#bfdcc8] px-4 py-2 text-sm font-semibold text-[#166534] hover:bg-[#eefaf2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]">
             Open reseller portal <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
           </Link>
         ) : null}
@@ -196,10 +214,10 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   const resellerApplication = selectedTier === "RESELLER";
   return (
     <MarketingPageShell>
-      <section className="border-b border-[#e4e4eb] bg-[radial-gradient(circle_at_top_left,#eeedff,transparent_58%),#fbfbfd] px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
+      <section className="border-b border-[#e4e4eb] bg-[radial-gradient(circle_at_top_left,#e4f7e9,transparent_58%),#fbfbfd] px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
         <div className="mx-auto grid max-w-7xl items-center gap-10 lg:grid-cols-[1.2fr_0.8fr] lg:gap-14">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#5147c3]">{PUBLIC_BRAND} · Partner Program</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#166534]">{PUBLIC_BRAND} · Partner Program</p>
             <h1 className="nx-display mt-4 max-w-3xl text-4xl text-[#17171f] sm:text-5xl lg:text-6xl">Bring WhatsApp operations to your clients.</h1>
             <p className="mt-5 max-w-xl text-base leading-7 text-[#5f5f6b] sm:text-lg">
               Help businesses run their team inbox, campaigns and follow-ups. Choose how much of the customer relationship you want to manage.
@@ -208,23 +226,23 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
               <a href="#partner-account" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#34571b] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]">
                 Create a partner account <ArrowRight aria-hidden="true" className="h-4 w-4" />
               </a>
-              <Link href={partnerPortalHref("/partner/dashboard")} prefetch={false} className="inline-flex min-h-11 items-center rounded-xl border border-[#dedbea] bg-white px-5 py-2.5 text-sm font-semibold text-[#454550] hover:bg-[#f7f7fa] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]">
+              <Link href={partnerPortalHref("/partner/dashboard")} prefetch={false} className="inline-flex min-h-11 items-center rounded-xl border border-[#d3e0d8] bg-white px-5 py-2.5 text-sm font-semibold text-[#454550] hover:bg-[#f7f7fa] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]">
                 Partner sign in
               </Link>
-              <a href="#partner-plans" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#dedbea] bg-white px-5 py-2.5 text-sm font-semibold text-[#454550] hover:bg-[#f7f7fa] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]">
+              <a href="#partner-plans" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#d3e0d8] bg-white px-5 py-2.5 text-sm font-semibold text-[#454550] hover:bg-[#f7f7fa] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]">
                 Compare partner plans <ArrowDown aria-hidden="true" className="h-4 w-4" />
               </a>
             </div>
           </div>
-          <ul id="partner-account" aria-label="Partner account options" className="scroll-mt-36 divide-y divide-white/15 rounded-3xl bg-[#222043] px-5 py-2 text-white shadow-[0_24px_60px_rgba(31,29,73,.2)] sm:px-7">
+          <ul id="partner-account" aria-label="Partner account options" className="scroll-mt-36 divide-y divide-white/15 rounded-3xl bg-[#0c2b22] px-5 py-2 text-white shadow-[0_24px_60px_rgba(20,83,45,.2)] sm:px-7">
             {models.map(({ title, description, Icon, action }) => (
               <li key={title} className="flex items-start gap-4 py-5">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/10 text-[#ded9ff]">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/10 text-[#86efac]">
                   <Icon aria-hidden="true" className="h-5 w-5" />
                 </span>
                 <div>
                   <p className="font-semibold">{title}</p>
-                  <p className="mt-1 text-sm leading-6 text-[#d3d1e6]">{description}</p>
+                  <p className="mt-1 text-sm leading-6 text-[#c6d5cc]">{description}</p>
                   {action && (
                     <Link href={action.href} prefetch={false} className="mt-1 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-white underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
                       {action.label} <ArrowRight aria-hidden="true" className="h-4 w-4" />
@@ -239,7 +257,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
 
       <section id="partner-plans" aria-labelledby="partner-plans-heading" className="scroll-mt-36 lg:scroll-mt-24 px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
         <div className="mx-auto max-w-7xl">
-          <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#5147c3]">Partner plans</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#166534]">Partner plans</p>
           <h2 id="partner-plans-heading" className="nx-display mt-3 text-3xl text-[#17171f] sm:text-4xl">Choose how you want to partner</h2>
           <p className="mt-3 max-w-3xl text-base leading-7 text-[#5f5f6b]">
             Compare partner term fees and included accounts. Sign in to Partner Portal to see your wholesale account rates and available offers.
@@ -252,20 +270,38 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e4e4eb] bg-[#f7f7fa] px-4 py-3">
             <p className="text-sm leading-6 text-[#5f5f6b]">Already have a White-label account? Your confirmed fee and term are in Partner plan.</p>
-            <Link href={partnerPortalHref("/partner/plan")} prefetch={false} className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-[#d7d4f5] bg-white px-4 py-2 text-sm font-semibold text-[#5147c3] hover:bg-[#eeedff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]">
+            <Link href={partnerPortalHref("/partner/plan")} prefetch={false} className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-[#bfdcc8] bg-white px-4 py-2 text-sm font-semibold text-[#166534] hover:bg-[#e4f7e9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]">
               Open Partner plan <ArrowRight aria-hidden="true" className="h-4 w-4" />
             </Link>
           </div>
         </div>
       </section>
 
+      <section aria-labelledby="partner-roles-heading" className={`${stage.section} ${stage.tint}`}><div className={stage.inner}>
+        <div className={stage.head}><h2 id="partner-roles-heading">Who does <em>what</em></h2></div>
+        <div className={partner.table} role="region" aria-labelledby="partner-roles-heading" tabIndex={0}><table>
+          <thead><tr><td />{["Referral", "Reseller", "White label"].map((name) => <th key={name} scope="col">{name}</th>)}</tr></thead>
+          <tbody>{roles.map(([label, ...cells]) => <tr key={label}><th scope="row">{label}</th>{cells.map((text, index) => <td key={index}>{text}</td>)}</tr>)}</tbody>
+        </table></div>
+      </div></section>
+
+      <section aria-labelledby="partner-journey-heading" className={stage.section}><div className={stage.inner}>
+        <div className={stage.head}><h2 id="partner-journey-heading">Your client, <em>from day one</em></h2><p>Scroll to see what you handle at each stage.</p></div>
+        <ScrollStory steps={journey} label="Client journey" business="Partner Portal" />
+      </div></section>
+
+      <section id="earnings" aria-labelledby="partner-earnings-heading" className={`${stage.section} ${stage.tint} scroll-mt-16`}><div className={stage.inner}>
+        <div className={stage.head}><h2 id="partner-earnings-heading">Plan <em>your margin</em></h2><p>Use your own prices and costs. This is a calculator, not an earnings promise.</p></div>
+        <EarningsPlanner />
+      </div></section>
+
       <section aria-labelledby="partner-launch-heading" className="border-y border-[#e4e4eb] bg-white px-4 py-14 sm:px-6 sm:py-16 lg:px-8">
         <div className="mx-auto max-w-7xl">
           <h2 id="partner-launch-heading" className="nx-display text-3xl text-[#17171f] sm:text-4xl">From enquiry to first client</h2>
           <ol className="mt-7 grid gap-6 md:grid-cols-3">
             {launchSteps.map((step, index) => (
-              <li key={step.title} className="border-t border-[#dedbea] pt-4">
-                <span aria-hidden="true" className="text-sm font-bold text-[#5147c3]">0{index + 1}</span>
+              <li key={step.title} className="border-t border-[#d3e0d8] pt-4">
+                <span aria-hidden="true" className="text-sm font-bold text-[#166534]">0{index + 1}</span>
                 <h3 className="mt-2 text-lg font-bold">{step.title}</h3>
                 <p className="mt-2 max-w-sm text-sm leading-6 text-[#5f5f6b]">{step.description}</p>
               </li>
@@ -277,7 +313,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
       <section id="apply" aria-labelledby="partner-apply-heading" className="scroll-mt-36 lg:scroll-mt-24 border-b border-[#e4e4eb] bg-[#fbfbfd] px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
         <div className="mx-auto grid max-w-7xl gap-8 lg:grid-cols-[0.75fr_1.25fr] lg:gap-14">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#5147c3]">Become a partner</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#166534]">Become a partner</p>
             <h2 id="partner-apply-heading" className="nx-display mt-3 text-3xl text-[#17171f] sm:text-4xl">
               {resellerApplication ? "Apply for reseller access" : "Apply in two minutes"}
             </h2>
@@ -292,7 +328,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
             <Link
               href={resellerApplication ? resellerPortal : partnerPortalHref("/partner/dashboard")}
               prefetch={false}
-              className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#d7d4f5] bg-white px-4 py-2 text-sm font-semibold text-[#5147c3] hover:bg-[#f1efff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]"
+              className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#bfdcc8] bg-white px-4 py-2 text-sm font-semibold text-[#166534] hover:bg-[#eefaf2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]"
             >
               {resellerApplication ? "Open reseller portal" : "Sign in to your partner portal"}
               <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
@@ -315,7 +351,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
           <div className="divide-y divide-[#e4e4eb] rounded-3xl border border-[#e4e4eb] bg-white px-5 sm:px-6">
             {questions.map(({ question, answer }) => (
               <details key={question} className="py-4">
-                <summary className="cursor-pointer rounded-sm text-sm font-semibold text-[#17171f] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#5147c3]">
+                <summary className="cursor-pointer rounded-sm text-sm font-semibold text-[#17171f] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#166534]">
                   {question}
                 </summary>
                 <p className="mt-3 text-sm leading-6 text-[#5f5f6b]">{answer}</p>

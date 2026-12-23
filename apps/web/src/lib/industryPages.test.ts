@@ -5,10 +5,10 @@ import { TEMPLATE_STARTERS } from "../../app/templates/templateStarters";
 import { LEARN_GUIDES } from "../../app/learn/guides";
 
 describe("industry pages (ADR-089)", () => {
-  it("has ten unique pages, each with its own starter templates", () => {
-    expect(INDUSTRIES).toHaveLength(10);
-    expect(new Set(INDUSTRIES.map((i) => i.slug)).size).toBe(10);
-    expect(new Set(INDUSTRIES.map((i) => i.starterKey)).size).toBe(10);
+  it("has unique pages, each with its own starter templates", () => {
+    expect(INDUSTRIES).toHaveLength(13);
+    expect(new Set(INDUSTRIES.map((i) => i.slug)).size).toBe(INDUSTRIES.length);
+    expect(new Set(INDUSTRIES.map((i) => i.starterKey)).size).toBe(INDUSTRIES.length);
     for (const i of INDUSTRIES) {
       expect(i.slug).toMatch(/^[a-z]+(-[a-z]+)*$/);
       expect(TEMPLATE_STARTERS.filter((t) => t.industry === i.starterKey).length, i.slug).toBeGreaterThan(0);
