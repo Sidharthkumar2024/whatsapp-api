@@ -10,6 +10,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
 import { useScopedUiSession } from "../../src/hooks/useScopedUiSession";
 import { api, ApiClientError } from "../../src/lib/api";
+import { PROOF_KINDS } from "../../src/components/marketing/motion/proofContent";
 import { CustomerToolAvailabilityEditor } from "../../src/components/CustomerToolAvailabilityEditor";
 import { CUSTOMER_TOOL_POLICY_SLUG, isCustomerToolPolicySlug } from "../../src/lib/customerToolPresentation";
 
@@ -24,11 +25,15 @@ interface Content {
   title: string;
   excerpt: string | null;
   body: string | null;
+  data?: Record<string, unknown> | null;
   metaTitle: string | null;
   metaDescription: string | null;
   status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
   sortOrder: number;
 }
+
+const EMPTY_PROOF = { kind: "review", source: "", link: "", image: "", rating: "" };
+type ProofFields = typeof EMPTY_PROOF;
 
 const STATUS_STYLES: Record<string, string> = {
   DRAFT: "bg-amber-50 text-amber-700 border-amber-200",
@@ -67,6 +72,8 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
   const [sortOrder, setSortOrder] = useState("0");
   const [metaTitle, setMetaTitle] = useState("");
   const [metaDescription, setMetaDescription] = useState("");
+  const [proof, setProof] = useState<ProofFields>(EMPTY_PROOF);
+  const [proofExtra, setProofExtra] = useState<Record<string, unknown>>({});
 
   function resetEditor() {
     setEditingId(null);
@@ -79,6 +86,8 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
     setSortOrder("0");
     setMetaTitle("");
     setMetaDescription("");
+    setProof(EMPTY_PROOF);
+    setProofExtra({});
   }
 
   function edit(content: Content) {
@@ -92,6 +101,9 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
     setSortOrder(String(content.sortOrder));
     setMetaTitle(content.metaTitle ?? "");
     setMetaDescription(content.metaDescription ?? "");
+    const { kind, source, link, image, rating, ...rest } = content.data ?? {};
+    setProof({ kind: String(kind ?? "review"), source: String(source ?? ""), link: String(link ?? ""), image: String(image ?? ""), rating: String(rating ?? "") });
+    setProofExtra(rest);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -218,10 +230,18 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
         title: title.trim(),
         slug: slug.trim() || undefined,
         locale: locale.trim() || undefined,
-        excerpt: excerpt.trim() || undefined,
-        body: bodyText.trim() || undefined,
-        metaTitle: metaTitle.trim() || undefined,
-        metaDescription: metaDescription.trim() || undefined,
+        // When editing, an emptied box clears the saved text.
+        excerpt: excerpt.trim() || (editingId ? null : undefined),
+        body: bodyText.trim() || (editingId ? null : undefined),
+        metaTitle: metaTitle.trim() || (editingId ? null : undefined),
+        metaDescription: metaDescription.trim() || (editingId ? null : undefined),
+        ...(type === "TESTIMONIAL" ? { data: {
+          ...proofExtra, kind: proof.kind,
+          ...(proof.source.trim() ? { source: proof.source.trim() } : {}),
+          ...(proof.link.trim() ? { link: proof.link.trim() } : {}),
+          ...(proof.image.trim() ? { image: proof.image.trim() } : {}),
+          ...(proof.kind === "review" && proof.rating ? { rating: Number(proof.rating) } : {}),
+        } } : {}),
         sortOrder: Number(sortOrder) || 0,
       };
       if (editingId) {
@@ -315,6 +335,7 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
             {preset === "auth-signup" ? "Signup" : preset === "auth-reset-password" ? "Reset password" : "OTP / verification"}
           </button>
         ))}
+        <button type="button" disabled={creating || !canMutate} onClick={() => { resetEditor(); setType("TESTIMONIAL"); }} className="rounded-full border border-[#dedcff] bg-[#f8f7ff] px-3 py-1.5 font-semibold text-[#5147c3] hover:bg-[#efedff]">Homepage review or logo</button>
         <span className="ml-auto">Only PUBLISHED records affect the live UI.</span>
       </div>
 
@@ -330,6 +351,19 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
               {TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
           </label>
+          {type === "TESTIMONIAL" && <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <p className="text-sm text-slate-700">Shown on the homepage once published. Add only real reviews, mentions, customers and certificates that you have permission to use.</p>
+            <label className="mt-3 block text-sm font-medium text-slate-700">Show as
+              <select value={proof.kind} onChange={(e) => setProof({ ...proof, kind: e.target.value })} className="mt-1 min-h-10 w-full rounded-xl border border-slate-300 bg-white px-2 text-sm">{PROOF_KINDS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select>
+            </label>
+            {proof.kind === "review" && <label className="mt-3 block text-sm font-medium text-slate-700">Stars (optional)
+              <select value={proof.rating} onChange={(e) => setProof({ ...proof, rating: e.target.value })} className="mt-1 min-h-10 w-full rounded-xl border border-slate-300 bg-white px-2 text-sm"><option value="">No stars</option>{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{n}</option>)}</select>
+            </label>}
+            {([["source", proof.kind === "press" ? "Publisher" : "Company or source", "text"], ["link", "Link to the original", "url"], ["image", "Logo picture address", "url"]] as const).map(([key, label, kind]) => <label key={key} className="mt-3 block text-sm font-medium text-slate-700">{label} (optional)
+              <input type={kind} pattern={kind === "url" ? "https://.+" : undefined} title={kind === "url" ? "Start the address with https://" : undefined} maxLength={kind === "url" ? 1000 : 160} value={proof[key]} onChange={(e) => setProof({ ...proof, [key]: e.target.value })} className="mt-1 min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm" />
+            </label>)}
+            <p className="mt-3 text-sm text-slate-700">{proof.kind === "review" ? "Put the customer’s name in Title and their words in Body." : proof.kind === "press" ? "Put the headline in Title." : "Put the name in Title."}</p>
+          </div>}
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Title
             <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={240} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />

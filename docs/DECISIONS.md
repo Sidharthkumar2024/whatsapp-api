@@ -3126,3 +3126,28 @@ buttons use `min-h-8`. Do not set other heights per page.
 - Scroll effects live in `components/marketing/motion`. Content is in the page
   without JavaScript, and nothing moves when reduced motion is on.
 - `overflow: hidden` on a parent breaks scroll timelines; use `overflow: clip`.
+
+## ADR-116 — Homepage proof comes only from published records
+
+**Date:** 2026-12-23
+
+**Context:** The homepage gained product showcases and places for customer
+reviews, news mentions, customer logos and certificates. We hold no such proof
+in the repository, and invented proof would mislead visitors.
+
+**Decision:**
+- Reviews, mentions, logos and certificates are `CmsContent` records of type
+  `TESTIMONIAL`. `data.kind` is `review`, `press`, `customer` or `certificate`,
+  with optional `source`, `link`, `image` and `rating` (1 to 5). No migration.
+- A Super Admin adds them in Website content. Only `PUBLISHED` records reach the
+  public page. Logo, news and certificate sections stay hidden while empty; the
+  review band shows product facts instead.
+- Links and pictures must use `https://`. The API rejects others and the public
+  reader ignores them. No average rating is calculated from chosen reviews.
+- Homepage samples are labelled as samples, can be paused and do not start for
+  visitors who prefer less motion.
+- Cards that spread from the logo grow as one grid. Separate timings per card
+  let them cross each other in the middle of the scroll.
+
+**Consequence:** Existing `TESTIMONIAL` records without a `kind` are not shown on
+the homepage until an admin edits them.

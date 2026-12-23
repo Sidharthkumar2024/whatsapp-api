@@ -163,9 +163,9 @@ test("Languages saves master/default/job payloads with failure retention and per
   await page.getByRole("button", { name: "Save language", exact: true }).click(); await expect(page.getByText("Fixture language save unavailable", { exact: true })).toBeVisible(); await expect(page.getByLabel("English name", { exact: true })).toHaveValue("French");
   await page.getByRole("button", { name: "Save language", exact: true }).click(); await expect(page.getByRole("row").filter({ hasText: "French" })).toBeVisible();
   await page.getByLabel("Customer tenant ID", { exact: true }).fill("customer-a"); await page.getByRole("button", { name: "Save customer defaults", exact: true }).click();
-  expect(writes[2]).toEqual({ method: "PATCH", path: "/api/v1/admin/languages/settings/customer/customer-a", body: { languageCode: "en", locale: "en-IN", allowAutoTranslate: true, requireApprovalForSensitive: true } });
+  await expect.poll(() => writes[2]).toEqual({ method: "PATCH", path: "/api/v1/admin/languages/settings/customer/customer-a", body: { languageCode: "en", locale: "en-IN", allowAutoTranslate: true, requireApprovalForSensitive: true } });
   await page.getByLabel("Tenant ID", { exact: true }).fill("customer-a"); await page.getByLabel("Source ID", { exact: true }).fill("template-one"); await page.getByRole("button", { name: "Queue translation job", exact: true }).click();
-  expect(writes[3]).toEqual({ method: "POST", path: "/api/v1/admin/languages/jobs", body: { tenantId: "customer-a", sourceType: "TEMPLATE", sourceId: "template-one", sourceLanguageCode: "en", targetLanguageCode: "hi" } });
+  await expect.poll(() => writes[3]).toEqual({ method: "POST", path: "/api/v1/admin/languages/jobs", body: { tenantId: "customer-a", sourceType: "TEMPLATE", sourceId: "template-one", sourceLanguageCode: "en", targetLanguageCode: "hi" } });
   await page.reload(); await expect(page.getByRole("row").filter({ hasText: "French" })).toBeVisible(); await expect(page.getByText("template-one", { exact: true })).toBeVisible();
 });
 

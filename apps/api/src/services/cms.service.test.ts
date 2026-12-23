@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CmsContentStatus, CmsContentType } from "@nexaflow/db";
-import { isPublished, slugify, sortContent, toPublicContent } from "./cms.service";
+import { testimonialDataSchema, isPublished, slugify, sortContent, toPublicContent } from "./cms.service";
 
 describe("slugify", () => {
   it("lowercases and dashes non-alphanumerics, trimming edges", () => {
@@ -58,5 +58,16 @@ describe("toPublicContent", () => {
     expect((pub as Record<string, unknown>).sortOrder).toBeUndefined();
     expect((pub as Record<string, unknown>).updatedByUserId).toBeUndefined();
     expect((pub as Record<string, unknown>).id).toBeUndefined();
+  });
+});
+
+describe("homepage review details", () => {
+  it("accepts secure links and keeps unknown keys", () => {
+    expect(testimonialDataSchema.parse({ kind: "press", link: "https://example.com/a", note: "x" })).toEqual({ kind: "press", link: "https://example.com/a", note: "x" });
+  });
+  it("rejects unsafe links and ratings outside 1 to 5", () => {
+    expect(testimonialDataSchema.safeParse({ link: "javascript:alert(1)" }).success).toBe(false);
+    expect(testimonialDataSchema.safeParse({ image: "http://example.com/a.png" }).success).toBe(false);
+    expect(testimonialDataSchema.safeParse({ rating: 6 }).success).toBe(false);
   });
 });

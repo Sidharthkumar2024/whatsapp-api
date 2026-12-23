@@ -20,7 +20,7 @@ export function FanOut({ items }: { items: readonly FanItem[] }) {
     const measure = () => {
       frame = 0;
       const box = root.getBoundingClientRect();
-      root.style.setProperty("--open", String(Math.min(1, Math.max(0, (innerHeight * 0.92 - box.top) / (innerHeight * 0.62)))));
+      root.style.setProperty("--open", String(Math.min(1, Math.max(0, (innerHeight * 0.95 - box.top) / (innerHeight * 0.45)))));
     };
     const queue = () => { frame ||= requestAnimationFrame(measure); };
     measure();
@@ -33,12 +33,8 @@ export function FanOut({ items }: { items: readonly FanItem[] }) {
   const columns = Math.ceil(items.length / rows);
   return <div ref={scene} className={styles.fan} data-still>
     <div className={styles.hub} aria-hidden="true"><span /><span /><Image src="/brand/nexadly-mark.png" width={64} height={64} alt="" /></div>
-    <ul>{items.map(({ label, href, icon }, index) => {
-      const column = Math.floor(index / rows);
-      const row = index % rows - 1;
-      return <li key={label} style={{ "--col": column + 1, "--row": row, "--late": column / columns } as CSSProperties}>
-        <Link href={href}><i aria-hidden="true">{icon}</i>{label}</Link>
-      </li>;
-    })}</ul>
+    <ul>{items.map(({ label, href, icon }, index) => <li key={label} style={{ "--late": Math.floor(index / rows) / columns } as CSSProperties}>
+      <Link href={href}><i aria-hidden="true">{icon}</i>{label}</Link>
+    </li>)}</ul>
   </div>;
 }

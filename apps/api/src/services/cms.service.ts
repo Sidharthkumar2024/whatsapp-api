@@ -1,5 +1,6 @@
 import { prisma, CmsContentType, CmsContentStatus, Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { z } from "zod";
 
 // Shared WhatsApp starter records use the existing platform publishing store.
 // They are managed separately from the website CMS and its public feed.
@@ -94,6 +95,23 @@ export function sortContent<T extends { sortOrder: number; title: string }>(rows
   return [...rows].sort((a, b) => a.sortOrder - b.sortOrder || a.title.localeCompare(b.title));
 }
 
+const httpsUrl = z.string().trim().max(1000).url().refine((value) => value.toLowerCase().startsWith("https://"), "Start the address with https://");
+
+/** Homepage reviews, news mentions, customer logos and certificates. Unknown keys are kept. */
+export const testimonialDataSchema = z.object({
+  kind: z.enum(["review", "press", "customer", "certificate"]).optional(),
+  source: z.string().trim().max(160).optional(),
+  link: httpsUrl.optional(),
+  image: httpsUrl.optional(),
+  rating: z.number().int().min(1).max(5).optional(),
+}).passthrough();
+
+function assertContentData(type: CmsContentType, data: unknown) {
+  if (type !== CmsContentType.TESTIMONIAL || data === undefined || data === null) return;
+  const result = testimonialDataSchema.safeParse(data);
+  if (!result.success) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Check the review details: ${result.error.issues[0].path.join(".") || "data"}. ${result.error.issues[0].message}`);
+}
+
 // ---------------------------------------------------------------------
 // DB-backed operations (platform-scoped — SUPER_ADMIN for writes)
 // ---------------------------------------------------------------------
@@ -155,6 +173,7 @@ export async function createContent(input: CreateContentInput) {
   const slug = slugify(input.slug || title);
   if (!slug) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "A valid slug or title is required.");
   if (slug.startsWith(TEMPLATE_STARTER_SLUG_PREFIX)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This slug is reserved for WhatsApp template starters.");
+  assertContentData(input.type, input.data);
   await assertSlugFree(input.type, slug, locale);
 
   const status = input.status ?? CmsContentStatus.DRAFT;
@@ -198,6 +217,7 @@ export interface UpdateContentInput {
 
 export async function updateContent(id: string, input: UpdateContentInput) {
   const current = await findOrThrow(id);
+  assertContentData(current.type, input.data);
   const locale = input.locale ? input.locale.trim().toLowerCase() : current.locale;
   const slug = input.slug !== undefined ? slugify(input.slug) : current.slug;
   if (slug !== current.slug && slug.startsWith(TEMPLATE_STARTER_SLUG_PREFIX)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This slug is reserved for WhatsApp template starters.");

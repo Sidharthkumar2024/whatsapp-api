@@ -3,29 +3,33 @@
 // claim maps to a feature in the product today, and demos use sample data.
 
 import Link from "next/link";
-import { ArrowRight, AtSign, CalendarClock, CheckCircle2, ClipboardList, CreditCard, Inbox, Magnet, Megaphone, MessageCircle, MousePointerClick, PackageCheck, Phone, PlugZap, Repeat2, Send, ShieldCheck, ShoppingBag, Sparkles, Users, Workflow } from "lucide-react";
+import { ArrowRight, AtSign, CalendarClock, CheckCircle2, ClipboardList, CreditCard, Inbox, Magnet, Megaphone, MessageCircle, MousePointerClick, Phone, Repeat2, Send, ShieldCheck, ShoppingBag, Sparkles, Users, Workflow } from "lucide-react";
 import { PRODUCT_NAME } from "../../../lib/brand";
 import { isMetaPublicConnectPaused } from "../../../lib/metaPublicAvailability";
 import { customerPortalHref } from "../../../lib/portalLinks";
 import { PublicPricingCatalog } from "../PublicPricingCatalog";
 import { FeatureDemo } from "../experience/FeatureDemo";
 import { CommentDemo } from "../motion/CommentDemo";
+import { ChannelHub } from "../motion/ChannelHub";
 import { FanOut } from "../motion/FanOut";
+import { FilmStage } from "../motion/FilmStage";
+import { IndustryWall } from "../motion/IndustryWall";
+import { IntegrationGalaxy } from "../motion/IntegrationGalaxy";
+import { MessageShowcase } from "../motion/MessageShowcase";
+import { CustomerWall, PressWall, ProofBand, ProofProvider } from "../motion/Proof";
 import { ScrollEffects } from "../motion/ScrollEffects";
 import { ScrollStory, type StoryStep } from "../motion/ScrollStory";
-import { LandingFilm, LandingIndustries, LandingJournal, OwnedReels } from "../experience/LandingDiscovery";
+import { LandingJournal, OwnedReels } from "../experience/LandingDiscovery";
 import { ProductFilmButton } from "../experience/ProductFilmButton";
 import { FAQS } from "../v2/landingContent";
 import { Reveal } from "../v2/Reveal";
-import { CHANNEL_STRIP, FAQ_COPY, PRICING_COPY } from "./content";
+import { FAQ_COPY, PRICING_COPY } from "./content";
 import { ClosingBand } from "./ClosingBand";
 import { DirectMetaNotice } from "./DirectMetaNotice";
 import { Faq } from "./Faq";
-import { Glyph } from "./Glyph";
 import { HeroStage } from "./HeroStage";
 import { IconField } from "./IconField";
 import { LandingHeader } from "./LandingHeader";
-import { LandingTabs, type TabItem } from "./LandingTabs";
 import { PricingCards } from "./PricingCards";
 import { SalesChatButton, SITE_LINKS, SiteFooter } from "./SiteChrome";
 import styles from "./landing.module.css";
@@ -56,14 +60,6 @@ const JOURNEY: readonly StoryStep[] = [
   { key: "pay", label: "They pay", icon: icon(CreditCard), title: "Turn a yes into a paid order.", text: "Send a payment link from your connected account and see in the chat when it is paid.", href: "/features/commerce", link: "See payments", lines: [["out", "Here is your link for ₹1,499"], ["card", "Payment received"], ["in", "Done, thank you!"]] },
   { key: "return", label: "They come back", icon: icon(Repeat2), title: "Stay useful after the sale.", text: "Send order updates, reminders and offers to customers who agreed to hear from you.", href: "/features/campaigns", link: "See campaigns", lines: [["card", "Order delivered"], ["out", "How is the fit?"], ["in", "Great! I want the blue one too"]] },
 ];
-const TOOLS: readonly TabItem[] = [
-  { key: "leads", group: "Attract", label: "Lead sources", icon: icon(Magnet), title: "One private address for every lead source.", text: "See which source brings leads, how fast your team answers and what needs attention.", href: "/features/lead-sources", link: "Explore lead sources", lines: [["card", "Website form · 12 this week"], ["card", "Typical first reply · 4 min"]] },
-  { key: "forms", group: "Capture", label: "WhatsApp forms", icon: icon(ClipboardList), title: "Ask for details in a short form.", text: "Collect a name, date or preference in a form that opens inside WhatsApp.", href: "/features/forms", link: "Explore forms", lines: [["out", "Tell us what you need"], ["card", "Form: service, date, time"], ["in", "Submitted"]] },
-  { key: "flows", group: "Capture", label: "Chatbot builder", icon: icon(Workflow), title: "Build a chatbot by connecting steps.", text: "Drag in messages, questions, conditions and handovers, then test the path before you publish.", href: "/features/workflows", link: "Explore chatbots", lines: [["in", "Hi"], ["out", "Sales or support?"], ["card", "Next step: ask for order number"]] },
-  { key: "campaigns", group: "Convert", label: "Campaigns", icon: icon(Megaphone), title: "Send the right message to the right group.", text: "Use approved templates, segments and schedules, with replies landing in the team inbox.", href: "/features/campaigns", link: "Explore campaigns", lines: [["card", "Audience: bought in the last 60 days"], ["out", "Your refill is ready to order"], ["in", "Send me one"]] },
-  { key: "inbox", group: "Convert", label: "Team inbox", icon: icon(Inbox), title: "Give every chat a clear owner.", text: "Assign chats, add private notes and use saved replies without sharing one phone.", href: "/features/inbox", link: "Explore the inbox", lines: [["in", "Can someone call me?"], ["card", "Assigned to Meera"], ["out", "Hi, Meera here. Calling you now."]] },
-  { key: "integrations", group: "Grow", label: "Integrations", icon: icon(PlugZap), title: "Connect the store and tools you already use.", text: "Start messages from Shopify, WooCommerce, Google Sheets or your own systems.", href: "/integration-library", link: "Browse integrations", lines: [["card", "New Shopify order #1042"], ["out", "Thanks! Your order is confirmed."]] },
-];
 
 const FAN = ([
   ["Team inbox", "inbox", Inbox], ["AI agents", "ai-agents", Sparkles], ["Chatbot builder", "workflows", Workflow],
@@ -87,7 +83,7 @@ function TwoTone({ id, lead, rest, tone, className = "" }: {
 
 export function LandingPage() {
   return (
-    <div className={`${styles.page} min-h-full`}>
+    <ProofProvider><div className={`${styles.page} min-h-full`}>
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:font-semibold">
         Skip to content
       </a>
@@ -104,12 +100,10 @@ export function LandingPage() {
           <HeroStage />
         </section>
 
-        <section aria-labelledby="channels-title" className="bg-white px-4 py-12 sm:px-6 lg:px-8">
-          <h2 id="channels-title" className="text-center text-sm font-semibold text-[#4b5563]">Channels your team works from</h2>
-          <ul className="mx-auto mt-7 grid max-w-5xl grid-cols-2 gap-6 sm:grid-cols-4">
-            {CHANNEL_STRIP.map(({ label, glyph }) => <li key={label} className="flex items-center justify-center gap-2.5 text-center text-[15px] font-bold text-[#0a0a0b]"><Glyph spec={glyph} className="h-5 w-5 shrink-0" />{label}</li>)}
-          </ul>
+        <section aria-labelledby="channels-title" className={stage.section}>
+          <div className={stage.inner}><div className={stage.head}><h2 id="channels-title">They choose the channel. <em>You answer in one place.</em></h2><p>Pick a channel to see how its chats arrive.</p></div><ChannelHub /></div>
         </section>
+        <CustomerWall />
 
         <section aria-labelledby="reach-title" className={`${stage.dark} ${stage.band}`}>
           <IconField />
@@ -134,7 +128,7 @@ export function LandingPage() {
             <ul className={stage.team}>{TEAM.map((helper, index) => <li key={helper.name}><Reveal delay={(index % 2) * 90}><div className={stage.scene}>{helper.scene.map((line) => <span key={line}>{line}</span>)}</div><h3>{helper.name}</h3><p>{helper.text}</p><Link href={helper.href}>{helper.link}<ArrowRight size={16} aria-hidden="true" /></Link></Reveal></li>)}</ul></div>
         </section>
 
-        <LandingFilm />
+        <section id="product-film" aria-labelledby="film-title" className={`${stage.section} scroll-mt-20`}><FilmStage /></section>
 
         <section aria-labelledby="journey-title" className={`${stage.section} ${stage.tint}`}>
           <div className={stage.inner}><div className={stage.head}><h2 id="journey-title">From first question to <em>next order</em></h2><p>Scroll to follow one customer through a single WhatsApp chat.</p></div><ScrollStory steps={JOURNEY} label="Customer journey" business="Rivaaz Studio" /></div>
@@ -145,6 +139,20 @@ export function LandingPage() {
             <p className="mt-8 text-center"><Link href="/features/comment-to-dm" className={stage.second}>See comment to message<ArrowRight size={16} aria-hidden="true" /></Link></p></div>
         </section>}
 
+        <section id="all-features" aria-labelledby="tools-title" className={`${stage.section} scroll-mt-20`}>
+          <div className={stage.inner}><div className={stage.head}><h2 id="tools-title">See the message <em>before you send it</em></h2><p>Six useful ways to start a chat or move it forward, shown with sample data.</p></div><MessageShowcase />
+            <p className="mt-8 text-center"><Link href="/features" className={stage.second}>See all features<ArrowRight size={16} aria-hidden="true" /></Link></p></div>
+        </section>
+
+        <section aria-labelledby="connect-title" className={`${stage.section} overflow-x-clip`}>
+          <div className={stage.inner}><div className={stage.head}><h2 id="connect-title">Keep your tools. <em>Connect the conversation.</em></h2><p>Choose a tool to see what it can do and how to set it up.</p></div><IntegrationGalaxy />
+            <p className="mt-8 text-center"><Link href="/integration-library" className={stage.second}>Browse all integrations<ArrowRight size={16} aria-hidden="true" /></Link></p></div>
+        </section>
+
+        <section aria-labelledby="fan-title" className={`${stage.section} ${stage.tint}`}>
+          <div className={stage.inner}><div className={stage.head}><h2 id="fan-title">One inbox. <em>Everything around it.</em></h2><p>The tools your team opens every day, working from the same customer record.</p></div><FanOut items={FAN} /></div>
+        </section>
+
         <section aria-labelledby="join-title" className={stage.section}>
           <div className={`${stage.inner} ${stage.join}`}>
             <div className={stage.head} style={{ margin: 0, textAlign: "start" }}><h2 id="join-title">Bring your number. <em>Start with one chat.</em></h2>
@@ -153,17 +161,9 @@ export function LandingPage() {
           </div>
         </section>
 
-        <section aria-labelledby="fan-title" className={`${stage.section} ${stage.tint}`}>
-          <div className={stage.inner}><div className={stage.head}><h2 id="fan-title">One inbox. <em>Everything around it.</em></h2><p>The tools your team opens every day, working from the same customer record.</p></div><FanOut items={FAN} /></div>
-        </section>
-
-        <section id="all-features" aria-labelledby="tools-title" className={`${stage.section} ${stage.tint} scroll-mt-20`}>
-          <div className={stage.inner}><div className={stage.head}><h2 id="tools-title">The right tool <em>at each step</em></h2><p>Begin with one. Add the others when your team needs them.</p></div><LandingTabs items={TOOLS} label="Tools by stage" />
-            <p className="mt-8 text-center"><Link href="/features" className={stage.second}>See all features<ArrowRight size={16} aria-hidden="true" /></Link></p></div>
-        </section>
-
-        <LandingIndustries />
+        <IndustryWall />
         <OwnedReels />
+        <ProofBand />
         {/* Pricing */}
         <section id="pricing" aria-labelledby="pricing-title" className="scroll-mt-20 overflow-hidden bg-[#f1fbf5] px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
           <div className="mx-auto max-w-7xl">
@@ -199,6 +199,7 @@ export function LandingPage() {
           </div>
         </section>
 
+        <PressWall />
         <LandingJournal />
 
         {/* Closing band */}
@@ -208,6 +209,6 @@ export function LandingPage() {
       <DirectMetaNotice />
       <SiteFooter />
       <SalesChatButton />
-    </div>
+    </div></ProofProvider>
   );
 }
