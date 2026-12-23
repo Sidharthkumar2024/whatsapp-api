@@ -68,13 +68,12 @@ export async function ensureIndices(): Promise<void> {
     },
   };
   for (const [index, properties] of Object.entries(mappings)) {
-    const head = await fetch(`${ES_URL()}/${index}`, { method: "HEAD" });
+    const head = await fetch(`${ES_URL()}/${index}`, { method: "HEAD", signal: AbortSignal.timeout(20_000) });
     if (head.status === 404) {
       await fetch(`${ES_URL()}/${index}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mappings: properties }),
-      });
+        body: JSON.stringify({ mappings: properties }), signal: AbortSignal.timeout(20_000) });
     }
   }
 }
@@ -97,8 +96,7 @@ export async function esBulkIndex(
   const res = await fetch(`${ES_URL()}/_bulk`, {
     method: "POST",
     headers: { "Content-Type": "application/x-ndjson" },
-    body,
-  });
+    body, signal: AbortSignal.timeout(20_000) });
   if (!res.ok) {
     markEsDown();
     throw new Error(`ES bulk failed (${res.status})`);
@@ -120,8 +118,7 @@ export async function esSearch(
   const res = await fetch(`${ES_URL()}/${index}/_search`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(query),
-  });
+    body: JSON.stringify(query), signal: AbortSignal.timeout(20_000) });
   if (!res.ok) {
     markEsDown();
     throw new Error(`ES search failed (${res.status})`);

@@ -142,8 +142,7 @@ async function getAccessToken(): Promise<string | null> {
   const resp = await fetch(tokenUri, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body,
-  });
+    body, signal: AbortSignal.timeout(20_000) });
   if (!resp.ok) {
     const text = await resp.text().catch(() => "");
     console.warn(
@@ -226,8 +225,7 @@ async function sendOne(
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ message: { token: fcmToken, ...content } }),
-    },
+      body: JSON.stringify({ message: { token: fcmToken, ...content } }), signal: AbortSignal.timeout(20_000) },
   );
   if (resp.ok) return "sent";
   // FCM returns UNREGISTERED (404) or INVALID_ARGUMENT (400) when the token

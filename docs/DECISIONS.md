@@ -3012,3 +3012,25 @@ reduced motion. Every scene uses sample data and must match a shipped feature.
 
 Not built: WhatsApp Business app coexistence and an MCP connector for AI apps.
 Both need their own design. Both migrations only add tables.
+
+## ADR-108 — Wallet entries queue on a row lock; race errors are not server faults
+
+Wallet entries ran in Serializable transactions without a retry. When several
+arrived together Postgres aborted all but one, and `debitMessage` only logs a
+failure because the message is already sent: 20 parallel debits recorded 2. The
+same path credits auto-recharges after the card is charged.
+
+`walletLedgerTransaction` now locks the wallet rows (`FOR UPDATE`, ordered by id,
+so transfers cannot deadlock) in a Read Committed transaction and retries a
+conflict with other Serializable wallet work. Balance checks, the unique
+reference and the ledger row are unchanged. A wallet's first creation uses
+`ON CONFLICT DO NOTHING`, because a failed insert aborts the transaction.
+Approving a recharge request commits the decision and its credit together.
+
+A debit can still be refused after a send when a prepaid balance runs out
+between the check and the charge. Letting that go negative is a billing policy
+choice and is not changed here.
+
+Races (P2002, P2003, P2025, P2034) answer 404 or 409 and are still captured.
+Unreadable or oversized bodies answer 400 or 413. The WhatsApp webhook accepts
+4 MB, because Meta sends batches of up to 3 MB.

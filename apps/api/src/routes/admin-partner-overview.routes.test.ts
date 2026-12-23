@@ -79,6 +79,7 @@ beforeEach(() => {
   db.walletUpdate.mockImplementation(async ({ where, data }) => ({ id: where.id, ...data }));
   db.ledgerEntry.mockImplementation(async ({ data }) => ({ id: `entry-${data.walletId}`, ...data }));
   db.transaction.mockImplementation((work) => work({
+    $queryRaw: async () => [],
     tenant: { findUnique: db.tenantLookup },
     wallet: { findUnique: db.walletLookup, update: db.walletUpdate },
     walletTransaction: { create: db.ledgerEntry },
@@ -106,7 +107,7 @@ describe("manual partner wallet credit authorization", () => {
     const response = await post(`${credit(partnerId)}/`, { amountCredits: 25, reason: ` ${reason} ` }, role);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ success: true, data: { tenantId: partnerId, balanceCredits: 125 } });
-    expect(db.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    expect(db.transaction).toHaveBeenCalledWith(expect.any(Function), expect.objectContaining({ isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }));
     expect(db.ledgerEntry).toHaveBeenCalledWith({ data: expect.objectContaining({
       tenantId: partnerId, actorUserId: "test-actor", type: "MANUAL_ADJUSTMENT", direction: "CREDIT", amountCredits: 25, reason,
     }) });

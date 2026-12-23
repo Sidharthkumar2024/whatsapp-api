@@ -83,7 +83,7 @@ export async function setupPaymentLinkWebhook(tenantId: string, userId: string, 
 export async function removePaymentLinkWebhook(tenantId: string) {
   const row = await findWebhook(tenantId);
   if (!row) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "No Razorpay webhook is set up.");
-  await prisma.integration.delete({ where: { id: row.id } });
+  await prisma.integration.deleteMany({ where: { id: row.id, tenantId } });
 }
 
 export interface WebhookResult {

@@ -553,7 +553,7 @@ router.delete(
         if (tenant?.wabaId && accessToken) {
           const query = new URLSearchParams({ hsm_id: template.metaTemplateId, name: template.name });
           const url = `${META_GRAPH_BASE}/${tenant.wabaId}/message_templates?${query}`;
-          const response = await fetch(url, { method: "DELETE", headers: { Authorization: `Bearer ${accessToken}` } });
+          const response = await fetch(url, { method: "DELETE", headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(20_000) });
           if (!response.ok) {
             const data = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
             throw new ApiError(

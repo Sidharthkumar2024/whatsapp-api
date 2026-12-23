@@ -95,8 +95,7 @@ export async function downloadWhatsAppMedia(args: {
   const metadataUrl = new URL(`${GRAPH}/${encodeURIComponent(args.mediaId)}`);
   metadataUrl.searchParams.set("phone_number_id", args.phoneNumberId);
   const metaRes = await fetch(metadataUrl, {
-    headers: { Authorization: `Bearer ${args.accessToken}` },
-  });
+    headers: { Authorization: `Bearer ${args.accessToken}` }, signal: AbortSignal.timeout(20_000) });
   if (!metaRes.ok) {
     throw new Error(`Meta media lookup failed (${metaRes.status})`);
   }
@@ -108,8 +107,7 @@ export async function downloadWhatsAppMedia(args: {
 
   // 2. Download the bytes (Meta's CDN URL still needs the bearer token).
   const binRes = await fetch(meta.url, {
-    headers: { Authorization: `Bearer ${args.accessToken}` },
-  });
+    headers: { Authorization: `Bearer ${args.accessToken}` }, signal: AbortSignal.timeout(60_000) });
   if (!binRes.ok) {
     throw new Error(`Meta media download failed (${binRes.status})`);
   }

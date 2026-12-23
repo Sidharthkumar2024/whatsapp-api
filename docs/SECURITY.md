@@ -378,3 +378,8 @@ Each of these is tracked in `TASKS.md`.
 - A wrong, rotated or disabled token returns the same 404. Requests are rate limited.
 - XML is read as flat text; entities and external references are never expanded.
 - Raw leads hold personal data and are deleted after 30 days.
+
+## Request input and exports
+
+- A NUL character in a URL is refused, and dropped from a JSON body. Prisma batches lookups, so one such id used to fail other users' requests made at the same moment. Webhook signatures still use the untouched bytes.
+- CSV exports prefix text that a spreadsheet would run as a formula. Contact names come from strangers' WhatsApp profiles.

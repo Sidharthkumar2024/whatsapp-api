@@ -1,3 +1,4 @@
+import { jsonBody, rejectNulCharacters } from "./middleware/requestInput";
 import { startPartnerWalletTopUpWorker, stopPartnerWalletTopUpWorker } from "./services/partnerWalletTopUp.service";
 import swiftUpiWebhookRoutes from "./routes/swiftupi-webhook.routes";
 import "dotenv/config";
@@ -412,15 +413,9 @@ app.use("/api/v1/public/telegram", redisRateLimit({
 // Meta signature handler can recompute HMAC-SHA256 over the exact bytes
 // Meta signed. This is the ONLY safe way to verify a signature behind
 // express.json().
-app.use(
-  express.json({
-    limit: "1mb",
-    verify: (req, _res, buf) => {
-      (req as Request & { rawBody?: Buffer }).rawBody = buf;
-    },
-  }),
-);
+app.use(jsonBody);
 app.use(express.urlencoded({ extended: true }));
+app.use(rejectNulCharacters);
 app.use("/webhooks/whatsapp", webhookRouter);
 app.use("/webhooks/platform-operations", platformOperationsWebhookRouter);
 app.use("/webhooks/calling", telephonyWebhookRouter);

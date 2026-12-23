@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+import { getWebUrl } from "./platformSettings.service";
 import { prisma } from "@nexaflow/db";
 import {
   ApiError,
@@ -114,6 +116,15 @@ export async function createDemoTenant(
   const expiresAt = new Date();
   expiresAt.setDate(expiresAt.getDate() + expiryDays);
 
+  // Hashing is slow on purpose, so it stays outside the transaction's time limit.
+  const demoPassword = generateSecurePassword();
+  const hashedPassword = await hashPassword(demoPassword);
+  // The login page finds the workspace by email, so this must be unique. The
+  // start of a workspace id is only a timestamp.
+  const demoEmail = `demo-${randomBytes(5).toString("hex")}@demo.nexaflow.local`;
+  // The same address a partner's new customers get until their own domain is live.
+  const demoUrl = `${(await getWebUrl()).replace(/\/+$/, "")}/login`;
+
   try {
     // Create demo tenant in transaction to ensure atomicity
     const result = await prisma.$transaction(async (tx) => {
@@ -142,10 +153,6 @@ export async function createDemoTenant(
       });
 
       // 3. Create demo user (admin role)
-      const demoEmail = `demo-${demoTenant.id.slice(0, 8)}@demo.nexaflow.local`;
-      const demoPassword = generateSecurePassword();
-      const hashedPassword = await hashPassword(demoPassword);
-
       await tx.user.create({
         data: {
           tenantId: demoTenant.id,
@@ -172,12 +179,12 @@ export async function createDemoTenant(
         demoPassword,
         expiresAt,
       };
-    });
+    }, { maxWait: 10_000, timeout: 20_000 });
 
     return {
       tenantId: result.tenantId,
       demoTenantId: result.demoTenantId,
-      demoUrl: `https://demo-${result.tenantId.slice(0, 8)}.nexaflow.local/login`,
+      demoUrl,
       expiresAt: result.expiresAt,
       credentials: {
         email: result.demoEmail,
@@ -187,6 +194,7 @@ export async function createDemoTenant(
     };
   } catch (error) {
     if (error instanceof ApiError) throw error;
+    console.error("[demo] creation failed", error instanceof Error ? error.message : error);
     throw new ApiError(
       ErrorCodes.INTERNAL_SERVER_ERROR,
       500,

@@ -30,10 +30,11 @@ const REQUEST_TIMEOUT_MS = 15_000;
 function readEnv(name: string): string {
   const value = process.env[name];
   if (!value) {
+    console.warn(`[google-ads] ${name} is not set`);
     throw new ApiError(
       ErrorCodes.INTERNAL_SERVER_ERROR,
-      500,
-      `Google Ads is not configured: ${name} env var is missing.`,
+      503,
+      "Google Ads isn't set up on this platform yet. Ask Support to finish it.",
     );
   }
   return value;

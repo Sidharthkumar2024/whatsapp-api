@@ -484,8 +484,7 @@ export async function completeGoogleConnectorOAuth(args: { state: string; code: 
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Google did not return offline connector access.");
   }
   const info = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
-    headers: { authorization: `Bearer ${token.access_token}` },
-  }).then((res) => res.json().catch(() => ({}))) as { email?: string };
+    headers: { authorization: `Bearer ${token.access_token}` }, signal: AbortSignal.timeout(20_000) }).then((res) => res.json().catch(() => ({}))) as { email?: string };
   return saveOAuthIntegration({
     state,
     accessToken: token.access_token,
@@ -508,8 +507,7 @@ export async function completeHubspotOAuth(args: { state: string; code: string }
       client_secret: creds.clientSecret,
       redirect_uri: await callbackUrl("hubspot"),
       code: args.code,
-    }).toString(),
-  });
+    }).toString(), signal: AbortSignal.timeout(20_000) });
   const token = await tokenJson(response);
   if (typeof token.access_token !== "string") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "HubSpot access token missing.");
   return saveOAuthIntegration({
@@ -535,8 +533,7 @@ export async function completeZohoOAuth(args: { state: string; code: string }) {
       client_secret: creds.clientSecret,
       redirect_uri: await callbackUrl("zoho"),
       code: args.code,
-    }).toString(),
-  });
+    }).toString(), signal: AbortSignal.timeout(20_000) });
   const token = await tokenJson(response);
   if (typeof token.access_token !== "string") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Zoho access token missing.");
   return saveOAuthIntegration({

@@ -1,3 +1,4 @@
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { Worker } from "bullmq";
 import { prisma } from "@nexaflow/db";
 import {
@@ -65,7 +66,7 @@ export async function reconcileWallet(
     select: { id: true, tenantId: true, balanceCredits: true },
   });
   if (!wallet) {
-    throw new Error(`Wallet ${walletId} not found`);
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, `Wallet ${walletId} not found`);
   }
 
   // Ledger sum via groupBy — pulls every transaction in one query.

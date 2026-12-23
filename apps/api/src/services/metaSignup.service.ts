@@ -596,7 +596,7 @@ async function fetchPhoneProfile(args: {
   const fields = encodeURIComponent("about,vertical,description");
   const res = await fetch(
     `${META_GRAPH_BASE}/${encodeURIComponent(args.phoneNumberId)}/whatsapp_business_profile?fields=${fields}`,
-    { headers: { Authorization: `Bearer ${args.accessToken}` } },
+    { headers: { Authorization: `Bearer ${args.accessToken}` }, signal: AbortSignal.timeout(20_000) },
   );
   const data = (await res.json().catch(() => ({}))) as PhoneProfileResponse;
   if (!res.ok) {
@@ -616,7 +616,7 @@ async function fetchWabaProfile(args: {
   const fields = encodeURIComponent("name");
   const res = await fetch(
     `${META_GRAPH_BASE}/${encodeURIComponent(args.wabaId)}?fields=${fields}`,
-    { headers: { Authorization: `Bearer ${args.accessToken}` } },
+    { headers: { Authorization: `Bearer ${args.accessToken}` }, signal: AbortSignal.timeout(20_000) },
   );
   const data = (await res.json().catch(() => ({}))) as WabaProfileResponse;
   if (!res.ok) {
@@ -746,8 +746,7 @@ export async function updateWhatsAppBusinessProfile(args: {
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(body),
-    },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) },
   );
   const data = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
   if (!res.ok) {

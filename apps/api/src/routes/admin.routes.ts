@@ -232,7 +232,7 @@ router.get("/health", async (_req: RequestWithAuth, res: Response, next: NextFun
         if (!ok) throw new Error("redis ping failed");
       }),
       checkService("elasticsearch", async () => {
-        const response = await fetch(`${elasticsearchUrl}/_cluster/health`);
+        const response = await fetch(`${elasticsearchUrl}/_cluster/health`, { signal: AbortSignal.timeout(20_000) });
         if (!response.ok) {
           throw new Error(`HTTP ${response.status}`);
         }
@@ -643,7 +643,7 @@ router.get(
     try {
       const limit = Math.min(
         500,
-        Math.max(1, Number(req.query.limit ?? 50)),
+        Math.max(1, Math.trunc(Number(req.query.limit)) || 50),
       );
       const rows = await prisma.auditLog.findMany({
         where: { action: "RECONCILIATION_DRIFT" },

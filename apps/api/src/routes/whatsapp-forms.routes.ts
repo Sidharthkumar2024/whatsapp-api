@@ -172,13 +172,17 @@ router.post("/:id/publish", async (req: RequestWithAuth, res: Response, next: Ne
   }
 });
 
+const responsePage = z.object({
+  page: z.coerce.number().int().min(1).max(1_000_000).catch(1),
+  pageSize: z.coerce.number().int().min(1).max(100).catch(25),
+});
+
 // List submitted responses for a form (newest first, paginated).
 router.get("/:id/responses", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     // Ensures the form exists + belongs to this tenant before listing.
     await getForm(req.tenantId!, req.params.id);
-    const page = Number(req.query.page) || 1;
-    const pageSize = Number(req.query.pageSize) || 25;
+    const { page, pageSize } = responsePage.parse(req.query);
     const data = await listFormResponses(req.tenantId!, req.params.id, { page, pageSize });
     res.json({ success: true, data });
   } catch (err) {

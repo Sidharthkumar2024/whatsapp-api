@@ -87,8 +87,7 @@ export async function createRazorpayOrder(
       receipt: req.receipt,
       notes: req.notes ?? {},
       payment_capture: 1,
-    }),
-  });
+    }), signal: AbortSignal.timeout(20_000) });
   const text = await res.text();
   if (!res.ok) {
     throw new Error(
@@ -169,8 +168,7 @@ export async function chargeWithSavedToken(params: {
         receipt: params.receipt.slice(0, 40),
         notes: params.notes ?? {},
         payment_capture: 1,
-      }),
-    });
+      }), signal: AbortSignal.timeout(20_000) });
     const orderData = await orderRes.json();
     if (!orderRes.ok) {
       return {
@@ -297,8 +295,7 @@ export async function createRazorpayPaymentLink(params: {
       },
       // We deliver the link ourselves inside the WhatsApp conversation.
       notify: { sms: false, email: false },
-    }),
-  });
+    }), signal: AbortSignal.timeout(20_000) });
   const text = await res.text();
   if (!res.ok) {
     let detail = text.slice(0, 300);
@@ -402,8 +399,7 @@ export async function createRazorpayCustomer(params: {
       contact: params.contact,
       fail_existing: 0,
       notes: params.notes ?? {},
-    }),
-  });
+    }), signal: AbortSignal.timeout(20_000) });
   const text = await res.text();
   if (!res.ok) {
     throw new Error(`Razorpay /customers failed (${res.status}): ${text.slice(0, 500)}`);
@@ -439,7 +435,7 @@ export async function getRazorpayPayment(id: string): Promise<RazorpayPayment> {
   ).toString("base64");
   const res = await fetch(
     `https://api.razorpay.com/v1/payments/${encodeURIComponent(id)}`,
-    { headers: { Authorization: `Basic ${auth}` } },
+    { headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(20_000) },
   );
   const text = await res.text();
   if (!res.ok) {

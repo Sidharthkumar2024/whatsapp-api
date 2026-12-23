@@ -80,7 +80,7 @@ export async function fetchMetaCatalogProducts(
     `?fields=${FIELDS}&limit=100&access_token=${encodeURIComponent(token)}`;
 
   for (let page = 0; page < MAX_PAGES && url; page++) {
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
     const body = (await res.json().catch(() => ({}))) as GraphPage;
     if (!res.ok || body.error) {
       throw new ApiError(

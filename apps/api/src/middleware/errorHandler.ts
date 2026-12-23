@@ -1,8 +1,16 @@
 import { Request, Response, NextFunction } from "express";
 import { ZodError } from "zod";
+import { Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { captureException } from "../lib/observability";
 import { requestLogUrl } from "../lib/logger";
+
+const RACE_RESPONSES: Record<string, { status: number; code: string; message: string }> = {
+  P2002: { status: 409, code: ErrorCodes.CONFLICT, message: "This already exists, or was just saved by another request. Refresh and try again." },
+  P2003: { status: 409, code: ErrorCodes.CONFLICT, message: "A linked item no longer exists, or this is still in use. Refresh and try again." },
+  P2025: { status: 404, code: ErrorCodes.NOT_FOUND, message: "This item no longer exists. Refresh and try again." },
+  P2034: { status: 409, code: ErrorCodes.CONFLICT, message: "Someone else changed this at the same moment. Try again." },
+};
 
 /**
  * Global error handler middleware. Must be the last middleware registered.
@@ -56,6 +64,30 @@ export const errorHandler = (
         message: `AI provider error: ${err.message}`,
       },
     });
+    return;
+  }
+
+  // Unreadable or oversized request bodies (body-parser) are the caller's error.
+  const bodyError = (err as { type?: string }).type;
+  if (typeof bodyError === "string" && typeof maybeStatus === "number" && maybeStatus >= 400 && maybeStatus < 500) {
+    res.status(maybeStatus).json({
+      success: false,
+      error: {
+        code: ErrorCodes.BAD_REQUEST,
+        message: bodyError === "entity.too.large"
+          ? "This request is too large. Send a smaller file or fewer items."
+          : "The request body could not be read. Send valid JSON.",
+      },
+    });
+    return;
+  }
+
+  // A record that changed or vanished between our check and the write. Still
+  // captured, because a frequent one points at a missing check.
+  const raced = err instanceof Prisma.PrismaClientKnownRequestError ? RACE_RESPONSES[err.code] : undefined;
+  if (raced) {
+    captureException(err, { url: requestLogUrl(req.originalUrl), method: req.method });
+    res.status(raced.status).json({ success: false, error: { code: raced.code, message: raced.message } });
     return;
   }
 

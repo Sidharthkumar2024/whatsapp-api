@@ -1,3 +1,4 @@
+import { csvEscape } from "../services/analyticsExport.service";
 import { listContactImports, recordImportChunk } from "../services/contactImport.service";
 import { enqueueBusinessWhatsAppAlert } from "../services/businessWhatsAppAlerts.service";
 import { Router, Response, NextFunction } from "express";
@@ -179,15 +180,6 @@ router.get("/", requirePermission(Permissions.CONTACT_READ), async (req: Request
 });
 
 // GET /contacts/export.csv — must be before /:id to win Express matching
-function csvEscape(value: string | null | undefined): string {
-  if (value === null || value === undefined) return "";
-  const s = String(value);
-  if (/[",\n\r]/.test(s)) {
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
-}
-
 router.get(
   "/export.csv",
   requirePermission(Permissions.CONTACT_READ),

@@ -83,8 +83,7 @@ export async function createStripePaymentIntent(
   const res = await fetch("https://api.stripe.com/v1/payment_intents", {
     method: "POST",
     headers,
-    body: form.toString(),
-  });
+    body: form.toString(), signal: AbortSignal.timeout(20_000) });
   const text = await res.text();
   if (!res.ok) {
     throw new Error(`Stripe /payment_intents failed (${res.status}): ${text.slice(0, 500)}`);
@@ -211,8 +210,7 @@ export async function createStripeCustomer(params: {
       Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
       "Content-Type": "application/x-www-form-urlencoded",
     },
-    body: form.toString(),
-  });
+    body: form.toString(), signal: AbortSignal.timeout(20_000) });
   const text = await res.text();
   if (!res.ok) {
     throw new Error(`Stripe /customers failed (${res.status}): ${text.slice(0, 500)}`);
@@ -258,8 +256,7 @@ export async function createStripeSetupIntent(params: {
       Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
       "Content-Type": "application/x-www-form-urlencoded",
     },
-    body: form.toString(),
-  });
+    body: form.toString(), signal: AbortSignal.timeout(20_000) });
   const text = await res.text();
   if (!res.ok) {
     throw new Error(`Stripe /setup_intents failed (${res.status}): ${text.slice(0, 500)}`);
@@ -281,8 +278,7 @@ export async function getStripeSetupIntent(
   const res = await fetch(
     `https://api.stripe.com/v1/setup_intents/${encodeURIComponent(id)}`,
     {
-      headers: { Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}` },
-    },
+      headers: { Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}` }, signal: AbortSignal.timeout(20_000) },
   );
   const text = await res.text();
   if (!res.ok) {

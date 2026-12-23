@@ -8,10 +8,13 @@ const mocks = vi.hoisted(() => ({
   demoFindMany: vi.fn(),
   demoCount: vi.fn(),
   demoUpdate: vi.fn(),
+  transaction: vi.fn(),
 }));
+vi.mock("./platformSettings.service", () => ({ getWebUrl: async () => "https://app.example.test/" }));
 
 vi.mock("@nexaflow/db", () => ({
   prisma: {
+    $transaction: mocks.transaction,
     tenant: { findUnique: mocks.tenantFindUnique, delete: mocks.tenantDelete },
     demoTenant: {
       findUnique: mocks.demoFindUnique,
@@ -38,6 +41,20 @@ import {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+it("gives the partner a login address that opens and a different email for every demo", async () => {
+  mocks.tenantFindUnique.mockResolvedValue({ id: "p1", type: TenantType.WHITE_LABEL, status: TenantStatus.ACTIVE });
+  // Two demos made in the same moment share the start of their ids.
+  const row = vi.fn(async () => ({ id: "cmy04brqe00t9" }));
+  const users: string[] = [];
+  const tx = new Proxy({}, { get: (_t, model) => new Proxy({}, { get: () => model === "user"
+    ? async ({ data }: { data: { email: string } }) => { users.push(data.email); return { id: "u" }; } : row }) });
+  mocks.transaction.mockImplementation(async (work: (t: unknown) => unknown) => work(tx));
+  const demos = await Promise.all([createDemoTenant({ partnerTenantId: "p1" }), createDemoTenant({ partnerTenantId: "p1" })]);
+  expect(demos.map((demo) => demo.demoUrl)).toEqual(Array(2).fill("https://app.example.test/login"));
+  expect(new Set(demos.map((demo) => demo.credentials.email)).size).toBe(2);
+  expect(users.sort()).toEqual(demos.map((demo) => demo.credentials.email).sort());
 });
 
 describe("createDemoTenant guards", () => {

@@ -30,7 +30,7 @@ import {
   WalletTransactionType,
   WalletType,
 } from "@nexaflow/shared";
-import { adjustWallet, ensureWallet } from "./wallet.service";
+import { applyWalletEntryInTransaction, ensureWallet, walletLedgerTransaction } from "./wallet.service";
 import { createInvoiceForRechargeRequest } from "./invoice.service";
 
 const ALLOWED_TRANSITIONS: Record<
@@ -187,21 +187,14 @@ export async function listRechargeRequests(args: {
   });
 }
 
+const alreadyDecided = () => new ApiError(ErrorCodes.CONFLICT, 409, "This recharge request was already decided. Refresh the list.");
+
 /**
  * Approve a pending request. Books a CREDIT_ALLOCATION on the
  * customer's wallet ledger and stamps the request as APPROVED.
  *
- * The credit + status update happen serially (not in a single DB
- * transaction) because adjustWallet already runs in a Serializable
- * transaction internally — wrapping a second transaction around it
- * deadlocks under load. The order is:
- *   1. Credit the wallet (adjustWallet).
- *   2. Update the request to APPROVED with ledgerTransactionId.
- *
- * Crash between (1) and (2) leaves an orphan credit on the wallet
- * and a still-PENDING request — operator can manually flip the
- * request to APPROVED. Better than the inverse (status flipped but
- * no credit) which would visibly cheat the customer.
+ * The decision, the credit and its ledger link commit in one transaction
+ * with the wallet locked, so a crash or a double click cannot split them.
  */
 export async function approveRechargeRequest(args: {
   id: string;
@@ -220,32 +213,39 @@ export async function approveRechargeRequest(args: {
   }
   assertCanTransitionStatus(existing.status, "APPROVED");
 
-  const credit = await adjustWallet({
-    tenantId: existing.tenantId,
-    actorUserId: args.approverUserId,
-    type: WalletTransactionType.CREDIT_ALLOCATION,
-    direction: WalletTransactionDirection.CREDIT,
-    amountCredits: existing.amount,
-    walletType: existing.walletType as WalletType,
-    reason: `Manual recharge request ${existing.id} approved`,
-    referenceType: "recharge_request",
-    referenceId: existing.id,
-    metadata: {
-      reference: existing.reference,
-      proofUrl: existing.proofUrl,
-      currency: existing.currency,
-    },
-  });
-
-  const updated = await prisma.rechargeRequest.update({
-    where: { id: existing.id },
-    data: {
-      status: "APPROVED",
-      approvedByUserId: args.approverUserId,
-      approvedAt: new Date(),
-      ledgerTransactionId: credit.transaction.id,
-      adminNotes: sanitizeNote(args.adminNotes ?? null, "adminNotes"),
-    },
+  const adminNotes = sanitizeNote(args.adminNotes ?? null, "adminNotes");
+  const walletType = existing.walletType as WalletType;
+  await ensureWallet(existing.tenantId, walletType);
+  // The decision and the credit commit together: two admins, or an approve
+  // racing a reject, can never credit a request that ends up rejected.
+  const updated = await walletLedgerTransaction([existing.tenantId], walletType, async (tx) => {
+    const claimed = await tx.rechargeRequest.updateMany({
+      where: { id: existing.id, status: "PENDING" },
+      data: { status: "APPROVED", approvedByUserId: args.approverUserId, approvedAt: new Date(), adminNotes },
+    });
+    if (claimed.count !== 1) throw alreadyDecided();
+    // A credit left by an older approval that stopped halfway is reused.
+    const earlier = await tx.walletTransaction.findFirst({
+      where: { tenantId: existing.tenantId, referenceType: "recharge_request", referenceId: existing.id },
+      select: { id: true },
+    });
+    const ledgerTransactionId = earlier?.id ?? (await applyWalletEntryInTransaction(tx, {
+      tenantId: existing.tenantId,
+      actorUserId: args.approverUserId,
+      type: WalletTransactionType.CREDIT_ALLOCATION,
+      direction: WalletTransactionDirection.CREDIT,
+      amountCredits: existing.amount,
+      walletType,
+      reason: `Manual recharge request ${existing.id} approved`,
+      referenceType: "recharge_request",
+      referenceId: existing.id,
+      metadata: {
+        reference: existing.reference,
+        proofUrl: existing.proofUrl,
+        currency: existing.currency,
+      },
+    })).transaction.id;
+    return tx.rechargeRequest.update({ where: { id: existing.id }, data: { ledgerTransactionId } });
   });
 
   // Auto-issue the customer invoice. Same try/catch shape as the
@@ -279,8 +279,8 @@ export async function rejectRechargeRequest(args: {
   }
   assertCanTransitionStatus(existing.status, "REJECTED");
 
-  return prisma.rechargeRequest.update({
-    where: { id: existing.id },
+  const rejected = await prisma.rechargeRequest.updateMany({
+    where: { id: existing.id, status: "PENDING" },
     data: {
       status: "REJECTED",
       approvedByUserId: args.approverUserId,
@@ -288,4 +288,6 @@ export async function rejectRechargeRequest(args: {
       adminNotes: sanitizeNote(args.adminNotes ?? null, "adminNotes"),
     },
   });
+  if (rejected.count !== 1) throw alreadyDecided();
+  return prisma.rechargeRequest.findUniqueOrThrow({ where: { id: existing.id } });
 }

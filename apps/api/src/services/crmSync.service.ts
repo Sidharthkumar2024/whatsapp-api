@@ -88,8 +88,7 @@ export async function pushToHubspot(
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify(buildHubspotPayload(c)),
-    });
+      body: JSON.stringify(buildHubspotPayload(c)), signal: AbortSignal.timeout(20_000) });
     // 409 = a contact with this email already exists — treat as already synced.
     if (res.ok || res.status === 409) return { ok: true };
     const body = await res.text().catch(() => "");
@@ -113,8 +112,7 @@ async function pushToZoho(
         "Content-Type": "application/json",
         Authorization: `Zoho-oauthtoken ${token}`,
       },
-      body: JSON.stringify(buildZohoPayload(c)),
-    });
+      body: JSON.stringify(buildZohoPayload(c)), signal: AbortSignal.timeout(20_000) });
     if (res.ok) return { ok: true };
     const body = await res.text().catch(() => "");
     return { ok: false, error: `Zoho ${res.status}: ${body.slice(0, 200)}` };

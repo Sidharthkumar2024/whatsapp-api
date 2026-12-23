@@ -193,20 +193,12 @@ async function ensureWalletTx(
   });
   if (existing) return existing;
 
-  try {
-    return await tx.wallet.create({ data: { tenantId, type: walletType } });
-  } catch (err) {
-    if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === "P2002"
-    ) {
-      const wallet = await tx.wallet.findUnique({
-        where: { tenantId_type: { tenantId, type: walletType } },
-      });
-      if (wallet) return wallet;
-    }
-    throw err;
-  }
+  // Two first visits can create the wallet at once. A failed insert would abort
+  // the whole Postgres transaction, so the loser skips it and reads the winner's
+  // row, locked like any other wallet a ledger entry works on.
+  await tx.wallet.createMany({ data: [{ tenantId, type: walletType }], skipDuplicates: true });
+  await tx.$queryRaw`SELECT "id" FROM "Wallet" WHERE "tenantId" = ${tenantId} AND "type"::text = ${walletType} FOR UPDATE`;
+  return tx.wallet.findUniqueOrThrow({ where: { tenantId_type: { tenantId, type: walletType } } });
 }
 
 async function applyWalletEntryTx(tx: Tx, input: WalletEntryInput, purpose?: WalletEntryPurpose, capturedWalletId?: string) {
@@ -314,10 +306,39 @@ export async function ensureWallet(
   throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 500, "Wallet unavailable.");
 }
 
+const LEDGER_ATTEMPTS = 6;
+
+/**
+ * Runs ledger work with the wallets locked, so simultaneous entries on one
+ * wallet queue up instead of failing. The previous Serializable transactions
+ * aborted every loser of a race, and callers that charge after a send only
+ * logged it: 20 parallel debits recorded 2. Each statement sees the balance
+ * left by the previous lock holder (Read Committed). Conflicts with other
+ * Serializable wallet work are retried.
+ */
+export async function walletLedgerTransaction<T>(
+  tenantIds: string[],
+  walletType: WalletType,
+  work: (tx: Tx) => Promise<T>,
+): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "Wallet" WHERE "tenantId" IN (${Prisma.join(tenantIds)}) AND "type"::text = ${walletType} ORDER BY "id" FOR UPDATE`;
+        return work(tx);
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, maxWait: 15_000, timeout: 20_000 });
+    } catch (error) {
+      const conflict = error instanceof Prisma.PrismaClientKnownRequestError &&
+        (error.code === "P2034" || (error.code === "P2010" && ["40001", "40P01"].includes(String(error.meta?.code))));
+      if (!conflict || attempt >= LEDGER_ATTEMPTS) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 20 * attempt + Math.random() * 40));
+    }
+  }
+}
+
 export async function adjustWallet(input: WalletEntryInput, purpose?: WalletEntryPurpose) {
-  return prisma.$transaction((tx) => applyWalletEntryTx(tx, input, purpose), {
-    isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-  });
+  return walletLedgerTransaction([input.tenantId], input.walletType ?? DEFAULT_WALLET_TYPE,
+    (tx) => applyWalletEntryTx(tx, input, purpose));
 }
 
 /**
@@ -352,10 +373,8 @@ export async function adjustWalletIdempotent(input: WalletEntryInput) {
   }
 
   try {
-    const result = await prisma.$transaction(
-      (tx) => applyWalletEntryTx(tx, input),
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    );
+    const result = await walletLedgerTransaction([input.tenantId], walletType,
+      (tx) => applyWalletEntryTx(tx, input));
     return { ...result, idempotent: false as const };
   } catch (err) {
     // P2002 = unique constraint violation. A concurrent debit beat us; treat as
@@ -399,9 +418,11 @@ export async function transferWalletCredits(input: {
     );
   }
 
-  return prisma.$transaction(
+  const walletType = input.walletType ?? DEFAULT_WALLET_TYPE;
+  return walletLedgerTransaction(
+    [input.fromTenantId, input.toTenantId],
+    walletType,
     async (tx) => {
-      const walletType = input.walletType ?? DEFAULT_WALLET_TYPE;
       const fromWallet = await ensureWalletTx(tx, input.fromTenantId, walletType, "manual");
       const toWallet = await ensureWalletTx(tx, input.toTenantId, walletType, "manual");
 
@@ -433,7 +454,6 @@ export async function transferWalletCredits(input: {
 
       return { from: out, to: incoming };
     },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   );
 }
 
@@ -480,7 +500,9 @@ export async function updateWalletSettings(input: {
   autoRechargeBillingEmail?: string | null;
   autoRechargeBillingContact?: string | null;
 }) {
-  return prisma.$transaction(
+  return walletLedgerTransaction(
+    [input.tenantId],
+    input.walletType ?? DEFAULT_WALLET_TYPE,
     async (tx) => {
       const wallet = await ensureWalletTx(
         tx,
@@ -509,7 +531,6 @@ export async function updateWalletSettings(input: {
         },
       });
     },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   );
 }
 

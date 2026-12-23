@@ -10,8 +10,14 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+/**
+ * Contact names come from strangers' WhatsApp profiles. Text that a spreadsheet
+ * would run as a formula gets a leading apostrophe; numbers and phones stay as is.
+ */
 export function csvEscape(value: Primitive): string {
-  const text = value == null ? "" : String(value);
+  const raw = value == null ? "" : String(value);
+  const formula = typeof value === "string" && /^\s*[=+@-]|^[\t\r]/.test(raw) && !/^[+-]?[\d\s().,-]+$/.test(raw);
+  const text = formula ? `'${raw}` : raw;
   if (!/[",\n\r]/.test(text)) return text;
   return `"${text.replace(/"/g, '""')}"`;
 }
